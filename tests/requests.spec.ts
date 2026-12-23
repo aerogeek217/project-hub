@@ -2,12 +2,10 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { Project } from "../packages/contracts";
+import { controlRoom, expectNeedYou, goTo, openProject, projectLink, view } from "./fixtures/nav";
 
 /* The owner's questions and checks (B60): the demo's samples, or a stubbed desktop. Synthetic data only. */
 const at = new Date(2026, 11, 21, 12);
-const header = (page: Page) => page.getByRole("banner");
-const home = (page: Page) => header(page).getByRole("link", { name: /^Now/ });
-const view = (page: Page) => page.locator("main > .page");
 const needs = (page: Page) => page.getByRole("list", { name: "Needs you" });
 const inbox = (page: Page) => page.getByRole("region", { name: "Requests" });
 const details = (page: Page) => inbox(page).getByRole("complementary", { name: "Details" });
@@ -21,7 +19,7 @@ async function openDemo(page: Page) {
   await page.clock.install({ time: at });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await expect(home(page)).toHaveAccessibleName("Now, 2 need you");
+  await expectNeedYou(page, 2);
 }
 type Work = {
   type: string;
@@ -133,22 +131,12 @@ const strays = (scope: Locator) =>
 /** The page never scrolls sideways. */
 const fits = async (page: Page, width: number) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-const openProject = (page: Page, name: string) =>
-  page.getByRole("region", { name: "Projects" }).getByRole("button", { name, exact: true }).click();
-const allWork = (page: Page) =>
-  view(page)
-    .getByRole("navigation", { name: "More about this project" })
-    .getByRole("link", { name: /^All work/ })
-    .click();
+const allWork = (page: Page) => projectLink(page, "All work");
 const inspector = (page: Page) => view(page).locator(".inspector");
 const onItem = (page: Page) =>
   inspector(page).getByRole("region", { name: "Requests on this item" });
 const press = (page: Page, name: string) =>
   inspector(page).getByRole("button", { name, exact: true }).click();
-const more = async (page: Page, name: string) => {
-  await header(page).getByRole("button", { name: "More", exact: true }).click();
-  await header(page).getByRole("button", { name, exact: true }).click();
-};
 
 test("the owner answers a Decide and the work unblocks (B60)", async ({ page }) => {
   await openDemo(page);
@@ -183,13 +171,13 @@ test("the owner answers a Decide and the work unblocks (B60)", async ({ page }) 
   await expect(bar(page)).toContainText("Answered “Volume”. Saving in 5 seconds.");
   await expect(bar(page).getByRole("button", { name: "Undo" })).toBeFocused();
   await expect(details(page)).toContainText("Your answer is being saved.");
-  await expect(home(page)).toHaveAccessibleName("Now, 2 need you");
+  await expectNeedYou(page, 2);
   expect(await stored(page)).toBeNull();
   await page.screenshot({ path: "test-results/request-undo.png" });
 
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("Answer saved. The decision is in Docs.");
-  await expect(home(page)).toHaveAccessibleName("Now, 1 needs you");
+  await expectNeedYou(page, 1);
   // The next request takes its place, with focus on its row.
   await expect(title(page)).toContainText("Label the function row");
   await expect(inbox(page).locator(".inbox-row[aria-current=true]")).toBeFocused();
@@ -219,13 +207,13 @@ test("Undo writes nothing and gives the answer back (B60)", async ({ page }) => 
   await expect(inbox(page).locator(".inbox-row[aria-current=true]")).toBeFocused();
   await page.clock.runFor(20_000);
   expect(await stored(page)).toBeNull();
-  await expect(home(page)).toHaveAccessibleName("Now, 2 need you");
+  await expectNeedYou(page, 2);
   // What was typed survives a look at another request and another page.
   await inbox(page)
     .getByRole("button", { name: /Verify.*Label the function row/s })
     .click();
   await expect(title(page)).toContainText("Label the function row");
-  await home(page).click();
+  await goTo(page, "Inbox");
   await needs(page)
     .getByRole("button", { name: /Decide/ })
     .click();
@@ -305,7 +293,7 @@ test("Pass with follow-ups adds them (B60)", async ({ page }) => {
     ["create", "Print a spare sheet", "To do"],
     ["close", "Label the function row", "Done"],
   ]);
-  await expect(home(page)).toHaveAccessibleName("Now, 1 needs you");
+  await expectNeedYou(page, 1);
 });
 
 test("a waiting answer follows the owner to another page, and a second answer sends it (B60)", async ({
@@ -317,8 +305,8 @@ test("a waiting answer follows the owner to another page, and a second answer se
     .click();
   await details(page).getByRole("radio", { name: "Volume", exact: true }).check();
   await button(page, "Answer").click();
-  await home(page).click();
-  await expect(view(page)).toHaveAccessibleName("Now");
+  await goTo(page, "Inbox");
+  await expect(view(page)).toHaveAccessibleName("Inbox");
   await expect(bar(page)).toContainText("Answered “Volume”. Saving in 5 seconds.");
   expect(await stored(page)).toBeNull();
 
@@ -337,7 +325,7 @@ test("a waiting answer follows the owner to another page, and a second answer se
   await page.clock.runFor(20_000);
   expect(await verdicts(page, "passed")).toBe(0);
   expect(await verdicts(page, "answered")).toBe(1);
-  await expect(home(page)).toHaveAccessibleName("Now, 1 needs you");
+  await expectNeedYou(page, 1);
   // Saved lines leave by themselves.
   await expect(bar(page)).toHaveCount(0);
 });
@@ -352,7 +340,7 @@ test("reloading before the five seconds saves the answer once (B60)", async ({ p
   await expect(bar(page)).toContainText("Saving in 5 seconds.");
   expect(await stored(page)).toBeNull();
   await page.reload();
-  await expect(home(page)).toHaveAccessibleName("Now, 1 needs you");
+  await expectNeedYou(page, 1);
   await expect(bar(page)).toHaveCount(0);
   expect(await verdicts(page, "answered")).toBe(1);
   await page.clock.runFor(20_000);
@@ -449,7 +437,7 @@ test("refusals keep the answer and say why (B60)", async ({ page }) => {
   await again.click();
   await expect(bar(page)).toContainText("SY-1 passed and closed.");
   await expect(alert).toHaveCount(0);
-  await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+  await expectNeedYou(page, 0);
   // However often it was sent, it was the same write, at the revision Hub had read.
   const sent = await calls(page);
   expect(sent).toHaveLength(6);
@@ -535,7 +523,7 @@ test("Agent reviews lists a coordinator's review without counting it (B60)", asy
   const sweep = d.issue("Filter sweep", { reviewer: { kind: "Agent", name: "Coordinator" } });
   d.deliver(sweep, -180, { note: "Sweep is smooth" });
   await openDesktop(page, [d.p]);
-  await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+  await expectNeedYou(page, 0);
   await page.keyboard.press("Control+k");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await palette.getByRole("combobox").fill("requests");
@@ -564,7 +552,7 @@ test("Agent reviews lists a coordinator's review without counting it (B60)", asy
   await expect(details(page)).toContainText("Sweep is smooth");
   for (const name of ["Pass", "Fail…", "Mark done", "Approve…"])
     await expect(button(page, name)).toHaveCount(0);
-  await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+  await expectNeedYou(page, 0);
   await expect(inbox(page).locator(".inbox-body [data-tone=wait]")).toHaveCount(0);
   expect(await strays(inbox(page))).toEqual([]);
   // The owner can open it to decide themselves: an agent's review keeps Accept and Return.
@@ -795,7 +783,7 @@ test("Landed says who closed work unchecked, and Show all lists the rest (B60)",
   await expect(rows.nth(2)).toHaveText(/Mine 9.*Synth · Closed by you · Today/s);
   // It is a record, not something that waits.
   await expect(landed.locator("[data-tone=wait]")).toHaveCount(0);
-  await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+  await expectNeedYou(page, 0);
   await landed.getByRole("button", { name: "Show all 11" }).click();
   await expect(rows).toHaveCount(11);
   await expect(landed.getByText("not checked by you")).toHaveCount(2);
@@ -824,7 +812,7 @@ test("the project page and board show a decision in amber, and so does everywher
   // Now: both are moving, and the one in To do is the project's next, marked.
   await said(view(page).getByRole("region", { name: "Moving" }), 2);
   await said(view(page).getByRole("region", { name: "Projects" }), 1);
-  await expect(home(page)).toHaveAccessibleName("Now, 2 need you");
+  await expectNeedYou(page, 2);
 
   // The project page: chips, In work and Up next.
   await openProject(page, "Synth");
@@ -867,15 +855,15 @@ test("the project page and board show a decision in amber, and so does everywher
   await page.screenshot({ path: "test-results/decision-board.png", fullPage: true });
   expect(await strays(view(page))).toEqual([]);
 
-  // All work across projects, the portfolio's cards and table, and the control room.
-  await home(page).click();
-  await page.getByRole("button", { name: "All work across projects" }).click();
+  // All issues, Projects' cards and table, and the control room.
+  await goTo(page, "Inbox");
+  await page.getByRole("button", { name: "All issues" }).click();
   await said(view(page).locator("tbody"), 2);
-  await more(page, "Portfolio");
+  await goTo(page, "Projects");
   await said(page.locator(".card"), 1);
   await page.getByRole("button", { name: "Table view" }).click();
   await said(page.locator(".portfolio-table tbody"), 1);
-  await more(page, "Control room");
+  await controlRoom(page);
   const lane = page.getByRole("region", { name: "Agent Builder" });
   await said(lane, 2);
   await expect(lane).toContainText("2 waiting on you");
@@ -887,7 +875,7 @@ test("control room labels stay whole at 360 pixels (B60)", async ({ page }) => {
   d.decisions();
   await openDesktop(page, [d.p]);
   await page.setViewportSize({ width: 360, height: 740 });
-  await more(page, "Control room");
+  await controlRoom(page);
   const room = page.getByRole("region", { name: "Control room" });
   await expect(room).toBeVisible();
   const views = page.getByRole("navigation", { name: "Agent views" });
@@ -929,7 +917,7 @@ test("amber marks only what waits on you on the Requests page (B60)", async ({ p
     },
   ];
   await openDesktop(page, [d.p], [], pending);
-  await expect(home(page)).toHaveAccessibleName("Now, 4 need you");
+  await expectNeedYou(page, 4);
   await needs(page)
     .getByRole("button", { name: /Mono or stereo/ })
     .click();
@@ -951,7 +939,7 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   await openDemo(page);
   const last = async (type: string) => ((await stored(page)) ?? []).filter((w) => w.type === type);
   const pass = async () => {
-    await home(page).click();
+    await goTo(page, "Inbox");
     await needs(page)
       .getByRole("button", { name: /Verify/ })
       .click();
@@ -983,7 +971,7 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await pass();
-  await home(page).click();
+  await goTo(page, "Inbox");
   await openProject(page, "Macro Pad");
   await view(page).getByRole("link", { name: "Details and locations" }).click();
   await view(page).getByRole("button", { name: "Edit project" }).click();
@@ -1009,13 +997,13 @@ test("a document's form keeps its document when an answer adds another (B60)", a
   await view(page).getByRole("button", { name: "Save document" }).click();
   await expect(view(page).getByRole("heading", { name: "Key map" })).toBeVisible();
 
-  await home(page).click();
+  await goTo(page, "Inbox");
   await needs(page)
     .getByRole("button", { name: /Decide/ })
     .click();
   await details(page).getByRole("radio", { name: "Volume", exact: true }).check();
   await button(page, "Answer").click();
-  await home(page).click();
+  await goTo(page, "Inbox");
   await openProject(page, "Macro Pad");
   await docs.click();
   await view(page).getByRole("button", { name: "Edit document" }).click();
@@ -1187,14 +1175,14 @@ test("a late read of the catalog can't reopen an answered check (B60)", async ({
   await button(page, "Pass").click();
   // All work reads the catalog as it opens. This read starts before the Pass is
   // written and comes back after it.
-  await home(page).click();
+  await goTo(page, "Inbox");
   await page.evaluate(() => Object.assign(window, { slow: 6000 }));
-  await view(page).getByRole("button", { name: "All work across projects" }).click();
+  await view(page).getByRole("button", { name: "All issues" }).click();
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("SY-1 passed and closed.");
-  await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+  await expectNeedYou(page, 0);
   await page.clock.runFor(2000);
-  await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+  await expectNeedYou(page, 0);
   await expect(view(page).getByRole("row", { name: /Filter sweep/ })).toContainText("Done");
 });
 

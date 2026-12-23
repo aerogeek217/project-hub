@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
+import { goTo, openProject, projectLinks, view } from "./fixtures/nav";
 import type { RequirementDesk } from "./fixtures/requirements-desk";
 
 /* Release notes, a page of a project (B68). A stubbed desktop answers by the rules every write
@@ -9,10 +10,6 @@ const at = new Date(2026, 11, 22, 12);
 /** Noon of a day, in the minutes from now that the desk counts in. */
 const on = (month: number, day: number) =>
   (new Date(2026, month - 1, day, 12).getTime() - at.getTime()) / 60_000;
-const view = (page: Page) => page.locator("main > .page");
-const home = (page: Page) => page.getByRole("banner").getByRole("link", { name: /^Now/ });
-const links = (page: Page) =>
-  view(page).getByRole("navigation", { name: "More about this project" });
 const notes = (page: Page) =>
   view(page).getByRole("region", { name: "Release notes", exact: true });
 const day = (page: Page) => notes(page).getByLabel("What you've checked since", { exact: true });
@@ -88,18 +85,11 @@ async function start(page: Page, desks: RequirementDesk[], width = 1280) {
   await page.setViewportSize({ width, height: 900 });
   await page.goto("/");
 }
-async function openProject(page: Page, name: string) {
-  await page
-    .getByRole("region", { name: "Projects" })
-    .getByRole("button", { name, exact: true })
-    .click();
-  await expect(view(page)).toHaveAccessibleName(name);
-}
 async function openNotes(page: Page) {
-  const more = links(page).locator("details.project-more");
+  const more = projectLinks(page).locator("details.project-more");
   if (!(await more.evaluate((d) => (d as HTMLDetailsElement).open)))
     await more.locator("summary").click();
-  await links(page).getByRole("link", { name: "Release notes", exact: true }).click();
+  await projectLinks(page).getByRole("link", { name: "Release notes", exact: true }).click();
   await expect(notes(page)).toBeVisible();
 }
 async function open(page: Page, d: RequirementDesk, width?: number) {
@@ -108,7 +98,7 @@ async function open(page: Page, d: RequirementDesk, width?: number) {
   await openNotes(page);
 }
 const overview = (page: Page) =>
-  links(page).getByRole("link", { name: "Overview", exact: true }).click();
+  projectLinks(page).getByRole("link", { name: "Overview", exact: true }).click();
 /** Something else writes while the project page is open, and the page sees it at its next look. */
 async function meanwhile(page: Page, write: () => void) {
   write();
@@ -125,7 +115,7 @@ test("the owner drafts, edits and copies the notes (B68)", async ({ page, contex
   released(d);
   await open(page, d);
   await expect(
-    links(page).getByRole("link", { name: "Release notes", exact: true }),
+    projectLinks(page).getByRole("link", { name: "Release notes", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   // It begins 30 days back.
   await expect(day(page)).toHaveValue("2026-11-22");
@@ -186,8 +176,8 @@ test("what the owner typed is still there after another page, and a new day does
   const mine = "It stays in tune now.";
   await text(page).fill(mine);
 
-  // Another page, Back, another project, and Now.
-  await links(page).getByRole("link", { name: "History", exact: true }).click();
+  // Another page, Back, another project, and the Inbox.
+  await projectLinks(page).getByRole("link", { name: "History", exact: true }).click();
   await expect(notes(page)).toHaveCount(0);
   await openNotes(page);
   await expect(text(page)).toHaveValue(mine);
@@ -195,11 +185,11 @@ test("what the owner typed is still there after another page, and a new day does
   await expect(notes(page)).toHaveCount(0);
   await openNotes(page);
   await expect(text(page)).toHaveValue(mine);
-  await home(page).click();
+  await goTo(page, "Inbox");
   await openProject(page, "Drum");
   await openNotes(page);
   await expect(text(page)).toHaveValue("- Keep time");
-  await home(page).click();
+  await goTo(page, "Inbox");
   await openProject(page, "Synth");
   await openNotes(page);
   await expect(text(page)).toHaveValue(mine);
@@ -425,9 +415,11 @@ test("a project without requirements has no link to release notes (B68)", async 
   d.issue("Tune the filter");
   await start(page, [d]);
   await openProject(page, "Synth");
-  await links(page).locator("details.project-more summary").click();
-  await expect(links(page).getByRole("link", { name: "Tools & runs", exact: true })).toBeVisible();
-  await expect(links(page).getByRole("link", { name: "Release notes" })).toHaveCount(0);
+  await projectLinks(page).locator("details.project-more summary").click();
+  await expect(
+    projectLinks(page).getByRole("link", { name: "Tools & runs", exact: true }),
+  ).toBeVisible();
+  await expect(projectLinks(page).getByRole("link", { name: "Release notes" })).toHaveCount(0);
 });
 
 test("release notes work by keyboard at 360 pixels (B68)", async ({ page }) => {
@@ -437,10 +429,10 @@ test("release notes work by keyboard at 360 pixels (B68)", async ({ page }) => {
   d.check([long], on(12, 7));
   await start(page, [d], 360);
   await openProject(page, "Synth");
-  const more = links(page).locator("details.project-more summary");
+  const more = projectLinks(page).locator("details.project-more summary");
   await more.focus();
   await page.keyboard.press("Enter");
-  await links(page).getByRole("link", { name: "Release notes", exact: true }).focus();
+  await projectLinks(page).getByRole("link", { name: "Release notes", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(range(page)).toContainText("made from 3 requirements");
   await fits(page, 360);
@@ -513,7 +505,7 @@ test("titles stay text on the page, and nothing leaves it (B68)", async ({ page 
   await button(page, "Copy").click();
   await expect(copied(page)).toHaveText("Copied");
   await shot(page, "hostile");
-  await home(page).click();
+  await goTo(page, "Inbox");
   await page.clock.runFor(8000);
   expect(d.sent).toEqual([]);
   expect(outside).toEqual([]);

@@ -212,7 +212,7 @@ const waits = (row: Row | undefined) =>
 /** The request whose answer the pane of a row gives. */
 const answered = (row: Row) =>
   typed(row)?.request ?? (row.kind === "agents" ? row.request : undefined);
-/** Turns to somebody rather than asks something: after triage, as on Now. */
+/** Turns to somebody rather than asks something: after triage, as on the Inbox. */
 const handedOver = ({ kind }: OwnerRow) => kind === "handoff" || kind === "revisit";
 const checkOf = (row: Row | undefined) =>
   row?.kind === "verify" || row?.kind === "spot" ? row.check : undefined;
@@ -229,7 +229,7 @@ const labelOf = (row: Row) =>
 const inTriage = (row: Row | undefined): row is TriageRow | GroupRow =>
   row?.kind === "entry" || row?.kind === "proposal" || row?.kind === "group";
 /** One column, where the pane is below the list. */
-const narrow = () => window.matchMedia("(max-width: 900px)").matches;
+const narrow = () => window.matchMedia("(max-width: 1100px)").matches;
 const kindLabel: Record<Row["kind"], string> = {
   approval: "Approval",
   drop: "Dropped note",

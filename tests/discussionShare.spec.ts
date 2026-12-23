@@ -1,22 +1,16 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
+import { goTo, openProject, projectLink, view } from "./fixtures/nav";
 
 /* One discussion shared with another project (PH-14), all of it made up. */
-const view = (page: Page) => page.locator("main > .page");
 const message = (page: Page, n: number) =>
   view(page).getByRole("article", { name: `Message ${n}`, exact: true });
 const list = (page: Page) => view(page).getByRole("list", { name: "Discussions" });
 async function visit(page: Page, project: string) {
-  await page.getByRole("link", { name: "Now" }).first().click();
-  await page
-    .getByRole("region", { name: "Projects" })
-    .getByRole("button", { name: project, exact: true })
-    .click();
-  await view(page)
-    .getByRole("navigation", { name: "More about this project" })
-    .getByRole("link", { name: "Discussions" })
-    .click();
+  await goTo(page, "Inbox");
+  await openProject(page, project);
+  await projectLink(page, "Discussions");
 }
 const post = async (page: Page, text: string) => {
   await view(page).getByRole("textbox", { name: "Reply", exact: true }).fill(text);

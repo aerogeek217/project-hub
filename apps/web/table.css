@@ -33,7 +33,7 @@
 .portfolio-table .none{color:#7d8b86}
 .portfolio-table .link{background:none;border:0;padding:0;color:#155747;text-decoration:underline;cursor:pointer;font-size:13px}
 .portfolio-table .warn{color:#9a3d12}
-.peek{position:sticky;top:12px;background:white;border:1px solid #dde2de;border-radius:10px;padding:14px 16px;font-size:13.5px;max-height:calc(100dvh - 24px);overflow:auto}
+.peek{position:sticky;top:calc(var(--top) + 12px);background:white;border:1px solid #dde2de;border-radius:10px;padding:14px 16px;font-size:13.5px;max-height:calc(100dvh - var(--top) - 24px);overflow:auto}
 .peek-head{display:flex;align-items:start;gap:8px}
 .peek h2{flex:1;font-size:16px;margin:0}
 .peek-head button{padding:5px;border-radius:7px}
@@ -41,5 +41,5 @@
 .peek p{margin:4px 0;white-space:pre-wrap;overflow-wrap:break-word}
 .peek ul{margin:0;padding-left:18px}
 .peek .actions{display:flex;gap:8px;margin-top:16px}
-@media(max-width:900px){.table-area[data-peek=open]{grid-template-columns:minmax(0,1fr)}.peek{position:static}}
+@media(max-width:1100px){.table-area[data-peek=open]{grid-template-columns:minmax(0,1fr)}.peek{position:static}}
 @media(max-width:650px){.saved-views{margin-left:0}.saved-views small[role=status]{text-align:left}}

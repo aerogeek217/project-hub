@@ -62,7 +62,7 @@
 .now-state{white-space:nowrap}
 .now-state[data-state=review],.now-state[data-state=returned]{white-space:normal;overflow-wrap:anywhere}
 .now-state[data-state=held]{color:#5b5470}
-@media(max-width:900px){.now-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"needs" "landed" "agents"}}
+@media(max-width:1100px){.now-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"needs" "landed" "agents"}}
 @media(max-width:650px){
 .now nav span{display:inline}
 .now-keys{display:none}

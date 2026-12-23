@@ -65,8 +65,8 @@ import {
 } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
-import { firstClick } from "./Focus";
 import { BugPictures } from "./Pictures";
+import { firstClick } from "./press";
 import { Also, Meta, Open, OwnText, onePress, PlainText, Section, saving } from "./Requests";
 import { spot, useFocusKept, useHere } from "./Requirements";
 import { Named, Parts, Said } from "./Said";

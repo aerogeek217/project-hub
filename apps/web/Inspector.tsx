@@ -25,6 +25,7 @@ import {
 } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
+import { useKept } from "./DiscussionForm";
 import { ItemDiscussions } from "./Discussions";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
@@ -32,6 +33,7 @@ import { BugPictures } from "./Pictures";
 import { StartLine } from "./Plans";
 import { Pulls } from "./Pulls";
 import { Also, DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
+import { useRefreshHold } from "./refreshHold";
 import { Said } from "./Said";
 import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
@@ -67,10 +69,13 @@ export function Inspector({
     heading.current?.focus();
   }, []);
   const [now, setNow] = useState(Date.now);
-  const [note, setNote] = useState("");
+  // Kept while the owner looks elsewhere, or reloads after a conflict.
+  const [note, setNote] = useKept(`${item.id}:note`, "");
   const [error, setError] = useState("");
   const [transfer, setTransfer] = useState(false);
-  const [candidate, setCandidate] = useState("");
+  const [candidate, setCandidate] = useKept(`${item.id}:candidate`, "");
+  /** A reason for a hold is typed. */
+  const [reasoned, setReasoned] = useState(false);
   const [copied, setCopied] = useState("");
   const key = useMemo(
     () => itemKeys(project).get(item.id) ?? item.id.slice(0, 8),
@@ -98,6 +103,7 @@ export function Inspector({
   const fields = fieldsOf(item);
   const keys = useMemo(() => itemKeys(project), [project]);
   const live = lease && Date.parse(lease.until) > now;
+  useRefreshHold(!!note || !!candidate || reasoned || (transfer && !!live));
   const blocked = blockedBy(item, items);
   // An agent's task says so, wherever it opens (B59).
   const mark = agentMark(project, item);
@@ -309,6 +315,7 @@ export function Inspector({
         item.stage !== "Done" && (
           <form
             className="actions"
+            onReset={() => setReasoned(false)}
             onSubmit={async (e) => {
               e.preventDefault();
               const form = e.currentTarget;
@@ -318,6 +325,7 @@ export function Inspector({
           >
             <input
               name="reason"
+              onChange={(e) => setReasoned(!!e.target.value)}
               required
               maxLength={500}
               aria-label="Reason for a hold"

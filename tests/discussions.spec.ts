@@ -1,12 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openProject, projectLinks, view } from "./fixtures/nav";
 
 /* Discussions in a project (PH-12), in the browser demo with synthetic data. */
-const view = (page: Page) => page.locator("main > .page");
-const openFromNow = (page: Page, name: string) =>
-  page.getByRole("region", { name: "Projects" }).getByRole("button", { name, exact: true }).click();
-const links = (page: Page) =>
-  view(page).getByRole("navigation", { name: "More about this project" });
-const visit = (page: Page, name: string) => links(page).getByRole("link", { name }).click();
+const visit = (page: Page, name: string) => projectLinks(page).getByRole("link", { name }).click();
 const thread = (page: Page, subject: string) =>
   view(page).getByRole("region", { name: subject, exact: true });
 const message = (page: Page, n: number) =>
@@ -31,7 +27,7 @@ const subject = "Who owns the airspeed signal?";
 
 async function ask(page: Page, project = "Pocket Synth") {
   await page.goto("/");
-  await openFromNow(page, project);
+  await openProject(page, project);
   await visit(page, "Discussions");
   const d = view(page);
   await expect(d).toContainText("No discussions yet");
@@ -48,7 +44,7 @@ async function ask(page: Page, project = "Pocket Synth") {
 /** Opens the discussion again after the page was reloaded. */
 async function again(page: Page) {
   await page.reload();
-  await openFromNow(page, "Pocket Synth");
+  await openProject(page, "Pocket Synth");
   await visit(page, "Discussions");
   await view(page).getByRole("list", { name: "Discussions" }).getByRole("button").first().click();
 }
@@ -204,7 +200,7 @@ test("a save that could not be confirmed is sent again without a second copy (PH
   await form.getByRole("button", { name: "Create item" }).click();
   await expect(form).toHaveCount(0);
   await expect(t.getByRole("region", { name: "Linked work" }).getByRole("listitem")).toHaveCount(1);
-  await links(page).getByRole("link", { name: "All work (1 open)" }).click();
+  await projectLinks(page).getByRole("link", { name: "All work (1 open)" }).click();
   await expect(view(page).locator(".ticket")).toHaveCount(1);
 });
 
@@ -320,7 +316,7 @@ test("what an agent writes appears while the page is open, and a draft stays (PH
     { project, start, prefs: defaults() },
   );
   await page.goto("/");
-  await openFromNow(page, "Radio");
+  await openProject(page, "Radio");
   await visit(page, "Discussions");
   await view(page).getByRole("list", { name: "Discussions" }).getByRole("button").click();
   const t = thread(page, subject);

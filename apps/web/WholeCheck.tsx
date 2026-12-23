@@ -47,7 +47,6 @@ import {
 } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
 import { aboutOf, useAnswerDesk } from "./Answers";
-import { useNow } from "./Now";
 import { Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
 import {
@@ -72,6 +71,7 @@ import {
 } from "./Requests";
 import { Parts, Said } from "./Said";
 import { age, ago } from "./time";
+import { useNow } from "./useNow";
 
 /** Work done earlier that a check names before "and 4 more". */
 const doneShown = 6;

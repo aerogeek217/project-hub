@@ -2,14 +2,13 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { WorkInput } from "../packages/contracts/work";
+import { expectNeedYou, goTo, openProject, projectLink, ready, view } from "./fixtures/nav";
 import type { TriageDesk } from "./fixtures/triage-desk";
 
 /* What the owner does with reports and ideas (H37, B64). A stubbed desktop answers by the rules
    every write follows, on synthetic projects. */
 const at = new Date(2026, 11, 22, 12);
 const day = 24 * 60;
-const view = (page: Page) => page.locator("main > .page");
-const home = (page: Page) => page.getByRole("banner").getByRole("link", { name: /^Now/ });
 const inbox = (page: Page) => page.getByRole("region", { name: "Requests", exact: true });
 const pane = (page: Page) => inbox(page).getByRole("complementary", { name: "Details" });
 const title = (page: Page) => pane(page).getByRole("heading", { level: 2 });
@@ -102,7 +101,7 @@ async function open(page: Page, d: TriageDesk, width = 1280) {
   await page.setViewportSize({ width, height: 900 });
   await page.goto("/");
   // The page listens for the keys once it has drawn what it loaded.
-  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeVisible();
+  await ready(page);
 }
 async function openTriage(page: Page) {
   await page.keyboard.press("Control+k");
@@ -111,13 +110,6 @@ async function openTriage(page: Page) {
   await palette.getByRole("option", { name: /^Requests/ }).click();
   await tab(page, "Triage").click();
   await expect(tab(page, "Triage")).toHaveAttribute("aria-pressed", "true");
-}
-async function openProject(page: Page, name = "Synth") {
-  await page
-    .getByRole("region", { name: "Projects" })
-    .getByRole("button", { name, exact: true })
-    .click();
-  await expect(view(page)).toHaveAccessibleName(name);
 }
 /** Something else writes while the page is open, and the page sees it at its next look. */
 async function meanwhile(page: Page, write: () => void) {
@@ -144,7 +136,7 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
   d.idea("A second voice", "Two notes at once.", { minutes: -80, agent: "Scout" });
   d.mine("Loose knob", "It turns with no click.", { minutes: -10 });
   await open(page, d);
-  await expect(home(page)).toHaveAccessibleName("Now, 3 need you");
+  await expectNeedYou(page, 3);
   await openTriage(page);
   await expect(tab(page, "Triage")).toHaveText("Triage 3");
   await expect(rows(page)).toHaveText([
@@ -199,7 +191,7 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
   await button(pane(page), /Quiet the supply/).click();
   await expect(after(page)).toContainText("Merged SY-2 into SY-1.");
   await back();
-  await expect(home(page)).toHaveAccessibleName("Now, 3 need you");
+  await expectNeedYou(page, 3);
 });
 
 test("one press does what an agent advised, unless it says something else by then (B64)", async ({
@@ -359,7 +351,7 @@ test("an entry an agent settled while it was open says so, and can go back (B64)
   d.bug("It buzzes", "", { minutes: -80 });
   await open(page, d);
   // A coordinator decides on these, so they are no part of what needs the owner.
-  await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+  await expectNeedYou(page, 0);
   await openTriage(page);
   await expect(tab(page, "Triage")).toHaveText("Triage 0");
   await expect(rows(page)).toHaveText([/Hum at 50 Hz/, /It buzzes/]);
@@ -380,7 +372,7 @@ test("an entry an agent settled while it was open says so, and can go back (B64)
   await expect(pane(page)).toContainText("You put this back, so agents leave it to you.");
   // It is the owner's now.
   await expect(tab(page, "Triage")).toHaveText("Triage 1");
-  await expect(home(page)).toHaveAccessibleName("Now, 1 needs you");
+  await expectNeedYou(page, 1);
 });
 
 test("an entry accepted while it was open says what putting it back leaves waiting (B64)", async ({
@@ -483,7 +475,7 @@ test("everything fits and can be pressed on a narrow page (B64)", async ({ page 
   await button(after(page), "Undo").click();
   await expect(rows(page)).toHaveCount(1);
 
-  await home(page).click();
+  await goTo(page, "Inbox");
   await openProject(page);
   await fits(page, 360);
   await shot(page, "narrow-project");
@@ -497,8 +489,8 @@ test("a project page has the first three, and the tab has them all (B64)", async
   d.decide(scouts, { outcome: "drop", note: "The lamp does it." }, -30, "Scout");
   d.bug("Cold solder", "", { in: d.other });
   await open(page, d);
-  // On Now, many from one project are one thing to look at.
-  await expect(home(page)).toHaveAccessibleName("Now, 2 need you");
+  // On the Inbox, many from one project are one thing to look at.
+  await expectNeedYou(page, 2);
   const needs = view(page).getByRole("list", { name: "Needs you" });
   await expect(needs.getByRole("button")).toHaveText([
     /Triage.*5 reports to look at.*Synth/s,
@@ -537,12 +529,12 @@ test("a project page has the first three, and the tab has them all (B64)", async
   await expect(rows(page)).toHaveCount(4);
   await button(inbox(page), "Show every project").click();
   await expect(rows(page)).toHaveCount(5);
-  // And from Now.
-  await home(page).click();
+  // And from the Inbox.
+  await goTo(page, "Inbox");
   await needs.getByRole("button", { name: /4 reports to look at/ }).click();
   await expect(inbox(page)).toContainText("Only Synth.");
   await expect(rows(page)).toHaveCount(4);
-  await home(page).click();
+  await goTo(page, "Inbox");
   await needs.getByRole("button", { name: /Cold solder/ }).click();
   await expect(title(page)).toHaveText(/Cold solder/);
   await expect(rows(page)).toHaveCount(5);
@@ -556,7 +548,7 @@ test("what waits for a coordinator is quiet, until none has come in a day (B64)"
   d.connect();
   d.bug("Hum at 50 Hz", "", { minutes: -90 });
   await open(page, d);
-  await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+  await expectNeedYou(page, 0);
   await expect(view(page).locator("[data-nav=late]")).toHaveCount(0);
   await openProject(page);
   await expect(onProject(page)).toContainText("What came in waits for a coordinator.");
@@ -564,20 +556,20 @@ test("what waits for a coordinator is quiet, until none has come in a day (B64)"
   await button(onProject(page), "See it").click();
   await expect(rows(page)).toHaveText([/Hum at 50 Hz/]);
 
-  await home(page).click();
+  await goTo(page, "Inbox");
   await meanwhile(page, () => d.idea("A second voice", "", { minutes: -2 * day }));
   const late = "1 idea has waited more than a day for a coordinator.";
   await expect(view(page)).toContainText(late);
-  await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+  await expectNeedYou(page, 0);
   await expect(view(page).locator(".left-waiting [data-tone=wait]")).toHaveCount(0);
   await shot(page, "late");
   await view(page).locator("[data-nav=late]").click();
   await expect(title(page)).toHaveText(/A second voice/);
 
   // With no coordinator connected it is all the owner's.
-  await home(page).click();
+  await goTo(page, "Inbox");
   await meanwhile(page, () => d.connect(false));
-  await expect(home(page)).toHaveAccessibleName("Now, 2 need you");
+  await expectNeedYou(page, 2);
   await expect(view(page)).not.toContainText(late);
   await expect(view(page).getByRole("list", { name: "Needs you" })).toContainText("Hum at 50 Hz");
 });
@@ -640,7 +632,7 @@ test("an answer that fails says so, and says it elsewhere once the owner has lef
   const go = slowly(d);
   await button(pane(page), "Drop").click();
   await expect(pane(page)).toContainText("Your answer is being saved.");
-  await home(page).click();
+  await goTo(page, "Inbox");
   go();
   await expect(bar(page)).toContainText("SY-1");
   await button(bar(page), "Open").click();
@@ -659,9 +651,7 @@ test("an item's panel says where it stands, and brings it back (B64)", async ({ 
   d.decide(hum, { outcome: "merge", into: power }, -10, "");
   await open(page, d);
   await openProject(page);
-  await view(page)
-    .getByRole("link", { name: /^All work/ })
-    .click();
+  await projectLink(page, "All work");
   const ticket = (name: string) => view(page).locator(".ticket").filter({ hasText: name });
   const stands = view(page).locator(".suggestion-row");
   await expect(ticket("A strap")).toContainText("Parked");
@@ -1152,7 +1142,7 @@ for (const width of [1280, 360])
     d.act({ type: "dismiss", id: pop }, -20, "Coordinator");
     await open(page, d, width);
     // It is no news that needs them.
-    await expect(home(page)).toHaveAccessibleName("Now, 0 need you");
+    await expectNeedYou(page, 0);
     await openTriage(page);
     await expect(tab(page, "Triage")).toHaveText("Triage 0");
     await expect(inbox(page)).toContainText("Nothing in triage.");
@@ -1179,7 +1169,7 @@ for (const width of [1280, 360])
     expect(d.item(pop).suggestion).toBe("accepted");
 
     // The project's page has the same, as one quiet line.
-    await home(page).click();
+    await goTo(page, "Inbox");
     await openProject(page);
     await expect(fold.locator("summary")).toHaveText("Decided by agents this week (1)");
     await fold.locator("summary").click();
@@ -1499,7 +1489,7 @@ test("work above and below says what is stuck, before and after it goes back (B6
     "This waits for SY-2, which is still in triage. It can only go on once that is accepted, or if you take that link away.",
   );
   // The project's page says it in the row, where the owner can answer as well.
-  await home(page).click();
+  await goTo(page, "Inbox");
   await openProject(page);
   await expect(
     onProject(page).getByRole("list", { name: "Reports and ideas" }).getByRole("listitem"),

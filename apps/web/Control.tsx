@@ -23,6 +23,7 @@ import { quoted } from "../../packages/core/requests";
 import { rollupOf, rollupWords, tasksOf } from "../../packages/core/rollup";
 import { submitWork } from "./catalog";
 import { Help } from "./Help";
+import { setPaused } from "./pause";
 import { Runs } from "./Runs";
 import { Config } from "./Settings";
 import { AgentWorkSwitch } from "./Shell";
@@ -57,11 +58,18 @@ const errors: Record<string, string> = {
   limited: "Too many requests are open in this project. Nothing was saved.",
 };
 
-/** Pause every agent from anywhere in the app (ADR 0033). */
-export async function setPaused(paused: boolean, update: (state: AccessState) => void) {
-  const next = await window.portfolio?.access({ type: "pause", paused });
-  if (next) update(next);
-  return next?.paused === paused;
+/** How much work the control room would show of some projects: ready, with an agent or waiting for one. */
+export function controlCount(
+  projects: Project[],
+  holds: Map<string, SessionHold[]>,
+  rank: (priority: string) => number,
+  now: number,
+) {
+  const lanes = controlRoom(projects, holds, now, now);
+  return lanes.reduce(
+    (n, l) => n + l.running.length + l.stalled.length + l.returned.length + l.queued,
+    readyToDispatch(projects, rank, now).length,
+  );
 }
 
 /**

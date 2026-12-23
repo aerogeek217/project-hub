@@ -6,6 +6,7 @@ import { harnessOn } from "../../packages/contracts/harness";
 import { display } from "../../packages/contracts/preferences";
 import type { Item, ReviewSetting } from "../../packages/contracts/work";
 import type { OwnerRow } from "../../packages/core/attention";
+import { type Choice, chosenOnly, nothingLeft } from "../../packages/core/choice";
 import { type LeftWaiting, leftWaiting } from "../../packages/core/coordinatorPage";
 import { nextHold } from "../../packages/core/focus";
 import { type SessionHold, sessionRows } from "../../packages/core/harness";
@@ -35,40 +36,25 @@ import { requirementKey } from "../../packages/core/requirements";
 import { rollupWords } from "../../packages/core/rollup";
 import { type EntryRow, triageRows, waitedLong } from "../../packages/core/triagePage";
 import type { useActivity } from "./ClientAccess";
-import { setPaused } from "./Control";
 import { discussed, loadDiscussionsWaiting } from "./catalog";
 import type { HarnessView } from "./Harness";
 import { HoldMark } from "./Hold";
 import type { useInbox } from "./Inbox";
 import { Markdown } from "./Markdown";
+import { setPaused } from "./pause";
 import { Parts } from "./Said";
 import { Config, Mark } from "./Settings";
 import { touchedLabel, useRank } from "./Table";
-import { age } from "./time";
+import { age, agoFrom } from "./time";
 import { LateLine, LeftLine } from "./Waiting";
 
-const tickMs = 15_000;
 const projectsShown = 24;
 const agentStates: AgentState[] = ["working", "waiting", "quiet", "lapsed"];
-export const ago = (at: number, now: number) => {
-  const text = age(at, now);
-  return text === "just now" ? text : `${text} ago`;
-};
-
-/** The clock for ages and quiet agents, moved on every 15 seconds. */
-export function useNow() {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), tickMs);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
 
 const none: Project[] = [];
 /**
  * What needs the owner, what is moving and what landed, computed once for the
- * header, Now and every project page, so they count the same (B58). Needs use
+ * menu, the Inbox and every project page, so they count the same (B58). Needs use
  * the one rule: held requests and dropped notes where the desktop has them,
  * harness sessions where a source is on, then the catalog's reviews, ideas,
  * handoffs and revisits. They change only with those inputs; Moving and Landed
@@ -163,8 +149,29 @@ export function useNowData({
 }
 export type NowData = ReturnType<typeof useNowData>;
 
+/** The same for the chosen projects alone, and how much of what needs the owner that leaves out. */
+export function chosenData(data: NowData, projects: Project[], choice: Choice, now: number) {
+  if (!choice.size) return { data, left: nothingLeft };
+  const needs = chosenOnly(data.needs, choice, (r) => r.projectId);
+  const of = <T extends { project: Project }>(rows: T[]) =>
+    chosenOnly(rows, choice, (r) => r.project.id).rows;
+  return {
+    data: {
+      ...data,
+      needs: needs.rows,
+      triage: of(data.triage),
+      left: of(data.left),
+      late: of(data.late),
+      moves: of(data.moves),
+      sessions: data.sessions && chosenOnly(data.sessions, choice, (r) => r.link?.projectId).rows,
+      done: landed(projects, now, Number.POSITIVE_INFINITY),
+    },
+    left: needs.left,
+  };
+}
+
 /**
- * Now (B58, ADR 0044), Hub's home: what needs you, what is moving and what
+ * The Inbox (B58, ADR 0044, W21), where Hub opens: what needs you, what is moving and what
  * landed, across projects, from data Hub already has. The demo shows a sample
  * question and a sample check beside the catalog's own reviews, ideas and
  * revisits, and says where real ones come from (B60).
@@ -190,9 +197,9 @@ export function Now({
   allWork,
 }: {
   projects: Project[];
-  /** Needs, Moving and Landed as the header counts them. */
+  /** Needs, Moving and Landed, of the chosen projects. */
   data: NowData;
-  /** The clock the header shares. */
+  /** The clock the pages share. */
   now: number;
   activity: ReturnType<typeof useActivity>;
   /** The desktop reports agent activity and can pause agents. */
@@ -235,7 +242,7 @@ export function Now({
   const shownFilter = filters.some((f) => f.id === filter) ? filter : "all";
   const shown = needs.filter((r) => inFilter(r, shownFilter));
   return (
-    <section className="page now" aria-label="Now">
+    <section className="page now" aria-label="Inbox">
       <div className="now-head">
         {crumbs}
         <p className="now-summary">
@@ -576,6 +583,31 @@ function Serves({ project, item }: { project: Project; item: Item }) {
   return keys.length ? <small>For {keys.join(", ")}</small> : null;
 }
 
+/** Agents in the demo, which has none of its own: the work its sample agent holds. */
+export function AgentsDemo({
+  rows,
+  now,
+  open,
+  crumbs,
+}: {
+  rows: MovingRow[];
+  now: number;
+  open: (p: Project, item: string) => void;
+  crumbs: ReactNode;
+}) {
+  return (
+    <section className="page now" aria-label="Agents">
+      <div className="now-head">
+        {crumbs}
+        <p className="now-summary">
+          The agent here is a sample. Your own agents connect to the desktop app.
+        </p>
+      </div>
+      <Moving rows={rows} now={now} open={open} />
+    </section>
+  );
+}
+
 function Moving({
   rows,
   now,
@@ -587,9 +619,7 @@ function Moving({
 }) {
   return (
     <section className="now-moving" aria-labelledby="now-moving">
-      <h2 id="now-moving" tabIndex={-1} data-section="moving">
-        Moving
-      </h2>
+      <h2 id="now-moving">Moving</h2>
       {rows.length ? (
         <div className="now-table">
           <table>
@@ -623,7 +653,9 @@ function Moving({
                     {r.session && <small> · session {r.session.slice(0, 8)}</small>}
                   </td>
                   <td data-label="Tasks">{rollupWords(r.tasks) ?? "No agent tasks"}</td>
-                  <td data-label="Last heard">{r.heard ? ago(Date.parse(r.heard), now) : "—"}</td>
+                  <td data-label="Last heard">
+                    {r.heard ? agoFrom(Date.parse(r.heard), now) : "—"}
+                  </td>
                   <td data-label="State">
                     <span
                       className="now-state"
@@ -714,9 +746,7 @@ function Projects({
   return (
     <section className="now-projects" aria-labelledby="now-projects">
       <div className="now-projects-head">
-        <h2 id="now-projects" tabIndex={-1} data-section="projects">
-          Projects
-        </h2>
+        <h2 id="now-projects">Projects</h2>
         <nav aria-label="Project filters">
           {[
             { id: false, label: "Open", count: open_.length },
@@ -740,7 +770,7 @@ function Projects({
           New project
         </button>
         <button type="button" className="text-link" onClick={allWork}>
-          All work across projects
+          All issues
         </button>
       </div>
       {empty ? (

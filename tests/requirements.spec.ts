@@ -1,13 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
+import { goTo, openProject, view } from "./fixtures/nav";
 import type { RequirementDesk } from "./fixtures/requirements-desk";
 
 /* Requirements on the project page (B62). A stubbed desktop answers by the rules every write
    follows, on a synthetic project. */
 const at = new Date(2026, 11, 22, 12);
-const view = (page: Page) => page.locator("main > .page");
-const home = (page: Page) => page.getByRole("banner").getByRole("link", { name: /^Now/ });
 const region = (page: Page, name: string | RegExp) =>
   view(page).getByRole("region", { name, exact: true });
 const map = (page: Page) => region(page, "Requirements");
@@ -90,10 +89,7 @@ async function open(page: Page, d: RequirementDesk, width = 1280) {
   }, defaults());
   await page.setViewportSize({ width, height: 900 });
   await page.goto("/");
-  await page
-    .getByRole("region", { name: "Projects" })
-    .getByRole("button", { name: "Synth", exact: true })
-    .click();
+  await openProject(page, "Synth");
   await expect(view(page)).toHaveAccessibleName("Synth");
 }
 /** Something else writes while the page is open, and the page sees it at its next look. */
@@ -185,7 +181,7 @@ test("the owner reads a requirement and goes into its work and back (B62)", asyn
   await expect(piece).toContainText("For SY-R1 Stay in tune for an hour");
   await press(piece, "Back to SY-R1");
   await expect(tuned.getByRole("button", { name: /Tune the filter/ })).toBeFocused();
-  // Escape closes one thing at a time, and only then goes back to Now.
+  // Escape closes one thing at a time, and only then goes back to the Inbox.
   await page.keyboard.press("Enter");
   await expect(heading(piece)).toBeFocused();
   await page.keyboard.press("Escape");
@@ -194,7 +190,7 @@ test("the owner reads a requirement and goes into its work and back (B62)", asyn
   await expect(chip(page, "SY-R1")).toBeFocused();
   await expect(tuned).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(view(page)).toHaveAccessibleName("Now");
+  await expect(view(page)).toHaveAccessibleName("Inbox");
 });
 
 test("the owner opens the check of a requirement whose work is ready (B62)", async ({ page }) => {
@@ -765,8 +761,8 @@ test("an answer that fails once the owner is somewhere else is told in the bar (
   d.down = 2;
   let answer = slowly(d);
   await press(proposal(page, "SY-R7"), "Accept SY-R7");
-  await home(page).click();
-  await expect(view(page)).toHaveAccessibleName("Now");
+  await goTo(page, "Inbox");
+  await expect(view(page)).toHaveAccessibleName("Inbox");
   answer();
   await expect(bar(page).getByRole("alert")).toHaveText(`SY-R7 ${lost}Open`);
   await press(bar(page), "Open");
@@ -870,8 +866,8 @@ test("a save refused after the owner has left is told in the bar, which opens it
   let answer = slowly(d);
   await press(edit, "Save");
   await expect(button(edit, "Saving…")).toBeVisible();
-  await home(page).click();
-  await expect(view(page)).toHaveAccessibleName("Now");
+  await goTo(page, "Inbox");
+  await expect(view(page)).toHaveAccessibleName("Inbox");
   await expect(bar(page)).toHaveCount(0);
   answer();
   await expect(bar(page).getByRole("alert")).toHaveText(
@@ -899,7 +895,7 @@ test("a save refused after the owner has left is told in the bar, which opens it
   answer = slowly(d);
   await press(fresh, "Save");
   await expect(button(fresh, "Saving…")).toBeVisible();
-  await home(page).click();
+  await goTo(page, "Inbox");
   answer();
   await expect(bar(page).getByRole("alert")).toContainText(
     "New requirement “Fit in a coat pocket” Hub couldn't confirm that this was saved. What you typed is kept.",
@@ -1271,10 +1267,7 @@ test("requirements work by keyboard at 360 pixels (B62)", async ({ page }) => {
 test("the demo has requirements to try on Macro Pad (B62)", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await page
-    .getByRole("region", { name: "Projects" })
-    .getByRole("button", { name: "Macro Pad", exact: true })
-    .click();
+  await openProject(page, "Macro Pad");
   await expect(map(page).locator(".section-head small")).toHaveText(
     "1 of 3 verified · 1 waiting on you · 1 in work",
   );

@@ -241,7 +241,7 @@ function leavingIn(
     return [{ closable: level === "checkpoints" && !theirs }];
   });
 }
-/** What becomes of it. It stays with coordinators, and Now shows it to the owner until one has settled it. */
+/** What becomes of it. It stays with coordinators, and the Inbox shows it to the owner until one has settled it. */
 function leavingLine(leaves: Leaving[]) {
   const n = leaves.length;
   if (!n) return undefined;
@@ -251,12 +251,12 @@ function leavingLine(leaves: Leaving[]) {
       closable
         ? "may still close it if it's small, and leaves it to you if not"
         : "can't close it any more, only send it back or leave it to you"
-    }. Until then Now shows it to you.`;
+    }. Until then the Inbox shows it to you.`;
   return `${n} finished pieces wait for a coordinator, which ${
     closable
       ? `may still close ${closable === n ? "small ones" : "some of them"}, and leaves the rest to you`
       : "can't close them any more, only send them back or leave them to you"
-  }. Until then Now shows them to you.`;
+  }. Until then the Inbox shows them to you.`;
 }
 /** The same in Settings, for every project that goes by the default, when that changes. */
 export function defaultLine(

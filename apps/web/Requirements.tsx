@@ -67,15 +67,16 @@ import { takenIn } from "../../packages/core/tiers";
 import { trailOf } from "../../packages/core/trail";
 import { alsoReported, entryBecomes, nameOf, readOfEntry } from "../../packages/core/triagePage";
 import { type AnswersApi, useAnswerDesk } from "./Answers";
+import { Avatar } from "./Avatar";
 import { load, submitWork } from "./catalog";
-import { Avatar, firstClick } from "./Focus";
-import { ago } from "./Now";
+import { firstClick } from "./press";
 import { Also, OwnText, onlySpace, PlainText, saving } from "./Requests";
+import { messages } from "./refusals";
 import { Parts, Said } from "./Said";
 import { startOf } from "./Shell";
 import type { After } from "./Triage";
+import { agoFrom } from "./time";
 import { WholeCheck } from "./WholeCheck";
-import { messages } from "./Workspace";
 
 /**
  * Requirements on the project page (B62, ADR 0044): the map, the panel of the
@@ -535,7 +536,7 @@ export function RequirementPanel({
       {proposal && (
         <p className="req-line">
           <bdi>{proposal.by}</bdi> {proposed ? "proposed this" : "proposes a change to it"}{" "}
-          {ago(Date.parse(proposal.at), now)}.{" "}
+          {agoFrom(Date.parse(proposal.at), now)}.{" "}
           {!proposed && (
             <button type="button" className="text-link" onClick={toProposal}>
               Read the change
@@ -988,7 +989,7 @@ function Proposal({
           </h3>
           <small>
             {isNew ? "New requirement" : "Change"} from <bdi>{proposal.by}</bdi> ·{" "}
-            {ago(Date.parse(proposal.at), now)}
+            {agoFrom(Date.parse(proposal.at), now)}
           </small>
         </div>
       </div>

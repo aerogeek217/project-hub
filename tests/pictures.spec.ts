@@ -5,13 +5,11 @@ import type { Project } from "../packages/contracts";
 import type { KeepProblem, PictureProblem, ShownPicture } from "../packages/contracts/pictures";
 import type { PullsResult } from "../packages/contracts/pulls";
 import type { WorkInput } from "../packages/contracts/work";
+import { goTo, openProject, projectLink, ready, view } from "./fixtures/nav";
 
 /* An agent's pictures beside its questions and checks (B61): the demo's two, or a stubbed desktop
    that answers as a test says. Synthetic projects, and pictures drawn in the page. */
 const at = new Date(2026, 11, 22, 12);
-const header = (page: Page) => page.getByRole("banner");
-const home = (page: Page) => header(page).getByRole("link", { name: /^Now/ });
-const view = (page: Page) => page.locator("main > .page");
 const needs = (page: Page) => page.getByRole("list", { name: "Needs you" });
 const inbox = (page: Page) => page.getByRole("region", { name: "Requests" });
 const details = (page: Page) => inbox(page).getByRole("complementary", { name: "Details" });
@@ -292,7 +290,7 @@ async function two() {
   one.act({ type: "close", id, request }, 1);
   return { request, stages: [project, one.p] };
 }
-/** Opens the first check Now lists. */
+/** Opens the first check the Inbox lists. */
 const openCheck = (page: Page) =>
   needs(page)
     .getByRole("button", { name: /Verify/ })
@@ -804,7 +802,7 @@ test("a picture that changed since the pane showed it is shown again there, and 
   await shot(page, "kept-changed");
   // Should Hub's copy be lost one day and the file be another by then, that one isn't marked either.
   await set(page, 1, { changed: true, digest: digest(3), kept: "lost" });
-  await home(page).click();
+  await goTo(page, "Inbox");
   await openCheck(page);
   await page.clock.runFor(500);
   await expect(frames(page).nth(1)).toContainText("Hub's kept copy is damaged.");
@@ -840,8 +838,8 @@ test("a Keep that fails once the dialog has closed says so under the picture, or
   await press(large(page), "Keep");
   await page.keyboard.press("Escape");
   await expect(note).toHaveText("Saving…");
-  await home(page).click();
-  await expect(view(page)).toHaveAccessibleName("Now");
+  await goTo(page, "Inbox");
+  await expect(view(page)).toHaveAccessibleName("Inbox");
   await release(page);
   await expect(bar(page).getByRole("alert")).toContainText(
     "SY-1 · After, “Settings page” Nothing was kept: Hub's space for kept pictures is full.",
@@ -1304,7 +1302,7 @@ test("an agent's review shows them too, and an item's panel reads them once unfo
   one.deliver(id, -60, { verify, images: recorded(pair("Settings page")) });
   await openDesktop(page, [one.p], twoPages);
   // The page listens for the keys once it has drawn what it loaded.
-  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeVisible();
+  await ready(page);
   await page.keyboard.press("Control+k");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await palette.getByRole("combobox").fill("requests");
@@ -1322,14 +1320,8 @@ test("an agent's review shows them too, and an item's panel reads them once unfo
   const note = "The header still overlaps";
   done.one.act({ type: "return", id: done.id, note, request: done.request } as WorkInput, -50);
   await openDesktop(page, [done.one.p], [twoPages[0] as Sent, { problem: "gone" }]);
-  await page
-    .getByRole("region", { name: "Projects" })
-    .getByRole("button", { name: "Synth", exact: true })
-    .click();
-  await view(page)
-    .getByRole("navigation", { name: "More about this project" })
-    .getByRole("link", { name: /^All work/ })
-    .click();
+  await openProject(page, "Synth");
+  await projectLink(page, "All work");
   await view(page).locator(".ticket", { hasText: "Settings page" }).click();
   const panel = view(page).locator(".inspector");
   const fold = panel.getByText("Pictures (2)");
@@ -1344,7 +1336,7 @@ test("an agent's review shows them too, and an item's panel reads them once unfo
     "This picture is gone. Hub deletes pictures 7 days after an answer.",
   );
   await shot(page, "panel");
-  // Back on Now, nothing is left of them.
-  await home(page).click();
+  // Back on the Inbox, nothing is left of them.
+  await goTo(page, "Inbox");
   await expect(page.locator(".pictures")).toHaveCount(0);
 });

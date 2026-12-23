@@ -3,12 +3,12 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { FormDesk } from "./fixtures/form-desk";
+import { goTo, openProject, projectLink, ready, view } from "./fixtures/nav";
 import { chunk } from "./fixtures/pictures";
 
 /* The form where the owner reports a bug or adds an idea (H37, B64). A stubbed desktop answers by
    the rules every write follows. Projects are synthetic, and every picture is made here. */
 const at = new Date(2026, 11, 22, 12);
-const view = (page: Page) => page.locator("main > .page");
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
 const onProject = (page: Page, name: string | RegExp) => view(page).getByRole("region", { name });
 const button = (scope: Locator, name: string | RegExp) =>
@@ -350,17 +350,10 @@ async function open(page: Page, d: FormDesk) {
   });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeVisible();
+  await ready(page);
 }
 const hub = (page: Page, what: keyof Hub, fail?: boolean) =>
   page.evaluate(({ what, fail }) => (window as unknown as Hub)[what](fail), { what, fail });
-async function openProject(page: Page, name = "Synth") {
-  await page
-    .getByRole("region", { name: "Projects" })
-    .getByRole("button", { name, exact: true })
-    .click();
-  await expect(view(page)).toHaveAccessibleName(name);
-}
 /** Opens the form from the project's page, by the button it goes back to. */
 async function start(page: Page, name = "Report bug") {
   await button(view(page), name).click();
@@ -643,13 +636,13 @@ test("what was typed and the pictures are still there when the form was closed (
   await start(page, "Add idea");
   await expect(box(page, "What's the idea?")).toHaveValue("");
   await save(page, "Close");
-  await page.getByRole("banner").getByRole("link", { name: /^Now/ }).click();
+  await goTo(page, "Inbox");
   await openProject(page, "Radio");
   await start(page);
   await expect(what(page)).toHaveValue("");
   await expect(added(page)).toHaveCount(0);
   await save(page, "Cancel");
-  await page.getByRole("banner").getByRole("link", { name: /^Now/ }).click();
+  await goTo(page, "Inbox");
   await openProject(page);
   await start(page);
   await expect(form(page)).toContainText("This is what you had here before. Cancel clears it.");
@@ -991,9 +984,7 @@ test("an idea is kept under Ideas, from the form and from the add box (B64)", as
   await expect(bar(page)).toContainText("Dropped SY-1. You'll find it in All work.");
   await expect(ideas).not.toContainText("A second voice");
   // The table says so as well, whatever their stage is.
-  await view(page)
-    .getByRole("link", { name: /^All work/ })
-    .click();
+  await projectLink(page, "All work");
   await button(view(page), "Table").click();
   const row = (name: string) => view(page).getByRole("row").filter({ hasText: name });
   await expect(row("Tape echo")).toContainText("Parked");
@@ -1032,7 +1023,7 @@ test("the palette reports for the open project, and asks for one when none is op
   await button(bar(page), "Open RA-1").click();
   await expect(view(page)).toContainText("The dial sticks");
 
-  await page.getByRole("banner").getByRole("link", { name: /^Now/ }).click();
+  await goTo(page, "Inbox");
   await openProject(page);
   await command("Add idea");
   await expect(form(page)).toHaveAccessibleName("Add an idea");

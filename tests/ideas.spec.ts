@@ -2,12 +2,12 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { IdeaDesk } from "./fixtures/idea-desk";
+import { more, openProject, projectLink, ready, view } from "./fixtures/nav";
 
 /* One kind of idea in the owner's window (H38, B65): the one list, what can become of a loose
    idea, the form with its project, and what a project says of ideas and of what is planned for
    later. A stubbed desktop answers by the store's rules. Everything in it is made up. */
 const at = new Date(2026, 11, 23, 12);
-const view = (page: Page) => page.locator("main > .page");
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
 const part = (page: Page, name: string | RegExp) => view(page).getByRole("region", { name });
 const button = (scope: Locator, name: string | RegExp) =>
@@ -70,17 +70,11 @@ async function open(page: Page, d: IdeaDesk) {
   });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeVisible();
+  await ready(page);
 }
 async function openIdeas(page: Page) {
-  const header = page.getByRole("banner");
-  await button(header, "More").click();
-  await button(header, "Ideas").click();
+  await more(page, "Ideas");
   await expect(ideas(page)).toBeVisible();
-}
-async function openProject(page: Page, name = "Synth") {
-  await button(page.getByRole("region", { name: "Projects" }), name).click();
-  await expect(view(page)).toHaveAccessibleName(name);
 }
 const parked = (d: IdeaDesk, title: string) => {
   const id = d.idea(title, "", { agent: "" });
@@ -308,9 +302,7 @@ test("the owner makes an idea of planned work nobody has started (B65)", async (
   d.claim(begun, -5);
   await open(page, d);
   await openProject(page);
-  await view(page)
-    .getByRole("link", { name: /^All work/ })
-    .click();
+  await projectLink(page, "All work");
   const panel = view(page).locator(".inspector");
   const ticket = (name: RegExp) => view(page).locator(".ticket").filter({ hasText: name });
   await ticket(/Wire the jack/).click();

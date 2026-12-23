@@ -8,14 +8,12 @@ import type {
   PullsResult,
   SavedPull,
 } from "../packages/contracts/pulls";
+import { goTo, openProject, openRequests, projectLink, view } from "./fixtures/nav";
 
 /* Pull requests beside work and their settings (B67): the demo's sample, or a stubbed desktop that
    answers as a test says. Synthetic data only, and nothing is ever contacted. */
 const noon = Date.parse("2026-12-21T12:00:00Z");
 const minute = 60_000;
-const header = (page: Page) => page.getByRole("banner");
-const home = (page: Page) => header(page).getByRole("link", { name: /^Now/ });
-const view = (page: Page) => page.locator("main > .page");
 const needs = (page: Page) => page.getByRole("list", { name: "Needs you" });
 const inbox = (page: Page) => page.getByRole("region", { name: "Requests", exact: true });
 const details = (page: Page) => inbox(page).getByRole("complementary", { name: "Details" });
@@ -23,17 +21,10 @@ const details = (page: Page) => inbox(page).getByRole("complementary", { name: "
 const pulls = (scope: Locator) => scope.getByRole("region", { name: "Pull requests", exact: true });
 const press = (scope: Locator, name: string) =>
   scope.getByRole("button", { name, exact: true }).click();
-const openProject = (page: Page, name: string) =>
-  page.getByRole("region", { name: "Projects" }).getByRole("button", { name, exact: true }).click();
-const projectLink = (page: Page, name: RegExp) =>
-  view(page)
-    .getByRole("navigation", { name: "More about this project" })
-    .getByRole("link", { name })
-    .click();
 /** Git and GitHub in the project's Details, and its part about pull requests. */
 async function openSettings(page: Page) {
   await openProject(page, "Presets");
-  await projectLink(page, /^Details and locations/);
+  await projectLink(page, "Details and locations");
   await view(page).getByText("Git and GitHub", { exact: true }).click();
   return pulls(view(page));
 }
@@ -239,7 +230,7 @@ const set = (page: Page, github: Partial<Github>) =>
   );
 const asked = (page: Page) => page.evaluate(() => (window as unknown as Stub).asked);
 const reads = async (page: Page) => (await asked(page)).filter((one) => one.type === "check");
-/** Opens the check Now lists, and waits past the moment Hub gives the owner to move on. */
+/** Opens the check the Inbox lists, and waits past the moment Hub gives the owner to move on. */
 async function openCheck(page: Page) {
   await needs(page)
     .getByRole("button", { name: /Verify/ })
@@ -247,17 +238,6 @@ async function openCheck(page: Page) {
     .click();
   await expect.poll(async () => (await asked(page))?.length).not.toBe(0);
   await page.clock.runFor(500);
-}
-
-/** Opens Requests from the palette, with nothing picked. */
-async function openRequests(page: Page) {
-  // The page listens for the keys once it has drawn what it loaded.
-  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeVisible();
-  await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByRole("combobox").fill("requests");
-  await palette.getByRole("option", { name: /^Requests/ }).click();
-  await expect(inbox(page)).toBeVisible();
 }
 
 /* The check */
@@ -817,7 +797,7 @@ test("a check with none says so, and an issue shows nothing until there is one (
   await expect(here).toContainText("Links to another repository, not checked");
 
   // The panel on the project page, and the inspector in All work.
-  await home(page).click();
+  await goTo(page, "Inbox");
   await openProject(page, "Presets");
   const chip = view(page)
     .getByRole("button", { name: /Sort items/ })
@@ -839,7 +819,7 @@ test("a check with none says so, and an issue shows nothing until there is one (
   await chip.click();
   await expect(pulls(panel)).toContainText("Pull request 41 · Merged · Checks passed (3)");
   await shot(page, "project-panel");
-  await projectLink(page, /^All work/);
+  await projectLink(page, "All work");
   await view(page).locator(".ticket", { hasText: "Sort items" }).click();
   await expect(pulls(view(page).locator(".inspector"))).toContainText("Pull request 41 · Merged");
   await shot(page, "inspector");
@@ -1213,8 +1193,8 @@ test("turning it off and removing a key say what is left to do (B67)", async ({ 
   // Opened again, each cause has its own line, and no key is spoken of where only the rest is left.
   const lines = settings.locator(".pulls-notice");
   const reopen = async () => {
-    await projectLink(page, /^History/);
-    await projectLink(page, /^Details and locations/);
+    await projectLink(page, "History");
+    await projectLink(page, "Details and locations");
     await view(page).getByText("Git and GitHub", { exact: true }).click();
   };
   await reopen();

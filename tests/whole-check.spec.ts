@@ -2,16 +2,14 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { WorkInput } from "../packages/contracts/work";
+import { expectNeedYou, goTo, view } from "./fixtures/nav";
 import type { WholeCheckDesk } from "./fixtures/whole-check-desk";
 
-/* Checking a whole requirement, and requirements on Now and elsewhere (B62). A stubbed desktop
+/* Checking a whole requirement, and requirements on the Inbox and elsewhere (B62). A stubbed desktop
    answers by the rules every write follows, on a synthetic project. */
 const at = new Date(2026, 11, 22, 12);
-const header = (page: Page) => page.getByRole("banner");
-const home = (page: Page) => header(page).getByRole("link", { name: /^Now/ });
-const view = (page: Page) => page.locator("main > .page");
 const region = (page: Page, name: string) => view(page).getByRole("region", { name });
-/** What needs the owner, on Now. */
+/** What needs the owner, on the Inbox. */
 const need = (page: Page, text: string | RegExp) =>
   page.getByRole("list", { name: "Needs you" }).getByRole("button").filter({ hasText: text });
 const inbox = (page: Page) => page.getByRole("region", { name: "Requests", exact: true });
@@ -80,7 +78,7 @@ async function desk() {
   );
   return new module.WholeCheckDesk(at);
 }
-/** Opens Now, with a desktop that keeps the project in the fixture and has no picture to show. */
+/** Opens the Inbox, with a desktop that keeps the project in the fixture and has no picture to show. */
 async function open(page: Page, d: WholeCheckDesk, width = 1280, height = 900) {
   const { defaults } = await import("../packages/contracts/preferences");
   await page.clock.install({ time: at });
@@ -137,7 +135,7 @@ test("the owner passes a requirement made of three pieces with one answer (B62)"
   const d = await desk();
   const { tune, checks } = d.three();
   await open(page, d);
-  await expect(home(page)).toHaveAccessibleName("Now, 1 needs you");
+  await expectNeedYou(page, 1);
   await need(page, "Stay in tune for an hour").click();
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page)).toContainText("Synth · SY-R1 · Builder and Third");
@@ -189,7 +187,7 @@ test("the owner passes a requirement made of three pieces with one answer (B62)"
 
   // The desktop wrote it a minute later than it is here, so let that pass.
   await page.clock.runFor(90_000);
-  await home(page).click();
+  await goTo(page, "Inbox");
   await expect(region(page, "Landed this week").getByRole("listitem")).toHaveText([
     /SY-R1 Stay in tune for an hour.*Synth · Verified by you · 3 pieces of work · Today/s,
   ]);
@@ -1298,7 +1296,7 @@ test("the answer moves the page only when it hides what has the focus (B62)", as
   await expect(pane(page).getByLabel(what)).toBeFocused();
   // Another page has all of the window again.
   expect(await kept()).toMatch(/^[1-9]\d*px$/);
-  await home(page).click();
+  await goTo(page, "Inbox");
   await expect(region(page, "Needs you")).toBeVisible();
   expect(await kept()).toBe("");
 });
@@ -1421,7 +1419,7 @@ test("what an agent says stays its own words, never a link or Hub's (B62)", asyn
   await expect(pane(page).locator(".whole-reports small")).toHaveText("Builder says it's met");
 });
 
-test("Now shows checks, proposals and how much is verified (B62)", async ({ page }) => {
+test("the Inbox shows checks, proposals and how much is verified (B62)", async ({ page }) => {
   const d = await desk();
   const { tune } = d.three();
   const quiet = d.need("Quiet when idle");
@@ -1432,7 +1430,7 @@ test("Now shows checks, proposals and how much is verified (B62)", async ({ page
   d.send(d.piece("Sleep when idle", [day]), "Builder", -15);
   const cold = d.propose({ title: "Start below freezing" }, "**Two** people asked for it.");
   await open(page, d);
-  await expect(home(page)).toHaveAccessibleName("Now, 3 need you");
+  await expectNeedYou(page, 3);
   const list = page.getByRole("list", { name: "Needs you" }).getByRole("listitem");
   await expect(list).toHaveText([
     /Verify.*Stay in tune for an hour.*Synth · SY-R1 · Builder and Third.*3 pieces/s,
@@ -1500,7 +1498,7 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   await page.keyboard.press("Escape");
   await expect(button(inspector, "Check it whole")).toBeFocused();
   // With more work to come it can't, and the piece's own Pass is the main one again.
-  await home(page).click();
+  await goTo(page, "Inbox");
   await meanwhile(page, () => d.link(extra, tune, "Coordinator", 1));
   await find("sy-1");
   await page.keyboard.press("Enter");

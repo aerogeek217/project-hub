@@ -531,7 +531,7 @@ export function Settings({
   );
 }
 
-/** A manual snapshot of the catalog, moved here from the header (B58). */
+/** A manual snapshot of the catalog (B58). */
 function Backup() {
   const [state, set] = useState("");
   async function save() {

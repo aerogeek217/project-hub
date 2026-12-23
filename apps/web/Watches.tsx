@@ -15,8 +15,8 @@ function summary(root: WatchRoot) {
     .join(" · ");
 }
 /**
- * Polls watched folders while Hub is open. Portfolio lists every watch; Now
- * shows only the ones with new matches (B58).
+ * Polls watched folders while Hub is open. Projects lists every watch; the
+ * Inbox shows only the ones with new matches (B58).
  */
 export function Watch({ open, fresh }: { open: (id: string) => void; fresh?: boolean }) {
   const [roots, set] = useState<WatchRoot[]>([]);
@@ -93,8 +93,8 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
         <h3>
           Watched folders{" "}
           <Help label="About watched folders">
-            Hub scans while the portfolio is open. Review matches before importing. Use the folder
-            menu during review to save or reset rules for each location.
+            Hub scans while it is open. Review matches before importing. Use the folder menu during
+            review to save or reset rules for each location.
           </Help>
         </h3>
         <button className="soft" type="button" onClick={() => run({ action: "watch" })}>

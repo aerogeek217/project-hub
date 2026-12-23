@@ -55,7 +55,6 @@ import {
   PlanView,
   QuickAdd,
   useAct,
-  useFocus,
 } from "./Focus";
 import { Groomed } from "./Groomed";
 import { SessionsPanel } from "./Harness";
@@ -64,7 +63,6 @@ import { describeLaunch, Launches } from "./Launches";
 import { ChecksButton } from "./Levels";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
-import { ago } from "./Now";
 import { OperationsView } from "./Operations";
 import type { Destination } from "./Planning";
 import { Pulls } from "./Pulls";
@@ -81,6 +79,7 @@ import {
   spot,
   useSend,
 } from "./Requirements";
+import { HoldRefresh } from "./refreshHold";
 import { SessionPanel } from "./Session";
 import { ItemSession, type Sync } from "./SessionBoard";
 import { Config, Mark } from "./Settings";
@@ -95,13 +94,15 @@ import {
 } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
 import { TriageSection } from "./Triage";
+import { agoFrom } from "./time";
+import { useFocus } from "./useFocus";
 import { LeftLine } from "./Waiting";
 import { Workspace } from "./Workspace";
 
 type ProjectPageState = Extract<Page, { kind: "project" }>;
 /** Chips shown per area before "n more" opens the whole area. */
 const chipsShown = 12;
-/** Needs shown in the strip before a link to the rest on Now. */
+/** Needs shown in the strip before a link to the rest in the Inbox. */
 const needsShown = 5;
 const historyShown = 50;
 
@@ -125,6 +126,7 @@ export function ProjectPage({
   openNeed,
   openLeft,
   openTriage,
+  openNeeds,
   projects,
   sync,
   agentWork,
@@ -141,7 +143,7 @@ export function ProjectPage({
   page: ProjectPageState;
   nav: Navigation;
   path: Crumb[];
-  /** Needs you across projects, as the header and Now count them; the strip shows this project's. */
+  /** Needs you across projects, as the menu and the Inbox count them; the strip shows this project's. */
   needs: NeedRow[];
   /** What waits in triage, for whoever it is, across projects (B64). */
   triage: TriageRow[];
@@ -149,12 +151,14 @@ export function ProjectPage({
   left: LeftWaiting[];
   /** Reports and ideas no coordinator has come for (B64). */
   late: EntryRow[];
-  /** The clock the header and Now share. */
+  /** The clock the pages share. */
   now: number;
   openNeed: (row: NeedRow) => void;
   openLeft: (first: LeftWaiting) => void;
   /** Opens the Triage tab on this project's entries, or on one of them. */
   openTriage: (row?: EntryRow) => void;
+  /** Opens the Inbox, for what the strip has no room for. */
+  openNeeds: () => void;
   /** All of them, for a discussion shared between two (PH-14). */
   projects: readonly Project[];
   /** When Hub last answered this window, in the app (PH-5). */
@@ -299,6 +303,8 @@ export function ProjectPage({
       </div>
       {view ? (
         <>
+          {/* Their forms are in many places, so these two hold it for as long as they are open. */}
+          {(view === "details" || view === "tools") && <HoldRefresh />}
           <ProjectLinks top current={view} counts={counts} show={show} />
           <div className="project-sub">{sub}</div>
         </>
@@ -315,6 +321,7 @@ export function ProjectPage({
           openNeed={openNeed}
           openLeft={openLeft}
           openTriage={openTriage}
+          openNeeds={openNeeds}
           openItem={openItem}
           sync={sync}
           agentWork={agentWork}
@@ -339,6 +346,7 @@ function Overview({
   openNeed,
   openLeft,
   openTriage,
+  openNeeds,
   openItem,
   sync,
   agentWork,
@@ -357,6 +365,7 @@ function Overview({
   openNeed: (row: NeedRow) => void;
   openLeft: (first: LeftWaiting) => void;
   openTriage: (row?: EntryRow) => void;
+  openNeeds: () => void;
   openItem: (item: string) => void;
   sync?: Sync | undefined;
   agentWork: boolean;
@@ -368,7 +377,7 @@ function Overview({
   const { items } = useMemo(() => workspace(project), [project]);
   const keys = useMemo(() => itemKeys(project), [project]);
   const work = useAct(project, update);
-  // The same rows and count as Needs you on Now, for this project alone.
+  // The same rows and count as Needs you in the Inbox, for this project alone.
   const here = useMemo(() => needs.filter((r) => r.projectId === project.id), [needs, project]);
   const progress = useMemo(
     () => inWork(project, data.areas, now, data.sessions),
@@ -555,7 +564,7 @@ function Overview({
             ))}
           </ul>
           {here.length > needsShown && (
-            <button type="button" className="text-link" onClick={() => nav.go({ kind: "now" })}>
+            <button type="button" className="text-link" onClick={openNeeds}>
               {here.length - needsShown} more in Needs you
             </button>
           )}
@@ -1136,7 +1145,7 @@ function InWork({
                     <small>{rollupWords(r.rollup) ?? "No agent tasks"}</small>
                   </span>
                   <small className="inwork-heard">
-                    {r.heard ? `Heard ${ago(Date.parse(r.heard), now)}` : ""}
+                    {r.heard ? `Heard ${agoFrom(Date.parse(r.heard), now)}` : ""}
                   </small>
                   <span className="inwork-state" data-tone={r.wait ? "wait" : undefined}>
                     {r.text}

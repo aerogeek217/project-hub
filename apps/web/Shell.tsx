@@ -1,5 +1,13 @@
 import { ArrowLeft, Command, FileText, FolderKanban, ListChecks, StickyNote } from "lucide-react";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import type { DocHit } from "../../packages/contracts/docs";
 import type { Item } from "../../packages/contracts/work";
@@ -22,7 +30,7 @@ export type ProjectView =
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =
-  /** The grid, table and board, under More since Now became home (B58). */
+  /** Projects in the menu: the grid, table and board. */
   | { kind: "portfolio" }
   | {
       kind: "project";
@@ -73,16 +81,29 @@ export type Page =
         | "all"
         | "agents"
         | "spots";
-      /** A row to open selected and focused, as Now opens a request (B58). */
+      /** A row to open selected and focused, as the Inbox opens a request (B58). */
       id?: string;
       /** On Triage: the only project whose entries it lists, by its ID (B64). */
       project?: string;
       /** Set anew to open the same page on a row again, as the answer bar does (B60). */
       again?: number;
     }
+  /** Every discussion, across projects (W21). */
+  | { kind: "messages" }
+  /** Inbox in the menu. */
   | { kind: "now"; filter?: NeedFilter };
-/** A section of Now the header and palette can open: what needs you, its project list or what is moving. */
-export type NowSection = "needs" | "projects" | "moving";
+/** The pages the menu has an entry for (W21). */
+export type MenuPage = "now" | "agents" | "issues" | "portfolio" | "messages";
+/** The menu entry a page stands under. */
+export function menuOf(page: Page): MenuPage {
+  if (page.kind === "project" || (page.kind === "agents" && page.projectId)) return "portfolio";
+  return page.kind === "inbox" ? "now" : page.kind;
+}
+/** Whether it is that entry's own page, and not one that belongs to it. */
+export const isMenuPage = (page: Page) =>
+  page.kind === menuOf(page) && !(page.kind === "agents" && page.projectId);
+/** A section of the Inbox the palette can open. */
+export type NowSection = "needs";
 
 type Entry = { page: Page; opener: Element | null; nav: string | null; scroll: number };
 const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
@@ -93,7 +114,8 @@ export const startOf = (row: Element) =>
 /**
  * In-memory Back stack. No URL routes, so the desktop navigation lock is unchanged.
  * Going back restores the scroll position and focuses the control that opened the page.
- * Hub opens on Now (B58) and leaves focus where the browser puts it until the owner moves.
+ * Hub opens on the Inbox, at its top, and leaves focus where the browser puts it until the
+ * owner moves (W21).
  */
 export function useNavigation() {
   const [page, setPage] = useState<Page>({ kind: "now" });
@@ -104,7 +126,9 @@ export function useNavigation() {
   const [depth, setDepth] = useState(0);
   /** A change within the page, such as a tab: no Back entry and no focus move. */
   const still = useRef(false);
-  /** The section of Now that home() opens. */
+  /** How the owner left each page of the menu. */
+  const left = useRef(new Map<MenuPage, Entry>());
+  /** The section that open() goes to. */
   const section = useRef<NowSection | null>(null);
   const mounted = useRef(false);
   function replace(next: Page) {
@@ -145,19 +169,40 @@ export function useNavigation() {
     setDepth(trail.current.length);
     setPage(entry.page);
   }
+  /** Goes to the top of the page that is open, which then has nothing behind it. */
+  function top() {
+    trail.current = [];
+    setDepth(0);
+    window.scrollTo(0, 0);
+    document.querySelector<HTMLElement>("[data-page-focus]")?.focus({ preventScroll: true });
+  }
   /**
-   * Home is Now, with a clear Back stack. With a section it opens there;
-   * without one it returns to where the owner left Now.
+   * Opens a page of the menu with a clear Back stack, as the owner left it, or at its top when
+   * it is the page they are on (W21). With a section it opens there.
    */
-  function home(to?: NowSection) {
-    const first = trail.current.find((e) => e.page.kind === "now");
+  function open(next: MenuPage | Page, to?: NowSection) {
+    const kind = typeof next === "string" ? next : menuOf(next);
+    const here = kept.current ?? page;
+    for (const entry of [
+      ...trail.current,
+      { page: here, opener: null, nav: null, scroll: window.scrollY },
+    ])
+      if (isMenuPage(entry.page)) left.current.set(menuOf(entry.page), entry);
+    const at = isMenuPage(page) && page.kind === kind;
+    if (at && !to && (typeof next === "string" || same(next, page))) return top();
+    const had = left.current.get(kind);
+    const entry = !at && had && (typeof next === "string" || same(had.page, next)) ? had : null;
     trail.current = [];
     kept.current = undefined;
-    restore.current = to ? null : (first ?? null);
+    restore.current = to ? null : entry;
     section.current = to ?? null;
     setDepth(0);
-    setPage({ kind: "now" });
+    setPage(typeof next === "string" ? (entry?.page ?? { kind: next }) : next);
   }
+  // Before the page is drawn, so that nobody sees it jump. Hub itself opens at the top.
+  useLayoutEffect(() => {
+    if (!still.current && !section.current) window.scrollTo(0, restore.current?.scroll ?? 0);
+  }, [page]);
   useEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
@@ -180,6 +225,7 @@ export function useNavigation() {
       }
     }
     if (entry) {
+      // Again, for a page that had to work out its rows first.
       window.scrollTo(0, entry.scroll);
       const target =
         entry.opener?.isConnected && entry.opener instanceof HTMLElement
@@ -195,19 +241,22 @@ export function useNavigation() {
       return;
     }
     window.scrollTo(0, 0);
-    // A page may name what takes focus first, such as the request Now opened; else its heading.
+    // A page may name what takes focus first, such as the request the Inbox opened; else its heading.
     const first = document.querySelector<HTMLElement>("[data-initial-focus]");
     if (first) first.focus();
     else document.querySelector<HTMLElement>("[data-page-focus]")?.focus({ preventScroll: true });
   }, [page]);
   /** The page Back would return to. */
   const previous = () => trail.current.at(-1)?.page;
-  return { page, go, keep, replace, back, home, previous, canGoBack: depth > 0 };
+  return { page, go, keep, replace, back, open, previous, canGoBack: depth > 0 };
 }
 export type Navigation = ReturnType<typeof useNavigation>;
 
 export type Crumb = { label: string; onClick?: () => void };
-/** Back, then the path to the current page, which is the page heading. */
+/**
+ * Back, then the path to the current page, which is the page heading. A page of the menu has
+ * neither: it is a plain heading (W21).
+ */
 export function Crumbs({
   path,
   current,
@@ -219,6 +268,18 @@ export function Crumbs({
   back?: () => void;
   children?: ReactNode;
 }) {
+  const heading = (
+    <h1 tabIndex={-1} data-page-focus>
+      {current}
+    </h1>
+  );
+  if (!path.length)
+    return (
+      <div className="crumbs">
+        {heading}
+        {children}
+      </div>
+    );
   return (
     <div className="crumbs">
       {back && (
@@ -239,11 +300,7 @@ export function Crumbs({
               )}
             </li>
           ))}
-          <li aria-current="page">
-            <h1 tabIndex={-1} data-page-focus>
-              {current}
-            </h1>
-          </li>
+          <li aria-current="page">{heading}</li>
         </ol>
       </nav>
       {children}
@@ -270,8 +327,11 @@ export function AgentWorkSwitch({
   );
 }
 
-/** `hint` says what kind of thing it is, when that isn't a command. */
-export type PaletteCommand = { label: string; hint?: string; run: () => void };
+/**
+ * `hint` says what kind of thing it is, when that isn't a command. `also` holds other words
+ * that find it, such as the name a page had before.
+ */
+export type PaletteCommand = { label: string; hint?: string; also?: string; run: () => void };
 /** Doc and note rows the palette shows after projects and items (B66). */
 const docRowsShown = 4;
 /** Projects and items listed at most; the list scrolls, so a bare prefix such as "AI-" shows plenty. */
@@ -421,7 +481,7 @@ export function Palette({
       : [];
     const matching = commands
       .filter((c) => {
-        const said = `${c.label} ${c.hint ?? ""}`.toLowerCase();
+        const said = `${c.label} ${c.hint ?? ""} ${c.also ?? ""}`.toLowerCase();
         return words.every((w) => said.includes(w));
       })
       .map((c, i) => ({

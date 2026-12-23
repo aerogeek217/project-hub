@@ -1,9 +1,8 @@
-import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
-import { runnerImport } from "vite";
+import { openHub } from "./fixtures/hub-page";
+import { projectLink, view } from "./fixtures/nav";
 
 /* What waits on the owner in discussions (PH-15), with a synthetic catalog behind the bridge. */
-const view = (page: Page) => page.locator("main > .page");
 const start = {
   type: "start",
   kind: "decision",
@@ -12,48 +11,13 @@ const start = {
   to: { kind: "Owner" },
   audience: "project",
 };
-async function open(page: Page, size = { width: 1280, height: 900 }) {
-  const { module } = await runnerImport<typeof import("./fixtures/discussions")>(
-    fileURLToPath(new URL("./fixtures/discussions.ts", import.meta.url)),
-  );
-  const { module: prefs } = await runnerImport<typeof import("../packages/contracts/preferences")>(
-    fileURLToPath(new URL("../packages/contracts/preferences.ts", import.meta.url)),
-  );
-  const hub = await module.hub();
-  await page.exposeFunction("hubList", () => hub.list());
-  await page.exposeFunction("hubDiscuss", (input: unknown) => hub.discuss(input));
-  await page.exposeFunction("hubWaiting", () => hub.waiting());
-  await page.exposeFunction("hubAccess", () => ({
-    grants: hub.grants.map((name) => ({ id: name, name, started: 0 })),
-    events: [],
-    changes: hub.changes(),
-  }));
-  await page.addInitScript((prefs) => {
-    const hub = window as unknown as Record<string, (input?: unknown) => Promise<unknown>>;
-    Object.assign(window, {
-      portfolio: {
-        list: () => hub.hubList?.(),
-        planning: async () => [],
-        preferences: async () => prefs,
-        checkLocations: async () => ({}),
-        usage: async () => 0,
-        discover: async () => ({ kind: "watches", roots: [] }),
-        inbox: async () => ({ state: { pending: [] } }),
-        access: () => hub.hubAccess?.(),
-        discuss: (input: unknown) => hub.hubDiscuss?.(input),
-        discussionsWaiting: () => hub.hubWaiting?.(),
-      },
-    });
-  }, prefs.defaults());
-  await page.setViewportSize(size);
-  await page.goto("/");
-  return hub;
-}
+const open = (page: Page, size?: { width: number; height: number }) =>
+  openHub(page, size ? { size } : {});
 const needs = (page: Page) => view(page).getByRole("list", { name: "Needs you" });
 const message = (page: Page, n: number) =>
   view(page).getByRole("article", { name: `Message ${n}`, exact: true });
 
-test("a decision put to the owner is on Now, opens at its message and goes when settled (PH-15)", async ({
+test("a decision put to the owner is on the Inbox, opens at its message and goes when settled (PH-15)", async ({
   page,
 }) => {
   const hub = await open(page);
@@ -120,10 +84,7 @@ test("a thread shows how far a message got, and the owner follows or mutes it (P
     .getByRole("button", { name: "Radio" })
     .first()
     .click();
-  await view(page)
-    .getByRole("navigation", { name: "More about this project" })
-    .getByRole("link", { name: "Discussions" })
-    .click();
+  await projectLink(page, "Discussions");
   const list = view(page).getByRole("list", { name: "Discussions" });
   await list.getByRole("button", { name: /Bus moved/ }).click();
   // Systems has not been in the project, and only an open grant says it is known.
