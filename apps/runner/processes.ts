@@ -158,17 +158,26 @@ const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** Two readings of one start can differ by a second, since the system rounds them. */
 export const sameStart = (a: number, b: number) => Math.abs(a - b) <= 2000;
 
-/** When a process was started, to tell it from a later one with the same number. */
+/**
+ * When a running process was started, to tell it from a later one with the same number. One that
+ * has ended is still listed until the system clears it away (state Z), and doesn't run any more.
+ */
 export async function startedAt(pid: number): Promise<number | undefined> {
   if (!Number.isSafeInteger(pid) || pid <= 1) return undefined;
-  const out = windows
-    ? await quietly("powershell.exe", [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`,
-      ])
-    : `${(await quietly("ps", ["-o", "lstart=", "-p", String(pid)])).trim()} UTC`;
+  let out: string;
+  if (windows)
+    out = await quietly("powershell.exe", [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`,
+    ]);
+  else {
+    const listed = await quietly("ps", ["-o", "stat=,lstart=", "-p", String(pid)]);
+    const [state = "", ...began] = listed.trim().split(/\s+/);
+    if (state.startsWith("Z")) return undefined;
+    out = `${began.join(" ")} UTC`;
+  }
   const at = Date.parse(out.trim());
   return Number.isNaN(at) ? undefined : at;
 }

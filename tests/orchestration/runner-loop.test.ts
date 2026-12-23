@@ -1,3 +1,4 @@
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -238,6 +239,29 @@ trial(
     await runner.pass();
     expect(w.reports.runs()).toHaveLength(4);
     expect(runner.state.runs[0]?.tries).toBe(0);
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "a program that has ended doesn't count as running while the system still lists it (B122)",
+  async () => {
+    // The first one ends after a second, and what has taken its parent's place never clears it away.
+    const parent = spawn("sh", ["-c", "sleep 1 & echo $!; exec sleep 60"], {
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    try {
+      const said = await new Promise((done) => parent.stdout.once("data", done));
+      const ended = Number(String(said));
+      const listed = () =>
+        execFileSync("ps", ["-o", "stat=", "-p", String(ended)], { encoding: "utf8" }).trim();
+      await until(() => listed().startsWith("Z"));
+      expect(await system.startedAt(ended)).toBeUndefined();
+      expect(listed()).toMatch(/^Z/);
+      const began = await system.startedAt(parent.pid ?? 0);
+      expect(Math.abs((began ?? 0) - Date.now())).toBeLessThan(60_000);
+    } finally {
+      parent.kill("SIGKILL");
+    }
   },
 );
 
