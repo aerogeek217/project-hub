@@ -313,7 +313,8 @@ test("a text names every key and ID that stands in it, however it is written (B6
     "PS-2/3/4",
     "PS-2, 3, or 4",
     "PS-2 to 4",
-    "PS-2 \u2013 4",
+    "PS-2\u20134",
+    "ps-2-4",
     "ps-2..4",
   ])
     expect(found(`Do ${list} first.`), list).toEqual(["PS-2", "PS-3", "PS-4"]);
@@ -321,6 +322,17 @@ test("a text names every key and ID that stands in it, however it is written (B6
     ...["PS-2", "PS-3", "PS-4", "PS-7", "PS-8", "PS-10"],
   ]);
   expect(found("PS-2, 3.5 mm, and PS-3 for 4 hours")).toEqual(["PS-2", "PS-3"]);
+  expect(found("PS-2 \u2013 PS-4.")).toEqual(["PS-2", "PS-3", "PS-4"]);
+  // A dash that goes on with a sentence, a branch or a file name makes no range.
+  for (const one of [
+    "PS-2 - 40 tests pass",
+    "PS-2 \u2014 40 tests pass",
+    "branch ps-2-40-steps",
+    "PS-2-2026-12-23.png",
+    "PS-2-4.png",
+    "PS-2-4_after",
+  ])
+    expect(found(one), one).toEqual(["PS-2"]);
   expect(found("PS-1 to 999999")).toEqual(["PS-1", "PS-999999"]);
   // Not what only looks like one.
   expect(found("PS-02 PS-2a PS-0 P-2 PS 2 PS-1234567 TOOLONG-2 2026-12-23")).toEqual([]);
@@ -330,7 +342,18 @@ test("a text names every key and ID that stands in it, however it is written (B6
     found(text);
     return performance.now() - from;
   };
-  for (const part of ["a", "ab-", "PS-1", "0f3a9b1c-", "- ", "PS-1, ", "PS-1, 2, ", ", 2"])
+  for (const part of [
+    "a",
+    "ab-",
+    "PS-1",
+    "0f3a9b1c-",
+    "- ",
+    "PS-1, ",
+    "PS-1, 2, ",
+    ", 2",
+    "PS-1-2",
+    "-2",
+  ])
     expect(time(part.repeat(400_000 / part.length))).toBeLessThan(1000);
 });
 

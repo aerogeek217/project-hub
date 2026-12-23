@@ -74,9 +74,13 @@ export function parseKey(value: string) {
  */
 const named =
   /(?<![a-z0-9])(?:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})|([a-z][a-z0-9]{1,5})[-\u2010-\u2013]([1-9][0-9]{0,5}))(?![a-z0-9])/gi;
-/** What goes on after a key: another number, or the end of a range, as in "PS-2, 3 and 4 to 6". */
+/**
+ * What goes on after a key: another number, or the end of a range, as in "PS-2, 3 and 4 to 6". A
+ * dash makes a range before a whole key, or between two numbers with nothing around it: "PS-2 - 40
+ * tests pass" and "ps-2-40-steps" name one item.
+ */
 const more =
-  /[ \t]{0,2}(?:(to|through|[-\u2010-\u2014]|\.{2,3})|,? ?(?:and|or)|[,/&+])[ \t]{0,2}([a-z][a-z0-9]{1,5}[-\u2010-\u2013])?([1-9][0-9]{0,5})(?![a-z0-9]|\.\d)/iy;
+  /[ \t]{0,2}(?:(to|through|\.{2,3}|[-\u2010-\u2014](?=[ \t]{0,2}[a-z])|(?<![ \t])[-\u2010-\u2014](?=[0-9]{1,6}(?![\w\u2010-\u2014-]|\.\w)))|,? ?(?:and|or)|[,/&+])[ \t]{0,2}([a-z][a-z0-9]{1,5}[-\u2010-\u2013])?([1-9][0-9]{0,5})(?![a-z0-9]|\.\d)/iy;
 /** A longer range than this is no list of work somebody has in mind. */
 const longest = 100;
 export function* namesIn(text: string): Generator<string | { prefix: string; number: number }> {

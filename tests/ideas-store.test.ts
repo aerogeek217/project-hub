@@ -697,6 +697,10 @@ test("what is written of an area elsewhere says nothing of the ideas in it", asy
   const voice = write(id, later("A fifth voice", { parent: area }));
   const key = itemKeys(store.get(id) as Project).get(area);
   write(lamp, issue("Print the case", { description: `The rest of ${key} (${area}) can wait` }));
+  // A text with its key can be as long as an ID, and still only mentions it.
+  const work = write(id, issue("Order the keys"));
+  const note = `See ${key} for the rest of it`.padEnd(area.length, ".");
+  write(id, { type: "comment", id: work, note });
   store.close();
   older(path, 35);
   const upgraded = await openCatalog(path);

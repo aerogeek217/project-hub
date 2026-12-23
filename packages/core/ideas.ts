@@ -89,7 +89,7 @@ export function plainLater(
       const key = typeof name === "string" ? undefined : name;
       const id = key ? prefixes.has(key.prefix) && numbers.get(key.number) : name;
       if (typeof id === "string" && id !== own && items.has(id))
-        (text.length === id.length ? planned : spoken).add(id);
+        (!key && text.length === id.length ? planned : spoken).add(id);
     }
   };
   /** What the project says of itself is in every entry again, so each text of that is read once. */
