@@ -373,6 +373,14 @@ test("the keys move, reach the answer and the no, and never answer (W22)", async
   await expect(row(page, "Plan for")).toBeFocused();
   await page.keyboard.press("a");
   await expect(bar(page).getByRole("button", { name: "Approve the plan" })).toBeFocused();
+  // Escape goes back to the button, from where the keys work on.
+  await page.keyboard.press("k");
+  await page.keyboard.press("d");
+  await page.keyboard.type("no");
+  await page.keyboard.press("Escape");
+  await expect(bar(page).getByRole("button", { name: "Deny…" })).toBeFocused();
+  await page.keyboard.press("j");
+  await expect(title(page)).toHaveText("Plan for the second key layer");
   await page.keyboard.press("d");
   const no = pane(page).getByLabel("What should be different?");
   await expect(no).toBeFocused();
@@ -460,6 +468,18 @@ test("on a narrow page the list and what is open take turns, and nothing is too 
   await expect(title(page)).toHaveText("Which filter should the synth start with?");
   await page.keyboard.press("Escape");
   await expect(row(page, "Which filter")).toBeFocused();
+  // An issue covers the Inbox here, so the keys leave that alone after an answer in it.
+  await openRow(page, "Speed control");
+  await pane(page).locator(".ip-key").click();
+  const checks = await fold(page, "Requests and checks");
+  await checks.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(answers(page).getByRole("button", { name: "Undo" })).toBeFocused();
+  const behind = () => page.locator(".inbox-detail h2").first().textContent();
+  const was = await behind();
+  await page.keyboard.press("k");
+  await page.waitForTimeout(200);
+  expect(await behind()).toBe(was);
+  await expect(answers(page).getByRole("button", { name: "Undo" })).toBeFocused();
 });
 
 test("the last answer leaves it empty, and what comes then takes no focus (W22)", async ({
@@ -500,6 +520,7 @@ test("a reply that doesn't answer a question leaves it in the list (W22)", async
   await expect(did(page)).toContainText("The question still waits for you.");
   await expect(row(page, "The case colour")).toBeVisible();
   await expect(title(page)).toHaveText("The case colour");
+  await expect(title(page)).toBeFocused();
   await expect(pane(page)).toContainText("Which green do you mean?");
   await expect(waits(page)).toHaveText("15 wait for you");
   await expectNeedYou(page, 15);
@@ -508,11 +529,19 @@ test("a reply that doesn't answer a question leaves it in the list (W22)", async
 test("the pane and the issue's panel show the same words for one check (W21)", async ({ page }) => {
   await open(page);
   await openRow(page, "Speed control");
-  await press(page, "Send back…");
-  await page.keyboard.type("It stops too late.");
   await pane(page).locator(".ip-key").click();
   await fold(page, "Requests and checks");
   const [here, there] = [pane(page), issue(page)].map((one) => one.getByLabel("What went wrong"));
+  // The form opens in both, and the focus stays where they pressed.
+  const no = issue(page).getByRole("button", { name: "Send back…" });
+  await no.click();
+  await expect(there as Locator).toBeFocused();
+  await issue(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(no).toBeFocused();
+  // The panel covers this one, but the keyboard reaches it.
+  await pane(page).getByRole("button", { name: "Send back…" }).press("Enter");
+  await expect(here as Locator).toBeFocused();
+  await page.keyboard.type("It stops too late.");
   await expect(there as Locator).toHaveValue("It stops too late.");
   await there?.press("End");
   await page.keyboard.type(" The space bar does nothing.");

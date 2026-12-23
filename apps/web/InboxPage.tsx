@@ -805,6 +805,8 @@ export function InboxPage({
     if (!(target instanceof HTMLElement)) return;
     const bar = !!target.closest(".answers");
     if (!bar && !target.closest(".ip-right")) return;
+    // On a narrow page an issue covers this one, and nobody would see what a key did here.
+    if (bar && box.current?.closest("[inert]")) return;
     if (key === "Escape" && narrow && !bar) back();
     else if (target.closest(typing)) return;
     else if (key === "j" || key === "k") {
@@ -1043,7 +1045,11 @@ export function InboxPage({
             waiting={opens.waiting}
             now={now}
             open={() => openDiscussion(projectId, discussion, message)}
-            say={say}
+            stays={(text) => {
+              say(text);
+              // The button they pressed is off now, and the keys need a place to start from.
+              if (shows.current === here) read();
+            }}
             done={(text) => {
               say(text);
               finish(here);
