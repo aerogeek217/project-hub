@@ -127,7 +127,7 @@ export function Portfolio({
   suggest,
   newProject,
   discover,
-  ideas,
+  picture,
   workflows,
   revisits,
 }: {
@@ -145,7 +145,8 @@ export function Portfolio({
   suggest: (p: Project) => void;
   newProject: () => void;
   discover: () => void;
-  ideas: () => void;
+  /** Issues, with the ideas and what each project is heading for (B132). */
+  picture: () => void;
   workflows: () => void;
   revisits: () => void;
 }) {
@@ -286,15 +287,15 @@ export function Portfolio({
               Discover
             </button>
           )}
+          {projects && (
+            <button type="button" onClick={picture}>
+              Big picture
+            </button>
+          )}
           {plans && (
-            <>
-              <button type="button" onClick={ideas}>
-                Ideas
-              </button>
-              <button type="button" onClick={workflows}>
-                Workflows
-              </button>
-            </>
+            <button type="button" onClick={workflows}>
+              Workflows
+            </button>
           )}
           {projects && projects.length > 0 && (
             <button type="button" onClick={revisits}>

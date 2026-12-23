@@ -480,10 +480,12 @@ function ownersAnswer(
 }
 /**
  * Whether putting an item back makes it the idea it was, and not something that waits in triage:
- * planned work that was made an idea, also by Hub, and that the owner dropped or merged (B65).
+ * planned work that was made an idea, also by Hub, and that the owner dropped or merged (B65), and
+ * an epic the owner made of an idea (B132).
  */
 export function backAsIdea(p: Project, item: Item) {
   const trail = trailOf(p, item.id);
+  if (trail?.idea) return takenIn(item);
   const gone = item.suggestion === "dismissed" && trail?.answer?.outcome !== "accept";
   return !!trail?.wasPlanned && !!trail.parked && gone;
 }
@@ -492,12 +494,19 @@ function backWrong(p: Project, item: Item, items: Items) {
   const trail = trailOf(p, item.id);
   if (!trail) return triageWords.never;
   if (waitsInTriage(item)) return triageWords.waiting;
-  if (backAsIdea(p, item)) return undefined;
-  if (hubKept(trail.answer)) return `${triageWords.sorted}, so it doesn't go back to triage.`;
-  if (trail.wasPlanned) return triageWords.wasPlanned;
-  const was = trail.from.parent && items.get(trail.from.parent);
+  const idea = backAsIdea(p, item);
+  if (idea && !trail.idea) return undefined;
+  if (!idea && hubKept(trail.answer))
+    return `${triageWords.sorted}, so it doesn't go back to triage.`;
+  if (!idea && trail.wasPlanned) return triageWords.wasPlanned;
+  const { parent } = (idea ? trail.idea : undefined) ?? trail.from;
+  const was = parent && items.get(parent);
   if (was && within(was, item.id, items))
     return `This was under ${keyOf(p, was.id)}, and that is under this now. Move ${keyOf(p, was.id)} first.`;
+  if (idea) {
+    if (item.stage !== "To do") return triageWords.parkStarted;
+    return begunUnder(item, items) ? triageWords.parkUnder : undefined;
+  }
   if (trail.answer?.outcome !== "accept") return undefined;
   if (item.into?.type !== "requirement" && !takenIn(item)) return triageWords.putAway;
   return trail.begun || begunUnder(item, items) ? triageWords.started : undefined;
@@ -582,10 +591,17 @@ export function answered(
     still.stage = "To do";
     delete still.stageId;
   }
-  if (outcome === "back" && backAsIdea(p, item)) return { ...still, suggestion: "parked" };
   if (outcome === "back") {
-    const { kind: was = item.kind, kindId, ...from } = trailOf(p, item.id)?.from ?? {};
-    const back: Item = { ...still, ...from, suggestion: "open" };
+    const trail = trailOf(p, item.id);
+    const idea = backAsIdea(p, item);
+    if (idea && !trail?.idea) return { ...still, suggestion: "parked" };
+    const had: NonNullable<typeof trail>["from"] = (idea ? trail?.idea : trail?.from) ?? {
+      kind: item.kind,
+      lane: item.lane,
+      parent: item.parent,
+    };
+    const { kind: was, kindId, ...from } = had;
+    const back: Item = { ...still, ...from, suggestion: idea ? "parked" : "open" };
     if (was === item.kind) return back;
     const { kindId: _now, ...as } = back;
     return { ...as, kind: was, ...(kindId ? { kindId } : {}) };

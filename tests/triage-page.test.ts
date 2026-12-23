@@ -323,12 +323,14 @@ test("what an agent would do, and what Do that sends", () => {
   expect(says({ outcome: "drop" })).toEqual(call("Scout would drop this.", { outcome: "drop" }));
   // Left to the owner, with what it would do or without.
   expect(says({ leave: true }, "Coordinator")).toEqual({ words: "Coordinator left this to you." });
-  expect(says({ leave: true, outcome: "merge", into: power }, "Coordinator")).toEqual(
-    call(`Coordinator left this to you. It would merge it into ${p}.`, {
+  expect(says({ leave: true, outcome: "merge", into: power }, "Coordinator")).toEqual({
+    ...call(`Coordinator left this to you. It would merge it into ${p}.`, {
       outcome: "merge",
       into: power,
     }),
-  );
+    // For where that it was left to the owner is told already.
+    would: `It would merge it into ${p}.`,
+  });
   // What can't be done any more is still said, but can't be pressed.
   const id = d.bug("Hum again");
   d.decide(id, { outcome: "merge", into: power, note: "Same" }, -4, "Scout");

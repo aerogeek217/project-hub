@@ -1,0 +1,398 @@
+import { expect, test } from "vitest";
+import { defaults } from "../packages/contracts/preferences";
+import { needsYou } from "../packages/core/now";
+import {
+  ahead,
+  type Card,
+  columnsOf,
+  type Doing,
+  goalOf,
+  ideaWords,
+  keepPlace,
+  leftOutHere,
+  leftWords,
+  linksTo,
+  movedWords,
+  type Picture,
+  type PictureInput,
+  pictureId,
+  pictureOf,
+  theirsWords,
+  worksWords,
+} from "../packages/core/picture";
+import { requirementKey, requirements } from "../packages/core/requirements";
+import { triageRows } from "../packages/core/triagePage";
+import { IdeaDesk } from "./fixtures/idea-desk";
+
+/* The big picture of a project: which card stands for what (W21, W23, B132). */
+
+const now = new Date("2026-12-22T12:00:00.000Z");
+const { lanes } = defaults();
+function look(
+  d: IdeaDesk,
+  {
+    projects = [d.p],
+    coordinator = false,
+    ...more
+  }: Partial<PictureInput> & { coordinator?: boolean } = {},
+) {
+  const there = coordinator ? [{ name: "Coordinator", sessions: [] }] : [];
+  const triage = triageRows([...projects], { standard: undefined, there });
+  const needs = needsYou({ projects: [...projects], triage, now: now.getTime() });
+  return pictureOf({ projects, needs, triage, moves: [], lanes, ...more });
+}
+const card = ({ cards }: Picture, title: string) => {
+  const found = cards.find((one) => one.title === title);
+  if (!found) throw Error(`No card for ${title}`);
+  return found;
+};
+const titles = (rows: readonly { title: string }[]) => rows.map(({ title }) => title);
+const epic = (d: IdeaDesk, title: string, more: object = {}) =>
+  d.issue(title, { kind: "Epic", ...more });
+const met = (texts: string[]) => ({ criteria: texts.map((text) => ({ text })) });
+
+test("an epic is one card in its lane, and counts its issues and not agents' steps (W21, B132)", () => {
+  const d = new IdeaDesk(now);
+  const first = epic(d, "Play a tune", { lane: "Now" });
+  epic(d, "Print the case", { lane: "Later" });
+  d.issue("Tune the filter", { parent: first, stage: "Done" });
+  const knob = d.issue("Smooth the knob", { parent: first });
+  d.issue("Sand the knob", { kind: "Subtask", parent: knob });
+  d.task(knob, "Read the datasheet", -100);
+  // An idea in it is no plan, and what was dropped is nowhere.
+  d.idea("A second knob", "", { agent: "", fields: { parent: first } });
+  const gone = d.issue("Add a fan", { parent: first });
+  d.act({ type: "dismiss", id: gone }, -50);
+  // A bug counts once it is accepted.
+  const bug = d.bug("The knob squeaks", "", { agent: "", fields: { parent: first } });
+  d.bug("The cable is loose", "", { agent: "", fields: { parent: first } });
+  d.decide(bug, { outcome: "accept" }, -5, "");
+  const page = look(d);
+  expect(titles(page.cards)).toEqual(["Play a tune", "Print the case"]);
+  expect(card(page, "Play a tune")).toMatchObject({ column: "Now", done: 1 });
+  // Open ones come first.
+  expect(titles(card(page, "Play a tune").issues)).toEqual([
+    "Smooth the knob",
+    "The knob squeaks",
+    "Tune the filter",
+  ]);
+  expect(card(page, "Print the case").issues).toEqual([]);
+  expect(columnsOf(page.cards, lanes).map(({ name, cards }) => [name, titles(cards)])).toEqual([
+    ["Now", ["Play a tune"]],
+    ["Next", []],
+    ["Later", ["Print the case"]],
+  ]);
+});
+
+test("an epic in another one has a card of its own, and an issue counts in the nearest (B132)", () => {
+  const d = new IdeaDesk(now);
+  const sound = epic(d, "Sound", { lane: "Now" });
+  const filter = epic(d, "A better filter", { lane: "Next", parent: sound });
+  d.issue("Measure it", { parent: filter });
+  d.issue("Move the mixer", { parent: sound });
+  const page = look(d);
+  expect(titles(card(page, "Sound").issues)).toEqual(["Move the mixer"]);
+  expect(titles(card(page, "A better filter").issues)).toEqual(["Measure it"]);
+  expect(card(page, "A better filter").part).toBe(card(page, "Sound").key);
+  expect(card(page, "Sound").part).toBeUndefined();
+  // Once the inner epic is put away it holds nothing, and the next one above does.
+  d.act({ type: "dismiss", id: filter }, -5);
+  expect(titles(card(look(d), "Sound").issues).sort()).toEqual(["Measure it", "Move the mixer"]);
+});
+
+test("an epic that serves one requirement is one card, met only by the owner's check (ADR 0066)", () => {
+  const d = new IdeaDesk(now);
+  const sound = epic(d, "Sound", { lane: "Now" });
+  const tune = d.need("Stay in tune", { ...met(["Cold", "Warm", "On mains"]), capability: sound });
+  const piece = d.piece("Tune the filter", [tune], { parent: sound, stage: "Done" });
+  expect(piece).toBeTruthy();
+  // All of its issues are done, and that says nothing about what is met.
+  expect(look(d).cards).toHaveLength(1);
+  expect(card(look(d), "Sound")).toMatchObject({ done: 1, met: "Requirement, 0 of 3 met" });
+  d.check([tune], -90, [2]);
+  expect(card(look(d), "Sound").met).toBe("Requirement, 2 of 3 met");
+  const bug = [...requirements(d.p).values()][0]?.work.at(-1);
+  if (bug) d.move(bug, "Done", -80);
+  d.check([tune], -70);
+  expect(card(look(d), "Sound").met).toBe("Requirement, 3 of 3 met");
+});
+
+test("a requirement with no criteria says so in words (B132)", () => {
+  const d = new IdeaDesk(now);
+  const sound = epic(d, "Sound");
+  const sweep = d.need("Sweep without clicks", { capability: sound });
+  expect(card(look(d), "Sound").met).toBe("Requirement, not met yet");
+  d.piece("Smooth the knob", [sweep], { parent: sound, stage: "Done" });
+  d.check([sweep]);
+  expect(card(look(d), "Sound").met).toBe("Requirement, met");
+});
+
+test("several requirements of one epic share its card, and only accepted ones count (B132)", () => {
+  const d = new IdeaDesk(now);
+  const way = d.underWay();
+  const page = look(d);
+  expect(titles(page.cards)).toEqual(["Sound", "Power"]);
+  expect(card(page, "Sound").met).toBe("3 requirements, 1 met");
+  expect(card(page, "Power").met).toBe("2 requirements, 0 met");
+  // One that is put off leaves one, which is told with its criteria again.
+  d.set(way.charge, "deferred");
+  expect(card(look(d), "Power").met).toBe("Requirement, 0 of 2 met");
+  // A dropped one stands nowhere, and one with no epic is listed below the columns.
+  expect(page.without).toEqual([]);
+  const quiet = d.need("Make no noise", met(["At night"]));
+  const view = requirements(d.p).get(quiet);
+  expect(look(d).without).toMatchObject([
+    {
+      title: "Make no noise",
+      met: "Requirement, 0 of 1 met",
+      key: view && requirementKey(d.p, view),
+    },
+  ]);
+  // It is there as well once its epic is put away.
+  const away = way.power;
+  d.act({ type: "dismiss", id: away }, 1);
+  expect(titles(look(d).without)).toEqual(["Last a day on one charge", "Make no noise"]);
+});
+
+test("an issue counts once, also when it is linked to a requirement of another epic (B132)", () => {
+  const d = new IdeaDesk(now);
+  const [sound, power] = [epic(d, "Sound"), epic(d, "Power")];
+  const tune = d.need("Stay in tune", { capability: sound });
+  const day = d.need("Last a day", { capability: power });
+  d.piece("Fit a cell", [tune, day]);
+  d.piece("Quiet the charger", [tune], { parent: power });
+  d.issue("Paint the case");
+  const page = look(d);
+  expect(titles(card(page, "Sound").issues)).toEqual(["Fit a cell"]);
+  expect(titles(card(page, "Power").issues)).toEqual(["Quiet the charger"]);
+  expect(titles(page.loose)).toEqual(["Paint the case"]);
+});
+
+test("only an epic with exactly one requirement gives it to an issue that is put in it (B132)", () => {
+  const d = new IdeaDesk(now);
+  const [sound, power, bare] = [epic(d, "Sound"), epic(d, "Power"), epic(d, "Case")];
+  const tune = d.need("Stay in tune", { capability: sound });
+  d.need("Last a day", { capability: power });
+  d.need("Charge over USB-C", { capability: power });
+  const put = d.need("Glow in the dark", { capability: bare });
+  d.set(put, "deferred");
+  expect(linksTo(d.p, sound)?.record.id).toBe(tune);
+  expect(linksTo(d.p, power)).toBeUndefined();
+  expect(linksTo(d.p, bare)).toBeUndefined();
+});
+
+test("an epic leaves the columns once it is done, holds nothing open and is met (B132)", () => {
+  const d = new IdeaDesk(now);
+  const sound = epic(d, "Sound", { lane: "Now" });
+  const tune = d.need("Stay in tune", { capability: sound });
+  const piece = d.piece("Tune the filter", [tune], { parent: sound });
+  d.move(sound, "Done", -200);
+  expect(titles(look(d).cards)).toEqual(["Sound"]);
+  d.move(piece, "Done", -190);
+  // Its requirement isn't met yet, so it is still something to look at.
+  expect(titles(look(d).cards)).toEqual(["Sound"]);
+  d.check([tune]);
+  expect(look(d)).toMatchObject({ cards: [], over: [{ title: "Sound" }] });
+});
+
+test("a card counts what waits for the owner in it and names who works on it (W23, B132)", () => {
+  const d = new IdeaDesk(now);
+  const [sound, power] = [epic(d, "Sound"), epic(d, "Power")];
+  const [filter, knob] = ["Tune the filter", "Smooth the knob"].map((title) =>
+    d.issue(title, { parent: sound }),
+  );
+  if (!filter || !knob) throw Error("No issues");
+  d.deliver(filter, -60);
+  d.ask(knob, "Which knob?", -50);
+  // Five ideas are one row in the Inbox, and each still counts here.
+  for (let n = 0; n < 5; n++) {
+    const id = d.idea(`Idea ${n}`, "", { fields: { parent: power } });
+    d.decide(id, { outcome: "accept", leave: true, note: "Worth a look" }, -10);
+  }
+  const page = look(d, { coordinator: true });
+  expect(card(page, "Sound").waits).toBe(2);
+  expect(card(page, "Power").waits).toBe(5);
+  const item = card(page, "Sound").issues[0];
+  if (!item) throw Error("No issue");
+  const row = { project: d.p, item, agent: "Builder", session: null, heard: null };
+  const tasks = { done: 0, total: 0 } as never;
+  const moves = [
+    { ...row, tasks, state: "working" as const },
+    { ...row, tasks, state: "quiet" as const, agent: "Tester" },
+    { ...row, tasks, state: "lapsed" as const, agent: "Planner" },
+  ];
+  expect(card(look(d, { moves }), "Sound").agents).toEqual(["Builder", "Tester"]);
+  expect(worksWords([])).toBeUndefined();
+  expect(worksWords(["Builder"])).toBe("Builder works on it");
+  expect(worksWords(["Builder", "Tester"])).toBe("Builder and Tester work on it");
+  expect(worksWords(["A", "B", "C"])).toBe("A and 2 more work on it");
+});
+
+test("the owner's ideas show, and those of agents are told in one line (W23, B129, B132)", async () => {
+  const d = new IdeaDesk(now);
+  const mine = d.act(
+    {
+      type: "create",
+      fields: { kind: "Issue", title: "Glow in the dark" },
+      suggest: "park",
+      origin: "idea",
+    },
+    -100,
+  );
+  const passed = d.idea("A second filter", "", { minutes: -90 });
+  d.decide(passed, { outcome: "accept", leave: true, note: "Worth keeping" }, -80);
+  d.idea("A cheaper knob", "", { minutes: -70 });
+  const kept = d.idea("Paint it red", "", { minutes: -60 });
+  d.decide(kept, { outcome: "park", note: "Not now" }, -50);
+  await d.loose("A weather station");
+  await d.loose("A robot arm", "It waves", "Builder");
+  const page = look(d, { coordinator: true, entries: d.entries });
+  // What waits for the owner comes first, and then the newest.
+  expect(titles(page.ideas)).toEqual(["A second filter", "Glow in the dark", "A weather station"]);
+  expect(page.ideas[0]).toMatchObject({ title: "A second filter", waits: true, from: "Builder" });
+  expect(page.ideas.find(({ of }) => of === mine)).toMatchObject({ from: "you" });
+  expect(page.theirs.map(({ title, theirs }) => [title, theirs]).sort()).toEqual([
+    ["A cheaper knob", "sorting"],
+    ["A robot arm", "nobody"],
+    ["Paint it red", "kept"],
+  ]);
+  expect(theirsWords(page.theirs)).toBe(
+    "Show 3 from agents: 1 a coordinator still sorts, 1 nobody has sorted and 1 a coordinator kept for later",
+  );
+  // With no coordinator, nobody sorts it, and it is counted in the same line.
+  const alone = look(d);
+  expect(theirsWords(alone.theirs.filter(({ theirs }) => theirs !== "kept"))).toBe(
+    "Show 1 from agents that nobody has sorted",
+  );
+  expect(theirsWords(page.theirs.filter(({ theirs }) => theirs === "sorting"))).toBe(
+    "Show 1 from agents that a coordinator still sorts",
+  );
+  expect(theirsWords([])).toBeUndefined();
+  const words = page.theirs.map(ideaWords).map(({ from }) => from);
+  expect(words).toContain("from Builder, a coordinator kept it for later");
+  expect(page.ideas.map(ideaWords)).toContainEqual({ at: "No project yet", from: "from you" });
+  // Ideas with no project are left out with a choice of projects.
+  expect(titles(look(d).ideas)).not.toContain("A weather station");
+});
+
+test("an empty project has three empty columns and nothing else (B132)", () => {
+  const d = new IdeaDesk(now);
+  const page = look(d);
+  expect(page).toEqual({ cards: [], over: [], ideas: [], theirs: [], loose: [], without: [] });
+  expect(columnsOf(page.cards, lanes).map(({ name }) => name)).toEqual(["Now", "Next", "Later"]);
+});
+
+test("a lane of the owner's own shows while an epic is in it, and one that is gone is Later (B132)", () => {
+  const d = new IdeaDesk(now);
+  const someday = "6b0f7a3e-6a0c-4e0e-9a51-0a1f6b1c2d3e";
+  epic(d, "Sound", { lane: someday });
+  const own = [...lanes, { id: someday, name: "Someday" }] as typeof lanes;
+  const page = look(d, { lanes: own });
+  expect(columnsOf(page.cards, own).map(({ name, cards }) => [name, cards.length])).toEqual([
+    ["Now", 0],
+    ["Next", 0],
+    ["Later", 0],
+    ["Someday", 1],
+  ]);
+  expect(card(look(d), "Sound").column).toBe("Later");
+});
+
+test("what the owner drops shows at once, before it is saved and after (B132)", () => {
+  const d = new IdeaDesk(now);
+  const sound = epic(d, "Sound", { lane: "Next" });
+  const [one, two] = ["A second filter", "A cheaper knob"].map((title) => d.idea(title));
+  if (!one || !two) throw Error("No ideas");
+  const page = look(d);
+  const id = (of: string) => pictureId(d.p, of);
+  const doing = new Map<string, Doing>([
+    [id(sound), { to: "epic", lane: "Now" }],
+    [id(one), { to: "epic", lane: "Later" }],
+    [id(two), { to: "issue", epic: sound }],
+  ]);
+  const then = ahead(page, doing);
+  expect(then.cards.map(({ title, column }) => [title, column])).toEqual([
+    ["Sound", "Now"],
+    ["A second filter", "Later"],
+  ]);
+  expect(titles(card(then, "Sound").issues)).toEqual(["A cheaper knob"]);
+  expect(then.theirs).toEqual([]);
+  expect(ahead(page, new Map([[id(one), { to: "away" }]])).theirs).toHaveLength(1);
+  // Once it is saved, saying it again changes nothing.
+  d.decide(one, { outcome: "accept", kind: "Epic", lane: "Later" }, 1, "");
+  d.decide(two, { outcome: "accept", under: sound }, 2, "");
+  d.act({ type: "edit", id: sound, fields: { kind: "Epic", title: "Sound", lane: "Now" } }, 3);
+  const saved = look(d);
+  expect(ahead(saved, doing)).toEqual(saved);
+});
+
+test("nothing moves under the owner while they read, and it does once they leave (W21, B132)", () => {
+  const d = new IdeaDesk(now);
+  const [sound, power, shell] = ["Sound", "Power", "Case"].map((title) =>
+    epic(d, title, { lane: "Now" }),
+  );
+  if (!sound || !power || !shell) throw Error("No epics");
+  const had = look(d).cards;
+  const words = {
+    moved: ({ column }: Card) => movedWords(column),
+    left: (row: Card) => leftWords(row, [d.p]),
+  };
+  const seen = (rows: readonly Card[]) =>
+    rows.map(({ title, column, note }) => [title, column, note ?? ""]);
+  // An agent moves one and finishes another, and a new one comes.
+  d.change(sound, { lane: "Later" }, 1);
+  /** The last entry is an agent's and not the owner's. */
+  const byAgent = () => {
+    const last = d.p.history.at(-1);
+    if (!last) throw Error("No entry");
+    const said = { ...last, actor: "Agent" as const, agent: "Coordinator" };
+    d.p = { ...d.p, history: [...d.p.history.slice(0, -1), said] };
+  };
+  byAgent();
+  d.move(power, "Done", 2);
+  byAgent();
+  const battery = epic(d, "Battery", { lane: "Now" });
+  const next = look(d).cards;
+  const kept = keepPlace(next, had, words);
+  expect(seen(kept)).toEqual([
+    ["Sound", "Now", "An agent moved this to Later"],
+    ["Power", "Now", "An agent finished this"],
+    ["Case", "Now", ""],
+    ["Battery", "Now", ""],
+  ]);
+  // Looking again changes nothing, and once they leave everything is where it is.
+  expect(seen(keepPlace(next, kept, words))).toEqual(seen(kept));
+  expect(seen(keepPlace(next, undefined, words))).toEqual([
+    ["Sound", "Later", ""],
+    ["Case", "Now", ""],
+    ["Battery", "Now", ""],
+  ]);
+  // What the owner does themselves goes where it belongs at once.
+  d.change(shell, { lane: "Next" }, 3);
+  d.act({ type: "dismiss", id: battery }, 4);
+  expect(seen(keepPlace(look(d).cards, kept, words))).toEqual([
+    ["Sound", "Now", "An agent moved this to Later"],
+    ["Power", "Now", "An agent finished this"],
+    ["Case", "Next", ""],
+  ]);
+});
+
+test("the choice of projects says what it leaves out and how much of that waits (W21, B132)", () => {
+  const card = (waits: number) => ({ waits }) as Card;
+  const rest = { cards: [card(1), card(0)], ideas: [] };
+  expect(leftOutHere(rest, { others: 2, none: 0 })).toBe(
+    "2 more in other projects, and 1 of them waits for you",
+  );
+  expect(leftOutHere({ cards: [card(2)], ideas: [] }, { others: 1, none: 0 })).toBe(
+    "1 more in another project, and it waits for you",
+  );
+  expect(leftOutHere({ cards: [card(0)], ideas: [] }, { others: 1, none: 1 })).toBe(
+    "1 more in another project and 1 without a project",
+  );
+  expect(leftOutHere({ cards: [], ideas: [] }, { others: 0, none: 0 })).toBe("");
+});
+
+test("the goal is the first line of the brief that says something (B132)", () => {
+  expect(goalOf({ brief: "\n# A small synth\nIt fits in a pocket" })).toBe("A small synth");
+  expect(goalOf({ brief: "---\n- Fit in a pocket" })).toBe("Fit in a pocket");
+  expect(goalOf({ brief: "  \n" })).toBeUndefined();
+});
