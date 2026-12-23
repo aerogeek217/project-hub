@@ -127,6 +127,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 15, 16, 17 | `discussions` and `discuss`, `asked` and discussions in the feed, sharing |
 | 18, 19 | What a repeated claim answers. Plans in `decide`, so an older one can't start new work in `hands-on` |
 | 20, 21 | `triage`, so an older one without full access can't advise or withdraw. What Later means |
+| 24 | Agents' ideas are sorted before the owner sees them: `nobody` in `decides`, and who may merge, park and drop in `checkpoints` |
 
 ## Tools
 
@@ -140,7 +141,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `queue` | None | What waits for you, in every project you can read |
 | `next` | offset | Planned work in the order the owner wants it done, and what keeps each from starting. Any grant |
 | `issue` | expectedRevision, title, scope, acceptance, dependencies, retests, resources, requirements | Report something outside the issue you hold. It waits in triage |
-| `idea` | expectedRevision, title, note | Suggest what the product could do. It waits in triage |
+| `idea` | expectedRevision, title, note | Suggest what the product could do. Another agent sorts it before the owner sees it |
 | `triage` | expectedRevision, id, outcome, into, under, note, leave, doneBy | Answer something in triage, or say what you would do with it |
 | `claim` | expectedRevision, id, resources, note | Take the item for 30 minutes and reserve what it writes. Call it again to renew |
 | `task` | expectedRevision, parent, title, note, dependencies | Add a step of your own work |
@@ -195,7 +196,7 @@ Actions of `work` that only full access can send. They take IDs, not keys.
 | `{type: "writes", id, resources, note}` | Sets what an item writes: `[]` for nothing, `null` for unknown. `reserved` or `unscoped` as for a claim |
 | `assign` | Gives timed work (see Work sessions and time) |
 | `{type: "cite", id, add}` | Links open work to requirements |
-| `{type: "triage", id, outcome, into, under, note, leave, doneBy}` | The same as the `triage` tool |
+| `{type: "triage", id, outcome, into, under, note, leave, doneBy}` | The same as the `triage` tool. `kind` and `lane` are the owner's, and `forbidden` |
 
 ## Reading work
 
@@ -328,7 +329,7 @@ The owner sets how much they check for each project or area, with a default for 
 
 What agents report with `issue` or suggest with `idea`, and the bugs the owner reports, wait in triage until they are accepted (ADR 0063). Nobody works on one, or on anything under it, before that. [SECURITY](SECURITY.md#triage) has who may answer what.
 
-- **Reporting.** `issue` takes `scope` and `acceptance`, and `dependencies`, empty if there are none. `retests` names those it only retests, each with its `candidate`, and `requirements` up to 8 it serves. The `requestId` becomes the item's ID. The reply gives its key, `suggestion: "open"`, `decides` (`owner` or `coordinator`), `says`, and up to three `alike` by the words in the title: `id`, `key`, `title`, `state` and `why`. If one is the same, take yours back with `drop`. At most 50 of one agent wait in a project, and then it is `limited`.
+- **Reporting.** `issue` takes `scope` and `acceptance`, and `dependencies`, empty if there are none. `retests` names those it only retests, each with its `candidate`, and `requirements` up to 8 it serves. The `requestId` becomes the item's ID. The reply gives its key, `suggestion: "open"`, `decides` (`owner`, `coordinator` or `nobody`), `says`, and up to three `alike` by the words in the title: `id`, `key`, `title`, `state` and `why`. If one is the same, take yours back with `drop`. At most 50 of one agent wait in a project, and then it is `limited`.
 - **`triage`** is the same call at every level. Hub settles it where that is yours to do, and otherwise keeps it as advice. Don't claim the item. Always say why in `note`, up to 4,000 characters.
 
 | `outcome` | Meaning |
@@ -338,10 +339,12 @@ What agents report with `issue` or suggest with `idea`, and the bugs the owner r
 | `park` | Kept as an idea, which isn't planned |
 | `drop` | Put away. Also how you take back what you reported |
 | `back` | Back to triage |
-| none, with `leave: true` | Left to the owner. `leave` can go with an outcome too |
+| none, with `leave: true` | Passed on to the owner. `leave` can go with an outcome too |
 
 - **The reply** has `settled: true` with `outcome`, `into` and `under`, or `advice: true` with the reason in `says`. With `left: true` it is with the owner from then on.
-- **Who decides.** In `hands-on` the owner. In `checkpoints` the owner, but an agent with full access places the owner's bugs. In `delegated` an agent with full access. Never you, for what you reported, except that you can take it back outside `hands-on`. When a helper in your session reported it, in `delegated`, check it and give its name as `doneBy`. An idea is the owner's to accept, and only they park or drop their own bug. Leave it to the owner when it would change what the product must do, is about security or their data, or you aren't sure.
+- **Who sorts it.** An agent with full access that didn't report it, at every level, while one is connected. While none is, a report waits for the owner and an idea for `nobody`. In `delegated` such an agent decides. In `checkpoints` it merges, parks and drops, and only the owner accepts. In `hands-on` it settles none. An idea is the owner's to accept, and only they park or drop their own bug, which an agent with full access places outside `hands-on`.
+- **Passing on** is `leave: true` with a `note`. The owner sees no idea before that, and reads who passed it on and why. The agent that suggested one can't pass it on: that is `forbidden`. It can leave its own report to the owner. Pass on what would change what the product must do, is about security or their data, or you aren't sure about.
+- **Your own** you never decide on, except that you can take it back outside `hands-on`. When a helper in your session reported it, check it and give its name as `doneBy`, in `checkpoints` and `delegated` with any outcome, and in `hands-on` with `leave: true`. A session alone with its helpers sorts what they suggest that way. **Suggest few:** what the owner would want to hear of, not each thing you notice.
 - **With the owner** nobody else decides: when an agent left it to them, when they put it back after an agent had answered it, or while it has an open question to them. You can add advice.
 - **In `queue`** a row has `triage`: `state`, `decides`, `origin` (`report` or `idea`), `by`, `own`, `since`, `alike` as keys, and `says`. A row for planned work has `alsoReported`, the keys of what was merged into it, which you cover and check too. `reports` is what became of what your name reported in the last 7 days, at most ten: `outcome`, `into` or `under`, `by`, `at` and `note`.
 - **In `inspect`** `triage` also has the `answer`, `advice` is the newest, with `gone` when it can't be followed any more, and `alsoReported` has up to ten texts of what was merged into the work, with `merged` for the note of whoever did it, and `moreReported`. `images` names the owner's pictures of a bug, in the folder `images` gives.

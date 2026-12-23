@@ -161,6 +161,32 @@ const offers: Record<string, Try[]> = {
     [() => ({ outcome: "park", doneBy: "Scout" }), settled],
     [() => ({ leave: true }), left],
   ],
+  [triageSays.ownYours]: [
+    [() => ({ leave: true }), left],
+    [() => ({ leave: true, doneBy: "Scout" }), left],
+  ],
+  [triageSays.ownIdea]: [
+    [(h) => ({ ...into(h), doneBy: "Scout" }), settled],
+    [() => ({ outcome: "park", doneBy: "Scout" }), settled],
+    [() => ({ outcome: "drop", doneBy: "Scout" }), settled],
+    [() => ({ leave: true, doneBy: "Scout" }), left],
+  ],
+  [triageSays.ownIdeaYours]: [[() => ({ leave: true, doneBy: "Scout" }), left]],
+  [triageSays.reportHere]: [
+    [() => ({ outcome: "accept", leave: true }), left],
+    [into, settled],
+    [() => ({ outcome: "park" }), settled],
+    [() => ({ outcome: "drop" }), settled],
+  ],
+  [`${triageSays.reportYours} ${triageSays.pass}`]: [
+    [() => ({ leave: true }), left],
+    [into, { ...advice, says: savedSays.pass }],
+    [() => ({ outcome: "drop" }), { ...advice, says: savedSays.pass }],
+  ],
+  [`${triageSays.ideaYours} ${triageSays.pass}`]: [
+    [() => ({ leave: true }), left],
+    [() => ({ outcome: "drop" }), { ...advice, says: savedSays.pass }],
+  ],
   [triageSays.advise]: [
     [() => ({ outcome: "accept" }), advice],
     [into, advice],
@@ -206,8 +232,7 @@ test.each(levels)(
               told.add(words);
               // The queue has it only where this agent decides, and says the same there.
               const row = h.row(as, first);
-              const decides =
-                !!as.full && words !== triageSays.advise && words !== triageSays.withdraw;
+              const decides = !!as.full && words !== triageSays.advise;
               expect(row?.triage?.says, where).toBe(decides ? words : undefined);
               for (const [i, [call, comes]] of (tries ?? []).entries()) {
                 const id = i ? make() : first;
@@ -224,11 +249,15 @@ test.each(levels)(
       }
     // The words each level has for them, so that none is there for nothing.
     const { report, unsure, idea, bug, unsureBug, own, advise, adviseAgents } = triageSays;
-    const { withdraw, withdrawAgents } = triageSays;
-    const owners = [advise, ...(level === "hands-on" ? [] : [withdraw])];
-    const bugs = level === "hands-on" ? [] : [`${bug} ${unsureBug}`, adviseAgents];
-    const all = level === "delegated" ? [`${report} ${unsure}`, idea, own, withdrawAgents] : [];
-    expect([...told].sort()).toEqual([...owners, ...bugs, ...all].sort());
+    const { withdraw, withdrawAgents, ownIdea, reportHere, pass } = triageSays;
+    const { reportYours, ideaYours, ownYours, ownIdeaYours } = triageSays;
+    const each = {
+      "hands-on": [`${reportYours} ${pass}`, `${ideaYours} ${pass}`, ownYours, ownIdeaYours],
+      checkpoints: [reportHere, idea, own, ownIdea],
+      delegated: [`${report} ${unsure}`, idea, own, ownIdea],
+    }[level];
+    const both = level === "hands-on" ? [] : [`${bug} ${unsureBug}`, withdraw, withdrawAgents];
+    expect([...told].sort()).toEqual([advise, adviseAgents, ...each, ...both].sort());
   },
 );
 
@@ -590,14 +619,16 @@ test("the reply to a report says who decides on it and what is there already", a
   for (const level of levels)
     for (const connected of [true, false]) {
       const h = hub(level, () => connected);
-      const agents = level === "delegated" && connected;
+      // A report is the owner's when nobody is there to look at it first. An idea is nobody's (B129).
+      const report = connected ? `${filedSays.waits} ${filedSays.urgent}` : filedSays.waits;
+      const idea = connected ? filedSays.sorted : filedSays.unsorted;
       for (const kind of ["report", "idea"] as const) {
         const reply = h.file(builder, `Something ${kind}`, kind);
         expect(reply).toMatchObject({
           ok: true,
           suggestion: "open",
-          decides: agents ? "coordinator" : "owner",
-          says: filedSays.waits,
+          decides: connected ? "coordinator" : kind === "idea" ? "nobody" : "owner",
+          says: kind === "idea" ? idea : report,
         });
         expect(reply).not.toHaveProperty("alike");
         // What it is goes into the record, whatever its text starts with.
@@ -618,7 +649,7 @@ test("the reply to a report says who decides on it and what is there already", a
           },
           { id: h.target, key: "PS-1", state: "planned" },
         ],
-        says: `${filedSays.alike} ${filedSays.waits}`,
+        says: `${filedSays.alike} ${report}`,
       });
       expect(h.write(builder, "claim", { id: again.id })).toMatchObject({
         ok: false,
@@ -914,6 +945,8 @@ test("list says of everything that isn't planned how it stands, with none of the
   ) as [string, string, string, string, string];
   const owners = h.theirs("It crackles");
   h.triage(builder, waits, { outcome: "park", note: secret });
+  const passed = h.filed(third, "It could echo", "idea");
+  h.triage(lead, passed, { leave: true, note: secret });
   h.act({ type: "triage", id: parked, outcome: "park", note: secret } as WorkInput);
   h.act({ type: "triage", id: dropped, outcome: "drop", note: secret } as WorkInput);
   h.act({
@@ -934,7 +967,8 @@ test("list says of everything that isn't planned how it stands, with none of the
   for (const as of [lead, builder, reading]) {
     const reply = h.send(as, "list");
     const by = new Map((reply.items as Reply[]).map((one) => [one.id, one.triage]));
-    expect(by.get(waits)).toEqual({ state: "waiting", decides: "owner" });
+    expect(by.get(waits)).toEqual({ state: "waiting", decides: "coordinator" });
+    expect(by.get(passed)).toEqual({ state: "waiting", decides: "owner" });
     expect(by.get(owners)).toEqual({ state: "waiting", decides: "coordinator" });
     expect(by.get(parked)).toEqual({ state: "parked" });
     expect(by.get(dropped)).toEqual({ state: "dropped" });
@@ -1076,8 +1110,9 @@ test("a problem no check would show goes to the owner, by the calls Hub's words 
     const h = await stored(level);
     const problem = h.file(builder, "The token is stored in the clear");
     expect(problem.ok).toBe(true);
-    // In Delegated a coordinator would decide on it. Left to the owner, none does.
-    expect(!!h.row(lead, problem.id)).toBe(level === "delegated");
+    // A coordinator would look at it first, at every level (B129). Left to the owner, none does.
+    expect(h.row(lead, problem.id)).toBeDefined();
+    expect(problem.says).toBe(`${filedSays.waits} ${filedSays.urgent}`);
     expect(h.triage(builder, problem.id, { leave: true, note: "Security" })).toMatchObject(left);
     expect(h.row(lead, problem.id)).toBeUndefined();
     expect(h.triage(lead, problem.id, { outcome: "drop" })).toMatchObject(advice);

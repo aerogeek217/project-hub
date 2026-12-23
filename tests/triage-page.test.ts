@@ -56,6 +56,7 @@ import {
   undoneWords,
   waitedLong,
   waitedWords,
+  waitsForOwner,
   waitsForWords,
   waitsWords,
 } from "../packages/core/triagePage";
@@ -93,7 +94,7 @@ const owner = (d: TriageDesk, id: string, call: TriageCall, minutes = -5) =>
 test("the tab lists what waits for the owner first, each kind in its place and the oldest first", () => {
   const d = new TriageDesk(at);
   d.delegate();
-  // Radio is Hands-on, so everything there is the owner's.
+  // Radio is Hands-on, so the bug the owner reported there is theirs.
   const there = { in: d.other };
   d.idea("Tape echo", "", { ...there, minutes: -90 });
   d.bug("Loud hiss", "", { ...there, minutes: -30 });
@@ -104,16 +105,25 @@ test("the tab lists what waits for the owner first, each kind in its place and t
   d.idea("Second voice", "", { minutes: -100 });
   d.bug("Hum at 50 Hz", "", { minutes: -50 });
   d.mine("Loose knob", "", { minutes: -40 });
-  const synth = ["Loose knob", "Hum at 50 Hz", "Second voice"];
-  const radio = ["Play in the rain", "Cold solder", "Dead key", "Loud hiss", "Tape echo"];
+  // What agents file waits for a coordinator first, at every level (B129).
+  const theirs = ["Play in the rain", "Cold solder"];
+  const sorts = [
+    "Loose knob",
+    "Dead key",
+    "Hum at 50 Hz",
+    "Loud hiss",
+    "Second voice",
+    "Tape echo",
+  ];
   const rows = rowsOf(d);
-  expect(titles(rows)).toEqual([...radio, ...synth]);
+  expect(titles(rows)).toEqual([...theirs, ...sorts]);
   expect(rows.map((r) => r.kind === "entry" && r.waits)).toEqual([
     false,
-    ...radio.slice(1).map(() => "owner"),
-    ...synth.map(() => "coordinator"),
+    "owner",
+    ...sorts.map(() => "coordinator"),
   ]);
-  // Without a coordinator, or as long as Hub doesn't know of one, nothing is said to wait for one.
+  // Without a coordinator, or as long as Hub doesn't know of one, nothing is said to wait for one:
+  // reports are the owner's, and nobody has sorted the ideas.
   const all = ["Play in the rain", "Loose knob", "Cold solder", "Dead key"];
   for (const coordinator of [false, undefined]) {
     const other = rowsOf(d, { standard: undefined, coordinator });
@@ -124,17 +134,28 @@ test("the tab lists what waits for the owner first, each kind in its place and t
       "Second voice",
       "Tape echo",
     ]);
-    expect(other.every((r) => r.kind === "proposal" || r.waits === "owner")).toBe(true);
+    const nobodys = other.filter((r) => r.kind === "entry" && r.waits === "nobody");
+    expect(titles(nobodys)).toEqual(["Second voice", "Tape echo"]);
+    expect(titles(other.filter(waitsForOwner))).toEqual([...all, "Hum at 50 Hz", "Loud hiss"]);
   }
   // What an agent left to the owner is among what waits for them.
   const idea = rows.find((r) => r.title === "Second voice") as EntryRow;
   d.decide(idea.item.id, { leave: true, note: "It is a new feature" });
-  const [need, knob, key, hiss, echo] = radio;
-  const left = [need, knob, key, hiss, "Second voice", echo, "Loose knob", "Hum at 50 Hz"];
-  expect(titles(rowsOf(d))).toEqual(left);
+  const left = rowsOf(d);
+  expect(titles(left)).toEqual([
+    ...theirs,
+    "Second voice",
+    ...sorts.filter((title) => title !== "Second voice"),
+  ]);
+  // It says who passed it on and why.
+  expect(left[2]).toMatchObject({
+    waits: "owner",
+    passed: { by: "Coordinator", why: "It is a new feature" },
+  });
+  expect(left.filter((r) => r.kind === "entry" && r.passed)).toHaveLength(1);
 });
 
-test("an entry of any kind and stage needs the owner, and one that was answered doesn't", () => {
+test("a report of any kind and stage needs the owner, and one that was answered doesn't", () => {
   const d = new TriageDesk(at);
   const [bug, idea, epic] = [
     d.bug("Hum"),
@@ -146,8 +167,8 @@ test("an entry of any kind and stage needs the owner, and one that was answered 
   const others = new TriageDesk(at);
   finished(others, others.bug("Fixed already"));
   for (const kind of ["Epic", "Milestone"])
-    others.idea(`${kind} for later`, "", { fields: { kind } });
-  const needs = needsYou({ projects: others.projects(), triage: rowsOf(others) });
+    others.bug(`${kind} for later`, "", { fields: { kind } });
+  const needs = needsYou({ projects: others.projects(), triage: rowsOf(others, alone) });
   expect(needs.map((r) => [r.kind, r.title])).toEqual([
     ["triage", "Fixed already"],
     ["triage", "Epic for later"],
@@ -178,7 +199,10 @@ test("more than three from one project are one need, and proposals and other pro
   expect(needs()[0]).toMatchObject({
     id: triageId(d.p, entry(d, needs()[0]?.itemId ?? "").item.id),
   });
-  d.idea("Second voice", "", { minutes: -200 });
+  // An idea nobody has put to the owner is no need, and one that was is among the rest (B129).
+  const voice = d.idea("Second voice", "", { minutes: -200 });
+  expect(needs()).toHaveLength(5);
+  d.decide(voice, { leave: true, note: "People ask for it" });
   expect(needs()).toMatchObject([
     {
       id: `triage:${d.p.id}`,
@@ -217,8 +241,8 @@ test("what a coordinator decides on is in no need, until nobody has come for it 
   d.bug("Hiss", "", { minutes: day });
   const rows = rowsOf(d);
   expect(needsYou({ projects: d.projects(), triage: rows })).toEqual([]);
-  // Nobody told it of a coordinator, so it hides nothing.
-  expect(needsYou({ projects: d.projects() })).toHaveLength(3);
+  // Nobody told it of a coordinator, so it hides no report. The idea is nobody's until then (B129).
+  expect(titles(needsYou({ projects: d.projects() }))).toEqual(["Hum", "Hiss"]);
   const waited = waitedLong(rows, at.getTime());
   expect(waited.map((r) => r.item.id)).toEqual([late, old]);
   expect(waitedWords(waited)).toBe(
@@ -926,7 +950,8 @@ test("something reported once it was fixed is accepted as it is, and isn't said 
 test("Needs you says who each is from and what it is, in a line", () => {
   const d = new TriageDesk(at);
   d.bug("Hum", "", { minutes: -90 });
-  d.idea("Second voice", "", { minutes: -80, agent: "Scout" });
+  const voice = d.idea("Second voice", "", { minutes: -80, agent: "Scout" });
+  d.decide(voice, { leave: true, note: "People ask for it" });
   d.mine("Loose knob", "It turns freely", { minutes: -70 });
   const need = d.need("Stay in tune");
   d.propose({ title: "Stay in tune all day" }, "It drifts", need, -60);
@@ -1347,7 +1372,8 @@ test("Do what's advised never accepts, and leaves what nobody advised on", async
   const rows = entriesOf(d);
   const picked = (what: "advised" | "park") => manyCalls(rows, what).map(({ row }) => row.title);
   expect(picked("advised")).toEqual(["Hum", "Hiss"]);
-  expect(picked("park")).toEqual(["Hum", "Pop", "Hiss", "Tick", "Buzz"]);
+  // What was left to the owner is theirs, so it comes before what a coordinator sorts (B129).
+  expect(picked("park")).toEqual(["Tick", "Hum", "Pop", "Hiss", "Buzz"]);
   const waits = d.issue("Record it", { dependencies: [hiss] });
   const { sends } = writer(d);
   const { text } = await answerMany(

@@ -128,7 +128,7 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B126 · in progress | One inbox, after B125 | W22, H36. One list with the answer beside it, what stops an agent first, filters by kind, the next one after an answer. Covers held approvals, sessions, handoffs, revisits, spot checks and agents' reviews too. Plans show what changed since the last read. |
 | B127 · in progress | The issue panel, after B125 | W21, H33. Any issue opens beside any page. A key in text is a link where the item exists. |
 | B128 · in progress | Links from chat, after B127 | W24, S02. While Hub runs it answers `http://localhost:47800/PH-48` on this computer only, and opens that issue. A switch in Settings. The guide for agents says how to write such a link. |
-| B129 · proposed | Ideas sorted first, after B126 | W23, I01, H40. Amends ADR 0064. An agent's idea waits for a coordinator. The owner can turn an idea into an epic. Tools 24. |
+| B129 · in progress | Ideas sorted first, after B126 | W23, I01, H40. Amends ADR 0064. An agent's idea waits for a coordinator. The owner can turn an idea into an epic. Tools 24. |
 | B130 · proposed | Who is who, after B129 | W24, H27. An agent says its model once in a session, and the runner fills it in. Hub works out who coordinates whom. |
 | B131 · proposed | The Agents page, after B130 | W24, H27, W19. Who is stuck, what each works on, what comes next and what is finished, with a page for each agent. Replaces the control room and Moving. |
 | B132 · proposed | The big picture, after B127 and B129 | W21, W23, H40. Epics in Now, Next and Later with their criteria and issues, ideas below. Decide there what becomes of an idea. |

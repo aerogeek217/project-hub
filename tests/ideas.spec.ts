@@ -85,7 +85,9 @@ const parked = (d: IdeaDesk, title: string) => {
 test("one list has every idea, with its project or none yet (B65)", async ({ page }) => {
   const d = await desk();
   parked(d, "Tape echo");
-  d.idea("Second voice");
+  // Another agent put one to the owner, and nobody has the other (B129).
+  d.decide(d.idea("Second voice"), { leave: true, note: "People ask for it" });
+  d.idea("Third voice");
   await d.loose("Plant shelf");
   const lamp = await d.loose("Desk lamp", "Warm light", "Scout");
   const old = await d.loose("Old hook");

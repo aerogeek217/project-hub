@@ -276,7 +276,9 @@ function rowSays(row: Row, p: Project | undefined): RowSays {
       advice ? (
         <Named text={advice.words} name={advice.by} />
       ) : (
-        row.waits === "coordinator" && "Waits for a coordinator"
+        { owner: "", coordinator: "Waits for a coordinator", nobody: "Nobody has sorted this yet" }[
+          row.waits
+        ]
       ),
       own && <Said text={own} />,
     ];
@@ -843,7 +845,7 @@ export function Inbox({
     // Its form is open already.
     else detail.current?.querySelector("textarea")?.focus();
   };
-  // What a coordinator decides on is listed under Triage and counted nowhere.
+  // What a coordinator sorts, or nobody has yet, is listed under Triage and counted nowhere (B129).
   const counts = (id: InboxTab) =>
     id === "all"
       ? needs.length

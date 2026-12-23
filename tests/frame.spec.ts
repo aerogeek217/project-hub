@@ -356,13 +356,19 @@ test("Messages lists discussions of all projects, newest first, and opens them (
 test("what an agent writes shows on Issues while it is open, and typed text there survives it (W21)", async ({
   page,
 }) => {
-  const hub = await openHub(page, { before: (hub) => void hub.issue("Filter sweep") });
+  const hub = await openHub(page, {
+    before: (hub) => {
+      // With nobody connected to sort them, reports come to the owner (B129).
+      hub.grants = [];
+      hub.issue("Filter sweep");
+    },
+  });
   await ready(page);
   await goTo(page, "Issues");
   const rows = view(page).locator("tbody tr");
   await expect(rows).toHaveCount(1);
   await view(page).getByRole("searchbox", { name: "Search issues" }).fill("e");
-  hub.idea("Softer attack");
+  hub.report("Softer attack");
   await expect(rows.filter({ hasText: "Softer attack" })).toBeVisible({ timeout: 15_000 });
   await expect(view(page).getByRole("searchbox")).toHaveValue("e");
   await expectNeedYou(page, 1);
@@ -372,7 +378,7 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await view(page).getByRole("button", { name: "Edit item" }).click();
   const title = view(page).getByLabel("Item title");
   await title.fill("Filter sweep, slower");
-  hub.idea("Longer release");
+  hub.report("Longer release");
   await page.waitForTimeout(6_000);
   await expect(title).toHaveValue("Filter sweep, slower");
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1));
@@ -386,7 +392,7 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   // A note typed beside an item stays through a write as well, and is still there for the owner to send.
   const note = view(page).getByRole("textbox", { name: "Activity note" });
   await note.fill("Try 5 ms");
-  hub.idea("Warmer reverb");
+  hub.report("Warmer reverb");
   await page.waitForTimeout(6_000);
   await expect(note).toHaveValue("Try 5 ms");
   await note.fill("");
@@ -400,7 +406,7 @@ test("a project's Work page keeps up while it is open (W21)", async ({ page }) =
   await openProject(page, "Radio");
   await projectLink(page, "All work");
   await expect(view(page).locator(".ticket")).toHaveCount(1);
-  hub.idea("Softer attack");
+  hub.report("Softer attack");
   await expect(view(page).locator(".ticket", { hasText: "Softer attack" })).toBeVisible({
     timeout: 15_000,
   });

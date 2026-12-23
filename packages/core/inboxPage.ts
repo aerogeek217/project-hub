@@ -24,9 +24,11 @@ import {
   type EntryRow,
   type GroupRow,
   gathered,
+  type Passed,
   type ProposalRow,
   type TriageRow,
   triageRows,
+  unsortedWords,
   waitsForOwner,
 } from "./triagePage";
 import { blockedBy, reservedBy, sharing } from "./work";
@@ -102,8 +104,12 @@ export type InboxRow = {
   stops: boolean;
   /** When an approval runs out by itself. */
   expires?: number;
-  /** It asks for nothing, so it is in no count and comes last, under "Worth a look". */
+  /** It asks for nothing, so it is in no count and comes after what does. */
   look?: true;
+  /** A report or an idea nobody has put to the owner yet: apart from "Worth a look" as well (B129). */
+  unsorted?: true;
+  /** The agent that passed a report or an idea on to the owner, and why. */
+  passed?: Passed;
 };
 
 export type InboxInput = NeedsInput & {
@@ -130,10 +136,10 @@ type Read = {
 };
 
 /**
- * Whether a coordinator still sorts an idea or a bug from an agent, so that it isn't the owner's
- * yet. As in triage today: only while one is connected and may decide there. B129 changes it here.
+ * Whether a report or an idea isn't the owner's yet: a coordinator sorts it first, or nobody is
+ * there to (B129, W23). `decides` in triage.ts says so, and every count goes by it.
  */
-export const coordinatorSorts = (row: TriageRow) => !waitsForOwner(row);
+export const unsorted = (row: TriageRow) => !waitsForOwner(row);
 
 /**
  * What planned work in Now or Next can't start without: what it comes after, whatever holds the
@@ -200,7 +206,7 @@ function triageRow(r: TriageRow | GroupRow, { holdsUp }: Read): InboxRow {
   switch (r.kind) {
     // Whoever reported it has gone on. Only what the owner planned after or under it stands still.
     case "entry": {
-      const { item, mine, who = null, origin } = r;
+      const { item, mine, who = null, origin, passed } = r;
       return row(
         { pane: r.kind, row: r },
         {
@@ -209,6 +215,8 @@ function triageRow(r: TriageRow | GroupRow, { holdsUp }: Read): InboxRow {
           itemId: item.id,
           who: mine ? "You" : who,
           stops: holdsUp(r.project, [item.id]),
+          ...(passed ? { passed } : {}),
+          ...(unsorted(r) ? { unsorted: true as const } : {}),
         },
       );
     }
@@ -307,8 +315,7 @@ const waits = {
     of(read, "review").map((r) =>
       ownerRow("review", r, read.holdsUp(r.project, r.item ? [r.item.id] : [])),
     ),
-  triage: (read) =>
-    gathered(read.triage.filter((r) => !coordinatorSorts(r))).map((r) => triageRow(r, read)),
+  triage: (read) => gathered(read.triage).map((r) => triageRow(r, read)),
   // The agent let go of it, so it waits for nothing. Work that comes after it does.
   handoff: (read) =>
     of(read, "handoff").map((r) =>
@@ -385,7 +392,7 @@ const looks = {
       ),
     ),
   // Triage has these after all that waits for the owner.
-  sorting: (read) => read.triage.filter(coordinatorSorts).map((r) => triageRow(r, read)),
+  sorting: (read) => read.triage.filter(unsorted).map((r) => triageRow(r, read)),
 } satisfies Record<string, (read: Read) => InboxRow[]>;
 
 /** Everything in the Inbox, in no order: `inboxView` sorts and filters it. */
@@ -424,13 +431,20 @@ export function inboxRows(input: InboxInput): InboxRow[] {
 export const inboxCount = (rows: readonly InboxRow[]) => rows.filter((r) => !r.look).length;
 
 export type InboxOrder = "stops" | "newest";
-export type InboxGroup = { id: keyof typeof groupWords; rows: InboxRow[]; count: number };
+export type InboxGroup = {
+  id: keyof typeof groupWords;
+  rows: InboxRow[];
+  count: number;
+  /** What the one quiet line says for what isn't sorted yet. */
+  says?: string;
+};
 export const groupWords = {
   stops: "Stops an agent",
   waits: "Can wait",
   /** Everything that waits, when the newest come first. */
   all: "Waits for you",
   look: "Worth a look",
+  unsorted: "Not sorted yet",
 } as const;
 export type InboxView = {
   /** Those with rows, in the order they show. */
@@ -478,6 +492,15 @@ export function inboxView(
   const waiting = shown.filter((r) => !r.look);
   const group = (id: InboxGroup["id"], list: InboxRow[]): InboxGroup[] =>
     list.length ? [{ id, rows: list, count: list.length }] : [];
+  const later = group(
+    "unsorted",
+    shown.filter((r) => r.unsorted),
+  ).map((g) => {
+    const says = unsortedWords(
+      g.rows.flatMap(({ opens }) => (opens.pane === "entry" ? [opens.row] : [])),
+    );
+    return { ...g, ...(says ? { says } : {}) };
+  });
   return {
     groups: [
       ...group("stops", order === "stops" ? waiting.filter((r) => r.stops) : []),
@@ -485,8 +508,9 @@ export function inboxView(
       ...group("all", order === "newest" ? waiting : []),
       ...group(
         "look",
-        shown.filter((r) => r.look),
+        shown.filter((r) => r.look && !r.unsorted),
       ),
+      ...later,
     ],
     count: waiting.length,
     outside: {
@@ -508,12 +532,14 @@ function standsFor({ id, opens }: InboxRow): string[] {
  * before it, else none. `was` is the list as they had it and `is` as it is by now, since an agent
  * can write at the same time: what is gone is passed over, and what an agent changed is found
  * under its new ID. With nothing left of the old list it is the first there is. What is only worth
- * a look never comes up by itself after something that waited.
+ * a look, or isn't sorted yet, never comes up by itself after something that waited.
  */
 export function after(was: InboxView, id: string, is: InboxView = was): InboxRow | undefined {
-  const look = was.groups.some((g) => g.id === "look" && g.rows.some((r) => r.id === id));
+  const apart = (g: InboxGroup) => (g.id === "look" || g.id === "unsorted" ? g.id : "waits");
+  const at = was.groups.find((g) => g.rows.some((r) => r.id === id));
+  const part = at ? apart(at) : "waits";
   const list = ({ groups }: InboxView) =>
-    groups.filter((g) => (g.id === "look") === look).flatMap(({ rows }) => rows);
+    groups.filter((g) => apart(g) === part).flatMap(({ rows }) => rows);
   const [before, now] = [list(was), list(is).filter((r) => r.id !== id)];
   const place = before.findIndex((r) => r.id === id);
   const found = new Map(now.flatMap((r) => standsFor(r).map((one) => [one, r] as const)));

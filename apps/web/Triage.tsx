@@ -59,6 +59,7 @@ import {
   stuckByMany,
   stuckWords,
   type TriageDrafts,
+  unsortedWords,
   waitsForOwner,
   waitsForWords,
   waitsWords,
@@ -949,9 +950,7 @@ export function TriageSection({
         ) : (
           others > 0 && (
             <p className="left-waiting">
-              {waiting.length
-                ? "The rest waits for a coordinator."
-                : "What came in waits for a coordinator."}{" "}
+              {unsortedWords(rows.filter((r) => !waitsForOwner(r)))}.{" "}
               <button type="button" className="text-link" data-nav="triage-rest" onClick={openAll}>
                 See it
               </button>

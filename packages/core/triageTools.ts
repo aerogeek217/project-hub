@@ -5,18 +5,19 @@ import { imagesNamed, picturesOn } from "./images";
 import { author, brief } from "./index";
 import { itemKeys } from "./keys";
 import { setAside } from "./tiers";
-import { type Answer, mergedInto, trailOf } from "./trail";
+import { type Answer, mergedInto, originOf, trailOf } from "./trail";
 import {
   adviceOn,
-  agentTriage,
   type Decided,
   decides,
   did,
+  leftWhy,
   reportsDays,
   reportsLimit,
+  type WaitsFor,
   whatBecame,
 } from "./triage";
-import { type Entry, standingOf, type TriageReader } from "./triageSays";
+import { type Entry, entryOf, standingOf, type TriageReader } from "./triageSays";
 import { workspace } from "./work";
 
 /*
@@ -30,6 +31,15 @@ const keyOf = (p: Project, id: string) => itemKeys(p).get(id) ?? id;
 export const filedSays = {
   waits:
     "This waits in triage, so don't start on it before it's accepted. queue tells you under reports what became of it.",
+  /** For an idea, which the owner doesn't see before another agent has sorted it (B129). */
+  sorted:
+    "Another agent with full access sorts this before the owner sees it, so don't start on it. If a helper of yours suggested it, you can sort it yourself with triage and doneBy. queue tells you under reports what became of it.",
+  /** The same while no such agent is connected. */
+  unsorted:
+    "No agent with full access is connected to sort this, so it waits and the owner isn't asked. Don't start on it. queue tells you under reports what became of it.",
+  /** Goes after the words for a report that a coordinator sorts. */
+  urgent:
+    "If the owner should know of it now, as with a security problem, use triage with leave: true.",
   alike:
     "Look at alike first. If one of those is the same, use triage with drop on yours, and name it in note.",
 } as const;
@@ -40,18 +50,23 @@ export function filed(
   connected: boolean,
 ): {
   suggestion: "open";
-  decides: "owner" | "coordinator";
+  decides: WaitsFor;
   alike?: Alike[];
   says: string;
 } {
   const { items } = workspace(p);
   const item = items.get(id);
   const like = alike(p, id);
+  const who = (item && decides(p, item, items, standard, connected)) ?? "owner";
+  const idea = !!item && originOf(item) === "idea";
+  const waits = idea
+    ? filedSays[who === "nobody" ? "unsorted" : "sorted"]
+    : [filedSays.waits, who === "coordinator" && filedSays.urgent].filter(Boolean).join(" ");
   return {
     suggestion: "open",
-    decides: (item && decides(p, item, items, standard, connected)) ?? "owner",
+    decides: who,
     ...(like.length ? { alike: like } : {}),
-    says: like.length ? `${filedSays.alike} ${filedSays.waits}` : filedSays.waits,
+    says: like.length ? `${filedSays.alike} ${waits}` : waits,
   };
 }
 
@@ -175,7 +190,10 @@ export const stageSaid = (item: Item) =>
 /** How the reply to an answer says that Hub kept it as advice. */
 export const savedSays = {
   owner: "Saved as advice. The owner decides here.",
-  coordinator: "Saved as advice. An agent with full access decides here.",
+  coordinator: "Saved as advice. Another agent with full access sorts this first.",
+  nobody: "Saved as advice. An agent with full access sorts this first, and none is connected now.",
+  /** In Hands-on, for one that could put it to the owner. */
+  pass: "Saved as advice. The owner decides here, but isn't asked yet: pass leave: true if they should see this now.",
   left: "Left to the owner, with your note.",
   /** Goes after the reason, where a coordinator decides but not on this. */
   theirs: "Saved as advice, and left to the owner.",
@@ -204,14 +222,16 @@ export function triageReply(
   const item = items.get(work.item.id);
   if (!left) {
     const who = item && decides(p, item, items, standard, full || !!connected);
-    return { advice, says: savedSays[who ?? "owner"] };
+    // Where a coordinator settles nothing, it is the one that has to put it to the owner.
+    const own = item && entryOf(p, item, items, standard, { agent, client, full, connected })?.own;
+    const passes = full && !own && who === "coordinator";
+    return { advice, says: savedSays[passes ? "pass" : (who ?? "owner")] };
   }
   const before = { ...p, revision: p.revision - 1, history: p.history.slice(0, -1) };
   const had = workspace(before).items;
   const was = had.get(work.item.id);
-  const call = { outcome, into: into?.id, under, note: work.note };
-  const verdict = was && agentTriage(before, was, call, { agent, client, full }, had, standard);
+  const call = { outcome, into: into?.id, under };
   // One that the agent left itself needs no reason from Hub.
-  const why = verdict?.does === "advise" && verdict.left ? verdict.why : undefined;
+  const why = was && full ? leftWhy(before, was, call, had, standard) : undefined;
   return { advice, left, says: why ? `${why} ${savedSays.theirs}` : savedSays.left };
 }

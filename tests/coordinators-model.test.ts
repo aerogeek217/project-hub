@@ -733,9 +733,12 @@ test("no session settles what it reported itself, unless it says that a helper d
       // they decided.
       const theirs = !!entry.left || (!open && !entry.answered?.agent);
       const withdraws = outcome === "drop" && own && !helper;
+      // In Checkpoints a coordinator puts away, and what it would accept it leaves to the owner (B129).
+      const sorts = level !== "hands-on" && full && !theirs && own === helper;
+      const puts = outcome === "park" || outcome === "drop";
       const may = withdraws
         ? level !== "hands-on" && !theirs
-        : level === "delegated" && full && !theirs && own === helper;
+        : sorts && (level === "delegated" || puts);
       const action = {
         ...{ type: "triage", id, outcome },
         ...(by.agent ? { note: "Looked at it" } : {}),
@@ -757,6 +760,7 @@ test("no session settles what it reported itself, unless it says that a helper d
       }
       const changed = b.item(id).suggestion !== had.suggestion;
       expect(changed, where).toBe(may);
+      if (!changed && sorts && outcome === "accept") entry.left = true;
       if (!changed) triaged.advised++;
       else if (withdraws) triaged.withdrawn++;
       else if (outcome === "back") triaged.back++;

@@ -19,7 +19,7 @@ import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests }
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf, setAside } from "./tiers";
 import { trailOf } from "./trail";
-import { type Entry, entryOf, mergedKeys, type Standing, standingOf } from "./triageSays";
+import { type Entry, entryOf, mergedKeys, type Standing, saidAll, standingOf } from "./triageSays";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 import { localTime, projectSessions } from "./workSession";
 
@@ -362,7 +362,7 @@ export function queueFor(
     if (full)
       for (const item of items.values()) {
         const entry = entryOf(p, item, items, standard, reader);
-        if (entry?.decides !== "coordinator") continue;
+        if (entry?.decides !== "coordinator" || saidAll(p, item, items, standard, agent)) continue;
         const at = trailOf(p, item.id)?.at ?? "";
         entries.set(item.id, { ...entry, since: at });
         if (since.has(item.id)) continue;

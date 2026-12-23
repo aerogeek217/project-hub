@@ -1,6 +1,6 @@
 # 0064 · One kind of idea
 
-Accepted and built in B65. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H38, H17, I01, I02 and P01. The rules as they hold are in [SECURITY](../../SECURITY.md), under Ideas.
+Accepted and built in B65. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H38, H17, I01, I02 and P01. [ADR 0066](0066-five-pages.md) amends it: another agent sorts an agent's idea before the owner sees it. The rules as they hold are in [SECURITY](../../SECURITY.md), under Ideas.
 
 **Problem.** Ideas lived in two places that knew nothing of each other. A **free idea** belongs to no project and is a conversation in the planning journal. An **idea in a project** is an item. A free idea had one way out, a new project, and could never be put away. In a project, the Later lane meant both "maybe one day" and "planned, but not now". And an agent with full access could make a project of an idea, with work in it that the history has as the owner's.
 

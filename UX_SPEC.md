@@ -184,7 +184,7 @@ One scrolling page. At the top a breadcrumb, the title, key and status, a button
 
 A tab on Requests, and a part of the project page. SECURITY says who may answer what.
 
-- **A row** says what it is, its title, who reported it and how long it has waited. The owner's own come before those of agents, and ideas last. What waits for a coordinator comes after all of these, says that the owner can answer at any time, and is neither counted nor amber.
+- **A row** says what it is, its title, who reported it and how long it has waited. The owner's own come before those of agents, and ideas last. What waits for a coordinator, or an idea nobody has sorted, comes after all of these, says that the owner can answer at any time, and is neither counted nor amber.
 - **The pane** has the text, what an agent would do, with **Do that**, "This looks like" with other work about the same thing, an optional note, and Accept, Merge…, Park and Drop. **Make it a requirement…** opens the form filled from it. When agents leave an entry to the owner, it says why.
 - **An answer goes only for what the pane showed.** If that has changed, nothing is saved, the old text stays, and a line offers **Read it again**. A row on the project page answers nothing then until it was opened. A reason counts only for the text it was typed for, and the pane says when that has changed. If it changes while the requirement form is open, the new text stands above the fields until the owner goes on.
 - **After an answer** one line says where it went, with **Undo**. Undo and Put back leave a newer answer as it is. On the project page the focus goes to the title of a row and never to an answer, so a second Enter accepts nothing.

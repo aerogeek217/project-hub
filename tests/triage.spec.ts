@@ -133,7 +133,9 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
   const d = await desk();
   d.issue("Quiet the supply");
   const hum = d.bug("Hum at 50 Hz", "It hums when the lamp is on.", { minutes: -90 });
-  d.idea("A second voice", "Two notes at once.", { minutes: -80, agent: "Scout" });
+  // An idea needs the owner once another agent has put it to them (B129).
+  const voice = d.idea("A second voice", "Two notes at once.", { minutes: -80, agent: "Scout" });
+  d.decide(voice, { leave: true, note: "People ask for it" });
   d.mine("Loose knob", "It turns with no click.", { minutes: -10 });
   await open(page, d);
   await expectNeedYou(page, 3);
@@ -551,7 +553,7 @@ test("what waits for a coordinator is quiet, until none has come in a day (B64)"
   await expectNeedYou(page, 0);
   await expect(view(page).locator("[data-nav=late]")).toHaveCount(0);
   await openProject(page);
-  await expect(onProject(page)).toContainText("What came in waits for a coordinator.");
+  await expect(onProject(page)).toContainText("1 report a coordinator sorts.");
   await expect(onProject(page).locator("[data-tone=wait]")).toHaveCount(0);
   await button(onProject(page), "See it").click();
   await expect(rows(page)).toHaveText([/Hum at 50 Hz/]);
@@ -566,12 +568,20 @@ test("what waits for a coordinator is quiet, until none has come in a day (B64)"
   await view(page).locator("[data-nav=late]").click();
   await expect(title(page)).toHaveText(/A second voice/);
 
-  // With no coordinator connected it is all the owner's.
+  // With no coordinator connected the report is the owner's, and nobody sorts the idea (B129).
   await goTo(page, "Inbox");
   await meanwhile(page, () => d.connect(false));
-  await expectNeedYou(page, 2);
+  await expectNeedYou(page, 1);
   await expect(view(page)).not.toContainText(late);
-  await expect(view(page).getByRole("list", { name: "Needs you" })).toContainText("Hum at 50 Hz");
+  const needs = view(page).getByRole("list", { name: "Needs you" });
+  await expect(needs).toContainText("Hum at 50 Hz");
+  await expect(needs).not.toContainText("A second voice");
+  await openProject(page);
+  await expect(onProject(page)).toContainText("1 idea nobody has sorted.");
+  await button(onProject(page), "See it").click();
+  await expect(rows(page).filter({ hasText: "A second voice" })).toContainText(
+    "Nobody has sorted this yet",
+  );
 });
 
 test("a report that looks like other work can be merged into it, and its requirement goes along (B64)", async ({
@@ -660,7 +670,7 @@ test("an item's panel says where it stands, and brings it back (B64)", async ({ 
   await expect(stands).toContainText("Next year");
   await button(stands, "Put back in triage").click();
   await expect(ticket("A strap")).toContainText("In triage");
-  await expect(stands).toContainText("Idea from Scout. It waits for you in triage.");
+  await expect(stands).toContainText("Idea from Scout. Nobody has sorted this yet.");
   await button(stands, "Open in Triage").click();
   await expect(title(page)).toHaveText(/A strap/);
   await page.keyboard.press("Escape");

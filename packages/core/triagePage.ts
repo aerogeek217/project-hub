@@ -31,9 +31,11 @@ import {
   decides,
   ownerTriage,
   reportedByWords,
+  sameAgent,
   stranded,
   type TriageCall,
   triageWords,
+  type WaitsFor,
 } from "./triage";
 import { workspace } from "./work";
 
@@ -65,9 +67,13 @@ export type EntryRow = {
   /** The agent it came from, where Hub knows its name. */
   who?: string;
   since: string;
-  /** Whom it waits for. The owner can answer one that waits for a coordinator too. */
-  waits: "owner" | "coordinator";
+  /** Whom it waits for. The owner can answer any of them. */
+  waits: WaitsFor;
+  /** The agent that put it to the owner and why, while that is why they have it (B129). */
+  passed?: Passed;
 };
+/** Who passed an entry on to the owner, and the reason that agent gave. */
+export type Passed = { by: string; why: string };
 /** A requirement an agent proposes, or proposes to change. It is read and answered on the project's page. */
 export type ProposalRow = {
   kind: "proposal";
@@ -113,6 +119,9 @@ const entries = perProject((p): Omit<EntryRow, "project" | "waits">[] => {
       origin: originOf(item),
       mine: !trail?.by,
       ...(trail?.by?.agent ? { who: trail.by.agent } : {}),
+      ...(trail?.passed
+        ? { passed: { by: trail.passed.by.agent ?? "An agent", why: trail.passed.why } }
+        : {}),
       since: facts(p).created.get(item.id)?.at ?? trail?.at ?? "",
     };
   });
@@ -120,9 +129,9 @@ const entries = perProject((p): Omit<EntryRow, "project" | "waits">[] => {
 /** Proposals first, since agents may wait for one, then what the owner reported. An idea can wait longest. */
 const place = (row: TriageRow) =>
   row.kind === "proposal" ? 0 : row.origin === "idea" ? 3 : row.mine ? 1 : 2;
-const others = (row: TriageRow) => Number(row.kind === "entry" && row.waits === "coordinator");
+const others = (row: TriageRow) => Number(!waitsForOwner(row));
 /**
- * What the Triage tab lists: first what waits for the owner, then what waits for a coordinator.
+ * What the Triage tab lists: first what waits for the owner, then what isn't sorted yet.
  * The oldest first in each kind.
  */
 export function triageRows(projects: Project[], { standard, coordinator }: Places): TriageRow[] {
@@ -163,6 +172,26 @@ export function entriesWords(rows: readonly EntryRow[]) {
   const one = n === 1;
   if (ideas === n) return `${n} ${one ? "idea" : "ideas"}`;
   return `${n} ${one ? "report" : "reports"}${ideas ? " and ideas" : ""}`;
+}
+/**
+ * The one line for what nobody has put to the owner yet, such as "3 ideas nobody has sorted" or
+ * "2 ideas and 1 report a coordinator sorts" (B129). Undefined when there is none.
+ */
+export function unsortedWords(rows: readonly TriageRow[]) {
+  const words = (who: WaitsFor, does: string) => {
+    const some = rows.filter(isEntry).filter((row) => row.waits === who);
+    const ideas = some.filter((row) => row.origin === "idea").length;
+    const parts = [
+      [ideas, ideas === 1 ? "idea" : "ideas"],
+      [some.length - ideas, some.length - ideas === 1 ? "report" : "reports"],
+    ].flatMap(([n, what]) => (n ? [`${n} ${what}`] : []));
+    return parts.length ? [`${parts.join(" and ")} ${does}`] : [];
+  };
+  const told = [
+    ...words("coordinator", "a coordinator sorts"),
+    ...words("nobody", "nobody has sorted"),
+  ];
+  return told.length ? told.join(", and ") : undefined;
 }
 /**
  * What waits for the owner, as Needs you has it: the entries of a project that has more than
@@ -236,6 +265,8 @@ export function waitsWords(
 ): { words: string; by?: string } | undefined {
   if (waits === "coordinator")
     return { words: "This waits for a coordinator. You can answer it yourself at any time." };
+  if (waits === "nobody")
+    return { words: "Nobody has sorted this yet. You can answer it yourself at any time." };
   const kept = withOwner(p, item);
   if (!kept) return undefined;
   if (kept.why === "back") return { words: "You put this back, so agents leave it to you." };
@@ -698,7 +729,7 @@ function ideaAgain(p: Project, { id, suggestion }: Item) {
   return suggestion === "parked" && answers.at(-1)?.outcome === "back";
 }
 /** Whether the owner's own answer like this stands already, as after a reply that got lost. */
-function stands(p: Project, id: string, { outcome, into, under }: TriageCall) {
+function stands(p: Project, id: string, { outcome, into, under, kind, lane }: TriageCall) {
   const item = workspace(p).items.get(id);
   if (outcome === "back") return !!item && (waitsInTriage(item) || ideaAgain(p, item));
   const answer = trailOf(p, id)?.answer;
@@ -707,7 +738,9 @@ function stands(p: Project, id: string, { outcome, into, under }: TriageCall) {
     !byAgent(answer.by) &&
     answer.outcome === outcome &&
     answer.into?.id === into &&
-    answer.under === under
+    answer.under === under &&
+    (kind === undefined || item?.kind === kind) &&
+    (lane === undefined || item?.lane === lane)
   );
 }
 export const changedWords = "This has changed since you read it, so nothing was saved.";
@@ -847,7 +880,7 @@ function inNextUp(p: Project, item: Item) {
   return all.length <= nextUpLimit && all.includes(item);
 }
 /** What an answer did, and where the entry is now. */
-function answeredText(p: Project, id: string, { outcome, into, under }: TriageCall) {
+function answeredText(p: Project, id: string, { outcome, into, under, kind }: TriageCall) {
   const name = nameOf(p, id);
   const item = workspace(p).items.get(id);
   if (outcome === "back")
@@ -857,6 +890,8 @@ function answeredText(p: Project, id: string, { outcome, into, under }: TriageCa
   if (outcome === "merge" && into) return `Merged ${name} into ${nameOf(p, into)}.`;
   if (outcome === "park") return `Parked ${name}. You'll find it under Ideas.`;
   if (outcome === "drop") return `Dropped ${name}. You'll find it in All work.`;
+  if (kind === "Epic")
+    return `Accepted. ${name} is an epic now${under ? `, under ${nameOf(p, under)}` : ""}.`;
   if (under) return `Accepted. ${name} is under ${nameOf(p, under)} now.`;
   if (item?.stage !== "To do") return `Accepted ${name}.`;
   return `Accepted. ${name} is ${inNextUp(p, item) ? "in Up next" : "planned now"}.`;
@@ -939,9 +974,10 @@ export type DecidedWords = {
 };
 export function decidedWords(p: Project, id: string): DecidedWords | undefined {
   const { items } = workspace(p);
-  const answer = trailOf(p, id)?.answer;
+  const { answer, from } = trailOf(p, id) ?? {};
   if (!answer) return undefined;
   const { outcome, into, under, note, at, doneBy } = answer;
+  const turned = from?.kind !== "Epic" && items.get(id)?.kind === "Epic" ? " as an epic" : "";
   if (hubKept(answer)) return { words: `${triageWords.sorted}.`, at, outcome };
   const by = byAgent(answer.by) ? (answer.by.agent ?? "An agent") : undefined;
   const who = by ?? "You";
@@ -956,7 +992,7 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
       return `${who} made this ${view ? `requirement ${requirementKey(p, view)}` : "a requirement"}`;
     }
     if (outcome === "accept")
-      return `${who} accepted this${under ? ` and put it under ${nameOf(p, under)}` : ""}`;
+      return `${who} accepted this${turned}${under ? ` and put it under ${nameOf(p, under)}` : ""}`;
     const at = landed(id, items);
     const on = into && at !== into.id && at !== id ? `, which went into ${nameOf(p, at)}` : "";
     return `${who} merged this${into ? ` into ${nameOf(p, into.id)}` : ""}${on}`;
@@ -1045,6 +1081,85 @@ export function decidedRows(projects: readonly Project[], now: Date): DecidedRow
     });
   });
   return rows.sort((a, b) => b.at.localeCompare(a.at));
+}
+/** What an agent did with a report or an idea on the way to the owner, or instead of that. */
+export type SortedRow = {
+  /** The row it has anywhere else, and one entry has one row here. */
+  id: string;
+  project: Project;
+  item: Item;
+  key?: string;
+  title: string;
+  origin: EntryRow["origin"];
+  what: "passed" | "merge" | "park" | "drop";
+  /** What it went into, by key, or by title where that has none. */
+  into?: string;
+  /** The agent, and the reason it gave. */
+  by: string;
+  why: string;
+  at: string;
+  /** "Passed on to you", "Merged into SY-3", "Parked" or "Dropped". */
+  words: string;
+  /** Which answer it was, for `backEntry`. Nothing takes back what was passed on. */
+  answer?: number;
+  /** Somebody has put it back or answered it another way since. */
+  undone?: true;
+};
+/**
+ * What agents did with reports and ideas in a time span, the newest first, for the page of a
+ * coordinator (B129, W23): each entry once, with the last such thing. `agent` is for one of them,
+ * by name. What an agent takes back of its own is no sorting, and nor is an accept, which the
+ * plan shows.
+ */
+export function sortedByAgents(
+  projects: readonly Project[],
+  { from, to = Number.POSITIVE_INFINITY, agent }: { from: number; to?: number; agent?: string },
+): SortedRow[] {
+  const rows = projects.flatMap((project) => {
+    const keys = itemKeys(project);
+    const { items } = workspace(project);
+    const last = new Map<string, SortedRow>();
+    for (const { work, at, actor, agent: by = "An agent", session, revision } of project.history) {
+      const time = Date.parse(at);
+      if (work?.type !== "triage" || !work.triage || actor !== "Agent") continue;
+      if (time < from || time >= to || (agent !== undefined && by !== agent)) continue;
+      const { outcome, into, advice, left } = work.triage;
+      const { id } = work.item;
+      const item = items.get(id);
+      const what = left ? "passed" : advice ? undefined : outcome;
+      if (!item || !what || what === "accept" || what === "back") continue;
+      const trail = trailOf(project, id);
+      const own = sameAgent(trail?.by, { agent: by, ...(session ? { session } : {}) });
+      if (what === "drop" && own && work.doneBy === undefined) continue;
+      const name = into?.type === "item" ? nameOf(project, into.id) : undefined;
+      const key = keys.get(id);
+      last.set(id, {
+        id: triageId(project, id),
+        project,
+        item,
+        ...(key ? { key } : {}),
+        title: item.title,
+        origin: originOf(item),
+        what,
+        ...(name ? { into: name } : {}),
+        by,
+        why: [what !== "passed" && reportedByWords(work.doneBy), work.note]
+          .filter(Boolean)
+          .join("\n\n"),
+        at,
+        words:
+          what === "passed" ? "Passed on to you" : `${did[what]}${name ? ` into ${name}` : ""}`,
+        ...(what === "passed"
+          ? {}
+          : {
+              answer: revision,
+              ...(trail?.answer?.revision === revision ? {} : { undone: true as const }),
+            }),
+      });
+    }
+    return [...last.values()];
+  });
+  return rows.sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
 /**
  * Puts work back in the plan that was accepted once and put away since. `answer` says when it was
@@ -1170,7 +1285,8 @@ export function triageEntryWords(
   if (into?.type === "requirement") return "Made a requirement";
   const to = into ? ` into ${name(into.id)}` : under ? ` under ${name(under)}` : "";
   if (outcome === "back" && work.item.suggestion === "parked") return "Put back as an idea";
-  if (!advice) return outcome ? `${did[outcome]}${to}` : "Triage";
+  const as = outcome === "accept" && work.item.kind === "Epic" ? " as an epic" : "";
+  if (!advice) return outcome ? `${did[outcome]}${as}${to}` : "Triage";
   const would = outcome && `would ${outcome} it${to}`;
   if (left) return `Left to you${would ? `, ${would}` : ""}`;
   return `Said it ${would ?? "can't tell"}`;

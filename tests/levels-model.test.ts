@@ -237,14 +237,16 @@ function told(p: Project, standard: ReviewSetting | undefined) {
   const said = [set.get("project") ?? standard?.level, ...all.map((i) => set.get(i.id))];
   const serving = (need: string) =>
     all.filter((i) => i.cites?.includes(need) && working(i.id) && !step(i) && inPlan(i));
-  /** Whom something in triage waits for while an agent with full access is there. */
-  const waitsFor = (id: string) => {
+  /** Whom something in triage waits for, while an agent with full access is there or isn't. */
+  const waitsFor = (id: string, there = true) => {
     const by = filed.get(id);
     if (!by || items.get(id)?.suggestion !== "open") return undefined;
-    // The owner's bug anywhere they don't check everything, and an agent's where they leave it.
+    // The owner's bug anywhere they don't check everything, and whatever an agent filed (B129).
     const bug = !by.agent && !by.idea;
-    const agents = !left.has(id) && (bug ? level(id) > 0 : !!by.agent && level(id) === 2);
-    return agents ? "coordinator" : "owner";
+    const agents = !left.has(id) && (bug ? level(id) > 0 : !!by.agent);
+    if (!agents) return "owner";
+    if (there) return "coordinator";
+    return by.agent && by.idea ? "nobody" : "owner";
   };
   return {
     items,
@@ -929,6 +931,8 @@ const triaged = {
   could: 0,
   couldNot: 0,
   stuck: 0,
+  passed: 0,
+  sorted: 0,
 };
 /** Why agents' writes were refused, with every item called one. */
 const refusals: string[] = [];
@@ -1233,13 +1237,15 @@ test.each(each)(
           if (heeds.offers) expect(heeds.says !== agentWords.small, where).toBe(now.left);
         }
         // What waits for an agent with full access is accepted by any that didn't report it, but
-        // for an idea, and what waits for the owner by none.
+        // for an idea and for what an agent reported where the owner doesn't leave that to agents,
+        // and what waits for the owner by none.
         const entries = [...now.items.values()].filter((i) => now.waitsFor(i.id));
         const entry = entries.length && step % 3 === 1 ? aside.pick(entries) : undefined;
         for (const as of entry ? agents : []) {
           const { id } = entry as Item;
           const { agent: from, idea } = now.filed.get(id) ?? {};
-          const theirs = now.waitsFor(id) === "coordinator" && !!as.full && as.agent !== from;
+          const sorts = now.waitsFor(id) === "coordinator" && !!as.full && as.agent !== from;
+          const theirs = sorts && (!from || now.level(id) === 2);
           b.state.p = { ...after, id: crypto.randomUUID() };
           try {
             b.act({ type: "triage", id, outcome: "accept", note: "Looked at it" }, as);
@@ -1317,6 +1323,17 @@ test.each(each)(
             expect(by.agent, where).toBeDefined();
             expect({ ...item, revision: 0 }, where).toEqual({ ...had, revision: 0 });
             triaged[triage.left ? "left" : "advised"]++;
+            // Nobody puts an idea of their own to the owner, but one of a helper's by its name.
+            const from = was.filed.get(id);
+            if (
+              triage.left &&
+              from?.idea &&
+              from.agent === by.agent &&
+              was.waitsFor(id) !== "owner"
+            ) {
+              expect(w.note, where).toBe("It says “Scout” reported it.\n\nLooked at it");
+              triaged.passed++;
+            }
           }
           if (!had || item.suggestion === had.suggestion || !was.out(id)) continue;
           // Nothing is accepted or merged into a place under what waits or was put away, whoever
@@ -1357,21 +1374,22 @@ test.each(each)(
           const { into } = item;
           const at = into?.type === "item" ? was.level(into.id) : now.level(id);
           expect(at, where).toBeLessThanOrEqual(was.level(id));
-          expect(at, where).toBeGreaterThan(from ? 1 : 0);
+          expect(at, where).toBeGreaterThan(from && item.suggestion === "accepted" ? 1 : 0);
+          if (from && was.level(id) === 1) triaged.sorted++;
           triaged[from ? "coordinator" : "bug"]++;
           if (helper) triaged.helper++;
         }
         // Whatever isn't planned has nobody at work on it, whoever wrote what, and what waits in
-        // triage always waits for somebody: the owner, or one of the agents with full access.
+        // triage waits for the owner or for one of the agents with full access. Only an agent's
+        // idea waits for nobody, and only while no such agent is there.
         for (const item of now.items.values()) {
           if (now.out(item.id)) {
             expect(["To do", "Done"], where).toContain(item.stage);
             expect(item.lease, where).toBeNull();
           }
-          const waits = now.waitsFor(item.id);
           for (const there of [true, false]) {
             const got = decides(after, item, workspace(after).items, b.state.standard, there);
-            same(got, waits && !there ? "owner" : waits, () => `${where}, ${item.id}`);
+            same(got, now.waitsFor(item.id, there), () => `${where}, ${item.id}`);
           }
         }
         if (by.agent) {
@@ -1518,6 +1536,7 @@ test("the writes above came to what they are here to try, and not only to refusa
   const answers = {
     ...{ coordinator: 20, owner: 20, withdrawn: 5, bug: 5, helper: 3, back: 3 },
     ...{ advised: 20, left: 10, started: 10, could: 50, couldNot: 200, stuck: 5 },
+    ...{ passed: 1, sorted: 8 },
   };
   for (const [how, times] of Object.entries(answers))
     expect(triaged[how as keyof typeof triaged], how).toBeGreaterThanOrEqual(times);
@@ -1538,7 +1557,7 @@ test("the writes above came to what they are here to try, and not only to refusa
     "This was put away from triage, so it only goes back there.": 5,
     "This is still in triage, so nobody works on it yet.": 10,
     "one above this is still in triage": 5,
-    "This was reported from your session.": 2,
+    "This was reported from your session or under your name.": 2,
     "Only the owner puts a bug first": 5,
     "Only the owner adds work here.": 30,
     "Say in note what you checked": 3,

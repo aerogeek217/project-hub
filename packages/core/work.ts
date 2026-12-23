@@ -125,6 +125,7 @@ import {
   waitsAbove,
 } from "./trail";
 import {
+  adviceNote,
   agentTriage,
   answered,
   answeredWords,
@@ -1988,7 +1989,7 @@ function update(
       if (verdict.does === "refuse") throw refused(verdict.reason, verdict.why);
       // Advice leaves the item as it is.
       if (verdict.does === "advise")
-        return [{ type, item, note: a.note, triage: recorded(call, verdict) }];
+        return [{ type, item, note: adviceNote(a), triage: recorded(call, verdict) }];
       item = answered(p, item, call);
       break;
     }

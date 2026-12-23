@@ -163,14 +163,15 @@ test("who settles what, at each level", () => {
   const rows = (make: "bug" | "report" | "mine", as: As) =>
     (["hands-on", "checkpoints", "delegated"] as const).map((level) => row(level, make, as));
   // Accept, merge, park, drop. An agent's report, by a coordinator, its reporter and a reader.
-  expect(rows("bug", asCoordinator)).toEqual(["aaaa", "aaaa", "SSSS"]);
-  expect(rows("bug", asBuilder)).toEqual(["aaaa", "aaaS", "---S"]);
+  // In Checkpoints a coordinator does all but accept it, which is the owner's (B129).
+  expect(rows("bug", asCoordinator)).toEqual(["aaaa", "LSSS", "SSSS"]);
+  expect(rows("bug", asBuilder)).toEqual(["aaaa", "---S", "---S"]);
   expect(rows("bug", asReader)).toEqual(["aaaa", "aaaa", "aaaa"]);
   // By name another session is the same agent. In Delegated it is another one.
-  expect(rows("bug", otherSession)).toEqual(["aaaa", "aaaS", "SSSS"]);
+  expect(rows("bug", otherSession)).toEqual(["aaaa", "---S", "SSSS"]);
   // An idea worth building is the owner's.
-  expect(rows("report", asCoordinator)).toEqual(["aaaa", "aaaa", "LSSS"]);
-  expect(rows("report", asBuilder)).toEqual(["aaaa", "aaaS", "---S"]);
+  expect(rows("report", asCoordinator)).toEqual(["aaaa", "LSSS", "LSSS"]);
+  expect(rows("report", asBuilder)).toEqual(["aaaa", "---S", "---S"]);
   // The owner's bug is placed by a coordinator, and never put away.
   expect(rows("mine", asCoordinator)).toEqual(["aaaa", "SSLL", "SSLL"]);
   expect(rows("mine", asBuilder)).toEqual(["aaaa", "SSLL", "SSLL"]);
@@ -185,7 +186,7 @@ test("who settles what, at each level", () => {
     );
 });
 
-test("an entry waits for a coordinator only where one decides and is connected", () => {
+test("what agents file waits for a coordinator at every level, and an idea for nobody without one", () => {
   const waits = (level: Level) => {
     const d = desk(level);
     const ids = [d.bug("Hum"), d.report("A second voice"), d.mine("Loose knob")];
@@ -198,20 +199,27 @@ test("an entry waits for a coordinator only where one decides and is connected",
     );
     return [...ids, idea].flatMap((id) => [d.waitsFor(id), d.waitsFor(id, false)]);
   };
-  const [o, c] = ["owner", "coordinator"];
-  expect(waits("hands-on")).toEqual([o, o, o, o, o, o, o, o]);
-  expect(waits("checkpoints")).toEqual([o, o, o, o, c, o, o, o]);
-  expect(waits("delegated")).toEqual([c, o, c, o, c, o, o, o]);
+  const [o, c, n] = ["owner", "coordinator", "nobody"];
+  // A report, an idea, the owner's bug and the owner's idea, each with a coordinator and without.
+  expect(waits("hands-on")).toEqual([c, o, c, n, o, o, o, o]);
+  expect(waits("checkpoints")).toEqual([c, o, c, n, c, o, o, o]);
+  expect(waits("delegated")).toEqual([c, o, c, n, c, o, o, o]);
   const d = desk("delegated");
   const planned = d.act(issue("Quiet the power supply"));
   expect(d.waitsFor(planned)).toBeUndefined();
   const id = d.bug("Hum");
   d.tell(id, { outcome: "park" });
   expect(d.waitsFor(id)).toBeUndefined();
-  // A changed level counts at once.
-  const other = d.bug("Click");
+  // A changed level counts at once, for what waits already: who it is for, and what may be said.
+  const [other, theirs] = [d.bug("Click"), d.mine("Loose switch")];
+  expect(d.ask(other, { outcome: "accept" })).toEqual(done);
   d.act({ type: "level", level: "checkpoints" });
-  expect(d.waitsFor(other)).toBe("owner");
+  expect([d.waitsFor(other), d.waitsFor(theirs)]).toEqual(["coordinator", "coordinator"]);
+  expect(d.ask(other, { outcome: "accept" })).toEqual(toOwner(ownersWords.accepts));
+  expect(d.ask(other, { outcome: "park" })).toEqual(done);
+  d.act({ type: "level", level: "hands-on" });
+  expect([d.waitsFor(other), d.waitsFor(theirs)]).toEqual(["coordinator", "owner"]);
+  expect(d.ask(other, { outcome: "park" })).toEqual(advice);
 });
 
 test("a call that doesn't go together is refused at every level, with what is missing", () => {
@@ -467,8 +475,14 @@ test("an entry never lands where the owner checks less, or where only they decid
   expect(go(mine, hands)).toEqual(thrice(toOwner(ownersWords.place)));
   const report = d.bug("Click", { parent: free.epic });
   expect(go(report, free)).toEqual(thrice(done));
-  expect(go(report, checks)).toEqual(thrice(toOwner(ownersWords.place)));
-  expect(go(report, hands)).toEqual(thrice(toOwner(ownersWords.place)));
+  // Where a coordinator merges but accepts nothing, the same goes for what comes in from outside.
+  const [place, accepts] = [toOwner(ownersWords.place), toOwner(ownersWords.accepts)];
+  expect(go(report, checks)).toEqual([place, place, done]);
+  expect(go(report, hands)).toEqual(thrice(place));
+  const here = d.bug("Pop", { parent: checks.epic });
+  expect(go(here, checks)).toEqual([accepts, accepts, done]);
+  expect(go(here, free)).toEqual([accepts, accepts, toOwner(ownersWords.looser)]);
+  expect(go(here, hands)).toEqual([accepts, accepts, place]);
   // The owner can put it anywhere.
   for (const { work } of [hands, checks, free])
     expect(
@@ -553,8 +567,12 @@ test("an agent answers its own report only by withdrawing it, or by naming a hel
   expect(accept({ doneBy: "builder" })).toEqual(no(triageWords.helperSelf));
   for (const name of ["The owner", "Hub", "me", "I"])
     expect([name, accept({ doneBy: name })]).toEqual([name, no(triageWords.helperTaken)]);
-  expect(d.ask(id, { leave: true, doneBy: "Scout" }, asBuilder)).toEqual(
-    no(triageWords.helperLeave),
+  // To put it to the owner it says so as well, and by the same rules.
+  const toThem = { does: "advise", left: true };
+  expect(d.ask(id, { leave: true, doneBy: "Scout" }, asBuilder)).toEqual(toThem);
+  expect(d.ask(id, { leave: true, doneBy: "Scout" })).toEqual(no(triageWords.helperKnown));
+  expect(d.ask(id, { leave: true, doneBy: "builder" }, asBuilder)).toEqual(
+    no(triageWords.helperSelf),
   );
   expect(d.ask(d.mine("Loose knob"), { outcome: "accept", doneBy: "Scout" })).toEqual(
     no(triageWords.helperKnown),
@@ -567,14 +585,18 @@ test("an agent answers its own report only by withdrawing it, or by naming a hel
     toOwner(ownersWords.idea),
   );
 
-  // By name in the other parts of such a project, and where there is no such part at all.
-  for (const level of ["hands-on", "checkpoints"] as const) {
-    const e = desk(level);
-    const own = e.bug("Hum");
-    expect(e.ask(own, { outcome: "accept", doneBy: "Scout" }, asBuilder)).toEqual(
-      no(triageWords.helperPlace),
-    );
-  }
+  // A session that works alone with helpers is their coordinator at every level (B129): with what
+  // a coordinator may answer there, and always to put it to the owner.
+  const e = desk("checkpoints");
+  const own = e.bug("Hum");
+  const by = { doneBy: "Scout" };
+  expect(e.ask(own, { outcome: "park", ...by }, asBuilder)).toEqual(done);
+  expect(e.ask(own, { outcome: "park" }, asBuilder)).toEqual(no(triageWords.own, "forbidden"));
+  expect(e.ask(own, { outcome: "accept", ...by }, asBuilder)).toEqual(toOwner(ownersWords.accepts));
+  const f = desk("hands-on");
+  const yours = f.bug("Hum");
+  expect(f.ask(yours, { outcome: "park", ...by }, asBuilder)).toEqual(no(triageWords.helperPlace));
+  expect(f.ask(yours, { leave: true, ...by }, asBuilder)).toEqual(toThem);
 });
 
 test("who reported it goes by session in Delegated and by name elsewhere", () => {
@@ -925,7 +947,8 @@ test("only the one that reported it changes its text, and only while it waits", 
 });
 
 test("advice counts until the text changes, and says when it can't be done any more", () => {
-  const d = desk("checkpoints");
+  // In Hands-on, where a coordinator only advises.
+  const d = desk("hands-on");
   const target = d.act(issue("Quiet the power supply"));
   const id = d.bug("Hum");
   const latest = () => adviceOn(d.state.p, d.item(id), d.items());

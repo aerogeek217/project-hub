@@ -16,7 +16,7 @@ import {
   waitsAbove,
   withOwner,
 } from "./trail";
-import { agentTriage, decides, untakenWords } from "./triage";
+import { adviceOn, agentTriage, decides, untakenWords, type WaitsFor } from "./triage";
 
 /*
  * What an agent is told about a report or an idea (H37, B64, ADR 0063): how it stands, and what
@@ -41,7 +41,21 @@ export const triageSays = {
     "Somebody reported this. Check that it's real without claiming it. Then use triage: accept it, merge it into work that covers it, park it or drop it, and say why in note.",
   idea: "An agent suggests this. Use triage to merge, park or drop it, and say why in note. If it's worth building, the owner decides, so pass accept and leave: true.",
   bug: "The owner reported this bug. Find the work it belongs to, then use triage: accept it with under, merge it if that work covers it, or accept it alone if nothing fits. Say why in note.",
+  /** The first two where the owner accepts what agents report themselves. */
+  reportHere:
+    "Somebody reported this. Check that it's real without claiming it. If it should be done, use triage with accept and leave: true. Else merge it, park it or drop it. Say why in note.",
+  /** In Hands-on, where a coordinator settles none. `pass` goes after what it is. */
+  reportYours: "Somebody reported this. Check that it's real without claiming it.",
+  ideaYours: "An agent suggests this.",
+  pass: "The owner decides here and doesn't see it yet. If they should, use triage with leave: true and say why in note. Else say with an outcome what you'd do.",
   own: "This was reported from your session. If a helper of yours reported it, check it, then use triage with doneBy. If you reported it yourself and no other agent will look, pass leave: true.",
+  ownIdea:
+    "This was suggested from your session. If a helper of yours suggested it, use triage with doneBy: merge, park or drop it, or pass leave: true if the owner should see it. Another agent sorts your own.",
+  /** The same two in Hands-on, where nobody but the owner settles one. */
+  ownYours:
+    "This was reported from your session, and the owner decides here but doesn't see it yet. If it's real, use triage with leave: true and say why in note. If a helper reported it, add doneBy.",
+  ownIdeaYours:
+    "This was suggested from your session. If a helper of yours suggested it and the owner should see it, use triage with doneBy and leave: true. Another agent sorts your own.",
   /** Goes after the words for a report. */
   unsure:
     "If accepting it would change what the product must do, or you can't tell, pass leave: true and say why.",
@@ -77,8 +91,8 @@ export const triageSays = {
 /** How an item stands with triage, or undefined for planned work. No free text: any grant reads it. */
 export type Standing = {
   state: "waiting" | "parked" | "merged" | "dropped" | "requirement";
-  /** Whom it waits for. */
-  decides?: "owner" | "coordinator";
+  /** Whom it waits for. Nobody, for an idea while no agent with full access is there (B129). */
+  decides?: WaitsFor;
   /** The key of the work or the requirement it went into. */
   into?: string;
 };
@@ -138,10 +152,16 @@ export function entryOf(
       const can = agentTriage(p, item, back, reader, items, standard).does === "settle";
       return `${triageSays[stands.state]} ${can ? triageSays.back : triageSays.again}`;
     }
-    const agents = stands.decides === "coordinator";
+    const agents = stands.decides !== "owner";
     if (agents && full) {
       const bug = ownersBug(p, item);
-      if (!own && !bug && originOf(item) === "idea") return triageSays.idea;
+      const idea = originOf(item) === "idea";
+      if (own && level === "hands-on") return triageSays[idea ? "ownIdeaYours" : "ownYours"];
+      if (own && idea) return triageSays.ownIdea;
+      if (!own && !bug && level === "hands-on")
+        return `${triageSays[idea ? "ideaYours" : "reportYours"]} ${triageSays.pass}`;
+      if (!own && !bug && idea) return triageSays.idea;
+      if (!own && !bug && level === "checkpoints") return triageSays.reportHere;
       const what = bug
         ? `${triageSays.bug} ${triageSays.unsureBug}`
         : `${triageSays.report} ${triageSays.unsure}`;
@@ -165,6 +185,19 @@ export function entryOf(
   };
 }
 
+/**
+ * Whether an agent has said all it can about an entry: in Hands-on a coordinator settles none, so
+ * once it has said what it would do, the entry leaves its queue until the text changes (B129).
+ */
+export const saidAll = (
+  p: Project,
+  item: Item,
+  items: Items,
+  standard: ReviewSetting | undefined,
+  agent: string,
+) =>
+  levelOf(p, item, items, standard).level === "hands-on" &&
+  adviceOn(p, item, items)?.by.agent === agent;
 /** Work an agent had begun on before B64, which it can still finish. */
 const begunIn = ({ stage }: Item) => stage === "Doing" || stage === "Review";
 /**

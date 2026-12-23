@@ -8,7 +8,6 @@ import { leftWaiting } from "../packages/core/coordinatorPage";
 import type { SessionRow } from "../packages/core/harness";
 import {
   after,
-  coordinatorSorts,
   groupWords,
   type InboxFilter,
   type InboxInput,
@@ -18,6 +17,7 @@ import {
   inboxRows,
   inboxView,
   inboxWords,
+  unsorted,
 } from "../packages/core/inboxPage";
 import { needsYou } from "../packages/core/now";
 import { lineChanges, planChanges } from "../packages/core/planChanges";
@@ -134,6 +134,7 @@ function everything() {
   d.claim(jack, -54);
   d.ask(jack, "Mono or stereo?", -53, true);
   // Radio is Hands-on.
+  // The owner checks everything in Radio, and still only sees there what an agent passed on (B129).
   const plan = other.act(
     {
       type: "ask",
@@ -149,7 +150,9 @@ function everything() {
   other.claim(glass, -48);
   other.act({ type: "handoff", id: glass, worker: alex, note: "Needs a card" }, -47, "Builder");
   d.bug("Loud hum", "", { in: other, minutes: -45 });
-  d.idea("Tape echo", "", { in: other, minutes: -44 });
+  const echo = d.idea("Tape echo", "", { in: other, minutes: -44 });
+  const why = "Two people asked for it";
+  other.act({ type: "triage", id: echo, leave: true, note: why }, -42, "Coordinator");
   other.propose({ title: "Play in the rain" }, "It gets wet", undefined, -43);
   other.p = { ...other.p, status: "Paused", revisitDate: "2026-12-20" } as Project;
   const input = read(d, {
@@ -178,13 +181,13 @@ test("every kind has a row with its word, what it opens, where it is and who ask
     ["verify", "Review", "Trim the oscillator", "SY-3", "Synth", "Builder", false],
     ["review", "Review", "Check the dial", "RA-2", "Radio", null, false],
     ["proposal", "Decide", "New requirement: Play in the rain", "RA-R1", "Radio", "Builder", false],
-    ["entry", "New", "Loud hum", "RA-4", "Radio", "Builder", false],
     ["entry", "New", "Idea: Tape echo", "RA-5", "Radio", "Builder", false],
     ["handoff", "Handoff", "Order the glass", "RA-3", "Radio", "Builder", false],
     ["note", "New", "Note: solder.md", undefined, "Synth", "Author unverified", false],
     ["revisit", "Decide", "Revisit Radio", undefined, "Radio", null, false],
     ["agents", "Review", "Warm up in the box", "SY-4", "Synth", "Builder", true],
     ["spot", "Review", "Label the jack", "SY-1", "Synth", "Coordinator", true],
+    ["entry", "New", "Loud hum", "RA-4", "Radio", "Builder", true],
     ["entry", "New", "Idea: Second voice", "SY-5", "Synth", "Builder", true],
   ]);
   // Only a project with many entries has a row for them all, so it is the one kind missing here.
@@ -203,6 +206,10 @@ test("every kind has a row with its word, what it opens, where it is and who ask
   // The pane gets what it shows, without looking for it.
   const { opens } = named(rows, "Loud hum");
   expect(opens.pane === "entry" && opens.row.item.title).toBe("Loud hum");
+  // What an agent passed on says who did and why, and nothing else does (B129).
+  expect(rows.filter((r) => r.passed).map((r) => [r.title, r.passed])).toEqual([
+    ["Idea: Tape echo", { by: "Coordinator", why: "Two people asked for it" }],
+  ]);
   expect(d.projects()).toEqual(input.projects);
 });
 
@@ -215,12 +222,13 @@ test("what counts is what Needs you counts today, under the same IDs", () => {
     expect(inboxCount(inboxRows(some))).toBe(ids.length);
   };
   same(input);
-  expect(inboxCount(rows)).toBe(15);
+  expect(inboxCount(rows)).toBe(14);
   // With no coordinator, or before Hub knows of one, what agents report is the owner's to answer.
+  // What they suggest is not (B129).
   for (const coordinator of [false, undefined]) {
     const triage = triageRows(d.projects(), { standard: undefined, coordinator });
     same({ ...input, triage });
-    expect(inboxCount(inboxRows({ ...input, triage }))).toBe(16);
+    expect(inboxCount(inboxRows({ ...input, triage }))).toBe(15);
   }
   // Nothing is worked out twice where the screen has it, and all of it where it hasn't.
   same({ projects: d.projects(), now: ms(0) });
@@ -350,6 +358,9 @@ test("an old review, a handoff and a report stop an agent only by the work that 
     } as WorkInput,
     -5,
   );
+  expect(stops()).toEqual([true, true, true, false]);
+  // Not before it is the owner's to answer (B129).
+  d.decide(echo, { leave: true, note: "Two people asked for it" });
   expect(stops()).toEqual([true, true, true, true]);
   // So does one that is gathered with others.
   for (const title of ["Hiss", "Pop"]) d.bug(title);
@@ -379,13 +390,16 @@ test("what agents have is only worth a look, with why nobody came for it (B63)",
 test("whom an entry waits for is asked in one place, and every entry has a row (W23)", () => {
   const { d, input, rows } = everything();
   const triage = input.triage ?? [];
-  const sorted = triage.filter(coordinatorSorts).map((r) => r.title);
-  expect(sorted).toEqual(["Second voice"]);
+  const sorted = triage.filter(unsorted).map((r) => r.title);
+  // At every level what an agent files is sorted first, until one passes it on (B129).
+  expect(sorted).toEqual(["Loud hum", "Second voice"]);
   const looked = rows.filter((r) => r.look && r.opens.pane === "entry");
-  expect(titles(looked)).toEqual(["Idea: Second voice"]);
+  expect(titles(looked)).toEqual(["Loud hum", "Idea: Second voice"]);
+  expect(looked.every((r) => r.unsorted)).toBe(true);
+  expect(rows.filter((r) => r.unsorted)).toHaveLength(2);
   for (const one of triage) expect(rows.some((r) => r.id === one.id)).toBe(true);
   // Once a coordinator leaves it to the owner, it is theirs.
-  const idea = looked[0]?.itemId ?? "";
+  const idea = looked[1]?.itemId ?? "";
   // Until then planned work that waits for it waits for the coordinator.
   work(d, "After it", { lane: "Now", dependencies: [idea] });
   expect(named(rowsOf(d), "Idea: Second voice").stops).toBe(false);
@@ -429,22 +443,25 @@ test("what stops an agent comes first, the oldest first, and an approval before 
     made("soon", 80, { stops: true, expires: 100 }),
     made("sooner", 85, { stops: true, expires: 95 }),
     made("glance", 1, { look: true }),
+    made("raw", 2, { look: true, unsorted: true }),
     made("unknown", null),
   ];
   expect(shown(rows)).toEqual([
     ["stops", "sooner", "soon", "early", "blocked"],
     ["waits", "old", "new", "unknown"],
     ["look", "glance"],
+    ["unsorted", "raw"],
   ]);
   expect(shown(rows, { order: "newest" })).toEqual([
     ["all", "new", "sooner", "soon", "blocked", "old", "early", "unknown"],
     ["look", "glance"],
+    ["unsorted", "raw"],
   ]);
   const view = inboxView(rows);
   expect(view.count).toBe(7);
-  expect(view.groups.map((g) => g.count)).toEqual([4, 3, 1]);
+  expect(view.groups.map((g) => g.count)).toEqual([4, 3, 1, 1]);
   expect(view.outside).toEqual({ projects: 0, kind: 0 });
-  expect(Object.keys(groupWords)).toEqual(["stops", "waits", "all", "look"]);
+  expect(Object.keys(groupWords)).toEqual(["stops", "waits", "all", "look", "unsorted"]);
   // The rows as they came stay as they are.
   expect(rows[0]?.id).toBe("new");
 });

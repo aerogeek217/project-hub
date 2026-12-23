@@ -329,16 +329,37 @@ test("owner decisions, reviews, blockers and routine progress are told apart (PH
     ["DE-1", "close", "result", "info", null],
   ]);
 
-  // A hold waits until it is lifted; an agent's finding waits for the owner's triage.
+  // A hold waits until it is lifted. An agent's idea waits, but for nobody yet (B129), and a
+  // report waits for the owner while no coordinator is there.
   const other = issue(p, "Bus");
   act(p, { type: "hold", id: other, reason: "After the show" });
   const idea = ask(p, "idea", { expectedRevision: at(), title: "Log it" }, by).id as string;
   expect(brief(feed(p, { waiting: true }).events)).toEqual([
     ["DE-2", "hold", "blocker", "waiting", null],
-    ["DE-3", "create", "decision", "waiting", "owner"],
+    ["DE-3", "create", "decision", "waiting", null],
+  ]);
+  const bug = ask(
+    p,
+    "issue",
+    {
+      expectedRevision: at(),
+      title: "It hums",
+      scope: "Amp",
+      acceptance: "Quiet",
+      dependencies: [],
+    },
+    by,
+  ).id as string;
+  expect(brief(feed(p, { waiting: true }).events).at(-1)).toEqual([
+    "DE-4",
+    "create",
+    "decision",
+    "waiting",
+    "owner",
   ]);
   act(p, { type: "unhold", id: other });
   act(p, { type: "accept", id: idea });
+  act(p, { type: "accept", id: bug });
   expect(feed(p, { waiting: true }).events).toEqual([]);
   // Claims, notes and the owner's own new items are routine.
   const routine = feed(p, { progress: true }).events.filter((e) => e.kind === "progress");

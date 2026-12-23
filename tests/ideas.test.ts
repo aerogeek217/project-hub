@@ -19,7 +19,7 @@ import { contextPages } from "../packages/core/context";
 import { controlRoom } from "../packages/core/control";
 import { feedNow } from "../packages/core/feed";
 import { agentGuide } from "../packages/core/guide";
-import { ideaList, plainLater } from "../packages/core/ideas";
+import { fromAgent, fromAgentsWords, ideaList, plainLater } from "../packages/core/ideas";
 import { itemKeys } from "../packages/core/keys";
 import { levelWords } from "../packages/core/levels";
 import { nextRows, rankBy } from "../packages/core/next";
@@ -898,7 +898,12 @@ test("the list has every idea once, the newest first, and what waits or ended ap
   const parked = report("Hum", { origin: "report" });
   a.act({ type: "triage", id: parked, outcome: "park" });
   const area = a.act({ ...epic("Radio"), suggest: "park" } as WorkInput);
-  report("A second voice", { origin: "idea" });
+  const second = report("A second voice", { origin: "idea" });
+  const passed = report("A fourth voice", { origin: "idea" });
+  a.act(
+    { type: "triage", id: passed, leave: true, note: "Two people asked for it" },
+    asCoordinator,
+  );
   report("Hiss", { origin: "report" });
   a.act(issue("Tune it"));
   const dropped = report("A third voice", { origin: "idea" });
@@ -915,8 +920,17 @@ test("the list has every idea once, the newest first, and what waits or ended ap
     [made, "promoted"],
     [gone, "dropped"],
   ]);
-  // Only ideas wait as ideas. A report that waits is no idea yet.
-  expect(list.waiting).toBe(1);
+  // Only ideas wait as ideas. A report that waits is no idea yet. What nobody has put to the owner
+  // is told apart from what waits for them (B129).
+  expect([list.waiting, list.unsorted]).toEqual([1, 1]);
+  expect(second).not.toBe(passed);
+  // Of those in no project, a page can fold what agents wrote. Of an old one nobody knows.
+  expect(list.ideas.filter(fromAgent).map((r) => r.id)).toEqual([free]);
+  expect([0, 1, 2].map(fromAgentsWords)).toEqual([
+    undefined,
+    "1 idea from agents",
+    "2 ideas from agents",
+  ]);
   const row = (id: string) => list.ideas.find((r) => r.id === id);
   expect(row(free)).toEqual({
     id: free,
@@ -937,7 +951,7 @@ test("the list has every idea once, the newest first, and what waits or ended ap
   expect(row(other)).toMatchObject({ key: "BX-1", by: byOwner });
   expect(row(item)).toMatchObject({ key: "PS-1", by: byOwner });
   // The idea with no project that ended first is last, also when it was added later.
-  expect(ideaList([], [])).toEqual({ ideas: [], ended: [], waiting: 0 });
+  expect(ideaList([], [])).toEqual({ ideas: [], ended: [], waiting: 0, unsorted: 0 });
 });
 
 /* Planned work the owner makes an idea of */

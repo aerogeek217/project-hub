@@ -155,13 +155,14 @@ test("needs you lists every kind in its order, oldest first, and widens Review t
       { ...builder, min: min + 1, id: check },
     );
   }
-  // An agent idea waits in triage with who made it.
+  // An agent's report waits in triage with who made it.
   synth.run(
     {
       type: "create",
       fields: { kind: "Issue", title: "Try a ladder filter", description: "Warmer sound\nlater" },
       creator: agent("Planner"),
       suggest: true,
+      origin: "report",
     },
     { min: -15, client: "g2", by: "Planner" },
   );

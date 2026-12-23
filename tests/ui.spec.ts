@@ -1741,7 +1741,7 @@ test("issue keys show on work, copy as a branch, search and survive a prefix cha
   await expect(d.locator(".project-bar .prefix")).toHaveText("SCP");
 });
 
-test("owner accepts or drops agent ideas and reorders Next up without changing priority", async ({
+test("owner accepts or drops what agents report and reorders Next up without changing priority", async ({
   page,
 }) => {
   await page.goto("/");
@@ -1762,7 +1762,7 @@ test("owner accepts or drops agent ideas and reorders Next up without changing p
   await d.getByRole("button", { name: "Move Paint case up" }).focus();
   await page.keyboard.press("Enter");
   await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks"]);
-  // Synthetic agent suggestions: the browser demo has no agents to create them.
+  // Synthetic reports of an agent, which wait for the owner while no other agent can sort them (B129): the browser demo has no agents to create them.
   await page.evaluate(() => {
     const data = JSON.parse(localStorage.getItem("hub.demo.v2") ?? "{}");
     for (const p of data.projects)
@@ -1770,6 +1770,7 @@ test("owner accepts or drops agent ideas and reorders Next up without changing p
         if (h.work?.type === "create" && ["Notch mode", "Wavefolder"].includes(h.work.item.title))
           Object.assign(h.work.item, {
             suggestion: "open",
+            origin: "report",
             creator: { kind: "Agent", name: "Builder" },
           });
     localStorage.setItem("hub.demo.v2", JSON.stringify(data));
@@ -1778,7 +1779,7 @@ test("owner accepts or drops agent ideas and reorders Next up without changing p
   await openProject(page, "Pocket Synth");
   await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks"]);
   await expect(d.locator(".review-count")).toHaveText("2 to review");
-  await expect(d.locator(".suggestions li").first()).toContainText("Idea from Builder");
+  await expect(d.locator(".suggestions li").first()).toContainText("Reported by Builder");
   await press("Accept Notch mode");
   await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks", "Notch mode"]);
   await press("Drop Wavefolder");
@@ -3772,20 +3773,22 @@ test("the Inbox shows what needs you, what is moving and what landed (B58)", asy
   const planner = { kind: "Agent", name: "Planner" };
   const asBuilder = { agent: "Builder", session: "s1" };
   // Synth: an agent review that names no reviewer, an issue whose task an agent works on,
-  // a lapsed claim, work an agent closed today, an agent idea and planned work.
+  // a lapsed claim, work an agent closed today, an agent's report and planned work.
   const filter = item("Filter sweep");
   const tune = item("Tune resonance", { lane: "Next" });
   // Builder's own task under the owner's issue rolls up into it (B59).
   const measure = item("Measure", { kind: "Subtask", parent: tune.id, creator: builder });
   const jack = item("Wire jack");
   const topology = item("Pick topology");
-  const idea = item("Ladder variant", { lane: "Later", suggestion: "open", creator: planner });
+  const report = item("Ladder variant", {
+    ...{ lane: "Later", suggestion: "open", origin: "report", creator: planner },
+  });
   const demo = item("Record demo");
   let synth = make("Synth");
   for (const i of [filter, tune]) synth = add(synth, { type: "create", item: i }, -300);
   synth = add(synth, { type: "create", item: measure }, -300, asBuilder);
   for (const i of [jack, topology]) synth = add(synth, { type: "create", item: i }, -300);
-  synth = add(synth, { type: "create", item: idea }, -30, { agent: "Planner" });
+  synth = add(synth, { type: "create", item: report }, -30, { agent: "Planner" });
   synth = add(synth, { type: "create", item: demo }, -300);
   const lease = (minutes: number) => ({ client: "g1/s1", until: iso(minutes) });
   synth = add(
@@ -4001,14 +4004,14 @@ test("the Inbox shows what needs you, what is moving and what landed (B58)", asy
 /**
  * Synth for the project page (B58, B59): an agent review, the owner's issue Tune resonance with the
  * owner's own subtask Log readings and Builder's task Measure, blocked and planned work, a person's
- * work, an agent idea, an idea of the owner's and finished work; and one held request.
+ * work, an agent's report, an idea of the owner's and finished work; and one held request.
  */
 function projectSynth(at: Date) {
   const { iso, make, item, add } = b58Kit(at);
   const builder = { kind: "Agent", name: "Builder" };
   const asBuilder = { agent: "Builder", session: "s1" };
   // Synth: an agent review, an issue whose task an agent works on, blocked and planned work,
-  // a person's work, an agent idea, an idea of the owner's and finished work.
+  // a person's work, an agent's report, an idea of the owner's and finished work.
   const sound = item("Sound", { kind: "Epic" });
   const filter = item("Filter sweep", {
     parent: sound.id,
@@ -4026,12 +4029,13 @@ function projectSynth(at: Date) {
     synth = add(synth, { type: "create", item: i }, -300);
   const measure = item("Measure", { kind: "Subtask", parent: tune.id, creator: builder });
   synth = add(synth, { type: "create", item: measure }, -50, asBuilder);
-  const idea = item("Ladder variant", {
+  const report = item("Ladder variant", {
     lane: "Later",
     suggestion: "open",
+    origin: "report",
     creator: { kind: "Agent", name: "Planner" },
   });
-  synth = add(synth, { type: "create", item: idea }, -30, { agent: "Planner" });
+  synth = add(synth, { type: "create", item: report }, -30, { agent: "Planner" });
   const lease = (minutes: number) => ({ client: "g1/s1", until: iso(minutes) });
   synth = add(
     synth,

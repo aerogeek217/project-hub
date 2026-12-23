@@ -37,8 +37,8 @@ export type Trail = {
   by?: Party;
   /** When it came into triage: first, or when it was last put back. */
   at: string;
-  /** Where it waited, for putting it back. */
-  from: Pick<Item, "lane" | "parent">;
+  /** What it was and where it waited, for putting it back: the owner can accept an idea as an epic (B129). */
+  from: Pick<Item, "kind" | "kindId" | "lane" | "parent">;
   /** The answer that stands. None while it waits. */
   answer?: Answer;
   /** Since it came into triage or its text last changed, oldest first. */
@@ -47,6 +47,8 @@ export type Trail = {
   answeredByAgent: boolean;
   /** Why it is with the owner for as long as it waits: an agent left it, or they put it back. */
   kept?: { why: "left" | "back"; by: Author; at: string };
+  /** The agent that last put it to the owner, and its reason, while that is why they have it (B129). */
+  passed?: { by: Author; at: string; why: string };
   /** Whether anybody ever claimed it or took it out of To do. */
   begun: boolean;
   /**
@@ -79,6 +81,12 @@ function answerIn(work: Extract<WorkEvent, { item: Item }>): Answer["outcome"] {
   if (suggestion === "parked") return "park";
   return into ? "merge" : "drop";
 }
+const placeOf = ({ kind, kindId, lane, parent }: Item): Trail["from"] => ({
+  kind,
+  ...(kindId ? { kindId } : {}),
+  lane,
+  parent,
+});
 /** The same for every item of a project that is or was in triage, by its ID. */
 export const trails = perProject((p): ReadonlyMap<string, Trail> => {
   const made = agentMade(p);
@@ -109,7 +117,7 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       id: item.id,
       ...(reporter ? { by: reporter } : {}),
       at,
-      from: { lane: item.lane, parent: item.parent },
+      from: placeOf(item),
       advice: [],
       answeredByAgent: false,
       begun: false,
@@ -133,7 +141,10 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       if (had && !waitsInTriage(had)) {
         // What an agent ever answered and the owner puts back is theirs from then on, or the
         // agent could give the same answer again.
-        if (!byAgent(by) && trail.answeredByAgent) trail.kept = { why: "back", by, at };
+        if (!byAgent(by) && trail.answeredByAgent) {
+          trail.kept = { why: "back", by, at };
+          delete trail.passed;
+        }
         delete trail.answer;
         Object.assign(trail, { at, advice: [], touched: false });
       }
@@ -141,7 +152,10 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
         const { outcome, into, left } = said;
         const advice = { ...more, ...(outcome ? { outcome } : {}), ...(into ? { into } : {}) };
         trail.advice = [...trail.advice, { ...advice, ...(left ? { left } : {}) }];
-        if (left) trail.kept ??= { why: "left", by, at };
+        if (left) {
+          trail.kept ??= { why: "left", by, at };
+          if (trail.kept.why === "left") trail.passed = { by, at, why: work.note ?? "" };
+        }
       }
       continue;
     }
@@ -156,7 +170,7 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       else if (settled && takenIn(had)) trail.away = { revision, at, by };
       continue;
     }
-    if (had && waitsInTriage(had)) trail.from = { lane: had.lane, parent: had.parent };
+    if (had && waitsInTriage(had)) trail.from = placeOf(had);
     const answer: Answer = {
       outcome: answerIn(work),
       ...more,

@@ -456,15 +456,27 @@ test("with nobody left who can decide, a report waits for the owner (B64)", asyn
         payload,
       }) as Promise<Record<string, unknown> & { items: { triage?: object }[] }>;
     const idea = (title: string) => call("idea", { title, expectedRevision: fresh(p).revision });
+    const report = (title: string) => {
+      const [scope, acceptance] = ["The synth", "It's quiet"];
+      const { revision: expectedRevision } = fresh(p);
+      return call("issue", { title, scope, acceptance, dependencies: [], expectedRevision });
+    };
+    expect(await report("Hum at 50 Hz")).toMatchObject({ ok: true, decides: "coordinator" });
     expect(await idea("A ladder filter")).toMatchObject({ ok: true, decides: "coordinator" });
     const waits = async () => (await call("list")).items.map((row) => row.triage);
-    expect(await waits()).toEqual([{ state: "waiting", decides: "coordinator" }]);
+    const sorted = { state: "waiting", decides: "coordinator" };
+    expect(await waits()).toEqual([sorted, sorted]);
     // Revoked, and nothing about the project has changed.
     const { revision } = fresh(p);
     open.close(lead.id);
-    expect(await waits()).toEqual([{ state: "waiting", decides: "owner" }]);
-    expect(await idea("A second oscillator")).toMatchObject({ ok: true, decides: "owner" });
-    expect(fresh(p).revision).toBe(revision + 1);
+    // An idea waits for nobody then, since it is no fault (B129).
+    expect(await waits()).toEqual([
+      { state: "waiting", decides: "owner" },
+      { state: "waiting", decides: "nobody" },
+    ]);
+    expect(await report("Loose knob")).toMatchObject({ ok: true, decides: "owner" });
+    expect(await idea("A second oscillator")).toMatchObject({ ok: true, decides: "nobody" });
+    expect(fresh(p).revision).toBe(revision + 2);
   } finally {
     open.close();
     db.close();

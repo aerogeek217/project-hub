@@ -253,7 +253,7 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
 
 /**
  * The same with whom each report and idea in triage waits for now: nobody in particular when any
- * coordinator may decide on it. It goes by the level where it is, by what is with the owner and
+ * coordinator may sort it, or when nobody is there to (B129). It goes by the level where it is, by what is with the owner and
  * by whether an agent with full access is connected, so it is worked out each time (B64).
  */
 export function feedNow(
@@ -265,8 +265,8 @@ export function feedNow(
   return feedEvents(p).map((e) => {
     if (e.state !== "waiting" || !("until" in e) || e.until !== "triaged") return e;
     const item = items.get(e.about);
-    const any = item && decides(p, item, items, standard, connected) === "coordinator";
-    return any ? { ...e, to: null } : e;
+    const who = item && decides(p, item, items, standard, connected);
+    return who && who !== "owner" ? { ...e, to: null } : e;
   });
 }
 

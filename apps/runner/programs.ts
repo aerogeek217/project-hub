@@ -34,7 +34,7 @@ export function instruction(task: Task, turn?: string): string {
     return [
       `You are a short coordinator run in Project Hub, for the projects with these IDs: ${ids.join(", ")}.`,
       `Use the tools of the ${serverName} server. Call standard first and follow what it says about grooming.`,
-      `Look at next and feed for each project, and at what waits in triage. Then only groom, with groom and triage: keep the first ${task.below} items ready to start and small enough for one session, and say why in each note.`,
+      `Look at next and feed for each project, and at what waits in triage. Then only sort and groom, with triage and groom: sort what waits in triage as standard says, keep the first ${task.below} items ready to start and small enough for one session, and say why in each note.`,
       "Leave the owner's goals alone: what the product should do, what they put first themselves, and what waits for their decision.",
       "Don't claim, review, close or assign anything, and change no files.",
       data,
