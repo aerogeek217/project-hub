@@ -41,7 +41,7 @@ Build one row at a time. Most of them change the same rules for writing and the 
 
 ## Loose ends
 
-- The owner's own catalog was at schema 22 on 22 December. The upgrade from 22, 34 and 35 to 36, and the way back from its backup, were rehearsed on Linux with made-up projects and worked. The owner's real catalog and macOS weren't part of that.
+- The owner installed the build of be2f658 on their Mac on 23 December 2026, which took their own catalog to schema 36, and says that it looks right. A copy of the data and the app from before is in a folder in their home folder.
 - **A tick can get lost (B62).** Fail two requirements in one check, have it split within the five seconds, open one half, press Undo and type. The other half's tick is gone, and only the first half says so. Reading the kept draft again after Undo, instead of the pane's copy, may be enough. Fix it with the next change to the check pane.
 - **Show what changed** can very rarely stand there with no sentence beside it, and when one tick is cleared and another moves, the two lines can seem to disagree.
 - If an Accept from the form fails with nothing typed, and the proposal is answered before the owner presses **Open** in the bar, the bar's line stays until they close it.
