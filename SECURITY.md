@@ -377,15 +377,12 @@ What can still go wrong:
 
 What agents report and suggest waits in triage until it is accepted (H37, H18, B64, [ADR 0063](docs/adr/0063-triage.md)). A **report** says that something is wrong or needs doing. An **idea** is something the product could do. In this part an **entry** is either of them while it waits. A bug the owner reports waits there too, unless they mark it as a priority. Proposed requirements and dropped handoff notes aren't entries: they keep their own rules, and only the owner answers them.
 
-This part describes the whole of B64, by the steps it was built in:
+What the parts of Hub do with it:
 
-- **Live, step 1:** only the room in storage. The history, the backups and a restore can hold a parked item, where a merged one went, what an agent advised, and which pictures came with a bug.
-- **Live, step 2a:** a parked item counts as planned nowhere, and stays where it can be seen and found. What waits in triage no longer counts as open work, and a closing handoff doesn't offer it as something to go on with.
-- **Live, step 3:** the owner's pictures of a bug (see Evaluation images). The history also says whether something the owner adds is a report or an idea, when the window says which. An agent can say that only of what it sends to triage. On anything else Hub refuses it.
-- **Live, step 2b:** all the rules below. An agent that sends the old `accept` or `dismiss` is told to use `triage`.
-- **Live, step 4:** the `triage` tool, for every agent that can write, and what agents are told about all this. Main says whether the agent has full access, from its grant and never from what it sends. A grant that can only read learns that something waits, and whom it waits for. It gets no note, no advice and no text of what was merged.
-- **Live, step 5:** the owner's screens. The Triage tab shows what agents advise, and **Decided by agents this week** what they decided, with a way to take it back. Whoever checks work there sees everything that was merged into it. No release gets step 2b without step 5, or advice would be stored and shown nowhere.
-- **Live, step 6:** the form where the owner reports a bug or adds an idea. It adds nothing agents can send. A bug without pictures and an idea go through `work` from the owner's own window, and the store refuses `first` and `park` from an agent.
+- **Storage.** The history, the backups and a restore hold a parked item, where a merged one went, what an agent advised, and which pictures came with a bug. A parked item counts as planned nowhere, and stays where it can be seen and found. What waits in triage doesn't count as open work.
+- **The `triage` tool** is for every agent that can write. Main says whether the agent has full access, from its grant and never from what it sends. A grant that can only read learns that something waits, and whom it waits for. It gets no note, no advice and no text of what was merged. An agent that sends the old `accept` or `dismiss` is told to use `triage`.
+- **The owner's screens.** The Triage tab shows what agents advise, and **Decided by agents this week** what they decided, with a way to take it back. Whoever checks work there sees everything that was merged into it.
+- **The form** where the owner reports a bug or adds an idea adds nothing that agents can send. A bug without pictures and an idea go through `work` from the owner's own window, and the store refuses `first` and `park` from an agent. The history says whether something is a report or an idea when the window says which. An agent can say that only of what it sends to triage. On anything else Hub refuses it.
 
 **The answers.** *Accept* makes an entry planned work. *Merge* says that other work, or another entry, already covers it: the entry is put away, and its text shows with that other one. *Park* keeps it as an idea for later. *Drop* puts it away. *Put back* returns it to triage, where it was before, unless it was accepted and somebody has started it. Each answer is one more entry in the history, and nothing is deleted.
 
