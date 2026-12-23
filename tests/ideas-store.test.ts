@@ -1,7 +1,7 @@
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { planReply } from "../apps/desktop/agents";
 import type { Project } from "../packages/contracts";
 import type { Voice } from "../packages/contracts/discussions";
@@ -620,7 +620,7 @@ test("what a discussion names stays planned, also from another project", async (
   }
 });
 
-test("what is named by its key stays planned, wherever in the catalog that is written", async () => {
+describe("what is named by its key stays planned, wherever in the catalog that is written", () => {
   // Alone each, from outside the project of the idea it names, or in what isn't history.
   const says: Record<string, (c: Named, key: string) => unknown> = {
     "another project": ({ write, lamp }, key) =>
@@ -640,38 +640,56 @@ test("what is named by its key stays planned, wherever in the catalog that is wr
       plan(turn(await plan(opening), `First ${key}`), "Builder"),
     "nothing at all": () => {},
   };
+  // One catalog for all, copied for each: writing it takes far longer than the update does.
+  let base: Awaited<ReturnType<typeof filled>>;
+  let home: string;
+  beforeAll(async () => {
+    home = temp();
+    base = await filled(join(home, "catalog.sqlite"));
+  });
+  afterAll(() => rmSync(home, { recursive: true, force: true }));
   for (const [where, say] of Object.entries(says))
-    for (const renamed of [false, true]) {
-      const path = join(folder(), "catalog.sqlite");
-      const { id, lamp, ideas } = await filled(path);
-      const store = await openCatalog(path);
-      const write = (projectId: string, action: WorkInput) => {
-        const requestId = uuid();
-        const expectedRevision = store.get(projectId)?.revision;
-        store.work({ projectId, requestId, expectedRevision, action }, "desktop-owner");
-        return requestId;
-      };
-      const [first, second] = ideas[id] as [string, string];
-      const key = itemKeys(store.get(id) as Project).get(first) as string;
-      await say({ store, plan: writer(store), write, lamp }, key);
-      // The owner gave the project another key since. The old one still means it.
-      if (renamed) {
-        const p = store.get(id) as Project;
-        const fields = { ...details(p), key: "QS" };
-        const change = { version: 2, requestId: uuid(), id, expectedRevision: p.revision, fields };
-        store.save(change);
-      }
-      store.close();
-      older(path, 35);
-      const upgraded = await openCatalog(path);
-      const parked = all(upgraded).flatMap((p) =>
-        [...workspace(p).items.values()].filter((i) => i.suggestion === "parked").map((i) => i.id),
-      );
-      upgraded.close();
-      const others = [second, ...(ideas[lamp] as string[])];
-      const left = where === "nothing at all" ? [first, ...others] : others;
-      expect(parked.sort(), `${where}, ${renamed}`).toEqual(left.sort());
-    }
+    for (const renamed of [false, true])
+      test(`${where}${renamed ? ", by a key the project had before" : ""}`, async () => {
+        const path = join(folder(), "catalog.sqlite");
+        copyFileSync(join(home, "catalog.sqlite"), path);
+        const { id, lamp, ideas } = base;
+        const store = await openCatalog(path);
+        const write = (projectId: string, action: WorkInput) => {
+          const requestId = uuid();
+          const expectedRevision = store.get(projectId)?.revision;
+          store.work({ projectId, requestId, expectedRevision, action }, "desktop-owner");
+          return requestId;
+        };
+        const [first, second] = ideas[id] as [string, string];
+        const key = itemKeys(store.get(id) as Project).get(first) as string;
+        await say({ store, plan: writer(store), write, lamp }, key);
+        // The owner gave the project another key since. The old one still means it.
+        if (renamed) {
+          const p = store.get(id) as Project;
+          const fields = { ...details(p), key: "QS" };
+          const change = {
+            version: 2,
+            requestId: uuid(),
+            id,
+            expectedRevision: p.revision,
+            fields,
+          };
+          store.save(change);
+        }
+        store.close();
+        older(path, 35);
+        const upgraded = await openCatalog(path);
+        const parked = all(upgraded).flatMap((p) =>
+          [...workspace(p).items.values()]
+            .filter((i) => i.suggestion === "parked")
+            .map((i) => i.id),
+        );
+        upgraded.close();
+        const others = [second, ...(ideas[lamp] as string[])];
+        const left = where === "nothing at all" ? [first, ...others] : others;
+        expect(parked.sort()).toEqual(left.sort());
+      });
 });
 type Named = {
   store: Store;
