@@ -347,6 +347,8 @@ export class ReportForm<Given extends { name: string }> {
   said = "";
   /** What it waits for while it saves. Until it waits for an answer nothing has been sent. */
   busy?: "pictures" | "answer";
+  /** The owner changed something while it waited for a picture, so it waits for them to press again. */
+  paused = false;
   /** Saved with nothing in the first field. */
   empty = false;
   failed?: NotSaved;
@@ -389,6 +391,7 @@ export class ReportForm<Given extends { name: string }> {
   write(more: Partial<ReportText>) {
     this.text = { ...this.text, ...more };
     if (this.text.what.trim()) this.empty = false;
+    this.pause();
     this.changed();
   }
   add(given: readonly Given[]) {
@@ -397,6 +400,7 @@ export class ReportForm<Given extends { name: string }> {
     // What is being sent doesn't change any more.
     if (this.busy === "answer") this.skip(given, "saving");
     else this.spare = [...this.spare, ...given];
+    this.pause();
     this.fill();
     this.changed();
   }
@@ -468,13 +472,15 @@ export class ReportForm<Given extends { name: string }> {
   }
   /**
    * Saves it, and gives the project with it, or undefined when `failed` or a field says why not.
-   * A picture that is still being read is waited for, and the owner can still change everything,
-   * remove that picture or `stop`. When it can't be used, nothing goes out, so no picture is left
-   * out without the owner knowing. `without` leaves them all out, as asked.
+   * A picture that is still being read is waited for, and the owner can remove that one to go on
+   * without it, or `stop`. When they type or add anything they aren't done, so then it doesn't go
+   * out by itself. Nor does it when the picture can't be used, so no picture is left out without
+   * the owner knowing. `without` leaves them all out, as asked.
    */
   async save(p: Project, desk: ReportDesk, without = false): Promise<SavedReport | undefined> {
     if (this.busy) return undefined;
     delete this.failed;
+    this.paused = false;
     if (this.unready()) {
       this.changed();
       return undefined;
@@ -493,7 +499,6 @@ export class ReportForm<Given extends { name: string }> {
           };
           return undefined;
         }
-        if (this.unready()) return undefined;
       }
       this.busy = "answer";
       this.changed();
@@ -508,10 +513,16 @@ export class ReportForm<Given extends { name: string }> {
   }
   /** The owner doesn't wait for the pictures after all. Nothing was sent, and all of it stays. */
   stop() {
+    this.pause();
+    if (!this.paused) return;
+    this.paused = false;
+    this.changed();
+  }
+  private pause() {
     if (this.busy !== "pictures") return;
     this.run++;
     delete this.busy;
-    this.changed();
+    this.paused = true;
   }
   /** The form as it would be sent, to tell it from what was sent before. */
   private saying(sent: readonly FormPicture[]) {

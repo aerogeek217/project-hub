@@ -27,6 +27,7 @@ import { TriageDrafts } from "../../packages/core/triagePage";
 import { aboutWhole } from "../../packages/core/wholeAnswer";
 import { demo, submitWork } from "./catalog";
 import { Said } from "./Said";
+import type { After } from "./Triage";
 
 /** How long a saved line stays, unless the owner is on it. */
 const savedMs = 8000;
@@ -98,8 +99,8 @@ export type AnswersApi = {
   /** The same without taking anything over. */
   peek: (request: string) => Draft | undefined;
   keep: (request: string, draft: Draft) => void;
-  /** What the owner typed and ticked in triage (B64). */
-  triage: TriageDrafts;
+  /** What the owner typed and ticked in triage, and what the last answer there did (B64). */
+  triage: TriageDrafts<After>;
   open: (projectId: string, target: Target) => void;
   /** Shows a project another part of a request saved, such as a picture kept (B61). */
   show: (p: Project) => void;
@@ -128,7 +129,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
         (id) => queueMicrotask(() => outbox.edited(id)),
       ),
   );
-  const [triage] = useState(() => new TriageDrafts());
+  const [triage] = useState(() => new TriageDrafts<After>());
   const listeners = useRef(new Set<() => void>());
   const [outbox] = useState(
     () =>

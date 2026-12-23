@@ -1622,6 +1622,8 @@ test("the project page maps areas, next up and ideas, and closes back to Now (B5
   await page.setViewportSize({ width: 360, height: 740 });
   const overflow = await d.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+  // Escape in a field with the cursor in it leaves the page open.
+  await d.getByLabel("Add to project").blur();
   await page.keyboard.press("Escape");
   await expect(d).toHaveAccessibleName("Now");
   await expect(card).toBeFocused();

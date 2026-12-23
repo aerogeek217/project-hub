@@ -90,6 +90,7 @@ import {
   type Navigation,
   type Page,
   type ProjectView,
+  startOf,
 } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
 import { TriageSection } from "./Triage";
@@ -459,7 +460,7 @@ function Overview({
     const row = document.querySelector<HTMLElement>(
       `[data-nav="${CSS.escape(spot.proposal(id))}"]`,
     );
-    const place = row?.querySelector<HTMLElement>("[data-triage]") ?? row?.querySelector("button");
+    const place = row && startOf(row);
     place?.focus();
     return !!place;
   }

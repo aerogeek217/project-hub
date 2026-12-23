@@ -45,6 +45,7 @@ import {
   manyCalls,
   manyWords,
   mergeFinds,
+  type Note,
   nameOf,
   ownByMany,
   ownWords,
@@ -56,6 +57,7 @@ import {
   restoreEntry,
   stuckByMany,
   stuckWords,
+  type TriageDrafts,
   waitsForOwner,
   waitsForWords,
   waitsWords,
@@ -90,6 +92,24 @@ export type After = {
   /** Whether what came of it waits for the owner. */
   wait?: boolean;
 };
+/**
+ * Says at its end what an answer did. When another was told since it began, as while several are
+ * being saved, that stays in front, so neither loses its words or its Undo.
+ */
+export function telling(desk: TriageDrafts<After>) {
+  const had = desk.state().line;
+  return (next: After) => {
+    const since = desk.state().line;
+    if (!since || since === had) return desk.say(next);
+    const undo = [...(since.undo ?? []), ...(next.undo ?? [])];
+    desk.say({
+      ...since,
+      ...next,
+      text: `${since.text} ${next.text}`,
+      ...(undo.length ? { undo } : {}),
+    });
+  };
+}
 /** The line that says what an answer did. It stays until the next one. */
 export function AfterLine({
   after,
@@ -98,7 +118,8 @@ export function AfterLine({
   open,
 }: {
   after: After | undefined;
-  undo: () => void;
+  /** Not there while it can't be taken back. */
+  undo: (() => void) | undefined;
   link: () => void;
   /** Opens the requirement it is about, where one can be. */
   open?: (id: string) => void;
@@ -114,7 +135,7 @@ export function AfterLine({
           Open {requirement.key}
         </button>
       )}
-      {after?.undo && (
+      {after?.undo && undo && (
         <button type="button" className="text-link" onClick={firstClick(undo)}>
           {after.undo.length > 1 ? `Undo all ${after.undo.length}` : "Undo"}
         </button>
@@ -215,8 +236,8 @@ export function EntryPane({
   row: EntryRow;
   now: number;
   /** What the owner typed so far, kept while they look at another. */
-  note: string;
-  keep: (note: string) => void;
+  note: Note | undefined;
+  keep: (note: Note | undefined) => void;
   /** An answer to it is on its way. */
   under: boolean;
   answer: (call: TriageCall, still: (p: Project) => boolean) => Promise<EntryAnswered | undefined>;
@@ -226,6 +247,11 @@ export function EntryPane({
   const id = useId();
   const [read, setRead] = useState(() => readNow(project, row.item));
   const [typed, type] = useState(note);
+  const write = (text: string, on: ReadEntry) => {
+    const next = text ? { text, read: on.withAdvice } : undefined;
+    type(next);
+    keep(next);
+  };
   const [merging, setMerging] = useState(false);
   /** Why the last answer wasn't saved. It stays beside the buttons until the owner does something. */
   const [refused, refuse] = useState<Extract<EntryAnswered, { ok: false }>>();
@@ -240,14 +266,16 @@ export function EntryPane({
   async function give(call: TriageCall, onAdvice = false) {
     const still = (p: Project) =>
       readOfEntry(p, item.id, onAdvice) === (onAdvice ? read.withAdvice : read.text);
-    const said = typed.trim();
+    const said = typed?.text.trim();
     const sent = await answer({ ...call, ...(said ? { note: said } : {}) }, still);
     // What the owner had read stays, so the same button pressed again answers nothing new either.
     refuse(sent?.ok ? undefined : sent);
   }
   /** Shows what is there now, from its heading on. */
   function look() {
-    setRead(readNow(project, row.item));
+    const next = readNow(project, row.item);
+    setRead(next);
+    if (typed) write(typed.text, next);
     refuse(undefined);
     heading.current?.focus();
   }
@@ -265,13 +293,21 @@ export function EntryPane({
           ago(age(Date.parse(row.since), now)),
         ]}
       />
-      {changed && (
+      {/* Once an answer was refused for it, that is said beside the buttons instead. */}
+      {refused?.changed ? null : changed ? (
         <p className="req-spot">
           This has changed since you opened it.{" "}
           <button type="button" className="text-link" onClick={look}>
             Show it as it is now
           </button>
         </p>
+      ) : (
+        typed &&
+        typed.read !== read.withAdvice && (
+          <p className="req-spot">
+            This has changed since you typed your reason. Check that it still fits.
+          </p>
+        )
       )}
       {waits && (
         <p className="req-spot">
@@ -346,13 +382,10 @@ export function EntryPane({
           <label className="req-field">
             Why? (optional)
             <textarea
-              value={typed}
+              value={typed?.text ?? ""}
               maxLength={4000}
               aria-describedby={mine ? undefined : `${id}-why`}
-              onChange={(e) => {
-                type(e.target.value);
-                keep(e.target.value);
-              }}
+              onChange={(e) => write(e.target.value, read)}
             />
           </label>
           {!mine && (

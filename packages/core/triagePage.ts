@@ -626,26 +626,55 @@ export function readOfEntry(p: Project, id: string, advice = false) {
 }
 /** How far Hub is with the entries that are answered together. */
 export type Running = { done: number; of: number };
+/** Why the owner answers an entry as they do, and what they had read of it as they typed that. */
+export type Note = { text: string; read: string };
 /**
- * What the owner has typed and ticked in triage and not sent, by row. It outlives a look at
- * another page, and answers to many that go on meanwhile. In the window's memory only.
+ * What the owner has typed and ticked in triage and not sent, by row, and what is being saved. It
+ * outlives a look at another page, and answers to many that go on meanwhile. `line` says what
+ * the last answer did. In the window's memory only.
  */
-export class TriageDrafts {
-  readonly notes = new Map<string, string>();
-  private now: { ticks: Ticks; running?: Running } = { ticks: new Map() };
+export class TriageDrafts<Line = unknown> {
+  readonly notes = new Map<string, Note>();
+  /** The rows the owner answered, and hasn't put back, since they last left the page. */
+  readonly settled = new Set<string>();
+  private now: { ticks: Ticks; under: ReadonlySet<string>; running?: Running; line?: Line } = {
+    ticks: new Map(),
+    under: new Set(),
+  };
   private readonly pages = new Set<() => void>();
 
   readonly listen = (page: () => void) => {
     this.pages.add(page);
     return () => void this.pages.delete(page);
   };
+  /** Whether a page shows it, so that what goes wrong needn't be said elsewhere. */
+  get watched() {
+    return this.pages.size > 0;
+  }
   readonly state = () => this.now;
+  /** What the owner typed. A page hears of it once that isn't for an earlier text any more. */
+  note(row: string, note: Note | undefined) {
+    const had = this.notes.get(row);
+    if (note) this.notes.set(row, note);
+    else this.notes.delete(row);
+    if (had && had.read !== note?.read) this.set({ ...this.now });
+  }
   tick(rows: readonly EntryRow[], on: boolean) {
     this.set({ ...this.now, ticks: tickRows(this.now.ticks, rows, on) });
   }
+  /** Rows with an answer on its way, or not any more. */
+  onWay(rows: readonly string[], on: boolean) {
+    const under = new Set(this.now.under);
+    for (const row of rows) on ? under.add(row) : under.delete(row);
+    this.set({ ...this.now, under });
+  }
   run(running: Running | undefined) {
-    const { ticks } = this.now;
-    this.set(running ? { ticks, running } : { ticks });
+    const { running: _was, ...now } = this.now;
+    this.set(running ? { ...now, running } : now);
+  }
+  say(line: Line | undefined) {
+    const { line: _was, ...now } = this.now;
+    this.set(line === undefined ? now : { ...now, line });
   }
   /** Its answer is saved, so nothing that was typed or ticked for it is left to send. */
   done(row: string) {
@@ -694,6 +723,9 @@ export function tickOf(ticks: Ticks, row: EntryRow): "on" | "changed" | undefine
   if (read === undefined) return undefined;
   return read === readRow(row) ? "on" : "changed";
 }
+/** Whether the owner typed their reason for what the entry said before. */
+export const notedBefore = (note: Note | undefined, row: EntryRow) =>
+  !!note && note.read !== readRow(row);
 /** What saving a requirement that is made from an entry does to that, above its form. */
 export function entryBecomes(p: Project, id: string) {
   const item = workspace(p).items.get(id);
@@ -1061,7 +1093,7 @@ const some = (list: readonly string[], more: string) =>
 /**
  * Sends one answer after another, so that each can be undone by itself. When one is refused it
  * goes on, and names that at the end. Each goes only for what the owner had read when they
- * ticked it, since the list shows no more than its first line.
+ * ticked it, since the list shows no more than its first line, and with what they typed for it.
  */
 export async function answerMany(
   sends: (p: Project) => Sends,
@@ -1069,6 +1101,7 @@ export async function answerMany(
   ticks: Ticks,
   what: Many,
   step: (row: EntryRow, sent: EntryAnswered) => void,
+  notes: ReadonlyMap<string, Note> = new Map(),
 ): Promise<{ text: string; saved: Saved[] }> {
   const picks = manyCalls(rows, what);
   const latest = new Map<string, Project>();
@@ -1081,7 +1114,9 @@ export async function answerMany(
     const { id } = row.item;
     const project = latest.get(row.project.id) ?? row.project;
     const still = (p: Project) => readOfEntry(p, id, true) === ticks.get(row.id);
-    const sent = await answerEntry(sends(project), project, id, call, still, rest);
+    const note = notes.get(row.id)?.text.trim();
+    const said = note ? { ...call, note } : call;
+    const sent = await answerEntry(sends(project), project, id, said, still, rest);
     latest.set(project.id, sent.project);
     if (sent.ok) {
       saved.push({ row, answer: sent.answer });

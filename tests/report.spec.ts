@@ -769,6 +769,38 @@ test("a picture that is still being read is waited for, and never left out unsai
   await expect(bar(page)).toContainText("Reported as SY-2.");
 });
 
+test("a bug the owner goes on with while a picture is read waits for another press (B64)", async ({
+  page,
+}) => {
+  const d = await desk();
+  await open(page, d);
+  await openProject(page);
+  await start(page);
+  await what(page).fill("The lamp hums");
+  const one = await drawn(page, "one.png", "png");
+  await hub(page, "hold");
+  await choose(page, one);
+  await expect(added(page)).toHaveText(/Reading…/);
+  await save(page);
+  await expect(button(form(page), "Waiting for a picture…")).toBeVisible();
+  const words =
+    "You changed something, so nothing is sent yet. Press Report bug when you're ready.";
+  await expect(form(page)).not.toContainText(words);
+  await what(page).fill("The lamp hums, and th");
+  await expect(form(page)).toContainText(words);
+  await expect(button(form(page), "Report bug")).toBeVisible();
+  await shots(page, "went-on");
+  await hub(page, "go");
+  await expect(added(page).getByRole("img")).toBeVisible();
+  await what(page).fill("The lamp hums, and then it stops");
+  await expect(form(page)).toContainText(words);
+  expect([d.sent.length, d.reports.length]).toEqual([0, 0]);
+  await save(page);
+  await expect(bar(page)).toContainText("Reported as SY-1.");
+  expect(d.reports.map(({ pictures }) => pictures.length)).toEqual([1]);
+  expect(created(d)).toEqual(["The lamp hums, and then it stops"]);
+});
+
 test("a picture that never finishes reading doesn't trap the owner (B64)", async ({ page }) => {
   const d = await desk();
   await open(page, d);
