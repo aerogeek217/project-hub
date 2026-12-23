@@ -975,6 +975,7 @@ export function ApproveOpen({
 }) {
   const id = useId();
   const [denying, setDenying] = useKept(`denying:${r.id}`, false);
+  const { opener } = useOpened(denying);
   const left = Math.max(0, Math.ceil((r.expires - now) / 60_000));
   return (
     <>
@@ -1018,6 +1019,7 @@ export function ApproveOpen({
               Approve…
             </button>
             <button
+              ref={opener}
               type="button"
               className="soft"
               data-refuse
@@ -1121,7 +1123,7 @@ export function MessageOpen({
   now,
   open,
   done,
-  say,
+  stays,
 }: {
   waiting: Waiting;
   now: number;
@@ -1129,8 +1131,8 @@ export function MessageOpen({
   open: () => void;
   /** It was answered. */
   done: (text: string) => void;
-  /** Says something while it stays in the list. */
-  say: (text: string) => void;
+  /** It was sent and answered nothing, so this stays in the list. */
+  stays: (text: string) => void;
 }) {
   const answersDesk = useAnswerDesk();
   const here = useIsHere();
@@ -1217,7 +1219,7 @@ export function MessageOpen({
                   ...(asks && answers ? { answer: true } : {}),
                 });
                 if (refused) return refused;
-                if (asks && !answers) say(`Replied to ${who}. The question still waits for you.`);
+                if (asks && !answers) stays(`Replied to ${who}. The question still waits for you.`);
                 else done(`Replied to ${who}.`);
                 return undefined;
               }}
@@ -1345,6 +1347,7 @@ export function ReviewOpen({
   back: (why: string) => void;
 }) {
   const [refusing, setRefusing] = useKept(`denying:${r.id}`, false);
+  const { opener } = useOpened(refusing);
   return (
     <>
       <Title>
@@ -1374,6 +1377,7 @@ export function ReviewOpen({
               Mark done
             </button>
             <button
+              ref={opener}
               type="button"
               className="soft"
               data-refuse

@@ -244,11 +244,19 @@ export const onePress = (act: () => void) => (e: MouseEvent) => {
   act();
 };
 export const saving = <p className="req-saving">Your answer is being saved.</p>;
-/** Whether the owner is in the other of the two places that can show one request. */
+/** The two places that can show one request, and which of them had the focus last. */
+const places = ".inbox-detail, .issue-panel";
+let lastIn: Element | null = null;
+addEventListener("focusin", ({ target }) => {
+  lastIn = target instanceof Element ? target.closest(places) : null;
+});
+/**
+ * Whether the owner is in the other place. What they pressed there may be gone by now, since the
+ * form took its place, so what has the focus doesn't say it.
+ */
 function typesBeside(to: HTMLElement | null) {
-  const places = ".inbox-detail, .issue-panel";
-  const [mine, on] = [to, document.activeElement].map((one) => one?.closest(places));
-  return !!mine && !!on && mine !== on;
+  const mine = to?.closest(places);
+  return !!mine && !!lastIn?.isConnected && mine !== lastIn;
 }
 /** Focus follows a form: its first field as it opens, and the button that opened it on Cancel. */
 export function useOpened(open: boolean) {

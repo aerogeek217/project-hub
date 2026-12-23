@@ -45,7 +45,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 | It says | What it is | What you can do |
 |---|---|---|
-| **Decide** | A question from an agent, a proposed requirement, or a project due for a revisit | **Answer** with an option or your own words, **Ask something first**, or **Dismiss…**. See also [Requirements](#requirements) |
+| **Decide** | A question from an agent, a proposed requirement, or a project due for a revisit | For a question, **Answer** with an option or your own words, **Ask something first**, or **Dismiss…**. For a requirement, **Accept**, **Edit…** or **Drop**, see [Requirements](#requirements). For a project, **Snooze 7 days** or open it |
 | **Review** | Finished work to check, or a plan before an agent starts | **Approve**, **Approve with follow-ups…** or **Send back…**. For a plan, **Approve the plan** or **Send back…** |
 | **Approve** | Something an agent may only do with your yes, such as moving a folder | **Approve…**, then confirm, or **Deny…** with a comment |
 | **New** | A report, an idea, or a note someone left | See [Triage](#triage) |
@@ -64,7 +64,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **An approval** waits for ten minutes. If you cancel the last prompt, it keeps waiting. If nobody decides, the agent hears that it expired.
 
-**You have five seconds to undo** any answer, on any page. Nothing is saved before that, and closing Hub saves it first. If an answer can't be saved, Hub says why and keeps it for **Try again**. If you were editing something at that moment, Hub asks you to reload first, so copy what you typed.
+**You have five seconds to undo** an answer to a question, a check or a plan, on any page. Nothing is saved before that, and closing Hub saves it first. An answer to a report or an idea is saved at once, and **Undo** takes it back. Everything else is saved at once and has no Undo. If an answer can't be saved, Hub says why and keeps it for **Try again**. If you were editing something at that moment, Hub asks you to reload first, so copy what you typed.
 
 **Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good. After your answer they are still in the item's panel, under **Pictures**.
 
