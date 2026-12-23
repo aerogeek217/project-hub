@@ -168,15 +168,19 @@ export const alone = (r: Request): Check => ({ requests: [r], requirements: [], 
 export function useDraft(p: Project, check: Check) {
   const answers = useAnswerDesk();
   const [draft, set] = useState<Draft>(() => answers.draft(p, check));
+  const about = aboutOf(check).request;
+  const { follow } = answers;
+  // The Inbox and the issue's panel can both have it open. They show the same text.
+  useEffect(() => follow(about, set), [follow, about]);
   return [
     draft,
     (patch: Partial<Draft>) => {
       const next = { ...draft, ...patch };
       set(next);
-      answers.keep(aboutOf(check).request, next);
+      answers.keep(about, next, set);
     },
     (next: Check, kept = false) => {
-      const now = kept ? undefined : { request: aboutOf(check).request, draft };
+      const now = kept ? undefined : { request: about, draft };
       const taken = answers.draft(p, next, now);
       set(taken);
       return taken;
@@ -240,13 +244,20 @@ export const onePress = (act: () => void) => (e: MouseEvent) => {
   act();
 };
 export const saving = <p className="req-saving">Your answer is being saved.</p>;
+/** Whether the owner is in the other of the two places that can show one request. */
+function typesBeside(to: HTMLElement | null) {
+  const places = ".inbox-detail, .issue-panel";
+  const [mine, on] = [to, document.activeElement].map((one) => one?.closest(places));
+  return !!mine && !!on && mine !== on;
+}
 /** Focus follows a form: its first field as it opens, and the button that opened it on Cancel. */
 export function useOpened(open: boolean) {
   const field = useRef<HTMLTextAreaElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const before = useRef(open);
   useEffect(() => {
-    if (open !== before.current) (open ? field : opener).current?.focus();
+    const to = (open ? field : opener).current;
+    if (open !== before.current && !typesBeside(to)) to?.focus();
     before.current = open;
   }, [open]);
   return { field, opener };

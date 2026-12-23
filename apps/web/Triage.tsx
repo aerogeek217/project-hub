@@ -193,7 +193,7 @@ export async function takeBack(
 }
 /** What the bar says of an answer that failed once the owner was somewhere else. */
 export const unsaved = (p: Project, item: string, text: string) => ({
-  about: nameOf(p, item),
+  about: [itemKeys(p).get(item), workspace(p).items.get(item)?.title].filter(Boolean).join(" · "),
   text,
   projectId: p.id,
   item,

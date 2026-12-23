@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
+import { linkEvent } from "../packages/contracts/links";
 import {
   bar,
   kinds,
@@ -14,20 +15,35 @@ import {
   worthALook,
 } from "./fixtures/inbox";
 import type { InboxHub } from "./fixtures/inbox-hub";
-import { entry, expectNeedYou, goTo, topBar, view } from "./fixtures/nav";
+import { entry, expectNeedYou, fold, goTo, issue, topBar, view } from "./fixtures/nav";
 
 /* The Inbox (B126, W22): one list of all that waits for the owner, beside what is open. A stubbed
    desktop answers by the rules every write follows, on made-up projects. */
-type Opening = { every?: boolean; questions?: number; size?: { width: number; height: number } };
-async function open(page: Page, { size = { width: 1280, height: 900 }, ...what }: Opening = {}) {
+type Opening = {
+  every?: boolean;
+  questions?: number;
+  size?: { width: number; height: number };
+  /** What else there is, made before the page opens. */
+  before?: (hub: InboxHub) => void;
+  /** Answers one of the desktop's calls in its place, or gives undefined to let it. */
+  instead?: (name: string, cmd: { type?: string }) => unknown;
+};
+async function open(
+  page: Page,
+  { size = { width: 1280, height: 900 }, before, instead, ...what }: Opening = {},
+) {
   const { module } = await runnerImport<typeof import("./fixtures/inbox-hub")>(
     fileURLToPath(new URL("./fixtures/inbox-hub.ts", import.meta.url)),
     { configFile: false, logLevel: "error" },
   );
   const { defaults } = await import("../packages/contracts/preferences");
   const hub: InboxHub = module.inboxHub(what);
-  for (const [name, answer] of Object.entries(hub.desktop))
-    await page.exposeFunction(`desk_${name}`, answer);
+  before?.(hub);
+  for (const [name, answer] of Object.entries(hub.desktop) as [string, (cmd: never) => unknown][])
+    await page.exposeFunction(
+      `desk_${name}`,
+      async (cmd: never) => (await instead?.(name, cmd)) ?? answer(cmd),
+    );
   await page.addInitScript(
     ({ names, prefs }) => {
       const desk = window as unknown as Record<string, (cmd?: unknown) => Promise<unknown>>;
@@ -464,4 +480,183 @@ test("the last answer leaves it empty, and what comes then takes no focus (W22)"
     .getByRole("button", { name: /agents/i })
     .click();
   await expect(entry(page, "Agents")).toHaveAttribute("aria-current", "page");
+});
+
+test("a reply that doesn't answer a question leaves it in the list (W22)", async ({ page }) => {
+  await open(page);
+  await openRow(page, "The case colour");
+  await pane(page).getByRole("textbox").fill("Which green do you mean?");
+  await pane(page).getByRole("checkbox", { name: "This answers it" }).uncheck();
+  await press(page, "Reply");
+  await expect(did(page)).toContainText("The question still waits for you.");
+  await expect(row(page, "The case colour")).toBeVisible();
+  await expect(title(page)).toHaveText("The case colour");
+  await expect(pane(page)).toContainText("Which green do you mean?");
+  await expect(waits(page)).toHaveText("15 wait for you");
+  await expectNeedYou(page, 15);
+});
+
+test("the pane and the issue's panel show the same words for one check (W21)", async ({ page }) => {
+  await open(page);
+  await openRow(page, "Speed control");
+  await press(page, "Send back…");
+  await page.keyboard.type("It stops too late.");
+  await pane(page).locator(".ip-key").click();
+  await fold(page, "Requests and checks");
+  const [here, there] = [pane(page), issue(page)].map((one) => one.getByLabel("What went wrong"));
+  await expect(there as Locator).toHaveValue("It stops too late.");
+  await there?.press("End");
+  await page.keyboard.type(" The space bar does nothing.");
+  await expect(here as Locator).toHaveValue("It stops too late. The space bar does nothing.");
+  await expect(there as Locator).toBeFocused();
+  await issue(page).getByRole("button", { name: "Close", exact: true }).click();
+  await here?.press("End");
+  await page.keyboard.type(" Twice.");
+  await openRow(page, "Volume jumps");
+  await openRow(page, "Speed control");
+  await expect(here as Locator).toHaveValue(
+    "It stops too late. The space bar does nothing. Twice.",
+  );
+});
+
+test("what the owner was writing is there to copy when what it was for ends (W22)", async ({
+  page,
+}) => {
+  let gone = false;
+  const hub = await open(page, {
+    instead: (name) => (name === "discussionsWaiting" && gone ? [] : undefined),
+  });
+  const { filter, question } = hub.ids;
+  await openRow(page, "Which filter");
+  await press(page, "Ask something first");
+  await page.keyboard.type("Can both fit later?");
+  hub.synth.act(
+    { type: "answer", id: filter, request: question, outcome: "dismissed", note: "x" } as never,
+    1,
+  );
+  hub.changed();
+  await expect(pane(page)).toContainText("already settled", soon);
+  await expect(pane(page)).toContainText("What you wanted to ask");
+  await expect(pane(page)).toContainText("Can both fit later?");
+  await shot(page, "ended-asking");
+
+  await openRow(page, "Volume jumps");
+  await press(page, "Add a reason");
+  await page.keyboard.type("Only with headphones.");
+  const jumps = hub.pad.p.history
+    .flatMap(({ work }) => (work && "item" in work ? work.item : []))
+    .find((item) => item.title === "Volume jumps");
+  hub.pad.act({ type: "triage", id: jumps?.id, outcome: "drop", note: "No such knob" } as never, 1);
+  hub.changed();
+  await expect(row(page, "Volume jumps")).toHaveCount(0, soon);
+  await expect(pane(page)).toContainText("Your note");
+  await expect(pane(page)).toContainText("Only with headphones.");
+
+  await openRow(page, "The case colour");
+  await pane(page).getByRole("textbox").fill("Dark green, but matt.");
+  gone = true;
+  hub.changed();
+  await expect(row(page, "The case colour")).toHaveCount(0, soon);
+  await expect(pane(page)).toContainText("Your note");
+  await expect(pane(page)).toContainText("Dark green, but matt.");
+});
+
+test("the keys go on to the next one from Undo, and typing keeps the focus (W22)", async ({
+  page,
+}) => {
+  await open(page);
+  await row(page, "Plan for").focus();
+  await page.keyboard.press("a");
+  await page.keyboard.press("Enter");
+  await expect(title(page)).toHaveText("Which filter should the synth start with?");
+  const undo = answers(page).getByRole("button", { name: "Undo" });
+  await expect(undo).toBeFocused();
+  await page.keyboard.press("a");
+  await expect(undo).not.toBeFocused();
+  await expect(pane(page).getByRole("radio").first()).toBeFocused();
+  await undo.focus();
+  await page.keyboard.press("j");
+  await expect(title(page)).toHaveText("Sweep agent");
+  await expect(row(page, "Sweep agent")).toBeFocused();
+  await expect(answers(page)).toContainText("You approved the plan");
+
+  // A link from a chat comes while they type. It opens once they pause.
+  await openRow(page, "Which filter");
+  await press(page, "Dismiss…");
+  await page.keyboard.type("Not now, bec");
+  await page.evaluate(
+    (name) => window.dispatchEvent(new CustomEvent(name, { detail: "PS-3" })),
+    linkEvent,
+  );
+  await page.keyboard.type("ause of the case");
+  await expect(page.locator(".link-line")).toContainText("PS-3 opens when you stop typing.");
+  await expect(issue(page)).toHaveCount(0);
+  await expect(issue(page)).toBeVisible(soon);
+  await expect(page.locator(".link-line")).toHaveCount(0);
+  await expect(pane(page).getByRole("textbox")).toHaveValue("Not now, because of the case");
+});
+
+test("what couldn't be saved says which one it was once the owner has gone on (W22)", async ({
+  page,
+}) => {
+  await open(page, {
+    instead: async (name, cmd) => {
+      if (name !== "work" && !(name === "discuss" && cmd.type === "write")) return undefined;
+      await new Promise((done) => setTimeout(done, 700));
+      return { ok: false, reason: "storage" };
+    },
+  });
+  await openRow(page, "Shelves open");
+  await press(page, "Accept");
+  await openRow(page, "The case colour");
+  await expect(answers(page)).toContainText("Shelves open from chat");
+  await pane(page).getByRole("textbox").fill("Fine");
+  await press(page, "Reply");
+  await openRow(page, "Volume jumps");
+  await expect(answers(page)).toContainText("The case colour");
+  await press(page, "Accept");
+  await openRow(page, "Speed control");
+  await expect(answers(page)).toContainText("Volume jumps");
+  await shot(page, "not-saved");
+  // The reply is still there to send.
+  await openRow(page, "The case colour");
+  await expect(pane(page).getByRole("textbox")).toHaveValue("Fine");
+});
+
+test("the open row stays in sight, and a hand-off keeps what was typed (W21, W22)", async ({
+  page,
+}) => {
+  await open(page, {
+    every: false,
+    before: ({ synth, shelf, pad }) => {
+      for (const [n, desk] of [synth, shelf, pad, synth, shelf, pad].entries())
+        for (const one of [1, 2, 3, 4]) {
+          const id = desk.issue(`Work ${n}${one}`);
+          desk.claim(id, -20 + n);
+          desk.ask(id, `Should ${n}${one} be metal?`, -19 + n, true);
+        }
+    },
+  });
+  const current = rows(page).and(page.locator('[aria-current="true"]'));
+  for (let i = 0; i < 16; i++) await press(page, "Next");
+  await expect(current).toBeInViewport({ ratio: 1 });
+  await openRow(page, "Should 51 be");
+  await goTo(page, "Issues");
+  await goTo(page, "Inbox");
+  await expect(title(page)).toHaveText("Should 51 be metal?");
+  await expect(current).toBeInViewport({ ratio: 1 });
+
+  await pane(page).locator(".ip-key").click();
+  const claim = await fold(page, "Claim and hold");
+  await claim.getByRole("button", { name: "Hand off", exact: true }).click();
+  await claim.getByLabel("Handoff note").fill("The red wire is loose.");
+  await claim.getByLabel("Recipient name").fill("Sam");
+  await issue(page).getByRole("button", { name: "Close", exact: true }).click();
+  await pane(page).locator(".ip-key").click();
+  await fold(page, "Claim and hold");
+  await expect(issue(page).getByLabel("Handoff note")).toHaveValue("The red wire is loose.");
+  await expect(issue(page).getByLabel("Recipient name")).toHaveValue("Sam");
+  await issue(page).getByRole("button", { name: "Cancel handoff" }).click();
+  await issue(page).getByRole("button", { name: "Hand off", exact: true }).click();
+  await expect(issue(page).getByLabel("Handoff note")).toHaveValue("");
 });

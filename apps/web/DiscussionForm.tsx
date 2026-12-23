@@ -36,7 +36,39 @@ export function useKept<T>(key: string, initial: T) {
   );
   return [value, keep] as const;
 }
-type Draft = { requestId: string; fields: [string, string][] };
+type Fields = [string, string][];
+type Draft = { requestId: string; fields: Fields };
+/** The text typed in a form that was never sent, for where the form itself is gone. */
+export const typedText = (form: string) =>
+  ((kept.get(form) as Partial<Draft> | undefined)?.fields ?? [])
+    .flatMap(([name, value]) => (name === "body" ? value.trim() || [] : []))
+    .join("");
+const fieldsIn = (form: HTMLFormElement): Fields =>
+  [...new FormData(form)].map(([name, value]) => [name, String(value)]);
+/** Puts back what was typed or chosen, as far as there is still a place for it. */
+function fill(form: HTMLFormElement, fields: Fields) {
+  for (const [name, value] of fields) {
+    const field = form.elements.namedItem(name);
+    if (field instanceof HTMLInputElement && field.type === "checkbox") field.checked = true;
+    else if (field instanceof HTMLSelectElement) {
+      // What was chosen may be gone.
+      if ([...field.options].some((o) => o.value === value)) field.value = value;
+    } else if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+      field.value = value;
+  }
+}
+/** Keeps what is typed in a form with a write of its own, until `forget` is called for its name. */
+export function useKeptForm(name: string) {
+  const at = useRef<HTMLFormElement>(null);
+  const ref = useCallback(
+    (form: HTMLFormElement | null) => {
+      at.current = form;
+      if (form) fill(form, (kept.get(name) as Fields | undefined) ?? []);
+    },
+    [name],
+  );
+  return { ref, onInput: () => at.current && kept.set(name, fieldsIn(at.current)) };
+}
 /** A form for one write. Its request keeps one ID until it is saved, so sending it again adds nothing. */
 export function WriteForm({
   label,
@@ -66,23 +98,11 @@ export function WriteForm({
   const form = useRef<HTMLFormElement>(null);
   const keep = (requestId: string) => {
     if (!draft || !form.current) return;
-    const fields = [...new FormData(form.current)].map(([name, value]): [string, string] => [
-      name,
-      String(value),
-    ]);
-    kept.set(draft, { requestId, fields } satisfies Draft);
+    kept.set(draft, { requestId, fields: fieldsIn(form.current) } satisfies Draft);
   };
   useLayoutEffect(() => {
     const was = draft ? (kept.get(draft) as Draft | undefined) : undefined;
-    for (const [name, value] of was?.fields ?? []) {
-      const field = form.current?.elements.namedItem(name);
-      if (field instanceof HTMLInputElement && field.type === "checkbox") field.checked = true;
-      else if (field instanceof HTMLSelectElement) {
-        // What was chosen may be gone.
-        if ([...field.options].some((o) => o.value === value)) field.value = value;
-      } else if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
-        field.value = value;
-    }
+    if (form.current) fill(form.current, was?.fields ?? []);
   }, [draft]);
   return (
     <form

@@ -55,7 +55,7 @@ import { Slots } from "./AnswerForm";
 import { aboutOf, focusPlace, useAnswerDesk } from "./Answers";
 import { askedWords, useAsked } from "./AskFirst";
 import { load, submitWork } from "./catalog";
-import { forget, useKept } from "./DiscussionForm";
+import { forget, typedText, useKept } from "./DiscussionForm";
 import { InboxList } from "./InboxList";
 import {
   AgentsOpen,
@@ -69,6 +69,7 @@ import {
   ProposalOpen,
   ReviewOpen,
   RevisitOpen,
+  replyTo,
   SessionOpen,
   VerifyOpen,
 } from "./InboxPanes";
@@ -471,6 +472,8 @@ export function InboxPage({
     if (narrow) read();
     else setTurn((n) => n + 1);
   }
+  const shows = useRef(here);
+  shows.current = here;
   const place = line.findIndex((one) => one.id === here);
   const aside = line[place]?.look ?? !!row?.look;
   const near = (step: 1 | -1) => {
@@ -631,7 +634,8 @@ export function InboxPage({
     } else if (sent.ok || !back) desk.settled.delete(entry);
     desk.onWay([entry], false);
     if (quiet) return sent;
-    if (sent.ok || desk.watched) tell(after);
+    // The pane says it while it is there. Else the line has to name what it was about.
+    if (sent.ok || back || (desk.watched && shows.current === entry)) tell(after);
     else answers.tell(unsaved(sent.project, item, sent.text));
     return sent;
   }
@@ -785,24 +789,48 @@ export function InboxPage({
     event.preventDefault();
     event.stopPropagation();
   }
-  /** The same keys where the pane has the focus, but for those that something there needs. */
-  function paneKeys(event: KeyboardEvent<HTMLElement>) {
+  /**
+   * The same keys where the pane has the focus, but for those that something there needs. Undo has
+   * it after an answer, in a bar outside this page, so they work from there as well.
+   */
+  function paneKeys(event: KeyboardEvent<HTMLElement> | globalThis.KeyboardEvent) {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const { key, target } = event;
-    if (!(target instanceof HTMLElement) || !target.closest(".ip-right")) return;
-    if (key === "Escape" && narrow) back();
+    if (!(target instanceof HTMLElement)) return;
+    const bar = !!target.closest(".answers");
+    if (!bar && !target.closest(".ip-right")) return;
+    if (key === "Escape" && narrow && !bar) back();
     else if (target.closest(typing)) return;
     else if (key === "j" || key === "k") {
       if (!step(key === "j" ? 1 : -1)) return;
       if (narrow) read();
       else
         requestAnimationFrame(() => {
-          if (document.activeElement === right.current) focusPlace();
+          if (bar || document.activeElement === right.current) focusPlace();
         });
     } else if (key === "a" || key === "d") reach(key === "a" ? "answer" : "refuse");
     else return;
     event.preventDefault();
   }
+  const barKeys = useRef(paneKeys);
+  barKeys.current = paneKeys;
+  useEffect(() => {
+    const heard = (event: globalThis.KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest(".answers"))
+        barKeys.current(event);
+    };
+    document.addEventListener("keydown", heard);
+    return () => document.removeEventListener("keydown", heard);
+  }, []);
+  // The row that is open stays in sight, however it came to be. An agent's write moves nothing.
+  useEffect(() => {
+    const row = box.current?.querySelector<HTMLElement>('.ip-rows [aria-current="true"]');
+    const rows = row?.closest<HTMLElement>(".ip-rows");
+    if (!row || !rows) return;
+    const [one, all] = [row.getBoundingClientRect(), rows.getBoundingClientRect()];
+    if (one.top < all.top) rows.scrollTop -= all.top - one.top + 8;
+    else if (one.bottom > all.bottom) rows.scrollTop += one.bottom - all.bottom + 8;
+  }, [here, narrow, up]);
 
   const outside = view.outside.projects + view.outside.kind;
   const showRest = () => {
@@ -1007,6 +1035,7 @@ export function InboxPage({
             waiting={opens.waiting}
             now={now}
             open={() => openDiscussion(projectId, discussion, message)}
+            say={say}
             done={(text) => {
               say(text);
               finish(here);
@@ -1377,30 +1406,39 @@ function Gone({
   now: number;
 }) {
   const answers = useAnswerDesk();
-  const [words] = useKept(noteOf(here), "");
+  const [note] = useKept(noteOf(here), "");
   const sends = useSendAny(projects, answers.show);
   const record = recordOf(projects, here);
   if (record?.item) {
     const { project, item } = record;
+    const { triage: desk } = answers;
+    const under = desk.state().under.has(here);
     return (
-      <SettledPane
-        project={project}
-        item={item}
-        under={answers.triage.state().under.has(here)}
-        back={(answer) => {
-          const { triage: desk } = answers;
-          desk.onWay([here], true);
-          void putBack(sends(project), project, { item: item.id, answer }).then(({ after }) => {
-            desk.onWay([here], false);
-            desk.say(after);
-          });
-        }}
-      />
+      <>
+        <SettledPane
+          project={project}
+          item={item}
+          under={under}
+          back={(answer) => {
+            desk.onWay([here], true);
+            void putBack(sends(project), project, { item: item.id, answer }).then(({ after }) => {
+              desk.onWay([here], false);
+              desk.say(after);
+            });
+          }}
+        />
+        {!under && <YourNote text={desk.notes.get(here)?.text} />}
+      </>
     );
   }
   if (record?.request) {
     const { project, request } = record;
-    return <EndedPane project={project} request={request} check={check} now={now} />;
+    return (
+      <>
+        <EndedPane project={project} request={request} check={check} now={now} />
+        <YourNote title="What you wanted to ask" text={typedText(`ask:${request.id}`)} />
+      </>
+    );
   }
   return (
     <>
@@ -1412,11 +1450,16 @@ function Gone({
             ? "This session goes on, so it no longer waits for you."
             : "This no longer waits for you."}
       </p>
-      {words && (
-        <Section title="Your note">
-          <CopyText text={words} label="your note" />
-        </Section>
-      )}
+      <YourNote text={note || typedText(replyTo(here.split(":").slice(2).join(":")))} />
     </>
+  );
+}
+/** What the owner had written when what it was for ended, to read and copy. */
+function YourNote({ title = "Your note", text }: { title?: string; text: string | undefined }) {
+  if (!text?.trim()) return null;
+  return (
+    <Section title={title}>
+      <CopyText text={text} label={title === "Your note" ? "your note" : "what you wrote"} />
+    </Section>
   );
 }

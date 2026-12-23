@@ -56,8 +56,9 @@ type Notice = {
   about: string;
   text: string;
   projectId: string;
-  item: string;
-  /** Whether that is an entry in triage, which opens there (B64). */
+  /** What opens from there, if anything does. */
+  item?: string;
+  /** Whether the item is an entry in triage, which opens there (B64). */
   entry?: true;
 };
 /**
@@ -108,7 +109,9 @@ export type AnswersApi = {
   draft: (p: Project, check: Check, now?: { request: string; draft: Draft }) => Draft;
   /** The same without taking anything over. */
   peek: (request: string) => Draft | undefined;
-  keep: (request: string, draft: Draft) => void;
+  keep: (request: string, draft: Draft, from?: (draft: Draft) => void) => void;
+  /** Hears what is typed for the same request in another pane. */
+  follow: (request: string, hear: (draft: Draft) => void) => () => void;
   /** What the owner typed and ticked in triage, and what the last answer there did (B64). */
   triage: TriageDrafts<After>;
   open: (projectId: string, target: Target) => void;
@@ -224,8 +227,9 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       drop: (request) => outbox.drop(request),
       draft: (p, check, now) => drafts.of(p, check, now),
       peek: (request) => drafts.peek(request),
-      keep: (request, draft) => {
-        drafts.keep(request, draft);
+      follow: (request, hear) => drafts.follow(request, hear),
+      keep: (request, draft, from) => {
+        drafts.keep(request, draft, from);
         // What was refused is no longer what the pane shows.
         outbox.edited(request);
       },
@@ -433,17 +437,19 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
                 </b>{" "}
                 <Said text={text} />
               </span>
-              <button
-                type="button"
-                onClick={() =>
-                  answers.open(projectId, {
-                    ...(entry ? { entry: item } : { item }),
-                    label: "Open",
-                  })
-                }
-              >
-                Open
-              </button>
+              {item && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    answers.open(projectId, {
+                      ...(entry ? { entry: item } : { item }),
+                      label: "Open",
+                    })
+                  }
+                >
+                  Open
+                </button>
+              )}
               <button
                 type="button"
                 className="answer-close"

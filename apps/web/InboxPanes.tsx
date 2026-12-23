@@ -707,6 +707,17 @@ function WaitOpen({
   );
 }
 
+/** Whether the pane still shows, for what comes of an answer once the owner has gone on. */
+function useIsHere() {
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  return here;
+}
 /** A new requirement or a change to one, read whole: its wording, now and proposed, and why. */
 export function ProposalOpen({
   row,
@@ -731,6 +742,8 @@ export function ProposalOpen({
     row.view.proposal?.revision !== proposal?.revision;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const answers = useAnswerDesk();
+  const here = useIsHere();
   /** The proposal the owner ticked "only the wording" for. */
   const [same, setSame] = useState<number>();
   if (!proposal) return null;
@@ -755,7 +768,12 @@ export function ProposalOpen({
     const base = { type: "settle" as const, id: record.id, proposal: proposal?.revision ?? 1 };
     const sent = await sends.send(() => ({ action: { ...base, outcome, ...more } }));
     setBusy(false);
-    if (!sent.ok) return setError(sent.text);
+    if (!sent.ok) {
+      if (here.current) return setError(sent.text);
+      const about = `${key} · ${record.title}`;
+      const told = { about, text: sent.text, projectId: project.id, item: record.id };
+      return answers.tell(told);
+    }
     setError("");
     if (outcome === "drop") return done(`${key} dropped.`);
     if (outcome === "keep") return done(`${key} stays as it is.`);
@@ -938,6 +956,8 @@ function Refuse({
 }
 /** Where the owner's words to an approval or an old review are kept. */
 export const noteOf = (row: string) => `refuse:${row}`;
+/** And their reply to what waits in a discussion. */
+export const replyTo = (event: string) => `message:${event}:reply`;
 
 /** A held call of an agent. The confirmation of the desktop decides, and shows the same. */
 export function ApproveOpen({
@@ -1101,6 +1121,7 @@ export function MessageOpen({
   now,
   open,
   done,
+  say,
 }: {
   waiting: Waiting;
   now: number;
@@ -1108,7 +1129,11 @@ export function MessageOpen({
   open: () => void;
   /** It was answered. */
   done: (text: string) => void;
+  /** Says something while it stays in the list. */
+  say: (text: string) => void;
 }) {
+  const answersDesk = useAnswerDesk();
+  const here = useIsHere();
   const { projectId, discussion: id, message, event, who } = waiting;
   const [thread, read] = useThread(waiting);
   const asks = /^(?:question|decision)@/.test(event);
@@ -1130,12 +1155,12 @@ export function MessageOpen({
       type: "write",
       command: { requestId, projectId, discussion: id, action },
     });
-    if (result.ok) return undefined;
     void read().catch(() => {});
-    return {
-      reason: result.reason,
-      why: result.why ?? refusals[result.reason] ?? refusals.storage,
-    };
+    if (result.ok) return undefined;
+    const why = result.why ?? refusals[result.reason] ?? refusals.storage;
+    // The pane is gone with what it would say.
+    if (!here.current) answersDesk.tell({ about: waiting.subject, text: why, projectId });
+    return { reason: result.reason, why };
   };
   const messages = thread?.messages ?? [];
   const earlier = messages.slice(0, Math.max(at, 0));
@@ -1183,7 +1208,7 @@ export function MessageOpen({
             <WriteForm
               label="Reply"
               button="Reply"
-              draft={`message:${event}:reply`}
+              draft={replyTo(event)}
               save={async (data, requestId) => {
                 const refused = await write(requestId, {
                   type: "reply",
@@ -1191,8 +1216,10 @@ export function MessageOpen({
                   to: message === id ? null : message,
                   ...(asks && answers ? { answer: true } : {}),
                 });
-                if (!refused) done(`Replied to ${who}.`);
-                return refused;
+                if (refused) return refused;
+                if (asks && !answers) say(`Replied to ${who}. The question still waits for you.`);
+                else done(`Replied to ${who}.`);
+                return undefined;
               }}
             >
               <label className="req-field">

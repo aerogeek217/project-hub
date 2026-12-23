@@ -12,11 +12,23 @@ import { writesInPanel } from "./IssuePanel";
  * link waits, and says so.
  */
 
+/** When the owner last typed in a field anywhere in Hub, which a link would take the focus from. */
+let typed = Number.NEGATIVE_INFINITY;
+/** How long they have to pause. Whoever chooses a link in another program has stopped for longer. */
+const pause = 2000;
 /** The last one that came and hasn't opened. It is here before the page is, and outlives it. */
 let waiting: string | undefined;
 let heard = () => {};
+const typing = "textarea,input:not([type=checkbox],[type=radio])";
 
 if (!demo) {
+  window.addEventListener(
+    "input",
+    ({ target }) => {
+      if (target instanceof Element && target.matches(typing)) typed = performance.now();
+    },
+    true,
+  );
   window.addEventListener(linkEvent, (event) => {
     const key = event instanceof CustomEvent ? event.detail : undefined;
     if (typeof key !== "string" || !parseKey(key)) return;
@@ -72,10 +84,13 @@ export function useChatLinks({
       if (!key) return;
       const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
       const writing = writesInPanel() || (now.current.held && !now.current.known(key));
-      if (!dialog && !writing) return void open(key);
+      const types = performance.now() - typed < pause;
+      if (!dialog && !writing && !types) return void open(key);
       const text = dialog
         ? `${key} opens when you close this.`
-        : `${key} opens when you've saved or closed what you're writing.`;
+        : writing
+          ? `${key} opens when you've saved or closed what you're writing.`
+          : `${key} opens when you stop typing.`;
       say((had) =>
         had?.text === text && had.dialog === dialog ? had : { text, ...(dialog ? { dialog } : {}) },
       );

@@ -419,7 +419,7 @@ export function RequirementPanel({
   useEffect(() => heading.current?.focus(), []);
   // The bar has nothing left to say of what this panel says or shows.
   const told = answers.notices.filter((n) => {
-    const to = n.projectId === project.id ? forms.place(project, n.item) : undefined;
+    const to = n.item && n.projectId === project.id ? forms.place(project, n.item) : undefined;
     return to?.requirement === id && !to.write;
   });
   useEffect(() => {

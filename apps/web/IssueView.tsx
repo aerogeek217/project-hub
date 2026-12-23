@@ -49,7 +49,7 @@ import {
 } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
-import { useKept } from "./DiscussionForm";
+import { forget, useKept, useKeptForm } from "./DiscussionForm";
 import { ItemDiscussions } from "./Discussions";
 import { Fold } from "./Fold";
 import { SessionDetails, useSessionViews } from "./Harness";
@@ -442,9 +442,10 @@ function Who({
   give: (fields: ReturnType<typeof givenTo>) => Promise<boolean>;
   openClaim: () => void;
 }) {
-  const [asking, ask] = useState(false);
-  const who = holderOf(item);
   const { id, lease } = item;
+  const [asking, ask] = useKept(`${id}:who`, false);
+  const typed = useKeptForm(`${id}:who:typed`);
+  const who = holderOf(item);
   if (lease && claimed(item, now))
     return (
       <>
@@ -460,8 +461,12 @@ function Who({
       </>
     );
   const named = people(project);
+  const close = () => {
+    forget(`${id}:who`);
+    ask(false);
+  };
   const set = async (next: Parameters<typeof givenTo>[1]) => {
-    if (await give(givenTo(item, next, now))) ask(false);
+    if (await give(givenTo(item, next, now))) close();
   };
   return (
     <>
@@ -489,6 +494,7 @@ function Who({
       </select>
       {asking && (
         <form
+          {...typed}
           className="who-else"
           onSubmit={(e) => {
             e.preventDefault();
@@ -499,7 +505,7 @@ function Who({
           <Role name="Their" />
           <div className="actions">
             <button type="submit">Give it to them</button>
-            <button type="button" onClick={() => ask(false)}>
+            <button type="button" onClick={close}>
               Cancel
             </button>
           </div>
@@ -572,7 +578,12 @@ function Files({ item, now, send }: Props) {
 function ClaimAndHold({ project, item, now, send }: Props) {
   const { id, lease } = item;
   const { items } = workspace(project);
-  const [transfer, setTransfer] = useState(false);
+  const [transfer, setTransfer] = useKept(`${id}:handoff`, false);
+  const typed = useKeptForm(`${id}:handoff:typed`);
+  const closeTransfer = () => {
+    forget(`${id}:handoff`);
+    setTransfer(false);
+  };
   const [error, setError] = useState("");
   /** A reason for a hold is typed. */
   const [reason, setReason] = useKept(`${id}:hold`, "");
@@ -591,7 +602,7 @@ function ClaimAndHold({ project, item, now, send }: Props) {
             Claimed by {item.worker?.name} until {new Date(lease.until).toLocaleString()}
           </p>
           <div className="actions">
-            <button type="button" onClick={() => setTransfer(!transfer)}>
+            <button type="button" onClick={() => (transfer ? closeTransfer() : setTransfer(true))}>
               {transfer ? "Cancel handoff" : "Hand off"}
             </button>
             <button type="button" onClick={() => void send({ type: "release", id })}>
@@ -614,13 +625,14 @@ function ClaimAndHold({ project, item, now, send }: Props) {
       )}
       {transfer && live && (
         <form
+          {...typed}
           onSubmit={async (e) => {
             e.preventDefault();
             const data = new FormData(e.currentTarget);
             const worker = roleValue(data, "Recipient");
             if (!worker) return setError("Enter a recipient.");
             if (await send({ type: "handoff", id, worker, note: String(data.get("note")) })) {
-              setTransfer(false);
+              closeTransfer();
               setError("");
             }
           }}
