@@ -525,10 +525,6 @@ function App() {
                 run: () => nav.go({ kind: "agents", view: "control" }),
               },
               {
-                label: "Running work with agents",
-                run: () => nav.go({ kind: "agents", view: "running" }),
-              },
-              {
                 label: activity.state.paused ? "Resume agents" : "Pause all agents",
                 run: () => void setPaused(!activity.state.paused, activity.update),
               },
@@ -546,6 +542,15 @@ function App() {
           : []),
         ...(projects.length ? [{ label: "Revisit queue", run: () => showQueue(true) }] : []),
         { label: "Settings", run: () => showSettings(true) },
+        // Near the end, so that what people already type still finds the same command first.
+        ...(bridge
+          ? [
+              {
+                label: "Running work with agents",
+                run: () => nav.go({ kind: "agents" as const, view: "running" as const }),
+              },
+            ]
+          : []),
         ...(nav.canGoBack ? [{ label: "Go back", run: nav.back }] : []),
       ]
     : [];

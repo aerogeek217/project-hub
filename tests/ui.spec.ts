@@ -4338,13 +4338,19 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   // The palette turns it off and on again.
   await page.keyboard.press("Control+k");
   await input.fill("agent work");
-  await expect(palette.getByRole("option")).toHaveText([/Hide agent work\s*Command/]);
+  await expect(palette.getByRole("option")).toHaveText([
+    /Hide agent work\s*Command/,
+    /Running work with agents\s*Command/,
+  ]);
   await input.press("Enter");
   await expect(toggle).not.toBeChecked();
   await expect(lane).toContainText("SY-3 Tune resonance");
   await page.keyboard.press("Control+k");
   await input.fill("agent work");
-  await expect(palette.getByRole("option")).toHaveText([/Show agent work\s*Command/]);
+  await expect(palette.getByRole("option")).toHaveText([
+    /Show agent work\s*Command/,
+    /Running work with agents\s*Command/,
+  ]);
   await input.press("Enter");
   await expect(toggle).toBeChecked();
 
