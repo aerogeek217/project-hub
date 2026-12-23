@@ -151,8 +151,8 @@ type Plans = {
   ) => Promise<PlanningEntry>;
 };
 /**
- * What came of a write to the ideas and plans, by whoever calls. An agent that may not
- * make a project of an idea is told why, as for any refused write (B63).
+ * What came of a write to the ideas and plans, by whoever calls. An agent that
+ * decides what becomes of an idea is told why it can't, as for any refused write (B63, B65).
  */
 export async function planReply(
   caller: Caller,

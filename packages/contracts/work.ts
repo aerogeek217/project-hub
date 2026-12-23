@@ -41,7 +41,10 @@ const images = image
   .optional()
   .describe("Not through work: name images with the review or decide tool. Hub refuses them here.");
 const title = z.string().trim().min(1).max(160);
-const text = z.string().trim().min(1).max(16000);
+/** How much text a comment and other notes hold, and the description of an item. */
+export const commentMost = 16_000;
+export const descriptionMost = 8000;
+const text = z.string().trim().min(1).max(commentMost);
 const actor = z.strictObject({
   kind: z.enum(["Human", "Agent"]),
   name: z.string().trim().min(1).max(80),
@@ -100,7 +103,7 @@ export const workFields = z.strictObject({
   stageId: id.optional(),
   priority: z.union([z.enum(["Low", "Normal", "High"]), id]).optional(),
   title,
-  description: z.string().max(8000).default(""),
+  description: z.string().max(descriptionMost).default(""),
   parent: id.nullable().default(null),
   milestone: id.nullable().default(null),
   dependencies: id.array().max(64).default([]),

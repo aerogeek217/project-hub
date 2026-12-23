@@ -51,7 +51,7 @@ import {
   wholeRequirement,
 } from "./requirementTools";
 import { facts, rollupOf, tasksOf } from "./rollup";
-import { agentTasks, takenIn } from "./tiers";
+import { agentTasks, setAside, takenIn } from "./tiers";
 import { waitsAbove } from "./trail";
 import { triageWords } from "./triage";
 import { entryOf, standingOf } from "./triageSays";
@@ -1333,7 +1333,7 @@ export function dispatch(
         .slice(-10)
         .map((r) => requestRow(p, r, items));
       const bugs = [...items.values()]
-        .filter((i) => i.found && i.parent === id && i.stage !== "Done")
+        .filter((i) => i.found && i.parent === id && i.stage !== "Done" && !setAside(i))
         .map((i) => ({ id: i.id, key: keyOf(p, i.id), title: i.title, stage: i.stage }));
       const unchecked = closedUnchecked(p, id);
       const ready = readiness(p, item, items, numbers, returned(p));

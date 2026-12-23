@@ -22,7 +22,7 @@ import { applyDiscussion } from "../core/discussions";
 import { keptOf, picturesOn } from "../core/images";
 import { PrefixTaken, suggestPrefix } from "../core/keys";
 import { applyLaunch } from "../core/launches";
-import { promoteWrong, spotEvery } from "../core/levels";
+import { ideaWrong, spotEvery } from "../core/levels";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { empty } from "../core/operations";
 import { preparePlan, replayPlan } from "../core/planning";
@@ -616,17 +616,15 @@ export async function openCatalog(
         const entries = planning();
         const prior = replayPlan(entries, cmd);
         if (prior) return prior;
+        // By who writes and not by the level, so nothing can change before the transaction (B65).
+        const wrong = agent !== undefined && ideaWrong(cmd.action);
+        if (wrong) throw refused("forbidden", wrong);
         // Hash definitions outside the write lock, then recheck the sequence under BEGIN IMMEDIATE.
         const { entry, versions } = await preparePlan(entries, cmd, new Date(), readPreferences());
         authorize?.();
         return transaction(db, () => {
           const replayed = replayPlan(planning(), cmd);
           if (replayed) return replayed;
-          // The default is read in this transaction, so none can change between (B63).
-          if (agent !== undefined && cmd.action.type === "promote") {
-            const wrong = promoteWrong(readPreferences().review);
-            if (wrong) throw refused("forbidden", wrong);
-          }
           if (entry.projectId && get(entry.projectId)) throw new Conflict();
           if (versions[0]) checkFields(readPreferences(), versions[0]);
           for (const p of versions) persist(db, p, null, null);

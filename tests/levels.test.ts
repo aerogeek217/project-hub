@@ -63,7 +63,7 @@ const words = {
     "Only the owner brings back work that was put away here. Send it to their triage with issue, and say why.",
   ownersAway: "The owner put this away, so leave it.",
   promote:
-    "The owner checks everything, so only they make a project of an idea. Add what you have to the idea as a turn, and leave the rest to them.",
+    "Only the owner decides what becomes of an idea that belongs to no project. Add what you know to it as a turn.",
   note: "Say in note what you checked and how. It may be all the owner sees.",
   withNote: "Close this with close and a note, once it is in Review.",
   did: "Work can't be closed by the agent that did it.",
@@ -799,18 +799,6 @@ test("the default is read in the write's own transaction", async () => {
     expect(await came("hands-on", close)).toBe(handsOn().why);
     expect(await came("delegated", close)).toBe(words.note);
     expect(await came(undefined, close)).toBe("written");
-    const ideaId = crypto.randomUUID();
-    const plan = (action: object, expected: number, requestId = crypto.randomUUID()) =>
-      c.store.plan({ requestId, expected, action }, "Coordinator");
-    await plan(
-      { type: "idea", title: "Sampler", category: "Software", prompt: "", text: "Do it" },
-      0,
-      ideaId,
-    );
-    const draft = preview(c.store.planning(), ideaId);
-    const promote = () => plan({ type: "promote", ideaId, draft }, 1);
-    expect(await came("hands-on", promote)).toBe(words.promote);
-    expect(await came("checkpoints", promote)).toBe("written");
   } finally {
     spy.mockRestore();
     window_.close();
@@ -819,7 +807,7 @@ test("the default is read in the write's own transaction", async () => {
   }
 });
 
-test("an agent makes no project of an idea while the owner checks everything", async () => {
+test("an agent makes no project of an idea at any default, and is told what to do instead", async () => {
   const c = await catalog();
   const sessions = new Sessions(c.store, async (ctx, method, input) =>
     // `planReply` is what main.ts registers.
@@ -853,15 +841,18 @@ test("an agent makes no project of an idea while the owner checks everything", a
       ideaId,
       draft: preview(c.store.planning(), ideaId),
     });
-    setting("hands-on");
     const id = await idea("Sampler");
     const before = [c.store.all(), c.store.planning()];
-    expect(await plan(promote(id))).toMatchObject({
-      ok: false,
-      reason: "forbidden",
-      why: words.promote,
-    });
-    expect([c.store.all(), c.store.planning()]).toEqual(before);
+    // It was the owner's alone only with Hands-on, and is at every default since B65.
+    for (const level of [undefined, "hands-on", "checkpoints", "delegated"] as const) {
+      setting(level);
+      expect(await plan(promote(id))).toMatchObject({
+        ok: false,
+        reason: "forbidden",
+        why: words.promote,
+      });
+      expect([c.store.all(), c.store.planning()]).toEqual(before);
+    }
     // What it is told to do instead works, and the owner makes the project themselves.
     expect(
       await plan({ type: "turn", ideaId: id, kind: "Note", text: "Start with drums", source: "" }),
@@ -869,22 +860,18 @@ test("an agent makes no project of an idea while the owner checks everything", a
     const action = promote(id);
     expect(action.draft.knowledge).toContain("Start with drums");
     const expected = c.store.planning().length;
-    await c.store.plan({ requestId: crypto.randomUUID(), expected, action }, undefined);
+    const requestId = crypto.randomUUID();
+    const made = await c.store.plan({ requestId, expected, action }, undefined);
     expect(c.store.all()).toHaveLength(2);
-    // At every other default it may, as before, and a retry gets that result whatever holds by then.
-    for (const level of [undefined, "checkpoints", "delegated"] as const) {
-      setting(level);
-      const next = promote(await idea(`Looper ${level}`));
-      const at = c.store.planning().length;
-      const requestId = crypto.randomUUID();
-      const made = (await plan(next, requestId, at)) as { result: { entry: object } };
-      expect(made).toMatchObject({ ok: true });
-      setting("hands-on");
-      const again = (await plan(next, requestId, at)) as typeof made;
-      expect(again.result.entry).toEqual(made.result.entry);
-    }
+    // What is in the journal already is only repeated, as for an agent's own from before B65.
+    const again = (await plan(action, requestId, expected)) as { result: { entry: object } };
+    expect(again.result.entry).toEqual(made);
+    expect(c.store.all()).toHaveLength(2);
     // What else goes wrong says as little as before.
-    const twice = await plan(action);
+    const twice = await plan({
+      ...{ type: "turn", ideaId: id, kind: "Note" },
+      ...{ text: "One more", source: "" },
+    });
     expect(twice).toMatchObject({ ok: false, reason: "conflict" });
     expect(twice).not.toHaveProperty("why");
     expect(await plan({ type: "promote", ideaId: id })).toMatchObject({ reason: "invalid" });

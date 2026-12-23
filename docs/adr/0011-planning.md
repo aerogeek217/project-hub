@@ -9,3 +9,5 @@ Use a single append-only journal. Each command supplies a UUID and expected jour
 Skills and workflows are immutable written instructions. The series ID is the first publication ID. Each revision has its own UUID, major semantic version and SHA-256 of normalized metadata, kind and content. Only the latest revision can be extended. Pin an exact skill publication for each optional reference. Gates and evidence describe manual work. Execution, provider calls and automatic approvals are outside this contract.
 
 Schema 8 adds the planning journal after a migration snapshot. Retain the updated profile and restore the pre-upgrade snapshot with its matching binary to downgrade. Later changes stay in the retained profile.
+
+**Status after B65.** ADR 0064 keeps this journal as it is and adds to it. An idea can also be put in a project that exists already, or be dropped and put back, and each new entry says who wrote it. Until step 2 of that decision the catalog refuses all three. Live already: only the owner makes a project of an idea, where an agent with full access could too.

@@ -102,6 +102,11 @@ export const triageWords = {
   waiting: "This is in triage already.",
   planned: "This is planned work, so there is nothing to decide in triage.",
   putAway: "This was planned work when it was put away, so it doesn't go back to triage.",
+  wasPlanned: "This was planned work when it was parked, so it doesn't go back to triage.",
+  parkHolds: "This holds other work and is none itself, so it can't be an idea.",
+  parkStep: "This is an agent's own step, so it can't be an idea.",
+  parkStarted: "Somebody has started this, so it can't be an idea.",
+  parkUnder: "Somebody has started work under this, so it can't be an idea.",
   started: "Somebody has started this, so it can't go back to triage.",
   instead:
     "Use triage for this, and say why in note: accept, merge, park or drop. Drop also takes back what you reported.",
@@ -129,6 +134,7 @@ export const triageWords = {
   text: "Only the agent that reported this changes its text while it waits. Add what you know with comment.",
   textAway:
     "This was put away from triage, so its text stays as it was. Add what you know with comment.",
+  textParked: "This is parked, so its text stays as it is. Add what you know with comment.",
   textTheirs: "The owner has this now, so its text stays as it is. Add what you know with comment.",
   claimed: "An agent is still working on this. Try again once it is done or its claim ends.",
 } as const;
@@ -161,7 +167,8 @@ export function untakenWords(p: Project, { item, at, added }: Untaken) {
     return item.id === at.id
       ? levelWords.ownersAway
       : `The owner put ${keyOf(p, at.id)} above this away, so leave it.`;
-  const how = waits ? "is still in triage" : "was put away from triage";
+  const parked = at.suggestion === "parked";
+  const how = waits ? "is still in triage" : parked ? "is parked" : "was put away from triage";
   const then = waits ? " yet. Wait until it's accepted." : ".";
   return `${what} ${how}, so ${added ? "no work goes under it" : "nobody works on it"}${then}`;
 }
@@ -386,18 +393,32 @@ function backWrong(p: Project, item: Item, items: Items) {
   const trail = trailOf(p, item.id);
   if (!trail) return triageWords.never;
   if (waitsInTriage(item)) return triageWords.waiting;
+  if (trail.wasPlanned) return triageWords.wasPlanned;
   const was = trail.from.parent && items.get(trail.from.parent);
   if (was && within(was, item.id, items))
     return `This was under ${keyOf(p, was.id)}, and that is under this now. Move ${keyOf(p, was.id)} first.`;
   if (trail.answer?.outcome !== "accept") return undefined;
   if (item.into?.type !== "requirement" && !takenIn(item)) return triageWords.putAway;
-  const begun = [...items.values()].some((i) => i.stage !== "To do" && within(i, item.id, items));
-  return trail.begun || begun ? triageWords.started : undefined;
+  return trail.begun || begunUnder(item, items) ? triageWords.started : undefined;
+}
+/** Whether anything under an item has left To do. */
+const begunUnder = ({ id }: Item, items: Items) =>
+  [...items.values()].some((i) => i.stage !== "To do" && within(i, id, items));
+/**
+ * Why the owner can't make an idea of planned work, or undefined (B65). It is for work of theirs
+ * that nobody has started, so that nothing is left half done where nobody works on it.
+ */
+function parkWrong(p: Project, item: Item, items: Items) {
+  if (item.kind !== "Issue" && item.kind !== "Subtask") return triageWords.parkHolds;
+  if (agentTasks(p).has(item.id)) return triageWords.parkStep;
+  if (item.stage !== "To do") return triageWords.parkStarted;
+  return begunUnder(item, items) ? triageWords.parkUnder : undefined;
 }
 /**
  * Why the owner can't answer an entry like this, or undefined. They can at any stage, and also
  * for one that was parked or put away from triage. Only a live claim stops them. What an answer
- * would leave waiting is for the window to say (`stranded`), and never stops them.
+ * would leave waiting is for the window to say (`stranded`), and never stops them. Of planned
+ * work they can only make an idea again, with park.
  */
 export function ownerTriage(
   p: Project,
@@ -414,7 +435,9 @@ export function ownerTriage(
       ? backWrong(p, item, items)
       : outOfPlan(p, item)
         ? (targetWrong(p, item, call, items) ?? hereWrong(p, item, call, items))
-        : answeredWords(p, item));
+        : call.outcome === "park" && takenIn(item)
+          ? parkWrong(p, item, items)
+          : answeredWords(p, item));
   if (wrong) return no(wrong);
   const claimed = item.lease && Date.parse(item.lease.until) > now.getTime();
   return claimed ? { reason: "claimed", why: triageWords.claimed } : undefined;
@@ -460,6 +483,7 @@ export function recorded(
 /** Why an agent can't change the text of an item, or undefined for planned work, which has rules of its own. */
 export function textWrong(p: Project, item: Item, who: Who) {
   if (!outOfPlan(p, item)) return undefined;
+  if (item.suggestion === "parked") return triageWords.textParked;
   if (!waitsInTriage(item)) return triageWords.textAway;
   if (withOwner(p, item)) return triageWords.textTheirs;
   return reportedBy(p, item, who) ? undefined : triageWords.text;

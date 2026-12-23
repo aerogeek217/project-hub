@@ -1,4 +1,5 @@
 import type { Project } from "../contracts";
+import type { Action as PlanAction } from "../contracts/planning";
 import { drawsNothing, hiddenText, inert } from "../contracts/requests";
 import {
   type Item,
@@ -107,8 +108,8 @@ export const levelWords = {
   restore:
     "Only the owner brings back work that was put away here. Send it to their triage with issue, and say why.",
   ownersAway: "The owner put this away, so leave it.",
-  promote:
-    "The owner checks everything, so only they make a project of an idea. Add what you have to the idea as a turn, and leave the rest to them.",
+  freeIdea:
+    "Only the owner decides what becomes of an idea that belongs to no project. Add what you know to it as a turn.",
   byHand: "Moved to Review by hand, this would wait for the owner with nothing to check.",
   closeWithNote: "Close this with close and a note, once it is in Review.",
   heldWithNote:
@@ -502,14 +503,15 @@ function startWords(
   return item.hold ? `${why} ${planWords.held}` : why;
 }
 
+/** What decides on an idea that belongs to no project. All else in the planning journal adds to it. */
+const decidesIdea = new Set<PlanAction["type"]>(["promote", "move", "drop", "back"]);
 /**
- * Refuses an agent that makes a project of an idea while the owner checks everything by
- * default. The new project starts with work, recorded as the owner's, and has no level of
- * its own yet, so the default is the one that holds.
+ * Why no agent does this to an idea that belongs to no project, or undefined: what becomes of one
+ * is the owner's at every level (B65), as is whether an idea in a project is worth building. Made
+ * a project, it starts with work that the history has as theirs.
  */
-export function promoteWrong(standard: ReviewSetting | undefined) {
-  return standard?.level === "hands-on" ? levelWords.promote : undefined;
-}
+export const ideaWrong = ({ type }: Pick<PlanAction, "type">) =>
+  decidesIdea.has(type) ? levelWords.freeIdea : undefined;
 
 /**
  * Whether an agent's close of this work needs a note and may be picked for the owner

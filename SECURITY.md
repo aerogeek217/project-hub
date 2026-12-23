@@ -265,7 +265,7 @@ The owner chooses how much they check (H36, ADR 0044, B63). There are three leve
 
 The owner sets a level for a project, for one of its areas, or as the default for every project without its own. The nearest epic above a piece of work that has a level decides, then the project, then the default, then Checkpoints. Hub works this out at each write and never stores it on the work, so a changed level holds from the next write on. Levels are plaintext in the catalog, backups and exports, like everything else in it.
 
-This section describes the whole of B63, and all of it is live. Triage has its own part at the end (B64).
+This section describes the whole of B63, and all of it is live. Triage (B64) and Ideas (B65) have their own parts at the end, which say what isn't built yet.
 
 What Hub decides at each level, for an agent with full access. A grant for one project has no tool for most of this at any level.
 
@@ -279,7 +279,8 @@ What Hub decides at each level, for an agent with full access. A grant for one p
 | Dismiss or restore the owner's planned work | No | Under the rules in Requests and Requirements. Only the owner restores what they put away, and no agent works on it until then. Only they put away work with something of theirs in it (see Triage) | The same |
 | Decide on a report or an idea in triage | No. It can advise | As under Triage | The same |
 | Add to the owner's work without triage | No | Yes | Yes |
-| Make a project of an idea, which starts it with work | No, when Hands-on is the default | Yes | Yes |
+| Decide what becomes of an idea that belongs to no project, such as making a project of it (see Ideas) | No | No | No |
+| Make an idea of the owner's planned work (see Ideas) | No | No | No |
 | Move the owner's work to Review by hand, without `review` | No | Yes | Yes |
 | Put away work whose spot check the owner hadn't answered | No | No | No |
 | Put away work with a reported concern the owner hasn't had before them (see Requests) | No | No | No |
@@ -347,7 +348,7 @@ What never happens:
 - An agent makes a requirement Verified, at any level.
 - A level opens a gated action, a grant or a file, or lets an agent answer a question.
 - A write by an agent is judged without the default. Core refuses to run one when the caller doesn't say what the default is, and the catalog reads it inside the write's own transaction, so it can't change between.
-- An agent adds the owner's work in Hands-on by a way that records it as the owner's. Five places write work without an agent's name, and an agent can reach three of them. Making a project of an idea was open, and is refused now. An issue from a local review team is created only after the owner approves that very issue. Taking a priority out of the definitions rewrites it on the items that had it, and nothing else on them. The other two, an accepted handoff note and a kept picture, are written only when the owner asks for them in the window.
+- An agent adds the owner's work in Hands-on by a way that records it as the owner's. Five places write work without an agent's name, and an agent can reach three of them. Making a project of an idea was open, and is refused now, at every level (see Ideas). An issue from a local review team is created only after the owner approves that very issue. Taking a priority out of the definitions rewrites it on the items that had it, and nothing else on them. The other two, an accepted handoff note and a kept picture, are written only when the owner asks for them in the window.
 - An agent passes, fails or otherwise answers a spot check. An agent that reopens the work ends its spot check without an answer, and then can't put the work away, and its next close is picked.
 - An agent approves a plan, its own or another's, or gets an approval to count for other work than the owner read about.
 - An agent starts a finding the owner hasn't taken in where they check everything, or does work there as steps of its own before the work may start.
@@ -384,7 +385,7 @@ What the parts of Hub do with it:
 - **The owner's screens.** The Triage tab shows what agents advise, and **Decided by agents this week** what they decided, with a way to take it back. Whoever checks work there sees everything that was merged into it.
 - **The form** where the owner reports a bug or adds an idea adds nothing that agents can send. A bug without pictures and an idea go through `work` from the owner's own window, and the store refuses `first` and `park` from an agent. The history says whether something is a report or an idea when the window says which. An agent can say that only of what it sends to triage. On anything else Hub refuses it.
 
-**The answers.** *Accept* makes an entry planned work. *Merge* says that other work, or another entry, already covers it: the entry is put away, and its text shows with that other one. *Park* keeps it as an idea for later. *Drop* puts it away. *Put back* returns it to triage, where it was before, unless it was accepted and somebody has started it. Each answer is one more entry in the history, and nothing is deleted.
+**The answers.** *Accept* makes an entry planned work. *Merge* says that other work, or another entry, already covers it: the entry is put away, and its text shows with that other one. *Park* keeps it as an idea for later. *Drop* puts it away. *Put back* returns it to triage, where it was before, unless it was accepted and somebody has started it, or it was planned work when the owner parked it (see Ideas). Each answer is one more entry in the history, and nothing is deleted.
 
 Who decides. The owner can answer any entry at any level and at any stage, also one that waits for an agent. Only an agent's live claim on it stops them, until it ends. When the owner starts work on an entry, or answers the check of work on it, that accepts it. An answer that puts an entry away, or puts it back, ends what is still open on it: a check, a plan, and a spot check when it is put away. The history says that the owner ended it.
 
@@ -489,13 +490,41 @@ What can still go wrong:
 - Entries can wait up to a day for a coordinator before the owner sees a sign of it.
 - A build from before B64 can't read a parked item, or the history entry that settled one. That is why it can't open the catalog any more (schema 35).
 
+### Ideas
+
+An idea is something the product could do, or a product that could be made. There are two kinds until B65 is done (H38, [ADR 0064](docs/adr/0064-one-kind-of-idea.md)). A **free idea** belongs to no project. It is a conversation in the planning journal (see Planning), and agents with full access can read it and write in it. An **idea in a project** is an item that is parked, so the rules under Triage hold for it.
+
+This part describes the whole of B65. What is live, and what isn't yet:
+
+- **Live, step 1:** rule 1 as far as it is about making a project, and rule 6. No button makes an idea of planned work yet, but a write from the owner's window can.
+- **Not built yet, step 2:** putting a free idea in a project, dropping one, putting it back, and the sorting of Later. The catalog refuses the first three, also from the owner. The text such a move would copy is worked out and tested, and nothing uses it.
+- **Not built yet, steps 3 and 4:** the owner's screens, and what agents are told beside the refusals.
+
+The rules:
+
+1. **What becomes of a free idea is the owner's to decide, at every level.** That is making a project of it, putting it in a project, dropping it, and putting a dropped one back. The catalog itself goes by who makes the write, and not by what the command says or how much the owner checks, so it holds for `desktop` too. An agent gets `forbidden`, with what it can do instead: add what it knows to the idea as a turn. An agent with full access can still add a free idea and write in any that is open. Before B65 it could also make a project of one, unless Hands-on was the default. That project started with a milestone and issues that the history has as the owner's.
+2. **An idea the owner puts in a project is the owner's idea there.** So no agent accepts, merges, parks or drops it, at any level (see the table under Triage).
+3. **An agent's words never become the owner's.** Agents write in the journal, and entries from before B65 don't say who wrote them. But the owner is the one who puts an idea in a project, so the history has everything that comes along as theirs. That is why the copy says it by itself. Its first line is Hub's own, in the description and in every comment. Each message stands below who wrote it and when, or below "Hub didn't record who wrote this". What was written stands in a quote, with `> ` before every line of it, whatever kind of line break it uses. So a line without that is Hub's, both in the window and for an agent that reads the plain text. Nothing in a message can end the quote or pass for another message. An agent's name stands in it as code, and a backtick in the name is changed, so a name can't pass for anything else either. Nothing that was written is cut or changed.
+4. **Putting an idea in a project shows it to others.** Every agent that can read that project can then read the whole conversation, what was written before anybody thought of that project included. The window says so before, with the name of the project.
+5. **Sorting Later decides nothing else.** Hub does it once, at the update. It parks only what is plain: an issue of the owner's in Later with nothing on it, under it or waiting for it that says somebody means to do it. Whatever Hub doesn't know as harmless counts as a sign that it is planned. No requirement, check, hold, claim or blocked item changes because of it, and no agent gets anything to do. The history says that Hub did it, and not the owner.
+6. **Only the owner makes an idea of planned work,** and only of work nobody has started: an issue or a subtask of theirs that is in To do, with no claim on it, and nothing under it that has left To do. An epic or a milestone holds work and is none itself, and an agent's own step is no work of the owner's. From then on it is parked like anything else. It counts nowhere, its links to requirements don't count, a plan that waits for the owner ends, and no agent works on it or on anything under it. It never goes to triage, where an agent could decide on it. Only the owner plans it again, by accepting it or by starting it. An agent that tries to park planned work gets the same answer as before, that there is nothing to decide.
+
+What can still go wrong:
+
+- **The title of a free idea goes along as it is,** also when an agent wrote it. It reads as the owner's until somebody opens the item, where the first message says who wrote the idea.
+- **When the owner makes a project of an idea, its notes come from the conversation,** and so in part from what agents wrote. They are recorded as the owner's. The owner sees the text first and can change it.
+- **An agent with full access can still make a project itself** and write the same things in it. The history then has that agent's name on it.
+- **Parking a piece of work can make a requirement look finished,** when it was the last open piece. The owner decides that, and an agent can't. The sorting never touches work with a link.
+- Hub can take a plan for an idea, or an idea for a plan, when it sorts Later. One press puts either right.
+- Older messages say that Hub didn't record who wrote them, the owner's own included. Hub doesn't guess.
+
 ## Offline inference
 
 The planning and drafting adapters are credential-free simulations. No external disclosure, secret retrieval or actual spend is supported. The owner reconstructs approved context from a limited source list and checks revision. Unselected documents never enter the provider input. Text is untrusted and displayed literally. Saving a proposal can copy selected private text into ordinary project history and exports. Provider failures return fixed reasons. A synthetic secret regression test checks logging, stored data, backup, recovery and exports. See ADR 0010 before adding live access.
 
 ## Planning
 
-Store source citations, transcripts and step instructions as untrusted plaintext. Never fetch a source, run a step or grant authority based on a remembered gate. Limited project grants exclude the planning journal. Full sessions include it. Promoting creates ordinary project and issue titles that become visible if that project is later shared. Protect planning.json and backups as private data.
+Store source citations, transcripts and step instructions as untrusted plaintext. Never fetch a source, run a step or grant authority based on a remembered gate. Limited project grants exclude the planning journal. Full sessions include it, and can add ideas and turns. Only the owner makes a project of an idea or decides anything else about what becomes of it (see Ideas, B65). Promoting creates ordinary project and issue titles that become visible if that project is later shared. Protect planning.json and backups as private data.
 
 ## Discovery and repositories
 

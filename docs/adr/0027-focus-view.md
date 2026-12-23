@@ -15,3 +15,5 @@ Rejected alternatives were a fixed Idea stage, which would break stored stage de
 Security impact is unchanged for B24 and B25. The renderer reads the existing projection and writes through existing validated commands. Titles render as inert text. Harness sessions in other tools follow ADR 0028.
 
 **Status after B58.** The Focus tab is retired. Per ADR 0044 a project is one scrolling page, which keeps the area projection, Up next, Ideas and the add box from this decision. Agent ideas waiting for the owner now show under Triage on that page and in Needs you. Plan stays, under the page's More link. The B26 records and schema 16 are unchanged.
+
+**Status after B65.** "Ideas are To do items in the Later lane" holds until step 2 of ADR 0064. From then on Later means planned, but not now, and an idea is an item that is parked (ADR 0063).

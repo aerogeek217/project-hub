@@ -1,0 +1,54 @@
+# 0064 · One kind of idea
+
+Accepted for B65. Built so far is step 1, the rules and the shapes. The storage, the owner's screens and what agents are told come in steps 2 to 4. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H38, H17, I01, I02 and P01.
+
+**Problem.** Ideas live in two places that know nothing of each other. A **free idea** belongs to no project and is a conversation in the planning journal. An **idea in a project** is an item. A free idea has one way out, which is a new project. When it belongs in a project that exists already, somebody has to type it again, and one that comes to nothing can't be put away. In a project, the Later lane means both "maybe one day" and "planned, but not now", so Hub counts plans as ideas. And an agent with full access could make a project of an idea, with work in it that the history has as the owner's.
+
+**Decision.** The owner was asked about the first three, and had nothing against them.
+
+- **Both kinds stay where they are, and one list shows them together.** A free idea can be put in a project. That makes a parked idea there with the whole conversation, and closes the free one, which stays readable.
+- **Hub sorts Later once, at the update.** What is plain there stays an idea and is parked. The rest counts as planned from then on, as the Later lane does from then on.
+- **Only the owner decides what becomes of a free idea,** at every level. An idea worth building is theirs in triage as well (ADR 0063), and a new project is the largest case of that. Agents with full access can still add ideas and write in them.
+- **An idea is dropped, never deleted.** The journal only grows, so a drop is one more entry, and so is putting it back.
+- **An idea ends once.** Made into a project or put in one, it takes no more entries. A dropped one takes none either until it is put back.
+- **The conversation goes along as comments, not as a discussion.** A comment holds 16,000 characters and takes any text the journal has. A discussion refuses some characters, so one old message could make the whole move fail.
+- **The copy says who wrote what, because the history can't.** The owner makes the move, so its entries are theirs. Each description and comment starts with a line of Hub's own, and what was written stands in quotes below who wrote it. SECURITY, under Ideas, has the rule.
+- **A long conversation becomes several comments.** No message is ever cut or split. The first one is the description, unless it has so many short lines that it doesn't fit with the quote marks. Then the description says so, and the message is in the first comment.
+- **Not everything goes along.** Hub's own question after each message, the category and the template stay in the original. Everything that somebody wrote goes along, with the opening question.
+- **The owner can make an idea of planned work nobody has started.** It is the way back for what the sorting got wrong, and it uses the park of ADR 0063. It isn't a report, so it never goes to triage: the owner accepts it again.
+- **What is plain is worked out by what Hub knows as harmless,** and not by a list of signs of a plan. Anything else on an item, also a field that comes later, leaves it planned. A plan that is taken for an idea counts nowhere and nobody may work on it, which is worse than an idea that is taken for a plan.
+
+**What is stored.** Only the shapes are there. Nothing writes them before step 2, which changes the schema number to 36, since an older build can't read such a journal.
+
+| Where | What |
+|---|---|
+| An action in the journal | `move` with the idea and the project, `drop` and `back` with the idea |
+| Any new entry in the journal | `by`: the owner, or an agent with its name and session. An older entry has none |
+| The entry of a `move` | `into`: the project and the item the idea became. It isn't `projectId`, since that names the project a promotion made, and is unique |
+
+**What is plain in Later,** all of it:
+
+- an issue the owner made, with no parent or directly under an epic;
+- in To do and in Later, and it never left To do and was never claimed;
+- it never was in triage, and it isn't a bug the owner reported;
+- nothing is on it but a title, a description, a priority, a kind of the owner's own, and who made it. So no stage of the owner's own such as "Ready", no milestone, date, person, prerequisite, reserved file, hold, assignment, link to a requirement or owner's mark, and no open question, plan or check;
+- nothing is under it, waits for it, retests it or was merged into it.
+
+**Limits.**
+
+- History can't tell an idea in Later from a plan, so the sorting is a good guess. One press puts either right.
+- With two computers there are two lists of free ideas, since the journal belongs to no project and doesn't leave the computer.
+- An agent with full access can still make a project of its own and write an idea's text in it. The history has its name on it.
+
+**Migration.** None in step 1. The three actions are refused, for the owner as well, so nothing new is stored. To roll back, install the older build.
+
+**Rejected.**
+
+- Everything becomes an item. Free ideas would need a made-up project, kept out of every list, count, key, review setting, grant and sync switch.
+- A new record for all ideas. It would undo the parked state that ADR 0063 just added.
+- Everything in Later becomes an idea. A requirement with one piece done and the other in Later would then look finished.
+- The owner goes through a list at the update. The numbers would mean nothing until they had done that for every project.
+- Asking the level whether an agent may make a project of an idea. That was the rule before. It let an agent start work as the owner everywhere but in Hands-on.
+- Moving the old conversations by themselves. Hub can't know which project one belongs to.
+- Making a new project of an idea in a project, or taking one out of its project. Nobody asked for it, and the owner can add a free idea with the same text.
+- Putting work back in triage once the owner has parked it from the plan. It was never a report, or it had its answer long ago, and in Delegated an agent could then decide on it.

@@ -1,5 +1,6 @@
 import { change, type Project } from "../contracts";
 import {
+  type Action,
   type Command,
   type Instructions,
   type PlanningEntry,
@@ -7,11 +8,33 @@ import {
   planningEntry,
   type Turn,
 } from "../contracts/planning";
-import { type WorkInput, workCommand } from "../contracts/work";
+import { commentMost, descriptionMost, type WorkInput, workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "./index";
 import { applyWork } from "./work";
 
 export class InvalidPlan extends Error {}
+const endings = { promote: "promoted", move: "moved", drop: "dropped" } as const;
+/** What became of an idea that belongs to no project, and the entry that did it (B65). */
+export type Ended = { how: (typeof endings)[keyof typeof endings]; entry: PlanningEntry };
+/** How an idea ended, or undefined while it is open. Only a drop is ever undone. */
+function endOf(entries: PlanningEntry[], id: string) {
+  let ended: Ended | undefined;
+  for (const entry of entries) {
+    const { action: a } = entry;
+    if (!("ideaId" in a) || a.ideaId !== id || a.type === "turn") continue;
+    if (a.type !== "back") ended = { how: endings[a.type], entry };
+    else if (ended?.how === "dropped") ended = undefined;
+  }
+  return ended;
+}
+/**
+ * What can still be done with an idea: once it became a project or was put in one nothing, and
+ * once it was dropped only putting it back.
+ */
+export function stillTo(ended: Ended | undefined): readonly Action["type"][] {
+  if (ended) return ended.how === "dropped" ? ["back"] : [];
+  return ["turn", "promote", "move", "drop"];
+}
 export function conversation(entries: PlanningEntry[], id: string) {
   const idea = entries.find((e) => e.requestId === id)?.action;
   if (idea?.type !== "idea") throw new InvalidPlan();
@@ -19,7 +42,7 @@ export function conversation(entries: PlanningEntry[], id: string) {
   for (const { action } of entries)
     if (action.type === "turn" && action.ideaId === id) turns.push(action);
   const promotion = entries.find((e) => e.action.type === "promote" && e.action.ideaId === id);
-  return { idea, turns, promotion };
+  return { idea, turns, promotion, ended: endOf(entries, id) };
 }
 export function definitions(entries: PlanningEntry[]) {
   return entries.flatMap(({ requestId, action, publication }) => {
@@ -47,8 +70,8 @@ function followUp(turn: Turn) {
   return `For “${turn.text.slice(0, 90)}” — ${question}`;
 }
 export function preview(entries: PlanningEntry[], id: string): Proposal {
-  const { idea, turns, promotion } = conversation(entries, id);
-  if (promotion) throw new Conflict();
+  const { idea, turns, ended } = conversation(entries, id);
+  if (ended) throw new Conflict();
   function collect(kinds: Turn["kind"][], fallback: string) {
     const lines = turns.flatMap((t, i) =>
       kinds.includes(t.kind)
@@ -88,6 +111,69 @@ export function preview(entries: PlanningEntry[], id: string): Proposal {
         },
       ],
     },
+  };
+}
+/**
+ * What was written, with a mark before every line of it. Any control character but a tab counts
+ * as a line break, since something somewhere may show it as one. Nothing is taken away.
+ */
+const quote = (text: string) => `> ${text.replace(/\r\n|[\p{Zl}\p{Zp}]|(?!\t)\p{Cc}/gu, "$&> ")}`;
+/** Who wrote an entry, for the line above it. A name stands as code, so nothing in it is formatted. */
+function writer(by: PlanningEntry["by"]) {
+  if (!by) return ". Hub didn't record who wrote this.";
+  return by.actor === "Owner"
+    ? ", by the owner"
+    : `, by the agent \`${by.agent.replace(/`/g, "'")}\``;
+}
+/** Each message of an idea as the copy has it: Hub's line, then what was written in quotes. */
+function messages(entries: PlanningEntry[], id: string) {
+  const said = entries.filter(
+    ({ requestId, action: a }) => requestId === id || (a.type === "turn" && a.ideaId === id),
+  );
+  return said.map(({ action: a, at, by }, i) => {
+    if (a.type !== "idea" && a.type !== "turn") throw new InvalidPlan();
+    const [kind, label, more] =
+      a.type === "idea"
+        ? ["Idea", "The question it began with:", a.prompt]
+        : [a.kind, "Source:", a.source];
+    const time = `${at.slice(0, 16).replace("T", " ")} UTC`;
+    const line = `**${i + 1}. ${kind}, ${time}${writer(by)}**`;
+    return [line, quote(a.text), ...(more ? [label, quote(more)] : [])].join("\n\n");
+  });
+}
+/**
+ * An idea as it goes into a project: its title, a description, and as many comments as the rest
+ * needs. The owner puts it there, so the history has all of it as theirs. That is why the text
+ * itself says what isn't, in a line of Hub's own before everything else and one above each
+ * message. No message is ever cut or split: the longest fits in a comment with every line marked,
+ * and one that doesn't fit in the description is in the comments instead (SECURITY, "Ideas").
+ */
+export function copied(entries: PlanningEntry[], id: string) {
+  const { idea } = conversation(entries, id);
+  const from = "Hub copied this from an idea that was in no project";
+  const how = "Each message stands in a quote, below who wrote it.";
+  const [first = "", ...rest] = messages(entries, id);
+  const more = rest.length ? " The rest is in the comments." : "";
+  const whole = `${from}. ${how}${more}\n\n${first}`;
+  const fits = whole.length <= descriptionMost;
+  const left = fits ? rest : [first, ...rest];
+  const head = (part: number, of: number) =>
+    `${from}${of > 1 ? ` (part ${part} of ${of})` : ""}. ${how}`;
+  const most = commentMost - head(left.length, left.length).length;
+  const parts: string[] = [];
+  for (const message of left) {
+    const text = `\n\n${message}`;
+    const last = parts.length - 1;
+    const had = parts[last];
+    if (had !== undefined && had.length + text.length <= most) parts[last] = had + text;
+    else parts.push(text);
+  }
+  return {
+    title: idea.title,
+    description: fits
+      ? whole
+      : `${from}. Its first message is too long to stand here, so the whole conversation is in the comments.`,
+    comments: parts.map((text, i) => head(i + 1, parts.length) + text),
   };
 }
 type InitialDefaults = { defaultPriority: string; defaultStatus: string };
@@ -207,17 +293,20 @@ export async function preparePlan(
   } else if (a.type === "publish") {
     entry.publication = await publish(entries, id, a.kind, a.content, a.previous);
   } else {
-    const { idea, promotion } = conversation(entries, a.ideaId);
-    if (promotion) throw new Conflict();
+    const { idea, ended } = conversation(entries, a.ideaId);
+    if (!stillTo(ended).includes(a.type)) throw new Conflict();
     if (a.type === "turn") {
       if (a.kind === "Research" && !a.source) throw new InvalidPlan();
       entry.reply = followUp(a);
-    } else {
+    } else if (a.type === "promote") {
       entry.projectId = crypto.randomUUID();
       const built = projectVersions(a.draft, idea.category, entry.projectId, now, prefs);
       versions = built.versions;
       entry.children = built.children;
       entry.publication = await publish(entries, id, "Workflow", a.draft.workflow);
+    } else {
+      // To move, drop or put back an idea comes with schema 36: no build could read it before.
+      throw new InvalidPlan();
     }
   }
   return { entry: planningEntry.parse(entry), versions };

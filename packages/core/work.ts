@@ -103,7 +103,7 @@ import {
   withChange,
 } from "./requirements";
 import { agentTasks, ownerOf, setAside, takenIn, tierMove, waitsInTriage } from "./tiers";
-import { mergedInto, outOfPlan, ownersAway, ownersIn, untaken } from "./trail";
+import { mergedInto, outOfPlan, ownersAway, ownersIn, trailOf, untaken } from "./trail";
 import {
   agentTriage,
   answered,
@@ -1460,7 +1460,10 @@ function update(
   let raise: Raise | undefined;
   // Closed by its own review, as an agent's task or a bug a check found (B59, B60).
   let closesItself = false;
-  /** The owner's answer to what waits in triage, is parked or was put away from there (B64). */
+  /**
+   * The owner's answer to what waits in triage, is parked or was put away from there (B64), or
+   * planned work they make an idea of (B65).
+   */
   const answerAs = (call: TriageCall) => {
     const wrong = ownerTriage(p, current, call, items, now);
     if (wrong) throw refused(wrong.reason, wrong.why);
@@ -1935,7 +1938,11 @@ function update(
       // nothing the owner put away (B64).
       if (!owner && waitsInTriage(current)) throw refused("forbidden", triageWords.instead);
       if (takenIn(current)) throw new WorkError("invalid");
-      if (!owner && outOfPlan(p, current)) throw refused("forbidden", triageWords.back);
+      if (!owner && outOfPlan(p, current)) {
+        // Planned work the owner made an idea of never goes back to triage (B65).
+        const theirs = trailOf(p, current.id)?.wasPlanned;
+        throw refused("forbidden", theirs ? triageWords.ownersAway : triageWords.back);
+      }
       // Accept what is in triage or parked into Next, or restore what was put away where it was.
       if (outOfPlan(p, current)) {
         answerAs({ outcome: "accept" });
