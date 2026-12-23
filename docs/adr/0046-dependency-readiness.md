@@ -1,6 +1,6 @@
 # 0046 · A dependency waits for Done, and the owner can hold an item
 
-Accepted. Implemented in B70. Covers W01 and W03, with H01. Amends ADR 0043 and B52, under which a prerequisite in Review no longer blocked its dependent. Follows the [coordination requirements of 21 December 2026](../coordination-requirements-2026-12-21.md), agreed with the AircraftMX coordinator on AI-14.
+Accepted. Implemented in B70. Covers W01 and W03, with H01. Amends ADR 0043 and B52, under which a prerequisite in Review no longer blocked its dependent. Agreed with the coordinator of [AircraftMX](../aircraftmx-coordination.md) on 21 December 2026.
 
 **Problem.** B52 let a dependent start when its prerequisite reached Review, so a consumer could retest a fix before the owner marked it Done. The rule applied to every dependency, not only to retests. In AircraftMX, AI-11 became claimable while AI-10 was in Review with an unmerged change to a file that AI-11 also edits. Nothing in Hub could stop the claim. The owner held AI-11 by a note in its description, which no tool enforces.
 

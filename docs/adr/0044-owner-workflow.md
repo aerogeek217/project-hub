@@ -1,8 +1,8 @@
 # 0044 · Owner workflow: requirements, two tiers and review settings
 
-Accepted. B56 and B58 to B68 are built. B69 (this repository in Hub) is still to do. Covers H33–H43, with W01, W02, W04, H01, H17, H18, H26, H27, H31 and D03. Builds on ADRs 0027, 0032, 0033, 0037 and 0043.
+Accepted. B56, B58 to B64 and B66 to B68 are built. So is B65 (one kind of idea), which has its own record, [ADR 0064](0064-one-kind-of-idea.md). B69 (this repository in Hub) is still to do. Covers H33–H43, with W01, W02, W04, H01, H17, H18, H26, H27, H31 and D03. Builds on ADRs 0027, 0032, 0033, 0037 and 0043.
 
-This record says what was decided, why, and what was turned down. The rules as they hold are in [SECURITY](../../SECURITY.md), the screens in UX_SPEC under "Owner workflow screens", and what the owner reads in GUIDE.
+This record says what was decided, why, and what was turned down. The rules as they hold are in [SECURITY](../../SECURITY.md), the screens in UX_SPEC, and what the owner reads in GUIDE.
 
 | Part | |
 |---|---|
@@ -230,4 +230,4 @@ Release notes.
 ## Going back to an older build
 
 - B58, B59, B61, B66, B67 and B68 change no schema. Install the previous build. Files in `_hub`, kept pictures, `pulls-v1.json` and sealed keys stay until they are deleted by hand.
-- B60 (schema 23), B62 (24), B63 (34) and B64 (35) each took a schema step. None converts anything, but an older build has to refuse the catalog: it can't read the new entries, or would skip a level and so check less than the owner asked. Restore the backup Hub made before the upgrade, with the old build. What was written since is lost.
+- B60 (schema 23), B62 (24), B63 (34), B64 (35) and B65 (36) each took a schema step. Only B65 converts anything: it sorts Later once (ADR 0064). An older build has to refuse the catalog: it can't read the new entries, or would skip a level and so check less than the owner asked. Restore the backup Hub made before the upgrade, with the old build. What was written since is lost.

@@ -59,10 +59,10 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B50 · merged #36 | Details of a conflict, and replays | W03, A04. ADR 0043 |
 | B51 · merged #36 | Who holds what, in reads | W02, W03, A04. ADR 0043 |
 | B52 · merged #36 | Dependents start at Review | W01, H01. ADR 0043. Replaced by B70: Review counts only for a named retest |
-| B53 · release gate | Agent attribution in the installed app after B47 | C03, drill finding 2. The owner installs a build with B47 and bumps the version first. A write through a scoped tool records `actor: "Agent"` with the agent's name. The catalog moves to schema 17; going back means restoring the backup taken before the upgrade. |
-| B54 · later | Coordination extras after B51 | W01, W03, drill findings 6, 8 and 10, for the owner to prioritise. An optional list of resources on an issue (worktree, branch, paths) that `claim` checks against live claims. A lease length chosen at claim, within bounds. A source key on items, related and supersedes links, a blocked state with a reason, and more than one review verdict per issue. The blocked state and review verdicts were built in B60 under ADR 0044. The resource list moves to B72. |
+| B53 · release gate | Agent attribution in the installed app after B47 | C03. A write through a scoped tool records `actor: "Agent"` with the agent's name. The re-check of 20 December 2026 saw this in the installed app on a Mac, so the owner can close it. |
+| B54 · later | Coordination extras after B51 | W01, W03, for the owner to prioritise. A lease length chosen at claim, within bounds. A source key on items, and related and supersedes links. The rest was built in B60 and B72. |
 | B55 · merged #37 | Notes name their session | W03, A04, C03. ADR 0043 |
-| B56 · agreed | Screens for the owner's workflow | H43. UX_SPEC, "Owner workflow screens" |
+| B56 · agreed | Screens for the owner's workflow | H43. UX_SPEC |
 | B57 · merged #39 | Named profiles | F04, S03. ADR 0045 |
 | B58 · merged #39 | Simpler shell | H43, H23–H26, H17, H24. ADR 0044 |
 | B59 · merged #39 | Two tiers | H34, H01, H18, H27. ADR 0044 |
@@ -71,7 +71,7 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B62 · merged #44 | Requirements | H33, W04, C06. ADR 0044. No real screen reader tried |
 | B63 · merged #46 | Review settings | H36, H01, H16. ADR 0044 |
 | B64 · merged #49 | Triage | H37, H18, H31, H36. ADR 0063 |
-| B65 · proposed | One kind of idea after B64 | H38, I01, I02. Merge the Ideas conversations of ADR 0011 and Later-lane ideas, with a migration after a snapshot. |
+| B65 · built | One kind of idea | H38, H17, I01, I02, P01. ADR 0064 |
 | B66 · merged #39 | Docs from linked folders | H39, S02. ADRs 0040, 0044 |
 | B67 · merged #43 | Pull requests beside work | H41, D03. ADR 0044. The real GitHub with a real key wasn't tried |
 | B68 · merged #46 | Release notes | H42. ADR 0044 |
@@ -97,6 +97,8 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B88 · merged #46 | Counts that say what they count | H43, H24, H25 |
 | B89 · proposed | Tell a named agent about work moved to Review by hand | H35, H01. Work moved to Review by hand has no check, so an agent it names as reviewer finds nothing in its `queue`. The owner sees it under Agent reviews only. It was so before B63. Give that agent a row with what to do, and decide who hears of it when it names the agent that did it. |
 | B90 · proposed | No download for the spelling checker | S01. On Windows and Linux, Electron fetches a spelling dictionary from a Google server the first time Hub starts. It sends nothing about the owner's projects, but no document says that it happens. Bundle the dictionary, or turn the checker off there, and add a test that a start asks the network for nothing. macOS uses its own checker. Found while rehearsing an upgrade. |
+| B91 · proposed | Small things found in the reviews of B64 and B65 | H37, H38, H35. **Ideas:** "Compare alternatives" and "Make it a project" don't say which words are an agent's. "Start from" replaces an opening question the owner typed. Nothing marks the idea that has an unsent message. Closing the window during "Make it a project" loses the edits. A message cut at 4,000 characters doesn't say so. After a refused save the focus isn't on the button. The list takes two seconds with 2,000 free ideas. **Elsewhere:** titles stand without quotes in "Check …", "Review …" and "Blocks …". `inspect` and `queue` can name a bug the owner put away as open. An agent can ask for a yes to a plan under work that was put away, and is refused only when it starts. A full disk is reported as "cannot rollback". |
+| B92 · later | Wishes from the first plan of the screens | C06, H21. Reference history in reviews, undo for changed project details, and a look at conflicts before a restore. |
 | B100 · proposed | Sync chosen projects through a hosted Hub: decision and security model | PH-17 in Hub, S01–S03, A04. One hosted server holds the projects the owner chooses to sync, for cloud agents and Hub on each computer. Nothing connects in to a computer, and a project that isn't synced works as today. The plan is docs/b100-plan-2026-12-22.md, asked for by the owner on 22 December 2026 to build later. Done when an ADR records the decision, SECURITY.md holds the plan's rules and threats, and REQUIREMENTS has rows for sync, cloud agents and offline work. No code. IDs start at 100 so rows in work elsewhere keep theirs. |
 | B101 · proposed | Try the connector after B100 | PH-18 in Hub, A04. A throwaway service with made-up data. A cloud session lists and claims through a custom connector with a key in a header, two sessions on one key keep separate claims by the `session` each passes, and a session can be given a worker's key without the coordinator's. Record how long a call may take and whether a session can read its own ID. Take the service down after. If it fails, ask the owner before B102. |
 | B102 · proposed | The server after B101 | PH-19 in Hub, S01–S03. `apps/server` runs packages/core and packages/sqlite over HTTPS with a health check that says nothing about the catalog, limits on size and rate, and keys and computers in their own file. It uses nothing that only one host offers. |

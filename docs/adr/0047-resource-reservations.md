@@ -1,6 +1,6 @@
 # 0047 · An item reserves what it writes from start to Done
 
-Accepted. Implemented in B72. Covers W03, with drill finding 6 and the resource part of B54. Follows the [coordination requirements of 21 December 2026](../coordination-requirements-2026-12-21.md), agreed with the AircraftMX coordinator on AI-14.
+Accepted. Implemented in B72. Covers W03, with drill finding 6 and the resource part of B54. Agreed with the coordinator of [AircraftMX](../aircraftmx-coordination.md) on 21 December 2026.
 
 **Problem.** A claim protects one item. Two items that write the same file can both be claimed, and nothing says so. A lease also ends long before the work is merged: after `review` and `release`, or once 30 minutes pass without a renewal, the item looks free while its change sits unmerged on a branch. In AircraftMX the coordinator kept one writer per shared file by hand, and checked overlapping scopes by reading descriptions.
 

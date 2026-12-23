@@ -1,6 +1,6 @@
 # 0043 · Claims held by a session, not a whole grant
 
-Accepted. Implemented in B49. Covers W03 and A04, with H16, H32 and C03. Amends ADR 0038, whose stable agent ID made every session of one app the same claim holder. Follows finding 1 of the [coordination drill of 20 December 2026](../coordination-drill-2026-12-20.md).
+Accepted. Implemented in B49. Covers W03 and A04, with H16, H32 and C03. Amends ADR 0038, whose stable agent ID made every session of one app the same claim holder. Follows finding 1 of the coordination drill of 20 December 2026 with [AircraftMX](../aircraftmx-coordination.md).
 
 The owner runs several agent sessions in parallel, one per git worktree, all through one remembered grant. A lease recorded one holder, the grant's ID. So every session on the grant was the same holder: a session that had claimed nothing saw `mine: true` on another session's claim, and could renew, review, release or hand it off. Two sessions that both believe they hold an issue will both edit.
 
