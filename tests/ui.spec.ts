@@ -713,6 +713,9 @@ test("independent conversation, editable promotion and linked project survive re
   await page.reload();
   await expect(page.locator("main").getByText("Window garden")).toHaveCount(1);
   await more(page, "Ideas");
+  // It isn't an idea any more, so it is with what became of the others (B65).
+  await dialog.getByText("What became of 1 more").click();
+  await dialog.getByRole("button", { name: /Plant shelf/ }).click();
   await expect(dialog).toContainText("Fit the window");
 });
 
