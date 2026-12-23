@@ -680,6 +680,33 @@ type Named = {
   lamp: string;
 };
 
+test("what is written of an area elsewhere says nothing of the ideas in it", async () => {
+  const path = join(folder(), "catalog.sqlite");
+  const { id, lamp, ideas } = await filled(path);
+  const store = await openCatalog(path);
+  const write = (projectId: string, action: WorkInput) => {
+    const requestId = uuid();
+    const expectedRevision = store.get(projectId)?.revision;
+    store.work({ projectId, requestId, expectedRevision, action }, "desktop-owner");
+    return requestId;
+  };
+  const area = write(id, {
+    type: "create",
+    fields: { kind: "Epic", title: "Voices" },
+  } as WorkInput);
+  const voice = write(id, later("A fifth voice", { parent: area }));
+  const key = itemKeys(store.get(id) as Project).get(area);
+  write(lamp, issue("Print the case", { description: `The rest of ${key} (${area}) can wait` }));
+  store.close();
+  older(path, 35);
+  const upgraded = await openCatalog(path);
+  const parked = all(upgraded).flatMap((p) =>
+    [...workspace(p).items.values()].filter((i) => i.suggestion === "parked").map((i) => i.id),
+  );
+  upgraded.close();
+  expect(parked.sort()).toEqual([voice, ...Object.values(ideas).flat()].sort());
+});
+
 test("up to schema 16 the grant beside an entry says that an agent wrote it", async () => {
   const path = join(folder(), "catalog.sqlite");
   const { id, ideas, projects } = await filled(path);

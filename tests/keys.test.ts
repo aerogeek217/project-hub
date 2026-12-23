@@ -306,6 +306,22 @@ test("a text names every key and ID that stands in it, however it is written (B6
   ]);
   expect(found("PS\u20112 and PS\u20103")).toEqual(["PS-2", "PS-3"]);
   expect(found(`See ${id}, or [this](hub:${id})`)).toEqual([id, id]);
+  expect(found(`See ${id.toUpperCase()}`)).toEqual([id]);
+  // A list and a range name all that is in them, also with one prefix for all.
+  for (const list of [
+    "PS-2, 3 and 4",
+    "PS-2/3/4",
+    "PS-2, 3, or 4",
+    "PS-2 to 4",
+    "PS-2 \u2013 4",
+    "ps-2..4",
+  ])
+    expect(found(`Do ${list} first.`), list).toEqual(["PS-2", "PS-3", "PS-4"]);
+  expect(found("PS-2 to PS-4, PS-7, 8 and PS-10")).toEqual([
+    ...["PS-2", "PS-3", "PS-4", "PS-7", "PS-8", "PS-10"],
+  ]);
+  expect(found("PS-2, 3.5 mm, and PS-3 for 4 hours")).toEqual(["PS-2", "PS-3"]);
+  expect(found("PS-1 to 999999")).toEqual(["PS-1", "PS-999999"]);
   // Not what only looks like one.
   expect(found("PS-02 PS-2a PS-0 P-2 PS 2 PS-1234567 TOOLONG-2 2026-12-23")).toEqual([]);
   // The time it takes grows with the text and no faster, whatever that is.
@@ -314,7 +330,7 @@ test("a text names every key and ID that stands in it, however it is written (B6
     found(text);
     return performance.now() - from;
   };
-  for (const part of ["a", "ab-", "PS-1", "0f3a9b1c-", "- "])
+  for (const part of ["a", "ab-", "PS-1", "0f3a9b1c-", "- ", "PS-1, ", "PS-1, 2, ", ", 2"])
     expect(time(part.repeat(400_000 / part.length))).toBeLessThan(1000);
 });
 

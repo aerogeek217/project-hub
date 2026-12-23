@@ -530,6 +530,11 @@ test("an issue of the owner's that was always in Later with nothing on it is an 
   l.move(area, { parent: top });
   l.act(issue("Tune it", { parent: area, lane: "Now", priority: "High" }));
   expect(l.plain()).toEqual([l.id, second]);
+  // Nor what somebody writes of the area in passing, by its key or its ID.
+  const about = `The rest of ${itemKeys(l.state.p).get(area)} (${top}) is as it was`;
+  const other = l.act(issue("Quiet the case"));
+  l.act({ type: "comment", id: other, note: about }, asBuilder);
+  expect(l.plain()).toContain(l.id);
   // Nor how far along the area is, or the one around it, when the owner says so. They can add
   // an idea to an area in any stage, also in one of their own.
   const stages = ["Doing", "Review", "Done", "To do"].map((stage) => ({ stage }));
@@ -627,10 +632,12 @@ const planned: Record<string, (l: Later) => void> = {
     l.act(issue("Quiet the case", { description: `Needs ${was} first` }));
   },
   "a text has its ID": (l) => l.act(issue("Quiet the case", { description: `Needs ${l.id}.` })),
-  "a text names its area by key": (l) => {
-    const area = l.area();
-    const key = itemKeys(l.state.p).get(area);
-    l.act(issue("Quiet the case", { description: `Everything in ${key} after this` }));
+  "a list goes on to it": (l) => {
+    const [prefix, n] = keyed(l).split("-");
+    const [a, b] = [l.act(issue("Quiet the case")), l.act(issue("Print it"))];
+    const [x, y] = [a, b].map((id) => itemKeys(l.state.p).get(id));
+    l.act({ type: "comment", id: a, note: `After this ${y}, ${n} and 400` });
+    expect([x, y].every((key) => key?.startsWith(`${prefix}-`))).toBe(true);
   },
   "it is in the order the owner gave": (l) => l.act({ type: "order", ids: [l.id] }),
   "it was": (l) => {

@@ -61,13 +61,20 @@ function named(work: WorkEvent) {
  * owner's own, with the item in Later and nothing on it. What was planned once, also by an
  * approved plan or an answered question, isn't an idea because that is over (SECURITY, "Ideas").
  *
- * `linked` has the items that something else names, such as a discussion or another project.
+ * `linked` has the items that something outside the project's history is tied to, such as a
+ * discussion, and `mentioned` those that a text out there names.
  */
-export function plainLater(p: Project, linked: ReadonlySet<string>): Item[] {
+export function plainLater(
+  p: Project,
+  linked: ReadonlySet<string>,
+  mentioned: ReadonlySet<string> = new Set(),
+): Item[] {
   const { items } = workspace(p);
   const made = agentMade(p);
   /** What says of an item or an area that it is work, whenever that was. */
   const planned = new Set(linked);
+  /** What a text names is work itself. Naming an area in passing says nothing of what is in it. */
+  const spoken = new Set(mentioned);
   /** What isn't an area of ideas, and what no idea is. An area can be in any lane and stage. */
   const notArea = new Set<string>();
   const notIdea = new Set<string>();
@@ -76,12 +83,13 @@ export function plainLater(p: Project, linked: ReadonlySet<string>): Item[] {
   const stages = new Map<string, string>();
   const prefixes = new Set(prefixesOf(p));
   const numbers = new Map([...itemNumbers(p)].map(([id, n]) => [n, id]));
-  /** What a text names, by ID or by key, is work. Its own text naming itself says nothing. */
+  /** What is named, by ID or by key. An item's own text naming itself says nothing. */
   const read = (text: string, own?: string) => {
     for (const name of namesIn(text)) {
       const key = typeof name === "string" ? undefined : name;
       const id = key ? prefixes.has(key.prefix) && numbers.get(key.number) : name;
-      if (typeof id === "string" && id !== own && items.has(id)) planned.add(id);
+      if (typeof id === "string" && id !== own && items.has(id))
+        (text.length === id.length ? planned : spoken).add(id);
     }
   };
   /** What the project says of itself is in every entry again, so each text of that is read once. */
@@ -122,7 +130,8 @@ export function plainLater(p: Project, linked: ReadonlySet<string>): Item[] {
     for (const id of places.keys()) if (!placed(id)) outside.add(id);
   }
   return [...items.values()].filter(
-    ({ id }) => !made.has(id) && !planned.has(id) && !notIdea.has(id) && placed(id),
+    ({ id }) =>
+      !made.has(id) && !planned.has(id) && !spoken.has(id) && !notIdea.has(id) && placed(id),
   );
 }
 /**
@@ -130,8 +139,13 @@ export function plainLater(p: Project, linked: ReadonlySet<string>): Item[] {
  * each with an entry that says Hub did it. Nothing else changes, and without any of those it is
  * the same project. Whoever calls this sees to it that it happens once.
  */
-export function sortLater(p: Project, linked: ReadonlySet<string>, now: Date): Project {
-  const ideas = plainLater(p, linked);
+export function sortLater(
+  p: Project,
+  linked: ReadonlySet<string>,
+  now: Date,
+  mentioned?: ReadonlySet<string>,
+): Project {
+  const ideas = plainLater(p, linked, mentioned);
   if (!ideas.length) return p;
   const facts = details(p);
   const call = { outcome: "park" } as const;

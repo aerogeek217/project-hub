@@ -305,7 +305,8 @@ function sortIdeas(db: DatabaseSync) {
       .all()
       .map((row) => [String(row.key), String(row.projectId)]),
   );
-  /** The numbers of the items that are named by key from outside their project, by project. */
+  /** What a text outside its project names, by ID, and by project with the number in its key. */
+  const mentioned = new Set<string>();
   const keyed = new Map<string, Set<number>>();
   const read = (sql: string) => {
     for (const { record, home } of db.prepare(sql).iterate()) {
@@ -314,7 +315,7 @@ function sortIdeas(db: DatabaseSync) {
         for (const name of namesIn(text)) {
           if (typeof name === "string") {
             // An ID that is a value by itself is Hub's own, such as an entry's.
-            if (text.length > name.length && name !== entry.work?.item?.id) linked.add(name);
+            if (text.length > name.length && name !== entry.work?.item?.id) mentioned.add(name);
             continue;
           }
           const at = homes.get(name.prefix);
@@ -333,8 +334,8 @@ function sortIdeas(db: DatabaseSync) {
   for (const { key } of db.prepare("SELECT key FROM project ORDER BY key").all()) {
     const p = project.parse(unpack(one.get(Number(key)) ?? {}));
     const named = keyed.get(p.id);
-    if (named) for (const [id, n] of itemNumbers(p)) if (named.has(n)) linked.add(id);
-    const sorted = sortLater(p, linked, now);
+    if (named) for (const [id, n] of itemNumbers(p)) if (named.has(n)) mentioned.add(id);
+    const sorted = sortLater(p, linked, now, mentioned);
     if (sorted !== p) persist(db, sorted, null, null, p.revision);
   }
 }

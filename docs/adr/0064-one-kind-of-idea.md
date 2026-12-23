@@ -37,8 +37,8 @@ An item in Later is plain when all of this holds:
 - it never was in the order the owner gave to what comes next;
 - nothing ever was under it, waited for it, retested it or was merged into it;
 - nothing else in the project's history names it, such as the check that asked for it, an agent's assignment that has it as what comes next, or a requirement made from it. No discussion does either, also not one of another project;
-- no text names it by its ID or its key, also not by a key it had before. That goes for every text in this project and in others, in discussions, in the journal and in what a run of a workflow has. Only its own words may;
-- each epic it was ever in is still there and always was an epic. What this list says of the issue holds for that epic too, and for the ones above it: no comment, claim, check or review, nothing on it but its words, and nothing that waited for it. It also never had a review setting, or a requirement of its own, not even a proposed one. Its lane doesn't matter, nor does its stage as long as no agent ever changed that, and an agent may have made it.
+- no text names it by its ID or its key, also not by a key it had before. That goes for every text in this project and in others, in discussions, in the journal and in what a run of a workflow has, and for each number in a list or a range such as "PS-2, 3 and 4". Only its own words may;
+- each epic it was ever in is still there and always was an epic. What this list says of the issue holds for that epic too, and for the ones above it: no comment, claim, check or review, nothing on it but its words, and nothing that waited for it. It also never had a review setting, or a requirement of its own, not even a proposed one. A text that only names the epic doesn't count: agents mention areas all the time, and nearly every idea would stay planned. Its lane doesn't matter, nor does its stage as long as no agent ever changed that, and an agent may have made it.
 
 **What is stored.** Schema 36, with no new table or column. The number changes because an older build can't read such a journal, and because Later is sorted once.
 
@@ -54,7 +54,7 @@ An item in Later is plain when all of this holds:
 
 - When nothing but its words was ever written, the sorting is still a guess. **Accept** and **Make it an idea** put it right.
 - Up to schema 16 an agent's entry has the owner as its author. The command stored beside it starts with the grant it came with, so Hub goes by that. It keeps an area planned for any change an agent made to it back then, and not only for its stage.
-- A text that names an entry by its title only, or inside a range such as "PS-2 to PS-6", isn't noticed.
+- A text that names an entry by its title only, or as "PS 2", isn't noticed.
 - With two computers there are two lists of free ideas, since the journal belongs to no project and doesn't leave the computer.
 - An agent with full access can still make a project of its own and write an idea's text in it. The history has its name on it.
 

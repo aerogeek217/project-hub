@@ -69,15 +69,36 @@ export function parseKey(value: string) {
 
 /**
  * What a text names: every item key and every ID in it, also as part of a branch such as
- * ps-12-filter or of a picture's name, and with the other hyphens that some editors write. No
- * part of the pattern can grow, so this takes as long as the text is long.
+ * ps-12-filter or of a picture's name, and with the other hyphens and dashes that some editors
+ * write. No part of the pattern can grow, so this takes as long as the text is long.
  */
 const named =
-  /(?<![a-z0-9])(?:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})|([a-z][a-z0-9]{1,5})[-\u2010\u2011]([1-9][0-9]{0,5}))(?![a-z0-9])/gi;
+  /(?<![a-z0-9])(?:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})|([a-z][a-z0-9]{1,5})[-\u2010-\u2013]([1-9][0-9]{0,5}))(?![a-z0-9])/gi;
+/** What goes on after a key: another number, or the end of a range, as in "PS-2, 3 and 4 to 6". */
+const more =
+  /[ \t]{0,2}(?:(to|through|[-\u2010-\u2014]|\.{2,3})|,? ?(?:and|or)|[,/&+])[ \t]{0,2}([a-z][a-z0-9]{1,5}[-\u2010-\u2013])?([1-9][0-9]{0,5})(?![a-z0-9]|\.\d)/iy;
+/** A longer range than this is no list of work somebody has in mind. */
+const longest = 100;
 export function* namesIn(text: string): Generator<string | { prefix: string; number: number }> {
-  for (const [, id, prefix, number] of text.matchAll(named))
-    if (id) yield id;
-    else if (prefix) yield { prefix: prefix.toUpperCase(), number: Number(number) };
+  for (const match of text.matchAll(named)) {
+    const [whole, id, letters, first] = match;
+    if (id) yield id.toLowerCase();
+    if (!letters) continue;
+    const prefix = letters.toUpperCase();
+    let number = Number(first);
+    yield { prefix, number };
+    more.lastIndex = match.index + whole.length;
+    // A whole key is read by itself, so the list ends there and nothing is read over and over.
+    for (let next = more.exec(text), own = true; next && own; next = own ? more.exec(text) : null) {
+      const [, range, key, digits] = next;
+      const to = Number(digits);
+      own = !key;
+      if (range && to - number <= longest)
+        for (let n = number + 1; n < to; n++) yield { prefix, number: n };
+      if (own) yield { prefix, number: to };
+      number = to;
+    }
+  }
 }
 
 /** The project prefix in an item's key, or in a requirement's, such as PS-R3 (B62). */
