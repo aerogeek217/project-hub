@@ -22,6 +22,8 @@ import {
 } from "../../packages/core/answers";
 import type { Check } from "../../packages/core/checks";
 import { Drafts } from "../../packages/core/drafts";
+import { type ToldLine, toldWith } from "../../packages/core/report";
+import { TriageDrafts } from "../../packages/core/triagePage";
 import { aboutWhole } from "../../packages/core/wholeAnswer";
 import { demo, submitWork } from "./catalog";
 import { Said } from "./Said";
@@ -38,7 +40,25 @@ export type AnswersApp = {
   restart: () => void;
 };
 /** Something the bar says besides the answers, until the owner closes it. */
-type Notice = { id: string; about: string; text: string; projectId: string; item: string };
+type Notice = {
+  id: string;
+  about: string;
+  text: string;
+  projectId: string;
+  item: string;
+  /** Whether that is an entry in triage, which opens there (B64). */
+  entry?: true;
+};
+/**
+ * What the bar says of something else that was saved, a bug the owner reported or an idea they
+ * added (B64). It stays until the next one, or until they close it, so Undo is there all the time.
+ */
+export type Told = ToldLine & {
+  text: string;
+  projectId: string;
+  open?: Target;
+  undo?: () => void;
+};
 /** What an answer or a draft is for: a request, or the first requirement of a check with all else in it (B62). */
 export type About = { request: string; with?: readonly string[] };
 export const aboutOf = (check: Check): About =>
@@ -51,6 +71,12 @@ export type AnswersApi = {
   /** Says in the bar what went wrong somewhere the owner no longer is (B61). */
   tell: (notice: Omit<Notice, "id">) => void;
   hush: (id: string) => void;
+  told: readonly Told[];
+  /** Says something new, or what came of something the bar has a line about. */
+  say: (told: Told) => void;
+  unsay: (id: string) => void;
+  /** Holds the window while something else is saved, as for an answer. It gives whether that went well. */
+  waitFor: (save: Promise<boolean>) => void;
   /** The answer to a request, if there is one. */
   of: (request: string) => Entry | undefined;
   /** Whether this window answered a request, so its row may simply go. */
@@ -72,6 +98,8 @@ export type AnswersApi = {
   /** The same without taking anything over. */
   peek: (request: string) => Draft | undefined;
   keep: (request: string, draft: Draft) => void;
+  /** What the owner typed and ticked in triage (B64). */
+  triage: TriageDrafts;
   open: (projectId: string, target: Target) => void;
   /** Shows a project another part of a request saved, such as a picture kept (B61). */
   show: (p: Project) => void;
@@ -100,6 +128,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
         (id) => queueMicrotask(() => outbox.edited(id)),
       ),
   );
+  const [triage] = useState(() => new TriageDrafts());
   const listeners = useRef(new Set<() => void>());
   const [outbox] = useState(
     () =>
@@ -132,13 +161,14 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   }, []);
   const list = useSyncExternalStore(subscribe, () => outbox.list());
   const [notices, setNotices] = useState<readonly Notice[]>([]);
+  const [told, setTold] = useState<readonly Told[]>([]);
   useEffect(() => {
-    // Closing the desktop window: main holds it while an answer waits, and asks here.
+    // Closing the desktop window: main holds it while something is being saved, and asks here.
     function close() {
       if (outbox.busy) outbox.leaving("close");
       else window.close();
     }
-    // So the page unloading with an answer waiting is a reload, on the desktop.
+    // So the page unloading while that goes on is a reload, on the desktop.
     function before(e: BeforeUnloadEvent) {
       // The demo writes to the browser's storage, which is done before the page goes.
       if (demo) {
@@ -169,6 +199,10 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       notices,
       tell: (notice) => setNotices((all) => [...all, { ...notice, id: crypto.randomUUID() }]),
       hush: (id) => setNotices((all) => all.filter((one) => one.id !== id)),
+      told,
+      say: (line) => setTold((all) => toldWith(all, line)),
+      unsay: (id) => setTold((all) => all.filter((one) => one.id !== id)),
+      waitFor: (save) => outbox.waitFor(save),
       of: (request) => outbox.of(request),
       savedHere: (request) => outbox.savedHere(request),
       wholeHere: (all) => outbox.wholeHere(all),
@@ -184,10 +218,11 @@ export function useAnswers(app: AnswersApp): AnswersApi {
         // What was refused is no longer what the pane shows.
         outbox.edited(request);
       },
+      triage,
       open: (projectId, target) => latest.current.open(projectId, target),
       show: (p) => latest.current.saved(p),
     }),
-    [list, notices, outbox, drafts],
+    [list, notices, told, outbox, drafts, triage],
   );
 }
 
@@ -364,18 +399,20 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       </div>
     );
   };
-  const { notices, hush } = answers;
+  const { notices, hush, told, unsay } = answers;
   const refused = list.filter((e) => e.state === "refused");
   const rest = list.filter((e) => e.state !== "refused");
   // Empty, it is no place on the page, only a region that waits for something to say.
   const place =
-    list.length || notices.length ? { "aria-label": "Your answers" } : { role: "presentation" };
+    list.length || notices.length || told.length
+      ? { "aria-label": "Your answers" }
+      : { role: "presentation" };
   return (
     <aside className="answers" ref={box} {...place}>
       {refused.length + notices.length > 0 && (
         <div role="alert">
           {refused.map(line)}
-          {notices.map(({ id, about, text, projectId, item }) => (
+          {notices.map(({ id, about, text, projectId, item, entry }) => (
             <div className="answer" data-state="refused" key={id}>
               <span>
                 <b>
@@ -385,7 +422,12 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
               </span>
               <button
                 type="button"
-                onClick={() => answers.open(projectId, { item, label: "Open" })}
+                onClick={() =>
+                  answers.open(projectId, {
+                    ...(entry ? { entry: item } : { item }),
+                    label: "Open",
+                  })
+                }
               >
                 Open
               </button>
@@ -405,7 +447,48 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
         </div>
       )}
       {/* Always there, so a screen reader says the first line put in it, and each change after. */}
-      <div role="status">{rest.map(line)}</div>
+      <div role="status">
+        {rest.map(line)}
+        {told.map(({ id: about, busy, text, projectId, open, undo: back }) => (
+          <div className="answer" data-state="saved" key={about}>
+            <span>
+              <Said text={text} />
+            </span>
+            {open && (
+              <button type="button" onClick={() => answers.open(projectId, open)}>
+                <Said text={open.label} />
+              </button>
+            )}
+            {back && (
+              <button
+                type="button"
+                className="answer-undo"
+                onClick={(event) => {
+                  if (again(event)) return;
+                  back();
+                  focusPlace();
+                }}
+              >
+                Undo
+              </button>
+            )}
+            {/* Not while there is more to come, which would have nowhere to stand. */}
+            {!busy && (
+              <button
+                type="button"
+                className="answer-close"
+                aria-label="Close this message"
+                onClick={() => {
+                  unsay(about);
+                  focusPlace();
+                }}
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
     </aside>
   );
 }

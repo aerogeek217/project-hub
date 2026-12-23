@@ -10,11 +10,15 @@ import { dispatch } from "../packages/core/clients";
 import { readyToDispatch } from "../packages/core/control";
 import { bucket, focus, nextUpOrder, reorder } from "../packages/core/focus";
 import { gist, needsYou } from "../packages/core/now";
+import { triageRows } from "../packages/core/triagePage";
 import { WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup } from "../packages/sqlite/recovery";
 
 const rank = (id: string) => ["High", "Normal", "Low"].indexOf(id);
+/** The titles of what waits in triage, as the window lists it. */
+const waits = (p: Project) =>
+  triageRows([p], { standard: undefined, coordinator: undefined }).map((row) => row.title);
 type Catalog = Awaited<ReturnType<typeof openCatalog>>;
 
 async function withCatalog(run: (db: Catalog) => void) {
@@ -80,13 +84,13 @@ test("agent ideas wait for the owner and never count as planned until accepted",
     });
     expect(bucket(item("Notch mode"))).toBe("ideas");
     let f = focus(current(), rank);
-    expect(f.suggestions.map((i) => i.title)).toEqual(["Notch mode"]);
+    expect(waits(current())).toEqual(["Notch mode"]);
     expect(f.ideas).toEqual([]);
     expect(f.nextUp).toEqual([]);
     owner({ type: "accept", id: idea.id });
     expect(item("Notch mode")).toMatchObject({ suggestion: "accepted", lane: "Next" });
     f = focus(current(), rank);
-    expect(f.suggestions).toEqual([]);
+    expect(waits(current())).toEqual([]);
     expect(f.nextUp.map((i) => i.title)).toEqual(["Notch mode"]);
     expect(() => owner({ type: "accept", id: idea.id })).toThrow(WorkError);
     const issue = agent("issue", {
@@ -153,7 +157,7 @@ test("an agent's issue waits in triage with its scope, criteria and prerequisite
       ["triage", "Jack detect", "Output stage"],
     ]);
     let f = focus(current(), rank);
-    expect(f.suggestions.map((i) => i.title)).toEqual(["Jack detect"]);
+    expect(waits(current())).toEqual(["Jack detect"]);
     expect(f.nextUp.map((i) => i.title)).toEqual(["Clock"]);
     expect(readyToDispatch([current()], rank).map((r) => r.item.title)).toEqual(["Clock"]);
     owner({ type: "accept", id: filed.id });
@@ -163,7 +167,7 @@ test("an agent's issue waits in triage with its scope, criteria and prerequisite
       fields: { kind: "Issue", title: "Clock", lane: "Now", stage: "Done" },
     });
     f = focus(current(), rank);
-    expect(f.suggestions).toEqual([]);
+    expect(waits(current())).toEqual([]);
     expect(f.nextUp.map((i) => i.title)).toEqual(["Jack detect"]);
     expect(readyToDispatch([current()], rank).map((r) => r.item.title)).toEqual(["Jack detect"]);
   });
@@ -188,8 +192,7 @@ test("dismiss hides an item but keeps it and its history, and accept restores it
     const id = item("Wavefolder").id;
     owner({ type: "dismiss", id });
     const f = focus(current(), rank);
-    expect(f.suggestions).toEqual([]);
-    expect(f.dismissed).toBe(1);
+    expect(waits(current())).toEqual([]);
     expect(f.total).toBe(1);
     expect(item("Wavefolder").suggestion).toBe("dismissed");
     expect(
@@ -280,7 +283,7 @@ test("schema 16 snapshots a v15 catalog first and the v15 backup restores", asyn
     old.close();
     (await openCatalog(path)).close();
     const check = new DatabaseSync(path);
-    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(34);
+    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(35);
     check.close();
     const [backup] = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     const restored = join(dir, "restored");

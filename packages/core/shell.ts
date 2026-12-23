@@ -9,13 +9,13 @@ import {
   requirementKey,
   requirements,
 } from "./requirements";
-import { agentTasks } from "./tiers";
+import { agentTasks, takenIn } from "./tiers";
 import { workspace } from "./work";
 
 /**
- * The owner's issues and subtasks that are not Done and not dismissed ideas:
- * the All work count (B58). Agent tasks never count, whatever Show agent work
- * says (B59).
+ * The owner's issues and subtasks that are not Done: the All work count (B58).
+ * What waits in triage, is parked or was put away is not open work (B64), and
+ * agent tasks never count, whatever Show agent work says (B59).
  */
 export function openWork(p: Project) {
   const agent = agentTasks(p);
@@ -23,7 +23,7 @@ export function openWork(p: Project) {
   for (const item of workspace(p).items.values())
     if (
       (item.kind === "Issue" || item.kind === "Subtask") &&
-      item.suggestion !== "dismissed" &&
+      takenIn(item) &&
       item.stage !== "Done" &&
       !agent.has(item.id)
     )

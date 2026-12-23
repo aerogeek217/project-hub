@@ -42,6 +42,7 @@ import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { noDefault } from "./fixtures/levels";
+import { bench as triageBench, asCoordinator as withFullAccess } from "./fixtures/requirements";
 
 const now = new Date(2026, 11, 21, 12);
 const builder = { kind: "Agent", name: "Builder" } as const;
@@ -1592,7 +1593,7 @@ test("a v22 catalog opens at the current schema with nothing converted (B60)", a
     // Only the version moved. The v22 catalog was saved first.
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(34);
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(35);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -1616,7 +1617,7 @@ test("a backup with answered requests restores and inspects clean (B60)", async 
   try {
     const saved = await saveBackup(path);
     const manifest = readFileSync(join(saved, "manifest.json"));
-    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 34 });
+    expect(JSON.parse(manifest.toString())).toMatchObject({ format: 1, schema: 35 });
     // Restoring inspects the copy: its schema, integrity and every artifact it names.
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
@@ -2493,13 +2494,33 @@ test("the owner's mark keeps an item theirs, and no agent moves the owner's work
   expect(isAgentTask(state.p, task)).toBe(false);
   expect(refusal(() => lift("Done"))).toMatchObject({ reason: "forbidden" });
 
-  // Accepting a suggested subtask never makes it an agent's task either.
+  // Accepting a suggested subtask never makes it an agent's task either. No agent does that with
+  // accept (B64).
   const idea = act(
     { type: "create", fields: step("Range", { parent: asked }), suggest: true },
     asBuilder,
   );
-  act({ type: "accept", id: idea }, asCoordinator);
+  expect(refusal(() => act({ type: "accept", id: idea }, asCoordinator))).toMatchObject({
+    reason: "forbidden",
+    why: expect.stringMatching(/^Use triage for this/),
+  });
+  act({ type: "accept", id: idea });
   expect(isAgentTask(state.p, idea)).toBe(false);
+  // Nor does a coordinator that decides on it with triage, where the owner leaves that to them.
+  const left = triageBench();
+  left.act({ type: "level", level: "delegated" });
+  const range = left.act(
+    {
+      type: "create",
+      fields: step("Range", { parent: left.act(issue("Tune the filter")) }),
+      suggest: true,
+      origin: "report",
+    },
+    asBuilder,
+  );
+  left.act({ type: "triage", id: range, outcome: "accept", note: "It is off" }, withFullAccess);
+  expect(left.item(range).suggestion).toBe("accepted");
+  expect(isAgentTask(left.state.p, range)).toBe(false);
 
   // Only the owner dismisses work they marked.
   const marked = act(issue("New provider screen"));
@@ -2817,6 +2838,20 @@ test("the bugs a check shows are those fixed since it last failed and those a Pa
     open: [],
     stays: ["Wrong label · Moved, stays open", ...stays],
   });
+  // One the owner put away is no work any more, so a Pass leaves it as it is.
+  act({ type: "unhold", id: slow });
+  act({ type: "dismiss", id: slow });
+  expect(bugs()).toEqual({
+    fixed: [],
+    open: [],
+    stays: ["Wrong label · Moved, stays open", "Slow start · Put away, stays that way", stays[1]],
+  });
+  const asked = openOn(state.p, id)[0]?.id;
+  const pass = () => act({ type: "close", id, request: asked, closes: [slow] });
+  expect(refusal(pass)).toEqual({ reason: "invalid" });
+  expect(item(slow)).toMatchObject({ suggestion: "dismissed", stage: "To do" });
+  act({ type: "accept", id: slow });
+  expect(bugs()).toMatchObject({ open: ["Slow start"] });
   const moved = deliver(other);
   expect(foundBugs(state.p, request(moved) as Request)).toMatchObject({ open: [], stays: [] });
   act({ type: "edit", id: label, fields: { kind: "Subtask", title: "Wrong label", parent: id } });

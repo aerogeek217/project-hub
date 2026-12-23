@@ -9,11 +9,13 @@ import {
   type PictureRequest,
   type PictureResult,
   pictureRequest,
+  type ReportProblem,
   type ShownPicture,
 } from "../../packages/contracts/pictures";
 import type { Image } from "../../packages/contracts/requests";
-import { type Catalog, list } from "../../packages/core";
+import { type Catalog, Conflict, list } from "../../packages/core";
 import type { PictureSource, Pictures } from "../../packages/core/clients";
+import { imageHeader } from "../../packages/core/evaluation";
 import {
   folderWords,
   imageOf,
@@ -21,15 +23,20 @@ import {
   imagesWrong,
   keptOf,
   lateWords,
+  picturesOn,
+  type ReportType,
+  reportLimits,
+  reportPictures,
   sentBefore,
 } from "../../packages/core/images";
 import { folderKey } from "../../packages/core/keys";
-import { requests } from "../../packages/core/requests";
+import { bugAction } from "../../packages/core/report";
 import {
   linkedFolders,
   openHubFolder,
   readEvaluationImage,
   type SweepResult,
+  saveHubImages,
   sweepEvaluationImages,
 } from "../../packages/platform/evaluation";
 import type { openCatalog } from "../../packages/sqlite";
@@ -74,7 +81,7 @@ type Store = Awaited<ReturnType<typeof openCatalog>>;
 export type PictureDeskOptions = {
   /** `_hub`, from `evaluationRoot`. A smoke run gives one in a temporary folder. */
   root: string;
-  catalog: Catalog & Pick<Store, "get" | "keep" | "kept">;
+  catalog: Catalog & Pick<Store, "get" | "keep" | "kept" | "work">;
   now?: () => number;
 };
 
@@ -83,9 +90,10 @@ const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
 /**
  * Pictures for agents and for the window (ADR 0044, B61). It gives an agent its
  * project's folder, reads the images a review or a question names, answers the
- * window's requests to see and keep one, and cleans `_hub` up. Naming and
- * cleaning take turns in one queue, so no image is deleted between Hub reading
- * it and the catalog naming it. Only an agent's own reply holds a path.
+ * window's requests to see and keep one, saves the owner's pictures with the bug
+ * they report (B64), and cleans `_hub` up. Naming, saving and cleaning take turns
+ * in one queue, so no image is deleted between Hub reading or writing it and the
+ * catalog naming it. Only an agent's own reply holds a path.
  *
  * A disk can hang and never answer. An agent's turn ends when it is answered or
  * given up on, whichever is first, and one given up on writes nothing any more,
@@ -145,16 +153,19 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
     });
     return { answer, over };
   }
-  /** Disk work for an agent, in turn. */
+  /** Disk work for an agent, or for a bug the owner reports, in turn. */
   function turn<T>(work: (signal: AbortSignal) => Promise<T>, late: () => T) {
     const { answer, over } = attempt(queue, work, late);
     queue = queue.then(() => over);
     return answer;
   }
 
-  /** The project's folder, or why Hub can't use it. Reads every project, for the folders linked to them. */
+  /** Makes the project's folder ready. Reads every project, for the folders linked to them. */
+  const prepare = (key: string, signal: AbortSignal) =>
+    openHubFolder(root, key, linkedFolders(list(catalog).projects), signal);
+  /** The project's folder, or why Hub can't use it. */
   const open = (key: string, signal: AbortSignal) =>
-    openHubFolder(root, key, linkedFolders(list(catalog).projects), signal).then((found) =>
+    prepare(key, signal).then((found) =>
       "path" in found ? { folder: found.path } : { why: folderWords[found.problem] },
     );
 
@@ -221,15 +232,15 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
   };
 
   /** The image a window's request means. Throws when there is none: the window only asks for what it shows. */
-  function find({ projectId, request, image }: PictureRequest) {
+  function find({ projectId, request, image }: Exclude<PictureRequest, { type: "report" }>) {
     const p = catalog.get(projectId);
-    const on = p && requests(p).get(request);
-    const named = on?.raise.images?.[image];
+    const on = p && picturesOn(p, request);
+    const named = on?.images[image];
     if (!p || !on || !named) throw Error("Unknown picture");
     return { p, item: on.on, named, kept: keptOf(p, request, named) };
   }
 
-  async function read(cmd: PictureRequest): Promise<PictureResult> {
+  async function read(cmd: Extract<PictureRequest, { type: "read" }>): Promise<PictureResult> {
     const { named, kept } = find(cmd);
     const show = (picture: Omit<ShownPicture, "changed">): PictureResult => ({
       type: "read",
@@ -299,6 +310,107 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
     }
   }
 
+  /**
+   * Saves a bug the owner reports with their pictures (B64). The window sends bytes, and Hub
+   * decides what the files are called and where they go. The files come first and the catalog
+   * last, so a bug never names a picture that isn't there. When the catalog refuses, or the page
+   * has gone, Hub takes its files back.
+   */
+  async function report(
+    {
+      id,
+      projectId,
+      title,
+      description,
+      first,
+      pictures,
+    }: Extract<PictureRequest, { type: "report" }>,
+    authorize: () => void,
+  ): Promise<PictureResult> {
+    const problem = (why: ReportProblem, image?: number): PictureResult => ({
+      type: "report",
+      problem: why,
+      ...(image === undefined ? {} : { image }),
+    });
+    const checked: { type: ReportType; digest: string; bytes: Uint8Array }[] = [];
+    for (const [at, bytes] of pictures.entries()) {
+      const header = imageHeader(bytes, reportLimits);
+      if ("problem" in header) return problem(header.problem, at);
+      // The window saves each picture anew, as PNG or JPEG, so this one didn't come through that.
+      if (header.type === "webp") return problem("not-image", at);
+      checked.push({ type: header.type, digest: sha256(bytes), bytes });
+    }
+    const current = () => {
+      const p = catalog.get(projectId);
+      if (!p) throw Error("Unknown project");
+      return p;
+    };
+    const write = (images: readonly Image[]): PictureResult => {
+      try {
+        const project = catalog.work(
+          {
+            projectId,
+            requestId: id,
+            expectedRevision: current().revision,
+            // The same as without pictures.
+            action: bugAction({ title, description, first }),
+          },
+          "desktop-owner",
+          undefined,
+          undefined,
+          images,
+        );
+        return { type: "report", project };
+      } catch (error) {
+        return problem(
+          error instanceof Conflict && error.why === "replayed" ? "repeated" : "storage",
+        );
+      }
+    };
+    /** What came of this bug when it was saved before. Sent again, it needs neither a turn nor the disk. */
+    const before = () => {
+      const p = current();
+      const images = picturesOn(p, id)?.images;
+      if (!images) return undefined;
+      const same =
+        images.length === checked.length &&
+        images.every((i, at) => i.digest === checked[at]?.digest);
+      return write(same ? images : reportPictures(p, id, checked));
+    };
+    const sent = before();
+    if (sent) return sent;
+    return turn<PictureResult>(
+      async (signal) => {
+        authorize();
+        const again = before();
+        if (again) return again;
+        const p = current();
+        const key = folderKey(p);
+        const place = await prepare(key, signal);
+        if ("problem" in place) return problem(place.problem);
+        const images = reportPictures(p, id, checked);
+        const files = checked.map(({ bytes }, at) => ({ name: images[at]?.name ?? "", bytes }));
+        const saved = await saveHubImages(root, key, files, signal);
+        if ("problem" in saved) return problem(saved.problem);
+        let answer: PictureResult | undefined;
+        try {
+          // Read back as every picture is, so what the bug names is what the disk has.
+          for (const { name, digest } of images) {
+            const file = await readEvaluationImage(root, key, name);
+            if ("problem" in file || sha256(file.bytes) !== digest) return problem("unwritable");
+          }
+          signal.throwIfAborted();
+          authorize();
+          answer = write(images);
+          return answer;
+        } finally {
+          if (!answer || "problem" in answer) await saved.undo();
+        }
+      },
+      () => problem("late"),
+    );
+  }
+
   let stopped = false;
   const timers: NodeJS.Timeout[] = [];
   let cleaned: number | undefined;
@@ -344,6 +456,7 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
       const parsed = pictureRequest.safeParse(input);
       if (!parsed.success) throw Error("Invalid request");
       const cmd = parsed.data;
+      if (cmd.type === "report") return report(cmd, authorize);
       return attempt<PictureResult>(
         Promise.resolve(),
         (signal) => (cmd.type === "keep" ? keep(cmd, authorize, signal) : read(cmd)),

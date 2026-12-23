@@ -1,30 +1,52 @@
 import type { Project } from "../contracts";
-import type { DocumentEntry } from "../contracts/work";
-import { type Reading, type RequirementDraft, savedAfterAll } from "./requirementPage";
+import type { DocumentEntry, Item } from "../contracts/work";
+import {
+  hasMoved,
+  type Reading,
+  type RequirementDraft,
+  reading,
+  savedAfterAll,
+} from "./requirementPage";
 import { type RequirementView, requirements } from "./requirements";
 import type { Sent } from "./sends";
+import { readOfEntry } from "./triagePage";
+import { workspace } from "./work";
 
-/** What the form is for: a new requirement, perhaps from a note, or one that is there. */
+/** What the form is for: a new requirement, perhaps from a note or from something in triage, or one that is there. */
 export type FormFor =
   | { view: RequirementView; change?: boolean }
-  | { view?: undefined; note?: DocumentEntry; capability?: string | null };
+  | { view?: undefined; note?: DocumentEntry; entry?: Item; capability?: string | null };
 export type Kept = {
   draft: RequirementDraft;
   /** The form as it opened, to tell whether the owner has typed anything. */
   fresh: RequirementDraft;
   /** The text it opened on. */
   base?: Reading;
+  /** What the owner had read of the report or idea a new one is made from, as it opened (B64). */
+  read?: string;
   /** The ID a new one went by when nobody heard whether it was saved: it may be there already. */
   tried?: string;
   /** The form it was typed in, when the proposal that was for has been answered since. */
   was?: string;
 };
 /** Where the bar's Open leads: a requirement, or a form. */
-export type FormPlace = { requirement?: string; write?: { change?: true; note?: string } };
+export type FormPlace = {
+  requirement?: string;
+  write?: { change?: true; note?: string; entry?: string };
+};
 
 /** The proposal that saving the form answers. */
 export const answering = ({ view, change }: FormFor & { change?: boolean }) =>
   view && (view.record.state === "proposed" || change) ? view.proposal?.revision : undefined;
+/** Whether the report or idea a new one is made from has changed since the owner read it. */
+export const entryMoved = (p: Project, form: FormFor, { read }: Pick<Kept, "read">) =>
+  !form.view && !!form.entry && read !== undefined && readOfEntry(p, form.entry.id) !== read;
+/** Whether saving a form still means the same as when the owner read what it is about. */
+export function stillMeant(p: Project, form: FormFor, kept: Kept, asked: number | undefined) {
+  if (!form.view) return !entryMoved(p, form, kept);
+  const there = requirements(p).get(form.view.record.id);
+  return !there || !kept.base || !hasMoved(p, kept.base, reading(there, asked));
+}
 /** The form for the text of a requirement, whatever is proposed. */
 const text = "text";
 
@@ -43,7 +65,7 @@ export class RequirementForms {
   key(p: Pick<Project, "id">, form: FormFor) {
     return form.view
       ? `${p.id}:${form.view.record.id}:${answering(form) ?? text}`
-      : `${p.id}:new:${form.note?.id ?? ""}`;
+      : `${p.id}:new:${form.note?.id ?? form.entry?.id ?? ""}`;
   }
 
   /**
@@ -87,9 +109,10 @@ export class RequirementForms {
     if (id === "new") {
       const kept = this.drafts.get(about);
       const saved = kept?.tried ? savedAfterAll(p, kept.tried, kept.draft) : undefined;
-      return saved?.same
-        ? { requirement: saved.view.record.id }
-        : { write: what ? { note: what } : {} };
+      if (saved?.same) return { requirement: saved.view.record.id };
+      return {
+        write: !what ? {} : workspace(p).items.has(what) ? { entry: what } : { note: what },
+      };
     }
     const view = views.get(id);
     if (!view) return undefined;

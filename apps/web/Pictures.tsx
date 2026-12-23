@@ -38,16 +38,18 @@ import {
 } from "../../packages/core/images";
 import { itemKeys } from "../../packages/core/keys";
 import { isSpot, quoted, type Request } from "../../packages/core/requests";
+import { bugPictures } from "../../packages/core/triagePage";
 import { AnswerLine, focusPlace, useAnswerDesk } from "./Answers";
 import { askPicture } from "./catalog";
 import { Said } from "./Said";
 
 /**
- * The pictures an agent sent with a request (ADR 0044, B61): each before beside
- * its after, and a dialog that shows one large and flips between the two in
- * place. A picture could be made to look like Hub, so it always stands in a box
- * of Hub's own that says whose it is, and is drawn on a canvas, never as an
- * element of the page. Only the owner's Keep, in the dialog, saves one.
+ * The pictures an agent sent with a request (ADR 0044, B61), or the owner added to
+ * a bug (B64): each before beside its after, and a dialog that shows one large and
+ * flips between the two in place. A picture could be made to look like Hub, so it
+ * always stands in a box of Hub's own that says whose it is, and is drawn on a
+ * canvas, never as an element of the page. Only the owner's Keep, in the dialog,
+ * saves one.
  */
 
 /** Reading waits this long after a request opens, so moving through a list reads nothing. */
@@ -85,7 +87,23 @@ type Known = {
   /** Goes up when the file turned out to have changed, so it is read again. */
   round?: number;
 };
-type Ask = { project: Project; request: Request; image: number };
+/** What pictures came with: a request, or a bug the owner reported (B64). */
+type Source = {
+  /** What they go by: the request's ID, or the bug's own. */
+  id: string;
+  /** The item they are about. */
+  on: string;
+  images: readonly Image[];
+  /** The agent they came from. None for the owner's own. */
+  who?: string;
+  name: (image: number) => string;
+  /** Why one can't show. */
+  words: (problem: PictureProblem | "broken") => ReturnType<typeof pictureWords>;
+  /** When Hub deletes them, while it hasn't. */
+  goes: string | undefined;
+  changed: string;
+};
+type Ask = { project: Project; source: Source; image: number };
 type PictureDesk = {
   known: ReadonlyMap<string, Known>;
   learn: (request: string, image: number, more: Known) => void;
@@ -121,7 +139,7 @@ export function PictureHost({ children }: { children: ReactNode }) {
   const [known, setKnown] = useState<ReadonlyMap<string, Known>>(new Map());
   const [opened, setOpened] = useState<Ask>();
   const large = useRef<string>(undefined);
-  large.current = opened?.request.id;
+  large.current = opened?.source.id;
   const panes = useRef(new Map<string, number>());
   const saving = useRef(new Set<string>());
   /** One ID for each picture to keep, so trying again after a lost reply is the same write. */
@@ -153,35 +171,36 @@ export function PictureHost({ children }: { children: ReactNode }) {
     };
     return { learn, watch };
   });
-  async function keep({ project, request: r, image }: Ask, digest: string) {
-    const key = keyOf(r.id, image);
+  async function keep({ project, source, image }: Ask, digest: string) {
+    const key = keyOf(source.id, image);
     if (saving.current.has(key)) return;
     saving.current.add(key);
-    learn(r.id, image, { saving: true, refused: undefined });
+    learn(source.id, image, { saving: true, refused: undefined });
     const id = writes.current.get(`${key}/${digest}`) ?? crypto.randomUUID();
     writes.current.set(`${key}/${digest}`, id);
     let result: PictureResult;
     try {
-      const place = { projectId: project.id, request: r.id, image };
+      const place = { projectId: project.id, request: source.id, image };
       result = await askPicture({ type: "keep", id, ...place, digest });
     } catch {
       result = { type: "keep", problem: "storage" };
     }
     saving.current.delete(key);
     if ("project" in result) {
-      learn(r.id, image, { saving: false, kept: digest, digest });
+      learn(source.id, image, { saving: false, kept: digest, digest });
       answers.show(result.project);
       return;
     }
-    if (!("problem" in result)) return learn(r.id, image, { saving: false });
+    if (result.type !== "keep" || !("problem" in result))
+      return learn(source.id, image, { saving: false });
     const refused = keepRefused(result.problem);
-    const named = r.raise.images?.[image];
-    if (panes.current.get(r.id) || large.current === r.id)
-      learn(r.id, image, { saving: false, refused });
+    if (panes.current.get(source.id) || large.current === source.id)
+      learn(source.id, image, { saving: false, refused });
     else {
-      learn(r.id, image, { saving: false });
-      const about = [itemKeys(project).get(r.on), named && pictureName(named)].filter(Boolean);
-      answers.tell({ about: about.join(" · "), text: refused, projectId: project.id, item: r.on });
+      learn(source.id, image, { saving: false });
+      const { on, name } = source;
+      const about = [itemKeys(project).get(on), name(image)].filter(Boolean).join(" · ");
+      answers.tell({ about, text: refused, projectId: project.id, item: on });
     }
     if (result.problem === "changed")
       setKnown((all) => {
@@ -190,7 +209,7 @@ export function PictureHost({ children }: { children: ReactNode }) {
       });
   }
   function close() {
-    const from = opened && keyOf(opened.request.id, opened.image);
+    const from = opened && keyOf(opened.source.id, opened.image);
     setOpened(undefined);
     // The browser gives the focus back only to a button that is there and shows. The small
     // picture may be read again just now, have failed, or have gone with its request.
@@ -289,28 +308,22 @@ function paint(
 /** A name inside a sentence or a button: "Open before, …". */
 const lower = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
 
-/** Why a request's picture can't show. */
-const wordsFor = (r: Request, problem: Parameters<typeof pictureWords>[0]) =>
-  pictureWords(problem, !!r.resolution, isSpot(r) ? r : undefined);
-
 /** What stands in a picture's place while it is read, and when it can't show. */
 function Words({
   view,
-  who,
-  request,
+  source,
   name,
   retry,
   live,
 }: {
   view: View;
-  who: string;
-  request: Request;
+  source: Source;
   name: string;
   retry: () => void;
   /** Whether a screen reader hears it change. The dialog says it in a place of its own. */
   live?: boolean;
 }) {
-  const failed = view.state === "failed" ? wordsFor(request, view.problem) : undefined;
+  const failed = view.state === "failed" ? source.words(view.problem) : undefined;
   return (
     <div className="picture-words" hidden={view.state === "shown"}>
       <p role={live ? "status" : undefined}>
@@ -320,7 +333,7 @@ function Words({
         {failed?.ask && (
           <>
             {" "}
-            Ask <bdi>{who}</bdi> to send it again.
+            Ask <bdi>{source.who}</bdi> to send it again.
           </>
         )}
       </p>
@@ -342,17 +355,16 @@ const Kept = () => (
     <Check size={14} aria-hidden="true" /> Kept
   </span>
 );
-const changedWords = "Changed after it was sent.";
 
-/** A picture in the request: all of it, or the top of a tall one, in a frame that never changes its height. */
-function Small({ project, request: r, image, named, who }: Ask & { named: Image; who: string }) {
+/** A picture on the page: all of it, or the top of a tall one, in a frame that never changes its height. */
+function Small({ project, source, image, named }: Ask & { named: Image }) {
   const { known: all, learn, open } = usePictureDesk();
-  const known = all.get(keyOf(r.id, image)) ?? nothingKnown;
+  const known = all.get(keyOf(source.id, image)) ?? nothingKnown;
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [cut, setCut] = useState(false);
   const [view, again] = usePicture(
-    { projectId: project.id, request: r.id, image },
+    { projectId: project.id, request: source.id, image },
     { rank: ranks.small, wait: settleMs, round: known.round },
     (bitmap) => {
       const { clientWidth = 0, clientHeight = 0 } = frame.current ?? {};
@@ -366,7 +378,7 @@ function Small({ project, request: r, image, named, who }: Ask & { named: Image;
   useEffect(() => {
     if (!facts) return;
     const { digest, width, height } = facts;
-    learn(r.id, image, { digest, size: { width, height } });
+    learn(source.id, image, { digest, size: { width, height } });
   }, [view]);
   // Kept or seen large since, and another picture by then: this one is the old one.
   useEffect(() => {
@@ -378,7 +390,7 @@ function Small({ project, request: r, image, named, who }: Ask & { named: Image;
     if (held.current) land(frame.current);
   }, [view]);
   const kept = facts?.kept === "yes" || (!!facts && facts.digest === known.kept);
-  const name = pictureName(named);
+  const name = source.name(image);
   return (
     <figure
       className="picture"
@@ -402,20 +414,25 @@ function Small({ project, request: r, image, named, who }: Ask & { named: Image;
           </>
         )}
       </figcaption>
-      <div className="picture-view" tabIndex={-1} ref={frame} data-picture={keyOf(r.id, image)}>
+      <div
+        className="picture-view"
+        tabIndex={-1}
+        ref={frame}
+        data-picture={keyOf(source.id, image)}
+      >
         <button
           type="button"
           className="picture-open"
           hidden={!facts}
-          aria-label={`Open ${lower(pictureText(named, facts))}`}
-          onClick={() => open({ project, request: r, image })}
+          aria-label={`Open ${lower(pictureText(name, facts))}`}
+          onClick={() => open({ project, source, image })}
         >
           <canvas ref={canvas} />
         </button>
-        <Words view={view} who={who} request={r} name={name} live retry={again} />
+        <Words view={view} source={source} name={name} live retry={again} />
       </div>
       <div>
-        {facts?.changed && <p className="picture-note">{changedWords}</p>}
+        {facts?.changed && <p className="picture-note">{source.changed}</p>}
         {!kept && (facts?.kept === "damaged" || facts?.kept === "lost") && (
           <p className="picture-note">Hub's kept copy is damaged. Open it to see more.</p>
         )}
@@ -427,32 +444,61 @@ function Small({ project, request: r, image, named, who }: Ask & { named: Image;
   );
 }
 
-const senderOf = (p: Project, r: Request) =>
-  (r.kind === "decide" ? r.by.agent : sentBy(p, r)) ?? "an agent";
-
-/** A request's pictures, in a box that names the agent. Draws nothing when there are none. */
+/** A request's pictures. */
 export function Pictures({ project, request: r }: { project: Project; request: Request }) {
+  const images = r.raise.images ?? [];
+  const source: Source = {
+    id: r.id,
+    on: r.on,
+    images,
+    who: (r.kind === "decide" ? r.by.agent : sentBy(project, r)) ?? "an agent",
+    name: (image) => pictureName(images[image] ?? { name: "" }),
+    words: (problem) => pictureWords(problem, !!r.resolution, isSpot(r) ? r : undefined),
+    goes: picturesGo(r, Date.now()),
+    changed: "Changed after it was sent.",
+  };
+  return <PictureBox key={r.id} project={project} source={source} />;
+}
+/** The pictures the owner added to a bug, if this is one (B64). Hub named the files, so they are numbered. */
+export function BugPictures({ project, item }: { project: Project; item: string }) {
+  const own = bugPictures(project, item);
+  if (!own) return null;
+  const source: Source = {
+    ...own,
+    id: item,
+    on: item,
+    name: (image) => `Picture ${image + 1}`,
+    changed: "Changed after you added it.",
+  };
+  return <PictureBox key={item} project={project} source={source} />;
+}
+/** Pictures in a box that says whose they are. Draws nothing when there are none. */
+function PictureBox({ project, source }: { project: Project; source: Source }) {
   const id = useId();
   const { watch } = usePictureDesk();
   const section = useRef<HTMLElement>(null);
   const [all, setAll] = useState(false);
-  const images = r.raise.images ?? [];
-  const goes = picturesGo(r, Date.now());
-  const groups = useMemo(() => imageGroups(r.raise.images ?? []), [r.raise.images]);
+  const { images, who, goes } = source;
+  const groups = useMemo(() => imageGroups(images), [images]);
   const first = firstGroups(groups);
   const some = pictureOrder(first).length;
   const hidden = all ? 0 : images.length - some;
-  useEffect(() => (images.length ? watch(r.id) : undefined), [r.id]);
+  useEffect(() => (images.length ? watch(source.id) : undefined), [source.id]);
   // The button that showed the rest is gone, so the focus goes on to the first of them.
   useEffect(() => {
     if (all) land(section.current?.querySelectorAll<HTMLElement>(".picture-view")[some]);
   }, [all]);
   if (!images.length) return null;
-  const who = senderOf(project, r);
   return (
     <section className="pictures" aria-labelledby={id} ref={section}>
       <h3 id={id}>
-        Pictures from <bdi>{who}</bdi>
+        {who === undefined ? (
+          "Your pictures"
+        ) : (
+          <>
+            Pictures from <bdi>{who}</bdi>
+          </>
+        )}
       </h3>
       {pictureRows(all ? groups : first).map(({ label, images: here }) => (
         <div className="picture-group" key={here[0]} data-one={here.length === 1 || undefined}>
@@ -469,10 +515,9 @@ export function Pictures({ project, request: r }: { project: Project; request: R
                   <Small
                     key={image}
                     project={project}
-                    request={r}
+                    source={source}
                     image={image}
                     named={named}
-                    who={who}
                   />
                 )
               );
@@ -490,7 +535,7 @@ export function Pictures({ project, request: r }: { project: Project; request: R
           Show {hidden} more
         </button>
       )}
-      {goes && !images.every((image) => keptOf(project, r.id, image)) && (
+      {goes && !images.every((image) => keptOf(project, source.id, image)) && (
         <p className="picture-note">{goes}</p>
       )}
     </section>
@@ -517,7 +562,6 @@ export function FoldedPictures(props: { project: Project; request: Request }) {
  */
 function Half({
   place,
-  image,
   current,
   round,
   span,
@@ -526,14 +570,13 @@ function Half({
   ...words
 }: {
   place: Place;
-  image: Image;
   current: boolean;
   round: number | undefined;
   span: Size | undefined;
   full: boolean;
   report: (image: number, view: View) => void;
-  who: string;
-  request: Request;
+  source: Source;
+  name: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -559,11 +602,11 @@ function Half({
       <canvas
         ref={canvas}
         role="img"
-        aria-label={pictureText(image, facts)}
+        aria-label={pictureText(words.name, facts)}
         hidden={!facts}
         style={facts && { width: `${(100 * facts.width) / width}%` }}
       />
-      {current && <Words view={view} name={pictureName(image)} retry={again} {...words} />}
+      {current && <Words view={view} retry={again} {...words} />}
     </div>
   );
 }
@@ -575,7 +618,7 @@ function Half({
  * through them all and round again. Between a before and its after nothing
  * moves, the scroll included.
  */
-function Large({ project, request: r, image: start, close }: Ask & { close: () => void }) {
+function Large({ project, source, image: start, close }: Ask & { close: () => void }) {
   const id = useId();
   const desk = usePictureDesk();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -586,10 +629,9 @@ function Large({ project, request: r, image: start, close }: Ask & { close: () =
   const [wide, setWide] = useState<boolean>();
   /** What each pair decided, by its first picture: its view doesn't change as the other half arrives. */
   const decided = useRef(new Map<number, boolean>());
-  const images = r.raise.images ?? [];
-  const groups = useMemo(() => imageGroups(r.raise.images ?? []), [r.raise.images]);
-  const who = senderOf(project, r);
-  const knownOf = (one: number) => desk.known.get(keyOf(r.id, one)) ?? nothingKnown;
+  const { images, who } = source;
+  const groups = useMemo(() => imageGroups(images), [images]);
+  const knownOf = (one: number) => desk.known.get(keyOf(source.id, one)) ?? nothingKnown;
   const order = pictureOrder(groups);
   const place = order.indexOf(at);
   const here = pictureOrder(groups.filter((g) => pictureOrder([g]).includes(at)));
@@ -607,11 +649,10 @@ function Large({ project, request: r, image: start, close }: Ask & { close: () =
   useEffect(() => {
     if (dialog.current) dialog.current.scrollTop = 0;
   }, [here[0]]);
-  const image = images[at];
-  if (!image) return null;
+  if (!images[at]) return null;
   const view = views.get(at) ?? { state: "reading" };
   const facts = view.state === "shown" ? view.facts : undefined;
-  const failed = view.state === "failed" ? wordsFor(r, view.problem) : undefined;
+  const failed = view.state === "failed" ? source.words(view.problem) : undefined;
   // The small pictures have told both sizes already, unless this pair has never shown.
   const span = pictureSpan(
     here.flatMap((one) => {
@@ -623,7 +664,7 @@ function Large({ project, request: r, image: start, close }: Ask & { close: () =
   const pair = here[0] ?? at;
   if (span && !decided.current.has(pair)) decided.current.set(pair, pictureTall(span));
   const full = wide ?? decided.current.get(pair) ?? false;
-  const name = pictureName(image);
+  const name = source.name(at);
   const known = knownOf(at);
   const done = facts?.kept === "yes" || (!!facts && facts.digest === known.kept);
   const big = facts && tooBigToKeep(facts.size);
@@ -647,7 +688,7 @@ function Large({ project, request: r, image: start, close }: Ask & { close: () =
           className="soft"
           aria-describedby={`${id}-keep`}
           aria-disabled={!!known.saving}
-          onClick={() => void desk.keep({ project, request: r, image: at }, facts.digest)}
+          onClick={() => void desk.keep({ project, source, image: at }, facts.digest)}
         >
           {facts.kept === "damaged" ? "Keep again" : "Keep"}
         </button>
@@ -678,13 +719,19 @@ function Large({ project, request: r, image: start, close }: Ask & { close: () =
           <div>
             <p className="picture-note">
               <span id={`${id}-who`}>
-                Picture from <bdi>{who}</bdi>
+                {who === undefined ? (
+                  "Your picture"
+                ) : (
+                  <>
+                    Picture from <bdi>{who}</bdi>
+                  </>
+                )}
               </span>
               {order.length > 1 && ` · ${place + 1} of ${order.length}`}
               {facts?.changed && (
                 <>
                   {" · "}
-                  <b>{changedWords}</b>
+                  <b>{source.changed}</b>
                 </>
               )}
             </p>
@@ -724,31 +771,29 @@ function Large({ project, request: r, image: start, close }: Ask & { close: () =
         </div>
         <p role="status" className="sr-only">
           {facts
-            ? `${pictureText(image, facts)}${facts.changed ? `. ${changedWords}` : ""}`
+            ? `${pictureText(name, facts)}${facts.changed ? `. ${source.changed}` : ""}`
             : failed
               ? `${name}. ${failed.text}${failed.ask ? ` Ask ${who} to send it again.` : ""}`
               : ""}
         </p>
         <div className="picture-stage">
           {here.map((one) => {
-            const half = images[one];
             return (
-              half && (
+              images[one] && (
                 <Half
                   key={one}
                   round={knownOf(one).round}
                   span={span}
                   full={full}
-                  place={{ projectId: project.id, request: r.id, image: one }}
-                  image={half}
+                  place={{ projectId: project.id, request: source.id, image: one }}
                   current={one === at}
-                  who={who}
-                  request={r}
+                  source={source}
+                  name={source.name(one)}
                   report={(which, now) => {
                     setViews((all) => new Map(all).set(which, now));
                     if (now.state !== "shown") return;
                     const { digest, width, height } = now.facts;
-                    desk.learn(r.id, which, { digest, size: { width, height } });
+                    desk.learn(source.id, which, { digest, size: { width, height } });
                   }}
                 />
               )

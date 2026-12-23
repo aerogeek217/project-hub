@@ -15,6 +15,7 @@ import {
   reviewText,
   waiting,
 } from "../packages/core/focus";
+import { triageRows } from "../packages/core/triagePage";
 import { applyWork, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 
@@ -260,7 +261,8 @@ test("an agent issue through an existing write grant waits in triage, then count
     if (!current) throw Error("missing project");
     const f = focus(current, rank, now);
     expect(f.areas.map((a) => a.id)).toEqual([otherArea]);
-    expect(f.suggestions.map((i) => i.title)).toEqual(["Check limits"]);
+    const waits = triageRows([current], { standard: undefined, coordinator: undefined });
+    expect(waits.map((row) => row.title)).toEqual(["Check limits"]);
     expect(f.nextUp).toEqual([]);
     // Once the owner accepts it, it is planned work in Next up.
     const accepted = db.work(
@@ -268,7 +270,7 @@ test("an agent issue through an existing write grant waits in triage, then count
         projectId: p.id,
         requestId: crypto.randomUUID(),
         expectedRevision: current.revision,
-        action: { type: "accept", id: f.suggestions[0]?.id },
+        action: { type: "accept", id: (reply as { id?: string }).id },
       },
       "owner",
     );

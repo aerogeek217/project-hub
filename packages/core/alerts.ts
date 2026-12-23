@@ -3,7 +3,7 @@ import { folded, type Item, type ReviewSetting, type WorkEvent } from "../contra
 import { assignmentClock, type Stint, timeGate } from "./assignments";
 import { feedEvents } from "./feed";
 import { planOn } from "./levels";
-import { agentTasks, perProject } from "./tiers";
+import { agentTasks, perProject, takenIn } from "./tiers";
 import { blockedBy, reserved, workAbove, workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
 
@@ -122,8 +122,7 @@ const bars = perProject((p): Bars => {
   const out = new Map<string, Freed>();
   const isOpen = (i: Item) => i.stage === "To do" || i.stage === "Doing";
   const isBarred = (i: Item) =>
-    i.suggestion === "open" ||
-    i.suggestion === "dismissed" ||
+    !takenIn(i) ||
     i.lane === "Later" ||
     !!i.hold ||
     blockedBy(i, items).length > 0 ||

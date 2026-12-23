@@ -5,6 +5,7 @@ import { dispatch } from "../packages/core/clients";
 import { queueFor, readyToDispatch } from "../packages/core/control";
 import { applyWork, blockedBy, leaseMs, WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { acceptAll } from "./fixtures/requirements";
 
 const now = new Date(2026, 11, 21, 12);
 const worker = { kind: "Agent", name: "Builder" } as const;
@@ -317,6 +318,7 @@ test("issue tools say what blocks, show holds, and accept retests (B70)", async 
       reason: "invalid",
     });
 
+  acceptAll(store, p.id);
   call("g/a", "claim", { id: "DE-1" });
   call("g/a", "review", {
     id: "DE-1",

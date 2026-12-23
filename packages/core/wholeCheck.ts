@@ -22,7 +22,8 @@ import {
 import { doneByWords, listed, openOn, type Request, requests, uncheckedWords } from "./requests";
 import { type RequirementView, requirements, sameText } from "./requirements";
 import { facts } from "./rollup";
-import { perProject } from "./tiers";
+import { perProject, setAside } from "./tiers";
+import { type AlsoRow, alsoReported } from "./triagePage";
 import { blockedBy, workspace } from "./work";
 
 /**
@@ -178,6 +179,7 @@ const askedOn = (p: Project, id: string) =>
 
 /** Why a Pass can't close a bug the check was to close, or nothing when it can. */
 function stuckBug(p: Project, bug: Item, pieces: ReadonlySet<string>) {
+  if (setAside(bug)) return bug.suggestion === "parked" ? "is parked" : "was put away";
   if (bug.heldFor) return "waits for your decision";
   if (bug.hold) return "is on hold";
   if (blockedBy(bug, workspace(p).items).length) return "is blocked";
@@ -372,6 +374,7 @@ export function changesSince(p: Project, read: Read): Change[] {
       const by = view.playedBy?.get(id);
       const did = {
         linked: `linked ${key} to ${need}`,
+        accepted: `accepted ${key} for ${need}`,
         reopened: `reopened ${key}`,
         restored: `brought ${key} back`,
       };
@@ -788,6 +791,27 @@ export function doneBefore(p: Project, check: Check): { item: Item; unchecked?: 
     ];
   });
 }
+
+/**
+ * The bugs a check lists that are fixed or that its Pass closes. What was merged into one of those
+ * is passed with it. One that stays open is for another check.
+ */
+const settledBugs = ({ fixed, needed = [], open }: FoundBugs & { needed?: Item[] }) =>
+  [...fixed, ...needed, ...open].map(({ id }) => id);
+/**
+ * What was merged into the work a check is about, or into a bug it settles, so that it isn't
+ * passed unread (B64). Of what is done already only what the owner never checked, unless all of
+ * it is and they look at the whole.
+ */
+export function mergedIn(p: Project, check: Check): AlsoRow[] {
+  const pieces = check.requests.map((r) => r.on);
+  const done = doneBefore(p, check).filter((one) => !pieces.length || one.unchecked);
+  const bugs = settledBugs(wholeBugs(p, check));
+  return alsoReported(p, [...pieces, ...bugs, ...done.map(({ item }) => item.id)]);
+}
+/** The same for a check of one piece, with the bugs as its answer lists them. */
+export const mergedFor = (p: Project, on: string, bugs: FoundBugs): AlsoRow[] =>
+  alsoReported(p, [on, ...settledBugs(bugs)], on);
 
 /** Bugs from earlier checks of all the pieces, and those the requirements wait for, which a Pass closes. */
 export type WholeBugs = FoundBugs & { needed: Item[] };

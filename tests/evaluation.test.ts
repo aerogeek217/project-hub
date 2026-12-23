@@ -37,6 +37,7 @@ import {
   removesAt,
   retentionOf,
 } from "../packages/core/evaluation";
+import { givenLimits } from "../packages/core/images";
 import { folderKey } from "../packages/core/keys";
 import { samePath } from "../packages/core/paths";
 import {
@@ -395,6 +396,38 @@ test("a truncated or padded file is not an image", () => {
     riff(riffChunk("VP8L", Buffer.from([0x2f, 0, 0, 0, 0x20]))),
   ])
     expect(imageHeader(bytes)).toEqual(notImage);
+});
+
+test("what follows a picture is let through only where that is asked for (B64)", () => {
+  const more = Buffer.from("a film that came with it");
+  const after = { ...evaluationLimits, after: true } as const;
+  for (const [type, whole] of [
+    ["png", png(3, 2)],
+    ["jpeg", baseline],
+    ["jpeg", progressive],
+    ["webp", lossy],
+    ["webp", extended],
+  ] as const) {
+    const longer = Buffer.concat([whole, more]);
+    expect(imageHeader(longer), type).toEqual(notImage);
+    expect(imageHeader(longer, after), type).toEqual({ type, width: 3, height: 2 });
+    // One that isn't whole is still none, and what doesn't belong before the end is no better there.
+    expect(imageHeader(whole.subarray(0, -2), after), type).toEqual(notImage);
+  }
+  const actl = chunk("acTL", Buffer.from([0, 0, 0, 2, 0, 0, 0, 0]));
+  const moves = Buffer.concat([png().subarray(0, 33), actl, png().subarray(33), more]);
+  expect(imageHeader(moves, after)).toEqual(notImage);
+  expect(imageHeader(Buffer.concat([riff(vp8x(3, 2, 0x02), vp8l(3, 2)), more]), after)).toEqual(
+    notImage,
+  );
+  // The limits of the window that takes them hold for the picture, and for all of the file.
+  expect(imageHeader(Buffer.concat([jpeg(5712, 4284), more]), givenLimits)).toMatchObject({
+    width: 5712,
+  });
+  // What a phone calls 64 megapixels.
+  expect(imageHeader(jpeg(9248, 6936), givenLimits)).toMatchObject({ width: 9248 });
+  expect(imageHeader(jpeg(9300, 7300), givenLimits)).toEqual(tooLarge);
+  expect(imageHeader(jpeg(40_000, 2), givenLimits)).toEqual(tooLarge);
 });
 
 test("animated PNG and WebP are refused", () => {

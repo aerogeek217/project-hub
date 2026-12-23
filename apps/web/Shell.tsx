@@ -13,6 +13,7 @@ import {
   requirementSearch,
 } from "../../packages/core/shell";
 import { isAgentTask } from "../../packages/core/tiers";
+import { awayWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 
 /** A project's sub-pages, under its one-page overview (B58). */
@@ -38,9 +39,9 @@ export type Page =
        * The form for a requirement is open on the overview (B62): for the chosen one, or for a
        * new one when none is. `change` edits what an agent proposes for it before accepting that.
        * `note` is the note in Docs a new one starts from, and `rest` goes on to the other notes
-       * that wait.
+       * that wait. `entry` is what it starts from in triage (B64).
        */
-      write?: { change?: true; note?: string; rest?: true };
+      write?: { change?: true; note?: string; rest?: true; entry?: string };
       /** On Docs: a linked-folder document open in the reader, by its opaque ID (B66). */
       doc?: string;
       /** On Docs: one of Hub's own notes to select (B66). */
@@ -59,6 +60,7 @@ export type Page =
         | "decide"
         | "verify"
         | "approvals"
+        | "triage"
         | "reviews"
         | "handoffs"
         | "revisits"
@@ -67,6 +69,8 @@ export type Page =
         | "spots";
       /** A row to open selected and focused, as Now opens a request (B58). */
       id?: string;
+      /** On Triage: the only project whose entries it lists, by its ID (B64). */
+      project?: string;
       /** Set anew to open the same page on a row again, as the answer bar does (B60). */
       again?: number;
     }
@@ -85,6 +89,8 @@ const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
 export function useNavigation() {
   const [page, setPage] = useState<Page>({ kind: "now" });
   const trail = useRef<Entry[]>([]);
+  /** The page as Back should open it again, where that says more than `page`. */
+  const kept = useRef<Page>(undefined);
   const restore = useRef<Entry | null>(null);
   const [depth, setDepth] = useState(0);
   /** A change within the page, such as a tab: no Back entry and no focus move. */
@@ -94,14 +100,23 @@ export function useNavigation() {
   const mounted = useRef(false);
   function replace(next: Page) {
     still.current = true;
+    kept.current = undefined;
     setPage(next);
+  }
+  /**
+   * For a page on which the owner chooses again and again, such as a row in Requests: what Back
+   * opens, whichever way they leave it. Nothing is drawn again for it.
+   */
+  function keep(here: Page) {
+    kept.current = here;
   }
   /**
    * Opens a page. Back returns focus to `from`, else to what had focus. It returns to `here`,
    * for a page that keeps what the owner chose on it to itself, such as a note in Docs.
    */
-  function go(next: Page, from?: Element | null, here: Page = page) {
+  function go(next: Page, from?: Element | null, here: Page = kept.current ?? page) {
     if (same(next, page)) return;
+    kept.current = undefined;
     const opener = from ?? document.activeElement;
     trail.current.push({
       page: here,
@@ -116,6 +131,7 @@ export function useNavigation() {
   function back() {
     const entry = trail.current.pop();
     if (!entry) return;
+    kept.current = undefined;
     restore.current = entry;
     setDepth(trail.current.length);
     setPage(entry.page);
@@ -127,6 +143,7 @@ export function useNavigation() {
   function home(to?: NowSection) {
     const first = trail.current.find((e) => e.page.kind === "now");
     trail.current = [];
+    kept.current = undefined;
     restore.current = to ? null : (first ?? null);
     section.current = to ?? null;
     setDepth(0);
@@ -174,7 +191,7 @@ export function useNavigation() {
   }, [page]);
   /** The page Back would return to. */
   const previous = () => trail.current.at(-1)?.page;
-  return { page, go, replace, back, home, previous, canGoBack: depth > 0 };
+  return { page, go, keep, replace, back, home, previous, canGoBack: depth > 0 };
 }
 export type Navigation = ReturnType<typeof useNavigation>;
 
@@ -242,15 +259,17 @@ export function AgentWorkSwitch({
   );
 }
 
-export type PaletteCommand = { label: string; run: () => void };
+/** `hint` says what kind of thing it is, when that isn't a command. */
+export type PaletteCommand = { label: string; hint?: string; run: () => void };
 /** Doc and note rows the palette shows after projects and items (B66). */
 const docRowsShown = 4;
 /** Projects and items listed at most; the list scrolls, so a bare prefix such as "AI-" shows plenty. */
 const itemRowsShown = 30;
 
-/** An item's stage for its palette row, in the project page's words. Dismissed ideas say so. */
+/** An item's stage for its palette row, in the project page's words. What isn't planned says so. */
 function paletteStage(p: Project, item: Item) {
-  if (item.suggestion === "dismissed") return "Dismissed";
+  const away = awayWords(item);
+  if (away) return away;
   if (item.kind !== "Issue" && item.kind !== "Subtask") return item.kind;
   return stageText(item, workspace(p).items, undefined, isAgentTask(p, item));
 }
@@ -265,6 +284,7 @@ const docSearchDelayMs = 150;
 export function Palette({
   projects,
   commands,
+  ask,
   agentWork,
   close,
   openProject,
@@ -276,6 +296,8 @@ export function Palette({
 }: {
   projects: Project[];
   commands: PaletteCommand[];
+  /** What it asks when it lists only `commands` to choose one of, such as a project (B64). */
+  ask?: string;
   /** Title search finds agent tasks only with Show agent work on; an exact key always does. */
   agentWork: boolean;
   close: () => void;
@@ -387,12 +409,15 @@ export function Palette({
         }))
       : [];
     const matching = commands
-      .filter((c) => words.every((w) => c.label.toLowerCase().includes(w)))
+      .filter((c) => {
+        const said = `${c.label} ${c.hint ?? ""}`.toLowerCase();
+        return words.every((w) => said.includes(w));
+      })
       .map((c, i) => ({
         id: `c${i}`,
         label: c.label,
-        hint: "Command",
-        kind: "command" as const,
+        hint: c.hint ?? "Command",
+        kind: c.hint === undefined ? ("command" as const) : ("project" as const),
         run: c.run,
       }));
     return [
@@ -430,7 +455,7 @@ export function Palette({
     <dialog
       ref={ref}
       className="palette"
-      aria-label="Command palette"
+      aria-label={ask ?? "Command palette"}
       // Escape and a click outside fire cancel at once; close them the same way as a choice.
       onCancel={dismiss}
       onClose={close}
@@ -443,8 +468,8 @@ export function Palette({
           aria-controls={`${id}-list`}
           aria-activedescendant={rows[current] ? `${id}-${rows[current].id}` : undefined}
           aria-autocomplete="list"
-          aria-label="Search projects, items, docs and commands"
-          placeholder="Search projects, items by key, number or title, docs or commands…"
+          aria-label={ask ?? "Search projects, items, docs and commands"}
+          placeholder={ask ?? "Search projects, items by key, number or title, docs or commands…"}
           maxLength={240}
           value={query}
           onChange={(e) => {

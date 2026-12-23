@@ -1,11 +1,13 @@
 import type { Project } from "../contracts";
 import type { RequirementEvent } from "../contracts/requirements";
-import type { Item, WorkEvent } from "../contracts/work";
+import type { Item, ReviewSetting, WorkEvent } from "../contracts/work";
 import { waitsForWorker } from "./assignments";
 import { author } from "./index";
 import { isPlan } from "./plans";
 import { isSpot, type Request, requests } from "./requests";
-import { agentTasks, perProject } from "./tiers";
+import { agentTasks, perProject, setAside } from "./tiers";
+import { decides } from "./triage";
+import { workspace } from "./work";
 
 /**
  * The feed a coordinator reads (PH-7, ADR 0053): what happened to the work in a
@@ -36,7 +38,7 @@ type Until =
   | "settled"
   /** The hold is lifted, or replaced. */
   | "lifted"
-  /** The owner accepts or dismisses the suggestion. */
+  /** Somebody says what becomes of what waits in triage, or an agent leaves it to the owner. */
   | "triaged";
 type ItemWork = Extract<WorkEvent, { item: Item }>;
 type Happened = {
@@ -49,7 +51,10 @@ type Happened = {
   kind: Kind;
   /** The item or the requirement it is about. */
   about: string;
-  /** Who it waits on: the owner, a name, or nobody in particular. */
+  /**
+   * Who it waits on: the owner, a name, or nobody in particular. What waits in triage is the
+   * owner's here. Whether a coordinator may decide on it changes with no entry: see `feedNow`.
+   */
   to: string | null;
   /** The request it opened, or the question it answered. */
   request?: string;
@@ -131,10 +136,19 @@ function reading(
     case "accept":
     case "dismiss":
       return { kind: "decision" };
+    case "triage":
+      // Put back it waits again, and so does what an agent leaves to the owner. Other advice
+      // waits on nobody (B64).
+      return waitsAgain(work)
+        ? { kind: "decision", to: owner, until: "triaged" }
+        : { kind: "decision" };
     default:
       return { kind: "progress" };
   }
 }
+/** Whether an entry has something wait in triage from then on: it was put back, or left to the owner. */
+const waitsAgain = ({ item, triage }: ItemWork) =>
+  item.suggestion === "open" && !!triage && (triage.advice ? !!triage.left : true);
 /** Whether a later entry on the item ends an event's wait. */
 function ends(
   e: ItemEvent & { until?: Until },
@@ -152,7 +166,8 @@ function ends(
         takes.has(work.type) ||
         work.type === "assign" ||
         item.stage !== e.work.item.stage ||
-        item.suggestion === "dismissed" ||
+        setAside(item) ||
+        (work.triage?.outcome === "back" && !work.triage.advice) ||
         // An answered plan has been read once an agent sends a newer one for the same work (B63).
         (!!about && isPlan(about) && !!work.raise?.decide?.plan)
       );
@@ -161,7 +176,7 @@ function ends(
     case "lifted":
       return !item.hold || work.type === "hold";
     case "triaged":
-      return item.suggestion !== "open";
+      return item.suggestion !== "open" || waitsAgain(work);
     default:
       return true;
   }
@@ -232,6 +247,25 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
   }
   return out;
 });
+
+/**
+ * The same with whom each report and idea in triage waits for now: nobody in particular when any
+ * coordinator may decide on it. It goes by the level where it is, by what is with the owner and
+ * by whether an agent with full access is connected, so it is worked out each time (B64).
+ */
+export function feedNow(
+  p: Project,
+  standard: ReviewSetting | undefined,
+  connected: boolean | undefined,
+): readonly FeedEvent[] {
+  const { items } = workspace(p);
+  return feedEvents(p).map((e) => {
+    if (e.state !== "waiting" || !("until" in e) || e.until !== "triaged") return e;
+    const item = items.get(e.about);
+    const any = item && decides(p, item, items, standard, connected) === "coordinator";
+    return any ? { ...e, to: null } : e;
+  });
+}
 
 /**
  * A place in the feed to read on from: a revision, and the time it was written.

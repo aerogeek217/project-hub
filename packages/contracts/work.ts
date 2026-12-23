@@ -14,6 +14,7 @@ import {
   resolution,
   textLimits,
   verifyFields,
+  visible,
 } from "./requests";
 import {
   citeAction,
@@ -118,8 +119,35 @@ export const workFields = z.strictObject({
   reviewer: actor.nullable().default(null),
 });
 const revision = z.number().int().positive();
-/** Agent ideas wait for the owner (ADR 0027): open until accepted or dismissed. */
-export const suggestions = ["open", "accepted", "dismissed"] as const;
+/**
+ * What agents report and suggest waits in triage (ADR 0027, ADR 0063): open until it is
+ * accepted, dismissed, or parked as an idea for later (B64). Only accepted counts as planned.
+ */
+export const suggestions = ["open", "accepted", "dismissed", "parked"] as const;
+/** Where a merged report or idea went, or the requirement it became (B64). */
+const into = z.strictObject({ type: z.enum(["item", "requirement"]), id });
+/** What can become of a report or an idea in triage, and `back`, which undoes that (B64). */
+export const triageOutcomes = ["accept", "merge", "park", "drop", "back"] as const;
+export type TriageOutcome = (typeof triageOutcomes)[number];
+/**
+ * What an agent or the owner decided on a report or an idea in triage, or put `back` (B64).
+ * `under` is the work it was placed under. With `advice` it only says what an agent would do,
+ * and the item is as it was. With `left` that agent leaves it to the owner, and may have no
+ * outcome to advise.
+ */
+const triaged = z.strictObject({
+  outcome: z.enum(triageOutcomes).optional(),
+  into: into.optional(),
+  under: id.optional(),
+  advice: z.literal(true).optional(),
+  left: z.literal(true).optional(),
+});
+/** The most pictures the owner adds to a bug they report (B64). */
+export const reportImages = 4;
+/** The owner's pictures of a bug, in the order they added them (B64). */
+const reported = image.array().min(1).max(reportImages);
+/** Whether something came in as a report or as an idea (B64). */
+const origin = z.enum(["report", "idea"]);
 const item = workFields.extend({
   resources: resources.optional(),
   id,
@@ -127,6 +155,10 @@ const item = workFields.extend({
   lease: z.strictObject({ client: z.string().min(1).max(128), until: z.iso.datetime() }).nullable(),
   creator: actor.optional(),
   suggestion: z.enum(suggestions).optional(),
+  /** Merged into this, and so dismissed as well, or made this requirement (B64). */
+  into: into.optional(),
+  /** Whether it came in as a report or as an idea. Items from before B64 have none. */
+  origin: origin.optional(),
   hold: hold.optional(),
   /** Its reservation was released by hand. The next claim or start takes it again (B72). */
   unreserved: z.literal(true).optional(),
@@ -151,9 +183,11 @@ const item = workFields.extend({
   ref: ownId.optional(),
 });
 /** Explicit Next up order, newest event wins. Reordering changes no priority. */
+/** How many items the owner's order of Up next holds. The rest follow by priority. */
+export const orderMost = 50;
 const order = id
   .array()
-  .max(50)
+  .max(orderMost)
   .refine((ids) => new Set(ids).size === ids.length);
 const docFields = z.strictObject({ kind: z.enum(topics), title, body: text, source: revision });
 const document = docFields.extend({ id, revision });
@@ -196,14 +230,36 @@ const action = z.discriminatedUnion("type", [
   /**
    * `ownerCheck` files it with the owner's mark, in one write. Only the owner
    * sends it (B60). `cites` links it to requirements from the start (B62).
+   * With `suggest` it waits in triage. An idea the owner adds for later is parked from the
+   * start with `"park"`, and a bug they need first is planned with `first`, on top of Up next.
+   * Neither is for an agent, which sends `origin` only with `suggest` (B64).
+   * `images` are the owner's pictures of a bug, as Hub wrote them. Like those of
+   * a review they are part of the command, and nobody sends them (B64).
    */
   z.strictObject({
     type: z.literal("create"),
     fields: workFields,
     creator: actor.optional(),
-    suggest: z.literal(true).optional(),
+    suggest: z
+      .union([z.literal(true), z.literal("park")])
+      .optional()
+      .describe(
+        'true puts it in triage. Only the owner parks something from the start with "park".',
+      ),
+    first: z
+      .literal(true)
+      .optional()
+      .describe("Only the owner puts a bug first in Up next from the start."),
     ownerCheck: z.literal(true).optional(),
     cites: cited.optional(),
+    origin: origin
+      .optional()
+      .describe("Whether what waits in triage is a report or an idea. Goes with suggest."),
+    images: reported
+      .optional()
+      .describe(
+        "Not through work: only the owner adds pictures to a bug, in Hub's window. Hub refuses them here.",
+      ),
   }),
   z.strictObject({ type: z.literal("accept"), id }),
   z.strictObject({ type: z.literal("dismiss"), id }),
@@ -339,6 +395,23 @@ const action = z.discriminatedUnion("type", [
     .refine((a) => a.back?.every((r) => a.requests.includes(r)) ?? true)
     .refine((a) => (a.requirements.every((r) => r.met) ? !a.back?.length && !a.bug : !!a.note))
     .describe("Only the owner checks a requirement."),
+  /**
+   * What should become of a report or an idea in triage (B64). `into` is the item it is merged
+   * into, and `under` the one it is accepted under. Core says what goes with what, and who may:
+   * an agent sends the same at every level, and Hub keeps it as advice where it can't decide.
+   * With `leave` it leaves the entry to the owner, with what it would do or that it can't tell.
+   * `doneBy` names the helper of its own that reported it, as in `close`.
+   */
+  z.strictObject({
+    type: z.literal("triage"),
+    id,
+    outcome: z.enum(triageOutcomes).optional(),
+    into: id.optional(),
+    under: id.optional(),
+    note: visible(textLimits.note).optional(),
+    leave: z.literal(true).optional(),
+    doneBy: helperNamed.optional(),
+  }),
   z.strictObject({ type: z.literal("comment"), id, note: text }),
   z.strictObject({ type: z.literal("hold"), id, reason: hold }),
   z.strictObject({ type: z.literal("unhold"), id, note: text.optional() }),
@@ -383,8 +456,9 @@ const action = z.discriminatedUnion("type", [
     decision: z.strictObject({ id, title: title.optional() }).optional(),
   }),
   /**
-   * The owner keeps an image one of this item's requests names (B61). Only the
-   * catalog's own `keep` takes it, with the image's bytes: `work` refuses it.
+   * The owner keeps an image one of this item's requests names (B61), or one
+   * they added when they reported it (B64). Only the catalog's own `keep` takes
+   * it, with the image's bytes: `work` refuses it.
    */
   z
     .strictObject({ type: z.literal("keep"), id, kept })
@@ -445,6 +519,7 @@ export const workEvent = z.discriminatedUnion("type", [
         "writes",
         "assign",
         "cite",
+        "triage",
       ]),
       item,
       note: text.optional(),
@@ -457,8 +532,15 @@ export const workEvent = z.discriminatedUnion("type", [
       concerns: concernList.optional(),
       /** Closed by the entry's agent, not checked by the owner (B60). */
       unchecked: z.literal(true).optional(),
-      /** The helper that did the work, on the word of the agent that closed it (B63). */
+      /**
+       * On a close the helper that did the work (B63), and on a `triage` entry the one that
+       * reported it (B64), both on the word of the entry's agent.
+       */
       doneBy: helperNamed.optional(),
+      /** For `triage`: what was decided or advised (B64). */
+      triage: triaged.optional(),
+      /** The owner's pictures of a bug, on its `create` entry and never on the item (B64). */
+      images: reported.optional(),
       /** An image the owner kept from a request (B61). */
       kept: kept.optional(),
       /** For `retest`: the prerequisite, and its candidate before and after (B75). */
@@ -474,7 +556,16 @@ export const workEvent = z.discriminatedUnion("type", [
       confirms: cited.optional(),
     })
     .refine((e) => (e.type === "keep") === (e.kept !== undefined))
-    .refine((e) => !e.doneBy || (e.type === "close" && !!e.unchecked))
+    .refine(
+      (e) =>
+        !e.doneBy ||
+        (e.type === "close" && !!e.unchecked) ||
+        (e.type === "triage" && !e.triage?.advice),
+    )
+    .refine((e) => (e.type === "triage") === (e.triage !== undefined))
+    .refine((e) => !e.triage?.left || !!e.triage.advice)
+    .refine((e) => !e.triage || !!e.triage.left || e.triage.outcome !== undefined)
+    .refine((e) => !e.images || e.type === "create")
     .refine((e) => !e.confirms || e.type === "cite")
     .refine((e) => e.confirms?.every((id) => e.item.cites?.includes(id)) ?? true),
 ]);

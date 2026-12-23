@@ -6,7 +6,7 @@ import type { WorkSession } from "../contracts/workSession";
 import { assignmentClock, entriesOf, type Stint, stints } from "./assignments";
 import { author, clip } from "./index";
 import { isSpot, type Request, requests } from "./requests";
-import { agentTasks } from "./tiers";
+import { agentTasks, takenIn, waitsInTriage } from "./tiers";
 import { recheck, workspace } from "./work";
 import { projectSessions, sessionClock } from "./workSession";
 
@@ -239,7 +239,7 @@ export function closingHandoff(p: Project, id: string, now: Date): Handoff | nul
     counts,
     triage: [...filed].flatMap((one) => {
       const item = items.get(one);
-      return item?.suggestion === "open" ? [item] : [];
+      return item && waitsInTriage(item) ? [item] : [];
     }),
     next: nextSteps(rows, items),
     updated: last.sort((a, b) => a.event - b.event).at(-1) ?? null,
@@ -306,14 +306,17 @@ function owedBy(clock: NonNullable<ReturnType<typeof assignmentClock>>, worker: 
   const { cutoff } = clock;
   return cutoff && worker && Date.parse(worker.last.at) < Date.parse(cutoff) ? cutoff : null;
 }
-/** What to go on with: unfinished work nobody has taken up since, then what was to follow. */
+/**
+ * What to go on with: unfinished work nobody has taken up since, then what was to follow. What
+ * waits in triage is listed apart, since nobody may start on it (B64).
+ */
 function nextSteps(rows: Closing[], items: Map<string, Item>) {
   const ids = new Set(rows.flatMap((r) => (r.movedOn ? [] : [r.item.id])));
   for (const { assignment } of rows) if (assignment?.followUp) ids.add(assignment.followUp);
   return [...ids].flatMap((id) => {
     const item = items.get(id);
     const open = item?.stage === "To do" || item?.stage === "Doing";
-    return item && open && item.suggestion !== "dismissed" ? [item] : [];
+    return item && open && takenIn(item) ? [item] : [];
   });
 }
 

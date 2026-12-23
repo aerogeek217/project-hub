@@ -3,7 +3,15 @@ import { drawsNothing } from "../contracts/requests";
 import type { Requirement, RequirementEvent } from "../contracts/requirements";
 import type { Item } from "../contracts/work";
 import { prefixesOf } from "./keys";
-import { agentMade, madeIn, perProject, taskAmong } from "./tiers";
+import {
+  agentMade,
+  madeIn,
+  ownersReport,
+  perProject,
+  takenIn,
+  taskAmong,
+  waitsInTriage,
+} from "./tiers";
 
 /**
  * Requirements (ADR 0044, B62), read from the work history: the records, the
@@ -36,7 +44,7 @@ export type RequirementProposal = {
   clashes?: Clashes;
 };
 /** The agent work is in play through, by name, and what it did: linked the work, reopened it or brought it back. */
-export type PlayedBy = { agent: string; how: "linked" | "reopened" | "restored" };
+export type PlayedBy = { agent: string; how: "linked" | "accepted" | "reopened" | "restored" };
 export type RequirementView = {
   record: Requirement;
   /** Its place among the project's requirements, which makes its key. */
@@ -48,7 +56,7 @@ export type RequirementView = {
   status: RequirementStatus;
   /** Linked work that counts, by item ID, oldest first. */
   work: string[];
-  /** Linked work that doesn't: open or dismissed suggestions, and agents' tasks. */
+  /** Linked work that doesn't: what is in triage, parked or put away, and agents' tasks. */
   others: string[];
   /** The work among both that is in play only through an agent, which linked, restored or reopened it. */
   byAgent: string[];
@@ -76,11 +84,7 @@ export type RequirementView = {
 
 /** Whether linked work counts: the owner's issues and subtasks, once they are planned. `task` is an agent's. */
 function counts(item: Item, task: boolean) {
-  return (
-    (item.kind === "Issue" || item.kind === "Subtask") &&
-    !task &&
-    (item.suggestion === undefined || item.suggestion === "accepted")
-  );
+  return (item.kind === "Issue" || item.kind === "Subtask") && !task && takenIn(item);
 }
 /** A requirement's text, to tell a change of it from any other. The order of its criteria is none of it. */
 const textOf = ({ title, statement, criteria }: Requirement) =>
@@ -258,16 +262,26 @@ function read(p: Project, madeByAgents: () => ReadonlySet<string>): All {
           delete view.failed;
       }
       if (!item.cites) continue;
-      // Whoever links work puts it in play, and so does whoever accepts it, restores
+      // Whoever links work puts it in play, and so does whoever takes it in, restores
       // it or takes it out of Done, and the owner by adding a link that is there. The
-      // owner takes a finding with its links.
-      const played = reopened || w.type === "accept";
+      // owner takes a finding with its links. When an agent takes in a bug the owner reported,
+      // each link stays with whoever made it (B64).
+      const taken = !!was && !takenIn(was) && takenIn(item);
+      const played =
+        reopened ||
+        (taken && !(actor === "Agent" && waitsInTriage(was) && ownersReport(item, made)));
       const now = item.cites.map((id): [string, Link] => {
         const link = had?.get(id);
         const left = counting || (reopened && covered.get(id)?.has(item.id));
         const at = left ? revision : link?.left;
         const same = link && !played && !w.confirms?.includes(id);
-        const how = !link ? "linked" : reopened ? "reopened" : "restored";
+        const how = !link
+          ? "linked"
+          : reopened
+            ? "reopened"
+            : was && waitsInTriage(was)
+              ? "accepted"
+              : "restored";
         const mine: PlayedBy | undefined =
           actor === "Agent" ? { agent: agent ?? "An agent", how } : undefined;
         const by = same ? link.by : mine;

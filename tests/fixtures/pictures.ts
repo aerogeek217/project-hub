@@ -1,7 +1,7 @@
 import { crc32, deflateSync } from "node:zlib";
 
 /** A PNG chunk with its CRC. */
-function chunk(type: string, data: Uint8Array = Buffer.alloc(0)) {
+export function chunk(type: string, data: Uint8Array = Buffer.alloc(0)) {
   const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
   const out = Buffer.alloc(body.length + 8);
   out.writeUInt32BE(data.length, 0);

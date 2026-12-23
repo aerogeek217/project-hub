@@ -9,7 +9,7 @@ import { decidedIn, heldQuestion, requests, waitsForCoordinator } from "./reques
 import { type RequirementStatus, requirementKey, requirements } from "./requirements";
 import { facts as factsOf, rollupOf } from "./rollup";
 import { statusWords } from "./shell";
-import { agentTasks } from "./tiers";
+import { agentTasks, takenIn } from "./tiers";
 import { piecesDone } from "./wholeCheck";
 import { localDay, workspace } from "./work";
 
@@ -38,8 +38,7 @@ function block(text: string) {
     .replace(/^(#{1,6}) /gm, "###### ")
     .trim();
 }
-const open = (i: Item) =>
-  i.stage !== "Done" && i.suggestion !== "dismissed" && i.suggestion !== "open";
+const open = (i: Item) => i.stage !== "Done" && takenIn(i);
 const holder = (i: Item) =>
   i.worker ? `${i.worker.kind === "Agent" ? "agent" : "person"} ${line(i.worker.name, 80)}` : "";
 

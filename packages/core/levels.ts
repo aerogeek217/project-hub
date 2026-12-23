@@ -41,7 +41,18 @@ import {
   sessionsCount,
   unanswered,
 } from "./requests";
-import { agentMade, agentTasks, madeIn, ownerOf, perProject, taskAmong } from "./tiers";
+import {
+  agentMade,
+  agentTasks,
+  madeIn,
+  ownerOf,
+  perProject,
+  setAside,
+  takenIn,
+  taskAmong,
+  waitsInTriage,
+} from "./tiers";
+import { mergedInto, outOfPlan, ownersAway } from "./trail";
 
 /**
  * How much the owner checks (H36, ADR 0044, "B63 notes"). A level is judged at
@@ -64,6 +75,11 @@ export type Judged = {
    * to check it. Left out it is no, and that work goes to the owner, which hides nothing.
    */
   coordinator?: boolean;
+  /**
+   * Whether the agent that writes has full access, which settling something in triage needs.
+   * Left out it is no, and what it would do is kept as advice (B64).
+   */
+  full?: boolean;
 };
 /** One close in this many is picked, by a draw nobody can foresee. */
 export const spotEvery = 5;
@@ -90,6 +106,7 @@ export const levelWords = {
   dismiss: "Only the owner puts away work here. If you think it should go, ask them with decide.",
   restore:
     "Only the owner brings back work that was put away here. Send it to their triage with issue, and say why.",
+  ownersAway: "The owner put this away, so leave it.",
   promote:
     "The owner checks everything, so only they make a project of an idea. Add what you have to the idea as a turn, and leave the rest to them.",
   byHand: "Moved to Review by hand, this would wait for the owner with nothing to check.",
@@ -170,8 +187,7 @@ export function levelWrong(
   const had = capability === undefined ? own : areas.get(capability);
   if (capability !== undefined && level !== null) {
     const epic = items.get(capability);
-    const planned = epic?.suggestion === undefined || epic.suggestion === "accepted";
-    if (epic?.kind !== "Epic" || epic.parent || !planned) return levelWords.area;
+    if (epic?.kind !== "Epic" || epic.parent || !takenIn(epic)) return levelWords.area;
   }
   return (had?.level ?? null) === level ? levelWords.same : undefined;
 }
@@ -183,7 +199,7 @@ export function levelWrong(
  * - is in Hands-on too, or an agent could close it.
  * - can't close itself, as another bug can and a step an agent made. Not even when the
  *   owner marked it, since they may clear the mark after this bug has closed.
- * - hasn't been put away, nor been Done since the bug was filed: once the owner accepted
+ * - hasn't been put away or parked, nor been Done since the bug was filed: once the owner accepted
  *   it, an agent could reopen it for the bug to close and never send it to them again.
  * - isn't in Review. The owner may have read that check with the bug still open, and their
  *   answer may be on its way: then neither it nor the next check would show them the fix.
@@ -195,7 +211,7 @@ export function checkComes(
   standard: ReviewSetting | undefined,
 ) {
   const failed = items.get(requests(p).get(bug.found ?? "")?.on ?? "");
-  if (!failed || failed.suggestion === "dismissed" || failed.stage === "Review") return false;
+  if (!failed || setAside(failed) || failed.stage === "Review") return false;
   if (failed.found || (failed.kind === "Subtask" && agentMade(p).has(failed.id))) return false;
   if (levelOf(p, failed, items, standard).level !== "hands-on") return false;
   const since = p.history.findIndex(({ work: w }) => w && "item" in w && w.item.id === bug.id);
@@ -238,6 +254,8 @@ export function closesItself(
   standard: ReviewSetting | undefined,
 ) {
   if (!item.found || item.stage === "Review" || stillOwed(p, item, standard)) return false;
+  // Something merged into it is more than their check asked for, so it goes to one of its own (B64).
+  if (mergedInto(item.id, items).length) return false;
   const { level } = levelOf(p, item, items, standard);
   return level !== "hands-on" || fixCloses(p, item, items, standard);
 }
@@ -268,8 +286,6 @@ export function byHandWords(
 
 /** Work somebody has begun and nobody has finished. */
 const begun = ({ stage }: Item) => stage === "Doing" || stage === "Review";
-/** Neither waiting in the owner's triage nor put away. */
-const takenIn = ({ suggestion }: Item) => suggestion === undefined || suggestion === "accepted";
 /**
  * How it stands with the plan for an item, as agents read it: only for the owner's issues and
  * subtasks that are still To do where they check everything, and not for a bug a check found,
@@ -373,7 +389,7 @@ export function planWrong(
   if (!d.why || drawsNothing(d.why)) return planWords.empty;
   if (!takesPlans(on)) return planWords.kinds;
   if (levelFor(p, on, items, standard) !== "hands-on") return planWords.unasked;
-  if (!takenIn(on)) return levelWords[on.suggestion === "open" ? "triage" : "restore"];
+  if (!takenIn(on)) return untakenHere(p, on);
   const key = itemKeys(p).get(on.id) ?? on.id;
   if (on.stage === "Done") return planWords.finished(key);
   const then = claimAfter(p, on, items, now);
@@ -457,6 +473,11 @@ export function startBars(
   if (!takesPlans(item) || begun(item)) return undefined;
   return mayStart(marks(p), item, items) ? undefined : startWords(p, item, items, standard);
 }
+/** Why nobody begins on something that isn't planned, where the owner checks everything. */
+function untakenHere(p: Project, item: Item) {
+  if (waitsInTriage(item)) return levelWords.triage;
+  return !outOfPlan(p, item) && ownersAway(p, item.id) ? levelWords.ownersAway : levelWords.restore;
+}
 /**
  * What an agent does instead of starting some work, as it is before the write: send a plan,
  * from wherever it is, or wait for the owner's answer.
@@ -470,9 +491,9 @@ function startWords(
   const key = itemKeys(p).get(item.id) ?? item.id.slice(0, 8);
   if (levelOf(p, item, items, standard).level !== "hands-on") {
     if (takenIn(item)) return planWords.movedIn(key);
-    return planWords[item.suggestion === "open" ? "findingIn" : "putAwayIn"](key);
+    return planWords[waitsInTriage(item) ? "findingIn" : "putAwayIn"](key);
   }
-  if (!takenIn(item)) return levelWords[item.suggestion === "open" ? "triage" : "restore"];
+  if (!takenIn(item)) return untakenHere(p, item);
   // Approved as it is, it is what the same write changes that ends that.
   const why =
     item.stage === "Done"

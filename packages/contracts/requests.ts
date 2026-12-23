@@ -320,7 +320,8 @@ export const check = z.discriminatedUnion("kind", [
 /**
  * An image the owner kept from a request (B61): which one, and the SHA-256 and
  * type of the bytes stored, which differ from what was named if the file has
- * changed since.
+ * changed since. For a picture of a bug the owner reported, `request` is the
+ * bug's own ID, which no request can have (B64).
  */
 export const kept = z.strictObject({
   request: id,

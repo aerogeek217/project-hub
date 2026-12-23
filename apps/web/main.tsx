@@ -19,7 +19,8 @@ import { type Destination, Planning } from "./Planning";
 import { ProjectPage } from "./Project";
 import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { Queue } from "./Queue";
-import { formPlace } from "./Requirements";
+import { ReportDialog } from "./Report";
+import { formPlace, useSendAny } from "./Requirements";
 import { Changes } from "./SessionBoard";
 import { Config, Options, Settings, settings } from "./Settings";
 import {
@@ -65,6 +66,7 @@ import "./discussions.css";
 import "./requirements.css";
 import "./levels.css";
 import "./release.css";
+import "./report.css";
 import { Boxes, Columns3, LayoutGrid, List, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -75,8 +77,16 @@ import { changeFor, type Patch, runBulk } from "../../packages/core/bulk";
 import { rowOf } from "../../packages/core/checks";
 import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { type NeedRow, needsByProject } from "../../packages/core/now";
+import {
+  type ReportKind,
+  type SavedReport,
+  savedAs,
+  saveLabel,
+  undoReport,
+} from "../../packages/core/report";
 import { requests } from "../../packages/core/requests";
 import { type BuiltInView, viewRows } from "../../packages/core/table";
+import { type EntryRow, nameOf, triageId } from "../../packages/core/triagePage";
 import { demo, load, loadPlanning, submit } from "./catalog";
 import { Editor } from "./Editor";
 
@@ -166,6 +176,11 @@ function App() {
   const [sort, setSort] = useState<Sort>(null);
   const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState<false | "new" | "current">(false);
+  /** The form for a bug or an idea, and the project it is for (B64). */
+  const [reporting, report] = useState<{ project: string; kind: ReportKind }>();
+  /** The same before the owner has said for which project. */
+  const [asking, ask] = useState<ReportKind>();
+  const sendsFor = useSendAny(projects ?? [], put);
   /**
    * Show agent work, one switch for the whole app (B59): off at every launch,
    * kept while the app is open, and passed to every page that lists work.
@@ -353,6 +368,13 @@ function App() {
   };
   /** Finished work nobody came for is among the agents' reviews, oldest first (B63). */
   const openLeft = ({ project, request }: LeftWaiting) => openRequest(project, request.id);
+  /** Triage, on one report or idea, or on those of one project (B64). */
+  const openTriage = (at: { id?: string; project?: string }) => {
+    if (page.kind === "inbox")
+      nav.replace({ kind: "inbox", tab: "triage", ...at, again: Date.now() });
+    else nav.go({ kind: "inbox", tab: "triage", ...at });
+  };
+  const openEntry = ({ id }: EntryRow) => openTriage({ id });
   // The owner's answers, with five seconds to undo each, on every page (B60).
   const answers = useAnswers({
     project: (id) => latest.current.find((p) => p.id === id),
@@ -368,22 +390,48 @@ function App() {
         if (form) nav.go({ kind: "project", id: p.id, ...form });
         else openItem(p, target.item);
       } else if ("requirement" in target) openRequirement(p, target.requirement);
+      else if ("entry" in target) openTriage({ id: triageId(p, target.entry) });
+      else if ("requirementFrom" in target)
+        nav.go({ kind: "project", id: p.id, write: { entry: target.requirementFrom } });
       else openRequest(p, target.request);
     },
     restart: start,
   });
+  /** Opens the form for the open project, or for the only one there is. Else the owner is asked. */
+  function startReport(kind: ReportKind) {
+    const p = current ?? (projects?.length === 1 ? projects[0] : undefined);
+    if (p) report({ project: p.id, kind });
+    else ask(kind);
+  }
+  /** Says in the bar what was saved, on whichever page the owner is, with Undo for as long as that shows. */
+  function reported({ project, id }: SavedReport, kind: ReportKind) {
+    put(project);
+    const name = nameOf(project, id);
+    const line = { id, projectId: project.id, open: { item: id, label: `Open ${name}` } };
+    const undo = async () => {
+      answers.say({ ...line, text: `Taking back ${name}…`, busy: true });
+      const { text, again } = await undoReport(sendsFor(project), id);
+      answers.say({ ...line, text, ...(again ? { undo: () => void undo() } : {}) });
+    };
+    answers.say({ ...line, text: savedAs(project, id, kind), undo: () => void undo() });
+  }
+  const reportOn = projects?.find((p) => p.id === reporting?.project);
   // Docs search covers the projects indexed this session and the open one, never every project.
   const openProjectId = page.kind === "project" ? page.id : undefined;
   const findDocs = useMemo(
     () => (docsBridge() ? (query: string) => searchDocs(query, openProjectId) : undefined),
     [openProjectId],
   );
-  /** A Now row opens its request: sessions on Sessions, ideas in their project, the rest in Requests. */
+  /**
+   * A Now row opens its request: sessions on Sessions, proposed requirements in their project,
+   * the rest in Requests, with reports and ideas under Triage.
+   */
   function openNeed(row: NeedRow) {
     if (row.kind === "session") nav.go({ kind: "agents", view: "sessions" });
     else if (row.kind === "triage") {
       const p = projects?.find((item) => item.id === row.projectId);
-      if (p) row.requirement ? openRequirement(p, row.requirement) : open(p);
+      if (p && row.requirement) openRequirement(p, row.requirement);
+      else if (p) openTriage(row.itemId ? { id: row.id } : { project: p.id });
     } else if (row.message && row.projectId) {
       const { discussion, id: message } = row.message;
       nav.go({ kind: "project", id: row.projectId, view: "discussions", discussion, message });
@@ -449,6 +497,12 @@ function App() {
   const commands: PaletteCommand[] = projects
     ? [
         { label: "New project", run: () => setEditing("new") },
+        ...(projects.length
+          ? (["bug", "idea"] as const).map((kind) => ({
+              label: saveLabel[kind],
+              run: () => startReport(kind),
+            }))
+          : []),
         { label: "Now", run: () => nav.home() },
         { label: "Projects", run: () => nav.home("projects") },
         { label: "Needs you", run: () => nav.home("needs") },
@@ -724,10 +778,13 @@ function App() {
                 nav={nav}
                 path={projectPath(current)}
                 needs={nowData.needs}
+                triage={nowData.triage}
                 left={nowData.left}
+                late={nowData.late}
                 now={tick}
                 openNeed={openNeed}
                 openLeft={openLeft}
+                openTriage={(row) => (row ? openEntry(row) : openTriage({ project: current.id }))}
                 projects={projects}
                 sync={
                   // Asked every four seconds, so half a minute without an answer is not chance.
@@ -749,6 +806,7 @@ function App() {
                 project={current}
                 update={put}
                 edit={() => setEditing("current")}
+                report={startReport}
                 access={activity.state}
               />
             </Changes.Provider>
@@ -775,15 +833,20 @@ function App() {
             projects={projects}
             inbox={inbox}
             rows={ownerRows}
+            triage={nowData.triage}
             left={nowData.left}
             refresh={adopt}
+            update={put}
             open={(p, item) => open(p, item ? "work" : undefined, item)}
+            openRequirement={openRequirement}
             openSessions={() => nav.go({ kind: "agents", view: "sessions" })}
             sessionsWaiting={demo ? 0 : needsYouCount(harness)}
             tab={page.tab ?? "all"}
             id={page.id}
             again={page.again}
-            choose={(tab) => nav.replace({ kind: "inbox", tab })}
+            only={page.project}
+            keep={(id) => nav.keep({ ...page, id })}
+            choose={(tab, project) => nav.replace({ kind: "inbox", tab, project })}
             crumbs={<Crumbs path={[home]} current="Requests" back={nav.back} />}
           />
         ) : page.kind === "now" ? (
@@ -798,6 +861,7 @@ function App() {
             crumbs={<Crumbs path={[]} current="Now" back={nav.canGoBack ? nav.back : undefined} />}
             openNeed={openNeed}
             openLeft={openLeft}
+            openEntry={openEntry}
             openProject={openProject}
             openItem={openItem}
             openRequirement={openRequirement}
@@ -854,6 +918,33 @@ function App() {
           openDoc={openDoc}
           openNote={openNote}
           openRequirement={openRequirement}
+        />
+      )}
+      {asking && projects && (
+        <Palette
+          projects={[]}
+          commands={projects.map((p) => ({
+            label: p.title,
+            hint: p.key ?? "",
+            run: () => report({ project: p.id, kind: asking }),
+          }))}
+          ask={asking === "bug" ? "Which project has the bug?" : "Which project is the idea for?"}
+          agentWork={agentWork}
+          close={() => ask(undefined)}
+          openProject={openProject}
+          openItem={openItem}
+        />
+      )}
+      {reporting && reportOn && (
+        <ReportDialog
+          project={reportOn}
+          kind={reporting.kind}
+          // The demo has no agents, and never hears who is connected.
+          places={{ standard: prefs.review, coordinator: demo ? false : activity.coordinator }}
+          sends={sendsFor(reportOn)}
+          close={() => report(undefined)}
+          saved={(done) => reported(done, reporting.kind)}
+          open={(item) => openItem(reportOn, item)}
         />
       )}
       {preferences && projects && (

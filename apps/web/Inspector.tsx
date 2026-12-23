@@ -12,6 +12,9 @@ import { stageFields } from "../../packages/core/preferences";
 import { agentMark, servedBy } from "../../packages/core/project";
 import { doneByWords } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
+import { takenIn, waitsInTriage } from "../../packages/core/tiers";
+import { reportedByWords } from "../../packages/core/triage";
+import { alsoReported, nameOf, triageEntryWords, triageRows } from "../../packages/core/triagePage";
 import {
   blockedBy,
   recheck,
@@ -25,12 +28,15 @@ import { copyText } from "./copy";
 import { ItemDiscussions } from "./Discussions";
 import { SessionDetails } from "./Harness";
 import { Markdown } from "./Markdown";
+import { BugPictures } from "./Pictures";
 import { StartLine } from "./Plans";
 import { Pulls } from "./Pulls";
-import { DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
+import { Also, DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
 import { Said } from "./Said";
 import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
+import { EntryStanding } from "./Triage";
+import { Connected } from "./Waiting";
 import { Role, roleValue, type Send } from "./WorkForm";
 
 export function Inspector({
@@ -76,6 +82,18 @@ export function Inspector({
     return () => clearInterval(timer);
   }, []);
   const { id, lease } = item;
+  // Whom it waits for in triage, as the Triage tab has it (B64).
+  const coordinator = useContext(Connected);
+  const waits = useMemo(
+    () =>
+      waitsInTriage(item)
+        ? triageRows([project], { standard: prefs.review, coordinator })
+            .flatMap((row) => (row.kind === "entry" ? [row] : []))
+            .find((row) => row.item.id === item.id)
+        : undefined,
+    [project, item, prefs.review, coordinator],
+  );
+  const named = (other: string) => nameOf(project, other);
   // An edit replaces every field. Stored-only values such as the hold stay out of it.
   const fields = fieldsOf(item);
   const keys = useMemo(() => itemKeys(project), [project]);
@@ -136,37 +154,12 @@ export function Inspector({
       <h2 ref={heading} tabIndex={-1}>
         {item.title}
       </h2>
-      {item.suggestion === "open" || item.suggestion === "dismissed" ? (
-        <div className="suggestion-row">
-          <span>
-            {item.suggestion === "open"
-              ? `Suggested by ${item.creator?.name ?? "an agent"} · waiting for you`
-              : "Dismissed · hidden from the project page and Plan"}
-          </span>
-          <button
-            type="button"
-            className="soft"
-            onClick={() => send({ type: "accept", id: item.id })}
-          >
-            {item.suggestion === "open" ? "Accept idea" : "Restore"}
-          </button>
-          {item.suggestion === "open" && (
-            <button
-              type="button"
-              className="text-link"
-              onClick={() => send({ type: "dismiss", id: item.id })}
-            >
-              Dismiss
-            </button>
-          )}
-        </div>
-      ) : (
-        (mark || item.creator) && (
-          <small className="quiet">
-            {mark ?? `Created by ${item.creator?.name} · ${item.creator?.kind.toLowerCase()}`}
-          </small>
-        )
+      {takenIn(item) && (mark || item.creator) && (
+        <small className="quiet">
+          {mark ?? `Created by ${item.creator?.name} · ${item.creator?.kind.toLowerCase()}`}
+        </small>
       )}
+      <EntryStanding project={project} item={item} row={waits} send={send} select={select} />
       {sessions.length > 0 && (
         <section className="inspector-sessions" aria-label="Linked sessions">
           <h3>{sessions.length === 1 ? "Session" : `Sessions · ${sessions.length}`}</h3>
@@ -200,6 +193,8 @@ export function Inspector({
       <ItemRequests project={project} item={item} now={now} />
       <Pulls project={project} items={[id]} now={now} />
       {item.description && <Markdown text={item.description} />}
+      <BugPictures project={project} item={id} />
+      <Also project={project} rows={alsoReported(project, [id])} />
       {openDiscussion && <ItemDiscussions project={project} item={id} open={openDiscussion} />}
       <div className="pair">
         <label>
@@ -503,10 +498,18 @@ export function Inspector({
             work.item.id === id && (
               <article key={revision}>
                 <small>
-                  v{revision} · {entryWords(work)}
+                  v{revision} · <Said text={triageEntryWords(work, named) ?? entryWords(work)} />
                   {work.unchecked && ", not checked by you"} · {author({ actor, agent, session })}
-                  {work.doneBy && <Said text={doneByWords(work.doneBy)} />} ·{" "}
-                  {new Date(at).toLocaleString()}
+                  {work.doneBy && (
+                    <Said
+                      text={
+                        work.type === "triage"
+                          ? `. ${reportedByWords(work.doneBy)}`
+                          : doneByWords(work.doneBy)
+                      }
+                    />
+                  )}{" "}
+                  · {new Date(at).toLocaleString()}
                 </small>
                 {work.raise?.decide && <PlainText text={work.raise.decide.question} />}
                 <p>

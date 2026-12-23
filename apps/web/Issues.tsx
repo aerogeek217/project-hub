@@ -8,6 +8,7 @@ import { holdText } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import { agentMark } from "../../packages/core/project";
 import { rollupOf, rollupWords } from "../../packages/core/rollup";
+import { awayWords } from "../../packages/core/triagePage";
 import { blockedBy, localDay, workspace } from "../../packages/core/work";
 import { load, openedAt, submitWork } from "./catalog";
 import { HoldMark } from "./Hold";
@@ -15,7 +16,7 @@ import { Inspector } from "./Inspector";
 import { Config, Mark, Options } from "./Settings";
 import { AgentWorkSwitch } from "./Shell";
 import { WorkForm } from "./WorkForm";
-import { messages } from "./Workspace";
+import { messages, refusedWith } from "./Workspace";
 
 function person(i: Item) {
   return i.assignee ? `${i.assignee.name} · ${i.assignee.kind}` : "";
@@ -158,7 +159,7 @@ export function Issues({
         // As on a project's own page: a question, a hold or a reservation names itself.
         const named =
           "id" in action && action.id ? refusalText(p, action.id, result.reason) : undefined;
-        say(named ?? messages[result.reason]);
+        say(named ?? refusedWith(action, result));
         return false;
       }
       refresh(projects.map((x) => (x.id === p.id ? result.project : x)));
@@ -379,6 +380,7 @@ export function Issues({
                             <HoldMark hold={r.hold} title={i.hold} />
                             {r.blocked && " · Blocked"}
                             {(r.agent ?? r.rollup) && ` · ${r.agent ?? r.rollup}`}
+                            {awayWords(i) && ` · ${awayWords(i)}`}
                           </small>
                         </td>
                         <td>

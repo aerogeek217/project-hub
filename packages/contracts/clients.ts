@@ -1,8 +1,17 @@
 import { z } from "zod";
 import { discussionKinds, discussionWrites, madeId, watching } from "./discussionActions";
-import { concernList, line, option, prose, requestLimits, textLimits } from "./requests";
+import {
+  concernList,
+  helperNamed,
+  line,
+  option,
+  prose,
+  requestLimits,
+  textLimits,
+  visible,
+} from "./requests";
 import { requirementFor } from "./requirements";
-import { candidate, resources } from "./work";
+import { candidate, resources, triageOutcomes } from "./work";
 
 const id = z.uuid();
 /** An item ID or its issue key, such as PS-12 (ADR 0029). The owner resolves keys in scope. */
@@ -83,11 +92,26 @@ export const operations = {
     note: note.optional(),
     dependencies: ref.array().max(64).optional(),
   }),
-  /** Suggest an idea for the owner to accept or dismiss (ADR 0027). */
+  /** Suggest something the product could do. It waits in triage like an `issue` (ADR 0027). */
   idea: z.strictObject({
     expectedRevision: write.expectedRevision,
     title: z.string().trim().min(1).max(160),
     note: note.optional(),
+  }),
+  /**
+   * Answer a report or an idea in triage (H37, B64, ADR 0063): `accept` it, `under` other work or
+   * alone, `merge` it `into` work that covers it, `park` or `drop` it, or put it `back`. `leave`
+   * leaves it to the owner. It is the same call at every level: where agents don't decide, Hub
+   * keeps it as advice. What goes with what, and who may, core says in words.
+   */
+  triage: z.strictObject({
+    ...write,
+    outcome: z.enum(triageOutcomes).optional(),
+    into: ref.optional(),
+    under: ref.optional(),
+    note: visible(textLimits.note).optional(),
+    leave: z.boolean().optional(),
+    doneBy: helperNamed.optional(),
   }),
   /**
    * `resources` declares what this claim will write, replacing the issue's list (B72).
@@ -339,7 +363,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 19;
+export const toolsLevel = 20;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

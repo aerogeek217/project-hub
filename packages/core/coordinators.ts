@@ -7,6 +7,7 @@ import { type Judged, levelFor, levelSays, partDelegated } from "./levels";
 import {
   deliveredNow,
   forCoordinator,
+  helperNameWrong,
   isCheck,
   isSpot,
   keptForOwner,
@@ -24,6 +25,7 @@ import {
 } from "./requests";
 import { lastPieceIn } from "./requirements";
 import { agentTasks } from "./tiers";
+import { mergedKeys, triageFirst } from "./triageSays";
 import { openSession, projectSessions } from "./workSession";
 
 /*
@@ -78,18 +80,30 @@ export const waitsSays = {
 /**
  * The words of a row with what goes with them (B63): the check to name in any of those writes,
  * so that it is never left out, and for work whose time is over, that whoever returns it has to
- * see to that as well. `late` is what `timeLeft` says.
+ * see to that as well. `late` is what `timeLeft` says. `merged` has the keys of what was merged
+ * into the work, which whoever closes it checks as well (B64).
  */
 export const saysTo = (
   what: keyof typeof waitsSays,
   request: string | undefined,
   late?: "over" | "ended",
+  merged: readonly string[] = [],
 ) =>
   [
     waitsSays[what],
+    ...(merged.length && !leaves.has(what) ? [mergedSays(merged)] : []),
     ...(request ? [`Pass request: ${request}.`] : []),
     ...(late && !what.startsWith("own") ? [lateSays[late]] : []),
   ].join(" ");
+/** What the reply to a close by an agent says of `unchecked`, whether or not Hub picked it for the owner. */
+export const closedSays =
+  "Closed on your check, which counts. unchecked only means that the owner hasn't looked at it.";
+/** With these an agent hands on its own work, and has nothing to check. */
+const leaves = new Set<keyof typeof waitsSays>(["ownElsewhere", "ownHandOver"]);
+export function mergedSays([first, ...rest]: readonly string[]) {
+  const what = rest.length ? `${first} and ${rest.length} more were` : `${first} was`;
+  return `${what} merged into this, so check that too: inspect gives the text under alsoReported.`;
+}
 /** What a return needs besides, or nobody could claim the work to correct it (PH-4). */
 export const lateSays = {
   over: "Its time is over, so if you return it, also give it more with assign, or nobody can claim it.",
@@ -146,6 +160,7 @@ export function waitsFor(
     (keptForOwner(item, who) && !!leftToOwner(p, item));
   const by = deliveredBy(p, item);
   const late = timeLeft(p, item, new Date(now));
+  const merged = mergedKeys(p, item, items);
   const r = open.find(forCoordinator);
   if (r) {
     const helped = agents && sentIt(p, item, who);
@@ -160,27 +175,31 @@ export function waitsFor(
         : agents
           ? "close"
           : "small";
-    const says = saysTo(what, r.id, late);
+    const says = saysTo(what, r.id, late, merged);
     return { at: r.at, request: r.id, by, ...(own ? { own: true as const } : {}), says };
   }
   const claimed = item.lease && Date.parse(item.lease.until) > now;
   if (!agents || own || owners || claimed) return undefined;
   const sent = open.some((one) => one.kind === "verify" && one.via === "review");
-  return sent ? { at: open[0]?.at ?? "", by, says: saysTo("first", undefined, late) } : undefined;
+  return sent
+    ? { at: open[0]?.at ?? "", by, says: saysTo("first", undefined, late, merged) }
+    : undefined;
 }
 /**
  * What an agent is told about an item: what to do about it when it waits for a coordinator and
- * this agent can be one, else what its level means for this agent.
+ * this agent can be one, or when it is in triage or was put away from there (B64), else what its
+ * level means for this agent. `connected` is whether any agent with full access is there.
  */
 export function agentSays(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
   standard: ReviewSetting | undefined,
-  reader: { agent: string; client: string; full: boolean; now: number },
+  reader: { agent: string; client: string; full: boolean; now: number; connected?: boolean },
 ) {
   const waits = reader.full ? waitsFor(p, item, items, standard, reader) : undefined;
-  return waits?.says ?? levelSays(p, item, items, standard, reader);
+  const says = waits?.says ?? triageFirst(p, item, items, standard, reader);
+  return says ?? levelSays(p, item, items, standard, reader);
 }
 
 /**
@@ -230,16 +249,6 @@ export const helperWords = {
   taken:
     "Give the helper a name that nobody could take for the owner, for Hub, for a coordinator or for you.",
 } as const;
-/** A name as it reads, whatever its capitals, spaces and signs. */
-const spelled = (name: string) =>
-  name
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-const notHelpers = new Set(["i", "self"]);
-/** Words that mean Hub, the owner, an agent that coordinates or the reader, anywhere in a name. */
-const notInNames = new Set(["hub", "owner", "coordinator", "you", "me", "myself"]);
 /**
  * Why an agent can't close this work on its word that a helper did it, or undefined when it
  * can say so. Hub can't see a helper, since it has the connection and the session of the agent
@@ -251,8 +260,6 @@ export function helperWrong(p: Project, item: Item, who: Who, helper: string) {
   if (!ownWork(p, item, who)) return helperWords.known;
   // Before anything was sent, the close itself says to send it with a review first.
   if (deliveredNow(p, item.id) && !sentIt(p, item, who)) return helperWords.others;
-  const name = spelled(helper);
-  if (name === spelled(who.agent)) return helperWords.self;
-  const taken = notHelpers.has(name) || name.split(" ").some((word) => notInNames.has(word));
-  return taken ? helperWords.taken : undefined;
+  const wrong = helperNameWrong(helper, who.agent);
+  return wrong && helperWords[wrong];
 }

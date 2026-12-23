@@ -487,11 +487,10 @@ test("the line about waiting work counts nothing as free that stays with the own
 test("work that was put away as an idea and still waits says why it shows (B63)", () => {
   for (const to of ["hands-on", "delegated"] as const) {
     const { b } = delegated([]);
-    // An idea the owner put away, which an agent finished all the same.
+    // An idea the owner put away, which an agent finished all the same, as it could before B64.
     const idea = b.act({ ...issue("Label the knob"), suggest: true } as WorkInput, asBuilder);
     b.act({ type: "dismiss", id: idea });
-    b.move(idea, { stage: "Doing" }, asBuilder);
-    const request = b.deliver(idea);
+    const request = b.early(idea, () => b.deliver(idea));
     expect(b.request(request).for).toEqual({ kind: "Coordinator" });
     expect(b.item(idea).suggestion).toBe("dismissed");
     if (to === "hands-on") level(b, to);
@@ -900,7 +899,7 @@ test("the words promise only what is built (B63)", () => {
     expect(levelMeans[other]).not.toMatch(/\bplans?\b/i);
   expect(spotEvery).toBe(5);
   expect(levelMeans.delegated).toBe(
-    "An agent that coordinates the others checks finished work first, then closes it or sends it back. You see it afterwards, and Hub picks about one in five of the pieces it closes for you to look at.",
+    "An agent that coordinates the others checks finished work first, then closes it or sends it back. You see it afterwards, and Hub picks about one in five of the pieces it closes for you to look at. It also decides on what is reported. Ideas worth building, proposed requirements and your own ideas still come to you.",
   );
   expect(sameMeans(undefined)).toBe("That is Checkpoints now.");
   expect(sameMeans(standard("hands-on"))).toBe("That is Hands-on now.");

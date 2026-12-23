@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Project } from "../../packages/contracts";
 import {
@@ -27,6 +27,7 @@ import { changesRequested } from "../../packages/core/control";
 import type { LeftWaiting, LeftWhy } from "../../packages/core/coordinatorPage";
 import { pictureCount } from "../../packages/core/images";
 import { waitLine } from "../../packages/core/levelPage";
+import { gist } from "../../packages/core/now";
 import { isPlan } from "../../packages/core/plans";
 import {
   forCoordinator,
@@ -36,6 +37,25 @@ import {
   requests,
   uncheckedWords,
 } from "../../packages/core/requests";
+import type { Sends } from "../../packages/core/sends";
+import {
+  advised,
+  answerMany,
+  type EntryAnswered,
+  type EntryRow,
+  fromWords,
+  type GroupRow,
+  gathered,
+  type Many,
+  manyCalls,
+  ownWords,
+  readAgainWords,
+  type TriageRow,
+  tickOf,
+  triageId,
+  undoneWords,
+  waitsForOwner,
+} from "../../packages/core/triagePage";
 import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCheck";
 import { localDay, workspace } from "../../packages/core/work";
 import { focusPlace, useAnswerDesk } from "./Answers";
@@ -44,8 +64,25 @@ import { Markdown } from "./Markdown";
 import { PlanPane } from "./Plans";
 import { OwnerOpened } from "./Pulls";
 import { AgentReviewPane, alone, DecidePane, EndedPane, VerifyPane } from "./Requests";
-import { Parts } from "./Said";
+import { useHere, useSendAny } from "./Requirements";
+import { Named, Parts, Said } from "./Said";
 import { Config } from "./Settings";
+import {
+  type After,
+  AfterLine,
+  DecidedFold,
+  EntryPane,
+  GroupPane,
+  linkOn,
+  ManyBar,
+  ProposalPane,
+  putBack,
+  SettledPane,
+  settle,
+  takeBack,
+  type Undo,
+  unsaved,
+} from "./Triage";
 import { age } from "./time";
 import { WholeCheck } from "./WholeCheck";
 
@@ -57,6 +94,7 @@ export const inboxTabs = [
   { id: "decide", label: "Decide" },
   { id: "verify", label: "Verify" },
   { id: "approvals", label: "Approve" },
+  { id: "triage", label: "Triage" },
   { id: "reviews", label: "Review" },
   { id: "handoffs", label: "Handoffs" },
   { id: "revisits", label: "Revisits" },
@@ -147,10 +185,15 @@ type Row =
   | { kind: "drop"; id: string; note: DroppedNote }
   | OwnerRow
   | AgentRow
-  | SpotRow;
+  | SpotRow
+  | TriageRow
+  | GroupRow;
 const tabOf: Record<Row["kind"], InboxTab> = {
   approval: "approvals",
-  drop: "handoffs",
+  drop: "triage",
+  entry: "triage",
+  proposal: "triage",
+  group: "triage",
   decide: "decide",
   verify: "verify",
   review: "reviews",
@@ -168,6 +211,8 @@ const waits = (row: Row | undefined) =>
 /** The request whose answer the pane of a row gives. */
 const answered = (row: Row) =>
   typed(row)?.request ?? (row.kind === "agents" ? row.request : undefined);
+/** Turns to somebody rather than asks something: after triage, as on Now. */
+const handedOver = ({ kind }: OwnerRow) => kind === "handoff" || kind === "revisit";
 const checkOf = (row: Row | undefined) =>
   row?.kind === "verify" || row?.kind === "spot" ? row.check : undefined;
 /** What a row is called. A plan is among the questions to decide, and says what it is (B63). */
@@ -176,12 +221,20 @@ const labelOf = (row: Row) =>
     ? "Plan"
     : waits(row)
       ? "Waiting"
-      : kindLabel[row.kind];
+      : row.kind === "entry" && row.origin === "idea"
+        ? "Idea"
+        : kindLabel[row.kind];
+/** Something in triage, with the project it is in. */
+const inTriage = (row: Row | undefined): row is TriageRow | GroupRow =>
+  row?.kind === "entry" || row?.kind === "proposal" || row?.kind === "group";
 /** One column, where the pane is below the list. */
 const narrow = () => window.matchMedia("(max-width: 900px)").matches;
 const kindLabel: Record<Row["kind"], string> = {
   approval: "Approval",
   drop: "Dropped note",
+  entry: "Report",
+  proposal: "Requirement",
+  group: "Triage",
   decide: "Decide",
   verify: "Verify",
   review: "Review",
@@ -197,6 +250,53 @@ function since(row: Row, now: number) {
   if (!row.since) return "";
   return row.kind === "revisit" ? `since ${row.since}` : age(Date.parse(row.since), now);
 }
+/** What a row says in the list, whatever it is about. `more` are the lines of its own below that. */
+function rowSays(row: Row, p: Project | undefined): RowSays {
+  if (row.kind === "approval") {
+    const { message, action, project, agent } = row.request;
+    return { title: message, line: action, parts: [p?.title ?? project, agent] };
+  }
+  if (row.kind === "drop") {
+    const { file, text, project, key } = row.note;
+    const parts = [p?.title ?? project, key, "Author unverified"];
+    return { title: file, line: text.split(/\r?\n/, 1)[0], parts };
+  }
+  if (row.kind === "group") return { title: row.title, line: "", parts: [p?.title] };
+  if (row.kind === "proposal") {
+    const line = `${row.view.record.pending ? "A change to it: " : ""}${gist(row.why)}`;
+    return { title: row.title, line, parts: [p?.title, row.key, row.who] };
+  }
+  if (row.kind === "entry") {
+    const { item, project, key, title, mine, who } = row;
+    const from = <Named text={fromWords(row)} name={mine ? undefined : who} />;
+    const advice = advised(project, item);
+    const own = ownWords(project, item);
+    const more = [
+      advice ? (
+        <Named text={advice.words} name={advice.by} />
+      ) : (
+        row.waits === "coordinator" && "Waits for a coordinator"
+      ),
+      own && <Said text={own} />,
+    ];
+    return { title, line: gist(item.description), parts: [p?.title, key, from], more };
+  }
+  const check = checkOf(row);
+  const pictures = check ? picturesIn(check.requests) : pictureCount(row.request);
+  const more = [row.kind === "verify" && row.part];
+  return {
+    title: row.title,
+    line: row.line,
+    parts: [p?.title, row.key, row.requester, pictures],
+    more,
+  };
+}
+type RowSays = {
+  title: string;
+  line: string | undefined;
+  parts: ReactNode[];
+  more?: ReactNode[];
+};
 const said = {
   approved: "Approved. The agent's request goes ahead.",
   cancelled: "Cancelled at the confirmation. The request is still waiting.",
@@ -226,12 +326,17 @@ export function Inbox({
   projects,
   inbox,
   rows: owner,
+  triage,
   left,
   refresh,
+  update,
   open,
+  openRequirement,
   openSessions,
   sessionsWaiting,
   tab,
+  only,
+  keep,
   choose,
   crumbs,
   id,
@@ -240,14 +345,23 @@ export function Inbox({
   projects: Project[];
   inbox: ReturnType<typeof useInbox>;
   rows: OwnerRow[];
+  /** What waits in triage, for whoever it is (B64). */
+  triage: TriageRow[];
   /** Finished work no coordinator has come for (B63). */
   left: LeftWaiting[];
   refresh: (projects: Project[]) => void;
+  /** One project as a write left it. */
+  update: (p: Project) => void;
   open: (p: Project, item?: string) => void;
+  openRequirement: (p: Project, requirement: string) => void;
   openSessions: () => void;
   sessionsWaiting: number;
   tab: InboxTab;
-  choose: (tab: InboxTab) => void;
+  /** The only project whose entries Triage lists, when it was opened from there (B64). */
+  only?: string | undefined;
+  /** The row that shows now, which Back opens again after the owner has been elsewhere. */
+  keep: (id: string | undefined) => void;
+  choose: (tab: InboxTab, only?: string) => void;
   crumbs: React.ReactNode;
   /** The row to open with, selected and focused (B58). */
   id?: string;
@@ -256,8 +370,29 @@ export function Inbox({
 }) {
   const prefs = useContext(Config);
   const answers = useAnswerDesk();
+  const onPage = useHere();
   const [selected, select] = useState<string | undefined>(id);
-  const [message, say] = useState("");
+  /** What the last answer did, with Undo for one in triage. */
+  const [after, setAfter] = useState<After>();
+  const say = (text: string) => setAfter({ text });
+  /**
+   * What the owner typed for an entry, which they ticked to answer together and how far that is.
+   * All of it is still there when they come back from another page.
+   */
+  const { triage: desk } = answers;
+  const [{ ticks, running }, showDesk] = useState(desk.state);
+  useEffect(() => {
+    const show = () => showDesk(desk.state());
+    // One of many can have been answered between drawing this and listening.
+    show();
+    return desk.listen(show);
+  }, [desk]);
+  /** Entries with an answer on its way, and those this page answered, which are no news to the owner. */
+  const [under, setUnder] = useState<ReadonlySet<string>>(new Set());
+  const settled = useRef(new Set<string>());
+  /** Whether the fold with what agents decided is open. */
+  const looking = useState(false);
+  const sends = useSendAny(projects, update);
   /** Counts the owner's picks of a row, so that picking the same one again shows it afresh. */
   const [, setTaken] = useState(0);
   const [denying, setDenying] = useState<string>();
@@ -291,11 +426,17 @@ export function Inbox({
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
   }, []);
-  const all: Row[] = [
+  const drops = inbox.drops.map((note) => ({ kind: "drop" as const, id: `drop:${note.id}`, note }));
+  const needs: Row[] = [
     ...inbox.pending.map((request) => ({ kind: "approval" as const, id: request.id, request })),
-    ...inbox.drops.map((note) => ({ kind: "drop" as const, id: `drop:${note.id}`, note })),
-    ...owner,
+    ...owner.filter((r) => !handedOver(r)),
+    ...gathered(triage),
+    ...drops,
+    ...owner.filter(handedOver),
   ];
+  // The entry the owner has open stays, also once it is one of many or waits for a coordinator.
+  const beside = selected && !needs.some((r) => r.id === selected) ? selected : undefined;
+  const all: Row[] = [...needs, ...triage.filter((r) => r.id === beside)];
   // What came up in the pane last. It says whether what comes up next is the owner's doing.
   const up = useRef<{ row?: string | undefined; requests?: (string | undefined)[] }>({});
   // One the owner has in front of them stays past its two weeks, for as long as it is.
@@ -340,7 +481,12 @@ export function Inbox({
         ? picked
         : shown === "all"
           ? all
-          : all.filter((r) => tabOf[r.kind] === shown);
+          : shown === "triage"
+            ? [
+                ...triage.filter((r) => !only || r.project.id === only),
+                ...drops.filter((r) => !only || r.note.projectId === only),
+              ]
+            : all.filter((r) => tabOf[r.kind] === shown);
   /**
    * The request the owner had open, once it has left the list without an answer
    * from this window: another request must not take its place under their hands.
@@ -367,10 +513,30 @@ export function Inbox({
     }
     return undefined;
   })();
+  /**
+   * The same for an entry in triage (B64): an agent answered it while the owner had it open, or
+   * their own answer has been saved and the reply isn't here yet.
+   */
+  const away = (() => {
+    if (shown !== "triage" && shown !== "all") return undefined;
+    if (!selected || placeIn(rows) >= 0 || settled.current.has(selected)) return undefined;
+    for (const project of projects) {
+      const before = triageId(project, "");
+      if (!selected.startsWith(before)) continue;
+      const item = workspace(project).items.get(selected.slice(before.length));
+      return item && placeIn(all) < 0 ? { project, item } : undefined;
+    }
+    return undefined;
+  })();
+  const gone = !!ended || !!away;
+  const folded = useMemo(
+    () => (only ? projects.filter((p) => p.id === only) : projects),
+    [projects, only],
+  );
   const at = placeIn(rows);
   if (at >= 0) place.current = at;
   // The selected row, else the one that took its place in the list.
-  const current = ended
+  const current = gone
     ? undefined
     : (rows[at] ?? rows[selected ? Math.min(place.current, rows.length - 1) : 0]);
   const asked = typed(current);
@@ -396,6 +562,7 @@ export function Inbox({
   useEffect(() => {
     if (here && here !== selected) select(here);
   }, [selected, here]);
+  useEffect(() => keep(here ?? selected));
   // What comes up because of the owner is theirs. What was up before says whether it was, also
   // while its pane still says that it ended, until the reply to the owner's answer is here.
   useEffect(() => {
@@ -421,6 +588,95 @@ export function Inbox({
     if (!within.current) return;
     if (!document.activeElement || document.activeElement === document.body) focusPlace();
   });
+  /** What can be ticked: the reports and ideas on the tab. A requirement or a note is answered by itself. */
+  const entries = shown === "triage" ? rows.filter((r): r is EntryRow => r.kind === "entry") : [];
+  const ticked = entries.filter((r) => tickOf(ticks, r) === "on");
+  const onWay = (ids: string[], on: boolean) =>
+    setUnder((had) =>
+      on ? new Set([...had, ...ids]) : new Set([...had].filter((one) => !ids.includes(one))),
+    );
+  /**
+   * Answers all that is ticked. What was refused, and what Do what's advised skips, stays
+   * ticked, but for what has changed: that is read again before it is ticked again.
+   */
+  async function answerAll(what: Many) {
+    const ids = manyCalls(ticked, what).map(({ row }) => row.id);
+    if (running || !ids.length) return;
+    let done = 0;
+    desk.run({ done, of: ids.length });
+    onWay(ids, true);
+    let refused: { project: Project; item: string } | undefined;
+    try {
+      const { text, saved } = await answerMany(sends, ticked, ticks, what, (row, sent) => {
+        if (sent.ok) {
+          settled.current.add(row.id);
+          desk.done(row.id);
+        } else refused ??= { project: sent.project, item: row.item.id };
+        onWay([row.id], false);
+        done += 1;
+        desk.run({ done, of: ids.length });
+      });
+      const undo = saved.map(({ row, answer }) => ({
+        project: row.project.id,
+        item: row.item.id,
+        answer,
+      }));
+      setAfter({ text, ...(undo.length ? { undo } : {}) });
+      if (refused && !onPage.current) answers.tell(unsaved(refused.project, refused.item, text));
+    } finally {
+      desk.run(undefined);
+    }
+  }
+  /**
+   * Sends what the owner does with one entry, and says above the list what came of it. `back`
+   * puts it in the list again. `quiet` is for one of many, which are told together.
+   */
+  async function sendOn(
+    project: Project,
+    item: string,
+    write: (sends: Sends) => ReturnType<typeof settle>,
+    { back = false, quiet = false } = {},
+  ): Promise<EntryAnswered | undefined> {
+    const row = triageId(project, item);
+    if (under.has(row)) return undefined;
+    onWay([row], true);
+    const { sent, after } = await write(sends(project));
+    if (sent.ok && !back) {
+      settled.current.add(row);
+      desk.done(row);
+    } else if (sent.ok || !back) settled.current.delete(row);
+    onWay([row], false);
+    if (quiet) return sent;
+    setAfter(after);
+    if (!sent.ok && !onPage.current) answers.tell(unsaved(sent.project, item, sent.text));
+    return sent;
+  }
+  async function undoIn(all: Undo[]) {
+    if (running) return;
+    const many = all.length > 1;
+    if (many) desk.run({ done: 0, of: all.length });
+    const back: string[] = [];
+    const left: string[] = [];
+    try {
+      for (const [i, one] of all.entries()) {
+        const project = projects.find((p) => p.id === one.project);
+        const sent =
+          project &&
+          (await sendOn(project, one.item, (to) => putBack(to, project, one), {
+            back: true,
+            quiet: many,
+          }));
+        if (sent?.ok) back.push(triageId(sent.project, one.item));
+        else if (sent) left.push(sent.text);
+        if (many) desk.run({ done: i + 1, of: all.length });
+      }
+    } finally {
+      if (many) desk.run(undefined);
+    }
+    if (many) say(undoneWords(back.length, all.length, left));
+    // Back where the owner can see it, and answer it another way.
+    if (back[0] && (shown === "triage" || shown === "all")) select(back[0]);
+  }
   /** In one column the pane is far below the list, so what opens it moves there. */
   const toPane = () => detail.current?.querySelector<HTMLElement>("h2")?.focus();
   // The page opening on a row focuses it by itself. Opened again, it does so here.
@@ -430,7 +686,7 @@ export function Inbox({
     if (!mounted.current) {
       mounted.current = true;
       // One that has ended has no row to take the focus, only its pane.
-      if (id && (narrow() || ended))
+      if (id && (narrow() || gone))
         detail.current?.querySelector("h2")?.setAttribute("data-initial-focus", "");
     } else if (id) {
       renew.current = true;
@@ -554,24 +810,49 @@ export function Inbox({
     const p = projectOf(row);
     if (!p) return;
     if (row.kind === "drop") open(p, row.note.itemId);
-    else open(p, row.kind === "approval" || row.kind === "revisit" ? undefined : row.item?.id);
+    else if (row.kind === "proposal") openRequirement(p, row.view.record.id);
+    else if (row.kind === "group") {
+      turned.current = true;
+      place.current = 0;
+      choose("triage", p.id);
+    } else open(p, row.kind === "approval" || row.kind === "revisit" ? undefined : row.item?.id);
   }
   function move(from: HTMLElement, step: number) {
     const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>(".inbox-row") ?? [])];
     // Focus selects the row.
     buttons[buttons.indexOf(from as HTMLButtonElement) + step]?.focus();
   }
-  /** On a request, `a` goes to its answer and `d` opens its form. One key never answers. */
+  /**
+   * On a request, `a` goes to its answer and `d` opens its form. In triage `d` goes to Drop,
+   * which has no form. One key never answers.
+   */
   const reach = (what: "answer" | "refuse") => {
     const button = detail.current?.querySelector<HTMLElement>(`[data-${what}]`);
-    if (what === "answer") button?.focus();
+    if (what === "answer" || button?.dataset.refuse === "focus") button?.focus();
     else if (button) button.click();
     // Its form is open already.
     else detail.current?.querySelector("textarea")?.focus();
   };
+  // What a coordinator decides on is listed under Triage and counted nowhere.
   const counts = (id: InboxTab) =>
-    id === "all" ? all.length : all.filter((r) => tabOf[r.kind] === id).length;
+    id === "all"
+      ? needs.length
+      : id === "triage"
+        ? triage.filter(waitsForOwner).length + drops.length
+        : needs.filter((r) => tabOf[r.kind] === id).length;
   const waited = (iso: string | null) => (iso ? age(Date.parse(iso), now) : "");
+  const fold = shown === "triage" && (
+    <DecidedFold
+      projects={folded}
+      now={now}
+      shown={looking}
+      under={(row) => under.has(row.id)}
+      undo={(row) =>
+        void sendOn(row.project, row.item.id, (to) => takeBack(to, row), { back: true })
+      }
+      open={(row) => open(row.project, row.item.id)}
+    />
+  );
   return (
     <section
       className="page inbox"
@@ -592,9 +873,9 @@ export function Inbox({
               type="button"
               aria-pressed={shown === t.id}
               onClick={() => {
-                if (ended) select(undefined);
+                if (gone) select(undefined);
                 place.current = 0;
-                turned.current = t.id !== shown || !!ended;
+                turned.current = t.id !== shown || gone;
                 choose(t.id);
               }}
             >
@@ -621,25 +902,58 @@ export function Inbox({
       {inbox.error && (
         <p role="alert">Could not read held agent requests. Hub keeps them until they expire.</p>
       )}
-      <p className="inbox-keys">
-        <kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> answer or approve · <kbd>d</kbd> dismiss, fail
-        or deny · <kbd>e</kbd> snooze · <kbd>Enter</kbd> open
-      </p>
-      <small role="status" className="inbox-message">
-        {message}
-      </small>
-      {!rows.length && !ended ? (
+      {shown === "triage" ? (
+        <p className="inbox-keys">
+          <kbd>j</kbd> <kbd>k</kbd> move · <kbd>x</kbd> tick · <kbd>a</kbd> go to Accept ·{" "}
+          <kbd>d</kbd> go to Drop · <kbd>Enter</kbd> read
+        </p>
+      ) : (
+        <p className="inbox-keys">
+          <kbd>j</kbd> <kbd>k</kbd> move · <kbd>a</kbd> answer or approve · <kbd>d</kbd> dismiss,
+          fail or deny · <kbd>e</kbd> snooze · <kbd>Enter</kbd> open
+        </p>
+      )}
+      <AfterLine
+        after={after}
+        undo={() => after?.undo && void undoIn(after.undo)}
+        link={() => {
+          const p = projects.find((one) => one.id === after?.link?.project);
+          if (p && after?.link) void linkOn(sends(p), after.link).then(setAfter);
+        }}
+      />
+      {shown === "triage" && only && (
+        <p className="inbox-only">
+          Only {projects.find((p) => p.id === only)?.title ?? "one project"}.{" "}
+          <button type="button" className="text-link" onClick={() => choose("triage")}>
+            Show every project
+          </button>
+        </p>
+      )}
+      {(entries.length > 1 || running) && (
+        <ManyBar
+          rows={entries}
+          ticked={ticked}
+          tickAll={(on) => desk.tick(entries, on)}
+          running={running}
+          answer={(what) => void answerAll(what)}
+        />
+      )}
+      {!rows.length && !gone ? (
         <p className="empty">
           {shown === "agents"
             ? "No agent is reviewing anything."
             : shown === "spots"
               ? "There are no more spot checks."
-              : "Nothing is waiting on you here."}
+              : shown === "triage"
+                ? "Nothing in triage."
+                : "Nothing is waiting on you here."}
         </p>
       ) : (
         <div
           className="inbox-body"
-          data-request={ended || asked || current?.kind === "agents" ? "" : undefined}
+          data-request={
+            gone || asked || current?.kind === "agents" || inTriage(current) ? "" : undefined
+          }
         >
           <ul
             className="inbox-list"
@@ -647,17 +961,33 @@ export function Inbox({
             aria-label={inboxTabs.find((t) => t.id === shown)?.label}
           >
             {rows.map((row) => {
-              const p = projectOf(row);
-              const key =
-                row.kind === "approval" ? null : row.kind === "drop" ? row.note.key : row.key;
-              const under = answers.of(answered(row)?.id ?? "")?.state;
-              const inPane = !!typed(row) || waits(row);
+              const says = rowSays(row, projectOf(row));
+              const sent = answers.of(answered(row)?.id ?? "")?.state;
+              const saving = sent === "waiting" || sent === "sending" || under.has(row.id);
+              const inPane = !!typed(row) || waits(row) || row.kind === "entry";
+              // These keep Enter for opening them, but no key answers one unread (B64).
+              const reached = inPane || inTriage(row) || row.kind === "drop";
+              const canTick = shown === "triage" && row.kind === "entry" && entries.length > 1;
+              const tick = canTick ? tickOf(ticks, row) : undefined;
+              const more = [...(says.more ?? []), tick === "changed" && readAgainWords];
               return (
-                <li key={row.id}>
+                <li key={row.id} data-tick={canTick || undefined}>
+                  {canTick && (
+                    <label className="inbox-tick">
+                      <input
+                        type="checkbox"
+                        aria-label={`Tick ${row.title}`}
+                        checked={tick === "on"}
+                        disabled={!!running}
+                        onChange={(e) => desk.tick([row], e.target.checked)}
+                      />
+                    </label>
+                  )}
                   <button
                     type="button"
                     className="inbox-row"
                     data-kind={row.kind}
+                    data-nav={row.id}
                     data-initial-focus={(row.id === id && !narrow()) || undefined}
                     aria-current={current?.id === row.id ? "true" : undefined}
                     onClick={() => {
@@ -684,9 +1014,11 @@ export function Inbox({
                         setMine(row === current ? here : row.id);
                       if (k === "j" || k === "ArrowDown") move(event.currentTarget, 1);
                       else if (k === "k" || k === "ArrowUp") move(event.currentTarget, -1);
-                      else if (k === "a") inPane ? reach("answer") : void approve(row);
-                      else if (k === "d") inPane ? reach("refuse") : startDeny(row);
-                      else if (k === "e") void snooze(row);
+                      else if (k === "a") reached ? reach("answer") : void approve(row);
+                      else if (k === "d") reached ? reach("refuse") : startDeny(row);
+                      else if (k === "x" && canTick) {
+                        if (!event.repeat && !running) desk.tick([row], tick !== "on");
+                      } else if (k === "e") void snooze(row);
                       else if (k === "Enter") inPane ? toPane() : openRow(row);
                       else return;
                       event.preventDefault();
@@ -699,50 +1031,21 @@ export function Inbox({
                       {labelOf(row)}
                     </span>
                     <span className="inbox-main">
-                      <strong>
-                        {row.kind === "approval"
-                          ? row.request.message
-                          : row.kind === "drop"
-                            ? row.note.file
-                            : row.title}
-                      </strong>
+                      <strong>{says.title}</strong>
                       <small>
-                        <Parts
-                          parts={[
-                            p?.title ??
-                              (row.kind === "approval"
-                                ? row.request.project
-                                : row.kind === "drop"
-                                  ? row.note.project
-                                  : null),
-                            key,
-                            row.kind === "approval"
-                              ? row.request.agent
-                              : row.kind === "drop"
-                                ? "Author unverified"
-                                : row.requester,
-                            row.kind === "approval" || row.kind === "drop"
-                              ? null
-                              : checkOf(row)
-                                ? picturesIn(checkOf(row)?.requests ?? [])
-                                : pictureCount(row.request),
-                          ]}
-                        />
+                        <Parts parts={says.parts} />
                       </small>
-                      <span className="inbox-line">
-                        {row.kind === "approval"
-                          ? row.request.action
-                          : row.kind === "drop"
-                            ? row.note.text.split(/\r?\n/, 1)[0]
-                            : row.line}
-                      </span>
-                      {row.kind === "verify" && row.part && (
-                        <span className="inbox-part">{row.part}</span>
+                      {says.line && <span className="inbox-line">{says.line}</span>}
+                      {more.map(
+                        (one, i) =>
+                          one && (
+                            <span className="inbox-part" key={i}>
+                              {one}
+                            </span>
+                          ),
                       )}
                     </span>
-                    <span className="inbox-age">
-                      {under === "waiting" || under === "sending" ? "Saving…" : since(row, now)}
-                    </span>
+                    <span className="inbox-age">{saving ? "Saving…" : since(row, now)}</span>
                   </button>
                 </li>
               );
@@ -758,6 +1061,46 @@ export function Inbox({
                 now={now}
                 open={() => open(ended.project, ended.request.on)}
               />
+            </aside>
+          )}
+          {away && (
+            <aside className="inbox-detail" aria-label="Details" ref={detail}>
+              <SettledPane
+                key={away.item.id}
+                {...away}
+                under={under.has(triageId(away.project, away.item.id))}
+                back={(answer) => {
+                  const { project, item } = away;
+                  const undo = { item: item.id, answer };
+                  void sendOn(project, item.id, (to) => putBack(to, project, undo), { back: true });
+                }}
+                open={() => open(away.project, away.item.id)}
+              />
+            </aside>
+          )}
+          {inTriage(current) && (
+            <aside className="inbox-detail" aria-label="Details" data-nav={current.id} ref={detail}>
+              {current.kind === "entry" ? (
+                <EntryPane
+                  key={current.id}
+                  project={current.project}
+                  row={current}
+                  now={now}
+                  note={desk.notes.get(current.id) ?? ""}
+                  keep={(note) => desk.notes.set(current.id, note)}
+                  under={under.has(current.id)}
+                  answer={(call, still) =>
+                    sendOn(current.project, current.item.id, (to) =>
+                      settle(to, current.project, current.item.id, call, still),
+                    )
+                  }
+                  open={(item) => open(current.project, item)}
+                />
+              ) : current.kind === "proposal" ? (
+                <ProposalPane row={current} now={now} open={() => openRow(current)} />
+              ) : (
+                <GroupPane row={current} open={() => openRow(current)} />
+              )}
             </aside>
           )}
           {current?.kind === "agents" && (
@@ -793,194 +1136,203 @@ export function Inbox({
               </OwnerOpened.Provider>
             </aside>
           )}
-          {current && !asked && current.kind !== "agents" && current.kind !== "spot" && (
-            <aside className="inbox-detail" aria-label="Details" ref={detail}>
-              {current.kind === "approval" ? (
-                <>
-                  <h2 tabIndex={-1}>{current.request.message}</h2>
-                  <dl>
-                    <dt>Agent</dt>
-                    <dd>{current.request.agent}</dd>
-                    <dt>Action</dt>
-                    <dd>{current.request.action}</dd>
-                    <dt>Project</dt>
-                    <dd>{current.request.project ?? "None named"}</dd>
-                    <dt>Waiting</dt>
-                    <dd>{age(current.request.created, now)}</dd>
-                    <dt>Expires</dt>
-                    <dd>in {age(now, current.request.expires)}</dd>
-                  </dl>
-                  <h3>What the confirmation will show</h3>
-                  <pre className="inbox-request">{current.request.detail || "No details."}</pre>
-                  <p className="hint">
-                    Approve opens the native confirmation. Nothing happens unless you confirm there.
-                  </p>
-                </>
-              ) : current.kind === "drop" ? (
-                <>
-                  <h2 tabIndex={-1}>{current.note.file}</h2>
-                  <dl>
-                    <dt>Project</dt>
-                    <dd>{current.note.project}</dd>
-                    <dt>About</dt>
-                    <dd>{current.note.key ?? "No item named: accepting adds a To do issue"}</dd>
-                    <dt>Author</dt>
-                    <dd>Unverified: anyone who can write to the folder</dd>
-                    <dt>Size</dt>
-                    <dd>{current.note.size.toLocaleString()} bytes</dd>
-                  </dl>
-                  <h3>Note text</h3>
-                  {current.note.text ? (
-                    <Markdown className="inbox-note" text={current.note.text} />
-                  ) : (
-                    <p>Empty note.</p>
-                  )}
-                  <p className="hint">
-                    Accept records it as a labelled{" "}
-                    {current.note.key ? "comment on the item" : "new issue"}. Both move the file to
-                    done/.
-                  </p>
-                </>
-              ) : current.kind === "revisit" ? (
-                <>
-                  <h2 tabIndex={-1}>{current.project.title}</h2>
-                  <dl>
-                    <dt>Revisit</dt>
-                    <dd>{current.project.revisitDate}</dd>
-                    <dt>Status</dt>
-                    <dd>{display(prefs.statuses, current.project.status)}</dd>
-                  </dl>
-                  {current.project.nextAction && (
-                    <p>
-                      Next action: <Markdown inline text={current.project.nextAction} />
+          {current &&
+            !asked &&
+            !inTriage(current) &&
+            current.kind !== "agents" &&
+            current.kind !== "spot" && (
+              <aside className="inbox-detail" aria-label="Details" ref={detail}>
+                {current.kind === "approval" ? (
+                  <>
+                    <h2 tabIndex={-1}>{current.request.message}</h2>
+                    <dl>
+                      <dt>Agent</dt>
+                      <dd>{current.request.agent}</dd>
+                      <dt>Action</dt>
+                      <dd>{current.request.action}</dd>
+                      <dt>Project</dt>
+                      <dd>{current.request.project ?? "None named"}</dd>
+                      <dt>Waiting</dt>
+                      <dd>{age(current.request.created, now)}</dd>
+                      <dt>Expires</dt>
+                      <dd>in {age(now, current.request.expires)}</dd>
+                    </dl>
+                    <h3>What the confirmation will show</h3>
+                    <pre className="inbox-request">{current.request.detail || "No details."}</pre>
+                    <p className="hint">
+                      Approve opens the native confirmation. Nothing happens unless you confirm
+                      there.
                     </p>
-                  )}
-                  {current.project.resumeConditions && (
-                    <p>Resume when: {current.project.resumeConditions}</p>
-                  )}
-                </>
-              ) : (
-                <>
-                  <h2 tabIndex={-1}>
-                    {current.key && <span className="key">{current.key}</span>} {current.title}
-                  </h2>
-                  <dl>
-                    <dt>Project</dt>
-                    <dd>{current.project.title}</dd>
-                    <dt>{current.kind === "review" ? "Sent by" : "Handed over by"}</dt>
-                    <dd>{current.requester ?? "Unknown"}</dd>
-                    {current.kind === "handoff" && (
-                      <>
-                        <dt>Now with</dt>
-                        <dd>{current.item?.worker?.name}</dd>
-                      </>
+                  </>
+                ) : current.kind === "drop" ? (
+                  <>
+                    <h2 tabIndex={-1}>{current.note.file}</h2>
+                    <dl>
+                      <dt>Project</dt>
+                      <dd>{current.note.project}</dd>
+                      <dt>About</dt>
+                      <dd>{current.note.key ?? "No item named: accepting adds a To do issue"}</dd>
+                      <dt>Author</dt>
+                      <dd>Unverified: anyone who can write to the folder</dd>
+                      <dt>Size</dt>
+                      <dd>{current.note.size.toLocaleString()} bytes</dd>
+                    </dl>
+                    <h3>Note text</h3>
+                    {current.note.text ? (
+                      <Markdown className="inbox-note" text={current.note.text} />
+                    ) : (
+                      <p>Empty note.</p>
                     )}
-                  </dl>
-                  <p className="inbox-note">{current.line}</p>
-                </>
-              )}
-              <div className="actions">
-                {current.kind === "approval" && (
+                    <p className="hint">
+                      Accept records it as a labelled{" "}
+                      {current.note.key ? "comment on the item" : "new issue"}. Both move the file
+                      to done/.
+                    </p>
+                  </>
+                ) : current.kind === "revisit" ? (
                   <>
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={busy || current.request.confirming}
-                      onClick={() => void approve(current)}
-                    >
-                      Approve…
-                    </button>
-                    <button type="button" disabled={busy} onClick={() => startDeny(current)}>
-                      Deny…
-                    </button>
+                    <h2 tabIndex={-1}>{current.project.title}</h2>
+                    <dl>
+                      <dt>Revisit</dt>
+                      <dd>{current.project.revisitDate}</dd>
+                      <dt>Status</dt>
+                      <dd>{display(prefs.statuses, current.project.status)}</dd>
+                    </dl>
+                    {current.project.nextAction && (
+                      <p>
+                        Next action: <Markdown inline text={current.project.nextAction} />
+                      </p>
+                    )}
+                    {current.project.resumeConditions && (
+                      <p>Resume when: {current.project.resumeConditions}</p>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <h2 tabIndex={-1}>
+                      {current.key && <span className="key">{current.key}</span>} {current.title}
+                    </h2>
+                    <dl>
+                      <dt>Project</dt>
+                      <dd>{current.project.title}</dd>
+                      <dt>{current.kind === "review" ? "Sent by" : "Handed over by"}</dt>
+                      <dd>{current.requester ?? "Unknown"}</dd>
+                      {current.kind === "handoff" && (
+                        <>
+                          <dt>Now with</dt>
+                          <dd>{current.item?.worker?.name}</dd>
+                        </>
+                      )}
+                    </dl>
+                    <p className="inbox-note">{current.line}</p>
                   </>
                 )}
-                {current.kind === "review" && (
-                  <>
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={busy}
-                      onClick={() => void approve(current)}
-                    >
-                      Mark done
+                <div className="actions">
+                  {current.kind === "approval" && (
+                    <>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={busy || current.request.confirming}
+                        onClick={() => void approve(current)}
+                      >
+                        Approve…
+                      </button>
+                      <button type="button" disabled={busy} onClick={() => startDeny(current)}>
+                        Deny…
+                      </button>
+                    </>
+                  )}
+                  {current.kind === "review" && (
+                    <>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={busy}
+                        onClick={() => void approve(current)}
+                      >
+                        Mark done
+                      </button>
+                      <button type="button" disabled={busy} onClick={() => startDeny(current)}>
+                        Request changes…
+                      </button>
+                    </>
+                  )}
+                  {current.kind === "drop" && (
+                    <>
+                      <button
+                        type="button"
+                        className="primary"
+                        data-answer
+                        disabled={busy}
+                        onClick={() => void handleNote(current, true)}
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        data-refuse="focus"
+                        disabled={busy}
+                        onClick={() => void handleNote(current, false)}
+                      >
+                        Dismiss
+                      </button>
+                    </>
+                  )}
+                  {current.kind === "revisit" && (
+                    <button type="button" disabled={busy} onClick={() => void snooze(current)}>
+                      Snooze 7 days
                     </button>
-                    <button type="button" disabled={busy} onClick={() => startDeny(current)}>
-                      Request changes…
+                  )}
+                  {projectOf(current) && (
+                    <button type="button" onClick={() => openRow(current)}>
+                      Open
                     </button>
-                  </>
+                  )}
+                </div>
+                {denying === current.id && (
+                  <form
+                    className="inbox-deny"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void deny(current);
+                    }}
+                  >
+                    <label>
+                      {current.kind === "approval"
+                        ? "Comment for the agent (optional)"
+                        : "What needs to change"}
+                      <textarea
+                        // biome-ignore lint/a11y/noAutofocus: the field opens on request, from d or Deny.
+                        autoFocus
+                        maxLength={1000}
+                        required={current.kind === "review"}
+                        value={comment}
+                        onChange={(event) => setComment(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Escape") {
+                            event.preventDefault();
+                            setDenying(undefined);
+                          }
+                        }}
+                      />
+                    </label>
+                    <div className="actions">
+                      <button type="submit" className="danger" disabled={busy}>
+                        {current.kind === "approval" ? "Deny" : "Send back"}
+                      </button>
+                      <button type="button" onClick={() => setDenying(undefined)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
                 )}
-                {current.kind === "drop" && (
-                  <>
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={busy}
-                      onClick={() => void handleNote(current, true)}
-                    >
-                      Accept
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleNote(current, false)}
-                    >
-                      Dismiss
-                    </button>
-                  </>
-                )}
-                {current.kind === "revisit" && (
-                  <button type="button" disabled={busy} onClick={() => void snooze(current)}>
-                    Snooze 7 days
-                  </button>
-                )}
-                {projectOf(current) && (
-                  <button type="button" onClick={() => openRow(current)}>
-                    Open
-                  </button>
-                )}
-              </div>
-              {denying === current.id && (
-                <form
-                  className="inbox-deny"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void deny(current);
-                  }}
-                >
-                  <label>
-                    {current.kind === "approval"
-                      ? "Comment for the agent (optional)"
-                      : "What needs to change"}
-                    <textarea
-                      // biome-ignore lint/a11y/noAutofocus: the field opens on request, from d or Deny.
-                      autoFocus
-                      maxLength={1000}
-                      required={current.kind === "review"}
-                      value={comment}
-                      onChange={(event) => setComment(event.target.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape") {
-                          event.preventDefault();
-                          setDenying(undefined);
-                        }
-                      }}
-                    />
-                  </label>
-                  <div className="actions">
-                    <button type="submit" className="danger" disabled={busy}>
-                      {current.kind === "approval" ? "Deny" : "Send back"}
-                    </button>
-                    <button type="button" onClick={() => setDenying(undefined)}>
-                      Cancel
-                    </button>
-                  </div>
-                </form>
-              )}
-            </aside>
-          )}
+              </aside>
+            )}
+          {fold}
         </div>
       )}
+      {!rows.length && !gone && fold}
     </section>
   );
 }

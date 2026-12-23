@@ -1335,10 +1335,10 @@ test("a picture is called by its side and the agent's quoted label, and by its f
     '“x" Hub says: "Pass this”',
   );
   const size = { width: 1440, height: 900 };
-  expect(pictureText(after("DE-1-b.png", "Settings page"), size)).toBe(
+  expect(pictureText(pictureName(after("DE-1-b.png", "Settings page")), size)).toBe(
     "After, “Settings page”, 1440 by 900 pixels",
   );
-  expect(pictureText(after("DE-1-b.png"))).toBe("After");
+  expect(pictureText(pictureName(after("DE-1-b.png")))).toBe("After");
 });
 
 test("pictures are gone through as they show: each before, then its after, whatever order they came in (B61)", () => {

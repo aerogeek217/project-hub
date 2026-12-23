@@ -440,7 +440,8 @@ export function applyDiscussion(
   const action = {
     type: "create" as const,
     fields,
-    ...(creator ? { creator, suggest: true as const } : {}),
+    // An agent's says that something needs doing, so it is a report (B64).
+    ...(creator ? { creator, suggest: true as const, origin: "report" as const } : {}),
   };
   const work = { requestId, projectId, expectedRevision, action };
   return { entry, project: applyWork(p, work, client, now, creator?.name, write.judged) };

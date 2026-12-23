@@ -19,7 +19,7 @@ import { workCommand } from "../contracts/work";
 import { applyChange, Conflict } from "../core";
 import { imported, recordRemote } from "../core/discovery";
 import { applyDiscussion } from "../core/discussions";
-import { keptOf } from "../core/images";
+import { keptOf, picturesOn } from "../core/images";
 import { PrefixTaken, suggestPrefix } from "../core/keys";
 import { applyLaunch } from "../core/launches";
 import { promoteWrong, spotEvery } from "../core/levels";
@@ -27,7 +27,6 @@ import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { empty } from "../core/operations";
 import { preparePlan, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
-import { requests } from "../core/requests";
 import { applyWork, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
 import { budget, ledgerSchema } from "./ledger";
@@ -299,9 +298,10 @@ function sameDiscussion(payload: string) {
   return JSON.stringify([client.split("/")[0], { ...cmd, item: cmd.item?.fields }]);
 }
 /**
- * A work command as it arrived, with the images Hub read for it added. Nobody
- * sends an image's folder or digest, so a command that brings any is refused,
- * whoever sent it, and so is `keep`, which comes only with its bytes (B61).
+ * A work command as it arrived, with the images Hub read for it added, or wrote for
+ * a bug the owner reports (B64). Nobody sends an image's folder or digest, so a
+ * command that brings any is refused, whoever sent it, and so is `keep`, which
+ * comes only with its bytes (B61).
  */
 function workOf(input: unknown, agent?: string, images?: readonly Image[]) {
   const cmd = workCommand.parse(input);
@@ -310,7 +310,8 @@ function workOf(input: unknown, agent?: string, images?: readonly Image[]) {
   if ("images" in action && action.images)
     throw refused("invalid", "Only Hub names images in a write, from the files it read.");
   if (!images?.length) return cmd;
-  if (action.type !== "review" && action.type !== "ask") throw new WorkError("invalid");
+  if (action.type !== "review" && action.type !== "ask" && action.type !== "create")
+    throw new WorkError("invalid");
   return workCommand.parse({ ...cmd, action: { ...action, images } });
 }
 /**
@@ -328,10 +329,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 34)
+    if (typeof initial === "number" && initial >= 1 && initial < 35)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 34)
+    if (typeof initial !== "number" || initial < 13 || initial > 35)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -366,7 +367,8 @@ export async function openCatalog(
         v !== 31 &&
         v !== 32 &&
         v !== 33 &&
-        v !== 34
+        v !== 34 &&
+        v !== 35
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -422,7 +424,10 @@ export async function openCatalog(
       if (typeof v === "number" && v < 33) db.exec(shareIndex);
       // Schema 34: how much the owner checks (B63), no table change. A v33 build would
       // skip a Hands-on level it found and check less than the owner asked.
-      if (v !== 34) db.exec("PRAGMA user_version=34");
+      // Schema 35: a parked item, what became of a report or an idea, and the owner's
+      // pictures of a bug (B64), no table change. A v34 build can't read "parked" or a
+      // `triage` entry, and would fail on the first project that has one.
+      if (v !== 35) db.exec("PRAGMA user_version=35");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {
@@ -589,6 +594,7 @@ export async function openCatalog(
             current: r.current === 1,
           })),
       preferences: readPreferences,
+      coordinator,
       /** `agent` names who writes, or is undefined for the owner, as in `work` (B63). */
       configure(input: unknown, agent: string | undefined) {
         return transaction(db, () => {
@@ -686,7 +692,9 @@ export async function openCatalog(
       ledger: budget(db),
       /**
        * `check` refuses a new request by throwing; a replayed one skips it (B59).
-       * `images` are those Hub read for this write. A command can't bring its own (B61).
+       * `images` are those Hub read for this write (B61), or wrote for it (B64). A command
+       * can't bring its own. `full` says that the agent has full access. Without it what it
+       * decides in triage is kept as advice (B64).
        */
       work(
         input: unknown,
@@ -694,6 +702,7 @@ export async function openCatalog(
         agent?: string,
         check?: (p: Project) => void,
         images?: readonly Image[],
+        full = false,
       ) {
         const cmd = workOf(input, agent, images);
         const payload = JSON.stringify([client, cmd]);
@@ -713,6 +722,7 @@ export async function openCatalog(
             standard: prefs.review,
             pick: agent !== undefined && drawn(),
             coordinator: agent !== undefined && coordinator(),
+            full,
           });
           // A composed write stores every entry, and the items it creates ahead
           // of its own, a Fail's bug or a Pass's follow-ups, meet the same
@@ -1074,12 +1084,12 @@ export async function openCatalog(
         });
       },
       /**
-       * Keeps an image a request names, for the owner: its entry and its bytes in
-       * one write (B61). A retry returns the first result and looks at no bytes.
-       * Keeping the same bytes again adds no entry, and mends their file if it is
-       * missing or damaged. The file goes in before the entry is committed, so a
-       * write that fails after that leaves a whole file no entry names, which
-       * backups carry without harm.
+       * Keeps an image a request names (B61), or a bug the owner reported (B64), for
+       * the owner: its entry and its bytes in one write. A retry returns the first
+       * result and looks at no bytes. Keeping the same bytes again adds no entry, and
+       * mends their file if it is missing or damaged. The file goes in before the entry
+       * is committed, so a write that fails after that leaves a whole file no entry
+       * names, which backups carry without harm.
        */
       keep(input: unknown, bytes: Uint8Array) {
         const cmd = workCommand.parse(input);
@@ -1097,7 +1107,7 @@ export async function openCatalog(
           if (
             already?.artifact === artifact &&
             already.type === type &&
-            requests(current).get(request)?.on === action.id
+            picturesOn(current, request)?.on === action.id
           ) {
             writeKept(path, already, bytes);
             return current;

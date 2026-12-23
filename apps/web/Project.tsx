@@ -24,6 +24,7 @@ import {
   servedBy,
   stageText,
 } from "../../packages/core/project";
+import { type ReportKind, saveLabel } from "../../packages/core/report";
 import { openOn } from "../../packages/core/requests";
 import {
   mapsRequirements,
@@ -36,6 +37,7 @@ import { requirementKey, requirements } from "../../packages/core/requirements";
 import { facts, rollUp, rollupWords, tasksOf } from "../../packages/core/rollup";
 import { openWork } from "../../packages/core/shell";
 import { issueStandard } from "../../packages/core/standard";
+import type { EntryRow, TriageRow } from "../../packages/core/triagePage";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { Artwork } from "./Artwork";
@@ -52,7 +54,6 @@ import {
   NextUp,
   PlanView,
   QuickAdd,
-  Triage,
   useAct,
   useFocus,
 } from "./Focus";
@@ -91,15 +92,11 @@ import {
   type ProjectView,
 } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
+import { TriageSection } from "./Triage";
 import { LeftLine } from "./Waiting";
 import { Workspace } from "./Workspace";
 
 type ProjectPageState = Extract<Page, { kind: "project" }>;
-/** The requirements work serves by their keys, such as "PS-R1, PS-R2" (B62). */
-const servedKeys = (project: Project, item: Item) =>
-  servedBy(project, item)
-    .map((view) => requirementKey(project, view))
-    .join(", ");
 /** Chips shown per area before "n more" opens the whole area. */
 const chipsShown = 12;
 /** Needs shown in the strip before a link to the rest on Now. */
@@ -119,10 +116,13 @@ export function ProjectPage({
   nav,
   path,
   needs,
+  triage,
   left,
+  late,
   now,
   openNeed,
   openLeft,
+  openTriage,
   projects,
   sync,
   agentWork,
@@ -131,6 +131,7 @@ export function ProjectPage({
   promotion,
   showPlanning,
   edit,
+  report,
   update,
   access,
 }: {
@@ -140,12 +141,18 @@ export function ProjectPage({
   path: Crumb[];
   /** Needs you across projects, as the header and Now count them; the strip shows this project's. */
   needs: NeedRow[];
+  /** What waits in triage, for whoever it is, across projects (B64). */
+  triage: TriageRow[];
   /** Finished work no coordinator has come for, across projects (B63). */
   left: LeftWaiting[];
+  /** Reports and ideas no coordinator has come for (B64). */
+  late: EntryRow[];
   /** The clock the header and Now share. */
   now: number;
   openNeed: (row: NeedRow) => void;
   openLeft: (first: LeftWaiting) => void;
+  /** Opens the Triage tab on this project's entries, or on one of them. */
+  openTriage: (row?: EntryRow) => void;
   /** All of them, for a discussion shared between two (PH-14). */
   projects: readonly Project[];
   /** When Hub last answered this window, in the app (PH-5). */
@@ -157,6 +164,8 @@ export function ProjectPage({
   promotion?: PlanningEntry;
   showPlanning: (dest: Destination) => void;
   edit: () => void;
+  /** Opens the form to report a bug here or add an idea (B64). */
+  report: (kind: ReportKind) => void;
   update: (p: Project) => void;
   /** Open grants, and a count of agents' writes, for what is kept outside the project (PH-13). */
   access?: AccessState;
@@ -271,6 +280,19 @@ export function ProjectPage({
           </small>
         </Crumbs>
         <ChecksButton project={project} standard={prefs.review} update={update} />
+        <div className="report-buttons">
+          {(["bug", "idea"] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              className="soft"
+              aria-haspopup="dialog"
+              onClick={() => report(kind)}
+            >
+              {saveLabel[kind]}
+            </button>
+          ))}
+        </div>
       </div>
       {view ? (
         <>
@@ -283,10 +305,13 @@ export function ProjectPage({
           page={page}
           nav={nav}
           needs={needs}
+          triage={triage}
           left={left}
+          late={late}
           now={now}
           openNeed={openNeed}
           openLeft={openLeft}
+          openTriage={openTriage}
           openItem={openItem}
           sync={sync}
           agentWork={agentWork}
@@ -304,10 +329,13 @@ function Overview({
   page,
   nav,
   needs,
+  triage: queue,
   left,
+  late,
   now,
   openNeed,
   openLeft,
+  openTriage,
   openItem,
   sync,
   agentWork,
@@ -319,10 +347,13 @@ function Overview({
   page: ProjectPageState;
   nav: Navigation;
   needs: NeedRow[];
+  triage: TriageRow[];
   left: LeftWaiting[];
+  late: EntryRow[];
   now: number;
   openNeed: (row: NeedRow) => void;
   openLeft: (first: LeftWaiting) => void;
+  openTriage: (row?: EntryRow) => void;
   openItem: (item: string) => void;
   sync?: Sync | undefined;
   agentWork: boolean;
@@ -361,6 +392,10 @@ function Overview({
   );
   const needCounts = useMemo(() => requirementCounts(project), [project]);
   const proposals = useMemo(() => waitingProposals(project), [project]);
+  const reported = useMemo(
+    () => queue.flatMap((r) => (r.kind === "entry" && r.project.id === project.id ? [r] : [])),
+    [queue, project],
+  );
   const notes = useMemo(() => requirementNotes(project), [project]);
   const triage = useRef<HTMLHeadingElement>(null);
   const [saved, setSaved] = useState("");
@@ -372,6 +407,7 @@ function Overview({
   const chosenArea =
     !chosenItem && !view && page.area ? (data.areas.find((a) => a.id === page.area) ?? null) : null;
   const note = write?.note ? workspace(project).documents.get(write.note) : undefined;
+  const entry = write?.entry ? items.get(write.entry) : undefined;
   const nextNote = write?.rest ? notes[notes.findIndex((n) => n.id === write.note) + 1] : undefined;
   const areaTitle = new Map<string, string>();
   for (const a of data.areas) for (const i of a.items) areaTitle.set(i.id, a.title);
@@ -398,9 +434,9 @@ function Overview({
     const { requirement, area } = page;
     const back = requirement ? { requirement } : area ? { area } : {};
     const before = nav.previous();
-    // The form for a note that was open in Docs goes back to that note.
-    if (write?.note && !write.rest && before?.kind === "project" && before.view === "docs")
-      nav.back();
+    // The form for a note that was open in Docs goes back to that note, and one for an entry to that.
+    const docs = before?.kind === "project" && before.view === "docs";
+    if ((write?.note && !write.rest && docs) || (write?.entry && before)) nav.back();
     else if (write?.change && requirement) choose(back, spot.change(requirement));
     else if (write)
       choose(
@@ -444,7 +480,7 @@ function Overview({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [chosen]);
-  // An idea to triage is on this page already: go to it rather than away.
+  // The first few to triage are on this page already: go to one rather than away.
   function openHere(row: NeedRow) {
     if (row.kind === "triage") {
       const { itemId, requirement } = row;
@@ -587,12 +623,12 @@ function Overview({
           <aside className="map-detail" aria-label="Selected">
             {write && (view || !page.requirement) ? (
               <RequirementForm
-                key={`${page.requirement ?? "new"}:${write.change ?? ""}:${write.note ?? ""}`}
+                key={`${page.requirement ?? "new"}:${write.change ?? ""}:${write.note ?? write.entry ?? ""}`}
                 project={project}
                 form={
                   view
                     ? { view, change: write.change }
-                    : { note, capability: chosenArea?.epic?.id ?? null }
+                    : { note, entry, capability: chosenArea?.epic?.id ?? null }
                 }
                 epics={data.areas.flatMap((a) => a.epic ?? [])}
                 send={send}
@@ -687,14 +723,20 @@ function Overview({
       <div className="project-next">
         {/* Proposals are read whole, so Triage takes a row of its own, first, while there are any. */}
         {proposals.length === 0 && next}
-        <Triage
+        <TriageSection
           key="triage"
-          data={data}
-          keys={keys}
-          work={work}
+          project={project}
+          rows={reported}
+          late={late.filter((r) => r.project.id === project.id)}
+          now={now}
+          sends={send}
           heading={triage}
+          open={openTriage}
+          openAll={() => openTriage()}
+          openItem={openItem}
           proposed={proposals.length}
-          proposals={
+          openNeed={(id) => choose({ requirement: id })}
+          proposals={(say) => (
             <Proposals
               project={project}
               list={proposals}
@@ -705,14 +747,13 @@ function Overview({
                 const change = one.record.state === "proposed" ? {} : { change: true as const };
                 choose({ requirement: one.record.id, write: change });
               }}
-              open={(id) => choose({ requirement: id })}
+              say={say}
               heading={triage}
             />
-          }
-          serves={(item) => servedKeys(project, item)}
+          )}
         />
         {proposals.length > 0 && next}
-        <Ideas key="ideas" data={data} />
+        <Ideas key="ideas" data={data} open={openItem} />
       </div>
       {links}
     </div>

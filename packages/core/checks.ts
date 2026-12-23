@@ -35,7 +35,7 @@ import {
   requirements,
   requirementWords,
 } from "./requirements";
-import { agentTasks, perProject } from "./tiers";
+import { agentTasks, perProject, setAside } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
 /**
@@ -216,7 +216,8 @@ const allFound = perProject((p) => {
  * The bugs earlier checks of this work filed, oldest first. A bug is known by
  * the check that found it, so one moved under other work still shows. A Pass is
  * one write, and a bug on hold, blocked or moved would refuse the whole of it,
- * so those are named as staying open instead of offered.
+ * so those are named as staying open instead of offered. So is one that was put
+ * away or parked, which nobody means to do as things stand (B64).
  */
 export function foundBugs(p: Project, r: Request): FoundBugs {
   const { items, closed, ...all } = allFound(p);
@@ -226,6 +227,11 @@ export function foundBugs(p: Project, r: Request): FoundBugs {
   const stays: FoundBugs["stays"] = [];
   for (const item of found) {
     if (item.stage === "Done") continue;
+    if (setAside(item)) {
+      const parked = item.suggestion === "parked";
+      stays.push({ item, why: parked ? "Parked, stays open" : "Put away, stays that way" });
+      continue;
+    }
     const why = item.hold
       ? "On hold"
       : blockedBy(item, items).length
@@ -664,6 +670,22 @@ function levelSet(
   const cleared = area ? `${area} no longer has its own setting` : "same as your other projects";
   return `You set how much you check: ${own ?? cleared}`;
 }
+const answers = {
+  accept: "Accepted",
+  merge: "Merged",
+  park: "Parked",
+  drop: "Dropped",
+  back: "Put back in triage",
+} as const;
+/** What was decided on a report or an idea, or what an agent would do with it (B64). */
+function triagedWords(triage: NonNullable<Extract<WorkEvent, { item: Item }>["triage"]>) {
+  const { outcome, into, advice, left } = triage;
+  if (into?.type === "requirement") return "Made a requirement";
+  if (!advice) return outcome ? answers[outcome] : "Triage";
+  const would = outcome && `dvice to ${outcome} it`;
+  if (!left) return would ? `A${would}` : "Advice";
+  return would ? `Left to you, with a${would}` : "Left to you";
+}
 /**
  * What a history entry is called where the owner reads the activity: requests in words, the
  * rest by type. `items` has the titles, for an entry about an area.
@@ -679,6 +701,7 @@ export function entryWords(work: WorkEvent, items?: ReadonlyMap<string, Item>): 
     if (outcome === "ended") return "Left to you";
     return outcome === "dismissed" ? "Question dismissed" : "Answer";
   }
+  if (work.type === "triage" && work.triage) return triagedWords(work.triage);
   if (work.type === "keep") return "Picture kept";
   if (work.type === "ownerCheck")
     return work.item.ownerCheck ? "You'll check this yourself" : "Your check mark was cleared";

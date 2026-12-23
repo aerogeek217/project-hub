@@ -2,9 +2,9 @@ import type { Project } from "../contracts";
 import type { Item, ReviewSetting, WorkEvent } from "../contracts/work";
 import { itemKeys } from "./keys";
 import { levelFor, planOn } from "./levels";
-import { changed, goAheadIn, isPlan, marks, planAsk, planChoice, takesPlans } from "./plans";
+import { aside, changed, goAheadIn, isPlan, marks, planAsk, planChoice, takesPlans } from "./plans";
 import { type Author, drawsNothing, listed, quoted, type Request, requests } from "./requests";
-import { isAgentTask } from "./tiers";
+import { isAgentTask, setAside, takenIn, waitsInTriage } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
 /**
@@ -45,7 +45,7 @@ export function planCovers(p: Project, r: Request): Item[] {
     // Neither an agent's own step, which goes by the work it is for, also one that comes later,
     // nor what the owner hasn't taken in.
     if (isAgentTask(p, item)) return false;
-    if (item.suggestion === "open" || item.suggestion === "dismissed") return false;
+    if (!takenIn(item)) return false;
     const { state, on } = goAheadIn(then, item, items);
     return state === "approved" && on === r.on;
   });
@@ -81,15 +81,15 @@ function* writesTo(p: Project, id: string) {
 }
 const reworded = (was: Item | undefined, is: Item) =>
   was?.title !== is.title || was.description !== is.description;
-const isOver = (item: Item | undefined) =>
-  item?.stage === "Done" || item?.suggestion === "dismissed";
 /**
  * What a write that leaves a plan or a go-ahead behind did, after who did it: "changed SY-12".
  * When it did none of the rest, an agent took away something the work was waiting for.
  */
 function deed(was: Item | undefined, is: Item, key: string) {
-  if (isOver(is) && !isOver(was))
-    return is.suggestion === "dismissed" ? `put ${key} away` : `finished ${key}`;
+  if (aside(is) && !aside(was)) {
+    if (waitsInTriage(is)) return `put ${key} back in triage`;
+    return setAside(is) ? `put ${key} away` : `finished ${key}`;
+  }
   if (reworded(was, is)) return `changed ${key}`;
   return was?.parent !== is.parent ? `moved ${key}` : `changed what ${key} waits for`;
 }
@@ -105,7 +105,7 @@ function endedSince(p: Project, r: Request) {
   let said: string | undefined;
   for (const { revision, by, was, is } of writesTo(p, r.on)) {
     const byAgent = by.actor === "Agent";
-    const over = isOver(is) && !isOver(was);
+    const over = aside(is) && !aside(was);
     const ends = over || (byAgent && changed(was, is)) || freed.has(revision);
     if (revision <= r.revision || !ends) continue;
     said = `${byAgent ? `${by.agent ?? "an agent"} has` : "you've"} ${deed(was, is, nameOf(p, r.on))}`;

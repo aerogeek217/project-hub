@@ -4,7 +4,7 @@ import type { Item } from "../contracts/work";
 import { awaitingDecision, focus, waiting } from "./focus";
 import type { SessionHold } from "./harness";
 import { itemKeys } from "./keys";
-import { agentTasks, ownerOf } from "./tiers";
+import { agentTasks, ownerOf, takenIn } from "./tiers";
 import { blockedBy, localDay, revisit, workspace } from "./work";
 
 /** Why a project needs the owner, in the order the table names them (ADR 0031). */
@@ -34,10 +34,9 @@ type Static = {
   decision: string | null;
 };
 const cache = new WeakMap<Project, Static>();
+/** As `openWork` counts it, agent tasks among them. */
 const isOpen = (i: Item) =>
-  (i.kind === "Issue" || i.kind === "Subtask") &&
-  i.suggestion !== "dismissed" &&
-  i.stage !== "Done";
+  (i.kind === "Issue" || i.kind === "Subtask") && takenIn(i) && i.stage !== "Done";
 
 function project(p: Project, rank: (priority: string) => number): Static {
   const hit = cache.get(p);

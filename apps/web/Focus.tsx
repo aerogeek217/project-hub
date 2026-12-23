@@ -2,8 +2,6 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import {
   type Dispatch,
   type MouseEvent,
-  type ReactNode,
-  type RefObject,
   type SetStateAction,
   useContext,
   useEffect,
@@ -238,107 +236,25 @@ export function NextUp({
 }
 
 /**
- * What agents bring the owner to accept or not: requirements they propose (B62),
- * then their ideas (ADR 0027), split out of Ideas (B58).
+ * What is parked, and uncommitted work in the Later lane, as chips (ADR 0027, B64). Each opens
+ * its panel, where the owner accepts a parked one.
  */
-export function Triage({
-  data,
-  keys,
-  work,
-  heading,
-  proposals,
-  proposed = 0,
-  serves,
-}: {
-  data: FocusData;
-  keys: Map<string, string>;
-  work?: Act;
-  /** Takes focus when the last proposal goes. */
-  heading?: RefObject<HTMLHeadingElement | null>;
-  /** The requirements agents propose, and how many. */
-  proposals?: ReactNode;
-  proposed?: number;
-  /** The keys of the requirements an idea would serve once it is accepted. */
-  serves?: (item: Item) => string;
-}) {
-  const open = data.suggestions;
-  const waiting = open.length + proposed;
-  return (
-    <section
-      className="project-triage"
-      aria-labelledby="project-triage"
-      data-wide={proposed > 0 || undefined}
-    >
-      <h2 id="project-triage" tabIndex={-1} ref={heading}>
-        Triage
-        {waiting > 0 && (
-          <span className="review-count" data-tone="wait">
-            {waiting} to review
-          </span>
-        )}
-      </h2>
-      {proposals}
-      {open.length ? (
-        <ul className="suggestions" aria-label="Suggested by agents">
-          {open.map((item) => (
-            <li key={item.id} data-nav={`triage:${item.id}`}>
-              <Avatar who={item.creator ?? null} />
-              <span className="next-main">
-                <span>{item.title}</span>
-                <small>
-                  <span className="key">{keys.get(item.id)}</span> · from{" "}
-                  {item.creator?.name ?? "an agent"}
-                  {serves?.(item) && ` · for ${serves(item)}`}
-                </small>
-              </span>
-              {work && (
-                <span className="decide">
-                  <button
-                    type="button"
-                    className="soft"
-                    aria-label={`Accept ${item.title}`}
-                    disabled={work.busy}
-                    onClick={firstClick(() => void work.act({ type: "accept", id: item.id }))}
-                  >
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    className="text-link"
-                    aria-label={`Dismiss ${item.title}`}
-                    disabled={work.busy}
-                    onClick={firstClick(() => void work.act({ type: "dismiss", id: item.id }))}
-                  >
-                    Dismiss
-                  </button>
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        !proposed && <p className="quiet">No agent ideas to review.</p>
-      )}
-      {data.dismissed > 0 && (
-        <p className="quiet dismissed-note">{data.dismissed} dismissed · find them in All work</p>
-      )}
-    </section>
-  );
-}
-
-/** Uncommitted ideas in the Later lane, as chips (ADR 0027). */
-export function Ideas({ data }: { data: FocusData }) {
+export function Ideas({ data, open }: { data: FocusData; open: (item: string) => void }) {
   return (
     <section aria-labelledby="project-ideas">
       <h2 id="project-ideas">Ideas</h2>
       {data.ideas.length ? (
         <ul className="idea-chips">
           {data.ideas.map((item) => (
-            <li key={item.id}>{item.title}</li>
+            <li key={item.id}>
+              <button type="button" data-nav={`idea:${item.id}`} onClick={() => open(item.id)}>
+                <bdi>{item.title}</bdi>
+              </button>
+            </li>
           ))}
         </ul>
       ) : (
-        <p className="quiet">Items in the Later lane appear here.</p>
+        <p className="quiet">Ideas you add or park appear here, with the work in Later.</p>
       )}
     </section>
   );
@@ -487,13 +403,19 @@ export function QuickAdd({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  /** What nobody said was saved, and the ID it went by. Added again as it is, it keeps that and is made once. */
+  const unsure = useRef<{ said: string; id: string }>(undefined);
   const scope = area?.epic ? area.title : "project";
   async function add() {
     const text = title.trim();
     if (!text) return;
+    const action = quickAdd(text, as, area);
+    const said = JSON.stringify(action);
+    const id = unsure.current?.said === said ? unsure.current.id : crypto.randomUUID();
     setBusy(true);
-    const result = await submitWork(project, quickAdd(text, as, area));
+    const result = await submitWork(project, action, id);
     setBusy(false);
+    unsure.current = !result.ok && result.reason === "storage" ? { said, id } : undefined;
     if (!result.ok) {
       setDone("");
       setError(messages[result.reason]);

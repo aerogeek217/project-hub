@@ -1120,14 +1120,15 @@ test("a report on criteria links only what an agent may link (B62)", () => {
   ] as const) {
     const cited = refusal(() => b.cite(id, [tune], asBuilder));
     expect(cited).toEqual({ reason, why: expect.any(String) });
-    b.act({ type: "claim", id, worker: builder }, asBuilder);
+    // On what the owner put away an agent can only have begun before B64.
+    b.early(id, () => b.act({ type: "claim", id, worker: builder }, asBuilder));
     // In the same words as the link itself, and the review without the report goes through.
     expect(refusal(() => report(id, { criteria }))).toEqual(cited);
     report(id);
     expect(b.item(id)).not.toHaveProperty("cites");
   }
   // Work linked already takes the report wherever it is: no new link comes of it.
-  b.act({ type: "claim", id: linked, worker: builder }, asBuilder);
+  b.early(linked, () => b.act({ type: "claim", id: linked, worker: builder }, asBuilder));
   expect(b.request(report(linked, { criteria })).raise.verify?.criteria).toEqual(criteria);
   expect(b.item(linked).cites).toEqual([tune]);
 });

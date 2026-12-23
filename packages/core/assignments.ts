@@ -3,7 +3,7 @@ import type { Assignment, AssignmentTerms } from "../contracts/assignment";
 import type { Item, Participant, WorkEvent } from "../contracts/work";
 import type { WorkSession } from "../contracts/workSession";
 import { author } from "./index";
-import { ownerOf, perProject } from "./tiers";
+import { ownerOf, perProject, takenIn } from "./tiers";
 import { openSession, projectSessions, sessionClock } from "./workSession";
 
 /**
@@ -227,7 +227,7 @@ function assignable(item: Item | undefined, tasks: ReadonlySet<string>) {
     !!item &&
     (item.kind === "Issue" || item.kind === "Subtask") &&
     (item.stage === "To do" || item.stage === "Doing") &&
-    (item.suggestion === undefined || item.suggestion === "accepted") &&
+    takenIn(item) &&
     !tasks.has(item.id)
   );
 }

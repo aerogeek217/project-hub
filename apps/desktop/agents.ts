@@ -45,6 +45,7 @@ import {
   refusalWords,
   whyNot,
 } from "../../packages/core/clients";
+import { closedSays } from "../../packages/core/coordinators";
 import { fold } from "../../packages/core/discussions";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
@@ -52,6 +53,7 @@ import { InvalidPlan } from "../../packages/core/planning";
 import { isSpot, requestRef, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
+import { stageSaid, triageReply } from "../../packages/core/triageTools";
 import { WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
 
@@ -184,7 +186,10 @@ export function workReply(
   if (args.length !== 1 || !input.success) return { ok: false, reason: "invalid" };
   const by = caller.holder ?? caller.client ?? "desktop-owner";
   try {
-    const project = store.work(input.data, by, agentName(caller));
+    // An agent comes here only with full access, which settling something in triage needs (B64).
+    const agent = agentName(caller);
+    const full = agent !== undefined;
+    const project = store.work(input.data, by, agent, undefined, undefined, full);
     const { action, projectId } = input.data;
     const lost =
       caller.client && action.type === "claim"
@@ -203,8 +208,15 @@ export function workReply(
  * work without the owner's check (B60), what requirements the item serves,
  * which requirement it proposed or would change, and that a review with
  * `criteria` closed the item without a check, so nobody reads them (B62).
+ * `triaged` is what an answer in triage came to (B64).
  */
-function compact(result: unknown, itemId?: string, requestId?: string, criteria = false) {
+function compact(
+  result: unknown,
+  itemId?: string,
+  requestId?: string,
+  criteria = false,
+  triaged?: (changed: Project) => object | undefined,
+) {
   const p = field(result, "project");
   if (!p || typeof p !== "object" || !Array.isArray(field(p, "history"))) return result;
   const changed = p as Project;
@@ -231,7 +243,7 @@ function compact(result: unknown, itemId?: string, requestId?: string, criteria 
             id: itemId,
             key: keyOf(changed, itemId),
             title: item.title,
-            stage: item.stage,
+            ...stageSaid(item),
             lane: item.lane,
             ...citedKeys(changed, item),
           },
@@ -240,9 +252,10 @@ function compact(result: unknown, itemId?: string, requestId?: string, criteria 
     // An agent only proposes, so what it touched waits for the owner.
     ...(about ? { requirement: proposedReply(changed, about) } : {}),
     ...(opened ? { request: requestRef(opened) } : {}),
-    // Closed by this agent, not checked by the owner.
-    ...(last && "unchecked" in last && last.unchecked ? { unchecked: true } : {}),
+    // Closed by this agent, not checked by the owner. That its own check counts it is told too.
+    ...(last && "unchecked" in last && last.unchecked ? { unchecked: true, says: closedSays } : {}),
     ...(criteria && !opened ? { criteriaNote: refusalWords.criteriaNowhere } : {}),
+    ...triaged?.(changed),
   };
 }
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
@@ -599,7 +612,13 @@ export class Sessions {
             ? cmd.requestId
             : undefined;
       const criteria = cmd?.action.type === "review" && !!cmd.action.verify?.criteria?.length;
-      const reply = compact(result, touched, cmd?.requestId, criteria);
+      // The same words as from the `triage` tool: whether Hub settled it or kept it as advice.
+      const asker = { agent: info.name, client: holder, full: true };
+      const triaged = (changed: Project) =>
+        cmd?.action.type === "triage"
+          ? triageReply(changed, asker, this.db.preferences().review)
+          : undefined;
+      const reply = compact(result, touched, cmd?.requestId, criteria, triaged);
       return { ok: true, requestId, result: reply };
     } catch (e) {
       if (!(e instanceof z.ZodError)) return fail("unavailable");

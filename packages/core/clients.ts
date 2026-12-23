@@ -28,11 +28,11 @@ import {
   type Thread,
   wholeDiscussion,
 } from "./discussionTools";
-import { cursorAt, type FeedEvent, feedEvents, type ItemEvent, placeOf } from "./feed";
+import { cursorAt, type FeedEvent, feedEvents, feedNow, type ItemEvent, placeOf } from "./feed";
 import { agentGuide } from "./guide";
-import { imageKeys, type NamedImage } from "./images";
+import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
 import { author, brief, Conflict, list } from "./index";
-import { folderKey, formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
+import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { claimWaits, levelFor, planOn, planWaits } from "./levels";
 import { isPlan, planAsk, planWords } from "./plans";
 import { isCheck, isSpot, openOn, type Request, requestRef, requests } from "./requests";
@@ -51,7 +51,20 @@ import {
   wholeRequirement,
 } from "./requirementTools";
 import { facts, rollupOf, tasksOf } from "./rollup";
-import { agentTasks } from "./tiers";
+import { agentTasks, takenIn } from "./tiers";
+import { waitsAbove } from "./trail";
+import { triageWords } from "./triage";
+import { entryOf, standingOf } from "./triageSays";
+import {
+  adviceFor,
+  alsoReported,
+  filed,
+  reportsOf,
+  stageSaid,
+  triagedIn,
+  triageReply,
+  wholeEntry,
+} from "./triageTools";
 import {
   blockedBy,
   claimInHand,
@@ -62,6 +75,7 @@ import {
   type Reservation,
   type Returned,
   recheck,
+  refused,
   reserved,
   reservedBy,
   returned,
@@ -78,7 +92,8 @@ export interface Owner extends DiscussionShelf {
    * `agent` names the agent the history entry is attributed to (B47). `check`
    * runs on the current project inside the write, after a retry has been
    * answered from its first attempt, and refuses a new request by throwing.
-   * `images` are those Hub read for this write (B61).
+   * `images` are those Hub read for this write (B61). `full` says that the agent has full
+   * access. Without it what it decides in triage is kept as advice (B64).
    */
   work(
     input: unknown,
@@ -86,12 +101,18 @@ export interface Owner extends DiscussionShelf {
     agent?: string,
     check?: (p: Project) => void,
     images?: readonly Image[],
+    full?: boolean,
   ): Project;
   /**
    * The owner's definitions, for how much they check in a project without a level of its
    * own (B63). Not optional: without it agents would be told less than Hub refuses.
    */
   preferences(): { review?: ReviewSetting };
+  /**
+   * Whether an agent with full access is connected, so that something in triage can wait for
+   * one (B64). Left out it is no, and it waits for the owner.
+   */
+  coordinator?(): boolean;
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
@@ -201,6 +222,8 @@ export const refusalWords = {
     "This review closed the work without a check, so nobody reads what it says of criteria and Hub kept none of it. Say it in the review of the work above it.",
   proposal:
     "Give propose a why, and a title for a new requirement or, with of, what you would change: title, statement, criteria, for or capability. Each of the criteria has text, or only its number n if it stays.",
+  triage:
+    "Give triage an outcome, which is accept, merge, park, drop or back, or leave: true, and always a note of up to 4,000 characters that says why. into and under each take one key or ID, and doneBy a name of up to 40 characters.",
 } as const;
 /** The plain reason for a `forbidden` or `limited` refusal, or nothing for the others (B60). */
 export function whyNot(reason: string, why?: string) {
@@ -225,7 +248,7 @@ export function keyForId(input: unknown, error: { issues: { path: PropertyKey[] 
   }
   return undefined;
 }
-/** Why input of the wrong shape was refused, where the reason alone says too little (B60, B61, B62). */
+/** Why input of the wrong shape was refused, where the reason alone says too little (B60, B61, B62, B64). */
 function shapeWords(
   operation: string,
   error: { issues: { message: string; path: PropertyKey[] }[] },
@@ -235,7 +258,7 @@ function shapeWords(
   if (field("images")) return refusalWords.imageList;
   if (field("requirements")) return refusalWords.requirementList;
   if (field("criteria")) return refusalWords.criteria;
-  return hiddenIn(error);
+  return hiddenIn(error) ?? (operation === "triage" ? refusalWords.triage : undefined);
 }
 /** Whether an agent's input names an image anywhere in it (B61). */
 export function namesImages(value: unknown, depth = 0): boolean {
@@ -351,21 +374,22 @@ function placing(p: Project, item: Item, numbers: Map<string, number>) {
     parent: item.parent ? formatKey(p.key, numbers.get(item.parent), item.parent) : null,
   };
 }
-/** Work a task may go under: an open issue or subtask the owner has not left in triage. */
+/** How an item stands with triage, in a row that any grant reads (B64). */
+const inTriage = (triage: ReturnType<typeof standingOf>) => (triage ? { triage } : {});
+/** Work a task may go under: an open issue or subtask the owner has taken in. */
 function takesTasks(item: Item) {
   return (
-    (item.kind === "Issue" || item.kind === "Subtask") &&
-    item.stage !== "Done" &&
-    (item.suggestion === undefined || item.suggestion === "accepted")
+    (item.kind === "Issue" || item.kind === "Subtask") && item.stage !== "Done" && takenIn(item)
   );
 }
 /** What every write reply says of the item it touched: its key, the revision and its stage (B59). */
 function written(p: Project, id: string) {
+  const item = workspace(p).items.get(id);
   return {
     id,
     key: keyOf(p, id),
     revision: p.revision,
-    stage: workspace(p).items.get(id)?.stage ?? null,
+    ...(item ? stageSaid(item) : { stage: null }),
   };
 }
 /**
@@ -436,7 +460,8 @@ function readiness(
 }
 /**
  * Whether an agent could claim some work now and start on it, given its `readiness`. In Review
- * it can't be started: a claim would only take it back from its check. A claim can say itself
+ * it can't be started: a claim would only take it back from its check. Nor can what waits in
+ * triage, is parked or was put away, or what is under such work (B64). A claim can say itself
  * what it writes, so a list that is missing is nothing in its way (B72).
  */
 function canStart(
@@ -448,7 +473,8 @@ function canStart(
 ) {
   if (item.stage !== "To do" && item.stage !== "Doing") return false;
   const held = !!item.lease && Date.parse(item.lease.until) > Date.now();
-  if (held || unmet || hold || taken || closed || item.suggestion === "dismissed") return false;
+  if (held || unmet || hold || taken || closed || !takenIn(item)) return false;
+  if (waitsAbove(p, item, items)) return false;
   return !claimWaits(p, item, items, standard);
 }
 /** The time that keeps work on an item from starting or going on, or nothing (PH-4). */
@@ -552,30 +578,6 @@ function requestRow(p: Project, r: Request, items: Map<string, Item>) {
     ...settled(p, r, items),
   };
 }
-/**
- * The images of a request by name, for a reviewer to open in the folder `images`
- * gives. One named before the project's key changed is in the folder of the
- * earlier key, which the image then names (B61).
- */
-function delivered(p: Project, r: Request) {
-  if (!r.raise.images) return {};
-  const current = folderKey(p);
-  const images = r.raise.images.map(({ name, side, pair, folder }) => ({
-    name,
-    ...(side ? { side } : {}),
-    ...(pair ? { pair } : {}),
-    ...(folder === current ? {} : { folder }),
-  }));
-  return {
-    images,
-    ...(images.some((i) => i.folder)
-      ? {
-          imagesNote:
-            "An image with a folder is in the folder of that name, beside the one the images tool gives: the project had another key then.",
-        }
-      : {}),
-  };
-}
 /** One request in full: everything the agent asked or delivered, and how it was settled (B60). */
 function wholeRequest(
   p: Project,
@@ -610,7 +612,7 @@ function wholeRequest(
     ...(r.raise.blocks ? { blocks: true } : {}),
     ...(Object.keys(delivery).length ? { verify: delivery } : {}),
     ...(review && Object.keys(review).length ? { review } : {}),
-    ...delivered(p, r),
+    ...imagesNamed(p, r.raise.images),
     ...(r.from ? { from: r.from } : {}),
     ...(isSpot(r) ? { spotCheck: true } : {}),
     status: "open" as string,
@@ -813,6 +815,7 @@ function itemRow(
     ...(outcome ? { outcome } : {}),
     ...(work.concerns ? { concerns: work.concerns } : {}),
     ...(work.unchecked ? { unchecked: true } : {}),
+    ...triagedIn(p, work),
     ...(work.note ? brief(work.note) : {}),
     ...(hold ? { hold } : {}),
     ...(unmet ? { blockedBy: unmet } : {}),
@@ -1016,6 +1019,8 @@ export function dispatch(
       return found.get(id);
     };
   };
+  /** Whether an agent with full access is there to decide what is in triage, such as this one (B64). */
+  const connected = () => !!grant.full || !!db.coordinator?.();
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
   const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
   /** The item a write is about, for saying why it was refused. */
@@ -1059,12 +1064,16 @@ export function dispatch(
       if (projectId && !projects.length) return fail("unavailable");
       const { write, full } = grant;
       const { review } = db.preferences();
-      const rows = queueFor(projects, creator.name, client, review, Date.now(), { write, full });
+      const now = Date.now();
+      const access = { write, full, connected: connected() };
+      const rows = queueFor(projects, creator.name, client, review, now, access);
       const items = rows.map((row) => {
         const p = projects.find((one) => one.id === row.projectId);
         const item = p && workspace(p).items.get(row.id);
-        // Time that is over or paused stops nobody from checking what was finished (B63).
-        return p ? { ...row, ...(row.review ? {} : closedGate(p, item)), ...timing(p, item) } : row;
+        // Time that is over or paused stops nobody from checking what was finished (B63), or from
+        // deciding what is in triage, where nobody works anyway (B64).
+        const gate = p && !row.review && !row.triage ? closedGate(p, item) : {};
+        return p ? { ...row, ...gate, ...timing(p, item) } : row;
       });
       // What waits on the caller by name, so that an empty queue is not all there is (PH-15).
       const asked = projects.flatMap((p) => {
@@ -1089,6 +1098,9 @@ export function dispatch(
             about.rows([n]).map((row) => ({ projectId: p.id, project: p.title, ...row })),
           ),
         moreAsked: asked.length > askedPage,
+        // What became of what this agent reported. Only one that can write reports, and it is the
+        // decision's note, which `inspect` gives as well (B64).
+        reports: write ? reportsOf(projects, creator.name, now) : [],
       };
     }
     if (operation === "issue") {
@@ -1110,7 +1122,7 @@ export function dispatch(
       }));
       // The same one by its key and by the owner's ID is one link (B62).
       const cites = [...new Set(requirementIds(db.get(projectId), serves ?? []))];
-      // An agent's finding waits in the owner's triage and counts once accepted (B59).
+      // An agent's finding waits in triage and counts once accepted (B59, B64).
       const action: WorkInput = {
         type: "create",
         fields: {
@@ -1123,6 +1135,7 @@ export function dispatch(
         },
         creator,
         suggest: true,
+        origin: "report",
         ...(cites.length ? { cites } : {}),
       };
       const updated = db.work(
@@ -1134,7 +1147,7 @@ export function dispatch(
         ok: true,
         requestId,
         ...written(updated, requestId),
-        suggestion: "open",
+        ...filed(updated, requestId, db.preferences().review, connected()),
         ...citedKeys(updated, workspace(updated).items.get(requestId)),
       };
     }
@@ -1198,13 +1211,19 @@ export function dispatch(
         fields: { kind: "Issue", title, description: note ?? "" },
         creator,
         suggest: true,
+        origin: "idea",
       };
       const updated = db.work(
         { projectId, requestId, expectedRevision, action },
         client,
         creator.name,
       );
-      return { ok: true, requestId, ...written(updated, requestId), suggestion: "open" };
+      return {
+        ok: true,
+        requestId,
+        ...written(updated, requestId),
+        ...filed(updated, requestId, db.preferences().review, connected()),
+      };
     }
     if (operation === "requirements") {
       const { id: name, offset = 0 } = operations.requirements.parse(payload);
@@ -1271,6 +1290,7 @@ export function dispatch(
                 by: author(entry),
                 ...(entry.session ? { session: entry.session } : {}),
                 type: work.type,
+                ...triagedIn(p, work),
                 ...brief(work.note),
               },
             ]
@@ -1294,6 +1314,7 @@ export function dispatch(
             by: author(entry),
             ...(entry.session ? { session: entry.session } : {}),
             type: work.type,
+            ...triagedIn(p, work),
             note: work.note,
           },
         };
@@ -1321,9 +1342,17 @@ export function dispatch(
       // How much the owner checks here, and what that means for this agent (B63).
       const { review: standard } = db.preferences();
       const level = levelFor(p, item, items, standard);
-      const caller = { agent: creator.name, client, full: !!grant.full, now: Date.now() };
+      const caller = {
+        agent: creator.name,
+        client,
+        full: !!grant.full,
+        connected: connected(),
+        now: Date.now(),
+      };
       const plan = planOn(p, item, items, standard);
       const says = agentSays(p, item, items, standard, caller);
+      // How it stands with triage (B64). What to do about it is in `levelSays`.
+      const entry = entryOf(p, item, items, standard, caller);
       return {
         ok: true,
         requestId,
@@ -1338,6 +1367,11 @@ export function dispatch(
         ...(says ? { levelSays: says } : {}),
         // How it stands with the plan the owner approves before work starts there (B63).
         ...(plan ? { plan: plan.state } : {}),
+        ...(entry ? { triage: wholeEntry(p, item, entry) } : {}),
+        ...adviceFor(p, item),
+        ...alsoReported(p, item),
+        // The owner's pictures of a bug they reported.
+        ...imagesNamed(p, picturesOn(p, id)?.images),
         dependencies: item.dependencies,
         ...(item.retests.length
           ? {
@@ -1370,6 +1404,8 @@ export function dispatch(
       const last = lastLeaseEvents(p);
       const sentBack = returned(p);
       const offset = operations.list.parse(payload).offset ?? 0;
+      const { review: standard } = db.preferences();
+      const there = connected();
       const rows = [...items.values()].slice(offset, offset + 25).map((item) => ({
         kind: item.kind,
         id: item.id,
@@ -1381,6 +1417,7 @@ export function dispatch(
         dependencies: item.dependencies,
         ...readiness(p, item, items, numbers, sentBack),
         ...citedKeys(p, item),
+        ...inTriage(standingOf(p, item, items, standard, there)),
         ...holding(item, client, last),
         ...timing(p, item),
       }));
@@ -1448,7 +1485,8 @@ export function dispatch(
       for (const a of db.acknowledgements?.(projectId) ?? [])
         dealt.set(a.event, [...(dealt.get(a.event) ?? []), a]);
       const by = (e: FeedEvent) => dealt.get(e.event) ?? [];
-      const found = feedEvents(p).filter(
+      const standard = db.preferences().review;
+      const found = feedNow(p, standard, db.coordinator?.()).filter(
         (e) =>
           e.event > from &&
           (progress || e.kind !== "progress") &&
@@ -1467,7 +1505,7 @@ export function dispatch(
       const delivery: Delivery = (all) =>
         all.some((a) => a.agent === to) ? "acknowledged" : reachable ? "queued" : "unavailable";
       const kept = db.alertAcknowledgements?.(projectId) ?? [];
-      const alerts = alertsOf(p, now, db.preferences().review, lead)
+      const alerts = alertsOf(p, now, standard, lead)
         .filter((a) => !mine || a.to === creator.name)
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
@@ -1788,6 +1826,42 @@ export function dispatch(
         ...(r?.raise.blocks ? { blocks: true } : {}),
         ...(r && isPlan(r) ? { plan: true } : {}),
         ...(hold ? { hold } : {}),
+      };
+    }
+    if (operation === "triage") {
+      // The same call at every level: core settles it, or keeps it as advice (B64).
+      const { outcome, into, under, note, leave, doneBy } = operations.triage.parse(payload);
+      const work = (ref: string | undefined) => {
+        const found = ref === undefined ? undefined : itemIn(db, projectId, ref);
+        if (ref !== undefined && !found) throw refused("invalid", triageWords.elsewhere);
+        return found;
+      };
+      const [target, above] = [work(into), work(under)];
+      const action: WorkInput = {
+        type: "triage",
+        id,
+        ...(outcome ? { outcome } : {}),
+        ...(target ? { into: target } : {}),
+        ...(above ? { under: above } : {}),
+        ...(note ? { note } : {}),
+        ...(leave ? { leave } : {}),
+        ...(doneBy ? { doneBy } : {}),
+      };
+      const full = !!grant.full;
+      const updated = db.work(
+        { projectId, requestId, expectedRevision, action },
+        client,
+        creator.name,
+        undefined,
+        undefined,
+        full,
+      );
+      const asker = { agent: creator.name, client, full, connected: connected() };
+      return {
+        ok: true,
+        requestId,
+        ...written(updated, id),
+        ...triageReply(updated, asker, db.preferences().review),
       };
     }
     let action: WorkInput;

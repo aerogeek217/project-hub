@@ -1051,6 +1051,54 @@ test("a stuck write can't trap the owner: a second close goes through (B60)", as
   expect(d.outbox.leaving("close")).toBe(false);
 });
 
+test("the window waits for a bug that is being saved as it does for an answer (B64)", async () => {
+  const d = new Desk();
+  /** Another save: the test says whether it goes through, or that nothing came of it at all. */
+  const saving = () => {
+    let resolve: (saved: boolean) => void = () => {};
+    let reject: (why: Error) => void = () => {};
+    d.outbox.waitFor(
+      new Promise((done, fail) => {
+        [resolve, reject] = [done, fail];
+      }),
+    );
+    return { resolve, reject };
+  };
+  const first = saving();
+  // Told at once, so main knows by the time the owner closes the window.
+  expect(d.changes).toBe(1);
+  expect([d.outbox.busy, d.outbox.leaving("close")]).toEqual([true, true]);
+  await settle();
+  expect(d.left).toEqual([]);
+  first.resolve(true);
+  await settle();
+  expect([d.left, d.outbox.busy, d.outbox.leaving("close")]).toEqual([["close"], false, false]);
+
+  // Nothing was saved, so the window stays and the form can say why.
+  for (const end of ["resolve", "reject"] as const) {
+    const next = saving();
+    expect(d.outbox.leaving("reload")).toBe(true);
+    if (end === "resolve") next.resolve(false);
+    else next.reject(Error("Nothing answers"));
+    await settle();
+    expect([d.left, d.outbox.busy]).toEqual([["close"], false]);
+  }
+
+  // With an answer under way as well, it goes once both are saved.
+  const ask = d.ask(d.issue("Map the encoder"), "What first?");
+  d.look();
+  d.choose(ask);
+  const both = saving();
+  expect(d.outbox.leaving("close")).toBe(true);
+  await settle();
+  expect([d.verdicts(ask), d.left]).toEqual([1, ["close"]]);
+  // One that never ends can't trap the owner.
+  expect(d.outbox.leaving("close")).toBe(false);
+  both.resolve(true);
+  await settle();
+  expect(d.left).toEqual(["close", "close"]);
+});
+
 test("an answer that can't be a write is refused before it waits (B60)", async () => {
   const d = new Desk();
   const check = d.deliver(d.issue("Label the row"));

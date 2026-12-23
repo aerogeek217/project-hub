@@ -37,6 +37,7 @@ import {
   doneBefore,
   doubts,
   inShort,
+  mergedIn,
   type Read,
   readOf,
   sameRead,
@@ -50,6 +51,7 @@ import { useNow } from "./Now";
 import { Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
 import {
+  Also,
   Bugs,
   bodyText,
   CheckBody,
@@ -428,6 +430,8 @@ export function WholeCheck({
         />
       ))}
       {page && <Pieces project={project} check={current} now={now} />}
+      {/* Beside the pieces and never in one of them, which can be folded. */}
+      <Also project={project} rows={mergedIn(project, current)} />
       <Earlier project={then} check={current} />
       <Bugs
         project={project}

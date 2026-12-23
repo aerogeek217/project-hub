@@ -148,7 +148,6 @@ test("an agent's subtask under work is an agent task; everything else is the own
     nested: "agent",
     below: "owner",
   });
-  expect(facts(b.p).ideas.map((i) => i.id)).toEqual([idea]);
   // Cached per project, and across a reload of the same history.
   const set = agentTasks(b.p);
   expect(agentTasks(b.p)).toBe(set);

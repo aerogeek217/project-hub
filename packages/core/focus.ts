@@ -2,8 +2,10 @@ import type { Project } from "../contracts";
 import type { Item, Participant, WorkInput } from "../contracts/work";
 import type { SessionHold } from "./harness";
 import { listed, waitsForCoordinator } from "./requests";
-import { agentTasks, ownerOf } from "./tiers";
-import { blockedBy, returned, workspace } from "./work";
+import { agentTasks, ownerOf, takenIn, waitsInTriage } from "./tiers";
+import { blockedBy, nextUpOrder, returned, workspace } from "./work";
+
+export { nextUpOrder };
 
 /** Area key for items with no epic ancestor. */
 export const otherArea = "other";
@@ -40,9 +42,6 @@ export type Focus = {
   areas: Area[];
   nextUp: Item[];
   ideas: Item[];
-  /** Agent ideas waiting for the owner to accept or dismiss. */
-  suggestions: Item[];
-  dismissed: number;
   done: number;
   total: number;
   waiting: number;
@@ -59,8 +58,8 @@ export function counted(item: Item) {
 
 /** Ideas are uncommitted To do items in the Later lane (ADR 0027). */
 export function bucket(item: Item): Bucket {
-  // An agent idea is not planned until the owner accepts it, whatever its lane.
-  if (item.suggestion === "open") return "ideas";
+  // What nobody has taken in is not planned, whatever its lane: it waits in triage or is parked.
+  if (!takenIn(item)) return "ideas";
   if (item.stage === "Done") return "done";
   if (item.stage === "Doing" || item.stage === "Review") return "inWork";
   return item.lane === "Later" ? "ideas" : "planned";
@@ -164,6 +163,10 @@ export function areaOf(item: Item, items: Map<string, Item>) {
   return area?.id ?? otherArea;
 }
 
+/** Whether an item can stand in Up next, which shows the first few of these. An epic or a milestone never does. */
+export const forNextUp = (item: Item) =>
+  counted(item) && bucket(item) === "planned" && (item.lane === "Now" || item.lane === "Next");
+
 function blocked(item: Item, items: Map<string, Item>) {
   return item.stage !== "Done" && blockedBy(item, items).length > 0;
 }
@@ -258,7 +261,8 @@ export function focus(
     }
     area.items.push(item);
     area.counts[bucket(item)]++;
-    if (blocked(item, items)) area.blocked++;
+    // Nobody may start what isn't taken in, so nothing holds it up. Portfolio counts it the same.
+    if (takenIn(item) && blocked(item, items)) area.blocked++;
   }
   const tasks = new Map<string, Item[]>();
   for (const task of all) {
@@ -277,15 +281,13 @@ export function focus(
   const list = [...areas.values()];
   if (other) list.push(other);
   const nextUp = work
-    .filter((i) => bucket(i) === "planned" && (i.lane === "Now" || i.lane === "Next"))
+    .filter(forNextUp)
     .sort(nextUpCompare(p, rank, order))
     .slice(0, nextUpLimit);
   return {
     areas: list,
     nextUp,
-    ideas: work.filter((i) => bucket(i) === "ideas" && i.suggestion !== "open"),
-    suggestions: work.filter((i) => i.suggestion === "open"),
-    dismissed: [...items.values()].filter((i) => i.suggestion === "dismissed").length,
+    ideas: work.filter((i) => bucket(i) === "ideas" && !waitsInTriage(i)),
     done: work.filter((i) => i.stage === "Done").length,
     total: work.length,
     waiting: work.filter(waiting).length,
@@ -316,15 +318,6 @@ export function nextUpCompare(
     (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0);
 }
 
-/** Item IDs of the newest Next up order event, or none. */
-export function nextUpOrder(p: Project) {
-  for (let i = p.history.length - 1; i >= 0; i--) {
-    const work = p.history[i]?.work;
-    if (work?.type === "order") return work.ids;
-  }
-  return [];
-}
-
 /** Move one Next up item by `step` places and return the order to record. */
 export function reorder(ids: string[], id: string, step: number) {
   const from = ids.indexOf(id);
@@ -335,23 +328,28 @@ export function reorder(ids: string[], id: string, step: number) {
   return next;
 }
 
+/** An idea of the owner's, parked from the start: it is under Ideas and planned nowhere (B64). */
+export const ideaAction = (fields: {
+  title: string;
+  description?: string;
+  parent?: string | null;
+}) => ({
+  type: "create" as const,
+  fields: { kind: "Issue" as const, ...fields },
+  suggest: "park" as const,
+  origin: "idea" as const,
+});
 export type AddAs = "idea" | "planned";
 /**
  * Quick add from the project page (ADR 0027): an Issue under the open area's epic, or
- * with no parent from Other or no open area. An idea goes to the Later lane
- * and planned work to Next. Sent through the normal create command, so the
- * revision check and agent grants are unchanged.
+ * with no parent from Other or no open area. An idea is parked, as Add idea does, and
+ * planned work goes to Next. Sent through the normal create command, so the revision
+ * check and agent grants are unchanged.
  */
 export function quickAdd(title: string, as: AddAs, area: Area | null): WorkInput {
-  return {
-    type: "create",
-    fields: {
-      kind: "Issue",
-      title: title.trim(),
-      parent: area?.epic?.id ?? null,
-      lane: as === "idea" ? "Later" : "Next",
-    },
-  };
+  const fields = { title: title.trim(), parent: area?.epic?.id ?? null };
+  if (as === "idea") return ideaAction(fields);
+  return { type: "create", fields: { kind: "Issue", ...fields, lane: "Next" } };
 }
 
 /** Initials for an avatar: first letters of up to two words. */

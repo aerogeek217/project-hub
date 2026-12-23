@@ -24,7 +24,8 @@ import {
 } from "./requirements";
 import { facts, isTop } from "./rollup";
 import type { Write } from "./sends";
-import { perProject } from "./tiers";
+import { perProject, takenIn } from "./tiers";
+import { awayWords } from "./triagePage";
 import { workspace } from "./work";
 
 /**
@@ -293,7 +294,12 @@ export type LinkedRow = {
   /** What an agent did to bring it here, until the owner keeps it. */
   by?: { did: string; agent: string };
 };
-const played = { linked: "Linked", reopened: "Reopened", restored: "Brought back" };
+const played = {
+  linked: "Linked",
+  accepted: "Accepted",
+  reopened: "Reopened",
+  restored: "Brought back",
+};
 /** The work linked to a requirement with its stage: what counts first, then what doesn't, which says so. */
 export function linkedRows(
   p: Project,
@@ -307,12 +313,7 @@ export function linkedRows(
     const mark = agentMark(p, item);
     const task = mark !== null;
     const by = view.playedBy?.get(id);
-    const text =
-      item.suggestion === "open"
-        ? "In Triage"
-        : item.suggestion === "dismissed"
-          ? "Dismissed"
-          : stageText(item, items, held.get(id), task);
+    const text = awayWords(item) ?? stageText(item, items, held.get(id), task);
     return [
       {
         item,
@@ -346,7 +347,7 @@ export function linkFinds(p: Project, view: RequirementView, query: string): Ite
   const had = new Set([...view.work, ...view.others]);
   const fits = [...items.values()].filter((item) => {
     if (item.kind !== "Issue" && item.kind !== "Subtask") return false;
-    if (item.suggestion === "open" || item.suggestion === "dismissed") return false;
+    if (!takenIn(item)) return false;
     if (agent.has(item.id) || had.has(item.id)) return false;
     const text = `${keys.get(item.id) ?? ""} ${item.title}`.toLowerCase();
     return words.every((word) => text.includes(word));
@@ -798,8 +799,8 @@ export function formWrite(
     of?: string | undefined;
     /** The proposal it accepts, while that waits. */
     asked?: number | undefined;
-    /** The note a new one is made from. */
-    from?: string | undefined;
+    /** The note a new one is made from, or what waits in triage, which has its answer with that (B64). */
+    from?: Requirement["from"];
     /**
      * The ID a new one went by when nobody heard whether it was saved. It goes by that again, so
      * it is made once, and another text for one that was saved is refused.
@@ -810,8 +811,8 @@ export function formWrite(
   const { draft, of, asked, from, tried } = form;
   const view = requirements(p).get(of ?? "");
   if (!view) {
-    const note = from ? { from: { type: "document" as const, id: from } } : {};
-    const action = { type: "requirement" as const, fields: { ...draftFields(draft) }, ...note };
+    const made = from ? { from } : {};
+    const action = { type: "requirement" as const, fields: { ...draftFields(draft) }, ...made };
     return { action, ...(tried ? { requestId: tried } : {}) };
   }
   const { id, revision: read } = view.record;

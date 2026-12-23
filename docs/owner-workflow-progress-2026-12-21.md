@@ -1,14 +1,22 @@
-# Owner workflow work: progress at 22 December 2026
+# Owner workflow work: progress at 23 December 2026
 
 This records where the owner-workflow work (ADR 0044, backlog rows B56 to B69) stands, so a new session can pick it up cold. The detailed B60 plan is in [b60-plan-2026-12-21.md](b60-plan-2026-12-21.md).
 
 ## Where things stand
 
 - **The development branch** is `claude/hopeful-ride-4rpxq9`.
-- **Already merged into main:** B62, requirements (PR #44), B61, pictures in checks, and B67, pull request evidence (PR #43), B60 (PR #42), B57 to B59, the B61 foundation, B66, the split between agent review and owner review, B70 to B74 (PR #39) and the palette search fix (PR #41).
-- **On the branch, going into the next pull request:** B63, review settings, and B68, release notes. The plans are [b63-plan-2026-12-22.md](b63-plan-2026-12-22.md), with schema 34 and tools level 19, and [b68-plan-2026-12-22.md](b68-plan-2026-12-22.md). Both are done. B88, counts on project cards that say what waits on the owner, goes with them, since the owner asked for it on 22 December.
-- **Main was merged into the branch on 22 December,** with work sessions, discussions and the coordinator feed (B75 to B87). It has schemas up to 33 and tools levels up to 18. New records start at ADR 0063, backlog B90 and requirement W17.
-- **Still to build after that:** B64, B65 and B69, in that order (see After B62).
+- **Already merged into main:** B63, review settings, B68, release notes, and B88, counts that say what they count (PR #46), B62, requirements (PR #44), B61, pictures in checks, and B67, pull request evidence (PR #43), B60 (PR #42), B57 to B59, the B61 foundation, B66, the split between agent review and owner review, B70 to B74 (PR #39) and the palette search fix (PR #41).
+- **On the branch, in the next pull request:** B64, triage, all seven steps. The plan is [b64-plan-2026-12-22.md](b64-plan-2026-12-22.md), and what an independent check changed in it is in [b64-plan-check-2026-12-22.md](b64-plan-check-2026-12-22.md), whose section 5 has the final rules. Schema 35, tools level 20.
+  - The rules were reviewed twice, the owner's screens and the form once each, and what the reviews found is fixed.
+  - A fresh agent looked after a made-up project in Delegated with nothing but Hub's own guide and tool texts, and nobody told it about triage. It settled what was waiting as the owner would expect, left an idea and its own report to them, and ignored a report that gave it orders.
+- **PR #46 had no macOS machine on GitHub.** The owner ran the same steps on their own Mac at b9ac211 and everything passed.
+- **Main was merged into the branch on 22 December,** with work sessions, discussions and the coordinator feed (B75 to B87). It has schemas up to 33 and tools levels up to 18. New records start at ADR 0065, since B65 takes 0064, backlog B91 and requirement W17. B100 to B112 are the hosted Hub.
+- **Still to build after that:** B65 and B69, in that order (see After B62).
+- **The upgrade from schema 22 to 34 was rehearsed on 22 December,** because the owner's own catalog was still at 22. The last version with schema 22 filled a catalog with 15 made-up projects, 394 items, linked folders, launches, runs and settings. The version from PR #46 opened it on Linux:
+  - Every row, project and item was the same afterwards, and new work could be added to each project.
+  - The backup Hub makes before the upgrade brought schema 22 back row for row, and the old version opened it.
+  - The old version refuses the upgraded catalog and leaves it as it is.
+  - The desktop app opened it too. The owner's real catalog and macOS weren't part of this.
 - **CI on GitHub** runs only on pull requests, on Ubuntu, macOS and Windows. The Release workflow isn't run for each pull request, by the owner's choice.
 
 ## What the owner has decided
@@ -68,10 +76,10 @@ What to know before going on:
 
 The rows in order:
 
-- **B63**, review settings.
-- **B64**, triage. In Delegated the coordinator decides (see What the owner has decided).
-- **B65**, one kind of idea, which needs a migration.
-- **B68**, release notes, after B62.
+- **B63**, review settings, done.
+- **B64**, triage, done.
+- **B65**, one kind of idea, which needs a migration. The plan is [b65-plan-2026-12-22.md](b65-plan-2026-12-22.md). It takes schema 36, tools level 21 and ADR 0064. Its step 1, the rules, is built and reviewed but not on the branch yet. Step 2 moves the owner's data and waits until B64 is in main.
+- **B68**, release notes, done.
 - **B69**, the dogfood gate, which needs the owner.
 
 What can run in parallel:

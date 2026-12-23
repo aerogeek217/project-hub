@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import type { BigIntStats } from "node:fs";
-import { lstat, lutimes, mkdir, realpath } from "node:fs/promises";
+import { type BigIntStats, constants } from "node:fs";
+import { lstat, lutimes, mkdir, open, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import type { Project } from "../contracts";
 import {
@@ -26,8 +26,10 @@ import { validatePath } from "./locations";
 
 /**
  * Makes a project's folder in `_hub`, reads evaluation images from it (ADR
- * 0044, B61), with the docs reader's link-refusing checks, and cleans `_hub`
- * up. The reader creates, writes, renames and deletes nothing. The cleanup
+ * 0044, B61), with the docs reader's link-refusing checks, writes the pictures
+ * the owner adds to a bug (ADR 0063, B64), and cleans `_hub` up. The reader
+ * creates, writes, renames and deletes nothing. The writer only makes new files,
+ * and takes back what it made by the way the cleanup deletes. The cleanup
  * deletes only inside `_hub`, and only from a short-lived process pinned to
  * the folder it deletes in.
  * `_hub`, the project's folder and the file are checked with lstat and by
@@ -375,6 +377,99 @@ export function removeInside(
     child.stdin.on("error", () => undefined);
     child.stdin.end(input);
   });
+}
+
+const newFile =
+  constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
+class Taken extends Error {}
+/**
+ * Flushes a folder, so the files just made in it still have their names after a power cut.
+ * Like Keep's in packages/sqlite, it does nothing on Windows, which can't, and a file system
+ * that refuses only makes the promise weaker.
+ */
+async function flushFolder(path: string) {
+  if (process.platform === "win32") return;
+  try {
+    const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = constants;
+    const folder = await open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    try {
+      await folder.sync();
+    } finally {
+      await folder.close();
+    }
+  } catch {
+    // The files are in place all the same.
+  }
+}
+/**
+ * Writes the owner's pictures of a bug into a project's folder in `_hub`, all of
+ * them or none, under names Hub gives (B64). `openHubFolder` has made and checked
+ * the folder. Each is a new file for the owner only: never over another one, and
+ * never through a link, one that leads nowhere included. Where the folder was
+ * swapped for a link since, the new file is found to be somewhere else while it is
+ * still empty, so no picture goes there. A folder moved away after that look takes
+ * the picture along, and reading it back finds that. What it wrote it takes back
+ * when a later one fails or `signal` is aborted, and `undo` does that when the bug
+ * itself isn't saved: by identity and time, so a file changed since stays for the
+ * cleanup. A root, key or name Hub would never supply throws.
+ */
+export async function saveHubImages(
+  root: string,
+  key: string,
+  files: readonly { name: string; bytes: Uint8Array }[],
+  signal?: AbortSignal,
+): Promise<{ undo: () => Promise<void> } | { problem: "refused" | "taken" | "unwritable" }> {
+  checkHubRoot(root);
+  if (!hubFolderRule(key) || !files.every(({ name }) => imageNameRule(name)))
+    throw Error("Not a picture's place in _hub");
+  const folder = join(root, key);
+  const chain: string[] = [];
+  const written: Removal[] = [];
+  const undo = async () => {
+    const [parent, id] = chain;
+    if (written.length && parent && id)
+      await removeInside({ path: folder, folder: id, parent }, written);
+  };
+  try {
+    const top = await lstat(root, { bigint: true });
+    const project = await lstat(folder, { bigint: true });
+    chain.push(fileKey(top), fileKey(project));
+    const here = async () =>
+      project.dev === top.dev && (await same(root, [key], chain)) && (await inPlace(root, key));
+    if (!(await here())) throw new Refused("link");
+    for (const { name, bytes } of files) {
+      const path = join(folder, name);
+      signal?.throwIfAborted();
+      // Asked first too: on Windows a new file could go where a link to nothing leads.
+      if (await look(path)) throw new Taken();
+      const file = await open(path, newFile, 0o600);
+      const made: Removal = { name, kind: "file", id: "" };
+      try {
+        const info = await file.stat({ bigint: true });
+        made.id = fileKey(info);
+        written.push(made);
+        const there = await lstat(path, { bigint: true });
+        plainFile(there, top.dev);
+        if (fileKey(there) !== made.id || !(await here())) throw new Refused("link");
+        signal?.throwIfAborted();
+        await file.writeFile(bytes);
+        await file.sync();
+      } finally {
+        await file.close();
+        // Its times once it is closed, by which the remover knows it again.
+        const info = await look(path);
+        if (info && fileKey(info) === made.id) made.stamp = stampOf(info);
+      }
+    }
+    await flushFolder(folder);
+    return { undo };
+  } catch (error) {
+    await undo();
+    if (signal?.aborted) throw error;
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (error instanceof Taken || code === "EEXIST") return { problem: "taken" };
+    return { problem: error instanceof Refused || code === "ELOOP" ? "refused" : "unwritable" };
+  }
 }
 
 /**

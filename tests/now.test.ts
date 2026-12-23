@@ -187,8 +187,9 @@ test("needs you lists every kind in its order, oldest first, and widens Review t
     ["session", "asking", undefined, "Lamp", "Claude Code", "Allow this command?"],
     ["verify", "Agent review", "SY-2", "Synth", "Builder", "Ready -40"],
     ["verify", "Named review", "SY-1", "Synth", "Builder", "Ready -30"],
-    ["triage", "Try a ladder filter", "SY-4", "Synth", "Planner", "Warmer sound"],
+    // A note waits for the owner to say what becomes of it, as a report does (B64).
     ["note", "note.md", undefined, "Lamp", "Author unverified", "Left a note"],
+    ["triage", "Try a ladder filter", "SY-4", "Synth", "Planner", "Warmer sound"],
     ["handoff", "Wire", "LA-1", "Lamp", "Planner", "Needs a soldering iron"],
     ["revisit", "Lamp", undefined, "Lamp", null, "Due today"],
   ]);
@@ -226,8 +227,8 @@ test("filters count each kind, and Approve and Session need the desktop (B58)", 
     ["Verify", 0],
     ["Approve", 1],
     ["Review", 1],
-    ["Triage", 0],
-    ["Handoff", 1],
+    ["Triage", 1],
+    ["Handoff", 0],
     ["Revisit", 0],
     ["Session", 1],
   ]);
@@ -244,7 +245,7 @@ test("filters count each kind, and Approve and Session need the desktop (B58)", 
     ["Handoff", 0],
     ["Revisit", 0],
   ]);
-  expect(rows.filter((r) => inFilter(r, "handoff")).map((r) => r.kind)).toEqual(["note"]);
+  expect(rows.filter((r) => inFilter(r, "triage")).map((r) => r.kind)).toEqual(["note"]);
 });
 
 test("work states: waiting, working until 10 quiet minutes, lapsed and a person's (B58)", () => {
@@ -1252,9 +1253,10 @@ test("a check on held work that no page lists stays in Needs you and says it is 
     ["verify", "Measure", "On hold: Not yet", "Builder"],
     ["verify", "Sound", "On hold: Not yet", "Builder"],
   ]);
-  // A check opened on an idea the owner had put away is not lost either.
+  // A check opened on an idea an agent had put away is not lost either. On what the owner puts
+  // away nobody begins any more (B64).
   const idea = b.add({ title: "Ladder variant" }, { min: -90 });
-  b.run({ type: "dismiss", id: idea }, { min: -80 });
+  b.run({ type: "dismiss", id: idea }, { ...coordinator, min: -80 });
   deliver(b, idea, -3);
   expect(said([b.p]).at(-1)).toEqual(["verify", "Ladder variant", "Ready", "Builder"]);
 });

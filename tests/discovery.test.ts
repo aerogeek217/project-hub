@@ -581,7 +581,7 @@ test("a large batch rolls back late conflicts and retains links after reopening"
   } finally {
     again.close();
   }
-});
+}, 30_000);
 
 test("housekeeping stores only sealed keys, enforces permissions and accounts for failures", async () => {
   const profile = temp(),

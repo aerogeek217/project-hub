@@ -4,7 +4,7 @@ import { agentNamed, drawsNothing, helperLimit, requestLimits } from "../contrac
 import type { Item, ReviewLevel } from "../contracts/work";
 import { clip, holderSession } from "./index";
 import { lastPieceOf, requirementKey } from "./requirements";
-import { agentMade, agentTasks, ownerOf, perProject, taskAmong } from "./tiers";
+import { agentMade, agentTasks, ownerOf, perProject, setAside, taskAmong } from "./tiers";
 
 /**
  * Typed requests (ADR 0044, B60), derived from the work history: a `raise` on
@@ -188,7 +188,7 @@ export type Who = { agent: string; client: string; level: ReviewLevel; shared: b
 /** What of that depends on the work alone, whoever asks. */
 type Where = Pick<Who, "level" | "shared">;
 /** Anyone in the history of some work, by what is known of them. */
-type Party = {
+export type Party = {
   agent?: string | undefined;
   grant?: string | undefined;
   session?: string | undefined;
@@ -234,6 +234,13 @@ const party = ({ agent, client }: Who): Party => ({
   grant: grantOf(client),
   session: holderSession(client),
 });
+
+/**
+ * Whether somebody named in the history of an item is the agent that asks, for what it reported
+ * and not only for what it did (B64). A `create` entry has no grant, so there it goes by name.
+ */
+export const isAgent = (item: Item, one: Party, who: Who) =>
+  sameAgent(one, party(who), apart(item, who));
 
 /** The writes with which an agent says that it did something on an item, or passes it on. */
 const saysDone = new Set(["review", "progress", "handoff"]);
@@ -530,7 +537,7 @@ export function concernLost(
     return (id: string) => {
       const item = items.get(id);
       const on = item && ownerOf(item, items, tasks);
-      return on && on.stage !== "Done" && on.suggestion !== "dismissed" ? on : undefined;
+      return on && on.stage !== "Done" && !setAside(on) ? on : undefined;
     };
   };
   const [was, is] = [carriers(before), carriers(after)];
@@ -700,6 +707,26 @@ export function agentMayClose(
     };
   if (concernsOf(p, item.id).length) return { ok: false, why: concernsWhy(reportedOn(p, item.id)) };
   return { ok: true };
+}
+/** A name as it reads, whatever its capitals, spaces and signs. */
+const spelled = (name: string) =>
+  name
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+const notHelpers = new Set(["i", "self"]);
+/** Words that mean Hub, the owner, an agent that coordinates or the reader, anywhere in a name. */
+const notInNames = new Set(["hub", "owner", "coordinator", "you", "me", "myself"]);
+/**
+ * What is wrong with the name an agent gives a helper of its own in `doneBy`: it is the agent's
+ * own, or one that somebody else goes by. The same for work it did and for what it reported.
+ */
+export function helperNameWrong(helper: string, agent: string): "self" | "taken" | undefined {
+  const name = spelled(helper);
+  if (name === spelled(agent)) return "self";
+  const taken = notHelpers.has(name) || name.split(" ").some((word) => notInNames.has(word));
+  return taken ? "taken" : undefined;
 }
 /** Who did the work an agent closed, on that agent's word, so never as Hub's own (B63). */
 export function doneByWords(doneBy: string | undefined) {

@@ -546,6 +546,7 @@ test("Agent reviews lists a coordinator's review without counting it (B60)", asy
     "Decide 0",
     "Verify 0",
     "Approve 0",
+    "Triage 0",
     "Handoffs 0",
     "Revisits 0",
     "All 0",

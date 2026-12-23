@@ -1,5 +1,6 @@
 import { createContext } from "react";
 import { type LeftWaiting, leftButton, leftWords } from "../../packages/core/coordinatorPage";
+import { type EntryRow, waitedWords } from "../../packages/core/triagePage";
 
 /** Whether an agent with full access is connected, and undefined until Hub has said so (B63). */
 export const Connected = createContext<boolean | undefined>(undefined);
@@ -23,6 +24,20 @@ export function LeftLine({
       {leftWords(left)}{" "}
       <button type="button" className="text-link" data-nav="left" onClick={() => open(first)}>
         {leftButton(left)}
+      </button>
+    </p>
+  );
+}
+
+/** Reports and ideas no coordinator has come for in more than a day, as quiet as that (B64). */
+export function LateLine({ rows, open }: { rows: EntryRow[]; open: (first: EntryRow) => void }) {
+  const [first] = rows;
+  if (!first) return null;
+  return (
+    <p className="left-waiting">
+      {waitedWords(rows)}{" "}
+      <button type="button" className="text-link" data-nav="late" onClick={() => open(first)}>
+        {rows.length === 1 ? "Look at it" : "Look at them"}
       </button>
     </p>
   );

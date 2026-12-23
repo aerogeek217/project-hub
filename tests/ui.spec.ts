@@ -1754,7 +1754,7 @@ test("issue keys show on work, copy as a branch, search and survive a prefix cha
   await expect(d.locator(".project-bar .prefix")).toHaveText("SCP");
 });
 
-test("owner accepts or dismisses agent ideas and reorders Next up without changing priority", async ({
+test("owner accepts or drops agent ideas and reorders Next up without changing priority", async ({
   page,
 }) => {
   await page.goto("/");
@@ -1791,24 +1791,28 @@ test("owner accepts or dismisses agent ideas and reorders Next up without changi
   await openFromNow(page, "Pocket Synth");
   await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks"]);
   await expect(d.locator(".review-count")).toHaveText("2 to review");
-  await expect(d.locator(".suggestions")).toContainText("from Builder");
+  await expect(d.locator(".suggestions li").first()).toContainText("Idea from Builder");
   await press("Accept Notch mode");
   await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks", "Notch mode"]);
-  await press("Dismiss Wavefolder");
+  await press("Drop Wavefolder");
   await expect(d.locator(".suggestions")).toHaveCount(0);
-  await expect(d.locator(".dismissed-note")).toHaveText("1 dismissed · find them in All work");
+  await expect(d.locator(".project-triage").getByRole("status")).toHaveText(
+    /^Dropped PS-\d+\. You'll find it in All work\.$/,
+  );
   await projectLink(page, "All work");
   const ticket = d.locator(".ticket").filter({ hasText: "Wavefolder" });
-  await expect(ticket).toContainText("Dismissed");
+  await expect(ticket).toContainText("Dropped");
   await ticket.click();
-  await expect(d.locator(".suggestion-row")).toContainText("Dismissed");
-  await press("Restore");
-  await expect(ticket).not.toContainText("Dismissed");
+  await expect(d.locator(".suggestion-row")).toContainText("You dropped this.");
+  await press("Put back in triage");
+  await expect(ticket).toContainText("In triage");
+  await press("Accept");
+  await expect(ticket).not.toContainText("In triage");
   await d.locator(".ticket").filter({ hasText: "Drill jacks" }).click();
   await expect(d.locator(".inspector")).toContainText("Normal");
   await projectLink(page, "Overview");
-  await expect(d.locator(".idea-chips")).toContainText("Wavefolder");
-  await expect(d.locator(".dismissed-note")).toHaveCount(0);
+  await expect(rows.last()).toHaveText("Wavefolder");
+  await expect(d.locator(".suggestions")).toHaveCount(0);
 });
 
 test("project Back stays in reach while scrolling and returns to the card (B30)", async ({
@@ -3550,10 +3554,10 @@ test("notes dropped in the context folder wait on Now and in Needs you as unveri
     { prefs: defaults(), projects, first, second },
   );
   await page.goto("/");
-  // On Now, each note is a Handoff row from an unverified author.
+  // On Now, each note is a Triage row from an unverified author.
   await view(page)
     .getByRole("navigation", { name: "Needs you filters" })
-    .getByRole("button", { name: /^Handoff/ })
+    .getByRole("button", { name: /^Triage/ })
     .click();
   const needs = page.getByRole("list", { name: "Needs you" });
   const dropped = needs.getByRole("button", { name: /ideas\.md/ });
@@ -3569,9 +3573,9 @@ test("notes dropped in the context folder wait on Now and in Needs you as unveri
   );
   await inbox
     .getByRole("navigation", { name: "Request filters" })
-    .getByRole("button", { name: /Handoffs/ })
+    .getByRole("button", { name: /Triage/ })
     .click();
-  const list = page.getByRole("list", { name: "Handoffs" });
+  const list = page.getByRole("list", { name: "Triage" });
   await expect(list).toContainText("ideas.md");
   await expect(list).toContainText("Author unverified");
   await list.getByRole("button", { name: /ideas\.md/ }).click();
@@ -4092,7 +4096,8 @@ test("the project page shows what needs you here, its areas, what is in work and
     await strip.getByRole("button").evaluateAll((links) => links.map((l) => l.textContent)),
   ).toEqual(["Run the tuner?", "SY-2 Filter sweep", "SY-11 Ladder variant"]);
   await strip.getByRole("button", { name: /Ladder variant/ }).click();
-  await expect(d.getByRole("button", { name: "Accept Ladder variant" })).toBeFocused();
+  // On its title, so that a second Enter reads it and never accepts it.
+  await expect(d.getByRole("button", { name: "Ladder variant", exact: true })).toBeFocused();
   await strip.getByRole("button", { name: /Filter sweep/ }).click();
   const inbox = page.getByRole("region", { name: "Requests" });
   await expect(inbox.locator(".inbox-row[data-kind=review]")).toBeFocused();
@@ -4134,7 +4139,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   await expect(detail).toBeVisible();
   // Open in All work, then Back returns to the chosen chip's detail.
   await detail.getByRole("button", { name: "Open in All work" }).click();
-  await expect(d.getByRole("link", { name: "All work (8 open)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (7 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -4176,7 +4181,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   const links = d.getByRole("navigation", { name: "More about this project" });
   await expect(links.getByRole("link")).toHaveText([
     "Docs (0)",
-    "All work (8 open)",
+    "All work (7 open)",
     "Discussions",
     "History",
     "Details and locations",
@@ -4267,7 +4272,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
 
   // All work on the project: the issue carries the roll-up and its owner subtask shows; the task does not.
   await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (8 open)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (7 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -4362,7 +4367,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   expect(await d.getByRole("region", { name: "Up next" }).textContent()).toBe(upNext);
   expect(await map.locator(".section-head").textContent()).toBe(areas);
   await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (8 open)" })).toHaveAttribute(
+  await expect(d.getByRole("link", { name: "All work (7 open)" })).toHaveAttribute(
     "aria-current",
     "page",
   );
