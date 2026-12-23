@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import type { Project, WorkResult } from "../packages/contracts";
+import { type Project, project, type WorkResult } from "../packages/contracts";
 import { requestLimits } from "../packages/contracts/requests";
 import type { WorkInput } from "../packages/contracts/work";
 import {
@@ -739,6 +739,52 @@ test("a bug to close with the check is said when it comes, goes or can't be clos
   b.act({ type: "ownerCheck", id: bug, on: true });
   b.deliver(bug, third);
   expect(said()).toEqual([["Third sent PS-4 for PS-R1 as well.", "pass"]]);
+});
+
+test("a Pass of the whole leaves a bug as it is that was put away or parked (B64)", () => {
+  for (const [suggestion, how, stays] of [
+    ["dismissed", "was put away", "Put away, stays that way"],
+    ["parked", "is parked", "Parked, stays open"],
+  ] as const) {
+    const { b, tune, work, checks } = three();
+    const bug = crypto.randomUUID();
+    b.verify([{ id: tune, met: false, unmet: [2] }], checks, {
+      note: "It drifts",
+      back: [checks[1]],
+      bug: { id: bug, title: "Drifts when warm" },
+    });
+    b.deliver(work[1], third);
+    const p = () => b.state.p;
+    const check = only(b);
+    expect(check.closes).toEqual([bug]);
+    const read = readOf(p(), check);
+    b.act({ type: "dismiss", id: bug });
+    // No write parks planned work, so this puts it in the history past the rules.
+    if (suggestion === "parked") {
+      const entry = p().history.at(-1);
+      const { work: w } = entry ?? {};
+      if (!entry || !w || !("item" in w)) throw Error("No such entry");
+      const at = new Date(Date.parse(entry.at) + 1).toISOString();
+      const parked = { ...entry, at, work: { ...w, item: { ...w.item, suggestion } } };
+      b.state.p = project.parse({ ...p(), history: [...p().history.slice(0, -1), parked] });
+    }
+    // On the page that was open it is said, and a Pass that names it closes nothing.
+    expect(changesSince(p(), read)).toEqual([
+      { text: "PS-4 no longer counts for PS-R1." },
+      { text: `PS-4 ${how}, so a Pass can't close it.`, stops: "pass" },
+    ]);
+    expect(refusal(() => b.act(wholePass(p(), check, {})))).toEqual({
+      reason: "invalid",
+      why: "PS-4 isn't an open bug under work you checked here, so it can't be closed with it.",
+    });
+    // Read again, the whole can be met without it.
+    const next = checkNow(p(), read);
+    expect(next.closes).toEqual([]);
+    expect(wholeBugs(p(), next)).toMatchObject({ open: [], stays: [{ why: stays }] });
+    b.act(wholePass(p(), next, {}));
+    expect(b.status(tune)).toBe("verified");
+    expect(b.item(bug)).toMatchObject({ suggestion, stage: "To do" });
+  }
 });
 
 test("a bug the requirement doesn't wait for is said as well when it is opened again (B62)", () => {

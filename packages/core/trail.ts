@@ -226,7 +226,8 @@ export type Untaken = { item: Item; at: Item; added: boolean };
  * looks at every item and only at the result, so a claim, a review, an edit and a step are all the
  * same to it. What was in Doing or Review already can be finished, with agents' own steps for it
  * and the bugs a failed check found in it, wherever it is: no agent has got anything there since
- * B64. What else is planned under it is no part of that.
+ * B64. What else is planned under it is no part of that. Nor does an agent take planned work out
+ * from under one, by a move or back to triage, or it could begin on it there.
  */
 export function untaken(
   p: Project,
@@ -234,10 +235,17 @@ export function untaken(
 ): Untaken | undefined {
   // What is new in an agent's write is that agent's.
   const made = (i: Item) => !before.has(i.id) || agentMade(p).has(i.id);
+  const over = ({ parent }: Item, items: Items) => {
+    const above = parent ? items.get(parent) : undefined;
+    return above && waitsAbove(p, above, items);
+  };
   for (const item of after.values()) {
+    const was = before.get(item.id);
+    const left = was && !outOfPlan(p, was) ? over(was, before) : undefined;
+    const moved = item.parent !== was?.parent && over(item, after)?.id !== left?.id;
+    if (left && (moved || waitsInTriage(item))) return { item, at: left, added: false };
     const at = waitsAbove(p, item, after);
     if (!at || forBegun(item, { items: after, was: before, made })) continue;
-    const was = before.get(item.id);
     const there = !!was && (takenIn(was) || !takenIn(item)) && !!waitsAbove(p, was, before);
     const added = !waitsInTriage(item) && !there;
     const rested = !was || was.stage === "To do" || was.stage === "Done";

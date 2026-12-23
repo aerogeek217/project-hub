@@ -35,7 +35,7 @@ import {
   requirements,
   requirementWords,
 } from "./requirements";
-import { agentTasks, perProject } from "./tiers";
+import { agentTasks, perProject, setAside } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
 /**
@@ -216,7 +216,8 @@ const allFound = perProject((p) => {
  * The bugs earlier checks of this work filed, oldest first. A bug is known by
  * the check that found it, so one moved under other work still shows. A Pass is
  * one write, and a bug on hold, blocked or moved would refuse the whole of it,
- * so those are named as staying open instead of offered.
+ * so those are named as staying open instead of offered. So is one that was put
+ * away or parked, which nobody means to do as things stand (B64).
  */
 export function foundBugs(p: Project, r: Request): FoundBugs {
   const { items, closed, ...all } = allFound(p);
@@ -226,6 +227,11 @@ export function foundBugs(p: Project, r: Request): FoundBugs {
   const stays: FoundBugs["stays"] = [];
   for (const item of found) {
     if (item.stage === "Done") continue;
+    if (setAside(item)) {
+      const parked = item.suggestion === "parked";
+      stays.push({ item, why: parked ? "Parked, stays open" : "Put away, stays that way" });
+      continue;
+    }
     const why = item.hold
       ? "On hold"
       : blockedBy(item, items).length

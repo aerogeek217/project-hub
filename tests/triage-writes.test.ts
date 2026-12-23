@@ -305,14 +305,19 @@ test("nor on planned work the owner put away, until they bring it back", () => {
         );
       expect(b.state.p).toBe(before);
     }
-    // Nor does anything move there. It may move away, be reworded or talked about.
+    // Nor does anything move there, or away from there. It may be reworded or talked about.
     const other = b.act(issue("Trim the oscillator"));
     expect(
       refusal(() => b.move(other, { parent: id }, asBuilder)),
       one,
     ).toEqual(no(below));
     b.act({ type: "comment", id, note: "It came in the box" }, asBuilder);
-    b.move(own, { parent: other }, asBuilder);
+    b.move(own, { title: "Look up both fonts" }, asBuilder);
+    expect(
+      refusal(() => b.move(own, { parent: other }, asBuilder)),
+      one,
+    ).toEqual(no(below));
+    b.move(own, { parent: other });
     claim(b, own);
     // The owner still can, and what they bring back is worked on as before.
     b.act({ type: "accept", id });
@@ -322,6 +327,71 @@ test("nor on planned work the owner put away, until they bring it back", () => {
     b.act({ type: "dismiss", id: theirs }, asCoordinator);
     claim(b, theirs);
   }
+});
+
+test("nor does an agent take planned work out from under any of these, to begin on it there", () => {
+  const over = {
+    "put away": [(b: Bench) => b.act(issue("Label the box")), "dismiss"],
+    "an epic put away": [(b: Bench) => b.act(epic("The box")), "dismiss"],
+    "in triage": [(b: Bench) => report(b, "Hum"), undefined],
+    parked: [(b: Bench) => report(b, "Hum"), "park"],
+    dropped: [(b: Bench) => report(b, "Hum"), "drop"],
+  } as const;
+  for (const one of levels.slice(1))
+    for (const [what, [make, how]] of Object.entries(over)) {
+      const where = `${one}, ${what}`;
+      const b = at(one);
+      const other = b.act(issue("Trim the oscillator"));
+      const id = make(b);
+      const [part, piece] = [b.act(step("Draw it", id)), b.act(issue("Print it", { parent: id }))];
+      const within = b.act(step("Buy ink", piece));
+      // An agent put this one away earlier, so any agent could bring it back.
+      const idle = b.act(step("Frame it", id));
+      b.act({ type: "dismiss", id: idle }, asCoordinator);
+      if (how === "dismiss") b.act({ type: "dismiss", id });
+      else if (how) triage(b, id, { outcome: how }, owner);
+      const before = b.state.p;
+      for (const [work, fields] of [
+        [part, { parent: other }],
+        [piece, { parent: other }],
+        [piece, { parent: null }],
+        [within, { parent: other }],
+        [idle, { parent: other }],
+      ] as const)
+        for (const as of [asBuilder, asCoordinator])
+          expect(refusal(() => b.move(work, fields, as)).why, where).toMatch(
+            how === "dismiss"
+              ? /^The owner put PS-2 above this away, so leave it\.$/
+              : /^PS-2 above this (is still in triage|was put away from triage), so nobody works/,
+          );
+      expect(b.state.p).toBe(before);
+      // Under it things can still move, and there nobody begins them.
+      b.move(within, { parent: part }, asCoordinator);
+      expect(refusal(() => claim(b, within)).reason, where).toBe("forbidden");
+      // The owner takes out what they want done.
+      b.move(piece, { parent: other });
+      claim(b, piece);
+    }
+});
+
+test("nor by way of triage, where a coordinator decides, while what waits there still finds a place", () => {
+  const b = at("delegated");
+  const other = b.act(issue("Trim the oscillator"));
+  const id = b.act(issue("Label the box"));
+  const [taken, waits] = ["Smudged", "Crooked"].map((title) => report(b, title, { parent: id }));
+  triage(b, taken as string, { outcome: "accept" });
+  // Something planned under what waits, which goes along with it.
+  const part = b.act(step("Measure it", waits as string));
+  b.act({ type: "dismiss", id });
+  // Back in triage it could be accepted somewhere else.
+  const why = "The owner put PS-2 above this away, so leave it.";
+  expect(refusal(() => triage(b, taken as string, { outcome: "back" }))).toEqual(no(why));
+  expect(b.item(taken as string).suggestion).toBe("accepted");
+  triage(b, waits as string, { outcome: "accept", under: other });
+  claim(b, part);
+  // Brought back, the first one can go back to triage as before.
+  b.act({ type: "accept", id });
+  triage(b, taken as string, { outcome: "back" });
 });
 
 test("what an agent began before can be finished, and not begun again", () => {

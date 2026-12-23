@@ -22,7 +22,7 @@ import {
 import { doneByWords, listed, openOn, type Request, requests, uncheckedWords } from "./requests";
 import { type RequirementView, requirements, sameText } from "./requirements";
 import { facts } from "./rollup";
-import { perProject } from "./tiers";
+import { perProject, setAside } from "./tiers";
 import { type AlsoRow, alsoReported } from "./triagePage";
 import { blockedBy, workspace } from "./work";
 
@@ -179,6 +179,7 @@ const askedOn = (p: Project, id: string) =>
 
 /** Why a Pass can't close a bug the check was to close, or nothing when it can. */
 function stuckBug(p: Project, bug: Item, pieces: ReadonlySet<string>) {
+  if (setAside(bug)) return bug.suggestion === "parked" ? "is parked" : "was put away";
   if (bug.heldFor) return "waits for your decision";
   if (bug.hold) return "is on hold";
   if (blockedBy(bug, workspace(p).items).length) return "is blocked";

@@ -2838,6 +2838,20 @@ test("the bugs a check shows are those fixed since it last failed and those a Pa
     open: [],
     stays: ["Wrong label · Moved, stays open", ...stays],
   });
+  // One the owner put away is no work any more, so a Pass leaves it as it is.
+  act({ type: "unhold", id: slow });
+  act({ type: "dismiss", id: slow });
+  expect(bugs()).toEqual({
+    fixed: [],
+    open: [],
+    stays: ["Wrong label · Moved, stays open", "Slow start · Put away, stays that way", stays[1]],
+  });
+  const asked = openOn(state.p, id)[0]?.id;
+  const pass = () => act({ type: "close", id, request: asked, closes: [slow] });
+  expect(refusal(pass)).toEqual({ reason: "invalid" });
+  expect(item(slow)).toMatchObject({ suggestion: "dismissed", stage: "To do" });
+  act({ type: "accept", id: slow });
+  expect(bugs()).toMatchObject({ open: ["Slow start"] });
   const moved = deliver(other);
   expect(foundBugs(state.p, request(moved) as Request)).toMatchObject({ open: [], stays: [] });
   act({ type: "edit", id: label, fields: { kind: "Subtask", title: "Wrong label", parent: id } });

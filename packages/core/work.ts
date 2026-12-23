@@ -994,6 +994,8 @@ function pass(
     const bug = c.items.get(id);
     if (!bug?.found || bug.parent !== work.id || bug.stage === "Done" || ids.has(id))
       throw new WorkError("invalid");
+    // One that was put away or parked would be Done where nobody means to do it (B64).
+    if (setAside(bug)) throw new WorkError("invalid");
     ids.add(id);
     const { stageId: _s, unreserved: _u, check: _c, ...rest } = bug;
     const closed = { ...rest, revision: c.take(), stage: "Done" as const, lease: null };
@@ -1078,7 +1080,7 @@ function checkWhole(
     const bug = items.get(id);
     const own = pieceOn.get(id);
     const under = bug?.parent ? pieceOn.get(bug.parent) : undefined;
-    if (!bug?.found || bug.stage === "Done" || !(own ?? under))
+    if (!bug?.found || setAside(bug) || bug.stage === "Done" || !(own ?? under))
       throw invalid(
         `${bug ? key(id) : "One of these"} isn't an open bug under work you checked here, so it can't be closed with it.`,
       );
