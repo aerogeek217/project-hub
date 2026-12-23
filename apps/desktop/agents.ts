@@ -314,6 +314,8 @@ function outcome(value: unknown) {
 }
 /** How many sessions Hub keeps for a grant. Two would do to tell that one isn't an entry's author. */
 const heardMost = 20;
+/** How long an agent counts as there after Hub last heard from it, for what waits to be sorted. */
+export const thereMs = 4 * 60 * 60 * 1000;
 export class Sessions {
   private active = new Map<string, { info: SessionInfo; close: () => void }>();
   private running = new Map<Activity, string>();
@@ -337,7 +339,7 @@ export class Sessions {
     for (const { info } of this.active.values())
       if (info.scope && this.now() >= info.scope.expires) this.close(info.id);
     return {
-      grants: Array.from(this.active.values(), (x) => x.info),
+      grants: this.infos(),
       events: [...this.running.keys(), ...this.recent],
       changes: this.changes,
       paused: this.paused,
@@ -355,16 +357,33 @@ export class Sessions {
     return [...this.active.values()].some(({ info }) => !info.scope);
   }
   /**
-   * Who with full access Hub has heard from since it started, for what waits to be sorted (B129).
-   * A remembered app is open from the start, and sorts nothing until it says something.
+   * Who with full access Hub has heard from lately, for what waits to be sorted (B129). A
+   * remembered app is open from the start, and sorts nothing until it says something.
    */
   there() {
-    return thereIn(Array.from(this.active.values(), ({ info }) => info));
+    return thereIn(this.infos());
   }
+  /** When Hub last heard from each session of a grant, and under "" a call that named none. */
+  private lastHeard = new WeakMap<SessionInfo, Map<string, number>>();
   /** Notes that a grant was used, and by which session. Only once the call was let through. */
-  private hear(info: SessionInfo, session: string | undefined) {
-    const before = (info.heard ?? []).filter((one) => one !== session);
-    info.heard = [...before, ...(session ? [session] : [])].slice(-heardMost);
+  private hear(info: SessionInfo, session = "") {
+    const times = this.lastHeard.get(info) ?? new Map<string, number>();
+    times.delete(session);
+    times.set(session, this.now());
+    const named = [...times.keys()].filter(Boolean);
+    for (const old of named.slice(0, -heardMost)) times.delete(old);
+    this.lastHeard.set(info, times);
+  }
+  /** The open grants, each with the sessions that said something in the last hours. */
+  private infos() {
+    return Array.from(this.active.values(), ({ info }) => {
+      const lately = [...(this.lastHeard.get(info) ?? [])]
+        .filter(([, at]) => this.now() - at < thereMs)
+        .map(([session]) => session);
+      if (lately.length) info.heard = lately.filter(Boolean);
+      else delete info.heard;
+      return info;
+    });
   }
   /**
    * Pause or resume every agent (ADR 0033). Reads stay answered; writes and

@@ -315,7 +315,7 @@ export const askerOf = ({ agent, client }: Pick<Who, "agent" | "client">): Party
   session: holderSession(client),
 });
 /**
- * An agent with full access that Hub has heard from since it started, by the name of its grant,
+ * An agent with full access that Hub has heard from in the last hours, by the name of its grant,
  * with the sessions it heard. None of those when no call named one.
  */
 export type Present = { name: string; sessions: readonly string[] };

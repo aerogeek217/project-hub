@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { Sessions } from "../apps/desktop/agents";
+import { expect, onTestFinished, test, vi } from "vitest";
+import { Sessions, thereMs } from "../apps/desktop/agents";
 import { type Hub as RunnerHub, talk } from "../apps/runner/hub";
 import { release, toolsLevel } from "../packages/contracts/clients";
 import type { WorkInput } from "../packages/contracts/work";
@@ -231,6 +231,29 @@ test("without another session the author's advice doesn't take an entry from who
   await h.write("triage", { id, outcome: "park", note: "Can wait" }, "two");
   await h.write("triage", { id, outcome: "accept", note: "It can't" }, "one");
   for (const session of ["one", "two", "three"]) expect(await h.row(id, session)).toBeUndefined();
+  h.close();
+});
+
+test("an agent that hasn't said anything for four hours is there no more", async () => {
+  const start = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  onTestFinished(() => clock.mockRestore());
+  const h = await app("checkpoints");
+  await h.call("list", {}, "two");
+  const report = await h.report("Saving loses data", "one");
+  expect(report).toMatchObject({ ok: true, decides: "coordinator" });
+  const waits = () => h.entries().map((r) => r.kind === "entry" && r.waits);
+  clock.mockReturnValue(start + thereMs - 1);
+  expect(waits()).toEqual(["coordinator"]);
+  clock.mockReturnValue(start + thereMs);
+  expect([waits(), h.agents.there(), h.agents.status().grants[0]?.heard]).toEqual([
+    ["owner"],
+    [],
+    undefined,
+  ]);
+  // It says something again, and sorts again.
+  await h.call("list", {}, "two");
+  expect(waits()).toEqual(["coordinator"]);
   h.close();
 });
 

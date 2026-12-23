@@ -118,7 +118,7 @@ export interface Owner extends DiscussionShelf {
     statuses?: readonly { id: string; completed?: boolean }[];
   };
   /**
-   * Who with full access Hub has heard from since it started, so that something in triage can
+   * Who with full access Hub has heard from in the last hours, so that something in triage can
    * wait for one of them (B64, B129). Left out it is nobody.
    */
   there?(): There;
