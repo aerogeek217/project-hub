@@ -104,7 +104,7 @@ test("one list has every idea, with its project or none yet (B65)", async ({ pag
     .getByRole("button", { name: /Old hook/ })
     .click();
   await expect(ideas(page)).toContainText("You dropped this.");
-  await expect(ideas(page).getByLabel("Message", { exact: true })).toHaveCount(0);
+  await expect(ideas(page).getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
   await button(ideas(page), "Put back").click();
   await expect(ideas(page).getByRole("heading", { name: "Old hook" })).toBeFocused();
   await expect(listed).toHaveCount(4);
@@ -135,7 +135,7 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   const lamp = await d.loose("Desk lamp", "Warm light");
   await open(page, d);
   await openIdeas(page);
-  const message = ideas(page).getByLabel("Message", { exact: true });
+  const message = ideas(page).getByRole("textbox", { name: "Message", exact: true });
   await message.fill("In brass");
   // A message that isn't sent yet would be lost.
   await button(ideas(page), "Put it in a project…").click();
@@ -257,7 +257,6 @@ test("a project shows what is planned for later, and says once what Hub sorted (
     .getByRole("button", { name: /Tape echo/ })
     .click();
   const panel = view(page).locator(".inspector");
-  await panel.getByText(/^History/).click();
   await expect(panel).toContainText("Kept as an idea at the update");
   await expect(panel).toContainText("Hub");
   await expect(panel).not.toContainText("Migration");

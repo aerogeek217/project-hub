@@ -151,7 +151,7 @@ export function Inspector({
           {copied}
         </span>
       </div>
-      <h2 ref={heading} tabIndex={-1}>
+      <h2 ref={heading} data-initial-focus tabIndex={-1}>
         {item.title}
       </h2>
       {takenIn(item) && (mark || item.creator) && (

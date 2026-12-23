@@ -442,7 +442,11 @@ export function Ideas({
             id={id}
             entries={entries}
             projects={projects}
-            save={save}
+            save={(action) => {
+              // The first idea opens unasked. Once it is dropped or moved it isn't first any more.
+              if (id !== selected) select(id);
+              return save(action);
+            }}
             openProject={openProject}
             openItem={openItem}
             arrive={arrive}
