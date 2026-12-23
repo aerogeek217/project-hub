@@ -952,7 +952,9 @@ test("Undo keeps its line and the next bug's, and never drops what others went o
   await expect(button(bar(page), "Open SY-2")).toBeVisible();
 });
 
-test("an idea is kept under Ideas, from the form and from the add box (B64)", async ({ page }) => {
+test("an idea is kept under Ideas, from the form and from the add box (B64, B132)", async ({
+  page,
+}) => {
   const d = await desk();
   await open(page, d);
   await openProject(page);
@@ -969,12 +971,15 @@ test("an idea is kept under Ideas, from the form and from the add box (B64)", as
   await save(page, "Add idea");
   await expect(bar(page)).toContainText("Added SY-1 to Ideas.");
   await expect(button(view(page), "Add idea")).toBeFocused();
-  const ideas = onProject(page, "Ideas");
-  await expect(ideas).toContainText("A second voice");
   await view(page).getByLabel("Add to project").fill("Tape echo");
   await button(view(page), "Add").click();
-  await expect(ideas).toContainText("Tape echo");
+  await expect(view(page).getByLabel("Add to project")).toHaveValue("");
   await expect(onProject(page, "Up next")).not.toContainText("Tape echo");
+  // Both are in the big picture, where the page of the project leads (B132).
+  await button(view(page), "See its ideas in the big picture").click();
+  const ideas = onProject(page, "Ideas");
+  await expect(ideas).toContainText("A second voice");
+  await expect(ideas).toContainText("Tape echo");
   expect(d.sent).toMatchObject([
     { fields: { description: "An octave up." }, suggest: "park", origin: "idea" },
     { fields: { title: "Tape echo" }, suggest: "park", origin: "idea" },
@@ -982,6 +987,7 @@ test("an idea is kept under Ideas, from the form and from the add box (B64)", as
   await button(bar(page), "Undo").click();
   await expect(bar(page)).toContainText("Dropped SY-1. You'll find it in All work.");
   await expect(ideas).not.toContainText("A second voice");
+  await openProject(page);
   // The table says so as well, whatever their stage is.
   await projectLink(page, "All work");
   await button(view(page), "Table").click();

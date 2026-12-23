@@ -687,7 +687,7 @@ test("an item's panel says where it stands, and brings it back (B64)", async ({ 
   await expect(idea).toContainText("Next year");
   await button(idea, "Put back in triage").click();
   await expect(ticket("A strap")).toContainText("In triage");
-  await expect(idea).toContainText("Idea from Scout");
+  await expect(idea).toContainText("From Scout");
   await expect(idea).toContainText("Nobody has sorted this yet. You can answer it yourself");
   await button(idea, "Open in the Inbox").click();
   await expect(title(page)).toHaveText(/A strap/);
@@ -1398,25 +1398,29 @@ test("with nothing typed the form goes on from the new text, once the owner says
   await expect(button(form, "Save")).toBeVisible();
 });
 
-test("a parked idea opens from the project page, and is accepted there (B64)", async ({ page }) => {
+test("a parked idea opens from the big picture, and is planned there (B64, B132)", async ({
+  page,
+}) => {
   const d = await desk();
   const strap = d.idea("A strap", "", { agent: "Scout" });
   d.decide(strap, { outcome: "park", note: "Next year" }, -20, "");
   await open(page, d, 360);
   await openProject(page);
+  await button(view(page), "See its ideas in the big picture").click();
   const ideas = view(page).getByRole("region", { name: "Ideas" });
   const idea = button(ideas, "A strap");
-  expect((await idea.boundingBox())?.height).toBeGreaterThanOrEqual(32);
+  // The whole card can be pressed.
+  expect((await ideas.locator(".idea-card").boundingBox())?.height).toBeGreaterThanOrEqual(32);
   await fits(page, 360);
   await idea.click();
   const stands = issue(page).getByRole("region", { name: "What should become of it" });
   await expect(stands).toContainText("You parked this.");
   await fits(page, 360);
-  await issue(page).getByRole("button", { name: "Close" }).click();
+  await issue(page).getByRole("button", { name: "Back to the list" }).click();
   await expect(issue(page)).toHaveCount(0);
   await expect(idea).toBeFocused();
   await idea.click();
-  await button(stands, "Plan it").click();
+  await button(stands, "Add it").click();
   await expect(stands).toHaveCount(0);
   await expect(await fold(page, "Details")).toContainText("You accepted this.");
   expect(d.item(strap).suggestion).toBe("accepted");

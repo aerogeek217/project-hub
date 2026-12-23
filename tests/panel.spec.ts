@@ -516,18 +516,22 @@ test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)"
   await ready(page);
   await find(page, "ra-2");
   const idea = issue(page).getByRole("region", { name: "What should become of it" });
-  await expect(idea).toContainText(/Idea from App, (just now|\d+ (s|sec|min)).*/);
+  await expect(idea).toContainText(/From App, (just now|\d+ (s|sec|min)).*/);
   await expect(issue(page)).toContainText("This waits for a coordinator.");
-  await idea.getByLabel("An issue in an epic").selectOption({ label: "RA-1 · Filter" });
+  await expect(idea).toContainText("An issue in an epic");
+  await expect(idea.getByLabel("Epic", { exact: true }).locator("option:checked")).toHaveText(
+    "RA-1 · Filter",
+  );
   await button(idea, "Add it").click();
   await expect(idea).toHaveCount(0);
   await expect(field(page, "Epic").locator("option:checked")).toHaveText("Filter");
   await page.keyboard.press("Escape");
   await find(page, "ra-3");
-  await button(idea, "Keep it for later").click();
+  await button(idea, "Keep it as an idea").click();
   await expect(idea).toContainText("You parked this.");
   await expect(issue(page)).not.toContainText("This waits for a coordinator.");
-  await expect(button(idea, "Plan it")).toBeVisible();
+  await expect(button(idea, "Keep it as an idea")).toHaveCount(0);
+  await expect(button(idea, "Add it")).toBeVisible();
   await expectNeedYou(page, 0);
   await expect(both(page).getByRole("alert")).toHaveCount(0);
   hub.close();

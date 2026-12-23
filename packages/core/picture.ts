@@ -3,7 +3,7 @@ import type { PlanningEntry } from "../contracts/planning";
 import { type Definition, display } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
 import { type LeftOut, leftOutWords } from "./choice";
-import { counted } from "./focus";
+import { bucket, counted } from "./focus";
 import { fromAgent, ideaList } from "./ideas";
 import { amount, type MovingRow, type NeedRow } from "./now";
 import { listed } from "./requests";
@@ -461,15 +461,17 @@ export function keepPlace<T extends Placed>(
   });
   return kept;
 }
-/** What an agent did with something that isn't where the owner saw it any more. Undefined when they did it. */
+/** What an agent did with something that is gone from where the owner saw it. Undefined when they did it. */
 export function leftWords(row: { project?: Project; item?: Item }, projects: readonly Project[]) {
   const p = projects.find(({ id }) => id === row.project?.id);
   const item = p && row.item && workspace(p).items.get(row.item.id);
   if (!p || !item || placedBy(p).get(item.id) !== "Agent") return undefined;
-  if (item.stage === "Done") return "Done now";
-  if (takenIn(item)) return "Planned now";
-  return item.suggestion === "parked" ? "Kept for later now" : "Not planned any more";
+  if (item.suggestion === "dismissed")
+    return item.into ? "An agent merged this" : "An agent dropped this";
+  if (item.stage === "Done") return "An agent finished this";
+  return takenIn(item) ? "An agent planned this" : undefined;
 }
+export const movedWords = (lane: string) => `An agent moved this to ${lane}`;
 
 /** The columns with their cards. One of the owner's own lanes shows only while an epic is in it. */
 export function columnsOf(cards: readonly Card[], lanes: readonly Definition[]): Column[] {
@@ -529,6 +531,14 @@ export function ideaWords({ key, project, from, theirs }: IdeaCard) {
     from: from ? `from ${from}${why}` : "",
   };
 }
+
+/** How much of the owner's work in a project is planned for Later. */
+export const plannedLater = perProject((p) => {
+  const { items, agent } = facts(p);
+  return [...items.values()].filter(
+    (i) => counted(i) && !agent.has(i.id) && i.lane === "Later" && bucket(i) === "planned",
+  ).length;
+});
 
 /** The first line of the brief that says something, without the marks of a heading or a list. */
 export function goalOf({ brief }: Pick<Project, "brief">) {

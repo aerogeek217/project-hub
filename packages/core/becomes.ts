@@ -6,8 +6,8 @@ import { quoted } from "./requests";
 import { requirementKey } from "./requirements";
 import type { Sends } from "./sends";
 import { takenIn, waitsInTriage } from "./tiers";
-import { trailOf } from "./trail";
-import { ownerTriage, type TriageCall } from "./triage";
+import { originOf, trailOf } from "./trail";
+import { answered, ownerTriage, type TriageCall } from "./triage";
 import {
   answerEntry,
   backEntry,
@@ -50,6 +50,9 @@ const itemOf = (p: Project, id: string) => workspace(p).items.get(id);
 /** Whether something is still an idea, or waits to be one. */
 export const isIdea = (item: Item | undefined) =>
   !!item && (waitsInTriage(item) || item.suggestion === "parked");
+/** Whether it is drawn as an idea: one that waits, and everything that is kept, reports too. */
+export const drawnAsIdea = (item: Item) =>
+  isIdea(item) && (!waitsInTriage(item) || originOf(item) === "idea");
 const callOf = (to: Becomes): TriageCall => {
   if (to.to === "epic") return { outcome: "accept", kind: "Epic", lane: to.lane };
   if (to.to === "issue") return { outcome: "accept", ...(to.epic ? { under: to.epic } : {}) };
@@ -62,6 +65,8 @@ export function becomesWrong(p: Project, id: string, to: Becomes, now: Date) {
   if (!item || !isIdea(item)) return changedWords;
   return ownerTriage(p, item, callOf(to), items, now)?.why;
 }
+/** The lane an idea is planned in as an issue, which can be the one it had before. */
+export const planned = (p: Project, item: Item) => answered(p, item, { outcome: "accept" }).lane;
 function madeText(p: Project, id: string, to: Becomes, laneName: (lane: string) => string) {
   const name = nameOf(p, id);
   if (to.to === "epic") return `${name} is now an epic under ${laneName(to.lane)}.`;

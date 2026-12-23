@@ -12,6 +12,7 @@ import {
   leftOutHere,
   leftWords,
   linksTo,
+  movedWords,
   type Picture,
   type PictureInput,
   pictureId,
@@ -331,7 +332,7 @@ test("nothing moves under the owner while they read, and it does once they leave
   if (!sound || !power || !shell) throw Error("No epics");
   const had = look(d).cards;
   const words = {
-    moved: ({ column }: Card) => `Moved to ${column}`,
+    moved: ({ column }: Card) => movedWords(column),
     left: (row: Card) => leftWords(row, [d.p]),
   };
   const seen = (rows: readonly Card[]) =>
@@ -352,8 +353,8 @@ test("nothing moves under the owner while they read, and it does once they leave
   const next = look(d).cards;
   const kept = keepPlace(next, had, words);
   expect(seen(kept)).toEqual([
-    ["Sound", "Now", "Moved to Later"],
-    ["Power", "Now", "Done now"],
+    ["Sound", "Now", "An agent moved this to Later"],
+    ["Power", "Now", "An agent finished this"],
     ["Case", "Now", ""],
     ["Battery", "Now", ""],
   ]);
@@ -368,8 +369,8 @@ test("nothing moves under the owner while they read, and it does once they leave
   d.change(shell, { lane: "Next" }, 3);
   d.act({ type: "dismiss", id: battery }, 4);
   expect(seen(keepPlace(look(d).cards, kept, words))).toEqual([
-    ["Sound", "Now", "Moved to Later"],
-    ["Power", "Now", "Done now"],
+    ["Sound", "Now", "An agent moved this to Later"],
+    ["Power", "Now", "An agent finished this"],
     ["Case", "Next", ""],
   ]);
 });

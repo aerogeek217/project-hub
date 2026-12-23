@@ -1,7 +1,8 @@
-import { ArrowLeft, X } from "lucide-react";
+import { ArrowLeft, Lightbulb, X } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { WorkInput } from "../../packages/contracts/work";
+import { drawnAsIdea } from "../../packages/core/becomes";
 import { refusalText } from "../../packages/core/control";
 import { itemKeys } from "../../packages/core/keys";
 import type { NeedRow } from "../../packages/core/now";
@@ -52,7 +53,7 @@ export function Main({
     </Keys.Provider>
   );
 }
-/** The pages that give the panel room beside their list. */
+/** The pages that give the panel room beside their list. The big picture needs all of its own. */
 const hasRoom = (page: Page) =>
   page.kind === "issues" || (page.kind === "project" && page.view === "work");
 
@@ -60,9 +61,15 @@ const fields = "textarea, input:not([type=checkbox], [type=radio], [type=file])"
 /** Whether something in the panel is typed and not saved. */
 function typedIn(panel: Element) {
   return [...panel.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(fields)].some(
-    (field) =>
-      field.value !==
-      (field.dataset.saved ?? (field.closest(".work-form") ? field.defaultValue : "")),
+    (field) => {
+      // A form that starts full says itself whether anything in it was changed.
+      const typed = field.closest<HTMLElement>("[data-typed]")?.dataset.typed;
+      if (typed) return typed === "true";
+      return (
+        field.value !==
+        (field.dataset.saved ?? (field.closest(".work-form") ? field.defaultValue : ""))
+      );
+    },
   );
 }
 
@@ -83,12 +90,16 @@ type Props = {
   needs: readonly NeedRow[];
   openNeed: (row: NeedRow) => void;
   openProject: (p: Project) => void;
+  /** It lies over the page, which has no room to give. */
+  over: boolean;
+  /** An idea that belongs to no project, or undefined when the journal has no such one. */
+  idea: (id: string) => ReactNode;
 };
 /**
  * One issue beside any page, or the form for a new one (B127, W21). The frame holds it, so the page
  * stays as it is. What is typed in it is kept when it closes.
  */
-export function IssuePanel({ nav, keys, changes, projects, ...props }: Props) {
+export function IssuePanel({ nav, keys, changes, projects, over, idea, ...props }: Props) {
   const shown = nav.beside.at(-1);
   const project = projects.find((p) => p.id === shown?.project);
   const panel = useRef<HTMLElement>(null);
@@ -130,41 +141,105 @@ export function IssuePanel({ nav, keys, changes, projects, ...props }: Props) {
     return () => document.body.removeEventListener("keydown", onKey);
   }, [open]);
   if (!shown) return null;
+  // On this page an issue takes the place of the list where there is no room for both (W21).
+  const back = nav.page.kind === "issues" && (
+    <button type="button" className="soft panel-list" onClick={close}>
+      <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+    </button>
+  );
   return (
     <aside
       className="issue-panel"
-      aria-label={shown.item ? "Issue" : "New issue"}
-      data-beside={hasRoom(nav.page) || undefined}
+      aria-label={shown.idea ? "Idea" : shown.item ? "Issue" : "New issue"}
+      data-beside={(hasRoom(nav.page) && !over) || undefined}
       ref={panel}
     >
       <Keys.Provider value={keys}>
         <Changes.Provider value={changes}>
-          <Content
-            key={`${shown.project}:${shown.item}`}
-            {...props}
-            nav={nav}
-            shown={shown}
-            project={project}
-            close={close}
-          />
+          {shown.idea === undefined ? (
+            <Content
+              key={`${shown.project}:${shown.item}`}
+              {...props}
+              nav={nav}
+              shown={shown}
+              project={project}
+              back={back}
+              close={close}
+            />
+          ) : (
+            <Loose key={shown.idea} nav={nav} back={back} close={close}>
+              {idea(shown.idea)}
+            </Loose>
+          )}
         </Changes.Provider>
       </Keys.Provider>
     </aside>
   );
 }
 
+const StepBack = ({ nav }: { nav: Navigation }) =>
+  nav.beside.length > 1 && (
+    <button
+      type="button"
+      className="back"
+      aria-label="Back to the issue before"
+      title="Back to the issue before"
+      onClick={nav.stepBack}
+    >
+      <ArrowLeft size={17} />
+    </button>
+  );
+/** What stands above an idea, in place of its kind. */
+const IdeaMark = () => (
+  <span className="idea-mark">
+    <Lightbulb size={16} aria-hidden="true" />
+    <span className="sr-only">Idea</span>
+  </span>
+);
+/** The panel with an idea that has no project, and so no key (B132). */
+function Loose({
+  nav,
+  back,
+  close,
+  children,
+}: {
+  nav: Navigation;
+  back: ReactNode;
+  close: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <header className="panel-head">
+        {back}
+        <StepBack nav={nav} />
+        <p>
+          <IdeaMark />
+          <b aria-hidden="true">Idea</b>
+          <span>No project yet</span>
+        </p>
+        <CloseButton close={close} />
+      </header>
+      {children || <h2 tabIndex={-1}>This idea is no longer here.</h2>}
+    </>
+  );
+}
+
 function Content({
   project,
   shown,
+  back,
   nav,
   put,
   needs,
   openNeed,
   openProject,
   close,
-}: Omit<Props, "projects" | "keys" | "changes"> & {
+}: Omit<Props, "projects" | "keys" | "changes" | "over" | "idea"> & {
   project: Project | undefined;
   shown: Shown;
+  /** Goes back to a list that the panel covers. */
+  back: ReactNode;
   close: () => void;
 }) {
   const prefs = useContext(Config);
@@ -206,6 +281,7 @@ function Content({
     return (
       <>
         <header className="panel-head">
+          {back}
           <span />
           <CloseButton close={close} />
         </header>
@@ -249,31 +325,32 @@ function Content({
   const { items } = workspace(p);
   const form = !item || shown.editing;
   const mark = item && agentMark(p, item);
-  const need = item && needs.find((row) => row.projectId === p.id && row.itemId === item.id);
+  // What an idea asks is what the panel itself asks below, so nothing leads away from there.
+  const idea = !!item && drawnAsIdea(item);
+  const need =
+    item &&
+    needs.find(
+      (row) => row.projectId === p.id && row.itemId === item.id && !(idea && row.kind === "triage"),
+    );
   // Several entries of one project are a single row there, which names none of them.
   const asks = need
     ? () => openNeed(need)
-    : entry?.waits === "owner"
+    : entry?.waits === "owner" && !idea
       ? () => answers.open(p.id, { entry: entry.item.id, label: "Open" })
       : undefined;
   return (
     <>
       <header className="panel-head">
-        {nav.beside.length > 1 && (
-          <button
-            type="button"
-            className="back"
-            aria-label="Back to the issue before"
-            title="Back to the issue before"
-            onClick={nav.stepBack}
-          >
-            <ArrowLeft size={17} />
-          </button>
-        )}
+        {back}
+        <StepBack nav={nav} />
         <p>
           {item && (
             <>
-              <span>{mark ?? <Mark rows={prefs.kinds} id={item.kindId ?? item.kind} />}</span>
+              {idea ? (
+                <IdeaMark />
+              ) : (
+                <span>{mark ?? <Mark rows={prefs.kinds} id={item.kindId ?? item.kind} />}</span>
+              )}
               <b className="key">{itemKeys(p).get(item.id) ?? item.id.slice(0, 8)}</b>
             </>
           )}

@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 /* How a test gets from page to page, in one place (W21). */
 
 /** The page beside the menu. Projects is the only one that isn't a card: find it by its name. */
-export const view = (page: Page) => page.locator("main > .page");
+export const view = (page: Page) => page.locator("main > :is(.page, .issues-page)");
 export const menu = (page: Page) => page.getByRole("navigation", { name: "Main", exact: true });
 export const topBar = (page: Page) => page.getByRole("banner");
 
@@ -24,7 +24,23 @@ export const needYou = (n: number) =>
 export const expectNeedYou = (page: Page, n: number) =>
   expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n));
 
-type MoreItem = "Ideas" | "Workflows" | "Revisit queue" | "Running work with agents";
+/** Chooses projects at the top, or takes one off again. */
+export async function choose(page: Page, ...names: string[]) {
+  const button = topBar(page).getByRole("button", { name: /^(All projects|Projects)$/ });
+  await button.click();
+  for (const name of names) await topBar(page).getByRole("checkbox", { name, exact: true }).click();
+  await button.click();
+}
+/** One of the views of Issues (W21, B132). */
+export async function issuesView(page: Page, name: "Big picture" | "List") {
+  const button = view(page)
+    .getByRole("navigation", { name: "Views of issues" })
+    .getByRole("button", { name, exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+}
+
+type MoreItem = "Workflows" | "Revisit queue" | "Running work with agents";
 export const moreButton = (page: Page) =>
   menu(page).getByRole("button", { name: "More", exact: true });
 export async function more(page: Page, name: MoreItem) {
@@ -67,7 +83,7 @@ export async function projectLink(page: Page, name: ProjectLink) {
 /** The panel with one issue, or with the form for a new one, beside any page (B127). */
 export const issue = (page: Page) => page.locator(".issue-panel");
 /** The page together with the panel, for a test that goes from one to the other. */
-export const both = (page: Page) => page.locator("main > .page, .issue-panel");
+export const both = (page: Page) => page.locator("main > :is(.page, .issues-page), .issue-panel");
 /** What stage the open issue is in, and the way to change it. */
 export const status = (page: Page) =>
   issue(page).getByRole("combobox", { name: "Status", exact: true });
@@ -93,6 +109,7 @@ type FoldName =
   | "Pull requests"
   | "Discussions"
   | "Claim and hold"
+  | "Conversation"
   | "Activity"
   | "Details";
 /** A part of the open issue that starts closed. Opens it. */

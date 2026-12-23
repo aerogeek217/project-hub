@@ -56,11 +56,11 @@ export function becameWords({ how, entry }: Ended, projects: readonly Project[])
 }
 
 /**
- * What the owner is told once, in a project where Hub sorted Later when it was updated, since
- * fewer ideas are there now and more work is planned. `later` is how much is planned for later.
+ * What the owner is told once, where Hub sorted Later when it was updated, since fewer ideas are
+ * there now and more work is planned. `later` is how much is planned for later in these projects.
  */
-export function sortedWords(p: Project, later: number, lane = "Later") {
-  const n = p.history.filter(sortedByHub).length;
+export function sortedWords(projects: readonly Project[], later: number, lane = "Later") {
+  const n = projects.reduce((sum, p) => sum + p.history.filter(sortedByHub).length, 0);
   if (!n) return undefined;
   const kept = n === 1 ? `1 entry from ${lane} as an idea` : `${n} entries from ${lane} as ideas`;
   const rest =

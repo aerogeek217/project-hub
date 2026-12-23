@@ -283,6 +283,8 @@ export function waitsWords(
 export type Advised = {
   by: string;
   words: string;
+  /** What it would do with an entry it left to the owner, for where that it did so is told already. */
+  would?: string;
   note?: string;
   /** What "Do that" sends. None when it said nothing it would do, or that can't be done any more. */
   call?: TriageCall;
@@ -313,6 +315,7 @@ export function advised(p: Project, item: Item): Advised | undefined {
   return {
     by,
     words,
+    ...(left && it ? { would: `It would ${it}.` } : {}),
     ...(note ? { note } : {}),
     ...(why ? { gone: why } : {}),
     ...(does

@@ -52,11 +52,23 @@ body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);s
 
 .idea-view{display:grid;gap:12px}
 .idea-view h3{font-size:16px}
-.idea-view .hint{font-size:13.5px;color:#46544d}
+.idea-view :is(.hint,.dim){font-size:13.5px;color:#46544d}
 .idea-advice{display:grid;justify-items:start;gap:8px;padding:12px 14px;border-radius:10px;background:#f3f6f4}
-.panel-body .idea-epic{display:flex;align-items:flex-end;gap:8px;padding:14px;border:1px solid #cbd4ce;border-radius:10px}
-.idea-epic label{flex:1;font-size:14px;color:#16211d}
-.idea-epic .soft{min-height:38px}
+.idea-choices{display:grid;gap:12px}
+.panel-body .idea-choice{display:grid;gap:4px;max-width:none;margin:0;padding:13px 16px;border:1px solid #cbd4ce;border-radius:10px}
+.idea-choice b{font-weight:600}
+.idea-choice p{font-size:13.5px;color:#46544d}
+.idea-choice>.soft{justify-self:start;margin-top:6px}
+.idea-lanes,.idea-into{display:flex;gap:8px;margin-top:6px}
+.idea-lanes .soft{flex:1}
+.idea-into select{flex:1;min-width:0;min-height:38px}
+.idea-choice .soft{min-height:38px}
+.panel-head p .idea-mark{display:inline-flex;color:#8a5a00}
+.panel-head .panel-list{display:none}
+.idea-text{white-space:pre-wrap}
+.loose-idea fieldset{min-width:0;margin:0;padding:0;border:0}
+.loose-idea .composer{display:grid;gap:12px}
+.loose-idea .composer .soft{justify-self:start}
 .idea-more{display:flex;flex-wrap:wrap;gap:6px 18px}
 
 .folds{border-top:1px solid #dde3de}
@@ -95,6 +107,10 @@ body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);s
 @media(max-width:899px){
 .issue-panel{left:0;width:auto;border-left:0;box-shadow:none}
 .panel-head{padding-left:14px}
+.issue-panel:has(.panel-list) .panel-head{flex-wrap:wrap}
+.panel-head .panel-list{display:inline-flex;align-items:center;gap:6px;flex:none;margin-right:auto}
+.panel-list~.panel-close{display:none}
+.panel-list~p{flex:1 0 100%;order:1}
 .issue-panel .panel-body{padding:16px 14px 28px}
 }
 /* A low window has no bars that stay, so it lies over them too. */
