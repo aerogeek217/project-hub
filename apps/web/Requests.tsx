@@ -247,7 +247,8 @@ export const saving = <p className="req-saving">Your answer is being saved.</p>;
 /** The two places that can show one request, and which of them had the focus last. */
 const places = ".inbox-detail, .issue-panel";
 let lastIn: Element | null = null;
-addEventListener("focusin", ({ target }) => {
+// Unit tests load this file without a page.
+globalThis.addEventListener?.("focusin", ({ target }) => {
   lastIn = target instanceof Element ? target.closest(places) : null;
 });
 /**

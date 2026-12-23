@@ -288,6 +288,8 @@ test("what is typed in the panel stays when it closes and when an agent writes (
     before: (hub) => {
       id = hub.issue("Filter sweep");
       hub.issue("Case");
+      // With no coordinator there, what an agent reports is the owner's.
+      hub.grants.splice(0);
     },
   });
   await ready(page);
@@ -515,7 +517,7 @@ test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)"
   await find(page, "ra-2");
   const idea = issue(page).getByRole("region", { name: "What should become of it" });
   await expect(idea).toContainText(/Idea from App, (just now|\d+ (s|sec|min)).*/);
-  await expect(issue(page)).toContainText("It waits for your answer");
+  await expect(issue(page)).toContainText("This waits for a coordinator.");
   await idea.getByLabel("An issue in an epic").selectOption({ label: "RA-1 · Filter" });
   await button(idea, "Add it").click();
   await expect(idea).toHaveCount(0);
@@ -524,7 +526,7 @@ test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)"
   await find(page, "ra-3");
   await button(idea, "Keep it for later").click();
   await expect(idea).toContainText("You parked this.");
-  await expect(issue(page)).not.toContainText("It waits for your answer");
+  await expect(issue(page)).not.toContainText("This waits for a coordinator.");
   await expect(button(idea, "Plan it")).toBeVisible();
   await expectNeedYou(page, 0);
   await expect(both(page).getByRole("alert")).toHaveCount(0);

@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { WorkInput } from "../packages/contracts/work";
-import { moreAbout, openRow, pane, row, rows, title, waits, worthALook } from "./fixtures/inbox";
+import { moreAbout, notSorted, openRow, pane, row, rows, title, waits } from "./fixtures/inbox";
 import {
   expectNeedYou,
   fold,
@@ -383,7 +383,7 @@ test("an entry an agent settled while it was open says so, and can go back (B64)
   // A coordinator decides on these, so they are no part of what needs the owner.
   await expectNeedYou(page, 0);
   await expect(waits(page)).toHaveText("Empty");
-  await worthALook(page);
+  await notSorted(page);
   const quiet = /Waits for a coordinator/;
   await expect(rows(page)).toHaveText([/Hum at 50 Hz/, /It buzzes/]);
   await expect(rows(page).filter({ hasText: quiet })).toHaveCount(2);
@@ -416,7 +416,7 @@ test("an entry accepted while it was open says what putting it back leaves waiti
   const hum = d.bug("Hum at 50 Hz", "It hums.");
   d.issue("Record it", { dependencies: [hum] });
   await open(page, d);
-  await worthALook(page);
+  await notSorted(page);
   await openRow(page, "Hum at 50 Hz");
   await meanwhile(page, () => d.decide(hum, { outcome: "accept", note: "It is loud." }, 1));
   await expect(pane(page)).toContainText("Coordinator accepted this.");
@@ -592,8 +592,9 @@ test("what waits for a coordinator is quiet, until none is connected (B64)", asy
   await expectNeedYou(page, 1);
   await expect(waits(page)).toHaveText("1 waits for you");
   await expect(inbox(page)).not.toContainText("Waits for a coordinator");
-  await expect(inbox(page).locator("summary")).toHaveText(["1 idea nobody has sorted"]);
-  await inbox(page).locator("summary").click();
+  const unsorted = inbox(page).locator(".ip-rows summary");
+  await expect(unsorted).toHaveText("1 idea nobody has sorted");
+  await unsorted.click();
   await expect(rows(page).filter({ hasText: "A second voice" })).toContainText(
     "Nobody has sorted this",
   );
@@ -1312,7 +1313,7 @@ test("many reports merged into one piece fold, but never the owner's own (B64)",
 test("a report becomes a requirement in the form the owner knows (B64)", async ({ page }) => {
   const d = await desk();
   const text = "Quiet in any room.\n\n- At night\n- With the lamp on";
-  const quiet = d.idea("Play without a hum", text, { agent: "Scout", minutes: -90 });
+  const quiet = d.bug("Play without a hum", text, { agent: "Scout", minutes: -90 });
   const other = d.bug("Pop at night");
   await open(page, d);
   await rows(page).filter({ hasText: "Play without a hum" }).click();
@@ -1344,7 +1345,7 @@ test("a report that changes while its form is open is read before it is a requir
   page,
 }) => {
   const d = await desk();
-  const quiet = d.idea("Play without a hum", "Quiet in any room.", { agent: "Scout" });
+  const quiet = d.bug("Play without a hum", "Quiet in any room.", { agent: "Scout" });
   await open(page, d);
   await becomes(page);
   const form = view(page).locator("form.req-edit");
@@ -1382,7 +1383,7 @@ test("with nothing typed the form goes on from the new text, once the owner says
   page,
 }) => {
   const d = await desk();
-  const quiet = d.idea("Play without a hum", "Quiet in any room.", { agent: "Scout" });
+  const quiet = d.bug("Play without a hum", "Quiet in any room.", { agent: "Scout" });
   await open(page, d);
   await becomes(page);
   const form = view(page).locator("form.req-edit");
