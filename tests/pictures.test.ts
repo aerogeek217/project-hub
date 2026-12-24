@@ -86,7 +86,7 @@ const builder = { kind: "Agent", name: "Builder" } as const;
 type As = { client: string; agent?: string };
 const owner: As = { client: "owner" };
 const asBuilder: As = { client: "g/one", agent: "Builder" };
-const asCoordinator: As = { client: "c/one", agent: "Coordinator" };
+const asCoordinator: As = { client: "c/c-one", agent: "Coordinator" };
 const start = Date.UTC(2026, 11, 22, 12);
 const day = 86_400_000;
 
@@ -546,7 +546,7 @@ test("open requests keep their images; each way one ends starts the 7 days from 
   expect(goes("back.png")).toBe(7);
   const closed = item("Closed");
   sent(closed, "closed.png");
-  act({ type: "close", id: closed }, asCoordinator);
+  act({ type: "close", id: closed, note: "Read the change" }, asCoordinator);
   expect(goes("closed.png")).toBe(7);
   // Moved out of Review, and superseded by a later review: the item's pictures wait together,
   // until its last check ends.
@@ -615,7 +615,7 @@ test("while any check on an item is open its pictures stay, so the owner's check
   // A lead asks Tester to look too. That Review names no pictures of its own.
   const second = act(
     { type: "ask", id, kind: "review", for: "Tester" },
-    { client: "l/one", agent: "Lead" },
+    { client: "l/l-one", agent: "Lead" },
   );
   expect(request(second)?.raise).not.toHaveProperty("images");
   act({ type: "answer", id, request: first, outcome: "approved" }, asCoordinator);
@@ -624,7 +624,7 @@ test("while any check on an item is open its pictures stay, so the owner's check
   expect(await swept()).toEqual([]);
   const verify = act(
     { type: "answer", id, request: second, outcome: "approved" },
-    { client: "t/one", agent: "Tester" },
+    { client: "t/t-one", agent: "Tester" },
   );
   // Tester's approval opens the owner's Verify with what the worker delivered.
   expect(request(verify)).toMatchObject({ kind: "verify", for: null, raise: { images } });
@@ -652,14 +652,14 @@ test("a last check that ends without passing the pictures on still leaves them 7
   const first = deliver(id, { images: [after("DE-1-a.png")] });
   const second = act(
     { type: "ask", id, kind: "review", for: "Tester" },
-    { client: "l/one", agent: "Lead" },
+    { client: "l/l-one", agent: "Lead" },
   );
   act({ type: "answer", id, request: first, outcome: "approved" }, asCoordinator);
   state.now += 8 * day;
   expect(goes()).toBeNull();
   act(
     { type: "return", id, request: second, note: "Too small" },
-    { client: "t/one", agent: "Tester" },
+    { client: "t/t-one", agent: "Tester" },
   );
   expect(goes()).toBe(7);
   // Another item's open check, or a question still open here, holds none of them.
@@ -1278,7 +1278,7 @@ test("the export names a request's images and what was kept, and holds no pictur
 test("a check that has ended, and one with pictures, stay with whoever sent the work then (B61)", () => {
   const one = bench();
   const painter = { kind: "Agent", name: "Painter" } as const;
-  const asPainter: As = { client: "p/one", agent: "Painter" };
+  const asPainter: As = { client: "p/p-one", agent: "Painter" };
   const who = (id: string) => {
     const r = one.request(id);
     return r && sentBy(one.state.p, r);

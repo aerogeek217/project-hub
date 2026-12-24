@@ -748,7 +748,7 @@ test("in a Delegated package its coordinator takes in a report that belongs ther
 
 /* A problem that was reported */
 
-test("work with a problem is the owner's, unless the coordinator sends it back and it comes back fixed", () => {
+test("work with a problem is the owner's, and in Delegated the coordinator's again once it comes back fixed", () => {
   for (const level of both) {
     const b = led(level);
     const id = b.act(issue("Trim the oscillator"));
@@ -770,6 +770,17 @@ test("work with a problem is the owner's, unless the coordinator sends it back a
     expect(refusal(() => close(b, id, planner)).reason).toBe("forbidden");
     back(b, id, planner);
     const request = send(b, id);
+    // At Checkpoints it stays the owner's until they answer, whoever sent it back (B155).
+    if (level === "checkpoints") {
+      expect(openFor(b, id)).toBe("owner");
+      expect(needs(b)).toEqual(["Trim the oscillator"]);
+      expect(why(() => close(b, id, planner))).toBe(
+        "Builder reported a security-sensitive change here, and the owner hasn't answered yet, so no agent closes it. It is already in Review for them.",
+      );
+      close(b, id, owner, { request: openOn(b.state.p, id)[0]?.id });
+      expect(b.item(id).stage).toBe("Done");
+      continue;
+    }
     expect(openFor(b, id)).toBe("coordinator");
     const fixed =
       "Builder reported failed tests and a security-sensitive change here, so check that it's fixed.";
@@ -820,8 +831,10 @@ test("what the coordinator only filed or began it is told it may check once anot
     expect(says(planner)).toBe(leadSays.problem("failed tests"));
     back(b, id, planner);
     send(b, id);
-    // At both levels it is told what to look at.
-    expect(says(planner)).toContain(leadSays.fixed(["Builder reported failed tests"]));
+    // In Delegated it is told what to look at, and at Checkpoints that it's still the owner's.
+    if (level === "delegated")
+      expect(says(planner)).toContain(leadSays.fixed(["Builder reported failed tests"]));
+    else expect(says(planner)).toMatch(/^This is with the owner to check/);
   }
 });
 

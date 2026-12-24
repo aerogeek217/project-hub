@@ -60,7 +60,7 @@ export const levelMeans: Record<ReviewLevel, string> = {
   "hands-on":
     "Before an agent starts on one of your issues, it sends you a plan and waits for your go-ahead. None of your issues is finished until you've checked it, and you decide on everything agents report or suggest. Another agent can have a look first, but it can't answer for you.",
   checkpoints:
-    "If you choose a coordinator, it looks at finished work first. It decides what's small and closes that itself, and you can see which. New features, changes you'd notice and anything it isn't sure about should still come to you. A coordinator also finds the place for bugs you report, and may say no to what agents report or suggest. Nothing they suggest is built until you say so.",
+    "If you choose a coordinator, it looks at finished work first. It decides what's small and closes that itself, and you can see which. New features, changes you'd notice and anything it isn't sure about should still come to you. If you don't choose one, work comes to you, unless the issue names an agent to check it, or another agent closes something small first. A coordinator also finds the place for bugs you report, and may say no to what agents report or suggest. Nothing they suggest is built until you say so.",
   delegated:
     "Your coordinator closes the work or sends it back. You can look at everything afterwards, and Hub picks about one in five of the closed issues for you to look at. Your coordinator also decides on bugs. Ideas worth building, new requirements and your own ideas still come to you.",
 };

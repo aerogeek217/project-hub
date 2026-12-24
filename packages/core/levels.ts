@@ -597,13 +597,12 @@ export const ideaWrong = ({ type }: Pick<PlanAction, "type">) =>
   decidesIdea.has(type) ? levelWords.freeIdea : undefined;
 
 /**
- * Whether an agent's close of this work needs a note and may be picked for the owner
- * to look at: an issue or a subtask, in a project where any part is Delegated. Not
- * only in that part, or an agent could move work to where neither is asked and close
- * it there. Epics and milestones close as in Checkpoints.
+ * Whether an agent's close of this work may be picked for the owner to look at: an issue or a
+ * subtask, in a project where any part is Delegated. Not only in that part, or an agent could move
+ * work to where none is picked and close it there. A close of either needs a note everywhere.
  */
 export function pickable(p: Project, item: Item, standard: Standard) {
-  return roundCounts(item, { shared: partDelegated(p, standard) });
+  return roundCounts(item) && partDelegated(p, standard);
 }
 /**
  * Whether any part of a project is Delegated: the project as it applies, an area, or the package of
@@ -630,7 +629,7 @@ export function whoAt(
 ): Who {
   const { level, coordinator: closer } = levelOf(p, item, items, standard);
   const kept = !!keptSince(p, item, standard.now)?.theirs;
-  return { agent, client, level, shared: partDelegated(p, standard), closer, kept };
+  return { agent, client, level, closer, kept };
 }
 
 /**
@@ -763,8 +762,6 @@ export const agentWords = {
   sendDelegated:
     "Agents check each other's work here, so send yours to review and the owner or another agent closes it, never you.",
   small:
-    "You may close what someone else did here if it's small and internal and its tests pass. New features, visible changes and security go to the owner.",
-  smallNote:
     "You may close what someone else did here if it's small and internal and its tests pass, with a note that says what you checked and how. New features, visible changes and security go to the owner.",
   delegated:
     "Agents check each other's work here: look at what someone else delivers, then close it with a note that says what you checked and how, send it back, or leave it to the owner.",
@@ -992,5 +989,5 @@ export function levelSays(
   if (claimed) return claimedWords(item.worker);
   if (level === "delegated") return lead ? asked(ledWords.yours) : agentWords.delegated;
   if (lead) return asked(ledWords.small);
-  return who.shared ? agentWords.smallNote : agentWords.small;
+  return agentWords.small;
 }

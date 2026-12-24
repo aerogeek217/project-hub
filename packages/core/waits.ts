@@ -234,7 +234,7 @@ function atEnd(p: Project, { work, coordinator: name, at }: End, before: End[]):
     if (item.stage === "Done" || setAside(item) || agentTasks(p).has(item.id)) continue;
     if (!inWork(item, items, work.items)) continue;
     const kept = !!keptFrom(p, item, before)?.theirs;
-    const who = { agent: name, client: "", level: work.level, shared: true, closer: name, kept };
+    const who = { agent: name, client: "", level: work.level, closer: name, kept };
     const verify = openOn(p, item).some(({ kind }) => kind === "verify");
     const waits = verify || waitsWhere(p, item, items, who, { now: at - 1, silent });
     if (waits && (waits === true || waits.kind !== "work"))

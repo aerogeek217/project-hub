@@ -173,7 +173,7 @@ Review settings. The rules are in SECURITY under Review settings.
 - **What is with the owner stays with them.** Otherwise the worker's next review would take it back to the coordinators.
 - **A helper is taken on the coordinator's word** ("Trust the coordinator"). Hub can't see helpers inside a session. The note and the spot checks are what the owner has against a false one.
 - **An agent that works alone hands its work over itself.** To guess who works alone, Hub would have to know which connected apps are running.
-- **One Delegated part is enough** for these rules, the note and the draw to cover the whole project. Otherwise an agent could move work to an area with Checkpoints and close it there. Working out who moved what, and from where, would be the harder way.
+- **These rules and the note hold at every level** since B155 (ADR 0068), and before that as soon as one part was Delegated. One Delegated part is enough for the draw to cover the whole project. Otherwise an agent could move work to an area with Checkpoints and close it there. Working out who moved what, and from where, would be the harder way.
 - **Closing goes through `close`, with a note.** An edit to Done has nowhere to say what was checked.
 
 **Spot checks**

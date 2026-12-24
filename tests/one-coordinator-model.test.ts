@@ -298,7 +298,10 @@ function run(seed: number) {
           // it. Anyone else only takes a name off: its own, or one it gave its own work.
           if (says) {
             expect(here.name ?? by.agent, `${at}, ${key}`).toBe(by.agent);
-            expect(did(had, by.agent), `${at}, ${key}`).toBe(false);
+            // Where agents check each other, another session under the same name is another agent.
+            const each = here.level === "delegated" && !here.name;
+            const own = each ? sent.get(key)?.client === by.client : did(had, by.agent);
+            expect(own, `${at}, ${key}`).toBe(false);
             const live = !!had.lease && Date.parse(had.lease.until) > +b.state.now;
             expect(live, `${at}, ${key}`).toBe(false);
           } else if (then?.name !== by.agent && by.agent !== here.name && here.name)

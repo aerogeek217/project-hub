@@ -20,7 +20,7 @@ The owner sets a level for each project, sometimes another for one area. \`queue
 
 A go-ahead is for the work as the owner read it. Change its title or description, move it, or take away something it waits for, and it needs a new plan. It changes no requirement either: use \`propose\` for that. If the owner has told you to start without a plan, ask them to move the work to Doing.
 
-When you close someone else's work, say in \`note\` what you checked and how. Hub refuses a close without that wherever part of the project is \`delegated\`. The owner looks at some of those closes later, marked \`spotCheck\` in \`requests\`. The work is Done and waits for nothing, only the owner answers, and if it isn't right it comes back as \`returned\`.
+When you close someone else's work, say in \`note\` what you checked and how. Hub refuses a close without that. Where part of the project is \`delegated\`, the owner looks at some of those closes later, marked \`spotCheck\` in \`requests\`. The work is Done and waits for nothing, only the owner answers, and if it isn't right it comes back as \`returned\`.
 
 At every level you can't close work you did, concerns go to the owner, and so does the last piece of a user requirement. Your own tasks still close with \`review\`. Only the owner sets a level. Don't ask for a looser one to get work through.
 

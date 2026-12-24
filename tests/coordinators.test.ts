@@ -325,7 +325,7 @@ test("work moved to Delegated since, and out of it, is judged by where it is now
   expect(b.item(id).stage).toBe("Done");
 });
 
-test("in Delegated everyone who had a hand in it this round did it, and at the other levels only the last", () => {
+test("everyone who had a hand in it this round did it, at every level", () => {
   const did = "Work can't be closed by the agent that did it.";
   const act = (b: Bench, id: string, type: string, as: As, more: object = {}) =>
     b.act({ type, id, note: "Half way", ...more } as WorkInput, as);
@@ -413,7 +413,7 @@ test("in Delegated everyone who had a hand in it this round did it, and at the o
   b.act({ type: "release", id }, lead);
   close(b, id, lead, { request: b.deliver(id, worker) });
 
-  // Nothing changes where the owner checks, for a project without a level or with Checkpoints.
+  // It is the same where the owner checks, in a project without a level or with Checkpoints (B155).
   for (const set of [undefined, "checkpoints"] as const) {
     const b = bench();
     b.state.coordinator = true;
@@ -421,12 +421,13 @@ test("in Delegated everyone who had a hand in it this round did it, and at the o
     const id = b.act(issue("Trim the oscillator"));
     b.deliver(id, lead);
     b.deliver(id, worker);
-    close(b, id, lead);
+    expect(refusal(() => close(b, id, lead)).why).toMatch(did);
+    close(b, id, other);
     expect(b.item(id).stage).toBe("Done");
   }
 });
 
-test("in Delegated a move to Review by hand is a delivery, unless the owner made it", () => {
+test("a move to Review by hand is a delivery, unless the owner made it", () => {
   const did = "Work can't be closed by the agent that did it.";
   /** Claimed and let go of by one agent, and then moved to Review by another. */
   const moved = (b: Bench, by: As, from: "Doing" | "To do" | "Done" = "Doing") => {
@@ -472,13 +473,14 @@ test("in Delegated a move to Review by hand is a delivery, unless the owner made
   b.move(same, { title: "Trim the filter" }, lead);
   close(b, same, lead);
   expect(b.item(same).stage).toBe("Done");
-  // Nothing changes where the owner checks.
+  // It is the same where the owner checks (B155).
   for (const set of [undefined, "checkpoints"] as const) {
     const b = bench();
     b.state.coordinator = true;
     if (set) b.act(level(set));
     const id = moved(b, lead);
-    close(b, id, lead);
+    expect(refusal(() => close(b, id, lead)).why).toContain(did);
+    close(b, id, other);
     expect(b.item(id).stage).toBe("Done");
   }
 });
@@ -569,7 +571,7 @@ test("moved to a part where the owner checks, work stays whose it was in a proje
       },
     ],
   ];
-  const offers: string[] = [agentWords.small, agentWords.smallNote, agentWords.delegated];
+  const offers: string[] = [agentWords.small, agentWords.delegated];
   const tries = (b: Bench, id: string, as: As) => {
     const open = check(b, id);
     const request = open?.kind === "review" ? { request: open.id } : {};
@@ -594,15 +596,14 @@ test("moved to a part where the owner checks, work stays whose it was in a proje
     expect(offers, name).not.toContain(reads());
     expect(reads(), name).not.toMatch(/^The owner checks finished work here now\. Close this only/);
     expect(JSON.stringify(row(b, id, as) ?? {}), name).not.toMatch(/Close this only|Close it with/);
-    // In a project with no such part it goes as before, by the last to work on it and by grant.
+    // In a project with no such part it is the same (B155).
     if (name === "an agent handed it to the owner") continue;
     const plain = bench();
     plain.state.coordinator = true;
     plain.act(level("checkpoints"));
     const same = plain.act(issue("Trim the oscillator"));
     make(plain, same);
-    tries(plain, same, as)();
-    expect(plain.item(same).stage, name).toBe("Done");
+    expect(refusal(tries(plain, same, as)).why, name).toMatch(why);
   }
   // One area left to agents is enough, also for work that never was in it.
   const mixed = bench();
@@ -723,9 +724,11 @@ test("one session is one agent, also once the owner gives it full access", () =>
     expect(refusal(() => hand(b, id, asked, as)).reason).toBe("forbidden");
     hand(b, id, asked, { client: "f/second", agent: "Second" });
   });
-  // At the other levels it goes by grant and name, as before.
+  // At the other levels it goes by grant, by name and by session (B155).
   b.act(level("checkpoints"));
-  close(b, id, { client: "f/worker", agent: "Coordinator" }, { request });
+  const again = { client: "f/worker", agent: "Coordinator" };
+  expect(refusal(() => close(b, id, again, { request })).reason).toBe("forbidden");
+  close(b, id, other, { request });
 });
 
 /* What is with the owner */
@@ -897,10 +900,12 @@ test("what an agent left to the owner no agent closes, and it says who did", () 
   b.deliver(id, worker);
   back(b, id, owner, { request: check(b, id)?.id });
   close(b, id, lead, { request: b.deliver(id, worker) });
-  // At Checkpoints none of this holds back a small fix, as before.
+  // Checking more themselves takes nothing back from them (B155).
   b.act(level("checkpoints"));
-  close(b, over, lead);
-  expect([b.item(id).stage, b.item(over).stage]).toEqual(["Done", "Done"]);
+  expect(refusal(() => close(b, over, lead)).why).toBe(
+    "The owner has taken this over to check, so no agent closes it. It is already in Review for them.",
+  );
+  expect([b.item(id).stage, b.item(over).stage]).toEqual(["Done", "Review"]);
 });
 
 /* Settling it */

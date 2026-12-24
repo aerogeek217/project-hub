@@ -174,8 +174,7 @@ function run(seed: number) {
     return (top?.id === area && told.area) || told.level;
   };
   const shared = () => told.level === "delegated" || told.area === "delegated";
-  const tell = (i: Item): Tell =>
-    levelOf(i) === "delegated" ? "session" : shared() ? "either" : "grant";
+  const tell = (i: Item): Tell => (levelOf(i) === "delegated" ? "session" : "either");
   /** Whether an agent may have done some work, or filed it with nobody else on it since. */
   const did = (i: Item, who: As) => {
     const { id } = i;
@@ -185,8 +184,8 @@ function run(seed: number) {
     const alone =
       (mine(told.filed.get(id)) && worked.every(mine)) ||
       (mine(first?.by) && worked.slice(first?.after).every(mine));
-    // Where any part is left to agents, whoever had a hand in it this round did it.
-    const joined = shared() && (told.round.get(id) ?? []).some(mine);
+    // Whoever had a hand in it this round did it, at every level (B155).
+    const joined = (told.round.get(id) ?? []).some(mine);
     // Handed on to a name, and of that agent nothing more is known.
     const [last, name] = [[told.claims.get(id), told.reviews.get(id)], told.named.get(id)];
     const given = name === who.agent && !last.some((a) => a?.agent === name);
@@ -197,17 +196,16 @@ function run(seed: number) {
     const by = told.reviews.get(i.id);
     return !!by && levelOf(i) === "delegated" && one(by, who, "session");
   };
-  /** What a coordinator left to the owner, and where any part is Delegated all that is with them. */
+  /** What is with the owner: left to them, reported, or for a person it names, at any level (B155). */
   const kept = (i: Item) => {
     const owed = told.owed.get(i.id) ?? [];
-    const all = i.reviewer?.kind === "Human" || owed.some((why) => why !== "none");
-    return owed.includes("handed") || (shared() && all);
+    return i.reviewer?.kind === "Human" || owed.some((why) => why !== "none");
   };
   /** Whether the agent it names to review it had a hand in it, so that nobody comes first. */
   const itself = (i: Item, by: As) => {
     const name = i.reviewer?.name;
-    const some = shared() ? (told.round.get(i.id) ?? []) : [];
-    const last = shared() ? [told.reviews.get(i.id), told.claims.get(i.id)] : [];
+    const some = told.round.get(i.id) ?? [];
+    const last = [told.reviews.get(i.id), told.claims.get(i.id)];
     return [by, ...some, ...last].some((a) => a?.agent === name) || i.worker?.name === name;
   };
   /** What only the owner closes, whoever asks: their mark, a concern, and the last of what they want. */

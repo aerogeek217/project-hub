@@ -329,7 +329,7 @@ test("untimed work of the session counts, steps and other work do not (PH-9)", a
     acceptance: "No leak",
     dependencies: [],
   }).id;
-  write(p, { type: "close", id: side }, "Lead/one");
+  write(p, { type: "close", id: side, note: "Read the change" }, "Lead/one");
   at(65);
   const reply = closing();
   expect(reply.items.map((i: Reply) => [i.id, i.outcome])).toEqual([

@@ -4,6 +4,7 @@ import type { ReviewLevel, WorkInput } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
 import { coordinatingGuide } from "../packages/core/coordinating";
 import { leftWaiting, ownersNow } from "../packages/core/coordinatorPage";
+import { waitsSays } from "../packages/core/coordinators";
 import { agentGuide, guideWithoutLinks } from "../packages/core/guide";
 import { inboxRows } from "../packages/core/inboxPage";
 import { chosenIn, waitingLine } from "../packages/core/levelPage";
@@ -72,6 +73,11 @@ function inInbox(b: Bench, id: string) {
   });
   return rows.some(({ itemId, look }) => itemId === id && !look);
 }
+/** What the queue tells an agent to do with some work, or nothing. */
+const told = (b: Bench, id: string, as: As) => {
+  const review = row(b, id, as)?.review;
+  return review && "says" in review ? review.says : undefined;
+};
 /** Closes finished work the way the queue tells it to, with the check it is for. */
 const shut = (b: Bench, id: string, as: As) => {
   const request = openOn(b.state.p, id).find(({ kind }) => kind !== "decide")?.id;
@@ -260,15 +266,240 @@ test("a name an agent gave its own work before it began is taken off when it beg
 
 test("a step of its own that an agent turns into planned work brings no reviewer along", () => {
   const b = checkpoints(false);
+  const area = b.act(epic("Audio"));
   const id = b.act(issue("Trim the oscillator"));
   claim(b, id, kim);
   const step = b.act(
     { type: "create", fields: { kind: "Subtask", title: "Measure", parent: id } } as WorkInput,
     kim,
   );
-  for (const parent of [id, null])
-    expect(() => b.move(step, { kind: "Issue", parent, ...names("Scout") }, kim)).toThrow();
-  expect(b.item(step).reviewer ?? null).toBeNull();
+  claim(b, step, kim);
+  b.act({ type: "release", id: step, note: "Begun" }, kim);
+  expect(why(() => b.move(step, { parent: area, ...names("Scout") }, kim))).toBe(
+    namingWords.worker,
+  );
+  // Without a name it may, and then the owner has it in Review.
+  b.move(step, { parent: area }, kim);
+  b.move(step, { stage: "Review" }, kim);
+  expect([b.item(step).reviewer, inInbox(b, step)]).toEqual([null, true]);
+});
+
+/* The way around the owner, closed again (PH-65) */
+
+test("whoever built the work and handed it over doesn't check it, whoever names them", () => {
+  // Kim builds it and hands it over, and Scout claims it and lets it go.
+  const built = (b: Bench) => {
+    const id = b.act(issue("Trim the oscillator"));
+    claim(b, id, kim);
+    b.act({ type: "progress", id, note: "All of it" }, kim);
+    b.act({ type: "handoff", id, note: "Yours", worker: agent("Scout") } as WorkInput, kim);
+    claim(b, id, scout);
+    b.act({ type: "release", id }, scout);
+    return id;
+  };
+  for (const level of ["checkpoints", "delegated"] as const) {
+    const b = checkpoints(false);
+    if (level === "delegated") b.act(choose(null, level));
+    const id = built(b);
+    // Kim can't name Kim, nor can anybody else, on either way.
+    for (const as of [kim, scout, third])
+      for (const name of [
+        () => b.move(id, names("Kim"), as),
+        () => b.act(groomed(id, null, "Kim"), as),
+      ])
+        expect(why(name), `${level} by ${as.agent}`).toBe(
+          as === third ? namingWords.works("Kim") : namingWords.worker,
+        );
+    send(b, id, scout);
+    expect(openFor(b, id), level).not.toBe("Kim");
+    if (level === "checkpoints") expect(inInbox(b, id)).toBe(true);
+    expect(told(b, id, kim) ?? "", level).not.toMatch(/^Check this/);
+    expect(
+      why(() => shut(b, id, kim)),
+      level,
+    ).toMatch(/^Work can't be closed by the agent that did/);
+    expect(stage(b, id)).toBe("Review");
+  }
+  // Nor when the owner names Kim, before that or after it: then the owner has it.
+  for (const first of [true, false]) {
+    const b = checkpoints(false);
+    const id = built(b);
+    if (first) b.move(id, names("Kim"));
+    send(b, id, scout);
+    if (!first) b.move(id, names("Kim"));
+    expect(inInbox(b, id)).toBe(true);
+    expect(() => shut(b, id, kim)).toThrow();
+    expect(stage(b, id)).toBe("Review");
+  }
+  // With a coordinator chosen neither, and there the coordinator closes nothing it built itself.
+  const b = checkpoints(true);
+  const id = built(b);
+  expect(why(() => b.move(id, names("Kim"), planner))).toBe(namingWords.works("Kim"));
+  send(b, id, scout);
+  expect(() => shut(b, id, kim)).toThrow();
+  const own = b.act(issue("Tune the filter"));
+  claim(b, own, planner);
+  b.act({ type: "handoff", id: own, note: "Yours", worker: agent("Scout") } as WorkInput, planner);
+  send(b, own, scout);
+  expect(openFor(b, own)).toBe("coordinator");
+});
+
+test("work handed to the agent that was to check it is the owner's, and says so", () => {
+  for (const level of ["checkpoints", "delegated"] as const) {
+    const b = checkpoints(false);
+    if (level === "delegated") b.act(choose(null, level));
+    const id = b.act(issue("Trim the oscillator", names("Scout")));
+    claim(b, id, asBuilder);
+    b.act({ type: "review", id, note: "Ready" }, asBuilder);
+    expect([openFor(b, id), inInbox(b, id)]).toEqual(["Scout", false]);
+    b.act({ type: "handoff", id, note: "Yours", worker: agent("Scout") } as WorkInput, asBuilder);
+    // Scout works on it now, so its own check can't be the one it waits for.
+    expect(why(() => shut(b, id, scout))).toMatch(
+      /^This names you to review it, but it is your own/,
+    );
+    expect(told(b, id, scout)).toBeUndefined();
+    expect(inInbox(b, id), level).toBe(true);
+  }
+});
+
+test("an agent that did the work names nobody, also when it never claimed it or has let it go", () => {
+  const b = checkpoints(false);
+  const { worker } = namingWords;
+  const tries = (id: string) => [
+    why(() => b.move(id, names("Scout"), kim)),
+    why(() => b.act(groomed(id, null, "Scout"), kim)),
+  ];
+  // It moves the work along by hand.
+  const moved = b.act(issue("Trim the oscillator"));
+  b.move(moved, { stage: "Doing" }, kim);
+  b.move(moved, { stage: "Review" }, kim);
+  expect(tries(moved)).toEqual([worker, worker]);
+  // It writes down what it did, lets go of it, and somebody else sends it.
+  const handed = b.act(issue("Tune the filter"));
+  claim(b, handed, kim);
+  b.act({ type: "progress", id: handed, note: "Most of it" }, kim);
+  b.act({ type: "handoff", id: handed, note: "Yours", worker: agent("Third") } as WorkInput, kim);
+  expect(tries(handed)).toEqual([worker, worker]);
+  send(b, handed, third);
+  expect(tries(handed)).toEqual([worker, worker]);
+  expect([openFor(b, handed), inInbox(b, handed)]).toEqual(["owner", true]);
+  expect(() => shut(b, handed, kim)).toThrow();
+});
+
+test.each([true, false])(
+  "a reported concern stays the owner's until they answer, with a coordinator chosen: %s",
+  (chosen) => {
+    // The coordinator, or the one that is named, sends it back, and the worker leaves the concern out.
+    const returned = (b: Bench, id: string) => {
+      send(b, id, asBuilder, { concerns: ["security"] });
+      expect([openFor(b, id), inInbox(b, id)]).toEqual(["owner", true]);
+      back(b, id, chosen ? planner : third);
+      expect([stage(b, id), inInbox(b, id)]).toEqual(["Doing", false]);
+    };
+    const b = checkpoints(chosen);
+    const id = b.act(issue("Read the key file"));
+    returned(b, id);
+    expect(says(b, id, asBuilder)).toBe(
+      "Goes to the owner, because a problem was reported on it, and they haven't answered that yet.",
+    );
+    for (const by of [asBuilder, kim]) {
+      send(b, id, by);
+      expect([openFor(b, id), inInbox(b, id)]).toEqual(["owner", true]);
+      for (const as of [planner, third, scout, asBuilder])
+        expect(
+          why(() => shut(b, id, as)),
+          as.agent,
+        ).toBeDefined();
+      expect(stage(b, id)).toBe("Review");
+    }
+    // Naming somebody is no way around it either, and only the owner's answer ends it.
+    if (!chosen) b.act(groomed(id, null, "Scout"), third);
+    expect(() => shut(b, id, scout)).toThrow();
+    back(b, id, { client: "desktop-owner" });
+    if (!chosen) b.move(id, names(null));
+    send(b, id);
+    expect(openFor(b, id)).toBe(chosen ? "coordinator" : "owner");
+    shut(b, id, chosen ? planner : third);
+    expect(stage(b, id)).toBe("Done");
+  },
+);
+
+test("an agent's close says what it checked, whoever coordinates and whatever the level", () => {
+  const note = "Say in note what you checked and how. It may be all the owner sees.";
+  for (const level of ["checkpoints", "delegated"] as const)
+    for (const chosen of [true, false]) {
+      const b = led(level);
+      if (!chosen) b.act(choose(null, level));
+      b.state.there = here("Planner", "Third");
+      const as = chosen ? planner : third;
+      const id = b.act(issue("Rename the test files"));
+      send(b, id);
+      const { p } = b.state;
+      const request = openOn(p, id)[0]?.id;
+      const bare = () => close(b, id, as, { note: undefined, ...(request ? { request } : {}) });
+      expect(why(bare), `${level}, ${chosen}`).toBe(note);
+      // An edit to Done has no note, so it closes nothing.
+      expect(() => b.move(id, { stage: "Done" }, as)).toThrow();
+      expect(b.state.p).toBe(p);
+      shut(b, id, as);
+      expect([stage(b, id), b.state.p.history.at(-1)?.work]).toMatchObject([
+        ...["Done", { note: tried, unchecked: true }],
+      ]);
+    }
+});
+
+test("only the owner replaces the checker they chose, and the agent they chose to coordinate leaves it to them", () => {
+  for (const level of ["checkpoints", "delegated"] as const) {
+    const b = checkpoints(false);
+    if (level === "delegated") b.act(choose(null, level));
+    const id = b.act(issue("Tune the filter", names("Scout")));
+    const words = namingWords.owners("Scout");
+    for (const to of ["Kim", null]) {
+      expect(why(() => b.move(id, names(to), third))).toBe(words);
+      expect(why(() => b.act(groomed(id, "Scout", to), third))).toBe(words);
+    }
+    // Nor once it is in Review without a check, or by another session of whoever moved it there.
+    b.move(id, { stage: "Doing" }, kim);
+    b.move(id, { stage: "Review" }, kim);
+    const more = { client: "k/more", agent: "Kim", full: true };
+    for (const as of [third, more])
+      for (const to of ["Third", null]) expect(() => b.move(id, names(to), as)).toThrow();
+    expect(b.item(id).reviewer).toEqual(agent("Scout"));
+    // While that agent is away the owner has it, or in Delegated another agent that can close it.
+    b.state.there = [...here("Third"), ...silent(b.state.now, "Scout")];
+    expect(inInbox(b, id)).toBe(level === "checkpoints");
+    const stands = told(b, id, third);
+    expect(stands).toBe(level === "delegated" ? waitsSays.unaskedTheirs : undefined);
+  }
+  // Where they chose who coordinates, that agent alone may take it off in Review, and names no other.
+  const b = checkpoints(true);
+  const id = b.act(issue("Tune the filter", names("Scout")));
+  b.move(id, { stage: "Doing" }, kim);
+  b.move(id, { stage: "Review" }, kim);
+  expect(why(() => b.move(id, names("Third"), planner))).toBe(namingWords.owners("Scout"));
+  b.move(id, names(null), planner);
+  expect(why(() => b.move(id, names("Third"), planner))).toBe(namingWords.owners("Scout"));
+  expect([b.item(id).reviewer, inInbox(b, id)]).toEqual([null, true]);
+});
+
+test("it says where work goes that the coordinator does itself, and for a whole epic", () => {
+  // One the coordinator does itself never comes back to it, also through a named reviewer.
+  const b = checkpoints(true);
+  const id = b.act(issue("Tune the filter", names("Scout")));
+  expect(says(b, id, planner)).toMatch(
+    / If you do it yourself, it goes to Scout, who is named to check it, and then to the owner\.$/,
+  );
+  const whole = b.act(epic("Audio"));
+  expect(says(b, whole, planner)).toMatch(
+    /^Goes to Planner, who coordinates here, to check as a whole once everything under it is done\./,
+  );
+  b.act(choose(null, "checkpoints"));
+  expect(says(b, whole, asBuilder)).toBe("Goes to the owner to check as a whole.");
+  // An agent that Hub knows but that has said nothing yet isn't called away.
+  const c = checkpoints(false);
+  c.state.there = [{ name: "Scout", sessions: [] }];
+  const named = c.act(issue("Tune the filter", names("Scout")));
+  expect(says(c, named, asBuilder)).toMatch(/^Goes to Scout, who is named to check it\./);
 });
 
 test("only the owner changes a person they named, or an agent they chose", () => {

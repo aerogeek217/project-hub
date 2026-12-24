@@ -247,7 +247,7 @@ test("leaving Delegated counts only the work whose level changes, area by area (
   expect(line({ own: "hands-on", areas: {} })).toBe(undefined);
 });
 
-test("work that names a person can't be closed where another part stays with agents, and may be where none does (B63)", () => {
+test("work that names a person can't be closed by an agent, whether another part stays with agents or none does (B63, B155)", () => {
   const small = /^1 finished issue .* can still close it if it's small, or leave it to you\./;
   const never =
     /^1 finished issue .* can't close it any more, only send it back or leave it to you\./;
@@ -278,11 +278,11 @@ test("work that names a person can't be closed where another part stays with age
   for (const said of parts) expect(said()).toMatch(small);
   name();
   for (const said of parts) expect(said()).toMatch(never);
-  // It goes by the levels as they will be: with no part left to agents, one may close it.
-  expect(line("checkpoints")).toMatch(small);
+  // With no part left to agents it is the same.
+  expect(line("checkpoints")).toMatch(never);
   level(b, "delegated", audio);
   expect(line("checkpoints", { [audio]: "delegated" })).toMatch(never);
-  expect(line("checkpoints")).toMatch(small);
+  expect(line("checkpoints")).toMatch(never);
   // As Hub has it once that is saved.
   const close = { type: "close", id, request, note: "Played it" } as WorkInput;
   level(b, "checkpoints");
@@ -290,14 +290,16 @@ test("work that names a person can't be closed where another part stays with age
     expect.objectContaining({ reason: "forbidden", why: expect.stringContaining("Alex") }),
   );
   level(b, null, audio);
-  b.act(close, asCoordinator);
+  expect(() => b.act(close, asCoordinator)).toThrow();
+  b.act(close);
   expect(b.item(id).stage).toBe("Done");
 
   // In Settings too, where an area may keep its own while the default changes.
   const other = named(null);
   const byDefault = () => defaultLine([other.b.state.p], standard("delegated"), "checkpoints", 0);
-  other.name();
   expect(byDefault()).toMatch(small);
+  other.name();
+  expect(byDefault()).toMatch(never);
   // The rest of the project can stay with agents by that default alone.
   const leaves = { own: null, areas: { [other.panel]: "checkpoints" } } as const;
   expect(waitingLine(other.b.state.p, leaves, standard("delegated"), now)).toMatch(never);
@@ -462,7 +464,7 @@ test("work that names a person to check it is the owner's, though a coordinator 
   );
 });
 
-test("what is with the owner stays theirs in every part of a project with one left to agents (B63)", () => {
+test("what is with the owner stays theirs in every part of a project (B63, B155)", () => {
   const { b, ids } = delegated(["Tune the filter", "Fit the jack"]);
   const [left = "", free = ""] = ids;
   const area = b.act({ type: "create", fields: { kind: "Epic", title: "Panel" } } as WorkInput);
@@ -483,9 +485,12 @@ test("what is with the owner stays theirs in every part of a project with one le
     [alex, `${alex} Approve it or send it back.`],
     small,
   ]);
-  // Once no part is left to agents, it is as in any project with Checkpoints.
+  // Once no part is left to agents it is the same (B155).
   level(b, "checkpoints");
-  expect(words(left)).toEqual(small);
+  expect([words(left), words(free)]).toEqual([
+    [alex, `${alex} Approve it or send it back.`],
+    small,
+  ]);
 });
 
 test("the line about waiting work counts nothing as free that stays with the owner in another part (B63)", () => {
@@ -501,7 +506,7 @@ test("the line about waiting work counts nothing as free that stays with the own
     waitingLine(b.state.p, { own, areas: { [area]: "checkpoints" } }, undefined, now);
   const stays = "The issue waiting for your check stays with you";
   expect(line("delegated")).toBe(`${stays}, and no agent can close it.`);
-  expect(line("checkpoints")).toBe(`${stays}, but another agent can close it first if it's small.`);
+  expect(line("checkpoints")).toBe(`${stays}, and no agent can close it.`);
 });
 
 test("work that was put away as an idea and still waits says why it shows (B63)", () => {

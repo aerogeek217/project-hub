@@ -2,14 +2,7 @@ import type { Project } from "../contracts";
 import type { Item, ReviewLevel, WorkCommand, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
 import { itemKeys } from "./keys";
-import {
-  levelOf,
-  levelWords,
-  partDelegated,
-  type Standard,
-  type Standing,
-  stricter,
-} from "./levels";
+import { levelOf, levelWords, type Standard, type Standing, stricter } from "./levels";
 import { helperNameWrong, quoted, type Who } from "./requests";
 import { agentTasks, takenIn, waitsInTriage } from "./tiers";
 import {
@@ -409,7 +402,6 @@ export function agentTriage(
     agent,
     client,
     level: here,
-    shared: partDelegated(p, standard),
   });
   const author = sameAgent(trailOf(p, item.id)?.by, askerOf(asker));
   const own = outcome === "back" ? strictly : author;

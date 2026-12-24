@@ -1290,7 +1290,8 @@ test("Settings keeps what Hub needs, and says what each entry does (B154)", asyn
   // Renamed to what Hub calls something else, it says so at once, and isn't saved.
   await click("When epics are planned");
   await d.getByLabel("Name 3").fill("Now");
-  const now = "Hub uses the name “Now” for the epics you want worked on first. Choose another name.";
+  const now =
+    "Hub uses the name “Now” for the epics you want worked on first. Choose another name.";
   await expect(d.locator(".definition-use", { hasText: now })).toBeVisible();
   await click("Save settings");
   await expect(d.getByRole("alert")).toHaveText(now);

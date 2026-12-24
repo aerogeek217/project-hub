@@ -329,7 +329,8 @@ test("without a chosen coordinator, another agent that may finish it has it, or 
   expect(inbox(b, id)).toEqual(checking);
   b.state.there = here("Third");
   expect(inbox(b, id)).toMatchObject({ count: 0, rows: [{ note: "Waiting for a coordinator" }] });
-  expect(says(b, id, third)).toBe(waitsSays.unasked);
+  // The owner chose who checks it, so Third leaves its name there (B155).
+  expect(says(b, id, third)).toBe(waitsSays.unaskedTheirs);
   // The one that did it has nothing to check.
   b.state.there = here("Builder");
   expect(says(b, id, { ...asBuilder, full: true })).toBeUndefined();

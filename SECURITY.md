@@ -440,20 +440,20 @@ When an agent sends one of the owner's issues or subtasks to review there, the c
 
 **It goes to the owner at once** when no agent with full access is connected, when the work names a person as reviewer, or when no agent could close it: it is marked, may be the last piece of a user requirement, or carries a concern. When it names another agent, that agent comes first.
 
-**Where these rules hold.** The next four, and who counts as one agent, cover the owner's issues and subtasks in the whole project as soon as any part of it is Delegated. Otherwise an agent could move work to a part with Checkpoints and close it there. A project with no Delegated part, and epics and milestones, go by grant, name and the last claim and review.
+**Where these rules hold.** The next four, and who counts as one agent, cover the owner's issues and subtasks at every level (B155). Otherwise an agent could hand on what it built and close it. Epics and milestones go by grant, name and the last claim and review.
 
 - **An agent never closes what it did itself.** That is everyone who sent the work to review, by hand too, reported progress on it or handed it over in this round, and whoever holds it or held it last. Another agent's delivery on top changes nothing. A move by the owner counts for nobody. A claim let go with none of those doesn't count once somebody else has claimed the work.
 - **A round ends** when the work is Done, or when the owner moves it to To do. An agent that moves it there ends nothing.
 - **What is with the owner stays with them until they answer.** When their check ended without an answer, the next review opens theirs again and not a coordinator's. No agent puts such work away. An answer to any check of the work, or a move of it by the owner, ends that. At every level, a bug a check found doesn't close with that review either.
-- **What an agent left to the owner, no agent closes** until they have answered. What a coordinator left to them stays theirs at every level, also once no part of the project is Delegated any more. The same goes for work that names a person, and for work with a concern they haven't answered. Any agent with full access may still send it back. What waits for the owner only because no agent was connected, or from before Delegated, a coordinator may close first.
+- **What an agent left to the owner, no agent closes** until they have answered, also when the level changes. The same goes for work that names a person, and for work with a concern they haven't answered, whatever a later review says. Any agent with full access may still send it back, which answers nothing for them. The one exception is Delegated with a coordinator the owner chose (see below). What waits for the owner only because no agent was connected, or from before Delegated, a coordinator may close first.
 
 **Who counts as one agent**
 
 | Where | One agent when |
 |---|---|
 | In Delegated | The session is the same, under any grant and name. When either has no session, the grant or the name decides. That is so for a one-shot call, an old lease and an entry from before B55 |
-| Elsewhere in such a project | The grant, the name or the session is the same |
-| In a project with no Delegated part | The grant or the name is the same |
+| At the other levels | The grant, the name or the session is the same |
+| Epics and milestones | The grant or the name is the same |
 
 A resumed session with the same ID is the same agent. A move to Review by hand has no grant on record, so one connection that uses two names can close what it moved under the other.
 
@@ -469,6 +469,7 @@ A resumed session with the same ID is the same agent. A move to Review by hand h
 - Anyone may hand the work to the owner, the agent that did it included. That is no verdict. The owner's check opens with everything the worker said and showed.
 - The first one settles it, and a later one is told who did. A close ends the worker's claim, as a return does.
 - Who is connected is the app's list of open grants at the time of the review. It decides only who sees the work first. Who may close it is judged at the close.
+- **A named reviewer that does the work by now,** as after a handoff, can't check it. When no other agent may, the work is the owner's and counts.
 - **A named reviewer that isn't there** has no access any more, or Hub hasn't heard from it for four hours. In Delegated any other agent that is there and may close the work then has it in its `queue`, and may settle that Review in its place (`standsIn`). `agentMayClose` still decides, so it is never the one that did the work, nor the one that asked for the Review. When there is none, and always in Hands-on and where the owner chose nobody in Checkpoints, it is the owner's: it is counted and says why: the reviewer isn't connected, which only one without access is, or hasn't been heard from since a time it names, or doesn't have full access. Once the reviewer is back it comes first again. Hub judges that at each write, so another's close can be refused that its `queue` still offered (B89).
 - When the owner turns Delegated off, checks that wait for a coordinator stay there, and a coordinator can do what the new level allows. When they turn it on, checks that wait for the owner stay with them, and coordinators may close those a worker sent first, but not what an agent left to the owner.
 - A Review can name another grant of the very session that did the work. Hub finds that out only when it answers, and refuses. Until the reviewer is changed with `edit` and the work sent again, only the owner can close it.
@@ -486,7 +487,7 @@ The owner can choose one agent that alone closes what others finish (B138, W25):
 - **In Checkpoints it looks first as well** (B155). Finished work waits in its `queue` and isn't counted for the owner, who sees what it leaves to them a little later. It is to close only what is small and internal. Hub can't judge that. It makes sure only that work with a concern, work the owner marked, what may finish a user requirement and what the coordinator did itself reach the owner. The rest is the coordinator's judgement, which is why the owner chooses it, and the texts that agents read say so. Every close of its own is recorded as unchecked, and the owner can see it later.
 - **An epic or a milestone** closes from any stage once everything under it is Done or put away, whoever filed it. Another agent has to have delivered at least one piece, or only the owner closes it. What waits in triage under it is still open.
 - **What the coordinator left to the owner is theirs until they answer,** also when the session ends, the level changes or they choose somebody else.
-- **Work with a reported problem is the owner's, and the coordinator is told.** It can send that back to be fixed. When a later review reports no problem, it checks the work like any other, at both levels. Its close then says what was reported before and by whom. Hub adds that, so nobody can leave it out.
+- **Work with a reported problem is the owner's, and the coordinator is told.** It can send that back to be fixed. In Delegated it then checks a later review that reports no problem like any other. Its close says what was reported before and by whom, which Hub adds, so nobody can leave it out. In Checkpoints the work stays the owner's until they answer, or whoever does it could get past them by leaving the problem out (B155).
 - **When Hub hasn't heard from the coordinator for four hours,** what others finish is the owner's at once. The coordinator may still be first when it is back.
 - **When a session ends,** by the owner or by the clock, the other settings hold for its package again. What waited for the owner then stays theirs until they answer, whatever those settings are: the coordinator's own work, work with a problem, and work whose coordinator had gone silent. What an agent still had to check follows the settings. `keptSince` works this out from the history. Hub keeps no record of when an agent only read something, so a coordinator that wrote nothing in the project in the last four hours of the session counts as silent. That errs towards the owner. A clock that was set back opens no package that Hub has written past.
 - **No agent changes who may close something** by moving it, except into Hands-on. The one other exception is a report that the coordinator of a Delegated package takes into it (see Triage).
@@ -495,14 +496,14 @@ The owner can choose one agent that alone closes what others finish (B138, W25):
 
 A reviewer is asked first, and at Checkpoints with no coordinator chosen that agent may close the work. So who names it matters (B155). Every way to set one, by `create`, `edit`, `groom` or `ask`, goes through `namingWrong`:
 
-- **The owner, or an agent that coordinates.** Where the owner chose one, no other agent names, changes or removes a reviewer. Where they chose none, any agent with full access may, but not for work it holds, began or did any of in this round, and not in the write that begins it.
+- **The owner, or an agent that coordinates.** Where the owner chose one, no other agent names, changes or removes a reviewer. Where they chose none, any agent with full access may, but not for work it holds, began or did any of in this round, also when it never claimed it or has handed it on, and not in the write that begins it.
 - **Never the agent that does the work,** and never that agent as the reviewer. An agent can still file work, name a reviewer and take the work up later, which no rule on a single write can see. Then the name goes when the work begins, and the review goes where it would have gone without one.
-- **What the owner named stays.** No agent changes a person as reviewer, or an agent the owner chose for the work. Only the one that is named may take itself off.
+- **What the owner named stays.** No agent changes a person as reviewer, or an agent the owner chose for the work. The one that is named may take itself off. So may the coordinator they chose, on work in Review that nobody was asked to check, and that leaves it to the owner.
 - **It is no way around the owner.** A concern, their own mark, a last piece and Hands-on count the same whoever is named.
 
 ### Spot checks
 
-Where any part of a project is Delegated, an agent's close of one of the owner's issues or subtasks needs a note, and Hub picks about one in five for the owner to look at. That covers the whole project but its Hands-on parts, so moving work gets round neither. Other projects have no note rule and no spot checks.
+At every level an agent's close of one of the owner's issues or subtasks needs a note that says what it checked, and an edit to Done has none, so it is refused (B155). Where any part of a project is Delegated, Hub also picks about one in five of those closes for the owner to look at. That covers the whole project but its Hands-on parts, so moving work doesn't get round it. Other projects have no spot checks.
 
 - **The draw** is a random number made inside the write, for every write by an agent. Nothing in the catalog lets an agent foresee it. A write that is sent again gets its first result, and a refusal gives nothing away.
 - **Picked for certain** is the next close after a spot check ended because the work was reopened, and after the owner sent the work back, moved it out of Review or reopened it. That lasts until the owner passes the work or closes it.

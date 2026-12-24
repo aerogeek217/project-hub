@@ -4,9 +4,17 @@ import { asksFor, lastOnceSent, passesOn } from "./coordinators";
 import { itemKeys } from "./keys";
 import { awaySays, closesItself, heard, type Standard, whoAt } from "./levels";
 import { namedItself } from "./naming";
-import { ledItself, listed, reportedOn, reviewerOf, type Who, withTheOwner } from "./requests";
+import {
+  ledItself,
+  listed,
+  problemOpen,
+  reportedOn,
+  reviewerOf,
+  type Who,
+  withTheOwner,
+} from "./requests";
 import { agentTasks, ownerOf, setAside, takenIn } from "./tiers";
-import { presentIn, type There } from "./trail";
+import type { There } from "./trail";
 
 /**
  * Who will check some work once it is finished, and why (B155), in the replies to what files it,
@@ -30,6 +38,8 @@ function ownersOwn(p: Project, item: Item, who: Who) {
   const last = lastOnceSent(p, item, who);
   if (last.length) return `it may be the last piece of ${listed(last)}`;
   if (reportedOn(p, item.id).tasks.length) return "a step of it reported a problem";
+  if (problemOpen(p, item, who))
+    return "a problem was reported on it, and they haven't answered that yet";
   return withTheOwner(p, item, who) ? "it's with them already" : undefined;
 }
 
@@ -41,9 +51,9 @@ function afterNamed(p: Project, item: Item, who: Who, name: string, there: Now["
   const then = away ? `, but ${away}` : "";
   if (own) return `${then}. Then the owner checks it, because ${own}`;
   if (closer !== undefined && closer !== name) {
-    const next = passesOn(p, item, { ...who, agent: name }, there)
-      ? `${closer}, who coordinates here`
-      : "the owner";
+    // What that agent does itself the owner closes, whoever looked at it before.
+    const others = closer !== who.agent && passesOn(p, item, { ...who, agent: name }, there);
+    const next = others ? `${closer}, who coordinates here` : "the owner";
     return away
       ? `${then}, so ${next} can check it instead`
       : `, and then to ${next}${next === "the owner" ? "" : lead(closer, level)}`;
@@ -70,7 +80,8 @@ function goesTo(p: Project, item: Item, who: Who, there: Now["there"]): string {
   const was: Item = chose ? { ...item, reviewer: null } : item;
   const asked = asksFor(p, { was, is: { ...was, stage: "Review" } }, who, {
     concerns: undefined,
-    connected: presentIn(there).length > 0,
+    // One that has been quiet for hours still has its access, and the work waits for it.
+    connected: !!there?.some((one) => !("limited" in one)),
     there,
   });
   if (asked?.kind === "Agent")
@@ -90,7 +101,10 @@ function goesTo(p: Project, item: Item, who: Who, there: Now["there"]): string {
   }
   const own = ownersOwn(p, was, who);
   if (own) return `to the owner, because ${own}`;
-  if (item.kind === "Epic" || item.kind === "Milestone") return "to the owner to check as a whole";
+  const whole = item.kind === "Epic" || item.kind === "Milestone";
+  if (whole && closer !== undefined && heard(there, closer))
+    return `to ${closer}, who coordinates here, to check as a whole once everything under it is done. ${closer} closes it or leaves it to the owner`;
+  if (whole && closer === undefined) return "to the owner to check as a whole";
   if (closer !== undefined && (closer === who.agent || ledItself(p, item, closer)))
     return `to the owner, because ${closer} coordinates here and nobody closes their own work`;
   if (closer !== undefined && level !== "hands-on")
@@ -130,7 +144,8 @@ export function whoChecks(
     ? as({ agent: worker.name, client: lease?.client ?? "" })
     : as({ agent: "", client: "" });
   const when = takenIn(item) ? "Goes" : "Once it's accepted and done, it goes";
-  const yours = worker ? goes : as(caller);
+  const whole = item.kind === "Epic" || item.kind === "Milestone";
+  const yours = worker || whole ? goes : as(caller);
   const also = yours === goes ? "" : ` If you do it yourself, it goes ${yours}.`;
   return `${when} ${goes}.${also}`;
 }

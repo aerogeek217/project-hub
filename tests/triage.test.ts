@@ -138,11 +138,10 @@ function desk(level?: Level) {
   };
   const waitsFor = (id: string, connected = true) =>
     decides(b.state.p, b.item(id), items(), goesBy(), thereWhen(connected));
-  const who = (as: As, level: Level, shared = level === "delegated") => ({
+  const who = (as: As, level: Level) => ({
     agent: as.agent ?? "",
     client: as.client,
     level,
-    shared,
   });
   return { ...b, items, put, change, report, bug, mine, ask, tell, waitsFor, who };
 }
@@ -614,22 +613,20 @@ test("an agent answers its own report only by withdrawing it, or by naming a hel
   expect(f.ask(yours, { leave: true, ...by }, asBuilder)).toEqual(toThem);
 });
 
-test("who reported it goes by session in Delegated and by name elsewhere", () => {
+test("who reported it goes by session in Delegated, and elsewhere by name and by session", () => {
   const d = desk();
   const id = d.bug("Hum");
-  const is = (as: As, level: Level, shared?: boolean) =>
-    reportedBy(d.state.p, d.item(id), d.who(as, level, shared));
+  const is = (as: As, level: Level) => reportedBy(d.state.p, d.item(id), d.who(as, level));
   const sameSession: As = { client: "x/build", agent: "Tester" };
   const seen = [asBuilder, otherSession, sameSession, asCoordinator].map((as) => [
     is(as, "delegated"),
-    is(as, "checkpoints", true),
-    is(as, "checkpoints", false),
+    is(as, "checkpoints"),
   ]);
   expect(seen).toEqual([
-    [true, true, true],
-    [false, true, true],
-    [true, true, false],
-    [false, false, false],
+    [true, true],
+    [false, true],
+    [true, true],
+    [false, false],
   ]);
   // An entry without a session goes by name in Delegated too.
   const bare = d.bug("Click", {}, { client: "g", agent: "Builder" });

@@ -32,7 +32,7 @@ Name the reviewer before anybody claims the ticket, because a claim keeps others
 
 ## What always goes to the owner
 
-- Hub sees to these: what they marked to check themselves, what may finish a requirement, and work with a concern.
+- Hub sees to these: what they marked to check themselves, what may finish a requirement, and work with a concern, at \`checkpoints\` also once it comes back without one.
 - These are up to you, because Hub can't tell: security and the owner's data at every level, and at \`checkpoints\` also new features, visible changes and whatever you have doubts about. Hand them over, and say why in the \`note\`.
 
 Nobody closes an issue they worked on, and naming a reviewer is no way around the owner. They can see later what agents closed without them, with your note.`;

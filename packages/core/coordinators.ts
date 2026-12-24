@@ -15,6 +15,7 @@ import {
   type Standard,
   whoAt,
 } from "./levels";
+import { chosenChecker } from "./naming";
 import {
   agentMayClose,
   agentsFirst,
@@ -48,6 +49,7 @@ import {
   unanswered,
   type Who,
   withTheOwner,
+  workedAs,
 } from "./requests";
 import { lastPieceIn, requirementKey } from "./requirements";
 import { wholeOf } from "./rounds";
@@ -79,7 +81,7 @@ import { openSession, projectSessions } from "./workSession";
 export function passesOn(p: Project, item: Item, who: Who, there: There | undefined) {
   const { closer } = who;
   if (closer === undefined || !heard(there, closer) || !looksFirst(item, who)) return false;
-  if (ownersToClose(p, item) || stillTheirs(p, item, closer, who.kept)) return false;
+  if (ownersToClose(p, item) || stillTheirs(p, item, { ...who, closer })) return false;
   return !ledItself(p, item, closer);
 }
 /**
@@ -107,7 +109,9 @@ export function goesToCoordinator(
   const anyone = closer === undefined ? connected : heard(there, closer);
   if (!anyone || !looksFirst(item, who) || item.ownerCheck) return false;
   if (who.kept) return false;
-  if (closer === undefined ? unanswered(p, item.id).length : stillTheirs(p, item, closer, false))
+  if (
+    closer === undefined ? unanswered(p, item.id).length : stillTheirs(p, item, { ...who, closer })
+  )
     return false;
   if (concerns?.length || reportedOn(p, item.id).tasks.length) return false;
   if (closer !== undefined && (closer === who.agent || ledItself(p, item, closer))) return false;
@@ -189,7 +193,10 @@ export function namedGoes(
 ): "named" | "others" | undefined {
   if (!there) return "named";
   const asked = openOn(p, item).filter(isCheck);
-  if (reviewersIn(asked).some((name) => heard(there, name))) return "named";
+  // One that works on it by now, such as after a handoff, can't settle its own review (B155).
+  const can = (name: string) =>
+    heard(there, name) && !workedAs(p, item, name, { closer: undefined });
+  if (reviewersIn(asked).some(can)) return "named";
   const named = namedOnly(p, item);
   const all = presentIn(there).flatMap((one) => eachOf(one, p, item, items, standard));
   if (all.some((who) => who.agent === named && !ownWork(p, item, who))) return "named";
@@ -217,6 +224,9 @@ export const waitsSays = {
     "Check this without claiming it. Close it with a note that says what you checked and how, return it with what to correct, or leave it to the owner: take its reviewer off with edit. Pass no request.",
   unaskedSmall:
     "Check this without claiming it. Close it with a note only if it's small, internal and tested. Otherwise leave it to the owner: take its reviewer off with edit. Or return it. Pass no request.",
+  /** The same where the owner chose who checks it, for one that stands in while that agent is away (B155). */
+  unaskedTheirs:
+    "Check this without claiming it. Close it with a note that says what you checked and how, or return it. If you can't tell, leave it for the agent it names or the owner. Pass no request.",
   /** The same for the agent it names, where the owner checks more or another agent closes it. */
   named:
     "You're named to check this, without claiming it. If it's right, leave it to the owner: take its reviewer off with edit. If it isn't, return it with what to correct. Pass no request.",
@@ -446,7 +456,10 @@ function unasked(
   // Among several that are there, only those that may close it have it.
   if (!may && namedOnly(p, item) !== agent) return undefined;
   const late = timeLeft(p, item, new Date(now));
-  const what = !may ? "named" : who.level === "delegated" ? "unasked" : "unaskedSmall";
+  const theirs = chosenChecker(p, item);
+  const kept = theirs !== undefined && theirs !== agent && closer !== agent;
+  const free = who.level === "delegated" ? (kept ? "unaskedTheirs" : "unasked") : "unaskedSmall";
+  const what = may ? free : "named";
   const says = saysTo(what, undefined, late, mergedKeys(p, item, items));
   return { at: reviewSince(p).get(item.id) ?? "", by: deliveredBy(p, item), says };
 }

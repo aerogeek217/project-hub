@@ -1015,7 +1015,8 @@ test("queue shows a Review to the agent it names, until it is settled (B60)", as
       reason: "forbidden",
       why: expect.stringContaining(`as request: ${review}.`),
     });
-    expect(await work(auditor.secret, { type: "close", id, request: review })).toMatchObject({
+    const checked = { type: "close", id, request: review, note: "Read the change" };
+    expect(await work(auditor.secret, checked)).toMatchObject({
       ok: true,
       result: { item: { stage: "Done" }, unchecked: true },
     });

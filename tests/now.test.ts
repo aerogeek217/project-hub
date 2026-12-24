@@ -1090,11 +1090,11 @@ test("work an agent closed before the owner checked it shows for a week, subtask
   const mine = b.add({ title: "Mine" }, { min: -12_000 });
   const old = b.add({ title: "Last month's" }, { min: -12_000 });
   deliver(b, old, -11_000);
-  b.run({ type: "close", id: old }, { ...coordinator, min: -10_990 });
+  b.run({ type: "close", id: old, note: "Read the change" }, { ...coordinator, min: -10_990 });
   // Coordinator closes the subtask, an issue and the epic; the owner closes one later.
   [sub, small, epic].forEach((id, i) => {
     deliver(b, id, -300 + i * 10);
-    b.run({ type: "close", id }, { ...coordinator, min: -295 + i * 10 });
+    b.run({ type: "close", id, note: "Read the change" }, { ...coordinator, min: -295 + i * 10 });
   });
   b.edit(mine, { stage: "Done" }, { min: -100 });
   const closed = (now: number) =>

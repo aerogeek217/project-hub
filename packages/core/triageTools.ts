@@ -4,7 +4,7 @@ import { type Alike, alike } from "./alike";
 import { imagesNamed, picturesOn } from "./images";
 import { author, brief } from "./index";
 import { itemKeys } from "./keys";
-import { anyStandard, levelOf, partDelegated, type Standard } from "./levels";
+import { anyStandard, levelOf, type Standard } from "./levels";
 import { setAside } from "./tiers";
 import {
   type Answer,
@@ -239,7 +239,6 @@ export function triageReply(
     agent: reader.agent,
     client: reader.client,
     level,
-    shared: partDelegated(before, standard),
   };
   const withdraws =
     outcome === "drop" && work.doneBy === undefined && was && who && reportedBy(before, was, who);

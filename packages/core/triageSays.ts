@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { itemKeys } from "./keys";
-import { levelOf, partDelegated, type Standard } from "./levels";
+import { levelOf, type Standard } from "./levels";
 import { requirementKey, requirements } from "./requirements";
 import { agentMade, takenIn, waitsInTriage } from "./tiers";
 import {
@@ -167,7 +167,6 @@ export function entryOf(
     agent,
     client,
     level,
-    shared: partDelegated(p, standard),
   });
   /** What the coordinator of a package reads besides, of a report that could join it (B138). */
   const joins = () => {

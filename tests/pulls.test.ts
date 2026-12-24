@@ -1201,7 +1201,6 @@ test("a read changes nothing in the project, and no result lets an agent close w
           agent: asCoordinator.agent as string,
           client: "c/one",
           level: "checkpoints",
-          shared: false,
           closer: undefined,
           kept: false,
         },

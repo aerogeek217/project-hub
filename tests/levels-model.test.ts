@@ -420,7 +420,9 @@ function anyWrite(
   const waits = planFor(p, id);
   const request = spot ?? waits ?? pick(openOn(p, id))?.id;
   const stage = pick(["To do", "Doing", "Review", "Done"] as const);
-  const said = pick([{}, { note: "Tried it" }, { note: "Tried it" }, { note: "\u200b" }]);
+  // Every close by an agent needs a note, so most have one.
+  const tried = { note: "Tried it" };
+  const said = pick([{}, tried, tried, tried, tried, tried, tried, { note: "\u200b" }]);
   const named = request && chance(0.5) ? { request } : {};
   const worker = { kind: "Agent", name: agent ?? "Builder" };
   const parent = pick([null, ...epics.map((i) => i.id), ...items.map((i) => i.id)]);
@@ -1005,7 +1007,7 @@ function hears(
     full: true,
     now: now.getTime(),
   });
-  const small = [agentWords.small, agentWords.smallNote].some((w) => w === says);
+  const small = says === agentWords.small;
   const offers = small || says === agentWords.delegated;
   const waits = !!says?.startsWith("This waits for");
   // Named to review it first, that agent is asked when somebody else delivers it.
@@ -1236,7 +1238,7 @@ test.each(each)(
         if (one && reader && step % 3 === 0) {
           const heeds = hears(b, one.id, reader, aside, () => where);
           b.state.p = after;
-          if (heeds.offers) expect(heeds.says !== agentWords.small, where).toBe(now.left);
+          if (heeds.offers) expect(heeds.says, where).toContain("with a note");
         }
         // What waits for an agent with full access is accepted by any that didn't report it, but
         // for an idea and for what an agent reported where the owner doesn't leave that to agents,
@@ -1606,6 +1608,6 @@ test("the writes above came to what they are here to try, and not only to refusa
     expect(refusals.filter((why) => why.startsWith(start)).length, start).toBeGreaterThanOrEqual(
       times,
     );
-  for (const [what, times] of Object.entries({ listed: 8, reopened: 2, accepted: 2, looser: 2 }))
+  for (const [what, times] of Object.entries({ listed: 8, reopened: 2, accepted: 2, looser: 1 }))
     expect(fixes[what as keyof typeof fixes], what).toBeGreaterThanOrEqual(times);
 });

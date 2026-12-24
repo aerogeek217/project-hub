@@ -122,7 +122,7 @@ const places: [string, (c: Catalog) => void, string, string][] = [
   [
     "Checkpoints beside a Delegated area",
     (c) => c.act(level("delegated", c.act(epic("Audio")))),
-    agentWords.smallNote,
+    agentWords.small,
     agentWords.sendCheckpoints,
   ],
   ["Delegated", (c) => c.act(level("delegated")), agentWords.delegated, agentWords.sendDelegated],
@@ -143,8 +143,8 @@ test.each(places)(
         if (hands) c.move(id, { stage: "Doing" });
         return id;
       };
-      const { small, smallNote, delegated } = agentWords;
-      const offers = [small, smallNote, delegated, waitsSays.first] as string[];
+      const { small, delegated } = agentWords;
+      const offers = [small, delegated, waitsSays.first] as string[];
       const sent = (more: object = {}, extra: object = {}, by = asBuilder) => {
         const id = started(c.act(issue("Trim the oscillator", more, extra)));
         c.deliver(id, by);
@@ -175,8 +175,7 @@ test.each(places)(
         expect(narrow, name).toBe(words === agentWords.owners ? words : scoped);
         expect(narrow, name).not.toMatch(/you may|then close/);
         const offered = offers.includes(words);
-        const bare = offered && words !== agentWords.small;
-        if (bare)
+        if (offered)
           expect(
             refusal(() => close(id)),
             name,
@@ -185,7 +184,7 @@ test.each(places)(
             why: "Say in note what you checked and how. It may be all the owner sees.",
           });
         if (offered) {
-          close(id, words === agentWords.small ? undefined : tried);
+          close(id, tried);
           expect(c.item(id).stage, name).toBe("Done");
           // Done, it says again what holds here, and nothing of this one.
           expect(r.says(id), name).toBe(full);

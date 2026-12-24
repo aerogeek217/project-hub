@@ -173,9 +173,14 @@ function closeCases(set: (b: Bench, area: string) => void) {
     b.act(issue("Trim the oscillator", { parent, ...more }, extra));
   const done = (b: Bench, id: string, as = asCoordinator) => b.move(id, { stage: "Done" }, as);
   const close = (b: Bench, id: string, as = asCoordinator, more: object = {}) =>
-    b.act({ type: "close", id, ...more }, as);
+    b.act({ type: "close", id, note: "Read the change", ...more }, as);
 
   run("another agent closes it, with no note", (b, area) => {
+    const id = made(b, area);
+    b.deliver(ready(b, id));
+    return () => b.act({ type: "close", id }, asCoordinator);
+  });
+  run("another agent closes it, with a note", (b, area) => {
     const id = made(b, area);
     b.deliver(ready(b, id));
     return () => close(b, id);
@@ -367,8 +372,9 @@ test("a project without a level behaves as before", () => {
   const none = closeCases(() => {});
   const piece = "This may be the last piece of PS-R1, so the owner checks it.";
   expect(none).toEqual([
-    ["another agent closes it, with no note", "close Done unchecked"],
-    ["another agent closes it by an edit", "edit Done unchecked"],
+    ["another agent closes it, with no note", { reason: "invalid", why: words.note }],
+    ["another agent closes it, with a note", "close Done unchecked"],
+    ["another agent closes it by an edit", no(words.withNote)],
     ["it has the owner's mark", no(words.mark)],
     ["by the agent that did it", no(words.did)],
     ["by its worker's grant under another name", no(words.did)],
@@ -376,10 +382,7 @@ test("a project without a level behaves as before", () => {
       "by the agent that filed it",
       no("Work can't be closed by the agent that filed it until another agent has worked on it."),
     ],
-    [
-      "by the agent that started it",
-      no("Work can't be closed by the agent that started it until another agent has worked on it."),
-    ],
+    ["by the agent that started it", no("Work can't be closed by the agent that did it.")],
     [
       "nobody has worked on it",
       no(
@@ -490,27 +493,14 @@ test("a project without a level behaves as before", () => {
     "by the agent that filed it",
     "by the agent that started it",
   ];
-  expect(differ("delegated")).toEqual([
-    "another agent closes it, with no note",
-    "another agent closes it by an edit",
-    ...byItself,
-    "its named reviewer closes it",
-    "it is the last piece of a technical one",
-  ]);
+  expect(differ("delegated")).toEqual(byItself);
   expect(differ("hands-on").length).toBeGreaterThan(12);
-  // An area with Checkpoints in a project with a Delegated part has the rules of Delegated for
-  // what agents close there: the note, and that some of it is picked. Whose own work is, is
-  // told as in Checkpoints, but for work moved to Review by hand: that is a delivery there, so
-  // no other agent's part in it lifts the refusal. Nothing else differs.
-  const started = "by the agent that started it";
-  const delegated = closeCases((b) => b.act(level("delegated"))).map((one, i) =>
-    one[0] === started ? [started, no(words.did)] : byItself.includes(one[0]) ? none[i] : one,
-  );
+  // An area with Checkpoints is the same beside a Delegated part, but that some of it is picked.
   const beside = closeCases((b, area) => {
     b.act(level("delegated"));
     b.act(level("checkpoints", area));
   });
-  expect(beside).toEqual(delegated);
+  expect(beside).toEqual(none);
 });
 
 /* Which level holds */
@@ -596,7 +586,7 @@ test("a changed default applies at once, with no write to the project", () => {
   expect(refusal(() => close("Tried it"))).toEqual(handsOn());
   expect(b.state.p).toBe(before);
   b.state.standard = undefined;
-  close();
+  close("Tried it");
   expect(b.item(id).stage).toBe("Done");
 });
 
@@ -755,7 +745,7 @@ test("the store passes the default to every agent write", async () => {
     });
     expect(c.get()).toEqual(before);
     setting();
-    c.act(close, asCoordinator);
+    c.act({ ...close, note: "Tried it" }, asCoordinator);
     expect(c.item(id).stage).toBe("Done");
     // The owner's own writes don't ask.
     setting({ level: "hands-on" });
@@ -806,9 +796,8 @@ test("the default is read in the write's own transaction", async () => {
   try {
     const id = c.act(issue("Trim the oscillator"));
     c.deliver(id);
-    const close = () => c.act({ type: "close", id }, asCoordinator);
+    const close = () => c.act({ type: "close", id, note: "Read the change" }, asCoordinator);
     expect(await came("hands-on", close)).toBe(handsOn().why);
-    expect(await came("delegated", close)).toBe(words.note);
     expect(await came(undefined, close)).toBe("written");
   } finally {
     spy.mockRestore();
@@ -917,7 +906,9 @@ test("no agent closes the owner's work in Hands-on", () => {
   for (const as of [asCoordinator, asBuilder])
     for (const write of closes(id, as)) expect(refusal(write)).toEqual(handsOn());
   const request = openOn(b.state.p, id)[0]?.id;
-  expect(refusal(() => b.act({ type: "close", id, request }, asCoordinator))).toEqual(handsOn());
+  expect(
+    refusal(() => b.act({ type: "close", id, request, note: "Read the change" }, asCoordinator)),
+  ).toEqual(handsOn());
   // Work nobody has sent to review is told to go there, and what is linked is told more.
   expect(refusal(closes(make())[1] as () => void)).toEqual(handsOn("Send it to review."));
   const tech = b.need("One build", { for: "technical" });
@@ -945,9 +936,11 @@ test("no agent closes the owner's work in Hands-on", () => {
     "If it's right, settle your review with answer and approved, which hands it to them.",
   );
   for (const more of [{}, { request: first }])
-    expect(refusal(() => b.act({ type: "close", id: reviewed, ...more }, asCoordinator))).toEqual(
-      settle,
-    );
+    expect(
+      refusal(() =>
+        b.act({ type: "close", id: reviewed, ...more, note: "Read the change" }, asCoordinator),
+      ),
+    ).toEqual(settle);
   b.act({ type: "return", id: reviewed, request: first, note: "Not yet" }, asCoordinator);
   const second = b.deliver(reviewed);
   b.act({ type: "answer", id: reviewed, request: second, outcome: "approved" }, asCoordinator);
@@ -968,7 +961,7 @@ test("no agent closes the owner's work in Hands-on", () => {
   expect(refusal(() => b.move(id, { parent: null, stage: "Done" }, asCoordinator))).toEqual(
     handsOn(),
   );
-  b.act({ type: "close", id: other }, asCoordinator);
+  b.act({ type: "close", id: other, note: "Read the change" }, asCoordinator);
   // The owner closes what they like.
   b.act({ type: "close", id, request });
   expect(b.item(id).stage).toBe("Done");
@@ -1100,7 +1093,9 @@ test("a bug a check found closes itself only when the next check of the failed w
   const check = b.deliver(late, third);
   expect(b.item(late)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
   expect(b.request(check)).toMatchObject({ kind: "verify", on: late, for: null });
-  expect(refusal(() => b.act({ type: "close", id: late }, asCoordinator))).toEqual(handsOn());
+  expect(
+    refusal(() => b.act({ type: "close", id: late, note: "Read the change" }, asCoordinator)),
+  ).toEqual(handsOn());
   b.act({ type: "close", id: late, request: check });
   // Nor does it help that an agent reopens the work: it need never send it to a check again.
   b.move(id, { stage: "To do" }, asCoordinator);
@@ -1137,7 +1132,7 @@ test("a bug closes itself in Hands-on only when the failed work is the owner's t
   b.deliver(bug, third);
   expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
   b.deliver(work);
-  b.act({ type: "close", id: work }, asCoordinator);
+  b.act({ type: "close", id: work, note: "Read the change" }, asCoordinator);
   // Once the work is in Hands-on too, however it got there, its check is sure to come.
   const other = b.act(issue("Tune the filter", { parent: docs }));
   b.deliver(other);
@@ -1861,7 +1856,9 @@ test("what an agent moved to Review by hand elsewhere comes into Hands-on only w
   into(docs)();
   expect(standing(b, bug)).toBe("hands-on by area");
   expect([b.item(bug).stage, openOn(b.state.p, bug)]).toEqual(["Review", []]);
-  expect(refusal(() => b.act({ type: "close", id: bug }, asCoordinator)).reason).toBe("forbidden");
+  expect(
+    refusal(() => b.act({ type: "close", id: bug, note: "Read the change" }, asCoordinator)).reason,
+  ).toBe("forbidden");
 });
 
 test("started work, bugs a check found and epics need no plan", () => {
@@ -2994,7 +2991,9 @@ test("an export and a restore keep every level", async () => {
       };
       write({ type: "claim", id: inside, worker: builder });
       write({ type: "review", id: inside, note: "Ready", release: true });
-      expect(refusal(() => write({ type: "close", id: inside }, asCoordinator))).toEqual(handsOn());
+      expect(
+        refusal(() => write({ type: "close", id: inside, note: "Read the change" }, asCoordinator)),
+      ).toEqual(handsOn());
     } finally {
       again.close();
     }

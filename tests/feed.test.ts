@@ -49,7 +49,7 @@ async function bench(path = ":memory:") {
   const issue = (projectId: string, title: string, fields: object = {}) =>
     act(projectId, { type: "create", fields: { kind: "Issue", title, ...fields } });
   const grant = (projectId: string, name = "Coordinator", more: object = {}) => ({
-    client: `g-${name}/s1`,
+    client: `g-${name}/${name.toLowerCase()}`,
     projectId,
     write: true,
     name,
@@ -115,7 +115,7 @@ test("two released reviews wait for an idle coordinator, and acknowledging one l
       key: "DE-1",
       title: "Air data",
       candidate: "abc1234",
-      by: "Builder (agent, s1)",
+      by: "Builder (agent, builder)",
       state: "waiting",
       to: "owner",
       request: { kind: "verify", for: "owner" },

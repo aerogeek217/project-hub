@@ -3,6 +3,7 @@ import type { Item } from "../contracts/work";
 import { closerWords, didWork, isItself, ledItself, type Who, workedAs } from "./requests";
 import type { Party } from "./rounds";
 import { perProject } from "./tiers";
+import { namedOnly } from "./waits";
 
 /**
  * Who may say which agent checks some work (B155, ADR 0068): the owner, or an agent that
@@ -14,19 +15,31 @@ import { perProject } from "./tiers";
 
 const of = ({ reviewer }: Pick<Item, "reviewer">) =>
   reviewer ? `${reviewer.kind} ${reviewer.name}` : "";
-/** Who last changed the reviewer of each item. An agent, or the owner, for whom there is no name. */
-const setters = perProject((p): ReadonlyMap<string, Party> => {
-  const by = new Map<string, Party>();
+/**
+ * Who last changed the reviewer of each item: an agent, or the owner, for whom there is no name. With
+ * the name the owner chose, for as long as only they may change it: also once another agent took it
+ * off to leave the work to them, but not once the one they chose took itself off.
+ */
+const setters = perProject((p): ReadonlyMap<string, Party & { theirs: string | undefined }> => {
+  const by = new Map<string, Party & { theirs: string | undefined }>();
   const was = new Map<string, string>();
   for (const { work, agent, session } of p.history) {
     if (!work || !("item" in work)) continue;
-    const { id } = work.item;
+    const { id, reviewer } = work.item;
     const now = of(work.item);
-    if (now !== (was.get(id) ?? "")) by.set(id, { agent, session });
+    if (now !== (was.get(id) ?? "")) {
+      const chosen = by.get(id)?.theirs;
+      const stays = reviewer ? reviewer.name === chosen : agent !== chosen;
+      const theirs = agent === undefined ? reviewer?.name : stays ? chosen : undefined;
+      by.set(id, { agent, session, theirs });
+    }
     was.set(id, now);
   }
   return by;
 });
+
+/** The agent the owner chose to check some work, which only they change, or undefined (B155). */
+export const chosenChecker = (p: Project, { id }: Item) => setters(p).get(id)?.theirs;
 
 export const namingWords = {
   person: (name: string) =>
@@ -47,7 +60,9 @@ export const namingWords = {
  * `was` is the work before the write, and undefined for what it files. `starts` says that the same
  * write begins the work, and `holds` that this agent has it. An agent that is named may always take
  * itself off, since the work then goes to whoever has it without a name. In Review one that checks
- * it may take off another too, which leaves the work to the owner.
+ * it may take off another, which leaves the work to the owner. One the owner chose only the agent
+ * they chose to coordinate takes off, where nobody asked for that check, and then no agent names
+ * another in its place.
  */
 export function namingWrong(
   p: Project,
@@ -62,12 +77,16 @@ export function namingWrong(
   if (had?.kind === "Human") return namingWords.person(had.name);
   if (closer !== undefined && closer !== agent) return namingWords.lead(closer);
   // The one the owner chose claims work to give it out, and that alone isn't doing it.
-  const did = !!was && (closer === undefined ? didWork(p, was, who) : ledItself(p, was, closer));
+  const did = closer === undefined ? didWork(p, was ?? is, who) : ledItself(p, was ?? is, closer);
   if (starts || holds || did) return namingWords.worker;
   const { reviewer, worker } = is;
-  if (!reviewer && was?.stage === "Review" && is.stage === "Review") return undefined;
-  if (was && had && setters(p).get(was.id)?.agent === undefined)
-    return namingWords.owners(had.name);
+  const off = !reviewer && was?.stage === "Review" && is.stage === "Review";
+  const theirs = was && chosenChecker(p, was);
+  if (theirs !== undefined && reviewer?.name !== theirs) {
+    const leaves = off && closer === agent && was && namedOnly(p, was) !== undefined;
+    return leaves ? undefined : namingWords.owners(theirs);
+  }
+  if (off) return undefined;
   if (reviewer?.kind !== "Agent") return undefined;
   const works = was ? workedAs(p, was, reviewer.name, who) : worker?.name === reviewer.name;
   return works ? namingWords.works(reviewer.name) : undefined;

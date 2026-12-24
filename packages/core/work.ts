@@ -54,7 +54,6 @@ import {
   noteMissing,
   owed,
   packageWrong,
-  partDelegated,
   pickable,
   planWrong,
   type Standard,
@@ -96,6 +95,7 @@ import {
   requests,
   reviewersIn,
   reviewsOpenWords,
+  roundCounts,
   spotOn,
   theirReviewWords,
   twoReviewsWords,
@@ -1353,8 +1353,6 @@ function update(
   const standard: Standard = { review: judged?.standard, now: now.getTime() };
   const standing = (i: Item) => levelOf(p, i, items, standard);
   const levelAt = (i: Item) => standing(i).level;
-  // Whether agents check each other's work anywhere in it, for who counts as having done some.
-  const shared = partDelegated(p, standard);
   /** Whether an agent writes where the owner checks everything themselves (B63). */
   const handsOn = (i: Item) => !owner && levelAt(i) === "hands-on";
   /** Refuses what bars any claim of work as it would be, beside a hold and a live claim (B52, B72). */
@@ -2188,7 +2186,7 @@ function update(
       // Reopened under a spot check, it could else be put away where the owner never sees it (B63).
       if (!owner && owed(p, current.id) === "look") throw refused("forbidden", levelWords.putAway);
       // Nor is what is with them until they answer.
-      if (!owner && answerOwed(p, current, { shared, kept: !!me?.kept }))
+      if (!owner && answerOwed(p, current, !!me?.kept))
         throw refused("forbidden", levelWords.putAwayOwed);
       item.suggestion = "dismissed";
       item.lease = null;
@@ -2474,7 +2472,7 @@ function update(
       const closers = [here.coordinator, there.coordinator].filter((name) => name !== undefined);
       const closer = closers.find((name) => name !== agent) ?? closers[0];
       const kept = !!me?.kept;
-      const who = { agent, client, level, shared, closer, kept };
+      const who = { agent, client, level, closer, kept };
       const helper = a.type === "close" && a.doneBy !== undefined;
       const may = agentMayClose(p, current, who, { claimed: active?.client === client, helper });
       if (takes && !may.ok) throw refused("forbidden", finishedWords(who));
@@ -2508,16 +2506,16 @@ function update(
       if (!may.ok) throw refused("forbidden", may.why);
       problems = closer === undefined ? [] : problemsBefore(p, current);
       // Only a close has a note that can say so.
-      if (problems.length && a.type !== "close" && !pickable(p, current, standard))
+      if (problems.length && a.type !== "close" && !roundCounts(current))
         throw refused("forbidden", levelWords.closeWithNote);
-      if (!takes && pickable(p, current, standard)) {
+      if (!takes && roundCounts(current)) {
         // The close says what was checked, and may be picked for the owner to look at. Nothing
         // refused here depends on the draw, the write's ID included, or an agent could tell
         // from a refusal, or send closes that only go through when they aren't picked (B63).
         const missing = noteMissing(a, current);
         if (missing) throw refused(missing.reason, missing.words);
         fresh(requestId);
-        if (judged?.pick || owed(p, current.id))
+        if (pickable(p, current, standard) && (judged?.pick || owed(p, current.id)))
           raise = { ...verifyAfter(p, current.id, requestId, client), spot: true };
       }
       unchecked = true;
