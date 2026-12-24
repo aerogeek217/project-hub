@@ -35,6 +35,7 @@ import { formPlace, useSendAny } from "./Requirements";
 import { Changes } from "./SessionBoard";
 import { Config, Settings, settings } from "./Settings";
 import {
+  type Beside,
   type Crumb,
   Crumbs,
   type MenuPage,
@@ -321,7 +322,8 @@ function App() {
   );
   /** An issue opens in the panel, beside whatever page is open (B127). */
   const openItem = useCallback(
-    (p: Project, item: string) => nav.show({ project: p.id, item }),
+    (p: Project, item: string, work?: Beside["work"]) =>
+      nav.show({ project: p.id, item, ...(work ? { work } : {}) }),
     [nav.go],
   );
   /** A topic in Messages, whatever is chosen there, at one message of it when that is named. */
@@ -353,7 +355,8 @@ function App() {
   /** What is set up for agents: a page with the way back to where it was opened. */
   const openAgentView = (view: AgentView) => nav.go({ kind: "agents", view });
   /** An idea that belongs to no project, in the panel as an issue (B132). */
-  const openIdea = (idea: string) => nav.show({ project: "", idea });
+  const openIdea = (idea: string, work?: Beside["work"]) =>
+    nav.show({ project: "", idea, ...(work ? { work } : {}) });
   /** The page of a project: its big picture, or the list of its open issues (B134). */
   const openIssues = ({ id }: Pick<Project, "id">, view: IssuesView, counted = false) => {
     const own = issuesOf(id);

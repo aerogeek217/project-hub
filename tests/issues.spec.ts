@@ -251,14 +251,16 @@ test("a number finds its issue, also when a filter hides it (B133)", async ({ pa
   await words(page).fill("SY-99");
   await expect(asked(page)).toHaveText(/^There's no issue SY-99\.\s*$/);
 
-  // An idea has no column on the board, so there it only opens.
+  await words(page).fill("SY-8");
+  await expect(asked(page)).toContainText("SY-8 is an idea, so the filters leave it out.");
+
+  // On the board it stands in the first column (B153).
   await page.keyboard.press("Escape");
   await issuesView(page, "Board");
   await words(page).fill("SY-8");
-  await expect(asked(page)).toContainText("SY-8 is an idea, so the filters leave it out.");
-  await button(asked(page), "Show it").click();
-  await expect(issue(page).getByRole("heading", { name: "Tape echo" })).toBeVisible();
-  await expect(rows(page)).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(asked(page)).toHaveCount(0);
+  await expect(row(page, "Tape echo")).toBeVisible();
 });
 
 test("a click on a head sorts the list, and another one turns it round (W21, B133)", async ({
@@ -566,7 +568,10 @@ test("a check under a hold opens in the panel (B70, B133)", async ({ page }) => 
   const checks = issue(page).locator("summary", { hasText: "Questions and checks" });
   await checks.click();
   await expect(answer).toBeHidden();
-  await row(page, "Print the case").dragTo(column(page, "To do"));
+  // The panel covers most of the card, and what shows of it is enough to take hold of.
+  await row(page, "Print the case").dragTo(column(page, "To do"), {
+    sourcePosition: { x: 8, y: 60 },
+  });
   await expect(checks).toBeFocused();
   await expect(answer).toBeVisible();
   await checks.click();
@@ -697,7 +702,7 @@ test("words say when a filter hides an issue that has them, and show it (B133)",
   await expect(filter(page, "Status")).toHaveValue("any");
   await expect(filter(page, "Type")).toHaveValue("work");
 
-  // Beside what fits. On the board an idea has no card, so it shows in the list.
+  // Beside what fits. On the board an idea has a card (B153), so nothing is hidden there.
   await button(view(page), "Clear filters").click();
   await words(page).fill("the");
   await expect(asked(page)).toContainText(
@@ -706,8 +711,11 @@ test("words say when a filter hides an issue that has them, and show it (B133)",
   await words(page).fill("");
   await issuesView(page, "Board");
   await words(page).fill("echo");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(row(page, "Tape echo")).toBeVisible();
+  await expect(asked(page)).toHaveCount(0);
+  await issuesView(page, "List");
   await button(asked(page), "Show it").click();
-  await expect(button(view(page), "List")).toHaveAttribute("aria-pressed", "true");
   await expect(titles(page)).toHaveText(["Tape echo"]);
 
   // A number alone finds the issue that has it, with none of the others in the way.
@@ -897,7 +905,7 @@ test("what waits for an epic under Later is folded away, and says once that the 
   expect(d.item(lid).lane).toBe("Now");
 });
 
-test("ideas that belong to no project are counted below the list, and lead to the big picture (B65, B133)", async ({
+test("ideas that belong to no project are counted below the list, and lead to the board (B65, B133, B153)", async ({
   page,
 }) => {
   const d = await desk();
@@ -911,16 +919,16 @@ test("ideas that belong to no project are counted below the list, and lead to th
   await filter(page, "Type").selectOption({ label: "Ideas" });
   await expect(titles(page)).toHaveText(["Tape echo"]);
   await expect(loose).toContainText("1 idea has no project yet.");
-  // With a project chosen the question is about that one, and the board has no ideas at all.
+  // With a project chosen the question is about that one, and the board has a column for them.
   await choose(page, "Synth");
   await expect(loose).toHaveCount(0);
   await topBar(page).getByRole("button", { name: "Remove Synth" }).click();
   await issuesView(page, "Board");
   await expect(loose).toHaveCount(0);
   await issuesView(page, "List");
-  await button(loose, "Show in the big picture").click();
-  await expect(button(view(page), "Big picture")).toHaveAttribute("aria-pressed", "true");
-  await expect(view(page)).toContainText("A drum machine");
+  await button(loose, "Show on the board").click();
+  await expect(button(view(page), "Board")).toHaveAttribute("aria-pressed", "true");
+  await expect(row(page, "A drum machine")).toContainText("No project yet");
 });
 
 test("the backlog has what agents take next, in their order, and the owner changes it (W17, W21, B133)", async ({

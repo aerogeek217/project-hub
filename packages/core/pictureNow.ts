@@ -1,12 +1,12 @@
 import type { Project } from "../contracts";
 import { display } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
+import { ideaNow } from "./ideasColumn";
 import { goneWords, issueRows } from "./issuesPage";
 import type { AskedRow, Card, IdeaCard, LooseRow } from "./picture";
 import { columnsOf } from "./picture";
 import type { PictureFolds, PictureFrom, PictureView } from "./pictureView";
 import { requirementKey, requirements } from "./requirements";
-import { takenIn } from "./tiers";
 import { workspace } from "./work";
 
 /*
@@ -113,26 +113,8 @@ export function pictureNow(
 
   const ideas = byId(view.ideas, view.theirs);
   const ended = byId(view.ended);
-  const idea = (was: IdeaCard): Now<IdeaCard> => {
-    const is = ideas.get(was.id);
-    if (is) return is;
-    const left = "This idea isn't in Hub any more";
-    // One without a project is told below, with what became of it.
-    if (!was.project || !was.item)
-      return ended.has(was.of) ? put(was, "Not waiting here any more") : gone(was, left);
-    const now = at(was.project, was.of);
-    if (!now) return gone(was, left);
-    const { item, project } = now;
-    const { waits: _waits, theirs: _theirs, ...stays } = was;
-    const became =
-      issueRows(project).get(item.id)?.away ??
-      (takenIn(item)
-        ? item.kind === "Epic"
-          ? `An epic under ${lane(item.lane)} now`
-          : "An issue now"
-        : "Not an idea any more");
-    return { ...stays, project, item, title: item.title, moved: became };
-  };
+  const by = { lanes, ended: (id: string) => ended.has(id) };
+  const idea = (was: IdeaCard) => ideaNow(was, ideas, newest, by);
 
   const loose = byId(view.loose);
   const issue = (was: LooseRow): Now<LooseRow> => {

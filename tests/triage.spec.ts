@@ -203,7 +203,7 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
 
   await button(pane(page), "Keep for later").click();
   await expect(after(page)).toContainText(
-    "Kept SY-2 for later. You'll find it under Ideas in the big picture.",
+    "Kept SY-2 for later. You'll find it under Ideas on the board.",
   );
   await back();
 
@@ -252,7 +252,7 @@ test("what the owner dropped, kept and accepted is where Hub says it is (B139)",
     [
       "It buzzes",
       "Keep for later",
-      "Kept SY-2 for later. You'll find it under Ideas in the big picture.",
+      "Kept SY-2 for later. You'll find it under Ideas on the board.",
     ],
     ["The knob sticks", "Add to backlog", "Added. SY-3 is in the backlog."],
   ] as const) {
@@ -639,7 +639,7 @@ test("everything fits and can be pressed on a narrow page (B64)", async ({ page 
   await page.keyboard.press("Escape");
   await button(pane(page), "Keep for later").click();
   await expect(after(page)).toContainText(
-    "Kept SY-2 for later. You'll find it under Ideas in the big picture.",
+    "Kept SY-2 for later. You'll find it under Ideas on the board.",
   );
   await expect(after(page)).toBeInViewport();
   await button(after(page), "Undo").click();
@@ -1590,7 +1590,7 @@ test("work under a report is told before an answer leaves it stuck (B64)", async
   // It is told and never refused.
   await button(pane(page), "Keep for later").click();
   await expect(after(page)).toContainText(
-    "Kept SY-1 for later. You'll find it under Ideas in the big picture. SY-2 is still under SY-1. Move it somewhere else so that agents can work on it.",
+    "Kept SY-1 for later. You'll find it under Ideas on the board. SY-2 is still under SY-1. Move it somewhere else so that agents can work on it.",
   );
 });
 

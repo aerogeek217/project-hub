@@ -693,7 +693,7 @@ test("the other answers to a new bug leave it where they say, and nobody starts 
   });
   const park = give({ outcome: "park" });
   expect(park).toMatchObject({
-    next: "If you keep this for later, nobody works on SY-4. You'll find it under Ideas in the big picture.",
+    next: "If you keep this for later, nobody works on SY-4. You'll find it under Ideas on the board.",
     item: { suggestion: "parked" },
     starts: false,
   });

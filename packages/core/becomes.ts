@@ -1,5 +1,5 @@
 import type { Project } from "../contracts";
-import type { WorkInput } from "../contracts/work";
+import type { Item, WorkInput } from "../contracts/work";
 import { fieldsOf } from "./control";
 import { isIdea, type LaneHere, linksTo } from "./picture";
 import { quoted } from "./requests";
@@ -7,7 +7,7 @@ import { requirementKey, requirements } from "./requirements";
 import type { Sends } from "./sends";
 import { takenIn, waitsInTriage } from "./tiers";
 import { trailOf } from "./trail";
-import { ownerTriage, type TriageCall } from "./triage";
+import { backAsIdea, ownerTriage, type TriageCall } from "./triage";
 import {
   answerEntry,
   backEntry,
@@ -207,6 +207,66 @@ export async function unbecome(
     ? `${nameOf(now, id)} is still linked to ${key}: ${sent.text}`
     : [again, `It's still linked to ${key}: ${sent.text}`, stuck].filter(Boolean).join(" ");
   return { ok: false, project: now, text: still, rest: { id, answer, linked, back: true } };
+}
+
+/**
+ * Why planned work can't be an idea again, or undefined. It is for what nobody has started, so that
+ * nothing is left half done where nobody works on it.
+ */
+export function toIdeaWrong(p: Project, id: string, now: Date) {
+  const { items } = workspace(p);
+  const item = items.get(id);
+  if (!item || !takenIn(item)) return changedWords;
+  return ownerTriage(p, item, ideaCall(p, item), items, now)?.why;
+}
+/** What was an idea before is that again, where it was. Anything else is kept for later. */
+const ideaCall = (p: Project, item: Item): TriageCall => ({
+  outcome: backAsIdea(p, item) ? "back" : "park",
+});
+/** What was there before it went to the ideas, for taking that back and no later answer. */
+export type Planned = { id: string; answer: number | undefined; epic: string | null };
+/** Makes an idea of planned work nobody has started, for the version the owner had before them. */
+export async function toIdea(
+  sends: Sends,
+  project: Project,
+  id: string,
+  seen = project,
+): Promise<Made & { was?: Planned }> {
+  const wrong = toIdeaWrong(project, id, new Date());
+  const item = itemOf(project, id);
+  const had = itemOf(seen, id);
+  if (wrong || !item || had?.revision !== item.revision)
+    return { ok: false, project, text: wrong ?? changedWords };
+  const still = (p: Project) => itemOf(p, id)?.revision === item.revision;
+  const sent = await answerEntry(sends, project, id, ideaCall(project, item), still);
+  if (!sent.ok) return { ok: false, project: sent.project, text: sent.text };
+  const text = [`${nameOf(sent.project, id)} is an idea now.`, sent.stuck]
+    .filter(Boolean)
+    .join(" ");
+  const answer = trailOf(sent.project, id)?.answer?.revision;
+  return { ok: true, project: sent.project, text, was: { id, answer, epic: item.parent } };
+}
+/** Takes that back, so that it is planned again, where it was. */
+export async function fromIdea(
+  sends: Sends,
+  project: Project,
+  was: Planned,
+): Promise<Made & { rest?: Planned }> {
+  const { id, answer, epic } = was;
+  const same = (p: Project) =>
+    itemOf(p, id)?.suggestion === "parked" && trailOf(p, id)?.answer?.revision === answer;
+  if (!same(project)) return { ok: false, project, text: newerWords(nameOf(project, id)) };
+  const there = epic && itemOf(project, epic) ? epic : null;
+  const call = callOf(project, id, { to: "issue", epic: there });
+  const sent = await answerEntry(sends, project, id, call, same);
+  if (!sent.ok)
+    return {
+      ...{ ok: false, project: sent.project, text: sent.text },
+      ...(same(sent.project) ? { rest: was } : {}),
+    };
+  const item = itemOf(sent.project, id);
+  const at = item && inBacklog(sent.project, item) ? "in the backlog" : "planned";
+  return { ok: true, project: sent.project, text: `${nameOf(sent.project, id)} is ${at} again.` };
 }
 
 /**

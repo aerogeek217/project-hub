@@ -308,10 +308,13 @@ test("words say how many more have them, and what shows those (B133)", () => {
   expect(hidden({ words: "tune the" }, { choice: only(d.p) })).toBeUndefined();
   // On the board what has no card shows in the list, and what only somebody has stays there.
   const onBoard = (filters: Partial<Filters>) => board(d, { filters }).hidden?.show;
-  expect(onBoard({ words: "echo" })).toMatchObject({
+  expect(onBoard({ words: "loose" })).toMatchObject({
     list: true,
-    filters: { type: "all", status: "any" },
+    filters: { type: "work", status: "any" },
   });
+  // An idea is in the column of ideas, so nothing is hidden there (B153).
+  expect(hidden({ words: "echo" })?.one).toBe(true);
+  expect(onBoard({ words: "echo" })).toBeUndefined();
   expect(onBoard({ words: "tune the filter", who: "nobody" })).toMatchObject({
     list: false,
     filters: { who: "anyone", type: "work" },

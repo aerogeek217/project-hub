@@ -5,6 +5,7 @@ import type { Made } from "./becomes";
 import { requestRowId, rowOf } from "./checks";
 import { fieldsOf, refusalText } from "./control";
 import { inAgentReview } from "./focus";
+import { type IdeasIn, ideasId } from "./ideasColumn";
 import {
   boardType,
   type Filters,
@@ -117,14 +118,19 @@ export function issueBoard(input: BoardInput): Board {
 }
 /**
  * The status a board with room for only one opens on: the first where something waits for the
- * owner, or else the first with anything in it. Undefined on an empty board. `asks` is what the
- * sessions of agents ask, by row.
+ * owner, or else the first with anything in it. The ideas come after the statuses in both, since
+ * work that waits holds somebody up. Undefined on an empty board. `asks` is what the sessions of
+ * agents ask, by row.
  */
-export const opensOn = ({ columns }: Board, asks: ReadonlyMap<string, string>) =>
-  (
-    columns.find(({ cards }) => cards.some((row) => noteOf(row)?.wait || asks.has(row.id))) ??
-    columns.find(({ cards }) => cards.length)
-  )?.id;
+export const opensOn = (
+  { columns }: Board,
+  asks: ReadonlyMap<string, string>,
+  { ideas }: Pick<IdeasIn, "ideas"> = { ideas: [] },
+) =>
+  columns.find(({ cards }) => cards.some((row) => noteOf(row)?.wait || asks.has(row.id)))?.id ??
+  (ideas.some(({ waits }) => waits) ? ideasId : undefined) ??
+  columns.find(({ cards }) => cards.length)?.id ??
+  (ideas.length ? ideasId : undefined);
 export const olderWords = (n: number) =>
   `${n} more ${n === 1 ? "was" : "were"} done over ${doneDays} days ago`;
 export const freshWords = (n: number) =>

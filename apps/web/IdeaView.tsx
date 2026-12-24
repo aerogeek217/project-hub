@@ -36,6 +36,8 @@ type Props = {
   item: Item;
   /** There while it waits. Without one it is parked, and so an idea. */
   row: EntryRow | undefined;
+  /** The epic the owner dropped it on. */
+  into?: string | undefined;
   now: number;
   send: Send;
 };
@@ -146,6 +148,8 @@ export function IdeaView(props: Props) {
         }
       />
       <WorkOnThis
+        key={props.into ?? ""}
+        into={props.into}
         project={project}
         item={item}
         now={now}

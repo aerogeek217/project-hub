@@ -179,6 +179,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
  */
 export function IssueView({
   entry,
+  into,
   asks,
   openTopic,
   topics,
@@ -186,6 +187,8 @@ export function IssueView({
 }: Props & {
   /** Its row in triage, while it waits there. */
   entry: EntryRow | undefined;
+  /** The epic the owner dropped an idea on. */
+  into?: string | undefined;
   /** What it asks the owner, which stands above the title. Undefined when it asks nothing. */
   asks: Asks | undefined;
   openTopic: (id: string) => void;
@@ -225,7 +228,11 @@ export function IssueView({
       )}
       {item.description && <Markdown className="panel-text" text={item.description} />}
       <BugPictures project={project} item={id} />
-      {idea ? <IdeaView project={project} item={item} row={entry} now={now} send={send} /> : facts}
+      {idea ? (
+        <IdeaView project={project} item={item} row={entry} into={into} now={now} send={send} />
+      ) : (
+        facts
+      )}
       {bugs.length > 0 && (
         <Part title={`Bugs (${bugs.length})`}>
           <Rows project={project} rows={bugs} select={select} />

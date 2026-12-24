@@ -135,12 +135,12 @@ For one piece of work alone, choose it when you start a [work session](#work-ses
 Choose **New issue** at the top, then **Bug** or **Idea**, or type it in the search. The first line becomes the title, and the other fields are optional.
 
 - **A bug** needs somebody to find its place. An agent does that while one with full access is connected, and otherwise you. In Hands-on it's always you. Tick **This is a priority** to skip that: then it stands first in the [backlog](#finding-an-issue) at once.
-- **An idea** is kept under Ideas, in [the big picture](#the-big-picture). No agent works on it until you plan it. If it belongs to no project, choose **No project yet**.
+- **An idea** is kept under [Ideas](#ideas), the first column of the board. No agent works on it until you plan it. If it belongs to no project, choose **No project yet**.
 - **Pictures.** Add up to four to a bug: paste them, drop them on the form or use **Choose a picture**. Hub takes PNG, JPEG and WebP and saves each anew, so the place and camera in a photo don't come along. What the picture shows does. It makes one smaller when it is too large. Agents on the project can open them. Hub deletes them seven days after the bug is closed, unless you open one and choose **Keep**.
 
 You can close the form at any time. What you typed is there when you open it again, until you save it, choose **Cancel** or close Hub. If Hub couldn't confirm a save, press the button again: the same bug is never saved twice. Afterwards a line says where it went, with **Undo**. Once somebody has gone on with it, it stays, and the line says why.
 
-**To make an idea of planned work** nobody has started, open it and choose **Make it an idea**.
+**To make an idea of planned work** nobody has started, drag it to **Ideas** on the board, or open it and choose **Make it an idea**.
 
 ## New bugs and ideas
 
@@ -149,7 +149,7 @@ What agents report or suggest waits here, and nobody works on it until it's plan
 What waits for you is in the Inbox, as **New**. A project with more than three has one row, which unfolds, and each of them counts. Read one, then choose:
 
 - **Add to backlog** when it should be done. Choose its **Priority** first, and an **Epic** if it belongs to one. The line above the buttons says where it'll stand and when agents can start.
-- **Keep for later** to put it under Ideas in the big picture.
+- **Keep for later** to put it under Ideas on the board.
 - **Won't do** when nobody should work on it. You can still find it in Issues by its number.
 
 The **…** beside them has the rest:
@@ -227,9 +227,11 @@ With the keyboard, **j** and **k** go from card to card and **Enter** opens one.
 
 ## Ideas
 
-Your ideas are in the big picture, below the epics, those of every project and those of none. **Add an idea** needs one line. An idea that an agent had is there once another agent has passed it on, and says that it waits for you. A line above says how many more ideas agents had that nobody has put to you yet. Tick it to see those too.
+Your ideas are the first column of the board, those of every project and those of none. They're also in the big picture, below the epics. Choose **+** to write one down in a line. An idea that an agent had is there once another agent has passed it on, and says that it waits for you. A line below says how many more ideas agents had that nobody has put to you yet. Choose it to see those too.
 
-**An idea in a project** asks **Work on this?** when you open it, with the answers from [New bugs and ideas](#new-bugs-and-ideas). You can also drag it: to a column to make it an epic there, or on a card to make it an issue in that epic.
+If the column is in your way, fold it to the side with the arrows at its top. It stays folded until you open it again.
+
+**An idea in a project** asks **Work on this?** when you open it, with the answers from [New bugs and ideas](#new-bugs-and-ideas). Dragging it to **To do** on the board asks the same, and saves nothing until you answer. In the big picture you can drag it to a column to make it an epic there, or on a card to make it an issue in that epic.
 
 It stays the same issue with the same number. **Undo** takes it back, and later **Put back** under **…** does the same.
 

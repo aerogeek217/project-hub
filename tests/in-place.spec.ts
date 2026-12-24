@@ -386,12 +386,13 @@ test("in a narrow window the statuses above the board count on without moving (B
   await goTo(page, "Issues");
   await issuesView(page, "Board");
   const ways = view(page).getByRole("navigation", { name: "Status to show" }).getByRole("button");
-  await expect(ways.first()).toHaveText("To do 9");
-  await ways.nth(1).focus();
+  await expect(ways.first()).toHaveText("Ideas 0");
+  await expect(ways.nth(1)).toHaveText("To do 9");
+  await ways.nth(2).focus();
   const was = await boxes(page, ".issue-one button");
   d.act({ type: "create", fields: { kind: "Issue", title: "Part 10" } }, 0, "Scout");
   await hears(page);
-  await expect(ways.first()).toHaveText("To do 10");
+  await expect(ways.nth(1)).toHaveText("To do 10");
   expect(await boxes(page, ".issue-one button")).toEqual(was);
   await expect(newer(page)).toBeVisible();
 });

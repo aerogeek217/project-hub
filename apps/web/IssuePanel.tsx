@@ -133,6 +133,7 @@ export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, .
   const latest = useRef(nav);
   latest.current = nav;
   const { turn, left, fold } = shown ?? {};
+  const work = !!shown?.work;
   useKeepsPlace(panel, turn);
   // What opened the next one, on the way back to it. Else its heading.
   useEffect(() => {
@@ -145,6 +146,12 @@ export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, .
       part.querySelector("summary")?.focus();
       return;
     }
+    const step = work && panel.current?.querySelector<HTMLElement>(".work-on h3");
+    if (step && !left) {
+      step.focus({ preventScroll: true });
+      step.closest(".work-on")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const link =
       left && panel.current?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(left)}"]`);
     if (link) link.focus();
@@ -153,7 +160,7 @@ export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, .
         panel.current?.querySelector<HTMLElement>(".work-form [name=title]") ??
         panel.current?.querySelector<HTMLElement>("h2")
       )?.focus({ preventScroll: true });
-  }, [turn, left, fold]);
+  }, [turn, left, fold, work]);
   const open = turn !== undefined;
   /** What was open in it is closed again the next time. */
   function close() {
@@ -493,6 +500,7 @@ function Content({
               item={item}
               now={now}
               entry={entry}
+              into={shown.work?.epic}
               asks={asks}
               send={send}
               select={(id) => nav.show({ project: p.id, item: id })}

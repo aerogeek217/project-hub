@@ -133,6 +133,8 @@ export type Beside = {
   editing?: true;
   /** The fold of it that opens and takes the focus, by its name (B133). */
   fold?: string;
+  /** An idea opens at "Work on this?", with the epic it was dropped on (B153). */
+  work?: { epic?: string };
   /** In place of both: an idea that belongs to no project, by its entry in the journal (B132). */
   idea?: string;
 };

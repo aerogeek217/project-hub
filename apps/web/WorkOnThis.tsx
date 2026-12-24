@@ -175,7 +175,9 @@ export function WorkOnThis(props: Props) {
   };
   return (
     <section className="work-on" aria-labelledby={`${id}-ask`} aria-busy={busy}>
-      <h3 id={`${id}-ask`}>Work on this?</h3>
+      <h3 id={`${id}-ask`} tabIndex={-1}>
+        Work on this?
+      </h3>
       {notes}
       <div className="work-rows">
         <label>

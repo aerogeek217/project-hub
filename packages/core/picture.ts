@@ -411,6 +411,11 @@ function ideasIn(
   all.sort(newest);
   return { ideas: all.filter((i) => !i.theirs), theirs: all.filter((i) => i.theirs) };
 }
+/** The ideas of these projects and those of none, for the column that has them (ideasColumn.ts). */
+export function ideasOf(input: Pick<PictureInput, "projects" | "entries" | "needs" | "triage">) {
+  const from = { ...input, moves: [], lanes: [] };
+  return ideasIn(from, input.projects, waiting(from));
+}
 
 /** What the owner has just done, while Hub saves it. By the item's `pictureId`. */
 export type Doing =
