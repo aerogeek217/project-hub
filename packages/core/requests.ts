@@ -1034,10 +1034,16 @@ export function coordinatorWords(id: string) {
 }
 /**
  * The same for the agent the owner chose to close work, where others were asked to look at it
- * first: it needn't wait for them, and says which of their reviews it settles (B138).
+ * first. It waits while Hub hears from one that still can (`there`), and Hub leaves an earlier
+ * close to it. A close says which of their reviews it settles (B138, B156).
  */
-export function theirReviewWords(names: string[], id: string) {
-  return `${reviewsOpenWords(names)} You needn't wait for ${names.length === 1 ? "it" : "them"}: close this with close, passing ${names.length === 1 ? "that review's ID" : "the ID of one of them"} as request: ${id}.`;
+export function theirReviewWords(names: string[], id: string, there: boolean) {
+  const [which, them] =
+    names.length === 1 ? ["that review's ID", "it"] : ["the ID of one of them", "them"];
+  const how = `close this with close, passing ${which} as request: ${id}.`;
+  return there
+    ? `${reviewsOpenWords(names)} Wait for ${them} first. Only if you can't, ${how}`
+    : `${reviewsOpenWords(names)} You needn't wait for ${them}: ${how}`;
 }
 /**
  * Why an agent doesn't take in work that was finished before anybody accepted it: that would close

@@ -60,7 +60,7 @@ type Happened = {
    * owner's here. Whether a coordinator may decide on it changes with no entry: see `feedNow`.
    */
   to: string | null;
-  /** The agent the owner chose to close work, which needn't wait for the one this is for (B138). */
+  /** The agent the owner chose to close work, which has it once the one this is for has looked (B138). */
   also?: string;
   /** The request it opened, or the question it answered. */
   request?: string;

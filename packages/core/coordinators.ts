@@ -247,12 +247,20 @@ export const waitsSays = {
 } as const;
 /** What the agent the owner chose reads besides, or instead (B138). */
 export const leadSays = {
-  /** For any agent that may close it, where nobody was chosen and Hub doesn't hear from those (B89). */
+  /** For whoever may close it while Hub doesn't hear from those that were asked first (B89). */
   instead: (names: string[], there?: There) =>
     `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to check this, but ${awaySays(names, there)}.`,
-  /** Others were asked to look at this, and it may come before them. */
-  asked: (names: string[]) =>
-    `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to check this too, and you needn't wait for that.`,
+  /** The same where one has worked on it since, and so can't check it any more. */
+  worked: (names: string[]) =>
+    `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to check this, but worked on it since.`,
+  /**
+   * Instead, while Hub hears from the separate checker, who looks first (B156). Hub doesn't refuse
+   * an earlier close: the owner trusts the agent they chose.
+   */
+  wait: (names: string[]) =>
+    names.length === 1
+      ? `${names[0]} was asked to check this first, so wait until that agent passes it on or returns it. If Hub hears nothing from it for four hours, this tells you to go on yourself.`
+      : `${listed(names)} were asked to check this first, so wait until they pass it on or return it. If Hub hears nothing from them for four hours, this tells you to go on yourself.`,
   /** What was reported before the review that waits now. */
   fixed: (problems: string[]) => `Before this, ${listed(problems)} here, so check that it's fixed.`,
   /** Instead: finished work with a problem is the owner's, unless it goes back to be fixed. */
@@ -312,6 +320,8 @@ export type WaitsFor = {
   by: string | null;
   /** This agent did it or worked on it, or a helper of its own that Hub can't see. */
   own?: true;
+  /** Another agent was asked to check it first, and Hub hears from that one (B156). */
+  wait?: true;
   /** What to do about it, for an agent that has never read the guide. */
   says: string;
 };
@@ -330,7 +340,7 @@ export function deliveredBy(p: Project, item: Item) {
  *
  * Where the owner chose who coordinates, all of this is for that agent alone (B138), but for an
  * agent that was asked to look first, which has that work here as well. The one they chose also
- * has, at every level, what names another agent, what came with a reported problem, which it can
+ * has, at every level, what names another agent, for which it waits (`wait`), what came with a reported problem, which it can
  * send back, and an epic or a milestone once everything in it is done. And in Delegated what it
  * sent itself, which is with the owner: it is the one to say that a helper did it.
  */
@@ -404,11 +414,18 @@ export function waitsFor(
         : all
           ? "close"
           : "small";
-    const others = instead ? leadSays.instead(names, known) : leadSays.asked(names);
-    const asked = names.length ? ` ${others}` : "";
-    const checks = lead && !own && !owners;
-    const says = withFixed(p, item, checks, `${saysTo(what, r.id, late, merged)}${asked}`);
-    return { at: r.at, request: r.id, by, ...(own ? { own: true as const } : {}), says };
+    const row = { at: r.at, request: r.id, by, ...(own ? { own: true as const } : {}) };
+    // One that did some of it itself since can't settle its review any more.
+    const worked = lead ? names.filter((name) => ledItself(p, item, name)) : [];
+    const able = names.filter((name) => !worked.includes(name));
+    const first = instead ? [] : able.filter((name) => !known || heard(known, name));
+    if (first.length) return { ...row, wait: true, says: leadSays.wait(first) };
+    const says = [
+      saysTo(what, r.id, late, merged),
+      ...(able.length ? [leadSays.instead(able, known)] : []),
+      ...(worked.length ? [leadSays.worked(worked)] : []),
+    ].join(" ");
+    return { ...row, says: withFixed(p, item, lead && !own && !owners, says) };
   }
   const concerns = lead && !own && !left ? concernsOf(p, item.id) : [];
   if (concerns.length)

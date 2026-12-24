@@ -145,7 +145,8 @@ export function candidates(v: View): { can: Candidate[]; not: Refusal[] } {
   for (const row of v.checks) {
     if (!row.review || !v.reviewer) continue;
     const own = "the reviewer's name did this work itself. Give the reviewer a grant of its own";
-    const bar = row.review.own ? own : row.hold ? "it is on hold" : undefined;
+    const first = row.review.wait ? "another agent was asked to check it first" : undefined;
+    const bar = row.review.own ? own : row.hold ? "it is on hold" : first;
     consider(row, "reviewer", "check", bar, row.review.request);
   }
   for (const row of mine) {

@@ -405,11 +405,11 @@ test("a review that was open when the owner chose goes on, and is no way round",
   // Its yes takes the work to Planner, and never to Done.
   pass(b, first[0], first[1], third);
   expect([b.item(first[0]).stage, openFor(b, first[0])]).toEqual(["Review", "coordinator"]);
-  // Planner finds the other one in its queue as well, and needn't wait for Third.
+  // Planner finds the other one in its queue as well. It is told to wait, and Hub leaves it to that.
   for (const as of [planner, third])
     expect(row(b, second[0], as)?.review).toMatchObject({ request: second[1] });
   expect(why(() => close(b, second[0], planner))).toBe(
-    `A review by Third is still open. You needn't wait for it: close this with close, passing that review's ID as request: ${second[1]}.`,
+    `A review by Third is still open. Wait for it first. Only if you can't, close this with close, passing that review's ID as request: ${second[1]}.`,
   );
   // Another that is asked for on top ends with the close too.
   const look = {

@@ -771,10 +771,10 @@ export const heard = (there: There | undefined, name: string) =>
   presentIn(there).some((one) => one.name === name);
 /**
  * Whether the agent some work names to review it is asked first, once `who` sends it. Always where
- * the owner chose nobody (B138). Where they did, that one may settle it at any time, so a review
- * waits for the named agent as long as Hub hears from either of them. What the coordinator did
- * itself waits for the named one alone. Work that names the coordinator goes to it as all work
- * does there. `item` is as the review leaves it.
+ * the owner chose nobody (B138). Where they did, that one goes on with it once Hub hasn't heard
+ * from the named one for hours. So a review is asked for as long as Hub hears from either of them.
+ * What the coordinator did itself waits for the named one alone. Work that names the coordinator
+ * goes to it as all work does there. `item` is as the review leaves it.
  */
 export function asksFirst(
   p: Project,

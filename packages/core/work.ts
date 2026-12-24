@@ -46,6 +46,7 @@ import {
   byHandWords,
   closesItself as closesByReview,
   fixCloses,
+  heard,
   type Judged,
   levelOf,
   levelWords,
@@ -84,6 +85,7 @@ import {
   isCheck,
   isSpot,
   itsOwnWords,
+  ledItself,
   listed,
   mayReview,
   namesItsOwn,
@@ -1608,6 +1610,16 @@ function update(
   /** Whether it settles a Review in the place of an agent that Hub hasn't heard from for hours (B89). */
   const instead = (r: Request, who = me) => !!who && standsIn(p, r, current, who, judged?.there);
   const maySettle = (r: Request, who: Who) => mayReview(p, r, current, who) || instead(r, who);
+  /** That others were asked to look first, and whether Hub hears from one that still can (B156). */
+  const lookFirst = (reviews: Request[], id: string) => {
+    const names = reviewersIn(reviews);
+    const can = (name: string) => !judged?.there || heard(judged.there, name);
+    return theirReviewWords(
+      names,
+      id,
+      names.some((name) => can(name) && !ledItself(p, current, name)),
+    );
+  };
   const coordinated =
     !!about &&
     about.on === current.id &&
@@ -2019,9 +2031,7 @@ function update(
         // Past the worker's claim goes only a close that says which check it settles (B63).
         const waits = me && checks.find(forCoordinator);
         const theirs = leads ? checks.find((r) => r.kind === "review") : undefined;
-        const how = waits
-          ? coordinatorWords(waits.id)
-          : theirs && theirReviewWords(reviewersIn(checks), theirs.id);
+        const how = waits ? coordinatorWords(waits.id) : theirs && lookFirst(checks, theirs.id);
         if (how)
           throw refused(
             "claimed",
@@ -2477,8 +2487,9 @@ function update(
       if (takes && !may.ok) throw refused("forbidden", finishedWords(who));
       // Nothing about how to close it to an agent the owner didn't choose for that.
       if (!may.ok && !closesHere(who)) throw refused("forbidden", may.why);
-      // The one they chose needn't wait for another's review: naming one ends them all. Nor does
-      // any that may close it wait for an agent Hub hasn't heard from for hours (B89).
+      // Hub refuses the one they chose nothing here: it is told to wait for a separate checker,
+      // and the owner trusts it. Naming one review ends them all. Nor does any that may close it
+      // wait for an agent Hub hasn't heard from for hours (B89).
       const passes = (r: Request) => closer === agent || instead(r, who);
       const waiting = about ? open.filter((r) => !passes(r)) : open;
       const [first] = waiting;
@@ -2487,7 +2498,7 @@ function update(
         // So does any that coordinates, when it waits for one (B63).
         const names = reviewersIn(waiting);
         if (may.ok && names.length && !names.includes(agent) && waiting.every(passes))
-          throw refused("forbidden", theirReviewWords(names, first.id));
+          throw refused("forbidden", lookFirst(waiting, first.id));
         const yours = waiting.length === 1 && (forCoordinator(first) || maySettle(first, who));
         if (!yours && names.length) throw refused("forbidden", reviewsOpenWords(names));
         if (!may.ok) throw refused("forbidden", may.why);

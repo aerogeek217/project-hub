@@ -67,6 +67,7 @@ const seen = {
     free: 0,
     byHand: 0,
     named: 0,
+    first: 0,
   },
 };
 let ran = 0;
@@ -520,6 +521,22 @@ function run(seed: number) {
           seen.waits++;
         }
         if (!review || !("says" in review)) continue;
+        if (review.wait) {
+          // Only the one they chose waits, and only for an agent that is there and can go on (B156).
+          expect(as.agent, where).toBe(name);
+          const [who = ""] = review.says.split(/ (?:was|were) asked to check this first/);
+          const first = who.split(/, | and /);
+          const can = shown.filter(({ as, rows }) => {
+            const theirs = rows.find((row) => row.id === item.id)?.review;
+            return first.includes(as.agent ?? "") && theirs && !("wait" in theirs);
+          });
+          expect(new Set(can.map(({ as }) => as.agent)), where).toEqual(new Set(first));
+          for (const one of first) expect(there.has(one), where).toBe(true);
+          seen.first++;
+          // Hub leaves an earlier close to it.
+          if (roll.chance(0.4)) obey(item, as, review, where);
+          continue;
+        }
         // What it can only hand on is the owner's already, and so is what it may be first with.
         const { handOver, ownHandOver, ownLead } = waitsSays;
         const hands = [handOver, ownHandOver, ownLead];
@@ -573,7 +590,12 @@ function run(seed: number) {
     };
     const starts = (...words: string[]) => words.some((one) => row.says.startsWith(one));
     const at = `${where}, ${row.says}`;
-    if (starts(waitsSays.named)) {
+    if (
+      row.says === leadSays.wait(row.says.split(/ (?:was|were) asked/)[0]?.split(/, | and /) ?? [])
+    ) {
+      // Anybody can still send it back while they wait.
+      expect(act({ type: "return", ...request }), at).toBe("Doing");
+    } else if (starts(waitsSays.named)) {
       expect(act({ type: "return" }), at).toBe("Doing");
       seen.named++;
     } else if (starts(...closes.map((one) => waitsSays[one]))) {
@@ -791,7 +813,7 @@ test("the runs come to every case often enough to mean something", ({ skip }) =>
     ...{ closed: 20, packaged: 5, refused: 80, helped: 2, steps: 4, bugs: 2, taken: 2 },
     ...{ returned: 30, moved: 60, over: 50, back: 8, waits: 50, does: 30, unchosen: 12 },
     ...{ owners: 30, joined: 12, kept: 50, epics: 5, asked: 12, passed: 4, problems: 1, whole: 6 },
-    ...{ silent: 3, names: 20, theirs: 2, free: 25, byHand: 10, named: 2 },
+    ...{ silent: 3, names: 20, theirs: 2, free: 25, byHand: 10, named: 2, first: 5 },
   };
   if (process.env.SEEN) console.error(seen);
   for (const [what, times] of Object.entries(least))

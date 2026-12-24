@@ -76,7 +76,13 @@ const queueRow = z.object({
   returned: some.optional(),
   triage: some.optional(),
   answered: z.object({ request: z.string() }).array().optional(),
-  review: z.object({ request: z.string().optional(), own: z.boolean().optional() }).optional(),
+  review: z
+    .object({
+      request: z.string().optional(),
+      own: z.boolean().optional(),
+      wait: z.boolean().optional(),
+    })
+    .optional(),
   claimedUntil: z.string().nullish(),
   mine: z.boolean().optional(),
 });

@@ -546,7 +546,7 @@ test("one of several reviewers that isn't there keeps the work from nobody (B89)
   send(b, id);
   b.act({ type: "ask", id, kind: "review", for: "Scout" } as WorkInput, third);
   const [first = "", second = ""] = checksOn(b, id).values();
-  // While one of them is there it waits for that one, which then needn't wait for the other.
+  // While one of them is there it waits for that one, which then doesn't wait for the other.
   b.state.there = here("Scout", "Third");
   expect(says(b, id, third)).toBeUndefined();
   expect(inbox(b, id).count).toBe(0);
