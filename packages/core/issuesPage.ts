@@ -1,5 +1,5 @@
 import type { Project } from "../contracts";
-import type { Definition } from "../contracts/preferences";
+import { type Definition, display } from "../contracts/preferences";
 import type { Item, Participant } from "../contracts/work";
 import { workedLast } from "./assignments";
 import { type Choice, chosenOnly, type LeftOut } from "./choice";
@@ -8,8 +8,18 @@ import { holderOf, isBug, owner, personId } from "./issuePanel";
 import { itemNumbers, parseKey } from "./keys";
 import { knownKeys } from "./keyText";
 import { rankBy } from "./next";
-import { drawnAsIdea, pictureId } from "./picture";
-import { listed } from "./requests";
+import {
+  doneHere,
+  drawnAsIdea,
+  epicAbove,
+  epicsOf,
+  isInEpic,
+  lanesHere,
+  pictureId,
+  whenName,
+  whenOf,
+} from "./picture";
+import { listed, quoted } from "./requests";
 import { facts } from "./rollup";
 import { lastTouched, ownerOf, perProject } from "./tiers";
 import { awayWords } from "./triagePage";
@@ -25,13 +35,21 @@ import { blockedBy } from "./work";
 export type Filters = {
   /** One of `typeIds`, or a kind of the owner's by its ID. */
   type: string;
-  /** One of `statusIds`, or a status by its ID. The board has a column for each instead. */
+  /**
+   * One of `statusIds`, or a status by its ID, or for epics a lane. The board has a column for each
+   * status instead.
+   */
   status: string;
   /** `anyone`, `nobody`, or a person or an agent as `personId` has them. */
   who: string;
+  /** `any`, `none`, or an epic by its project and its ID, as rows are known. It holds for the backlog too. */
+  epic: string;
   words: string;
 };
-export const noFilters: Filters = { type: "work", status: "open", who: "anyone", words: "" };
+export const noFilters: Filters = {
+  ...{ type: "work", status: "open", who: "anyone", epic: "any" },
+  words: "",
+};
 export const typeIds = ["work", "bug", "idea", "all"] as const;
 export const statusIds = ["open", "any", "triage", "blocked", "held", "overdue"] as const;
 
@@ -58,6 +76,8 @@ export type IssueRow = {
   open: boolean;
   /** The owner's issue that an agent's own one belongs to. */
   under?: string;
+  /** The epic it is in. */
+  epic?: { id: string; title: string };
   /** Who has it or works on something of their own for it, or who did it last once it was sent off. */
   who?: Participant;
   priority: string;
@@ -87,6 +107,7 @@ export const issueRows = perProject((p): ReadonlyMap<string, IssueRow> => {
     const sent = done || item.stage === "Review";
     const who = holderOf(item) ?? (sent ? workedLast(p, item) : undefined);
     const away = awayWords(item);
+    const epic = items.get(epicAbove(p, item.id) ?? "");
     rows.set(item.id, {
       id: pictureId(p, item.id),
       project: p,
@@ -99,6 +120,7 @@ export const issueRows = perProject((p): ReadonlyMap<string, IssueRow> => {
       ...(away ? { away } : {}),
       open: !done && item.suggestion !== "dismissed",
       ...(agent.has(item.id) ? { under: ownerOf(item, items, agent).id } : {}),
+      ...(epic ? { epic: { id: epic.id, title: epic.title } } : {}),
       ...(who ? { who } : {}),
       priority: item.priority ?? p.priority,
       changed: lastTouched(p, item) ?? "",
@@ -129,6 +151,27 @@ export function whoIn(projects: readonly Project[]) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 export const ownerId = personId(owner);
+/**
+ * The epics to choose from, by project: those that aren't closed, by when they come. The one that is
+ * chosen is always there to be seen.
+ */
+export function epicChoices(
+  projects: readonly Project[],
+  choice: Choice,
+  chosen: string,
+  lanes: readonly Definition[] = [],
+) {
+  const order = [...lanesHere, ...lanes.map(({ id }) => id), doneHere];
+  const at = (item: Item) => order.indexOf(whenOf(item, lanes));
+  return projects.flatMap((project) => {
+    const here = !choice.size || choice.has(project.id);
+    const epics = epicsOf(project)
+      .filter((item) => pictureId(project, item.id) === chosen || (here && item.stage !== "Done"))
+      .sort((a, b) => at(a) - at(b))
+      .map((item) => ({ id: pictureId(project, item.id), title: item.title }));
+    return epics.length ? [{ project, epics }] : [];
+  });
+}
 
 export type IssuesInput = {
   projects: readonly Project[];
@@ -140,11 +183,25 @@ export type IssuesInput = {
   shown?: string | undefined;
   stages: readonly Definition[];
   priorities: readonly Definition[];
+  /** Where the owner puts epics, and the types there are, by the names they gave them. */
+  lanes?: readonly Definition[];
+  kinds?: readonly Definition[];
   /** Today, as due dates have it. */
   today: string;
 };
-/** On the board ideas have a column of their own, whatever the type, and everything has none. */
-export const boardType = (type: string) => (type === "idea" || type === "all" ? "work" : type);
+/** Whether a type is one for epics, which stand in Now, Next or Later and have no other status. */
+export const isEpicType = (type: string, kinds: readonly Definition[] = []) =>
+  type === "Epic" || kinds.some(({ id, semantic }) => id === type && semantic === "Epic");
+/** On the board ideas have a column of their own, whatever the type, and epics and everything have none. */
+export const boardType = (type: string, kinds?: readonly Definition[]) =>
+  type === "idea" || type === "all" || isEpicType(type, kinds) ? "work" : type;
+type Places = { lanes?: readonly Definition[]; stages: readonly Definition[] };
+/** Where a row stands, in the owner's words: its status, or for an epic when it comes. */
+export const placeName = (row: IssueRow, { lanes = [], stages }: Places) =>
+  row.away ??
+  (row.sign === "epic"
+    ? whenName(whenOf(row.item, lanes), { lanes, stages })
+    : display([...stages], row.stage));
 
 const isWork = ({ sign }: IssueRow) => sign === "task" || sign === "bug" || sign === "subtask";
 const ofType = (row: IssueRow, type: string) => {
@@ -163,7 +220,7 @@ export const stageOf = ({ stage, item }: IssueRow, stages: readonly Definition[]
 const ofStatus = (
   row: IssueRow,
   status: string,
-  { today, stages }: Pick<IssuesInput, "today" | "stages">,
+  { today, stages, lanes = [] }: Pick<IssuesInput, "today" | "stages" | "lanes">,
 ) => {
   if (status === "any") return true;
   if (status === "open") return row.open;
@@ -171,10 +228,19 @@ const ofStatus = (
   if (status === "blocked") return blockersOf(row).length > 0;
   if (status === "held") return row.open && !!row.item.hold;
   if (status === "overdue") return isOverdue(row, today);
-  return !row.away && stageOf(row, stages) === status;
+  if (row.away) return false;
+  // Of the statuses an epic has only the last one. Before that it stands where the owner put it.
+  const when = row.sign === "epic" ? whenOf(row.item, lanes) : doneHere;
+  return (when === doneHere ? stageOf(row, stages) : when) === status;
 };
 const ofWho = ({ who }: IssueRow, wanted: string) =>
   wanted === "anyone" || (wanted === "nobody" ? !who : !!who && personId(who) === wanted);
+export const ofEpic = ({ project, item, epic }: IssueRow, wanted: string) =>
+  wanted === "any" ||
+  (wanted === "none"
+    ? !epic
+    : wanted.startsWith(`${project.id}:`) &&
+      isInEpic(project, item.id, wanted.slice(project.id.length + 1)));
 /** What the words are looked for in, by the ID of the item: its number and title, and all it says. */
 const textsOf = perProject(
   (p): ReadonlyMap<string, { name: string; all: string }> =>
@@ -219,7 +285,7 @@ export function finder(projects: readonly Project[], typed: string) {
 /** What keeps an issue the owner named by its key from showing, as a sentence. */
 function whyAway(row: IssueRow, input: IssuesInput, board: boolean) {
   const { item, key: name, project } = row;
-  const { filters, choice, steps, stages } = input;
+  const { filters, choice, steps } = input;
   const leaves = (is: string) => `${name} ${is}, so the filters leave it out.`;
   if (choice.size && !choice.has(project.id))
     return `${name} is in ${project.title}, which you haven't picked at the top.`;
@@ -234,13 +300,16 @@ function whyAway(row: IssueRow, input: IssuesInput, board: boolean) {
   if (row.away)
     return leaves(item.suggestion === "open" ? "isn't sorted yet" : "is kept for later");
   if (!board && !ofStatus(row, filters.status, input)) {
-    const at = stages.find(({ id }) => id === stageOf(row, stages))?.name ?? item.stage;
-    return leaves(item.stage === "Done" ? "is done" : `has the status ${at}`);
+    const at = placeName(row, input);
+    const stands = row.sign === "epic" ? `is under ${at}` : `has the status ${at}`;
+    return leaves(item.stage === "Done" ? "is done" : stands);
   }
   if (!ofWho(row, filters.who))
     return leaves(
       row.who ? `is with ${isOwner(row.who) ? "you" : row.who.name}` : "is with nobody",
     );
+  if (!ofEpic(row, filters.epic))
+    return leaves(row.epic ? `is in ${quoted(row.epic.title, 60)}` : "isn't in an epic");
   return undefined;
 }
 
@@ -261,15 +330,18 @@ export type Let = {
  * is neither found nor hidden, since the column of ideas has it (ideasColumn.ts).
  */
 export function letThrough(input: IssuesInput, board = false): Let {
-  const { projects, choice, steps, shown } = input;
-  const filters = board ? { ...input.filters, type: boardType(input.filters.type) } : input.filters;
+  const { projects, choice, steps, shown, kinds: types } = input;
+  const filters = board
+    ? { ...input.filters, type: boardType(input.filters.type, types) }
+    : input.filters;
   const typed = filters.words.trim();
-  const { type, status, who } = filters;
+  const { type, status, who, epic } = filters;
   const fits = (row: IssueRow) =>
     (steps || !row.under) &&
     ofType(row, type) &&
     (board ? !row.away : ofStatus(row, status, input)) &&
-    ofWho(row, who);
+    ofWho(row, who) &&
+    ofEpic(row, epic);
   if (parseKey(typed)) {
     const to = knownKeys(projects)(typed);
     const p = projects.find(({ id }) => id === to?.project);
@@ -319,6 +391,7 @@ export function letThrough(input: IssuesInput, board = false): Let {
                 status:
                   list || (!board && other((row) => ofStatus(row, status, input))) ? "any" : status,
                 who: other((row) => ofWho(row, who)) ? "anyone" : who,
+                epic: other((row) => ofEpic(row, epic)) ? "any" : epic,
                 words: filters.words,
               },
             },
@@ -346,10 +419,15 @@ export const openCount = perProject(
 );
 
 /** Whether the owner has narrowed anything down. The board has no filter for the status. */
-export const isFiltered = ({ type, status, who, words }: Filters, board: boolean) =>
-  (board ? boardType(type) : type) !== noFilters.type ||
+export const isFiltered = (
+  { type, status, who, epic, words }: Filters,
+  board: boolean,
+  kinds?: readonly Definition[],
+) =>
+  (board ? boardType(type, kinds) : type) !== noFilters.type ||
   (!board && status !== noFilters.status) ||
   who !== noFilters.who ||
+  epic !== noFilters.epic ||
   !!words.trim();
 
 export type Listed = IssueRow & {
@@ -367,11 +445,17 @@ export type IssueList = Omit<Let, "rows"> & {
   count: number;
   steps: number;
 };
-function compare({ stages, priorities }: IssuesInput, { by, down }: Sort) {
+function compare({ stages, priorities, lanes = [] }: IssuesInput, { by, down }: Sort) {
   const rank = rankBy(priorities);
   const place = new Map(stages.map(({ id }, i) => [id, i]));
-  const stage = (row: IssueRow) =>
-    row.away ? stages.length : (place.get(stageOf(row, stages)) ?? stages.length);
+  const when = [...lanesHere, ...lanes.map(({ id }) => id)];
+  const stage = (row: IssueRow) => {
+    if (row.away) return stages.length;
+    const at = row.sign === "epic" ? whenOf(row.item, lanes) : doneHere;
+    // Epics come before the issues, by when they come.
+    if (at !== doneHere) return when.indexOf(at) - when.length;
+    return place.get(stageOf(row, stages)) ?? stages.length;
+  };
   const at = (a: IssueRow, b: IssueRow) =>
     a.project.title.localeCompare(b.project.title) || a.number - b.number;
   const ways: Record<SortBy, (a: IssueRow, b: IssueRow) => number> = {

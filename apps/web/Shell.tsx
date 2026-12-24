@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import {
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -20,6 +21,7 @@ import type { Project } from "../../packages/contracts";
 import type { DocHit } from "../../packages/contracts/docs";
 import type { Item } from "../../packages/contracts/work";
 import type { IdeaAt } from "../../packages/core/oldIdeas";
+import { whenName, whenOf } from "../../packages/core/picture";
 import { agentMark, stageText } from "../../packages/core/project";
 import {
   noteSearch,
@@ -31,6 +33,7 @@ import {
 import { isAgentTask } from "../../packages/core/tiers";
 import { awayWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
+import { Config } from "./Settings";
 import { useHeldRows } from "./useHeldRows";
 
 /** The pages that belong to a project's Details (B134). */
@@ -65,6 +68,14 @@ export type Page =
   | {
       kind: "issues";
       /** The project whose page it is (B134). None is Issues in the menu, of those that are chosen. */
+      of?: string;
+    }
+  /** One epic, with its issues (B152). */
+  | {
+      kind: "epic";
+      id: string;
+      project: string;
+      /** Set when the page or the Details of its project led here, which it then belongs to. */
       of?: string;
     }
   | {
@@ -114,12 +125,19 @@ export type Page =
 /** The pages the menu has an entry for (W21). */
 export type MenuPage = "inbox" | "agents" | "issues" | "portfolio" | "messages";
 /** The project a page is about, whatever is chosen in the top bar. */
-export const projectOf = (page: Page) => ("of" in page ? page.of : undefined);
+export const projectOf = (page: Page) =>
+  page.kind === "epic" ? page.project : "of" in page ? page.of : undefined;
 /** The one project a page belongs to or is about, which the top bar names in place of the choice. */
 export const onlyOn = (page: Page) =>
   page.kind === "project" ? page.id : page.kind === "agents" ? page.projectId : projectOf(page);
+/** The page of an epic, which stands under Projects where the owner was there with its project. */
+export const epicPage = (project: string, id: string, from: Page): Page => ({
+  ...{ kind: "epic", project, id },
+  ...(menuOf(from) === "portfolio" && onlyOn(from) === project ? { of: project } : {}),
+});
 /** The menu entry a page stands under. */
 export function menuOf(page: Page): MenuPage {
+  if (page.kind === "epic") return page.of ? "portfolio" : "issues";
   return page.kind === "project" || onlyOn(page) ? "portfolio" : page.kind;
 }
 /** Whether it is that entry's own page, and not one that belongs to it. */
@@ -230,6 +248,10 @@ export function useNavigation() {
     const before = beside.at(-2);
     if (before) setBeside([...beside.slice(0, -2), { ...before, turn: ++turns.current }]);
   }
+  /** Opens a page in place of what the panel has, such as the form that made it, so Back skips that. */
+  function goOn(next: Page, was: Shown) {
+    go(next, null, undefined, undefined, was);
+  }
   /** Closes the panel and gives the page back. */
   function hide() {
     closing.current = true;
@@ -266,8 +288,10 @@ export function useNavigation() {
     by?: Element | null,
     here: Page = kept.current ?? page,
     undo?: () => void,
+    over?: Shown,
   ) {
     const opener = by ?? document.activeElement;
+    const left = over ? beside.filter(({ turn }) => turn !== over.turn) : beside;
     if (same(next, page)) {
       // It is under the panel already.
       if (!panelOf(opener)) return;
@@ -279,8 +303,8 @@ export function useNavigation() {
       page: here,
       ...openedBy(opener),
       scroll: window.scrollY,
-      beside,
-      within: !!panelOf(opener),
+      beside: left,
+      within: left.length > 0 && !!panelOf(opener),
       undo,
       ...(from.current ? { from: from.current } : {}),
     });
@@ -385,6 +409,7 @@ export function useNavigation() {
     show,
     turn,
     stepBack,
+    goOn,
     hide,
   };
 }
@@ -480,9 +505,10 @@ const detailsShown = 3;
 const itemRowsShown = 30;
 
 /** An item's stage for its palette row, in the words the issue panel uses. What isn't planned says so. */
-function paletteStage(p: Project, item: Item) {
+function paletteStage(p: Project, item: Item, places: Parameters<typeof whenName>[1]) {
   const away = awayWords(item);
   if (away) return away;
+  if (item.kind === "Epic") return `Epic, ${whenName(whenOf(item, places.lanes), places)}`;
   if (item.kind !== "Issue" && item.kind !== "Subtask") return item.kind;
   return stageText(item, workspace(p).items, undefined, isAgentTask(p, item));
 }
@@ -531,6 +557,7 @@ export function Palette({
   openRequirement?: (p: Project, requirement: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const prefs = useContext(Config);
   const id = useId();
   const [query, setQuery] = useState("");
   /**
@@ -586,7 +613,11 @@ export function Palette({
           : {
               id: `i${h.project.id}:${h.item.id}`,
               label: `${h.key} ${h.item.title}`,
-              hint: [h.project.title, agentMark(h.project, h.item), paletteStage(h.project, h.item)]
+              hint: [
+                h.project.title,
+                agentMark(h.project, h.item),
+                paletteStage(h.project, h.item, prefs),
+              ]
                 .filter(Boolean)
                 .join(", "),
               kind: "project" as const,

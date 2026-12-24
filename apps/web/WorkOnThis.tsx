@@ -220,7 +220,7 @@ export function WorkOnThis(props: Props) {
       {reason?.field}
       <div className="actions work-answers">
         {[ready, ...rest.filter((to) => to.to !== ready.to)].map(button)}
-        <div className="move-menu work-menu" ref={menu}>
+        <div className="more-menu work-menu" ref={menu}>
           <button
             type="button"
             className="soft"

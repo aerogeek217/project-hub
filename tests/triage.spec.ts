@@ -268,7 +268,7 @@ test("what the owner dropped, kept and accepted is where Hub says it is (B139)",
   await button(asked, "Show it").click();
   await expect(issueRow(page, "Hum at 50 Hz")).toBeVisible();
   await issue(page).getByRole("button", { name: "Close", exact: true }).click();
-  await issuesView(page, "Big picture");
+  await issuesView(page, "Epics");
   await expect(view(page).getByRole("region", { name: "Ideas" })).toContainText("It buzzes");
   await issuesView(page, "Backlog");
   await expect(issueRow(page, "The knob sticks")).toBeVisible();
@@ -1518,7 +1518,7 @@ test("with nothing typed the form continues with the new text, once the owner sa
   await expect(button(form, "Save")).toBeVisible();
 });
 
-test("a parked idea opens from the big picture, and is planned there (B64, B132)", async ({
+test("a parked idea opens from above the epics, and is planned there (B64, B132)", async ({
   page,
 }) => {
   const d = await desk();
@@ -1526,17 +1526,18 @@ test("a parked idea opens from the big picture, and is planned there (B64, B132)
   d.decide(strap, { outcome: "park", note: "Next year" }, -20, "");
   await open(page, d, 360);
   await openProject(page);
-  await projectLink(page, "Big picture");
-  const ideas = view(page).getByRole("region", { name: "Ideas" });
+  await projectLink(page, "Epics");
+  const ideas = view(page).getByRole("region", { name: /^Ideas/ });
+  await button(ideas, "Show the ideas, 1").click();
   const idea = button(ideas, "A strap");
   // The whole card can be pressed.
-  expect((await ideas.locator(".idea-card").boundingBox())?.height).toBeGreaterThanOrEqual(32);
+  expect((await ideas.locator(".idea-note").boundingBox())?.height).toBeGreaterThanOrEqual(32);
   await fits(page, 360);
   await idea.click();
   const stands = ideaIn(page);
   await expect(stands).toContainText("You kept this for later.");
   await fits(page, 360);
-  await issue(page).getByRole("button", { name: "Back to the list" }).click();
+  await issue(page).getByRole("button", { name: "Back to the epics" }).click();
   await expect(issue(page)).toHaveCount(0);
   await expect(idea).toBeFocused();
   await idea.click();

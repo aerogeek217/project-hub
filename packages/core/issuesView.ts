@@ -33,7 +33,8 @@ export type IssuesFrom = Omit<BoardInput, "stages" | "priorities"> &
     sort: Sort;
     /** Orders of the backlog that Hub is still saving, by project. */
     placing: ReadonlyMap<string, readonly string[]>;
-    prefs: Pick<Preferences, "stages" | "priorities" | "statuses">;
+    prefs: Pick<Preferences, "stages" | "priorities" | "statuses"> &
+      Partial<Pick<Preferences, "lanes" | "kinds">>;
     /** What an agent's session asks of the owner about an issue, by row. */
     asks: ReadonlyMap<string, string>;
     /** What the column of ideas is drawn from, which only the board has. */
@@ -76,7 +77,11 @@ export function leftOf(view: IssuesView) {
 }
 
 export const sameFilters = (a: Filters, b: Filters) =>
-  a.type === b.type && a.status === b.status && a.who === b.who && a.words === b.words;
+  a.type === b.type &&
+  a.status === b.status &&
+  a.who === b.who &&
+  a.epic === b.epic &&
+  a.words === b.words;
 /** Whether both are what the owner asked to see in the same way: the same view, filters and order. */
 export const sameAsk = (a: IssuesFrom, b: IssuesFrom) =>
   a.tab === b.tab &&
@@ -89,8 +94,8 @@ export const sameAsk = (a: IssuesFrom, b: IssuesFrom) =>
   sameChoice(a.choice, b.choice);
 /** Settings are read anew whenever an agent writes, so what they say counts. */
 const samePrefs = (a: IssuesFrom["prefs"], b: IssuesFrom["prefs"]) => {
-  const said = ({ stages, priorities, statuses }: IssuesFrom["prefs"]) =>
-    JSON.stringify([stages, priorities, statuses]);
+  const said = ({ stages, priorities, statuses, lanes, kinds }: IssuesFrom["prefs"]) =>
+    JSON.stringify([stages, priorities, statuses, lanes, kinds]);
   return a === b || said(a) === said(b);
 };
 /** Whether everything is put in its place at once, also while the owner reads. For an agent it waits. */

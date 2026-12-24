@@ -403,7 +403,10 @@ test("an epic in Review is one row, one that waits is none of yours yet, and a m
   await expect(next(page)).toHaveText("Nobody has to do anything about SY-15 until then.");
   await shot(page, "inbox-later");
   await pane(page).getByRole("button", { name: "Open SY-15" }).click();
-  await expect(page.locator(".issue-panel .what-it-is")).toHaveText(later);
+  // An epic opens as its page, which says it too.
+  await expect(view(page).getByRole("heading", { level: 1 })).toHaveText("Gift wrap");
+  await expect(view(page).locator(".what-it-is")).toHaveText(later);
+  await shot(page, "epic-later");
   await page.keyboard.press("Escape");
 
   // Scout moves work there that names an agent Hub hasn't heard from, and Planner isn't there either.

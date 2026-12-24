@@ -70,6 +70,7 @@ body:has(.answer) .panel-news{bottom:0}
 .idea-view h3{font-size:16px}
 .idea-view :is(.hint,.dim){font-size:13.5px;color:#46544d}
 .panel-head p .idea-mark{display:inline-flex;color:#8a5a00}
+.idea-mark svg{flex:none;margin-top:2px}
 .panel-head p .bug-mark{display:inline-flex;align-items:center;gap:6px}
 .bug-mark svg{color:#a03a1c}
 .panel-head .panel-list{display:none}

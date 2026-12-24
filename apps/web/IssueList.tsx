@@ -8,11 +8,13 @@ import {
   type Listed,
   noteOf,
   overdue,
+  placeName,
   type Sort,
   type SortBy,
   sortOn,
   whoWords,
 } from "../../packages/core/issuesPage";
+import { pictureId } from "../../packages/core/picture";
 import { focusRow } from "./focusRow";
 import { IssueSign } from "./IssueSign";
 import { Config } from "./Settings";
@@ -74,6 +76,15 @@ export function IssueNotes({
     </>
   );
 }
+/** The epic a row is in, cut to fit. With only one epic in view (`of`) that says nothing new. */
+export function EpicName({ row, of }: { row: Listed; of: string }) {
+  if (!row.epic || row.gone || of === pictureId(row.project, row.epic.id)) return null;
+  return (
+    <small className="issue-epic" title={`In the epic ${row.epic.title}`}>
+      <bdi>{row.epic.title}</bdi>
+    </small>
+  );
+}
 /** The title of an issue, which opens it. The whole row or card is the place to press. */
 export function PickIssue({ row, isOpen, open }: { row: Listed } & Opens) {
   return (
@@ -112,6 +123,7 @@ export function IssueList({
   now,
   today,
   asks,
+  epic,
   ...opens
 }: {
   rows: readonly Listed[];
@@ -127,8 +139,10 @@ export function IssueList({
   now: number;
   today: string;
   asks: ReadonlyMap<string, string>;
+  /** The epic that everything here is in, as the filters have it. */
+  epic: string;
 } & Opens) {
-  const { stages, priorities } = useContext(Config);
+  const { stages, priorities, lanes } = useContext(Config);
   /** The one that matters most is told apart. */
   const [top] = priorities;
   return (
@@ -181,12 +195,22 @@ export function IssueList({
               <th scope="row">
                 <div className="issue-says">
                   <PickIssue row={row} {...opens} />
+                  <EpicName row={row} of={epic} />
                   <IssueNotes row={row} today={today} asks={asks} />
                 </div>
               </th>
               <td>
-                <span className="issue-state" data-stage={row.away ? "away" : row.item.stage}>
-                  {row.away ?? display(stages, row.stage)}
+                <span
+                  className="issue-state"
+                  data-stage={
+                    row.away
+                      ? "away"
+                      : row.sign === "epic" && row.item.stage !== "Done"
+                        ? "when"
+                        : row.item.stage
+                  }
+                >
+                  {placeName(row, { stages, lanes })}
                 </span>
               </td>
               <td data-top={row.priority === top?.id || undefined}>

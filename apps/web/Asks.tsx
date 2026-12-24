@@ -1,0 +1,129 @@
+import { useContext, useMemo } from "react";
+import type { Project } from "../../packages/contracts";
+import type { Item } from "../../packages/contracts/work";
+import { requestRowId } from "../../packages/core/checks";
+import { leftWaiting, ownersNow } from "../../packages/core/coordinatorPage";
+import { inboxRows } from "../../packages/core/inboxPage";
+import { heldLine } from "../../packages/core/levelPage";
+import type { NeedKind, NeedRow } from "../../packages/core/now";
+import { startLine } from "../../packages/core/planPage";
+import { quoted } from "../../packages/core/requests";
+import { waitsInTriage } from "../../packages/core/tiers";
+import { triageRows } from "../../packages/core/triagePage";
+import { type Told, waitsOn } from "../../packages/core/whatNext";
+import { workspace } from "../../packages/core/work";
+import type { Asks } from "./IssueView";
+import { Said } from "./Said";
+import { Config } from "./Settings";
+import { useStandard } from "./useNow";
+import { Checked, Connected } from "./Waiting";
+import { WhatItIs } from "./WhatNext";
+
+/** What waits is a session of a program or a note, which no project has. */
+const asksElse = ({ kind }: NeedRow): Told => ({
+  text:
+    kind === "note"
+      ? "A note someone left for you."
+      : "A session that works on this is waiting for you.",
+  names: [],
+});
+/** What the way to where the owner answers is called. */
+export const goWords: Partial<Record<NeedKind, string>> = {
+  ...{ decide: "Answer", verify: "Check", review: "Check", plan: "Read the plan" },
+};
+
+/** What an issue or an epic waits for the owner with, in the words of the Inbox (B139). */
+export function useAsks({
+  project,
+  item,
+  needs,
+  openNeed,
+  now,
+}: {
+  project: Project | undefined;
+  item: Item | undefined;
+  /** What needs the owner, and the way to a row of it. */
+  needs: readonly NeedRow[];
+  openNeed: (row: NeedRow) => void;
+  now: number;
+}) {
+  const prefs = useContext(Config);
+  const there = useContext(Connected);
+  const coordinator = useContext(Checked);
+  const standard = useStandard(project ? [project] : [], prefs.review, now);
+  /** Its row in triage, while it waits there. */
+  const entry = useMemo(
+    () =>
+      project && item && waitsInTriage(item)
+        ? triageRows([project], { standard, there })
+            .flatMap((row) => (row.kind === "entry" ? [row] : []))
+            .find((row) => row.item.id === item.id)
+        : undefined,
+    [project, item, standard, there],
+  );
+  // What a new bug or an idea asks is what the panel itself asks below, so nothing leads away from there.
+  const own = needs.filter(
+    (row) =>
+      row.projectId === project?.id && item && row.itemId === item.id && row.kind !== "triage",
+  );
+  const need = own.find(({ kind }) => goWords[kind]) ?? own[0];
+  const { is, asked } = useMemo(() => {
+    if (!project || !item) return {};
+    const projects = [project];
+    const review = prefs.review;
+    const left = leftWaiting(projects, { standard: review, coordinator, now });
+    const owners = ownersNow(projects, { standard: review, there, now });
+    const triage = entry ? [entry] : [];
+    const rows = inboxRows({ projects, triage, left, owners, standard: review, there, now });
+    // The one the button leads to, before any other.
+    const first = rows.filter(({ id }) => id === need?.id);
+    const is = waitsOn([...first, ...rows], item.id, { standard, there });
+    return { is, asked: first.length ? is : undefined };
+  }, [project, item, entry, prefs.review, standard, there, coordinator, now, need?.id]);
+  const holds = !!project && !!item?.heldFor && need?.id === requestRowId(project, item.heldFor);
+  const asks: Asks | undefined = project &&
+    item &&
+    need && {
+      id: need.id,
+      ...{ holds, plan: need.kind === "plan" },
+      is: asked ?? asksElse(need),
+      // What stops until they answer, or else the question itself.
+      more:
+        need.kind === "plan"
+          ? startLine(project, item, workspace(project).items, standard)?.text
+          : holds
+            ? heldLine(project, item)
+            : need.kind === "decide"
+              ? quoted(need.title)
+              : undefined,
+      go: goWords[need.kind] ?? "Open in the Inbox",
+      open: () => openNeed(need),
+    };
+  return { entry, is, asks };
+}
+
+/** That it waits for the owner, said once: what it is, and the way to where they answer it. */
+export const AsksLine = ({
+  asks: { is, more, go, open },
+  item,
+  id,
+}: {
+  asks: Asks;
+  item: string;
+  /** For what is described by it. */
+  id: string;
+}) => (
+  <div className="panel-asks" data-tone="wait">
+    <div>
+      <WhatItIs is={is} id={id} />
+      {more && (
+        <p>
+          <Said text={more} />
+        </p>
+      )}
+    </div>
+    <button type="button" className="primary" data-nav={`asks:${item}`} onClick={open}>
+      {go}
+    </button>
+  </div>
+);

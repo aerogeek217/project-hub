@@ -186,7 +186,7 @@ test("an idea is written down in the column, which folds to a strip and stays th
   await expect(field).toHaveCount(0);
 
   await button(ideas(page), "Fold the ideas to the side").click();
-  const strip = button(ideas(page), "Show the ideas, 4");
+  const strip = button(ideas(page), "Show the ideas, 4, 1 waiting for you");
   await expect(strip).toBeFocused();
   await expect(card(page, "A second voice")).toBeHidden();
   await shot(page, "folded");
@@ -198,8 +198,8 @@ test("an idea is written down in the column, which folds to a strip and stays th
     .getByRole("listitem")
     .filter({ hasText: "Play two notes at once" })
     .dragTo(ideas(page));
-  await expect(button(ideas(page), "Show the ideas, 5")).toBeVisible();
-  await button(ideas(page), "Show the ideas, 5").click();
+  await expect(button(ideas(page), "Show the ideas, 5, 1 waiting for you")).toBeVisible();
+  await button(ideas(page), "Show the ideas, 5, 1 waiting for you").click();
   await expect(card(page, "Play two notes at once")).toBeVisible();
   await expect(button(ideas(page), "Fold the ideas to the side")).toBeFocused();
 });

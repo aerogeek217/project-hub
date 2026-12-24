@@ -60,10 +60,10 @@ export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height
   await page.goto("/");
   await ready(page);
 }
-/** The big picture, of what is chosen at the top. */
+/** The epics, of what is chosen at the top. */
 export async function openPicture(page: Page) {
   await goTo(page, "Issues");
-  await issuesView(page, "Big picture");
+  await issuesView(page, "Epics");
 }
 /** The page hears that agents have written, which it asks for every few seconds. */
 export async function hears(page: Page) {

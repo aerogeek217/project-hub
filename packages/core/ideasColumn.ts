@@ -127,12 +127,10 @@ export function ideasNow(
   };
 }
 /** What moves something in the column when it changes. `unfolded` is whether those of agents show. */
-export const placesOfIdeas = ({ ideas, theirs, old }: IdeasIn, unfolded: boolean) => [
-  !!old,
-  ideas.map(({ id }) => id),
-  theirs.length > 0,
-  unfolded && theirs.map(({ id }) => id),
-];
+export const placesOfIdeas = (
+  { ideas, theirs, old }: Pick<IdeasIn, "theirs" | "old"> & { ideas: readonly IdeaCard[] },
+  unfolded: boolean,
+) => [!!old, ideas.map(({ id }) => id), theirs.length > 0, unfolded && theirs.map(({ id }) => id)];
 
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 /** "4 ideas", for the head of a page. */

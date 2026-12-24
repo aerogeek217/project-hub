@@ -39,6 +39,7 @@ import {
   type Beside,
   type Crumb,
   Crumbs,
+  epicPage,
   type MenuPage,
   onlyOn,
   type Page,
@@ -86,6 +87,7 @@ import { freshest } from "../../packages/core/answers";
 import type { Becomes } from "../../packages/core/becomes";
 import { rowOf } from "../../packages/core/checks";
 import { chosenOnly, type LeftOut, leftOutWords, nothingMore } from "../../packages/core/choice";
+import { hasPage } from "../../packages/core/epicPage";
 import { longest, PlanIds, putWords, sendPlan } from "../../packages/core/ideaPage";
 import { checkRow } from "../../packages/core/issuesBoard";
 import { knownKeys } from "../../packages/core/keyText";
@@ -123,6 +125,8 @@ import {
   wholeProjects,
 } from "./catalog";
 import { Editor } from "./Editor";
+import { EpicPage } from "./EpicPage";
+import { type EpicsDesk, EpicsOf, useEpics } from "./Epics";
 import { type PutBack, RemovedProjects, RemoveProject, useRemoved } from "./RemovedProjects";
 
 /** Catalog definitions, harness sessions, the owner's answers and the way to GitHub's settings. */
@@ -131,6 +135,7 @@ function Providers({
   harness,
   answers,
   becoming,
+  epics,
   github,
   coordinator,
   there,
@@ -141,6 +146,7 @@ function Providers({
   harness: ReturnType<typeof useHarnessSource>;
   answers: ReturnType<typeof useAnswers>;
   becoming: Becoming;
+  epics: EpicsDesk;
   github: OpenGitHub;
   coordinator: boolean | undefined;
   there: There | undefined;
@@ -156,7 +162,9 @@ function Providers({
               <Connected.Provider value={there}>
                 <Leads.Provider value={leads}>
                   <PictureHost>
-                    <BecomingOf value={becoming}>{children}</BecomingOf>
+                    <BecomingOf value={becoming}>
+                      <EpicsOf value={epics}>{children}</EpicsOf>
+                    </BecomingOf>
                   </PictureHost>
                 </Leads.Provider>
               </Connected.Provider>
@@ -170,7 +178,7 @@ function Providers({
 
 /** What else finds a view of Issues. */
 const alsoCalled = {
-  picture: "ideas epics roadmap goals plan",
+  picture: "big picture ideas roadmap goals plan now next later",
   board: "status to do doing review done",
   backlog: "up next order priority",
 };
@@ -328,10 +336,13 @@ function App() {
     (p: Project, view?: ProjectView) => nav.go({ kind: "project", id: p.id, view }),
     [nav.go],
   );
-  /** An issue opens in the panel, beside whatever page is open (B127). */
+  /** An issue opens in the panel, beside whatever page is open (B127), and an epic as a page (B152). */
   const openItem = useCallback(
-    (p: Project, item: string, work?: Beside["work"]) =>
-      nav.show({ project: p.id, item, ...(work ? { work } : {}) }),
+    (p: Project, item: string, work?: Beside["work"]) => {
+      const now = latest.current.find(({ id }) => id === p.id) ?? p;
+      if (hasPage(workspace(now).items.get(item))) nav.go(epicPage(p.id, item, nav.page));
+      else nav.show({ project: p.id, item, ...(work ? { work } : {}) });
+    },
     [nav.go],
   );
   /** A topic in Messages, whatever is chosen there, at one message of it when that is named. */
@@ -372,13 +383,21 @@ function App() {
     if (first.project) openItem(first.project, first.of, work);
     else openIdea(first.of, work);
   }
-  /** The page of a project: its big picture, or the list of its open issues (B134). */
+  /** The page of a project: its epics, or the list of its open issues (B134). */
   const openIssues = ({ id }: Pick<Project, "id">, view: IssuesView, counted = false) => {
     const own = issuesOf(id);
     own.lead(view, counted ? id : undefined);
     nav.go({ kind: "issues", of: id }, null, undefined, own.back);
   };
   const openProject = (p: Pick<Project, "id">) => openIssues(p, "picture");
+  /** The epics that one is among, as the owner left them. */
+  const openEpics = (of: string | undefined) => {
+    issuesOf(of).show("picture");
+    const before = nav.previous();
+    if (before?.kind === "issues" && before.of === of) nav.back();
+    else if (of) nav.go({ kind: "issues", of });
+    else nav.open("issues");
+  };
   /** What a card counts, with its project chosen alone. Back brings back what was there before. */
   const openCount = (p: Project, to: "inbox" | "agents" | "issues") => {
     const chosenBefore = only(p.id);
@@ -573,6 +592,14 @@ function App() {
     prefs,
     openCheck,
   });
+  const { dialog: epicDialog, ...epics } = useEpics({
+    project: (id) => latest.current.find((p) => p.id === id),
+    sendsFor,
+    say: answers.say,
+    waitFor: answers.waitFor,
+    prefs,
+    openItem,
+  });
   const reportOn = projects?.find((p) => p.id === reporting?.project);
   // Docs search covers the projects indexed this session and the open one, never every project.
   const openProjectId = current?.id ?? about?.id;
@@ -758,6 +785,7 @@ function App() {
       harness={harness}
       answers={answers}
       becoming={becoming}
+      epics={epics}
       github={openGitHub}
       coordinator={activity.coordinator}
       there={activity.there}
@@ -903,6 +931,41 @@ function App() {
               )
             }
           />
+        ) : page.kind === "epic" ? (
+          about ? (
+            <EpicPage
+              key={page.id}
+              project={about}
+              id={page.id}
+              needs={nowData.needs}
+              triage={nowData.triage}
+              working={nowData.moves}
+              changes={changes}
+              topics={topics}
+              now={tick}
+              beside={nav.beside.at(-1)}
+              path={{
+                label: page.of ? about.title : issueViews.picture,
+                onClick: () => openEpics(page.of),
+              }}
+              back={nav.canGoBack ? nav.back : undefined}
+              openItem={openItem}
+              openNeed={openInbox}
+              openTopic={openTopic}
+              openRequirement={openRequirement}
+              edit={() => nav.show({ project: about.id, item: page.id, editing: true })}
+              agentWork={agentWork}
+              showAgentWork={showAgentWork}
+              moves={moves}
+              sendsFor={sendsFor}
+              update={put}
+            />
+          ) : (
+            <section className="page" aria-label="Project not found">
+              <Crumbs path={projectPath} current="Project not found" back={nav.back} />
+              <p>This project isn't in Hub any more.</p>
+            </section>
+          )
         ) : page.kind === "inbox" ? (
           <InboxPage
             crumbs={plain("Inbox")}
@@ -1065,8 +1128,9 @@ function App() {
           openProject={openProject}
           openDetails={openDetails}
           openTopic={openTopic}
+          openItem={openItem}
           over={page.kind === "issues" && (issues.view === "picture" || issues.view === "board")}
-          covers={issues.view === "picture" ? "list" : issues.view}
+          covers={page.kind === "epic" ? "epic" : issues.view === "picture" ? "epics" : issues.view}
           nextIdea={(those) => {
             const { next, rest } = nextIdea(those, projects, entries ?? []) ?? {};
             if (!next || !rest) return undefined;
@@ -1093,6 +1157,7 @@ function App() {
           }
         />
       )}
+      {epicDialog}
       {projects && <AnswerBar projects={projects} />}
       {chatLink}
       {palette > 0 && projects && (

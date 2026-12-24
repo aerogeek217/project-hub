@@ -31,7 +31,7 @@ export async function choose(page: Page, ...names: string[]) {
   await button.click();
 }
 /** One of the views of Issues (W21, B132, B133). */
-export async function issuesView(page: Page, name: "Big picture" | "List" | "Board" | "Backlog") {
+export async function issuesView(page: Page, name: "Epics" | "List" | "Board" | "Backlog") {
   const button = view(page)
     .getByRole("navigation", { name: "Views of issues" })
     .getByRole("button", { name, exact: true });
@@ -72,7 +72,7 @@ export async function openProject(page: Page, name = "Synth") {
 export const projectLinks = (page: Page) =>
   view(page).getByRole("navigation", { name: "More about this project" });
 type ProjectLink =
-  "Details" | "Docs" | "Issues" | "Big picture" | "Messages" | "History" | "Release notes";
+  "Details" | "Docs" | "Issues" | "Epics" | "Messages" | "History" | "Release notes";
 /** Opens a page of the open project. */
 export async function projectLink(page: Page, name: ProjectLink) {
   await projectLinks(page)
@@ -181,6 +181,16 @@ export async function unfold(page: Page) {
     .all()
     .then((all) => all.reverse()))
     await summary.click();
+}
+
+/** The ideas, the first column of the epics and of the board (B153). */
+export const ideasColumn = (page: Page) => view(page).getByRole("region", { name: /^Ideas/ });
+/** The field in it that writes one down, which its "+" opens. */
+export async function ideaField(page: Page) {
+  const field = ideasColumn(page).getByRole("textbox", { name: "Add an idea" });
+  if (!(await field.count()))
+    await ideasColumn(page).getByRole("button", { name: "Add an idea" }).click();
+  return field;
 }
 
 /** Runs a command of the palette by its name. */

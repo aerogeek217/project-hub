@@ -801,7 +801,7 @@ for (const name of ["List", "Board", "Backlog"] as const)
       return y();
     };
     const above = [
-      button(view(page), "Big picture"),
+      button(view(page), "Epics"),
       topBar(page).getByRole("button", { name: "All projects" }),
       topBar(page).getByRole("button", { name: "New issue" }),
       ...(name === "Backlog" ? [] : [words(page), filter(page, "Who")]),
@@ -831,7 +831,7 @@ test("on a phone the filters come out from behind the bar when they get the focu
   for (let n = 1; n < 60; n++) d.issue(`Part ${n}`);
   await open(page, d, { width: 360, height: 740 });
   await openIssues(page);
-  for (const one of [button(view(page), "Big picture"), words(page)]) {
+  for (const one of [button(view(page), "Epics"), words(page)]) {
     // It stands right behind the bar.
     await one.evaluate((el: HTMLElement) => {
       window.scrollBy(0, el.getBoundingClientRect().top - 40);
@@ -880,7 +880,7 @@ test("what waits for an epic under Later is folded away, and says once that the 
   const fold = view(page).locator("details", { hasText: "2 wait for epics under Later" });
   await fold.locator("summary").click();
   await expect(fold.locator(".pick")).toHaveText(["Pick a colour", "Draw the lid"]);
-  await expect(row(page, "Draw the lid")).toContainText("In “Print the case”");
+  await expect(row(page, "Draw the lid").locator(".issue-epic")).toHaveText("Print the case");
   await page.screenshot({ path: "test-results/backlog-later.png" });
   // Once the epic is under Next they come in, by priority, and what the owner reads stays put.
   await row(page, "Draw the lid").locator(".pick").click();
@@ -1034,7 +1034,7 @@ test("the search at the top opens each view of Issues (B133)", async ({ page }) 
   const d = await desk();
   synth(d);
   await open(page, d);
-  for (const name of ["Board", "Backlog", "Big picture"] as const) {
+  for (const name of ["Board", "Backlog", "Epics"] as const) {
     await command(page, name);
     await expect(button(view(page), name)).toHaveAttribute("aria-pressed", "true");
   }

@@ -35,6 +35,7 @@ import { heldLine, itemLine } from "../../packages/core/levelPage";
 import { planOn, type Standard } from "../../packages/core/levels";
 import { agentWrote } from "../../packages/core/newer";
 import { stillAsked } from "../../packages/core/ownerAsks";
+import { doneHere, pictureId, whenName, whenOf } from "../../packages/core/picture";
 import { startLine } from "../../packages/core/planPage";
 import { stageFields } from "../../packages/core/preferences";
 import { agentMark, servedBy, stageText } from "../../packages/core/project";
@@ -65,8 +66,10 @@ import {
 } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { StopLine, useSeen } from "./asRead";
+import { useBecomingDesk } from "./Becoming";
 import { copyText } from "./copy";
 import { forget, useKept, useKeptForm } from "./DiscussionForm";
+import { useEpicsDesk } from "./Epics";
 import { checksFold, Fold } from "./Fold";
 import { SessionDetails, useSessionViews } from "./Harness";
 import { type CameBy, IdeaView } from "./IdeaView";
@@ -183,8 +186,14 @@ export function IssueView({
   asks,
   openTopic,
   topics,
+  page,
   ...props
 }: Props & {
+  /**
+   * What the page of an epic has in place of its issues, when, and what goes wrong with it, which
+   * stand above on that page (B152).
+   */
+  page?: ReactNode;
   /** Its row in triage, while it waits there. */
   entry: EntryRow | undefined;
   /** How the owner came to an idea. */
@@ -218,33 +227,35 @@ export function IssueView({
     claim.current.querySelector("summary")?.focus();
   }
   const toCheck = () => answers.open(project.id, { check: id, label: "Open" });
-  const facts = <Facts {...props} openClaim={openClaim} toCheck={toCheck} />;
+  const onPage = page !== undefined;
+  const facts = <Facts {...props} openClaim={openClaim} toCheck={toCheck} when={!onPage} />;
   const files = item.resources || item.candidate;
   return (
     <>
-      <Troubles {...props} asks={asks} />
+      {!onPage && <Troubles {...props} asks={asks} />}
       {item.suggestion === "dismissed" && (
         <EntryStanding project={project} item={item} send={send} select={select} />
       )}
       {item.description && <Markdown className="panel-text" text={item.description} />}
       <BugPictures project={project} item={id} />
+      {page}
       {idea ? (
         <IdeaView project={project} item={item} row={entry} work={work} now={now} send={send} />
       ) : (
         facts
       )}
-      {bugs.length > 0 && (
+      {!onPage && bugs.length > 0 && (
         <Part title={`Bugs (${bugs.length})`}>
           <Rows project={project} rows={bugs} select={select} />
         </Part>
       )}
-      {issues.length > 0 && (
+      {!onPage && issues.length > 0 && (
         <Part title={`${item.kind === "Epic" ? "Issues" : "Issues under this"} (${issues.length})`}>
           <Rows project={project} rows={issues} select={select} />
         </Part>
       )}
       <div className="folds">
-        {steps.length > 0 && (
+        {!onPage && steps.length > 0 && (
           <Fold name="Agents' own issues" note={`${done} of ${steps.length} done`}>
             <Rows project={project} rows={steps} select={select} />
           </Fold>
@@ -325,7 +336,14 @@ export function IssueView({
 const planWaits = (p: Project, item: Item, standard: Standard) =>
   !item.hold && planOn(p, item, workspace(p).items, standard)?.state === "waiting";
 /** What can go wrong with it, one line each, but for what it asks the owner. Nothing when all is well. */
-function Troubles({ project, item, now, send, select, asks }: Props & { asks: Asks | undefined }) {
+export function Troubles({
+  project,
+  item,
+  now,
+  send,
+  select,
+  asks,
+}: Props & { asks: Asks | undefined }) {
   const prefs = useContext(Config);
   const { id } = item;
   const { items } = workspace(project);
@@ -444,7 +462,13 @@ function Facts({
   select,
   openClaim,
   toCheck,
-}: Props & { openClaim: () => void; toCheck: () => void }) {
+  when,
+}: Props & {
+  openClaim: () => void;
+  toCheck: () => void;
+  /** Whether it says when an epic comes, which its page has at the top. */
+  when: boolean;
+}) {
   const prefs = useContext(Config);
   const { id } = item;
   const { items } = workspace(project);
@@ -462,19 +486,25 @@ function Facts({
   return (
     <>
       <div className="panel-facts">
-        <label htmlFor={`${id}-status`}>Status</label>
-        <select
-          id={`${id}-status`}
-          value={item.stageId ?? item.stage}
-          onChange={(e) => {
-            const fields = stageFields(prefs, e.target.value);
-            // No status answers a check, and none ends it (B133).
-            if (fields.stage !== "Review" && waitsForCheck(project, item)) toCheck();
-            else void change(fields);
-          }}
-        >
-          <Options rows={prefs.stages} />
-        </select>
+        {item.kind === "Epic" && takenIn(item) ? (
+          when && <When project={project} item={item} />
+        ) : (
+          <>
+            <label htmlFor={`${id}-status`}>Status</label>
+            <select
+              id={`${id}-status`}
+              value={item.stageId ?? item.stage}
+              onChange={(e) => {
+                const fields = stageFields(prefs, e.target.value);
+                // No status answers a check, and none ends it (B133).
+                if (fields.stage !== "Review" && waitsForCheck(project, item)) toCheck();
+                else void change(fields);
+              }}
+            >
+              <Options rows={prefs.stages} />
+            </select>
+          </>
+        )}
         <label htmlFor={`${id}-priority`}>Priority</label>
         <select
           id={`${id}-priority`}
@@ -548,6 +578,50 @@ function Facts({
   );
 }
 
+/**
+ * When an epic comes, which is all the status it has (B152): a lane, or Done. To put it in Done is
+ * to close it, with what that asks, and to put one that is closed in a lane opens it again.
+ */
+export function When({ project, item }: Pick<Props, "project" | "item">) {
+  const { lanes, stages } = useContext(Config);
+  const { move } = useBecomingDesk();
+  const { close, reopen, doing } = useEpicsDesk();
+  const id = `${item.id}-when`;
+  const going = doing.get(pictureId(project, item.id));
+  const when =
+    going?.to === "done" ? doneHere : going?.to === "epic" ? going.lane : whenOf(item, lanes);
+  return (
+    <>
+      <label htmlFor={id}>When</label>
+      <select
+        id={id}
+        value={when}
+        onChange={({ target: { value } }) => {
+          if (value === doneHere) close(project, item.id);
+          else if (when === doneHere) void reopen(project, item.id, value);
+          else void move(project, item.id, value);
+        }}
+      >
+        <Options rows={lanes} />
+        <option value={doneHere}>{whenName(doneHere, { lanes, stages })}</option>
+      </select>
+    </>
+  );
+}
+
+/** Whom something can be given to, by the names Hub knows from the project. */
+export const People = ({ project }: { project: Project }) => (
+  <>
+    <option value="">Nobody</option>
+    <option value={personId(owner)}>You</option>
+    {people(project).map((one) => (
+      <option key={personId(one)} value={personId(one)}>
+        {one.kind === "Agent" ? `${one.name} (agent)` : one.name}
+      </option>
+    ))}
+  </>
+);
+
 function Who({
   project,
   item,
@@ -601,13 +675,7 @@ function Who({
           );
         }}
       >
-        <option value="">Nobody</option>
-        <option value={personId(owner)}>You</option>
-        {named.map((one) => (
-          <option key={personId(one)} value={personId(one)}>
-            {one.kind === "Agent" ? `${one.name} (agent)` : one.name}
-          </option>
-        ))}
+        <People project={project} />
         <option value={other}>Someone else…</option>
       </select>
       {asking && (
@@ -1009,7 +1077,8 @@ function Details({ project, item, now, send, select }: Props) {
         </p>
       ))}
       {accepted && <EntryStanding project={project} item={item} send={send} select={select} />}
-      {item.kind === "Epic" && (
+      {/* Only an epic has one, and a planned one has it at the top of its page. */}
+      {item.kind === "Epic" && !accepted && (
         <label className="panel-lane">
           When
           <select

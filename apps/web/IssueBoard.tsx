@@ -12,9 +12,9 @@ import {
 } from "../../packages/core/issuesBoard";
 import { type Listed, stageOf, whoWords } from "../../packages/core/issuesPage";
 import { focusRow } from "./focusRow";
-import { IssueNotes, type Opens, PickIssue } from "./IssueList";
+import { EpicName, IssueNotes, type Opens, PickIssue } from "./IssueList";
 import { IssueSign } from "./IssueSign";
-import { MoveMenu } from "./MoveMenu";
+import { MoreMenu } from "./MoreMenu";
 import { Config } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { useFollow } from "./useFollow";
@@ -49,6 +49,7 @@ export function IssueBoard({
   idea,
   work,
   toIdea,
+  epic,
   ...opens
 }: {
   board: Board;
@@ -82,6 +83,8 @@ export function IssueBoard({
   work: (idea: IdeaNow) => void;
   /** Makes an idea of an issue nobody has started. */
   toIdea: (row: Listed) => Promise<unknown>;
+  /** The epic that everything here is in, as the filters have it. */
+  epic: string;
 } & Opens) {
   const { stages } = useContext(Config);
   const [over, setOver] = useState<string>();
@@ -206,19 +209,33 @@ export function IssueBoard({
                       <h3>
                         <PickIssue row={row} {...opens} />
                       </h3>
-                      <MoveMenu
-                        title={row.item.title}
-                        at={row.away ? "" : stageOf(row, stages)}
-                        places={
-                          row.gone
-                            ? []
-                            : [...stages, ...(isNew(row) ? [{ id: ideasId, name: "Ideas" }] : [])]
-                        }
-                        move={(to) => {
-                          const stage = stages.find((s) => s.id === to);
-                          const go = () => (stage ? move(row, stage) : toIdea(row));
-                          void follow(row.id, [".move-menu>button", ".pick"], go);
-                        }}
+                      <MoreMenu
+                        label={`Move ${row.item.title}`}
+                        title="Move"
+                        choices={[
+                          ...(row.gone ? [] : stages)
+                            .filter(({ id }) => row.away || id !== stageOf(row, stages))
+                            .map((stage) => ({
+                              id: stage.id,
+                              name: `Move to ${stage.name}`,
+                              run: () =>
+                                void follow(row.id, [".more-menu>button", ".pick"], () =>
+                                  move(row, stage),
+                                ),
+                            })),
+                          ...(!row.gone && isNew(row)
+                            ? [
+                                {
+                                  id: ideasId,
+                                  name: "Move to Ideas",
+                                  run: () =>
+                                    void follow(row.id, [".more-menu>button", ".pick"], () =>
+                                      toIdea(row),
+                                    ),
+                                },
+                              ]
+                            : []),
+                        ]}
                       />
                     </div>
                     <div className="issue-card-says">
@@ -232,6 +249,7 @@ export function IssueBoard({
                           <ProjectDot id={row.project.id} /> <bdi>{row.project.title}</bdi>
                         </span>
                       )}
+                      <EpicName row={row} of={epic} />
                       {row.who && <bdi className="issue-who">{whoWords(row.who)}</bdi>}
                     </p>
                   </li>

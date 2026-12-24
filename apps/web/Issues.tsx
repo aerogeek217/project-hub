@@ -41,9 +41,9 @@ import { localDay } from "../../packages/core/work";
 import { useBecomingDesk } from "./Becoming";
 import { focusRow } from "./focusRow";
 import { IdeasColumn, useTheirs } from "./IdeasColumn";
-import { IssueBacklog, nothingNext } from "./IssueBacklog";
+import { IssueBacklog, nothingNext, nothingOfIt } from "./IssueBacklog";
 import { boardStep, IssueBoard, isNew } from "./IssueBoard";
-import { IssueFilters } from "./IssueFilters";
+import { EpicFilter, IssueFilters } from "./IssueFilters";
 import { IssueList } from "./IssueList";
 import type { IssueMoves } from "./IssueMoves";
 import { IssuesHead, type IssuesView, issueViews } from "./IssuesHead";
@@ -82,7 +82,7 @@ type Props = {
   crumbs: ReactNode;
 };
 /**
- * The issues of the chosen projects (W21): the big picture (B132), a list, a board by status and the
+ * The issues of the chosen projects (W21): the epics (B132, B152), a list, a board by status and the
  * backlog (B133). An issue opens in the panel (B127).
  */
 export function Issues({
@@ -98,9 +98,7 @@ export function Issues({
     <Picture
       {...picture}
       {...{ projects, choice, showAll, beside, openItem }}
-      head={(hint, size, newer) => (
-        <IssuesHead {...{ crumbs, hint, size, newer }} view={state.view} show={state.show} />
-      )}
+      head={(newer) => <IssuesHead {...{ crumbs, newer }} view={state.view} show={state.show} />}
     />
   );
 }
@@ -162,7 +160,7 @@ function Views({
       ideas: ideasFrom,
       ...{ tab, projects, choice, filters, sort, steps, shown, today, now, doing, placing, most },
       asks,
-      prefs: { stages, priorities, statuses },
+      prefs: { stages, priorities, statuses, lanes, kinds },
     };
     return { from, view: issuesView(from) };
   }, [
@@ -183,6 +181,8 @@ function Views({
     stages,
     priorities,
     statuses,
+    lanes,
+    kinds,
   ]);
   /** Only what is drawn, since nothing further down can move what the owner reads. */
   const depth = tab === "board" ? Math.max(boardStep, ...cards.values()) : rows;
@@ -251,9 +251,9 @@ function Views({
       ? projects.find((p) => p.id === state.counted)
       : undefined;
   const changed = before?.filters && !sameFilters(before.filters, filters);
-  // A project's page opens on its big picture, so that is nothing to go back to.
+  // A project's page opens on its epics, so that is nothing to go back to.
   const from = showAll && before?.view !== tab ? before?.view : undefined;
-  const type = backlog ? "work" : board ? boardType(filters.type) : filters.type;
+  const type = backlog ? "work" : board ? boardType(filters.type, kinds) : filters.type;
   const { count, steps: own } = list ?? board ?? { count: backlog?.count ?? 0, steps: 0 };
   return (
     <section className="issues-page" data-tab={tab} aria-label="Issues" {...within}>
@@ -265,10 +265,12 @@ function Views({
           backlog &&
           `${several ? "In each project, agents" : "Agents"} start with the first one that's ready. Drag an issue to change the order, or use the arrows.`
         }
+        pick={backlog && <EpicFilter {...{ projects, choice, filters }} set={state.filter} />}
         filters={
           !backlog && (
             <IssueFilters
               projects={projects}
+              choice={choice}
               board={!!board}
               filters={filters}
               set={state.filter}
@@ -370,6 +372,7 @@ function Views({
             now={now}
             today={today}
             asks={asks}
+            epic={filters.epic}
             {...opens}
           />
         ) : (
@@ -400,7 +403,7 @@ function Views({
             showNew();
             await moves.move(latestOf(project), item.id, to, item.stageId ?? item.stage);
           }}
-          toOlder={(status) => toList({ ...filters, type: boardType(filters.type), status })}
+          toOlder={(status) => toList({ ...filters, type: boardType(filters.type, kinds), status })}
           toFresh={() => toList(freshFilters(filters))}
           today={today}
           asks={asks}
@@ -423,7 +426,7 @@ function Views({
                 open={openIdea}
                 look={lookAtOld}
                 // The menu does what a drop does, so that nothing needs a pointer.
-                places={() => (toDo ? [{ id: toDo.id, name: `${toDo.name}…` }] : [])}
+                places={() => (toDo ? [{ id: toDo.id, name: `Move to ${toDo.name}…` }] : [])}
                 move={(one) => openIdea(one, {})}
                 held={idea}
                 hold={holdIdea}
@@ -442,6 +445,7 @@ function Views({
               />
             ),
           }}
+          epic={filters.epic}
           {...opens}
         />
       )}
@@ -459,10 +463,17 @@ function Views({
             now={now}
             day={today}
             reach={state.reach}
+            epic={filters.epic}
             {...opens}
           />
         ) : (
-          <p className="issue-none">{projects.length ? nothingNext : noneWords(0, false)}</p>
+          <p className="issue-none">
+            {!projects.length
+              ? noneWords(0, false)
+              : filters.epic === "any"
+                ? nothingNext
+                : nothingOfIt}
+          </p>
         ))}
       {moves.asks && (
         <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />

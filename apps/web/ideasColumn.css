@@ -11,7 +11,7 @@
 .ideas-top button:last-child{margin-right:-7px}
 .ideas-top button:is(:hover,[aria-expanded=true]:not([data-fold])){background:#dde6e0}
 .ideas-top [data-fold]{color:#55625c}
-.ideas-column .dim{font-size:13px;text-wrap:balance;color:#55625c}
+.ideas-column p.dim{display:block;font-size:13px;text-wrap:balance;color:#55625c}
 .ideas-column .ideas-more{margin:0}
 .ideas-column .ideas-theirs-line{display:block;padding:2px 0;text-align:left;font-size:13px;color:#55625c}
 .ideas-column .ideas-theirs-line:hover{color:#14513f;text-decoration:underline}
@@ -40,22 +40,23 @@
 .idea-note[data-tight]{gap:0;overflow:hidden;line-height:18px}
 .idea-note[data-tight] :is(h3,.pick){line-height:18px}
 .idea-note[data-tight] :is(.pick,p){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.idea-note[data-tight] .move-menu{margin-block:-8px}
+.idea-note[data-tight] .more-menu{margin-block:-8px}
 
 /* What a drop does, said where it would land. Nothing moves for it. */
 .ideas-column[data-over]{outline:2px dashed #1b6b55;outline-offset:-2px}
 .ideas-column[data-over]:not([data-folded]):before{content:attr(data-drop);position:absolute;top:8px;right:8px;z-index:2;padding:5px 10px;border-radius:6px;background:#12332b;font-size:13px;font-weight:600;color:white}
 
 .ideas-strip{display:none}
+.ideas-strip i{width:8px;height:8px;border-radius:50%;background:#c77700}
 @media(min-width:900px){
 .ideas-column[data-folded]{padding:0}
 .ideas-column[data-folded]>.ideas-in{display:none}
 .ideas-column[data-folded]>.ideas-strip{display:flex;width:100%;height:100%;min-height:140px;flex-direction:column;align-items:center;gap:10px;padding:14px 0;border-radius:10px;font-weight:700}
 .ideas-strip:hover{background:#dde6e0}
 .ideas-strip>span{writing-mode:vertical-rl}
-.ideas-strip i{width:8px;height:8px;border-radius:50%;background:#c77700}
 /* The other columns get the room. */
 .issue-board:has(>.ideas-column[data-folded]){grid-template-columns:44px}
+.picture-lanes:has(>.ideas-column[data-folded]){grid-template-columns:44px minmax(0,1fr)}
 }
 @media(max-width:899px){
 /* There is room for one column, and the choice above says which. */
@@ -63,4 +64,10 @@
 .issue-board .ideas-top h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .issue-board .ideas-top [data-fold]{display:none}
 .issue-board .ideas-top{justify-content:end}
+/* Above the others it is a line until it is pressed, so that it doesn't push them down. */
+.ideas-column[data-above][data-folded]{padding:0}
+.ideas-column[data-above][data-folded]>.ideas-in{display:none}
+.ideas-column[data-above][data-folded]>.ideas-strip{display:flex;width:100%;min-height:44px;align-items:center;gap:10px;padding:0 12px;border-radius:10px;text-align:left;font-weight:700}
+.ideas-strip svg{margin-left:auto}
+.ideas-strip .waits{font-weight:600;color:#8a4b00}
 }

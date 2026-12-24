@@ -6,6 +6,7 @@ import type { FormDesk } from "./fixtures/form-desk";
 import {
   everyIssue,
   goTo,
+  ideaField,
   issue,
   issuesView,
   openProject,
@@ -1073,11 +1074,12 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
   await save(page, "Add idea");
   await expect(bar(page)).toContainText("Added SY-1 to Ideas.");
   await expect(newIssue(page)).toBeFocused();
-  // The big picture has it, and its box under the ideas adds one as well (B132).
-  await projectLink(page, "Big picture");
+  // The page of the epics has it, and the "+" of its ideas adds one as well (B132, B153).
+  await projectLink(page, "Epics");
   const ideas = onProject(page, "Ideas");
-  await ideas.getByLabel("Add an idea").fill("Tape echo");
-  await ideas.getByLabel("Add an idea").press("Enter");
+  const field = await ideaField(page);
+  await field.fill("Tape echo");
+  await field.press("Enter");
   await expect(ideas).toContainText("A second voice");
   await expect(ideas).toContainText("Tape echo");
   expect(d.sent).toMatchObject([

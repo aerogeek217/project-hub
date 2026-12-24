@@ -1,4 +1,4 @@
-import { ChevronsLeft, Plus } from "lucide-react";
+import { ChevronDown, ChevronsLeft, ChevronUp, Plus } from "lucide-react";
 import { type DragEvent, type KeyboardEvent, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Choice } from "../../packages/core/choice";
@@ -6,12 +6,14 @@ import { type IdeaNow, type IdeasIn, ideaFrom, theirsLine } from "../../packages
 import { oldWords } from "../../packages/core/oldIdeas";
 import { AddIdea } from "./AddIdea";
 import { useKept } from "./DiscussionForm";
-import { MoveMenu } from "./MoveMenu";
+import { focusRow } from "./focusRow";
+import { MoreMenu } from "./MoreMenu";
 import { tell, untell, wasTold } from "./once";
 import type { PictureDesk } from "./Picture";
 import { Named } from "./Said";
 import { ProjectDot } from "./TopBar";
 import { agoFrom } from "./time";
+import { useNarrow } from "./useNarrow";
 import "./ideasColumn.css";
 
 /** How many ideas show at first, and how many more each time. */
@@ -22,7 +24,7 @@ const foldedKey = "hub.ideas.folded.v1";
 
 /** What can be done with an idea without opening it. A page has other columns to put it in. */
 export type IdeaPlaces<Id extends string> = {
-  /** Where it can go, for its menu. Without any it isn't dragged either. */
+  /** Where it can go, as its menu says it. Without any it isn't dragged either. */
   places: (idea: IdeaNow) => { id: Id; name: string }[];
   move: (idea: IdeaNow, to: Id) => void;
   /** The one the owner drags. */
@@ -38,7 +40,7 @@ export function IdeasColumn<Id extends string>({
   column,
   count,
   theirs: [unfolded, unfold],
-  searched,
+  searched = false,
   now,
   isOpen,
   open,
@@ -50,16 +52,17 @@ export function IdeasColumn<Id extends string>({
   take,
   anew,
   alone,
+  above,
   several,
   ...add
 }: IdeaPlaces<Id> & {
   /** What stands here, as it is by now. */
-  column: IdeasIn;
+  column: Pick<IdeasIn, "ideas" | "theirs" | "old">;
   /** How many of the owner's there are now, whatever still stands here. */
   count: number;
   theirs: readonly [boolean, (shown: boolean) => void];
   /** The owner looks for something, so all that has it shows. */
-  searched: boolean;
+  searched?: boolean;
   now: number;
   isOpen: (project: Project | undefined, id: string) => boolean;
   open: (idea: IdeaNow) => void;
@@ -71,6 +74,8 @@ export function IdeasColumn<Id extends string>({
   anew: () => void;
   /** It shows where there is room for only one column. */
   alone?: boolean;
+  /** Where there is no room beside the others it is a line above them, folded until it is pressed. */
+  above?: boolean;
   /** Of more than one project, so a card says which it is in. */
   several: boolean;
   projects: Project[];
@@ -79,6 +84,8 @@ export function IdeasColumn<Id extends string>({
   desk: PictureDesk;
 }) {
   const [folded, setFolded] = useState(() => wasTold(foldedKey));
+  const narrow = useNarrow();
+  const [shut, setShut] = useState(true);
   const [adds, setAdds] = useState(false);
   const [most, setMost] = useState(ideasShown);
   const [over, setOver] = useState(false);
@@ -88,11 +95,17 @@ export function IdeasColumn<Id extends string>({
   const id = useId();
   const { ideas, theirs, old } = column;
   const shownTheirs = unfolded || searched;
+  const waiting = ideas.filter(({ waits }) => waits).length;
+  /** Folded it still says that something in it waits: in words where there is room for them. */
+  const asLine = above && narrow;
   function fold(on: boolean) {
-    if (on) tell(foldedKey);
-    else untell(foldedKey);
     anew();
-    setFolded(on);
+    if (asLine) setShut(on);
+    else {
+      if (on) tell(foldedKey);
+      else untell(foldedKey);
+      setFolded(on);
+    }
     // The button that was pressed is gone, and the other one does the opposite.
     requestAnimationFrame(() =>
       (on ? strip.current : list.current?.querySelector<HTMLElement>("[data-fold]"))?.focus(),
@@ -161,7 +174,11 @@ export function IdeasColumn<Id extends string>({
               </button>
             </h3>
             {to.length > 0 && (
-              <MoveMenu title={title} at="" places={to} move={(place) => move(idea, place)} />
+              <MoreMenu
+                label={`Move ${title}`}
+                title="Move"
+                choices={to.map((one) => ({ ...one, run: () => move(idea, one.id) }))}
+              />
             )}
           </div>
           {waits && <p className="waits">Waiting for you</p>}
@@ -195,7 +212,8 @@ export function IdeasColumn<Id extends string>({
       className="ideas-column"
       aria-labelledby={`${id}-name`}
       data-alone={alone || undefined}
-      data-folded={folded || undefined}
+      data-above={above || undefined}
+      data-folded={(asLine ? shut : folded) || undefined}
       {...drops}
     >
       <button
@@ -203,14 +221,22 @@ export function IdeasColumn<Id extends string>({
         className="ideas-strip"
         ref={strip}
         aria-expanded={false}
-        aria-label={`Show the ideas, ${count}`}
+        aria-label={`Show the ideas, ${count}${waiting ? `, ${waiting} waiting for you` : ""}`}
         title="Show the ideas"
         onClick={() => fold(false)}
       >
         <span aria-hidden="true">
           Ideas <span>{count}</span>
         </span>
-        {ideas.some(({ waits }) => waits) && <i aria-hidden="true" />}
+        {waiting > 0 &&
+          (asLine ? (
+            <span className="waits" aria-hidden="true">
+              {waiting} waiting for you
+            </span>
+          ) : (
+            <i aria-hidden="true" />
+          ))}
+        {asLine && <ChevronDown size={16} aria-hidden="true" />}
       </button>
       <div className="ideas-in" ref={list}>
         <div className="ideas-top">
@@ -221,11 +247,15 @@ export function IdeasColumn<Id extends string>({
             type="button"
             data-fold
             aria-expanded={true}
-            aria-label="Fold the ideas to the side"
-            title="Fold to the side"
+            aria-label={asLine ? "Fold the ideas" : "Fold the ideas to the side"}
+            title={asLine ? "Fold" : "Fold to the side"}
             onClick={() => fold(true)}
           >
-            <ChevronsLeft size={16} aria-hidden="true" />
+            {asLine ? (
+              <ChevronUp size={16} aria-hidden="true" />
+            ) : (
+              <ChevronsLeft size={16} aria-hidden="true" />
+            )}
           </button>
           <button
             type="button"
@@ -263,10 +293,16 @@ export function IdeasColumn<Id extends string>({
           <button
             type="button"
             className="soft ideas-more"
-            onClick={() => {
-              anew();
-              setMost(shown + ideasShown);
-            }}
+            onClick={() =>
+              focusRow(
+                list,
+                () => {
+                  anew();
+                  setMost(shown + ideasShown);
+                },
+                ideas[shown]?.id,
+              )
+            }
           >
             Show {Math.min(ideas.length - shown, ideasShown)} more
           </button>

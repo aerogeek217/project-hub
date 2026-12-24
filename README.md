@@ -41,9 +41,9 @@ These examples use a simulated desktop connection. Read the [move and recovery g
 
 ## Keep work connected to the project
 
-Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together: a big picture of what each is heading for, a list, a board and a backlog. You choose the projects at the top of the window, and filter by type, status, who has it and words.
+Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together: the epics each is heading for, a list, a board and a backlog. You choose the projects at the top of the window, and filter by type, status, who has it and words.
 
-![The big picture of four projects: their epics in Now, Next and Later, with how far each is and what waits for you](docs/screenshots/issues.png)
+![The epics of four projects in Now, Next, Later and Done, with how far each is and what waits for you](docs/screenshots/issues.png)
 
 Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. **Projects** has a card for each one, with what it is heading for, how far that is and what waits for you there. Its **Details** has the summary, the requirements, the folders and the documents, and there you can edit the project and draft what it's for or its next action from selected notes offline. **Back** or Escape returns to where you were.
 

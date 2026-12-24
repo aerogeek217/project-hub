@@ -1,8 +1,7 @@
 import { afterEach, expect, test } from "vitest";
-import { defaults } from "../packages/contracts/preferences";
 import { epicOf } from "../packages/core/later";
 import { laterSays, nextWork } from "../packages/core/next";
-import { pictureOf } from "../packages/core/picture";
+import { epicIn } from "../packages/core/picture";
 import { workspace } from "../packages/core/work";
 import { IdeaDesk } from "./fixtures/idea-desk";
 import { bench, nine, type Reply, setClock } from "./timed";
@@ -158,17 +157,13 @@ test("the epic an issue waits for is the one whose card counts it", () => {
   // An epic that is only an idea has no card, so nothing waits for it.
   const idea = d.idea("A second voice", "", { agent: "", fields: { kind: "Epic", lane: "Later" } });
   d.issue("Read about chords", { parent: idea });
-  const { cards } = pictureOf({
-    ...{ projects: [d.p], needs: [], triage: [], moves: [], lanes: defaults().lanes },
-  });
-  const counted = new Map(cards.flatMap((c) => c.issues.map((i) => [i.id, c.item.id])));
   const { items } = workspace(d.p);
   const issues = [...items.values()].filter((i) => i.kind === "Issue");
   expect(issues.length).toBeGreaterThan(6);
   for (const issue of issues)
     expect([issue.title, epicOf(d.p, issue, items)?.id]).toEqual([
       issue.title,
-      counted.get(issue.id),
+      epicIn(d.p, issue.id),
     ]);
   const held = nextWork(d.p, () => 0, nine).waits.map(({ item }) => item.title);
   expect(held).toEqual(["Draw the lid", "Measure it", "Thicken the wall", "Line the lid"]);

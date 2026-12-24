@@ -510,6 +510,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   await press("Start working on this");
   await expect(status(page)).toHaveValue("Doing");
   // The list, the board and the backlog mark the issue that is open in the panel.
+  await openProject(page, "Pocket Synth");
   await projectIssues(page);
   await issueRow(page, "Assemble kit").click();
   const marked = view(page).locator("[data-row][data-current]");
@@ -694,7 +695,7 @@ test("independent conversation, editable promotion and linked project survive re
   };
   const picture = async () => {
     await goTo(page, "Issues");
-    await issuesView(page, "Big picture");
+    await issuesView(page, "Epics");
   };
   await picture();
   await newIdea();
@@ -744,7 +745,7 @@ test("independent conversation, editable promotion and linked project survive re
   await page.getByLabel("Project title").fill("Window garden");
   await click("Create project");
   const project = view(page);
-  // It opens on the page of the new project, at its big picture, and the top names it.
+  // It opens on the page of the new project, at its epics, and the top names it.
   await expect(project.getByRole("heading", { level: 1 })).toHaveText("Window garden");
   await expect(project.getByRole("region", { name: /^Issues/ })).toBeVisible();
   await expect(topBar(page)).toContainText("Only Window garden");
@@ -924,7 +925,7 @@ test("what Tools & runs and named launches left stays, and nothing leads to them
     "Details",
     "Docs (0)",
     "History",
-    "Big picture",
+    "Epics",
     "Issues (0 open)",
     "Messages",
   ]);
@@ -1040,7 +1041,7 @@ test("configure a workflow, triage shared issues and retain owner edits offline"
   await click("Save");
   await status(page).selectOption("Done");
   await expect(status(page)).toHaveValue("Done");
-  // A project's name leads to its big picture.
+  // A project's name leads to its epics.
   await click("Open Pocket Synth");
   await expect(issues).toHaveAccessibleName("Issues");
   await expect(topBar(page).locator(".choice")).toContainText("Pocket Synth");
@@ -1697,7 +1698,7 @@ test("briefs, next actions and descriptions render Markdown as inert elements (B
   await expect(view(page).locator(".project-about b", { hasText: "escapement" })).toBeVisible();
 });
 
-test("Details leads to the issues of a project and to its big picture, and closes back to its card (B58, B134)", async ({
+test("Details leads to the issues of a project and to its epics, and closes back to its card (B58, B134)", async ({
   page,
 }) => {
   await page.goto("/");
@@ -1717,6 +1718,11 @@ test("Details leads to the issues of a project and to its big picture, and close
     await issue(page).getByRole("button", { name: "Save", exact: true }).click();
   };
   await add("Filter");
+  // An epic is a page, and Back from there leads past the form to where that was opened.
+  await expect(d.getByRole("heading", { level: 1 })).toHaveText("Filter");
+  await d.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(d).toHaveAccessibleName("Pocket Synth");
+  await expect(issue(page)).toHaveCount(0);
   await add("Cutoff knob", "Filter");
   await fold(page, "Who's working on this");
   await issue(page).getByRole("button", { name: "Start working on this", exact: true }).click();
@@ -1735,7 +1741,7 @@ test("Details leads to the issues of a project and to its big picture, and close
   await page.setViewportSize({ width: 360, height: 740 });
   const overflow = await d.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-  await projectLink(page, "Big picture");
+  await projectLink(page, "Epics");
   const epic = d.locator(".epic-card", { hasText: "Filter" });
   await expect(epic).toContainText("0 of 2 done");
   await page.keyboard.press("Escape");
@@ -1764,7 +1770,10 @@ test("what is added to a project is in its list and its backlog, and opens besid
     if (more.type)
       await form.getByRole("combobox", { name: "Type", exact: true }).selectOption(more.type);
     await form.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(form.getByRole("heading", { level: 2 })).toHaveText(title);
+    if (more.type !== "Epic")
+      return expect(form.getByRole("heading", { level: 2 })).toHaveText(title);
+    await expect(d.getByRole("heading", { level: 1 })).toHaveText(title);
+    await d.getByRole("button", { name: "Back", exact: true }).click();
   };
   await add("Filter", { type: "Epic" });
   await add("Cutoff knob", { epic: "Filter" });
@@ -1978,7 +1987,7 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
   const input = palette.getByRole("combobox");
   await input.fill("oak");
   await input.press("Enter");
-  // A project's name leads to its big picture, with it chosen alone.
+  // A project's name leads to its epics, with it chosen alone.
   await expect(view(page)).toHaveAccessibleName("Issues");
   await expect(topBar(page).locator(".choice")).toContainText("Oak Workbench");
   await page.screenshot({ path: "test-results/shell.png" });
@@ -3758,7 +3767,7 @@ test("Details leads to the rest of a project, its card counts what waits, and it
     "Details",
     "Docs (0)",
     "History",
-    "Big picture",
+    "Epics",
     "Issues (7 open)",
     "Messages",
   ]);
