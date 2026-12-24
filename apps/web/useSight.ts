@@ -29,7 +29,7 @@ const same = (a: readonly string[], b: readonly string[]) => a.join() === b.join
  * What of a topic the owner has read, and what of the new is still above and below what shows
  * (B135, B148). A message counts once its end was on a screen they are at for a second, with
  * nothing over it. As in other chat apps, what they scrolled past to get there counts with it, and
- * at the end of the topic everything does. Only what is written to them and was never on the screen
+ * at the end of the topic everything does, also when they leave it at once. Only what is written to them and was never on the screen
  * stays unread, and stands in `above`. `read` is told which ones are read.
  *
  * `stands` says in the place of which other entry a message shows, such as the line it is folded in.
@@ -56,13 +56,25 @@ export function useSight(
     const since = new Map<string, number>();
     const under = new Set<string>();
     let acted = false;
+    /** What is read with the end of the topic, while that is in sight. */
+    let ending: string[] = [];
     let frame = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    /** Tells of what is read by now. */
+    const tell = () => {
+      const isNew = [...sight.current].filter((id) => !told.current.has(id));
+      if (!isNew.length) return;
+      for (const id of isNew) told.current.add(id);
+      const undo = () => {
+        for (const id of isNew) told.current.delete(id);
+      };
+      latest.current.read(isNew).then((kept) => kept || undo(), undo);
+    };
     const look = () => {
       clearTimeout(timer);
       const box = scroll.current?.getBoundingClientRect();
       if (!box) return;
-      const { topic, seen, read, stands } = latest.current;
+      const { topic, seen, stands } = latest.current;
       const here = document.visibilityState === "visible" && document.hasFocus();
       // On a low window the page scrolls, and not the box in it.
       const top = Math.max(box.top, 0);
@@ -107,21 +119,15 @@ export function useSight(
         const last = [...(scroll.current?.querySelectorAll<HTMLElement>("[data-entry]") ?? [])]
           .filter((one) => one.offsetHeight > 0)
           .at(-1);
+        ending = shown.filter((id) => passed.current.has(id) || !yours?.has(id));
         if (last && wasSeen(end, last, last.getBoundingClientRect()))
-          for (const id of shown)
-            if (passed.current.has(id) || !yours?.has(id)) sight.current.add(id);
+          for (const id of ending) sight.current.add(id);
         // What comes later has to be in sight for as long again.
       } else since.delete(end);
       setOut((had) => (same(had.above, above) && same(had.below, below) ? had : { above, below }));
       // Nothing tells when something comes to lie over the page or goes, so it is looked at again.
       if (waits) timer = setTimeout(look, lookMs);
-      const isNew = [...sight.current].filter((id) => !told.current.has(id));
-      if (!isNew.length) return;
-      for (const id of isNew) told.current.add(id);
-      const undo = () => {
-        for (const id of isNew) told.current.delete(id);
-      };
-      read(isNew).then((kept) => kept || undo(), undo);
+      tell();
     };
     const soon = () => {
       cancelAnimationFrame(frame);
@@ -142,6 +148,9 @@ export function useSight(
     window.addEventListener("blur", soon);
     document.addEventListener("visibilitychange", soon);
     return () => {
+      // They scrolled to the end and are off to something else.
+      if (acted && since.has(end)) for (const id of ending) sight.current.add(id);
+      tell();
       cancelAnimationFrame(frame);
       clearTimeout(timer);
       sizes.disconnect();

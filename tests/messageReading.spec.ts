@@ -39,11 +39,14 @@ function read(hub: Hub) {
 /** Straight through to the end without a stop, as with a wheel. */
 async function through(page: Page) {
   await flow(page).hover();
-  for (let last = -1; ; ) {
-    const at = await flow(page).evaluate((el) => el.scrollTop);
-    if (at === last) return;
-    last = at;
+  const at = () =>
+    flow(page).evaluate((el) => [el.scrollTop, el.scrollHeight - el.clientHeight - 1] as const);
+  for (;;) {
+    const [top, end] = await at();
+    if (top >= end) return;
     await page.mouse.wheel(0, 500);
+    // On a busy computer the page moves a while after the wheel.
+    await expect.poll(async () => (await at())[0], soon).toBeGreaterThan(top);
     await page.waitForTimeout(40);
   }
 }
@@ -143,7 +146,6 @@ test("scrolling to the bottom clears the dot, and Hub remembers it (B148)", asyn
   await expect(said(page, 1)).toBeInViewport();
   await through(page);
   // On to another at once, as somebody does who is through with it.
-  await page.waitForTimeout(500);
   await topicRow(page, /Which map/).click();
   await expect(bus).not.toContainText("new between agents", soon);
   expect(read(hub)).toBeGreaterThanOrEqual(31);

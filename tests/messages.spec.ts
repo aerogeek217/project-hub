@@ -459,8 +459,10 @@ test("messages that can't be read aren't said to be missing (W21)", async ({ pag
   await expect(topic(page).getByRole("alert")).toContainText("Nothing is lost.");
   await expect(view(page)).not.toContainText("No messages yet");
   await expect(count(page)).toHaveText("");
+  // By the keyboard, as the page also tries again by itself and may take the button away first.
+  await topic(page).getByRole("button", { name: "Try again" }).focus();
   hub.down = false;
-  await topic(page).getByRole("button", { name: "Try again" }).click();
+  await page.keyboard.press("Enter");
   await expect(heading(page)).toHaveText("Which bus?");
   await expect(count(page)).toHaveText("1 topic");
   hub.close();
