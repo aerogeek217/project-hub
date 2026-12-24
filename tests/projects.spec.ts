@@ -710,10 +710,10 @@ test("For agents says what it's for, and copies the rules (H01, B134)", async ({
   await openProject(page);
   const fold = await openPart(page, "For agents");
   const what =
-    "Hub gives the rules for working on issues to every agent you connect, and you can copy them here for any other.";
+    "Hub gives its guide for working on issues to every agent you connect, and you can copy it here for any other.";
   await expect(fold.locator("p")).toHaveText([what]);
   await expect(fold).not.toContainText("Claim a ready issue");
-  await button(fold, "Copy the rules").click();
+  await button(fold, "Copy the guide").click();
   await expect(fold.getByRole("status")).toHaveText("Copied");
   const text = await page.evaluate(() => navigator.clipboard.readText());
   expect(text).toMatch(/^This is about the project with the key SY in Project Hub\./);
@@ -723,10 +723,8 @@ test("For agents says what it's for, and copies the rules (H01, B134)", async ({
   await page.evaluate(() => {
     document.execCommand = () => false;
   });
-  await button(fold, "Copy the rules").click();
-  await expect(fold.getByRole("status")).toHaveText(
-    "Hub couldn't copy them. Here they are to select.",
-  );
+  await button(fold, "Copy the guide").click();
+  await expect(fold.getByRole("status")).toHaveText("Hub couldn't copy it. Here it is to select.");
   await expect(fold.locator("code")).toContainText("Claim a ready issue");
   await button(fold, "Agent access").click();
   await expect(page.getByRole("heading", { name: "Agent access", exact: true })).toBeVisible();

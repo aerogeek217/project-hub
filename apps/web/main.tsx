@@ -32,6 +32,8 @@ import { setPaused } from "./pause";
 import { Queue } from "./Queue";
 import { ReportDialog } from "./Report";
 import { formPlace, useSendAny } from "./Requirements";
+import { RulesPage } from "./RulesPage";
+import { hasRules, useRules } from "./rulesData";
 import { Changes } from "./SessionBoard";
 import { Config, Settings, settings } from "./Settings";
 import {
@@ -245,6 +247,7 @@ function App() {
   /** Create project… from an unlinked harness session: its name, then a manual link. */
   const [fromSession, setFromSession] = useState<HarnessSession>();
   const activity = useActivity();
+  const rules = useRules(activity.state.rules);
   const harness = useHarnessSource(projects);
   const inbox = useInbox();
   const ownerRows = useOwnerRows(projects);
@@ -352,6 +355,8 @@ function App() {
   const openMenu = (to: MenuPage) => nav.open(to);
   /** What is set up for agents: a page with the way back to where it was opened. */
   const openAgentView = (view: AgentView) => nav.go({ kind: "agents", view });
+  /** The owner's rules for agents (B156), with one of them open. */
+  const openRules = (id?: string) => nav.go({ kind: "agents", view: "rules", id });
   /** An idea that belongs to no project, in the panel as an issue (B132). */
   const openIdea = (idea: string) => nav.show({ project: "", idea });
   /** The page of a project: its big picture, or the list of its open issues (B134). */
@@ -667,6 +672,9 @@ function App() {
         })),
         { label: "Messages", also: "discussions", run: () => openMenu("messages") },
         { label: "Agents", also: "moving control room", run: () => openMenu("agents") },
+        ...(hasRules()
+          ? [{ label: "Rules for agents", also: "documents", run: () => openRules() }]
+          : []),
         ...(!bridge
           ? []
           : [
@@ -791,6 +799,7 @@ function App() {
                     : undefined
                 }
                 agents={() => nav.go({ kind: "agents", projectId: current.id, view: "access" })}
+                rules={hasRules() ? () => openRules(`project:${current.id}`) : undefined}
                 promotion={entries?.find((e) => e.projectId === current.id)}
                 openIdea={openIdea}
                 openWorkflow={(id) => showPlanning({ id })}
@@ -920,6 +929,16 @@ function App() {
             go={nav.go}
             keep={nav.keep}
           />
+        ) : page.kind === "agents" && page.view === "rules" ? (
+          <RulesPage
+            crumbs={
+              <Crumbs path={[crumb("Agents", "agents")]} current="Rules for agents" {...goBack} />
+            }
+            projects={projects}
+            rules={rules}
+            keep={(id) => nav.keep({ kind: "agents", view: "rules", id })}
+            id={page.id}
+          />
         ) : page.kind === "agents" && !(bridge && page.view) ? (
           <AgentsPage
             crumbs={plain("Agents")}
@@ -941,10 +960,11 @@ function App() {
             openInbox={openInbox}
             openMessages={(agent) => nav.go({ kind: "messages", agent })}
             openSettings={openAgentView}
+            openRules={hasRules() ? openRules : undefined}
             keep={(id) => nav.keep({ kind: "agents", id })}
             id={page.id}
           />
-        ) : page.kind === "agents" && page.view ? (
+        ) : page.kind === "agents" && page.view && page.view !== "rules" ? (
           <>
             {page.view === "sessions" && leftOut(seen.left)}
             <Harness.Provider

@@ -15,9 +15,10 @@ import {
   RulesRefused,
   type RulesView,
   rulesIn,
+  suggestedText,
   waitingSuggestions,
 } from "./rules";
-import type { Unapproved } from "./rulesText";
+import { type RulesNow, type RulesReader, rulesNow, type Unapproved } from "./rulesText";
 
 /**
  * What the owner's window reads and does with the rules for agents, and which of them the owner has
@@ -51,9 +52,23 @@ function odd(view: RulesView, approvals: Approvals, digest: Digest) {
 }
 /** Whether a text may not be sent. `document` alone asks after any of the documents. */
 export function unapprovedIn(view: RulesView, approvals: Approvals, digest: Digest): Unapproved {
-  const keys = odd(view, approvals, digest);
-  const documents = [...keys.keys()].some((key) => key.startsWith("document:"));
+  return among(new Set(odd(view, approvals, digest).keys()));
+}
+function among(keys: ReadonlySet<string>): Unapproved {
+  const documents = [...keys].some((key) => key.startsWith("document:"));
   return (key) => (key === "document" ? documents : keys.has(key));
+}
+/** What an agent would get, from what the page has. It is worked out as it is for agents. */
+export function rulesFrom({ texts, missing }: RulesState, reader: RulesReader): RulesNow {
+  const view: RulesView = { texts: new Map(), suggestions: new Map() };
+  const waits = new Set(missing);
+  for (const { about, number, n, at, text, away, waits: waiting } of texts) {
+    const now = { type: "version", id: "", by: "Owner", about, n, at, text } as const;
+    const more = { ...(number ? { number } : {}), ...(away ? { away } : {}) };
+    view.texts.set(aboutKey(about), { about, versions: [now], now, ...more });
+    if (waiting) waits.add(aboutKey(about));
+  }
+  return rulesNow(view, reader, among(waits));
 }
 
 export function rulesState(
@@ -88,10 +103,13 @@ export function rulesState(
     texts,
     suggestions: waitingSuggestions(view)
       .filter(shows)
-      .map(({ id, at, by, about, base, text, why }) => ({ id, at, by, about, base, text, why })),
-    missing: [...keys].some(([key, has]) => {
+      .map((entry) => {
+        const { id, at, by, about, base, why } = entry;
+        return { id, at, by, about, base, text: suggestedText(view, entry), why };
+      }),
+    missing: [...keys].flatMap(([key, has]) => {
       const project = key.startsWith("project:") ? key.slice("project:".length) : undefined;
-      return has === null && (project === undefined || !hides(project));
+      return has === null && (project === undefined || !hides(project)) ? [key] : [];
     }),
   };
 }

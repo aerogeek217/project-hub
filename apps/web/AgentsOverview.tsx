@@ -44,7 +44,7 @@ export function Overview({
   latest,
   ...props
 }: PaneProps & Giving & { from: AgentsFrom; latest: AgentsFrom }) {
-  const { access, say, open, openRequest, openSettings, projects, chosen } = props;
+  const { access, say, open, openRequest, openSettings, openRules, projects, chosen } = props;
   const { stages } = useContext(Config);
   const { now } = latest;
   const rows = latest.view.groups.flatMap((group) => group.rows);
@@ -141,14 +141,25 @@ export function Overview({
           )}
         </div>
       </FoldsOf.Provider>
-      {access && (
+      {(access || openRules) && (
         <nav className="agents-settings" aria-label="Settings for agents">
-          {(
-            [
-              ["access", "Agent access"],
-              ["sessions", "Agent sessions"],
-              ["sources", "Where sessions come from"],
-            ] as const
+          {openRules && (
+            <button
+              type="button"
+              className="text-link"
+              data-nav="agents-settings:rules"
+              onClick={() => openRules()}
+            >
+              Rules for agents
+            </button>
+          )}
+          {(access
+            ? ([
+                ["access", "Agent access"],
+                ["sessions", "Agent sessions"],
+                ["sources", "Where sessions come from"],
+              ] as const)
+            : []
           ).map(([view, words]) => (
             <button
               key={view}

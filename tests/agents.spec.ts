@@ -1187,7 +1187,10 @@ test("the demo shows what moves in the same layout, and that it is a sample (H27
   await goTo(page, "Agents");
   await expect(pane(page)).toContainText("The agent here is a sample.");
   await expect(pane(page).getByRole("button", { name: /Pause all|Give out/ })).toHaveCount(0);
-  await expect(pane(page).getByRole("navigation", { name: "Settings for agents" })).toHaveCount(0);
+  // The owner's rules for agents can be tried there, and access can't (B156).
+  await expect(
+    pane(page).getByRole("navigation", { name: "Settings for agents" }).getByRole("button"),
+  ).toHaveText(["Rules for agents"]);
   await expect(agents(page)).toHaveCount(2);
   await agents(page).nth(1).click();
   await expect(part(page, "Working on").getByRole("button").first()).toBeVisible();

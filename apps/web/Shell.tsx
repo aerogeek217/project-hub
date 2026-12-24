@@ -70,8 +70,11 @@ export type Page =
       kind: "agents";
       /** The row to open, by its ID. */
       id?: string | undefined;
-      /** What is set up for them, each a page of its own that belongs to it. */
-      view?: "access" | "sessions" | "sources" | "running";
+      /**
+       * What is set up for them, each a page of its own that belongs to it. `rules` is the owner's
+       * rules and documents for them (B156), where `id` is the text that is open.
+       */
+      view?: "access" | "sessions" | "sources" | "running" | "rules";
       /** The project whose access it is. */
       projectId?: string;
     }

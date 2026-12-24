@@ -125,6 +125,25 @@ const waitingIn = (view: RulesView) =>
 
 export { waitingIn as waitingSuggestions };
 
+/** A text written on top of `read`, put on what it says by now: what the writer left alone stays as it is. */
+export function onNow(read: RuleText, written: RuleText, now: RuleText): RuleText {
+  const was: Record<string, string> = read;
+  const changed = Object.entries(written).filter(([name, value]) => value !== was[name]);
+  return { ...now, ...Object.fromEntries(changed) } as RuleText;
+}
+/**
+ * What a yes to a suggestion makes of the text. The agent changed parts of the version it had read.
+ * What the owner has written since in the others stays, so a late yes takes nothing of theirs back.
+ */
+export function suggestedText(
+  view: RulesView,
+  { about, base, text }: Pick<RuleSuggestion, "about" | "base" | "text">,
+): RuleText {
+  const record = view.texts.get(aboutKey(about));
+  const read = record?.versions.find(({ n }) => n === base)?.text;
+  return !record || !read || record.now.n === base ? text : onNow(read, text, record.now.text);
+}
+
 /** What fits: the right kind of text for what it is about, within its length. */
 function checked(about: RuleAbout, text: RuleText): RuleText {
   const parsed = (about.kind === "document" ? ruleDocument : ruleSet).safeParse(text);
@@ -218,7 +237,7 @@ export function applyRules(
   const last = record?.now.n ?? 0;
   if (cmd.read !== last) throw new RulesRefused("changed");
   if (record?.away) throw new RulesRefused("changed");
-  const given = cmd.type === "answer" ? suggested?.text : cmd.text;
+  const given = cmd.type === "save" ? cmd.text : suggested && suggestedText(view, suggested);
   if (!given) throw new RulesRefused("invalid");
   const clean = cleaned(given);
   const text = checked(about, clean.text);
@@ -242,11 +261,12 @@ export function applyRules(
     ...(suggested ? { from: suggested.id } : {}),
     ...(again === undefined ? {} : { again }),
   };
-  const by = suggested && !approves && !same(about, cleaned(suggested.text).text, text);
+  const asked = suggested && cleaned(suggestedText(view, suggested)).text;
+  const own = asked && !approves && !same(about, asked, text);
   return {
     added: [
       version,
-      ...answer(by ? "changed" : "approved", approves ? cmd.requestId : id(), n),
+      ...answer(own ? "changed" : "approved", approves ? cmd.requestId : id(), n),
     ].map((entry) => ruleEntry.parse(entry)),
     hidden: clean.hidden,
   };

@@ -197,7 +197,9 @@ export const ruleSuggested = z.strictObject({
   at,
   by: z.string(),
   about: ruleAbout,
+  /** The version it was written for. */
   base: z.int().nonnegative(),
+  /** What a yes makes of the text as it is now, with what is hidden in it. */
   text: rawText,
   why: z.string(),
 });
@@ -206,8 +208,8 @@ export const rulesState = z.strictObject({
   texts: ruleShown.array(),
   /** Those that wait for the owner, the oldest first. */
   suggestions: ruleSuggested.array(),
-  /** This data lacks rules that the owner approved on this computer. */
-  missing: z.boolean(),
+  /** What the owner approved on this computer and this data lacks: `shared`, `project:` or `document:` with an ID. */
+  missing: z.string().array(),
 });
 export type RulesState = z.infer<typeof rulesState>;
 export const rulesReasons = ["invalid", "changed", "answered", "limited", "storage"] as const;

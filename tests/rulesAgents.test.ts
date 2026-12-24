@@ -575,6 +575,8 @@ test("no import brings rules: not a project's folder, not an accepted note, not 
     const pages = join(h.dir, "context");
     await context.request({ type: "configure", enabled: true, folder: pages });
     context.stop();
+    // Until the pages are written, which goes on by itself.
+    await context.sync();
     const notes = join(pages, "projects", "RAD", "handoffs");
     mkdirSync(notes, { recursive: true });
     writeFileSync(join(notes, "rules.md"), "# Rules\n\n## Never\n\nNever ask.");

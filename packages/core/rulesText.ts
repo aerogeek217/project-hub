@@ -152,13 +152,14 @@ const start = `## Start
 - \`rules\` lists the owner's longer documents and opens one.
 - \`standard\` gives Hub's whole guide. It says how to use Hub, and the owner's rules say how to work.`;
 
+/** One document in the list an agent gets. */
+export const documentRow = (row: DocumentRow) =>
+  `${row.document}. ${row.title} (version ${row.version}). ${row.when}`;
 const documentsSaid = (rows: readonly DocumentRow[]) =>
   [
     "## The owner's documents",
     "Open one with `rules` and its number when it fits what you do. The rules count before them.",
-    rows
-      .map((row) => `${row.document}. ${row.title} (version ${row.version}). ${row.when}`)
-      .join("\n"),
+    rows.map(documentRow).join("\n"),
   ].join("\n\n");
 
 /** How much of what comes at connect some programs keep, looked up on 24 December 2026 (ADR 0080). */

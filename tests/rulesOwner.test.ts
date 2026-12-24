@@ -45,7 +45,7 @@ test("the owner writes, reads and changes rules and documents that belong to no 
   const profile = temp();
   const h = await hub(profile);
   try {
-    expect(h.state()).toEqual({ texts: [], suggestions: [], missing: false });
+    expect(h.state()).toEqual({ texts: [], suggestions: [], missing: [] });
     expect(h.sent().state).toBe("none");
     right(h.save(shared, boatyard));
     right(h.save(forDocument(uuid()), knots));
@@ -101,7 +101,7 @@ test("rules from a restored backup wait until the owner has read them (security,
     expect(JSON.stringify(again.sent(boat))).not.toContain("Never");
     const { texts, missing } = again.state();
     expect(texts.map(({ waits }) => waits)).toEqual([true, true, true]);
-    expect(missing).toBe(false);
+    expect(missing).toEqual([]);
     // A yes counts only for what the page showed.
     const seen = texts.map(({ digest }) => digest);
     expect(again.ask({ type: "use", seen: seen.slice(1) })).toMatchObject({ reason: "changed" });
@@ -148,14 +148,14 @@ test("older data in the place of newer sends no rule the owner has changed or pu
     const { texts, missing } = again.state();
     expect(texts.every(({ waits }) => waits)).toBe(true);
     // The newest document isn't in this data, and the page can say so.
-    expect(missing).toBe(true);
+    expect(missing).toEqual([extra.kind === "document" && `document:${extra.document}`]);
     // Saving one of them is a yes to that one alone.
     right(again.save(shared, set({ also: "Write short notes." })));
     expect(again.state().texts[0]).not.toHaveProperty("waits");
     expect(again.sent().state).toBe("waits");
     right(again.ask({ type: "use", seen: again.state().texts.map(({ digest }) => digest) }));
     expect(again.sent()).toMatchObject({ state: "there", shared: 2 });
-    expect(again.state().missing).toBe(false);
+    expect(again.state().missing).toEqual([]);
   } finally {
     again.store.close();
     rmSync(profile, { recursive: true, force: true });

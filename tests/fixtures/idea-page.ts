@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { IdeaDesk } from "./idea-desk";
 import { goTo, issuesView, ready, view } from "./nav";
+import type { RulesDesk } from "./rules-desk";
 
 /** When every desk below was last written to. */
 export const at = new Date(2026, 11, 23, 12);
@@ -14,6 +15,14 @@ export async function desk() {
     { configFile: false, logLevel: "error" },
   );
   return new module.IdeaDesk(at);
+}
+/** The same with the owner's rules for agents (B156). */
+export async function rulesDesk() {
+  const { module } = await runnerImport<typeof import("./rules-desk")>(
+    fileURLToPath(new URL("./rules-desk.ts", import.meta.url)),
+    { configFile: false, logLevel: "error" },
+  );
+  return new module.RulesDesk(at);
 }
 /** The app on a stubbed desktop that answers by the store's rules, journal of ideas included. */
 export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height: 900 }) {
@@ -33,7 +42,10 @@ export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height
   await page.exposeFunction("hubSettings", (input?: unknown) => d.settings(input ?? undefined));
   await page.exposeFunction("hubEntries", () => d.entries);
   await page.exposeFunction("hubPlan", (cmd: Parameters<IdeaDesk["journal"]>[0]) => d.journal(cmd));
-  await page.addInitScript(() => {
+  const rules = "rules" in d ? (d as RulesDesk) : undefined;
+  await page.exposeFunction("hubRules", (input: unknown) => rules?.rules(input));
+  await page.exposeFunction("hubRulesAt", () => rules?.ruleEntries.length);
+  await page.addInitScript((rules) => {
     const hub = window as unknown as Record<string, (input?: unknown) => Promise<unknown>>;
     let changes = 0;
     Object.assign(window, {
@@ -52,10 +64,14 @@ export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height
         usage: async () => 0,
         discover: async () => ({ kind: "watches", roots: [] }),
         inbox: async () => ({ state: { pending: [] } }),
-        access: async () => ({ grants: await hub.hubGrants?.(), events: [], changes }),
+        access: async () => ({
+          ...{ grants: await hub.hubGrants?.(), events: [], changes },
+          ...(rules ? { rules: await hub.hubRulesAt?.() } : {}),
+        }),
+        ...(rules ? { rules: (input: unknown) => hub.hubRules?.(input) } : {}),
       },
     });
-  });
+  }, !!rules);
   await page.setViewportSize(size);
   await page.goto("/");
   await ready(page);

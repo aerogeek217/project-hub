@@ -55,6 +55,10 @@ function nameOf(code: number) {
 const inEmoji =
   /(?<=\p{Extended_Pictographic})\uFE0F|(?<=[0-9#*])\uFE0F(?=\u20E3)|(?<=\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]?)\u200D(?=\p{Extended_Pictographic})/uy;
 
+/** What Unicode gives nobody to write with. A font draws it in its own way, or not at all. */
+const noCharacter = /\p{Noncharacter_Code_Point}/u;
+const hides = (char: string) => unseen.test(char) || noCharacter.test(char);
+
 export type TextPart = { text: string } | { hidden: string };
 /** The text in the order it stands, with each character that draws nothing apart, by its name. */
 export function shownParts(given: string): TextPart[] {
@@ -65,7 +69,7 @@ export function shownParts(given: string): TextPart[] {
     const code = text.codePointAt(i) ?? 0;
     const char = String.fromCodePoint(code);
     inEmoji.lastIndex = i;
-    if (char === "\n" || char === "\t" || !unseen.test(char) || inEmoji.test(text)) plain += char;
+    if (char === "\n" || char === "\t" || !hides(char) || inEmoji.test(text)) plain += char;
     else {
       if (plain) parts.push({ text: plain });
       plain = "";

@@ -6,6 +6,7 @@ import { expect, test } from "vitest";
 import { type RulesWrite, type RuleText, ruleLimits } from "../packages/contracts/rules";
 import { Conflict } from "../packages/core";
 import { shownParts, withoutHidden } from "../packages/core/hiddenText";
+import { ruleChanges } from "../packages/core/ruleChanges";
 import { documentsIn, RulesRefused, rulesIn, versionOf } from "../packages/core/rules";
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
@@ -182,6 +183,45 @@ test("a suggestion changes nothing before the owner's yes, and their no and thei
   ]);
   expect(refused(() => answer(two.id, true, 3))).toBe("answered");
   h.store.close();
+});
+
+test("a yes that comes late takes back nothing the owner has written since (B156)", async () => {
+  const h = await bench();
+  h.save();
+  const one = h.suggest({ version: 1, may: "- Varnish." });
+  h.save(shared, set({ ...boatyard, never: "- Never row alone." }));
+  const yes = { type: "answer", requestId: uuid(), suggestion: one.id, approve: true } as const;
+  h.store.saveRules({ ...yes, read: 2 });
+  expect(h.now()?.now.text).toEqual({
+    ...boatyard,
+    never: "- Never row alone.",
+    may: "- Varnish.",
+  });
+  h.store.close();
+});
+
+test("what differs stands line by line, with hidden characters by name (B156, security)", () => {
+  const before = set({ may: "- Sand.\n- Sweep.", also: "Be brief." });
+  const after = set({ may: "- Sand.\n- Sw\u200beep.\n- Paint.", also: "Be brief." });
+  const { fields, same, hidden } = ruleChanges(before, after);
+  expect([fields.map(({ label }) => label), same, hidden]).toEqual([
+    ...[["May do without asking"], ["Also"], 1],
+  ]);
+  expect(fields[0]?.was.map(({ mark }) => mark)).toEqual(["same", "taken"]);
+  expect(fields[0]?.is).toEqual([
+    { mark: "same", parts: [{ text: "- Sand." }] },
+    {
+      mark: "added",
+      parts: [{ text: "- Sw" }, { hidden: "zero-width space U+200B" }, { text: "eep." }],
+    },
+    { mark: "added", parts: [{ text: "- Paint." }] },
+  ]);
+  // The marks that Hub puts in while it compares can't come from the text itself.
+  const forged = ruleChanges(undefined, set({ may: "\uFDD0shown\uFDD1" }));
+  expect(forged.hidden).toBe(2);
+  expect(forged.fields[0]?.is[0]?.parts[1]).toEqual({ text: "shown" });
+  // Only a blank line between two others is a change too, and no line shows it.
+  expect(ruleChanges(set({ may: "a\nb" }), set({ may: "a\n\nb" })).fields[0]?.blank).toBe(true);
 });
 
 test("a suggestion has to be for the version that counts, say why, and change something (B156)", async () => {
