@@ -10,12 +10,14 @@ import {
   fieldNames,
   fieldText,
 } from "../../packages/core/projectFields";
-import { folderIs } from "../../packages/core/projectFolder";
+import { folderIs, labelsIn, swapLabels } from "../../packages/core/projectFolder";
+import { notBack } from "../../packages/core/projectRemoval";
 import { Artwork, type DraftCover, prepareCover } from "./Artwork";
 import { askProjects, submit, wholeProjects } from "./catalog";
 import { FolderStart } from "./FolderStart";
 import { Labels } from "./Labels";
 import { locationMessages } from "./Locations";
+import type { PutBack } from "./RemovedProjects";
 import { Config, Options } from "./Settings";
 import { type DetailName, SuggestDetails } from "./SuggestDetails";
 import { SureDialog } from "./SureDialog";
@@ -30,8 +32,10 @@ const errors = {
     "Nothing was saved. Check what you typed and that there's enough free disk space, then try again.",
   gone: "This project isn't in Hub any more, so nothing was saved. What you typed is still here to copy.",
 };
+const takenMaybeRemoved =
+  "Another project has those letters, or had them before. It may be one you removed. Choose different ones.";
 /** What Hub fills in from a folder. Where it recognises nothing it suggests no category. */
-const nothingFilled = { title: "", categories: "" };
+const nothingFilled = { title: "", category: "" };
 export function Editor({
   project: current,
   title: suggested,
@@ -39,6 +43,7 @@ export function Editor({
   saved,
   openProject,
   putBack,
+  removed,
 }: {
   project?: Project;
   /** A title to start from, such as a harness session name. Nothing else is copied. */
@@ -47,8 +52,10 @@ export function Editor({
   saved: (item: Project) => void;
   /** Opens the project that has the folder already (B145). */
   openProject: (id: string) => void;
-  /** Puts back the removed one that has it and opens that, or gives what to say when Hub couldn't. */
-  putBack: (id: string, title: string) => Promise<string | undefined>;
+  /** Puts back the removed one that has it and opens that, unless Hub couldn't. */
+  putBack: (id: string, title: string) => Promise<PutBack>;
+  /** Whether any project is out of Hub, which can have the letters the owner wants. */
+  removed: boolean;
 }) {
   const prefs = useContext(Config);
   // The project as it was when the form opened. Only what the owner changed since is written (B134).
@@ -100,13 +107,19 @@ export function Editor({
   const [, retype] = useState(0);
   const [folder, setFolder] = useState<ChosenFolder>();
   const [fresh, setFresh] = useState(false);
+  /** What Hub put into the form from the folder and the owner has left alone, so it goes with that. */
   const filled = useRef(nothingFilled);
+  /** The two as they are now, for a folder that takes the owner a while to choose. */
+  const mine = useRef({ title, categories });
+  mine.current = { title, categories };
   const folderAsks = useRef<HTMLButtonElement>(null);
   const [choosing, setChoosing] = useState(false);
   const undecided = !!folder && folderIs(folder) === "removed" && !fresh;
   /** The folder this project starts from, if it has one. */
   const from = folder && (fresh || folderIs(folder) === "free") ? folder : undefined;
   const [error, setError] = useState("");
+  /** What was wrong with a folder they chose, which stands where they chose it. */
+  const [trouble, setTrouble] = useState("");
   const [busy, setBusy] = useState(false);
   const retry = useRef({ body: "", id: "" });
   function typed(): Fields {
@@ -137,22 +150,38 @@ export function Editor({
     if (JSON.stringify(typed()) === JSON.stringify(first.current)) then();
     else ask({ then });
   }
-  /** Fills in what Hub has read, where the owner has typed nothing. */
+  /** Fills in what Hub has read, where the owner has nothing of their own. */
   function fill(next: typeof nothingFilled) {
     const had = filled.current;
-    const free = (now: string, before: string) => !now.trim() || now === before;
-    if (free(title, had.title)) setTitle(next.title);
-    if (free(categories, had.categories)) setCategories(next.categories);
-    filled.current = next;
+    const now = mine.current;
+    const title = !now.title.trim() || now.title === had.title ? next.title : "";
+    if (title || had.title) setTitle(title);
+    const labels = labelsIn(now.categories);
+    const own = labels.filter((one) => one !== had.category);
+    const free = !labels.length || own.length < labels.length;
+    const category = free && !own.includes(next.category) ? next.category : "";
+    setCategories(swapLabels(now.categories, [had.category], category ? [category] : []));
+    filled.current = { title, category };
     // None of it is theirs, so nothing they typed is lost when they leave.
-    const { title: named, categories: labels } = next;
     first.current &&= {
       ...first.current,
-      title: suggested || named,
-      categories: labelIds(prefs.categories, labels),
+      title: title || (suggested ?? ""),
+      categories: labelIds(prefs.categories, category),
     };
   }
+  /** What they type is theirs from then on, also when it is what Hub had put there. */
+  function typeTitle(next: string) {
+    filled.current = { ...filled.current, title: "" };
+    setTitle(next);
+  }
+  function chooseCategories(next: string) {
+    if (!labelsIn(next).includes(filled.current.category))
+      filled.current = { ...filled.current, category: "" };
+    setCategories(next);
+  }
   function start(next: ChosenFolder, anew = false) {
+    held.current = next.id;
+    setTrouble("");
     setFolder(next);
     setFresh(anew);
     const kind = classify(next.signals);
@@ -160,25 +189,53 @@ export function Editor({
       anew || folderIs(next) === "free"
         ? {
             title: next.title,
-            categories: kind === "General" ? "" : display(prefs.categories, kind),
+            category: kind === "General" ? "" : display(prefs.categories, kind),
           }
         : nothingFilled,
     );
   }
+  /** The folder Hub has for this form, which it forgets once the owner is done with it (B145). */
+  const held = useRef<string>(undefined);
+  function forget() {
+    const folder = held.current;
+    held.current = undefined;
+    // There is nothing to do when Hub didn't hear it: the next folder takes that one's place.
+    if (folder) void askProjects({ type: "drop", folder }).catch(() => {});
+  }
+  const leaving = useRef(forget);
+  leaving.current = forget;
+  useEffect(() => () => leaving.current(), []);
   function drop() {
+    forget();
+    setTrouble("");
     setFolder(undefined);
     setFresh(false);
     fill(nothingFilled);
   }
   async function chooseFolder() {
     setError("");
+    setTrouble("");
     setChoosing(true);
-    await sending(async () => {
-      const reply = await askProjects({ type: "folder" });
-      if (reply.type === "folder") start(reply.folder);
-      else if (reply.type === "problem") setError(locationMessages[reply.problem]);
-    }, "Hub couldn't open the window to choose a folder. Try again.");
+    await sending(
+      async () => {
+        const reply = await askProjects({ type: "folder" });
+        if (reply.type === "folder") start(reply.folder);
+        else if (reply.type === "problem") setTrouble(locationMessages[reply.problem]);
+      },
+      () => setTrouble("Hub couldn't open the window to choose a folder. Try again."),
+    );
     setChoosing(false);
+  }
+  /** Puts back the project that has the folder, which opens then. */
+  async function bringBack(id: string, title: string) {
+    setTrouble("");
+    await sending(
+      async () => {
+        const { ok, text } = await putBack(id, title);
+        if (!ok) setTrouble(text);
+      },
+      () => setTrouble(notBack(title)),
+    );
   }
   /** What a field holds, and another text for it, as suggestions need them (B146). */
   function holds(name: DetailName) {
@@ -199,7 +256,7 @@ export function Editor({
     const { now, names } = clash;
     for (const name of names) {
       const field = form.current?.elements.namedItem(name);
-      if (name === "title") setTitle(now.title);
+      if (name === "title") typeTitle(now.title);
       else if (name === "cover") {
         setDraft(undefined);
         setCover(now.cover);
@@ -215,6 +272,7 @@ export function Editor({
     if (undecided) return folderAsks.current?.focus();
     const fields = typed();
     setError("");
+    setTrouble("");
     if (base && current) return void saveChanges(base, current, fields);
     // It went out of Hub while the owner had it open, and this is no new project.
     if (base) return setError(errors.gone);
@@ -233,9 +291,12 @@ export function Editor({
         ? started(await askProjects({ type: "start", folder: from.id, change: parsed.data, jpeg }))
         : await submit(parsed.data, jpeg);
       if (response?.ok) saved(response.project);
-      else if (response) setError(errors[response.reason]);
+      else if (response) setError(said(response.reason));
     });
   }
+  /** Letters that no page shows can be those of a project they removed. */
+  const said = (reason: keyof typeof errors) =>
+    reason === "taken" && removed ? takenMaybeRemoved : errors[reason];
   /** What came of a project that starts from a folder, unless that is about the folder itself. */
   function started(reply: ProjectsResult) {
     if (reply.type === "started") return reply.result;
@@ -263,7 +324,7 @@ export function Editor({
         changed.cover ? draft?.jpeg : undefined,
       );
       if (response.ok) return saved(response.project);
-      if (response.reason !== "clash") return setError(errors[response.reason]);
+      if (response.reason !== "clash") return setError(said(response.reason));
       read.current = response.now;
       const now = details(response.now);
       // They have seen it now, so the next save writes over it.
@@ -273,13 +334,16 @@ export function Editor({
   }
   async function sending(
     send: () => Promise<void>,
-    failed = "Hub couldn't confirm that this was saved. Try again, or close this and look at the project.",
+    failed = () =>
+      setError(
+        "Hub couldn't confirm that this was saved. Try again, or close this and look at the project.",
+      ),
   ) {
     setBusy(true);
     try {
       await send();
     } catch {
-      setError(failed);
+      failed();
     } finally {
       setBusy(false);
     }
@@ -315,14 +379,13 @@ export function Editor({
           <FolderStart
             folder={folder}
             fresh={fresh}
+            problem={trouble}
             busy={busy}
             asks={folderAsks}
             choose={() => void chooseFolder()}
             drop={drop}
             open={(id) => leave(() => openProject(id))}
-            putBack={(id, title) =>
-              leave(() => void sending(async () => setError((await putBack(id, title)) ?? "")))
-            }
+            putBack={(id, title) => leave(() => void bringBack(id, title))}
             startFresh={() => folder && start(folder, true)}
           />
         )}
@@ -366,7 +429,7 @@ export function Editor({
             value={title}
             required
             maxLength={160}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => typeTitle(e.target.value)}
             placeholder="Give your project a name"
           />
         </label>
@@ -406,6 +469,7 @@ export function Editor({
           <SuggestDetails
             projectId={p?.id}
             folder={from?.id}
+            chosen={folder?.id}
             title={title}
             read={holds}
             write={write}
@@ -417,7 +481,7 @@ export function Editor({
             label="Categories"
             rows={prefs.categories}
             value={categories}
-            change={setCategories}
+            change={chooseCategories}
           />
           <Labels name="tags" label="Tags" rows={prefs.tags} value={tags} change={setTags} />
         </div>

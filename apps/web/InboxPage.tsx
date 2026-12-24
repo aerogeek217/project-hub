@@ -142,6 +142,8 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
   openWorkSessions: (p: Project) => void;
   openAgents: () => void;
   newProject: () => void;
+  /** The projects that are out of Hub, when there are any (B145). */
+  removed: (() => void) | undefined;
   /** The row that shows now, which Back opens again after the owner has been elsewhere. */
   keep: (id: string | undefined) => void;
   /** Hub opened on this page by itself, so for the row that shows then it asks GitHub nothing (B67). */
@@ -228,6 +230,7 @@ export function InboxPage({
   openWorkSessions,
   openAgents,
   newProject,
+  removed,
   keep,
   start,
   id,
@@ -1189,6 +1192,7 @@ export function InboxPage({
       showAll={showRest}
       openAgents={openAgents}
       newProject={projects.length ? undefined : newProject}
+      removed={removed}
     />
   );
   return (
@@ -1294,23 +1298,35 @@ function Empty({
   showAll,
   openAgents,
   newProject,
+  removed,
 }: {
   outside: number;
   showAll: () => void;
   openAgents: () => void;
   /** Only while there are no projects. */
   newProject: (() => void) | undefined;
+  /** Only while there are removed ones, which the owner can put back. */
+  removed: (() => void) | undefined;
 }) {
   if (newProject && !outside)
     return (
       // The desktop smoke test waits for this marker on a new, empty catalog.
       <div className="ip-empty" data-empty="local">
-        <h2>No projects yet</h2>
-        <p>A title is all a project needs. What your agents ask you will show up here.</p>
+        <h2>{removed ? "You have no projects in Hub" : "No projects yet"}</h2>
+        <p>
+          {removed
+            ? "Start one, or put a removed one back."
+            : "A title is all a project needs. What your agents ask you will show up here."}
+        </p>
         <div className="actions">
           <button type="button" className="primary" onClick={newProject}>
             New project
           </button>
+          {removed && (
+            <button type="button" onClick={removed}>
+              Removed projects
+            </button>
+          )}
         </div>
       </div>
     );

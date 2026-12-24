@@ -12,6 +12,7 @@ import { Said } from "./Said";
 export function FolderStart({
   folder,
   fresh,
+  problem,
   busy,
   asks,
   choose,
@@ -23,6 +24,8 @@ export function FolderStart({
   folder: ChosenFolder | undefined;
   /** The owner starts a new project with the folder of one they removed. */
   fresh: boolean;
+  /** Why another folder couldn't be used, or this one's project not put back. */
+  problem: string;
   busy: boolean;
   /** The first thing to press where Hub asks about the folder, for Create project to lead to. */
   asks: RefObject<HTMLButtonElement | null>;
@@ -64,12 +67,19 @@ export function FolderStart({
       Choose another folder
     </button>
   );
+  // Right under the button they pressed, since the form is longer than the window (W27).
+  const wrong = problem && (
+    <p role="alert" className="folder-problem">
+      <Said text={problem} />
+    </p>
+  );
   if (!folder || state === "none")
     return (
       <div className="folder-start" ref={box}>
         <button type="button" className="soft" disabled={busy} onClick={find}>
           <Folder size={16} aria-hidden="true" /> Start from a folder on this computer
         </button>
+        {wrong}
       </div>
     );
   const path = (
@@ -88,6 +98,7 @@ export function FolderStart({
           </button>
           {another}
         </div>
+        {wrong}
       </section>
     );
   return (
@@ -126,6 +137,7 @@ export function FolderStart({
           </button>
         )}
       </div>
+      {wrong}
     </section>
   );
 }
