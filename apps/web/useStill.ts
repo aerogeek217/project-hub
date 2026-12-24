@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useReducer, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useReducer, useRef } from "react";
 
 /** The owner isn't reading any more once they have touched nothing for this long. */
 export const quietMs = 60_000;
@@ -80,7 +80,8 @@ export function useStill<T>(
   const anew = had.current !== now && value === now && !(reads && by.same(had.current, now));
   const turns = useRef(0);
   const turn = turns.current + Number(anew);
-  useEffect(() => {
+  // Before anything can be pressed. Later, it would undo a `show` that came first.
+  useLayoutEffect(() => {
     had.current = value;
     turns.current = turn;
   });

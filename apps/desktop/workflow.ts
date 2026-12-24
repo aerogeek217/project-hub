@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 import { type Me, type Told, told } from "../../packages/contracts/crew";
 import {
   type Run,
@@ -13,11 +14,16 @@ import {
 import { keptTold, toldAlready, withTold } from "../../packages/core/crew";
 import { keptRuns, withReport } from "../../packages/core/runs";
 
+/** How often the time is written down for an access that goes on calling. */
+export const heardEvery = 5 * 60 * 1000;
+/** By the ID Hub gave the access, with the time in milliseconds and nothing else. */
+const heardTimes = z.record(z.uuid(), z.number().int().nonnegative());
+
 /**
  * What the owner switched on for working with agents, the runs reported to Hub (B116 to B118,
- * ADR 0065) and what agents say of themselves (B130). Each is a file of this device's profile,
- * and none is in the catalog. A file that can't be read counts as nothing: every setting is
- * then off.
+ * ADR 0065), what agents say of themselves (B130) and when Hub last heard from each remembered
+ * access (B89). Each is a file of this device's profile, and none is in the catalog. A file that
+ * can't be read counts as nothing: every setting is then off, and nobody was heard from.
  */
 export function workflowStore({
   profile,
@@ -34,6 +40,7 @@ export function workflowStore({
   const settingsFile = join(profile, "workflow-v1.json");
   const runsFile = join(profile, "runs-v1.json");
   const crewFile = join(profile, "crew-v1.json");
+  const heardFile = join(profile, "heard-v1.json");
   const read = (path: string): unknown => {
     if (readOnly) return undefined;
     try {
@@ -61,6 +68,8 @@ export function workflowStore({
   let runs: Run[] = list.success ? list.data : [];
   const words = told.array().safeParse(read(crewFile) ?? []);
   let crew: Told[] = words.success ? keptTold(words.data, now()) : [];
+  const times = heardTimes.safeParse(read(heardFile) ?? {});
+  let heard: Record<string, number> = times.success ? times.data : {};
   /** When a sign of life was last written to the disk. Between those it is only in memory. */
   let written = 0;
   const tell = (
@@ -125,6 +134,32 @@ export function workflowStore({
     },
     /** Keeps what an agent says of itself. What it leaves out stays. */
     tell,
+    /**
+     * When Hub last heard from a remembered access, before it was opened now. The clock can have been
+     * set back since. Then a time that is still to come says nothing, but for one so close that it was
+     * just now.
+     */
+    heardAt(id: string): number | undefined {
+      const at = Object.hasOwn(heard, id) ? heard[id] : undefined;
+      if (at === undefined || at - now() > heardEvery) return undefined;
+      return Math.min(at, now());
+    },
+    /** Writes down when Hub heard from some of them. How often is up to whoever hears them. */
+    keepHeard(times: Record<string, number>) {
+      const next = { ...heard, ...times };
+      write(heardFile, next);
+      heard = next;
+    },
+    /** For those the owner took the access from. A time that can't be removed belongs to nobody. */
+    forgetHeard(ids: readonly string[]) {
+      if (!ids.some((id) => Object.hasOwn(heard, id))) return;
+      heard = Object.fromEntries(Object.entries(heard).filter(([id]) => !ids.includes(id)));
+      try {
+        write(heardFile, heard);
+      } catch {
+        // It goes with the next one that is written.
+      }
+    },
   };
 }
 export type WorkflowStore = ReturnType<typeof workflowStore>;

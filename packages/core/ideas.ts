@@ -3,6 +3,7 @@ import type { PlanningEntry } from "../contracts/planning";
 import type { Item, WorkEvent } from "../contracts/work";
 import { details } from "./index";
 import { itemKeys, itemNumbers, namesIn, prefixesOf } from "./keys";
+import { anyStandard } from "./levels";
 import { conversation, type Ended } from "./planning";
 import type { Author } from "./requests";
 import { facts } from "./rollup";
@@ -225,7 +226,7 @@ export function ideaList(projects: readonly Project[], entries: PlanningEntry[])
     for (const item of items.values()) {
       if (waitsInTriage(item) && originOf(item) === "idea") {
         // Whose an idea is depends on neither the level nor who is there.
-        if (decides(project, item, items, undefined, undefined) === "owner") waiting++;
+        if (decides(project, item, items, anyStandard, undefined) === "owner") waiting++;
         else unsorted++;
       }
       if (item.suggestion !== "parked") continue;

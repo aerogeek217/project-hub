@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { AccessState } from "../../packages/contracts/clients";
 import type { PendingRequest } from "../../packages/contracts/inbox";
@@ -24,12 +24,14 @@ import type { AgentView } from "./ClientAccess";
 import { keptAs, useKept } from "./DiscussionForm";
 import { KeepsSize } from "./KeepsSize";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
+import { Config } from "./Settings";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { AfterLine } from "./Triage";
 import { age } from "./time";
 import { useSame } from "./useCrew";
 import { useInSight } from "./useInSight";
 import { useStill } from "./useStill";
+import { Connected } from "./Waiting";
 import "./agentsPage.css";
 
 /**
@@ -82,6 +84,8 @@ const overviewShows = {
 export function AgentsPage(props: AgentsPageProps) {
   const { crumbs, projects, choice, showAll, access, crew, pending, sessions, now } = props;
   const { priorities, rank, keep } = props;
+  const { review } = useContext(Config);
+  const there = useContext(Connected);
   const [order, setOrder] = useKept<AgentOrder>("agents:order", "stuck");
   const place = usePlace(props.id, overview);
   const { narrow, here = overview, showsPane, showsList } = place;
@@ -217,7 +221,10 @@ export function AgentsPage(props: AgentsPageProps) {
     };
     // The Inbox has it under the same ID, and says there what it is in the same words (B139).
     const waits = place && inboxRows({ ...within, now }).find(({ id }) => id === place.id);
-    const answer = place && { ...place, is: waits && whatItIs(waits.opens) };
+    const answer = place && {
+      ...place,
+      is: waits && whatItIs(waits.opens, { standard: { review, now }, there }),
+    };
     if (row.session)
       return <SessionPane {...common} row={row} session={row.session} answer={answer} />;
     if (!row.agent) return null;

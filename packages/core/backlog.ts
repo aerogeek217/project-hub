@@ -163,7 +163,7 @@ export function barWords(
       case "reserved":
         return { text: `Changes the same files as ${names}` };
       default: {
-        const plan = planWaits(p, item, items, standard) ?? "needed";
+        const plan = planWaits(p, item, items, { review: standard, now }) ?? "needed";
         return { text: planLines[plan], ...(plan === "waiting" ? { wait: true } : {}) };
       }
     }

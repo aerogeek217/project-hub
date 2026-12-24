@@ -28,6 +28,7 @@ import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import { goesBy } from "./fixtures/levels";
 import {
   type As,
   bench,
@@ -588,7 +589,7 @@ test("moved to a part where the owner checks, work stays whose it was in a proje
     make(b, id);
     const reads = () => {
       const reader = { agent: as.agent ?? "", client: as.client, full: true, now: now.getTime() };
-      return agentSays(b.state.p, b.item(id), workspace(b.state.p).items, undefined, reader) ?? "";
+      return agentSays(b.state.p, b.item(id), workspace(b.state.p).items, goesBy(), reader) ?? "";
     };
     expect(refusal(tries(b, id, as)).why, name).toMatch(why);
     // Moved first, or moved and closed in one write, and it is told so before it tries.
@@ -667,7 +668,7 @@ test("a Review that names another grant of the session that did the work says ho
     ).toEqual({ reason: "forbidden", why: itsOwnWords });
   const reader = { agent: "Boss", client: boss.client, full: true, now: now.getTime() };
   const { items } = workspace(b.state.p);
-  expect(agentSays(b.state.p, b.item(id), items, undefined, reader)).toBe(itsOwnWords);
+  expect(agentSays(b.state.p, b.item(id), items, goesBy(), reader)).toBe(itsOwnWords);
   expect(itsOwnWords.length).toBeLessThan(200);
   // Anybody else hears no more than before, and the way out it names is one.
   expect(refusal(() => close(b, id, other, { request }))).toEqual({ reason: "forbidden" });
@@ -691,7 +692,7 @@ test("an agent that had a hand in it is nobody to review it first", () => {
   const id = b.act(issue("Trim the oscillator", { reviewer: { kind: "Agent", name: "Third" } }));
   const inspect = () => {
     const reader = { agent: "Coordinator", client: lead.client, full: true, now: now.getTime() };
-    return agentSays(b.state.p, b.item(id), workspace(b.state.p).items, undefined, reader);
+    return agentSays(b.state.p, b.item(id), workspace(b.state.p).items, goesBy(), reader);
   };
   b.move(id, { stage: "Doing" });
   expect(inspect()).toMatch(/^This names Third to review it first/);
@@ -825,7 +826,7 @@ test("what an agent left to the owner no agent closes, and it says who did", () 
   const b = delegated();
   const says = (id: string, as = mate) => {
     const reader = { agent: as.agent ?? "", client: as.client, full: true, now: now.getTime() };
-    return agentSays(b.state.p, b.item(id), workspace(b.state.p).items, undefined, reader);
+    return agentSays(b.state.p, b.item(id), workspace(b.state.p).items, goesBy(), reader);
   };
   const kept = (id: string, why: string) => {
     for (const as of [mate, other, bare]) {
@@ -973,7 +974,7 @@ test("a coordinator closes, returns or hands over what waits, and the next one h
   // Handed over by one that couldn't tell, it is in nobody's queue any more.
   expect(row(b, three.id, mate)).toBeUndefined();
   expect(
-    agentSays(b.state.p, b.item(three.id), workspace(b.state.p).items, undefined, {
+    agentSays(b.state.p, b.item(three.id), workspace(b.state.p).items, goesBy(), {
       agent: "Coordinator",
       client: mate.client,
       full: true,
@@ -1052,9 +1053,10 @@ test("the owner accepts what waits for a coordinator by its request, over the wo
   const extra = { id: crypto.randomUUID(), title: "Tune it by ear" };
   for (const more of [{ followUps: [extra] }, { closes: [extra.id] }])
     expect(refusal(() => close(b, id, owner, { request, ...more })).reason).toBe("invalid");
-  // A second Review that waits goes with it. That one is the named agent's to answer.
+  // A second Review that waits goes with it. The owner may answer either, by the same rule (B89).
   const second = b.act({ type: "ask", id, kind: "review", for: "Third" } as WorkInput, lead);
-  expect(refusal(() => close(b, id, owner, { request: second })).reason).toBe("invalid");
+  const more = { request: second, followUps: [extra] };
+  expect(refusal(() => close(b, id, owner, more)).reason).toBe("invalid");
 
   // Drawn for a spot check, if it were an agent's.
   b.state.pick = true;
@@ -1460,9 +1462,9 @@ test("every coordinator finds what waits in its queue, with what to do, and nobo
   const { p } = b.state;
   for (const as of [lead, worker, other]) {
     const reader = { agent: as.agent ?? "", client: as.client, full: true, now: now.getTime() };
-    const says = agentSays(p, b.item(id), workspace(p).items, undefined, reader);
+    const says = agentSays(p, b.item(id), workspace(p).items, goesBy(), reader);
     expect(row(b, id, as)?.review).toMatchObject({ says });
-    expect(waitsFor(p, b.item(id), workspace(p).items, undefined, reader)?.says).toBe(says);
+    expect(waitsFor(p, b.item(id), workspace(p).items, goesBy(), reader)?.says).toBe(says);
   }
   for (const says of Object.values(waitsSays)) expect(says.length).toBeLessThan(200);
 });

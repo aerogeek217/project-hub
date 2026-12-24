@@ -36,10 +36,18 @@ import { agentGuide } from "./guide";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { claimWaits, levelFor, planOn, planWaits } from "./levels";
+import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
 import { inactiveStatuses, nextPage, nextRows, rankBy } from "./next";
 import { isPlan, planAsk, planWords } from "./plans";
-import { isCheck, isSpot, openOn, type Request, requestRef, requests } from "./requests";
+import {
+  forCoordinator,
+  isCheck,
+  isSpot,
+  openOn,
+  type Request,
+  requestRef,
+  requests,
+} from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import {
   citedKeys,
@@ -89,7 +97,7 @@ import {
   workAbove,
   workspace,
 } from "./work";
-import { openSession, projectSessions, sessionClock } from "./workSession";
+import { openPackage, openSession, projectSessions, sessionClock } from "./workSession";
 export interface Owner extends DiscussionShelf {
   get(id: string): Project | undefined;
   /**
@@ -479,7 +487,7 @@ function canStart(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   { blockedBy: unmet, hold, reservedBy: taken, timeGate: closed }: ReturnType<typeof readiness>,
 ) {
   if (item.stage !== "To do" && item.stage !== "Doing") return false;
@@ -657,6 +665,7 @@ function sessionNow(p: Project, now = new Date()) {
   const s = [...projectSessions(p).values()].at(-1);
   if (!s) return {};
   const { phase, left } = sessionClock(s, now);
+  const work = openPackage(p, now.getTime());
   return {
     workSession: {
       id: s.id,
@@ -670,10 +679,19 @@ function sessionNow(p: Project, now = new Date()) {
             minutesLeft: Math.floor(left / 60_000),
             objectives: s.objectives,
             coordinator: s.coordinator,
+            // The work whose level and coordinator it sets, until it ends (B138).
+            ...(work?.session === s.id
+              ? { package: { level: work.level, items: work.items.map((id) => keyOf(p, id)) } }
+              : {}),
           }
         : {}),
     },
   };
+}
+/** The one agent that closes what others finish, for a row that says nothing of the level (B138). */
+function closerOf(...of: Parameters<typeof toldOf>) {
+  const { coordinator } = toldOf(...of);
+  return coordinator === undefined ? {} : { coordinator };
 }
 /** How one worker's hold on an item ended. Never the grant behind it. */
 function endOf(p: Project, { worker, session, ended }: Stint, note = false) {
@@ -703,12 +721,7 @@ function timing(p: Project, item: Item | undefined, now = new Date()) {
   return { assignment: { ...rest, for: item.assignee, ...(end ? { stopped: end } : {}) } };
 }
 /** The whole assignment: also its terms, the note it stopped with and who has held the item (PH-3). */
-function wholeAssignment(
-  p: Project,
-  item: Item | undefined,
-  standard: ReviewSetting | undefined,
-  now = new Date(),
-) {
+function wholeAssignment(p: Project, item: Item | undefined, standard: Standard, now = new Date()) {
   const clock = item && assignmentClock(p, item, now);
   const a = item?.assignment;
   if (!clock || !item || !a) return {};
@@ -1034,6 +1047,8 @@ export function dispatch(
     };
   };
   /** Who could decide what is in triage, such as this one (B64). */
+  /** How much the owner checks by default, and the time, which a level goes by as well (B138). */
+  const standards = (now = Date.now()): Standard => ({ review: db.preferences().review, now });
   const there = () => withAsker(db.there?.(), { agent: creator.name, client, full: !!grant.full });
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
   const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
@@ -1184,7 +1199,7 @@ export function dispatch(
         ok: true,
         requestId,
         ...written(updated, requestId),
-        ...filed(updated, requestId, db.preferences().review, there()),
+        ...filed(updated, requestId, standards(), there()),
         ...citedKeys(updated, workspace(updated).items.get(requestId)),
       };
     }
@@ -1259,7 +1274,7 @@ export function dispatch(
         ok: true,
         requestId,
         ...written(updated, requestId),
-        ...filed(updated, requestId, db.preferences().review, there()),
+        ...filed(updated, requestId, standards(), there()),
       };
     }
     if (operation === "requirements") {
@@ -1377,14 +1392,13 @@ export function dispatch(
       // What a check of whole requirements found wanting, with the owner's note (B62).
       const back = ready.returned;
       // How much the owner checks here, and what that means for this agent (B63).
-      const { review: standard } = db.preferences();
-      const level = levelFor(p, item, items, standard);
+      const standard = standards();
       const caller = {
         agent: creator.name,
         client,
         full: !!grant.full,
         there: there(),
-        now: Date.now(),
+        now: standard.now,
       };
       const plan = planOn(p, item, items, standard);
       const says = agentSays(p, item, items, standard, caller);
@@ -1400,7 +1414,7 @@ export function dispatch(
         description: item.description,
         stage: item.stage,
         ...placing(p, item, numbers),
-        ...(level ? { level } : {}),
+        ...toldOf(p, item, items, standard),
         ...(says ? { levelSays: says } : {}),
         // How it stands with the plan the owner approves before work starts there (B63).
         ...(plan ? { plan: plan.state } : {}),
@@ -1441,7 +1455,7 @@ export function dispatch(
       const last = lastLeaseEvents(p);
       const sentBack = returned(p);
       const offset = operations.list.parse(payload).offset ?? 0;
-      const { review: standard } = db.preferences();
+      const standard = standards();
       const present = there();
       const rows = [...items.values()].slice(offset, offset + 25).map((item) => ({
         kind: item.kind,
@@ -1455,6 +1469,7 @@ export function dispatch(
         ...readiness(p, item, items, numbers, sentBack),
         ...citedKeys(p, item),
         ...inTriage(standingOf(p, item, items, standard, present)),
+        ...closerOf(p, item, items, standard),
         ...holding(item, client, last),
         ...timing(p, item),
       }));
@@ -1522,19 +1537,20 @@ export function dispatch(
       for (const a of db.acknowledgements?.(projectId) ?? [])
         dealt.set(a.event, [...(dealt.get(a.event) ?? []), a]);
       const by = (e: FeedEvent) => dealt.get(e.event) ?? [];
-      const standard = db.preferences().review;
-      const found = feedNow(p, standard, db.there?.()).filter(
+      const now = new Date();
+      const standard = standards(now.getTime());
+      const reads = grant.full ? { agent: creator.name, client } : undefined;
+      const found = feedNow(p, standard, db.there?.(), reads).filter(
         (e) =>
           e.event > from &&
           (progress || e.kind !== "progress") &&
-          (!mine || e.to === creator.name) &&
+          (!mine || e.to === creator.name || e.also === creator.name) &&
           (!waiting || (e.state === "waiting" && !by(e).some((a) => a.agent === creator.name))),
       );
       const page = found.slice(0, feedPage);
       const more = found.length > page.length;
       const { items } = workspace(p);
       const numbers = itemNumbers(p);
-      const now = new Date();
       // About the agent the open work session names, or else about whoever reads (PH-8).
       const named = openSession(projectSessions(p), now)?.coordinator;
       const to = named?.kind === "Agent" ? named.name : creator.name;
@@ -1542,7 +1558,7 @@ export function dispatch(
       const delivery: Delivery = (all) =>
         all.some((a) => a.agent === to) ? "acknowledged" : reachable ? "queued" : "unavailable";
       const kept = db.alertAcknowledgements?.(projectId) ?? [];
-      const alerts = alertsOf(p, now, standard, lead)
+      const alerts = alertsOf(p, now, standard.review, lead)
         .filter((a) => !mine || a.to === creator.name)
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
@@ -1581,7 +1597,7 @@ export function dispatch(
       const now = new Date();
       const id = session ?? endedSessions(p, now)[0]?.id;
       const h = id ? closingHandoff(p, id, now) : null;
-      const { review } = db.preferences();
+      const review = standards(now.getTime());
       if (!h) {
         const open = !!id && projectSessions(p).has(id);
         return fail(
@@ -1898,7 +1914,7 @@ export function dispatch(
         ok: true,
         requestId,
         ...written(updated, id),
-        ...triageReply(updated, asker, db.preferences().review),
+        ...triageReply(updated, asker, standards()),
       };
     }
     if (operation === "groom") {
@@ -2056,8 +2072,8 @@ export function dispatch(
     const opened = operation === "review" ? requests(result).get(requestId) : undefined;
     const sent = workspace(result).items.get(id);
     // One that waits for a coordinator says how to go on if nobody else would come (B63).
-    const { review: standard } = db.preferences();
-    const caller = { agent: creator.name, client, now: Date.now() };
+    const standard = standards();
+    const caller = { agent: creator.name, client, now: standard.now };
     const waits =
       opened && sent && grant.full
         ? waitsFor(result, sent, workspace(result).items, standard, caller)
@@ -2072,6 +2088,10 @@ export function dispatch(
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).
       ...(operation === "claim" ? wholeAssignment(now, current, standard) : timing(now, current)),
       ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
+      // Which coordinator it waits for, where the owner chose one (B138).
+      ...(opened && sent && forCoordinator(opened)
+        ? closerOf(result, sent, workspace(result).items, standard)
+        : {}),
       ...(waits ? { says: waits.says } : {}),
       // What the work is linked to now, or that nobody reads what the review said of it (B62).
       ...(reports

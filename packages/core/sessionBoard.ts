@@ -110,9 +110,10 @@ function rowOf(
   session: WorkSession,
   item: Item,
   now: Date,
-  standard: ReviewSetting | undefined,
+  review: ReviewSetting | undefined,
 ): BoardRow {
   const { items } = workspace(p);
+  const standard = { review, now: now.getTime() };
   const timed = item.assignment?.session === session.id;
   const clock = (timed && assignmentClock(p, item, now)) || null;
   const holds = clock?.workers ?? stints(p, item.id, now);

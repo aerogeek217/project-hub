@@ -1,13 +1,16 @@
 import type { Project } from "../contracts";
 import type { RequirementEvent } from "../contracts/requirements";
-import type { Item, ReviewSetting, WorkEvent } from "../contracts/work";
+import type { Item, WorkEvent } from "../contracts/work";
 import { waitsForWorker } from "./assignments";
+import { namedGoes } from "./coordinators";
 import { author } from "./index";
+import { levelOf, type Standard } from "./levels";
 import { isPlan } from "./plans";
-import { isSpot, type Request, requests } from "./requests";
+import { forCoordinator, isSpot, ledItself, type Request, requests } from "./requests";
 import { agentTasks, perProject, setAside, sortedByHub } from "./tiers";
-import type { There } from "./trail";
+import { type There, withAsker } from "./trail";
 import { decides } from "./triage";
+import { namesOn } from "./waits";
 import { workspace } from "./work";
 
 /**
@@ -57,6 +60,8 @@ type Happened = {
    * owner's here. Whether a coordinator may decide on it changes with no entry: see `feedNow`.
    */
   to: string | null;
+  /** The agent the owner chose to close work, which needn't wait for the one this is for (B138). */
+  also?: string;
   /** The request it opened, or the question it answered. */
   request?: string;
   state: "waiting" | "settled" | "info";
@@ -256,16 +261,38 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
  * The same with whom each report and idea in triage waits for now: nobody in particular when any
  * coordinator may sort it, or when nobody is there to (B129). It goes by the level where it is, by
  * what is with the owner and by who with full access is there, so it is worked out each time (B64).
+ * And a check that waits for a coordinator waits for the one the owner chose, by name (B138): they
+ * may choose another at any time, and a work session sets it only until it ends. A review by an
+ * agent that was asked to look first is that one's `also`, unless it did the work itself. Where they
+ * chose nobody and Hub hasn't heard from that agent for hours, any other may do it, or else the
+ * owner has to (B89). `reader` is the agent with full access that asks, which is there itself.
  */
 export function feedNow(
   p: Project,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   there: There | undefined,
+  reader?: { agent: string; client: string },
 ): readonly FeedEvent[] {
   const { items } = workspace(p);
+  const known = there && reader ? withAsker(there, { ...reader, full: true }) : there;
   return feedEvents(p).map((e) => {
-    if (e.state !== "waiting" || !("until" in e) || e.until !== "triaged") return e;
+    if (e.state !== "waiting" || !("until" in e)) return e;
     const item = items.get(e.about);
+    if (e.until === "checked") {
+      const asked = e.request ? requests(p).get(e.request) : undefined;
+      if (!item) return e;
+      const { coordinator } = levelOf(p, item, items, standard);
+      if (coordinator === undefined) {
+        // One that Hub hasn't heard from for hours isn't waited for (B89).
+        const waits = !!e.to && e.to !== owner && namesOn(p, item).length > 0;
+        const goes = waits ? namedGoes(p, item, items, standard, known) : "named";
+        return goes === "named" ? e : { ...e, to: goes ? null : owner };
+      }
+      if (asked?.kind !== "review") return e;
+      if (forCoordinator(asked)) return { ...e, to: coordinator };
+      return ledItself(p, item, coordinator) ? e : { ...e, also: coordinator };
+    }
+    if (e.until !== "triaged") return e;
     const who = item && decides(p, item, items, standard, there);
     return who && who !== "owner" ? { ...e, to: null } : e;
   });

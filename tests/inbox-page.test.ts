@@ -24,6 +24,7 @@ import { lineChanges, planChanges } from "../packages/core/planChanges";
 import { planAsk, planChoice } from "../packages/core/plans";
 import { requests } from "../packages/core/requests";
 import { triageRows } from "../packages/core/triagePage";
+import { goesBy } from "./fixtures/levels";
 import { asBuilder, bench, issue, thereWhen } from "./fixtures/requirements";
 import { TriageDesk } from "./fixtures/triage-desk";
 
@@ -93,7 +94,7 @@ function read(d: TriageDesk, more: Partial<InboxInput> = {}): InboxInput {
     projects,
     now: ms(0),
     standard,
-    triage: triageRows(projects, { standard, there: thereWhen(d.connected) }),
+    triage: triageRows(projects, { standard: goesBy(standard), there: thereWhen(d.connected) }),
     left: leftWaiting(projects, { standard, coordinator: d.connected, now: ms(0) }),
     ...more,
   };
@@ -225,7 +226,7 @@ test("what counts is what Needs you counts today, under the same IDs", () => {
   // With no coordinator, or before Hub knows of one, what agents report is the owner's to answer.
   // What they suggest is not (B129).
   for (const there of [[], undefined]) {
-    const triage = triageRows(d.projects(), { standard: undefined, there });
+    const triage = triageRows(d.projects(), { standard: goesBy(), there });
     same({ ...input, triage });
     expect(inboxCount(inboxRows({ ...input, triage }))).toBe(15);
   }

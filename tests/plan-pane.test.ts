@@ -17,6 +17,7 @@ import {
 import { planAsk, planChoice } from "../packages/core/plans";
 import { type Request, requests } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
+import { goesBy } from "./fixtures/levels";
 import { asBuilder, asCoordinator, bench, issue, now } from "./fixtures/requirements";
 import { said } from "./fixtures/said";
 
@@ -73,11 +74,11 @@ function planning(key?: string) {
       }
     });
   const pane = (request: string, level?: ReviewLevel) => {
-    const words = planPane(b.state.p, read(request), level && { level });
+    const words = planPane(b.state.p, read(request), goesBy(level && { level }));
     if (!words) throw Error("No plan");
     return words;
   };
-  const line = (on = id) => startLine(b.state.p, b.item(on), workspace(b.state.p).items, undefined);
+  const line = (on = id) => startLine(b.state.p, b.item(on), workspace(b.state.p).items, goesBy());
   return { b, id, level, read, send, say, go, no, part, claim, trying, starts, pane, line };
 }
 
@@ -153,7 +154,7 @@ test("where the owner checks less by now, a plan says that nobody waits for it (
   // Another question is no plan.
   const ask = { question: "Which op-amp?", options: [], fallback: "The 741" };
   const other = b.act({ type: "ask", id, kind: "decide", decide: ask } as WorkInput, asBuilder);
-  expect(planPane(b.state.p, read(other), undefined)).toBeUndefined();
+  expect(planPane(b.state.p, read(other), goesBy())).toBeUndefined();
   expect(planSettled(b.state.p, read(other))).toBeUndefined();
 });
 

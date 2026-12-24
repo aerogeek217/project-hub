@@ -3359,18 +3359,26 @@ function b58Kit(at: Date) {
 }
 
 /** The desktop bridge with a synthetic catalog, held requests and one running agent request. */
-async function stubDesktop(page: Page, at: Date, projects: Raw[], pending: unknown[] = []) {
+/** `there` are the agents with full access that Hub hears from. */
+async function stubDesktop(
+  page: Page,
+  at: Date,
+  projects: Raw[],
+  pending: unknown[] = [],
+  there: string[] = [],
+) {
   const { defaults } = await import("../packages/contracts/preferences");
   const list = projects.map(({ fields: _f, ...p }) => p);
   await page.clock.install({ time: at });
   await page.addInitScript(
-    ({ projects, prefs, pending, now }) => {
+    ({ projects, prefs, pending, now, there }) => {
       const calls: unknown[] = [];
       let paused = false;
+      const grants = there.map((name) => ({ id: `g-${name}`, name, started: now, heard: [] }));
       const events = [
         { id: "e1", name: "Builder", action: "work · claim", started: now, status: "Running" },
       ];
-      const state = () => ({ grants: [], events, changes: 0, paused });
+      const state = () => ({ grants, events, changes: 0, paused });
       Object.assign(window, {
         calls,
         portfolio: {
@@ -3389,7 +3397,7 @@ async function stubDesktop(page: Page, at: Date, projects: Raw[], pending: unkno
         },
       });
     },
-    { projects: list, prefs: defaults(), pending, now: at.getTime() },
+    { projects: list, prefs: defaults(), pending, now: at.getTime(), there },
   );
 }
 
@@ -4023,6 +4031,8 @@ test("an agent's review isn't counted for the owner and shows quietly on Agents 
       type: "review",
       item: { ...knobs, stage: "Review", worker: builder, reviewer: coordinator, lease: lease(20) },
       note: "Ready for Coordinator",
+      // The check Hub writes with it. Without one, nobody would have told Coordinator (B89).
+      raise: { id: crypto.randomUUID(), kind: "review", for: coordinator, grant: "g1" },
     },
     -20,
     asBuilder,
@@ -4035,15 +4045,17 @@ test("an agent's review isn't counted for the owner and shows quietly on Agents 
     reviewer: coordinator,
   });
   synth = add(synth, { type: "create", item: calibrate }, -15, asBuilder);
-  await stubDesktop(page, at, [synth, make("Lamp")], pending);
+  // Coordinator is there to check it, or it would come to the owner (B89). It sorts what Planner
+  // reported as well, so that isn't counted either (B129).
+  await stubDesktop(page, at, [synth, make("Lamp")], pending, ["Coordinator"]);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
 
   // The Inbox and its count leave the agent's reviews out: they are only worth a look.
   const home = entry(page, "Inbox");
-  await expect(home).toHaveAccessibleName(needYou(3));
-  await expect(waits(page)).toHaveText("3 waiting for you");
-  await expect(rows(page).filter({ visible: true })).toHaveCount(3);
+  await expect(home).toHaveAccessibleName(needYou(2));
+  await expect(waits(page)).toHaveText("2 waiting for you");
+  await expect(rows(page).filter({ visible: true })).toHaveCount(2);
   await expect(row(page, "Pick knobs")).toBeHidden();
   await expect((await worthALook(page)).getByRole("button")).toHaveText([
     /Check.*Pick knobs.*Synth/s,
@@ -4066,7 +4078,7 @@ test("an agent's review isn't counted for the owner and shows quietly on Agents 
 
   // Its card counts it for nobody.
   await expect(
-    (await projectCard(page, "Synth")).getByRole("button", { name: "3 waiting for you" }),
+    (await projectCard(page, "Synth")).getByRole("button", { name: "2 waiting for you" }),
   ).toBeVisible();
   await openProject(page, "Synth");
   const d = view(page);
@@ -4080,7 +4092,7 @@ test("an agent's review isn't counted for the owner and shows quietly on Agents 
   await own.check();
   await expect(issueRow(page, "Calibrate")).toHaveText(/Review/);
   await expect(issueRow(page, "Calibrate").locator("[data-tone=wait]")).toHaveCount(0);
-  await expect(home).toHaveAccessibleName(needYou(3));
+  await expect(home).toHaveAccessibleName(needYou(2));
 
   // Amber marks only what waits on a person.
   const strays = await d.evaluate((root) =>

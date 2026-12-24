@@ -1,4 +1,5 @@
 import type { Project } from "../contracts";
+import type { WorkPackage } from "../contracts/levels";
 import type { Action as PlanAction } from "../contracts/planning";
 import { drawsNothing, hiddenText, inert } from "../contracts/requests";
 import {
@@ -25,9 +26,9 @@ import {
   takesPlans,
 } from "./plans";
 import {
+  deliveredHere,
   itsOwnWords,
-  keptForOwner,
-  leftToOwner,
+  ledItself,
   listed,
   namesItsOwn,
   openOn,
@@ -35,13 +36,17 @@ import {
   ownWork,
   requests,
   reviewerOf,
+  reviewersIn,
   reviewsBefore,
   reviewsItself,
   roundCounts,
   sentIt,
   sessionsCount,
   unanswered,
+  type Who,
+  withTheOwner,
 } from "./requests";
+import { wholeOf } from "./rounds";
 import {
   agentMade,
   agentTasks,
@@ -53,7 +58,17 @@ import {
   taskAmong,
   waitsInTriage,
 } from "./tiers";
-import { mergedInto, outOfPlan, ownersAway } from "./trail";
+import {
+  type Away,
+  awayOf,
+  mergedInto,
+  outOfPlan,
+  ownersAway,
+  presentIn,
+  type There,
+} from "./trail";
+import { inWork, keptSince } from "./waits";
+import { openPackage } from "./workSession";
 
 /**
  * How much the owner checks (H36, ADR 0044, "B63 notes"). A level is judged at
@@ -62,6 +77,14 @@ import { mergedInto, outOfPlan, ownersAway } from "./trail";
  */
 
 type Action = WorkCommand["action"];
+/**
+ * What a level goes by beside the project: what the owner chose for every project without its own,
+ * and the time in milliseconds, since a work session sets its package's level only until it ends
+ * (B138). They come together, so that whoever leaves out the time doesn't compile.
+ */
+export type Standard = { review: ReviewSetting | undefined; now: number };
+/** For what says the same at every level and at any time. */
+export const anyStandard: Standard = { review: undefined, now: 0 };
 /**
  * What an agent's write is judged by, beside the project. `standard` is the
  * default for every project without its own level, or undefined when the owner
@@ -77,6 +100,13 @@ export type Judged = {
    */
   coordinator?: boolean;
   /**
+   * Who with full access Hub has heard from in the last hours. Where the owner chose a coordinator,
+   * finished work waits for it only while it is one of them (B138). Where they chose nobody, another
+   * agent may settle the review of one that isn't (B89), but not when this is left out. Else left
+   * out it is nobody.
+   */
+  there?: There | undefined;
+  /**
    * Whether the agent that writes has full access, which settling something in triage needs.
    * Left out it is no, and what it would do is kept as advice (B64).
    */
@@ -88,11 +118,17 @@ export type Judged = {
 };
 /** One close in this many is picked, by a draw nobody can foresee. */
 export const spotEvery = 5;
-/** The level of some work, and whose setting decides it. */
-export type Standing = ReviewSetting & {
-  from: "area" | "project" | "default" | "hub";
+/** The level of some work, whose setting decides it, and who closes what others finish there. */
+export type Standing = {
+  level: ReviewLevel;
+  from: "session" | "area" | "project" | "default" | "hub";
   /** The epic whose level it is, when it is an area's. */
   area?: string;
+  /**
+   * The one agent that may close it, by the name of its access (B138). None where the owner chose
+   * none, and none in Hands-on, where no agent closes anything.
+   */
+  coordinator?: string;
 };
 
 /** The levels by name, as the owner reads them. */
@@ -106,6 +142,8 @@ export const levelWords = {
   set: "Only the owner sets how much they check.",
   same: "That changes nothing about how much you check here.",
   area: "Set how much you check for the project, or for one of its areas: a top-level epic you have taken in.",
+  package: "Pick one epic or up to 20 issues that are still in this project.",
+  packageDone: "There's no open issue in there. Pick work that still has something to do.",
   add: "Only the owner adds work here. Send it to their triage with issue.",
   triage: "Only the owner takes in or puts away work here. Leave it in their triage.",
   dismiss: "Only the owner puts away work here. If you think it should go, ask them with decide.",
@@ -126,50 +164,64 @@ export const levelWords = {
   putAwayOwed: "This is with the owner, who hasn't answered yet, so only they put it away.",
 } as const;
 
+/** A level alone, as a project and an area have it: who coordinates is apart from it (B138). */
+type Own = Pick<ReviewSetting, "level">;
 /**
  * The project's own setting and those of its areas, from history: the newest
  * entry counts, and `null` follows the level above again. An entry that isn't
  * the owner's sets nothing. No write makes one, and none would loosen anything.
+ * `coordinator` is the project's own as well, or undefined where it has the one of the other
+ * projects. It is apart from `own`, since a project may have either without the other (B138).
  */
 export const levelsIn = perProject((p) => {
-  let own: ReviewSetting | undefined;
-  const areas = new Map<string, ReviewSetting>();
+  let own: Own | undefined;
+  let coordinator: string | undefined;
+  const areas = new Map<string, Own>();
   for (const { work: w, actor } of p.history) {
     if (w?.type !== "level" || actor !== "Owner") continue;
     const { level, capability } = w;
+    if (w.coordinator !== undefined) coordinator = w.coordinator ?? undefined;
     const set = level === null ? undefined : { level };
     if (capability === undefined) own = set;
     else if (set) areas.set(capability, set);
     else areas.delete(capability);
   }
-  return { own, areas: areas as ReadonlyMap<string, ReviewSetting> };
+  return { own, coordinator, areas: areas as ReadonlyMap<string, Own> };
 });
 
 /**
- * How much the owner checks an item: the nearest epic with a level decides, the
- * item itself included, then the project, then the default, then Checkpoints.
- * The nearest and not the topmost, or an owner who puts a Hands-on area under
- * another epic would loosen it without noticing. `item` may be as a write would
- * leave it. Not kept with the project: the default changes without a revision.
+ * How much the owner checks an item, and which one agent may close it. Nothing else says either
+ * (B138). While a work session is open its choices hold for its package, and nothing in there goes
+ * by the project. Everywhere else the nearest epic with a level decides, the item itself included,
+ * then the project, then the default, then Checkpoints. The nearest and not the topmost, or an
+ * owner who puts a Hands-on area under another epic would loosen it without noticing. The
+ * coordinator is the project's, or the one of all projects. `item` may be as a write would leave
+ * it. Not kept with the project: the default and the time change without a revision.
  */
 export function levelOf(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  { review, now }: Standard,
 ): Standing {
-  const { own, areas } = levelsIn(p);
+  const { own, areas, coordinator } = levelsIn(p);
+  const work = openPackage(p, now);
+  const led = (at: Omit<Standing, "coordinator">, name: string | undefined): Standing =>
+    name && at.level !== "hands-on" ? { ...at, coordinator: name } : at;
   const seen = new Set<string>();
+  let area: Omit<Standing, "coordinator"> | undefined;
   let at: Item | undefined = item;
-  while (at && areas.size && !seen.has(at.id)) {
+  while (at && (work || (areas.size && !area)) && !seen.has(at.id)) {
     seen.add(at.id);
-    const set = areas.get(at.id);
-    if (set) return { ...set, from: "area", area: at.id };
+    if (work?.items.includes(at.id))
+      return led({ level: work.level, from: "session" }, work.coordinator);
+    const set = area ? undefined : areas.get(at.id);
+    if (set) area = { ...set, from: "area", area: at.id };
     at = at.parent ? items.get(at.parent) : undefined;
   }
-  if (own) return { ...own, from: "project" };
-  if (standard) return { ...standard, from: "default" };
-  return { level: "checkpoints", from: "hub" };
+  const { level } = own ?? review ?? { level: "checkpoints" as const };
+  const from = own ? "project" : review ? "default" : "hub";
+  return led(area ?? { level, from }, coordinator ?? review?.coordinator);
 }
 
 /** Whether the owner checks less at `a` than at `b`. */
@@ -180,21 +232,55 @@ export const stricter = (a: ReviewLevel, b: ReviewLevel) => (looser(a, b) ? b : 
 
 /** Whether the owner's setting is the same in both. */
 export const sameSetting = (a: ReviewSetting | undefined, b: ReviewSetting | undefined) =>
-  a?.level === b?.level;
+  a?.level === b?.level && a?.coordinator === b?.coordinator;
 
 /** Why the owner's `level` action can't be, in plain words, or undefined when it can. */
 export function levelWrong(
   p: Project,
-  { level, capability }: Extract<Action, { type: "level" }>,
+  { level, capability, coordinator }: Extract<Action, { type: "level" }>,
   items: ReadonlyMap<string, Item>,
 ) {
-  const { own, areas } = levelsIn(p);
+  const { own, areas, coordinator: named = null } = levelsIn(p);
   const had = capability === undefined ? own : areas.get(capability);
   if (capability !== undefined && level !== null) {
     const epic = items.get(capability);
     if (epic?.kind !== "Epic" || epic.parent || !takenIn(epic)) return levelWords.area;
   }
+  if (coordinator !== undefined && coordinator !== named) return undefined;
   return (had?.level ?? null) === level ? levelWords.same : undefined;
+}
+
+/** What is still to do of the owner's in the work picked for a session: issues, and none of the steps agents made. */
+export function openWork(
+  p: Project,
+  picked: readonly string[],
+  items: ReadonlyMap<string, Item>,
+): Item[] {
+  const steps = agentTasks(p);
+  return [...items.values()].filter(
+    (i) =>
+      (i.kind === "Issue" || i.kind === "Subtask") &&
+      i.stage !== "Done" &&
+      takenIn(i) &&
+      !steps.has(i.id) &&
+      inWork(i, items, picked),
+  );
+}
+
+/**
+ * What is wrong with the work the owner picked for a session, or undefined (B138): it is one epic
+ * or a few issues that they have taken in, with something open of theirs in it. A session with
+ * nothing to do in its package would only have somebody else close work.
+ */
+export function packageWrong(
+  p: Project,
+  { items: picked }: WorkPackage,
+  items: ReadonlyMap<string, Item>,
+) {
+  const work = picked.map((id) => items.get(id));
+  const one = work.length === 1 && work[0]?.kind === "Epic";
+  if (!work.every((i) => i && takenIn(i) && (one || i.kind === "Issue"))) return levelWords.package;
+  return openWork(p, picked, items).length ? undefined : levelWords.packageDone;
 }
 
 /**
@@ -213,7 +299,7 @@ export function checkComes(
   p: Project,
   bug: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ) {
   const failed = items.get(requests(p).get(bug.found ?? "")?.on ?? "");
   if (!failed || setAside(failed) || failed.stage === "Review") return false;
@@ -234,7 +320,7 @@ export function fixCloses(
   p: Project,
   bug: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ) {
   const asked = bug.stage !== "To do" || goAhead(p, bug, items).state === "approved";
   return asked && checkComes(p, bug, items, standard);
@@ -243,7 +329,7 @@ export function fixCloses(
  * Whether the owner still has to see some work an agent does over: they are owed a look at it
  * where agents check each other, or at any level it was with them and they haven't answered (B63).
  */
-export function stillOwed(p: Project, item: Item, standard: ReviewSetting | undefined) {
+export function stillOwed(p: Project, item: Item, standard: Standard) {
   return (pickable(p, item, standard) && owed(p, item.id)) || !!unanswered(p, item.id).length;
 }
 /**
@@ -256,7 +342,7 @@ export function closesItself(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ) {
   if (!item.found || item.stage === "Review" || stillOwed(p, item, standard)) return false;
   // Something merged into it is more than their check asked for, so it goes to one of its own (B64).
@@ -300,7 +386,7 @@ export function planOn(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ): GoAhead | undefined {
   if (item.stage !== "To do" || !takesPlans(item) || !takenIn(item)) return undefined;
   if (levelFor(p, item, items, standard) !== "hands-on") return undefined;
@@ -312,7 +398,7 @@ export function planWaits(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ) {
   const state = planOn(p, item, items, standard)?.state;
   return state === "approved" ? undefined : state;
@@ -331,7 +417,7 @@ export const claimWaits = (
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ) =>
   levelFor(p, item, items, standard) === "hands-on" &&
   takesPlans(item) &&
@@ -343,12 +429,7 @@ export const claimWaits = (
  * it waits for other work. Undefined when the step may start, and for anything that is no
  * agent's step.
  */
-function stepWaits(
-  p: Project,
-  step: Item,
-  items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
-) {
+function stepWaits(p: Project, step: Item, items: ReadonlyMap<string, Item>, standard: Standard) {
   const tasks = agentTasks(p);
   if (!tasks.has(step.id)) return undefined;
   if (levelOf(p, step, items, standard).level !== "hands-on") return undefined;
@@ -383,7 +464,7 @@ export function planWrong(
   p: Project,
   on: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   { decide: d, blocks }: Pick<Extract<Action, { type: "ask" }>, "decide" | "blocks">,
   now: Date,
 ) {
@@ -422,7 +503,7 @@ export function unplanned(
   p: Project,
   next: Project,
   { before, after }: Record<"before" | "after", ReadonlyMap<string, Item>>,
-  { standard }: Judged,
+  standard: Standard,
   wrote: string | undefined,
 ) {
   const strict = (item: Item, items: ReadonlyMap<string, Item>) =>
@@ -473,7 +554,7 @@ export function startBars(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ) {
   if (!takesPlans(item) || begun(item)) return undefined;
   return mayStart(marks(p), item, items) ? undefined : startWords(p, item, items, standard);
@@ -487,12 +568,7 @@ function untakenHere(p: Project, item: Item) {
  * What an agent does instead of starting some work, as it is before the write: send a plan,
  * from wherever it is, or wait for the owner's answer.
  */
-function startWords(
-  p: Project,
-  item: Item,
-  items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
-) {
+function startWords(p: Project, item: Item, items: ReadonlyMap<string, Item>, standard: Standard) {
   const key = itemKeys(p).get(item.id) ?? item.id.slice(0, 8);
   if (levelOf(p, item, items, standard).level !== "hands-on") {
     if (takenIn(item)) return planWords.movedIn(key);
@@ -523,13 +599,35 @@ export const ideaWrong = ({ type }: Pick<PlanAction, "type">) =>
  * only in that part, or an agent could move work to where neither is asked and close
  * it there. Epics and milestones close as in Checkpoints.
  */
-export function pickable(p: Project, item: Item, standard: ReviewSetting | undefined) {
+export function pickable(p: Project, item: Item, standard: Standard) {
   return roundCounts(item, { shared: partDelegated(p, standard) });
 }
-/** Whether any part of a project is Delegated: the project as it applies, or an area. */
-export function partDelegated(p: Project, standard: ReviewSetting | undefined) {
+/**
+ * Whether any part of a project is Delegated: the project as it applies, an area, or the package of
+ * the open work session.
+ */
+export function partDelegated(p: Project, { review, now }: Standard) {
   const { own, areas } = levelsIn(p);
-  return [own ?? standard, ...areas.values()].some((set) => set?.level === "delegated");
+  const parts = [own ?? review, ...areas.values(), openPackage(p, now)];
+  return parts.some((set) => set?.level === "delegated");
+}
+
+/** For what is asked of some work alone, and not of an agent. */
+export const noAgent = { agent: "", client: "" };
+/**
+ * An agent as the rules on who did some work and who may close it see it (`Who`), where that work is
+ * now. Whoever asks for a place the work isn't in, such as one it would move to, puts that together.
+ */
+export function whoAt(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: Standard,
+  { agent, client }: Pick<Who, "agent" | "client">,
+): Who {
+  const { level, coordinator: closer } = levelOf(p, item, items, standard);
+  const kept = !!keptSince(p, item, standard.now)?.theirs;
+  return { agent, client, level, shared: partDelegated(p, standard), closer, kept };
 }
 
 /**
@@ -575,32 +673,38 @@ export function noteMissing(a: Action, { hold }: Item) {
 
 /**
  * Why an agent's write may not stand, when it leaves any of the owner's work
- * where they check less than before, or undefined. It looks at every item and
+ * where they check less than before, or where another agent may close it (B138), or undefined. Into
+ * Hands-on it may, since there no agent closes anything. It looks at every item and
  * only at the result, so a way nobody thought of is refused as well. Finished
  * work and findings count too: an agent could else move them first and reopen
  * or take them in later. An agent's own tasks don't. `before` and `after` are the
  * items without and with the write. `wrote` is the item the write names, which
- * the reason names first.
+ * the reason names first. `joins` is a report that the coordinator of a package just accepted into
+ * it, which triage has judged: whatever else that write moves is held against it (B138).
  */
 export function loosened(
   p: Project,
   { before, after }: Record<"before" | "after", ReadonlyMap<string, Item>>,
-  { standard }: Judged,
-  wrote: string | undefined,
+  standard: Standard,
+  { wrote, joins }: { wrote: string | undefined; joins?: string | undefined },
 ) {
-  if (!levelsIn(p).areas.size) return undefined;
+  if (!levelsIn(p).areas.size && !openPackage(p, standard.now)) return undefined;
   const tasks = agentTasks(p);
   // An agent's write changes no level, so both are judged by the project as it was.
-  const level = (item: Item, items: ReadonlyMap<string, Item>) =>
-    levelOf(p, item, items, standard).level;
-  const moved = [...before.values()].filter((was) => {
-    const is = after.get(was.id);
-    return !tasks.has(was.id) && !!is && looser(level(is, after), level(was, before));
+  const moved = [...before.values()].flatMap((was) => {
+    const now = after.get(was.id);
+    if (tasks.has(was.id) || !now || was.id === joins) return [];
+    const [had, has] = [levelOf(p, was, before, standard), levelOf(p, now, after, standard)];
+    const less = looser(has.level, had.level);
+    const other = has.level !== "hands-on" && has.coordinator !== had.coordinator;
+    return less || other ? [{ id: was.id, less }] : [];
   });
   const named = moved.find((i) => i.id === wrote) ?? moved[0];
   if (!named) return undefined;
   const key = itemKeys(p).get(named.id) ?? named.id.slice(0, 8);
-  return `This would put ${key} where the owner checks less. Only the owner does that.`;
+  return named.less
+    ? `This would put ${key} where the owner checks less. Only the owner does that.`
+    : `This would change who may close ${key}. Only the owner does that.`;
 }
 
 /**
@@ -611,9 +715,23 @@ export function levelFor(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ) {
   return agentTasks(p).has(item.id) ? undefined : levelOf(p, item, items, standard).level;
+}
+/**
+ * What agents read beside an item of how it is checked there: its level, and the one agent the
+ * owner chose to close what others finish, where they chose one (B138). Neither for a task.
+ */
+export function toldOf(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: Standard,
+): { level?: ReviewLevel; coordinator?: string } {
+  if (agentTasks(p).has(item.id)) return {};
+  const { level, coordinator } = levelOf(p, item, items, standard);
+  return { level, ...(coordinator === undefined ? {} : { coordinator }) };
 }
 /** What a level means for an agent, in one sentence. None may promise what Hub would refuse. */
 export const agentWords = {
@@ -648,6 +766,88 @@ export const agentWords = {
     "Finished work here goes to the owner, but you may close a small, low-risk fix with passing tests that someone else did, with close and a note that says what you checked and how.",
   delegated:
     "Agents check each other's work here: look at what someone else delivers, then close it with a note that says what you checked and how, send it back, or leave it to the owner.",
+} as const;
+/** Whether Hub has heard from an agent with full access of this name in the last hours. */
+export const heard = (there: There | undefined, name: string) =>
+  presentIn(there).some((one) => one.name === name);
+/**
+ * Whether the agent some work names to review it is asked first, once `who` sends it. Always where
+ * the owner chose nobody (B138). Where they did, that one may settle it at any time, so a review
+ * waits for the named agent as long as Hub hears from either of them. What the coordinator did
+ * itself waits for the named one alone. Work that names the coordinator goes to it as all work
+ * does there. `item` is as the review leaves it.
+ */
+export function asksFirst(
+  p: Project,
+  item: Item,
+  who: Who,
+  { name, there }: { name: string; there: There | undefined },
+) {
+  const { closer } = who;
+  if (closer === undefined) return true;
+  if (name === closer) return !sessionsCount(item, who) && heard(there, name);
+  const own = closer === who.agent || ledItself(p, item, closer);
+  return heard(there, name) || (!own && heard(there, closer));
+}
+/**
+ * Why agents that were named aren't there, as another agent reads it (B89): "it isn't connected",
+ * or "Hub hasn't heard from it lately". Several can have a reason each.
+ */
+export function awaySays(names: readonly string[], there: There | undefined) {
+  const parts: string[] = [];
+  const say = (is: (why: Away | undefined) => boolean, words: (who: string[]) => string) => {
+    const who = names.filter((name) => is(awayOf(there, name)));
+    if (who.length) parts.push(words(who));
+  };
+  const called = (who: string[], all: string) =>
+    who.length < names.length ? listed(who) : who.length > 1 ? all : "it";
+  const verb = (who: string[], one: string, more: string) => (who.length > 1 ? more : one);
+  say(
+    (why) => !why,
+    (who) => `${called(who, "they")} ${verb(who, "isn't", "aren't")} connected`,
+  );
+  say(
+    (why) => !!why && "since" in why,
+    (who) => `Hub hasn't heard from ${called(who, "them")} lately`,
+  );
+  say(
+    (why) => !!why && "limited" in why,
+    (who) => `${called(who, "they")} ${verb(who, "doesn't", "don't")} have full access`,
+  );
+  return listed(parts);
+}
+/**
+ * The same where the owner chose the one agent that closes what others finish (B138). The first
+ * four are for all the others, and `away` is for when that agent isn't there, with why.
+ */
+export const ledWords = {
+  delegated: (name: string) =>
+    `Send finished work here to review. ${name} checks and closes it, so don't ask the owner to.`,
+  away: (name: string, there?: There) =>
+    `Send finished work here to review. ${name} checks and closes work here, but ${awaySays([name], there)}, so for now it goes to the owner.`,
+  checkpoints: (name: string) =>
+    `Send finished work here to review. It goes to the owner, and ${name} may close small things.`,
+  sent: (name: string) =>
+    `This is in review, and only ${name} or the owner closes it, so go on with something else.`,
+  /** What that agent reads itself. */
+  yours:
+    "You check finished work here. Close it with a note that says what you checked and how, send it back, or leave it to the owner.",
+  own: "You did this or part of it yourself, so you can't close it: once it's in review, only the owner does.",
+  ownDelegated:
+    "You did this or part of it yourself, so only the owner closes it once it's in review. If a helper of yours did it, you may, once you have checked it.",
+  /** While it waits for whoever was asked to look first. */
+  ownWaits: (names: string) =>
+    `You did this or part of it yourself. It waits for a check by ${names}, and after that only the owner closes it.`,
+  /** For what it has only filed or begun: that isn't doing it, once somebody else has. */
+  begun:
+    "Once another agent sends this to review, you check it and close it. What you send in yourself, only the owner closes.",
+  begunDelegated:
+    "Once another agent sends this to review, you check it and close it. What you send in yourself, only the owner closes, unless a helper of yours did it.",
+  /** For an epic or a milestone that isn't ready to be looked at as a whole. */
+  whole:
+    "Once everything under this is Done or put away, you check it as a whole and close it, if another agent did any of it. Otherwise only the owner does.",
+  /** Goes before any of these where an agent is asked to look first. */
+  first: (name: string) => `This names ${name} to look at it first.`,
 } as const;
 /** The same for work that other agents still have to review. */
 export const waitsWords = (names: string[]) =>
@@ -700,20 +900,29 @@ const planSays: Record<PlanState, string> = {
  * `agentSays` in coordinators.ts comes first, so nothing else gives this to an agent. It comes with the
  * item, so a connector with an older guide learns it as well. `full` is full access, the
  * only kind of grant that can close the owner's work, and `now` tells a live claim from one
- * that has run out. Undefined for an agent's task, unless that can't start yet.
+ * that has run out. `there` is who with full access Hub has heard from: without the agent the
+ * owner chose, finished work goes to the owner. Undefined for an agent's task, unless that
+ * can't start yet.
  */
 export function levelSays(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
-  { agent, client, full, now }: { agent: string; client: string; full: boolean; now: number },
+  standard: Standard,
+  {
+    agent,
+    client,
+    full,
+    now,
+    there,
+  }: { agent: string; client: string; full: boolean; now: number; there?: There | undefined },
 ) {
-  const level = levelFor(p, item, items, standard);
-  if (!level) {
+  if (agentTasks(p).has(item.id)) {
     const on = item.stage === "To do" ? stepWaits(p, item, items, standard) : undefined;
     return on && stepSays(p, on, items);
   }
+  const who = whoAt(p, item, items, standard, { agent, client });
+  const { level, closer } = who;
   const open = item.stage !== "Done";
   if (open && item.hold) return agentWords.held;
   // Before who closes it, since it can't be started yet.
@@ -727,26 +936,48 @@ export function levelSays(
   if (closesItself(p, item, items, standard) && open) return agentWords.bug;
   if (level === "hands-on") return agentWords.handsOn;
   // An agent handed it to them and they haven't answered, or it names a person to check it.
-  const who = { agent, client, level, shared: partDelegated(p, standard) };
-  if (open && keptForOwner(item, who) && leftToOwner(p, item))
+  if (open && withTheOwner(p, item, who))
     return item.check?.kind === "verify" ? agentWords.withOwner : agentWords.owners;
+  const lead = closer !== undefined && closer === agent && full;
+  /** With who is asked first, where that is somebody else, for work that isn't sent yet. */
+  const asked = (says: string) => {
+    const name = open && item.stage !== "Review" ? reviewerOf(item) : undefined;
+    if (!name || name === agent || name === closer || ledItself(p, item, name)) return says;
+    return asksFirst(p, item, who, { name, there }) ? `${ledWords.first(name)} ${says}` : says;
+  };
+  if (closer !== undefined && !lead) {
+    if (item.stage === "Review") return ledWords.sent(closer);
+    if (level !== "delegated") return asked(ledWords.checkpoints(closer));
+    const goes = heard(there, closer) ? ledWords.delegated : ledWords.away;
+    return asked(goes(closer, there));
+  }
   if (!full) return level === "delegated" ? agentWords.sendDelegated : agentWords.sendCheckpoints;
-  if (openOn(p, item).some((r) => namesItsOwn(p, r, item, who))) return itsOwnWords;
+  if (!lead && openOn(p, item).some((r) => namesItsOwn(p, r, item, who))) return itsOwnWords;
+  if (lead && open && wholeOf(p, item) && !deliveredHere(p, item, who)) return ledWords.whole;
   if (open && ownWork(p, item, who)) {
     // What somebody else sent since is no helper's of this agent.
     const helped = sessionsCount(item, who) && (item.stage !== "Review" || sentIt(p, item, who));
-    return helped ? agentWords.ownDelegated : agentWords.own;
+    if (!lead) return helped ? agentWords.ownDelegated : agentWords.own;
+    const names = item.stage === "Review" ? reviewersIn(openOn(p, item)) : [];
+    if (names.length) return ledWords.ownWaits(listed(names));
+    if (item.stage !== "Review" && !deliveredHere(p, item, who))
+      return asked(helped ? ledWords.begunDelegated : ledWords.begun);
+    return asked(helped ? ledWords.ownDelegated : ledWords.own);
   }
-  const names = reviewsBefore(p, item, who);
+  // The agent the owner chose waits for no other agent's review.
+  const names = lead ? [] : reviewsBefore(p, item, who);
   if (names.length) return waitsWords(names);
   // Another's, since work this agent has a claim on is its own.
   const claimed = !!item.lease && Date.parse(item.lease.until) > now;
   // Its review will ask that agent first, unless it is the one working on it.
-  const first = open && item.stage !== "Review" ? reviewerOf(item) : undefined;
+  const first = open && !lead && item.stage !== "Review" ? reviewerOf(item) : undefined;
   const itself =
     first && ((claimed && item.worker?.name === first) || reviewsItself(p, item, first, who));
-  if (first && first !== agent && !itself) return reviewerWords(first);
+  // Nor does it wait for one that isn't there, where any other may settle that review (B89).
+  const gone = first && level === "delegated" && there && !heard(there, first);
+  if (first && first !== agent && !itself && !gone) return reviewerWords(first);
   if (claimed) return claimedWords(item.worker);
-  if (level === "delegated") return agentWords.delegated;
-  return who.shared ? agentWords.smallNote : agentWords.small;
+  if (level === "delegated") return lead ? asked(ledWords.yours) : agentWords.delegated;
+  const small = who.shared ? agentWords.smallNote : agentWords.small;
+  return lead ? asked(small) : small;
 }

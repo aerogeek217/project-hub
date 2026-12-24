@@ -8,6 +8,7 @@ import { listed, type Request, requests } from "./requests";
 import { requirementKey } from "./requirements";
 import { isTop } from "./rollup";
 import { agentTasks, perProject } from "./tiers";
+import type { WaitsOn } from "./waits";
 import { partsOf } from "./wholeCheck";
 import { revisit, workspace } from "./work";
 
@@ -34,6 +35,8 @@ export type OwnerRow = {
   since: string | null;
   /** One line of consequence or context. */
   line: string;
+  /** Why work in Review is the owner's by now, as `ownersNow` has it, once `ownersOnce` put that here (B138). */
+  waits?: WaitsOn;
 };
 
 /**
@@ -86,7 +89,8 @@ const lastOf = perProject((p) => {
  * reviews with no request, as from before B60, open work handed to a person, and
  * projects whose revisit is due or overdue.
  *
- * An agent's open Review waits on nobody and is left out. A Verify leaves while
+ * An agent's open Review waits for that agent and is left out: `ownersNow` has those
+ * that are the owner's by now (B89). A Verify leaves while
  * its work is held, since a held item can't be accepted, but only when the hold
  * shows elsewhere: as its question's own row, or On hold on the project page,
  * which lists top-level work. Otherwise it stays and says it is on hold, so no

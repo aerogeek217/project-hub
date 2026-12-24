@@ -32,6 +32,7 @@ import { awayWords, triageRows } from "../packages/core/triagePage";
 import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { crewRow } from "./fixtures/crew";
+import { goesBy } from "./fixtures/levels";
 import { asBuilder, asCoordinator, bench, issue, now, refusal } from "./fixtures/requirements";
 
 /*
@@ -145,7 +146,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
   // Lists: what is next, what is offered to agents, and what an area shows.
   expect(among(ids, f.nextUp)).toEqual(planned);
   expect(among(ids, f.ideas)).toEqual(["parked"]);
-  const waits = triageRows([p], { standard: undefined, there: undefined });
+  const waits = triageRows([p], { standard: goesBy(), there: undefined });
   expect(
     among(
       ids,
@@ -205,7 +206,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
 
   // Who may close it is told of planned work alone.
   b.move(ids.accepted, { stage: "To do" });
-  expect(which(ids, (id) => itemLine(b.state.p, b.item(id), items, undefined))).toEqual(planned);
+  expect(which(ids, (id) => itemLine(b.state.p, b.item(id), items, goesBy()))).toEqual(planned);
 });
 
 test("what holds up work nobody has taken in is no news, nor that it is gone (B64)", () => {
@@ -379,7 +380,7 @@ test("where the owner approves plans, only what they took in has one or is cover
   const ids = five(b, (title) => issue(title, { kind: "Subtask", parent: above }));
   sort(b, ids);
   const items = () => workspace(b.state.p).items;
-  const state = (id: string) => planOn(b.state.p, b.item(id), items(), undefined)?.state;
+  const state = (id: string) => planOn(b.state.p, b.item(id), items(), goesBy())?.state;
   const needed = { none: "needed", accepted: "needed" };
   expect(each(ids, state)).toEqual({
     ...needed,
@@ -387,9 +388,9 @@ test("where the owner approves plans, only what they took in has one or is cover
     dismissed: undefined,
     parked: undefined,
   });
-  expect(which(ids, (id) => startLine(b.state.p, b.item(id), items(), undefined))).toEqual(planned);
+  expect(which(ids, (id) => startLine(b.state.p, b.item(id), items(), goesBy()))).toEqual(planned);
   const reader = { agent: "Builder", client: asBuilder.client, full: true, now: now.getTime() };
-  const told = (id: string) => levelSays(b.state.p, b.item(id), items(), undefined, reader);
+  const told = (id: string) => levelSays(b.state.p, b.item(id), items(), goesBy(), reader);
   expect(told(ids.parked)).toBe(told(ids.open));
   expect(told(ids.parked)).toContain("Only the owner takes in work here");
 
@@ -467,7 +468,7 @@ test("nobody hears of a problem or sees a fix through work that is parked or was
   // A bug closes with its fix only when a check of the work it was found in is still to come.
   sort(b, ids);
   const comes = (id: string) =>
-    checkComes(b.state.p, b.item(id), workspace(b.state.p).items, undefined);
+    checkComes(b.state.p, b.item(id), workspace(b.state.p).items, goesBy());
   expect(which(bugs, comes)).toEqual(["none", "open", "accepted"]);
 });
 

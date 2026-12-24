@@ -5,6 +5,7 @@ import {
   type RefObject,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -78,6 +79,7 @@ import { BugPictures, FoldedPictures } from "./Pictures";
 import { useOpenPulls } from "./Pulls";
 import { Named, Parts, Said } from "./Said";
 import { age, ago } from "./time";
+import { useStands } from "./useNow";
 import { NextStep } from "./WhatNext";
 import { WhereToGet } from "./WhereToGet";
 
@@ -778,9 +780,14 @@ export function VerifyAnswer({
   const bug = cleaned(draft.bug ?? "") || bugTitle(draft.wrong ?? "");
   const closes = bugs.open.filter((b) => !left.has(b.id));
   const pulls = useOpenPulls(project, [item.id]);
+  const stands = useStands(project);
+  const returned = useMemo(
+    () => failing && backNext(project, item, true, stands),
+    [failing, project, item, stands],
+  );
   const next = isSpot(r)
     ? spotNext(project, item.id, closes)
-    : checkNext(project, item.id, closes, pulls);
+    : checkNext(project, item.id, closes, pulls, stands);
   // On hold, or with news to read first, they can't approve it, so what that would do waits too.
   const says = !item.hold && !news && `${id}-next`;
   const cancel = (
@@ -835,7 +842,7 @@ export function VerifyAnswer({
               onChange={(e) => update({ bug: e.target.value })}
             />
           </label>
-          <NextStep next={backNext(project, item, true)} id={`${id}-back`} />
+          {returned && <NextStep next={returned} id={`${id}-back`} />}
           <div className="actions">
             <button
               type="submit"
@@ -932,6 +939,11 @@ export function WaitAnswer({
   const key = itemKeys(project).get(item.id) ?? "this issue";
   const note = cleaned(draft.wrong ?? "");
   const pulls = useOpenPulls(project, [item.id]);
+  const stands = useStands(project);
+  const returned = useMemo(
+    () => back && backNext(project, item, false, stands),
+    [back, project, item, stands],
+  );
   // As in the owner's own check.
   const says = !item.hold && !news && `${id}-next`;
   if (under) return <InBar>{saving}</InBar>;
@@ -960,7 +972,9 @@ export function WaitAnswer({
         </p>
       )}
       <NewsLine news={news} id={id} />
-      {says && !back && <NextStep next={checkNext(project, item.id, [], pulls)} id={says} />}
+      {says && !back && (
+        <NextStep next={checkNext(project, item.id, [], pulls, stands)} id={says} />
+      )}
       {back ? (
         <>
           <label className="req-field">
@@ -973,7 +987,7 @@ export function WaitAnswer({
               onChange={(e) => update({ wrong: e.target.value })}
             />
           </label>
-          <NextStep next={backNext(project, item, false)} id={`${id}-back`} />
+          {returned && <NextStep next={returned} id={`${id}-back`} />}
           <div className="actions">
             <button
               type="submit"

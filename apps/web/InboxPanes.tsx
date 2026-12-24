@@ -26,6 +26,7 @@ import { holdWords } from "../../packages/core/focus";
 import { type SessionRow, wantsWords } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { heldLine, waitWords } from "../../packages/core/levelPage";
+import { levelOf } from "../../packages/core/levels";
 import { agentWrote, changedBy } from "../../packages/core/newer";
 import { planChanges } from "../../packages/core/planChanges";
 import { planPane } from "../../packages/core/planPage";
@@ -47,6 +48,7 @@ import {
 import { requirementKey, withChange } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
 import { nameOf, type ProposalRow } from "../../packages/core/triagePage";
+import type { WaitsOn } from "../../packages/core/waits";
 import {
   allowNext,
   backNext,
@@ -59,6 +61,7 @@ import {
   revisitNext,
   sessionNext,
   type Told,
+  wholeSelf,
 } from "../../packages/core/whatNext";
 import { mergedFor } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
@@ -96,6 +99,7 @@ import { Differences, tellFailed } from "./Requirements";
 import { Named, Said } from "./Said";
 import { SentBack } from "./SentBack";
 import { Config } from "./Settings";
+import { useStands } from "./useNow";
 import { Checked } from "./Waiting";
 import { NextStep, whatId } from "./WhatNext";
 
@@ -361,7 +365,10 @@ export function PlanOpen({
   const { field, opener } = useOpened(refusing);
   const { asking, close, button } = useAsking(r);
   const [marked, mark] = useKept("inbox:marks", true);
-  const live = { plan: planPane(project, r, review), changes: planChanges(project, r) };
+  const live = {
+    plan: planPane(project, r, { review, now: ask.now }),
+    changes: planChanges(project, r),
+  };
   // The plan itself never changes, but what is approved with it can (B141).
   const covers = [live.plan?.also, ...(live.changes?.around ?? [])];
   const asRead = useAsRead(live, JSON.stringify(covers));
@@ -645,26 +652,40 @@ export function VerifyOpen({
   );
 }
 
-/** Work an agent reviews, or that waits for any that coordinates, which the owner can settle. */
+/**
+ * Work an agent reviews, or that waits for one that coordinates, which the owner can settle. With
+ * `waits` it is theirs by now, and that says why, or that other work comes first (B138).
+ */
 export function AgentsOpen({
-  row: { project, item, request, reviewer, requester },
+  row,
   why,
+  waits,
   now,
   open,
 }: {
   row: AgentReviewRow;
   why: LeftWhy | undefined;
+  waits: WaitsOn | undefined;
   now: number;
   open: () => void;
 }) {
-  const waits = request && forCoordinator(request);
+  const { review } = useContext(Config);
+  const there = useContext(Checked);
+  const { project, item, request, reviewer, requester } = row;
+  const standard = { review, now };
+  const { coordinator } = levelOf(project, item, workspace(project).items, standard);
+  // Where the owner chose who checks it, the line above the title and the one by the buttons say all.
+  const led = waits || (coordinator !== undefined && !item.hold);
   return (
     <>
       <Title>
         <Name text={item.title} />
       </Title>
-      {waits ? (
-        <WaitOpen {...{ project, item, request, why, now }} />
+      {request && waits?.kind !== "work" && (waits || forCoordinator(request)) ? (
+        <WaitOpen
+          {...{ project, item, request, now }}
+          says={led ? undefined : waitWords(project, item, standard, why, there)}
+        />
       ) : (
         <>
           {request && (
@@ -679,7 +700,13 @@ export function AgentsOpen({
           )}
           <InBar>
             <div className="req-form">
-              <NextStep next={reviewerNext(project, item.id, reviewer)} />
+              <NextStep
+                next={
+                  waits
+                    ? wholeSelf(project, item.id, waits.kind === "work")
+                    : reviewerNext(project, item.id, reviewer)
+                }
+              />
               <div className="actions">
                 <button type="button" className="soft" data-answer onClick={open}>
                   Open <Said text={nameOf(project, item.id)} />
@@ -696,23 +723,24 @@ function WaitOpen({
   project,
   request: r,
   item,
-  why,
+  says,
   now,
 }: {
   project: Project;
   request: Request;
   item: Item;
-  why: LeftWhy | undefined;
+  /** Whom it waits for, and what the owner can do, where that isn't said elsewhere. */
+  says: string | undefined;
   now: number;
 }) {
-  const { review } = useContext(Config);
-  const there = useContext(Checked);
   const { concerns, news } = useConcerns(project, r);
   return (
     <>
-      <p className="ip-dim">
-        <Said text={waitWords(project, item, review, why, there)} />
-      </p>
+      {says && (
+        <p className="ip-dim">
+          <Said text={says} />
+        </p>
+      )}
       <CheckShown
         project={project}
         request={r}
@@ -1185,7 +1213,7 @@ export function NoteOpen({
   );
 }
 
-/** Work in review from before there were requests. */
+/** Work in review that no check was asked for: moved there by hand, or from before there were any. */
 export function ReviewOpen({
   row,
   busy,
@@ -1205,6 +1233,7 @@ export function ReviewOpen({
   const { item } = r;
   const changed = changedBy(row.project, row.item?.id, r.project.revision);
   const pulls = useOpenPulls(r.project, item ? [item.id] : []);
+  const stands = useStands(r.project);
   const [refusing, setRefusing] = useKept(`denying:${r.id}`, false);
   const { opener } = useOpened(refusing);
   return (
@@ -1212,7 +1241,7 @@ export function ReviewOpen({
       <Title>
         <Name text={r.title} />
       </Title>
-      {r.line && <Lead text={r.line} />}
+      {r.line && !r.waits && <Lead text={r.line} />}
       <InBar>
         <StopLine
           stop={
@@ -1227,14 +1256,14 @@ export function ReviewOpen({
             label="What has to change"
             button="Send back"
             required
-            next={item && backNext(r.project, item, false)}
+            next={item && backNext(r.project, item, false, stands)}
             busy={busy}
             send={back}
             close={() => setRefusing(false)}
           />
         ) : (
           <div className="req-form">
-            {item && <NextStep next={checkNext(r.project, item.id, [], pulls)} id={id} />}
+            {item && <NextStep next={checkNext(r.project, item.id, [], pulls, stands)} id={id} />}
             <div className="actions">
               <button
                 type="button"

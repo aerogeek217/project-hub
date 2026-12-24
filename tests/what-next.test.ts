@@ -72,6 +72,11 @@ const asked = ({ p }: Desk, id: string) => {
   if (!r) throw Error("No such request");
   return r;
 };
+/** What the lines go by at a moment, in minutes from noon. */
+const now = (d: TriageDesk, minutes = 0) => ({
+  standard: { review: d.judged.standard, now: ms(minutes) },
+  there: thereWhen(d.connected),
+});
 const read = (d: TriageDesk, more: Partial<InboxInput> = {}) => {
   const projects = d.projects();
   const { standard } = d.judged;
@@ -79,14 +84,14 @@ const read = (d: TriageDesk, more: Partial<InboxInput> = {}) => {
     projects,
     now: ms(0),
     standard,
-    triage: triageRows(projects, { standard, there: thereWhen(d.connected) }),
+    triage: triageRows(projects, now(d)),
     left: leftWaiting(projects, { standard, coordinator: d.connected, now: ms(0) }),
     ...more,
   });
 };
 /** The line for each row that waits, by its title. */
 const lines = (d: TriageDesk, more?: Partial<InboxInput>) =>
-  Object.fromEntries(read(d, more).map((r) => [r.title, whatItIs(r.opens).text]));
+  Object.fromEntries(read(d, more).map((r) => [r.title, whatItIs(r.opens, now(d)).text]));
 /** Pictures an agent sends with some work, named for it as Hub asks. */
 const pictures = ({ p }: Desk, id: string, n: number) =>
   Array.from({ length: n }, (_, i) => ({
@@ -272,7 +277,7 @@ test("approving a plan lets its agent start, and sending it back doesn't (B139)"
     const { p } = d;
     const plan = d.plan(id, "Use the smaller one", "Solder it in", tick());
     const r = asked(d, plan);
-    const pane = planPane(d.p, r, d.judged.standard);
+    const pane = planPane(d.p, r, now(d).standard);
     const before = starts(d, id);
     does(d, choice === planChoice.go ? goAction(r) : noAction(r, "Too small"));
     const got = [
@@ -314,7 +319,7 @@ test("approving a plan lets its agent start, and sending it back doesn't (B139)"
   d.handsOn(9);
   const late = asked(d, d.plan(jack, "Use a socket", "It fits", 10));
   d.act({ type: "level", level: "checkpoints" }, 11);
-  expect([planPane(d.p, late, undefined)?.next, starts(d, jack)]).toEqual([
+  expect([planPane(d.p, late, now(d, 11).standard)?.next, starts(d, jack)]).toEqual([
     "You check less here now, so an agent may start without your answer.",
     true,
   ]);
@@ -324,7 +329,7 @@ test("a plan says that nothing is built only while that is so (B139)", () => {
   const d = new TriageDesk(at);
   const line = (id: string) => {
     const row = read(d).find(({ opens }) => opens.pane === "plan" && opens.row.item?.id === id);
-    return row && whatItIs(row.opens).text;
+    return row && whatItIs(row.opens, now(d)).text;
   };
   const fresh = d.issue("Draw the board");
   // Someone began on it, or on a part of it, while the owner checked less.
@@ -447,7 +452,7 @@ test("approving a whole requirement does all that is said of it (B139)", () => {
   const [check] = checksOf(d.p);
   if (!check) throw Error("No check");
   const { opens } = read(d).find((r) => r.opens.pane === "verify") ?? {};
-  expect(opens && whatItIs(opens).text).toBe(
+  expect(opens && whatItIs(opens, now(d)).text).toBe(
     "A finished requirement to check, with 3 issues from Builder and Third.",
   );
   expect(wholeNext(d.p, check, closesWith(d.p, check, {})).text).toBe(
@@ -848,7 +853,7 @@ test("many names and many pieces are counted, and a requirement that shares work
   const row = read(d).find((r) => r.opens.pane === "verify");
   const [check] = checksOf(d.p);
   if (!row || !check) throw Error("No check");
-  expect(whatItIs(row.opens).text).toBe(
+  expect(whatItIs(row.opens, now(d)).text).toBe(
     "2 finished requirements to check, with 1 issue from Builder.",
   );
   expect(wholeNext(d.p, check, []).text).toBe(
@@ -860,7 +865,7 @@ test("many names and many pieces are counted, and a requirement that shares work
     three.send(three.piece(`Tune it, ${name}`, [need]), name, -50);
   const [only] = read(three).filter((r) => r.opens.pane === "verify");
   const { opens } = only ?? {};
-  const said = opens && whatItIs(opens as Opens);
+  const said = opens && whatItIs(opens as Opens, now(three));
   expect(said).toEqual({
     text: "A finished requirement to check, with 3 issues from 3 agents.",
     names: [],
@@ -882,7 +887,7 @@ test("an issue's panel says of it what the Inbox says, and nothing when nothing 
   const hums = [1, 2, 3, 4].map((n) => d.bug(`Hum ${n}`, "", { minutes: -20 + n }));
   const later = d.idea("A second voice");
   d.decide(later, { outcome: "park" }, -5, "");
-  const says = (id: string) => waitsOn(read(d), id)?.text;
+  const says = (id: string) => waitsOn(read(d), id, now(d))?.text;
   expect([filter, jack, lamp, ...hums].map(says)).toEqual([
     "A plan from Builder to approve. Nothing is built yet.",
     "A question from Builder.",
@@ -898,8 +903,8 @@ test("an issue's panel says of it what the Inbox says, and nothing when nothing 
   const pieces = check?.requests ?? [];
   expect(pieces).toHaveLength(3);
   for (const piece of pieces) {
-    const said = waitsOn(read(whole), piece.on);
-    expect(said).toEqual(requestIs(whole.p, piece));
+    const said = waitsOn(read(whole), piece.on, now(whole));
+    expect(said).toEqual(requestIs(whole.p, piece, now(whole)));
     expect(said?.text).toMatch(/^Finished work from (Builder|Third) to check\.$/);
   }
 });

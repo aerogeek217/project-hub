@@ -24,11 +24,10 @@ import { IdeaDesk } from "./fixtures/idea-desk";
 const now = new Date("2026-12-24T12:00:00.000Z");
 const closed: DetailsOpen = { view: undefined, requirements: false, sessions: false };
 const areas = (project: Project) => focus(project, () => 0, now, []);
-const places = (project: Project, open: Partial<DetailsOpen> = {}) =>
+const places = (project: Project, open: Partial<DetailsOpen> = {}, at = now) =>
   detailsPlaces(
-    { project, data: areas(project), waits: 0 },
+    { project, data: areas(project), waits: 0, needs: [], now: at.getTime() },
     { ...closed, ...open },
-    now,
     undefined,
   );
 const wants = (title: string) => ({

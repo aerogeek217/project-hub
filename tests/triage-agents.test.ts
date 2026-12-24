@@ -22,7 +22,7 @@ import {
 } from "../packages/core/triageTools";
 import { applyWork, workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
-import { noDefault } from "./fixtures/levels";
+import { goesBy, noDefault } from "./fixtures/levels";
 import {
   asBuilder,
   asCoordinator as asLead,
@@ -686,7 +686,7 @@ test("one with full access that reads counts as one that can decide", () => {
   // Nor does anybody who asks for the words alone have to say so.
   const item = h.item(id);
   const words = (full: boolean) =>
-    entryOf(h.get(), item, workspace(h.get()).items, undefined, {
+    entryOf(h.get(), item, workspace(h.get()).items, goesBy(), {
       agent: "Coordinator",
       client: "c/lead",
       full,

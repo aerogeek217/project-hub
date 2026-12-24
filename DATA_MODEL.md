@@ -1,6 +1,6 @@
 # Data model
 
-The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 36. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
+The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 37. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
 
 | Read | For |
 |---|---|
@@ -20,7 +20,7 @@ The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at
 | project_location | Up to 64 ordered folders or Git roots for a project: UUID, path, platform, device IDs and file ID. Whether one can be reached isn't stored |
 | history | One row for each project revision: a JSON record with time, actor, what was there before and what is new. A unique request ID and its command make a retry safe. A migration has neither. Work, documents and requirements are read back from these in order |
 | planning | The planning journal: position, unique request ID and a record. `promotedIdea` is the idea a promotion or a move ended, and `projectId` the new project of a promotion. Both are unique (ADR 0011, 0064) |
-| definitions | One row with a revision: statuses, priorities, stages, kinds and the default review level (ADR 0018, 0021) |
+| definitions | One row with a revision: statuses, priorities, stages, kinds, and how much the owner checks by default with the agent that coordinates, if they named one (ADR 0018, 0021) |
 | operations | What Tools & runs left, as one record for each project. Nothing writes it any more, and only the export reads it (ADR 0067) |
 | inference_usage | UUID, UTC day, task, model, reserved maximum, simulated cents used and status. No prompt or response |
 | discussion | One row for each entry of a discussion, only added: `requestId` (primary key), `discussionId` with `revision` (unique), `projectId`, `record`, `command`, and `place`, its order over the whole catalog, which is never shown (ADR 0052, 0058). The index `discussion_share` finds what is shared with a project |
@@ -62,9 +62,9 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | `retest`, `writes`, `cite` | One changed field with before and after. `cite` has `confirms` for an agent's link that the owner added too |
 | `assign` | `assigned`, the minutes before and after |
 | `progress`, `review`, `release`, `handoff` | Can follow a claim that had run out, and then hold no lease (ADR 0055) |
-| `triage` | `outcome`, `into`, `under`, and `advice` when it only says what an agent would do. `left` goes with advice, and only then may the outcome be missing. An actor of `Migration` with `park` is Hub sorting Later (ADR 0063, 0064) |
-| `level` | hands-on, checkpoints, delegated or null, for the project or for the epic in `capability`. The newest counts |
-| `session` | A work session as it then stands: `act`, `note`, and `session` with `id`, `revision`, one to ten `objectives`, `coordinator`, `timeZone`, `start`, `end`, `original`, `state` and `finished`. It isn't the agent session above (ADR 0051) |
+| `triage` | `outcome`, `into`, `under`, and `advice` when it only says what an agent would do. `left` goes with advice, and only then may the outcome be missing. An agent that takes in work that was Done already closes it with that, so the entry has `unchecked`. An actor of `Migration` with `park` is Hub sorting Later (ADR 0063, 0064) |
+| `level` | hands-on, checkpoints, delegated or null, for the project or for the epic in `capability`. The newest counts. For the project also `coordinator`: the name of the one agent that closes what others finish, or null for the one of the other projects. Left out, it stays as it was |
+| `session` | A work session as it then stands: `act`, `note`, and `session` with `id`, `revision`, one to ten `objectives`, `coordinator`, `timeZone`, `start`, `end`, `original`, `state` and `finished`. With `package` it sets the `level` and who closes for its `items`, one epic or up to 20 issues, while it is open. It isn't the agent session above (ADR 0051) |
 | `keep` | A picture the owner kept: the request or bug that named it, folder, name, SHA-256 and type. It is written only together with the file |
 | `snooze`, `document` | The revisit date. A document revision, which cites an earlier revision of the project |
 
@@ -72,6 +72,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 
 - `images` have a folder, a file name and the SHA-256 of what Hub read, with a side and a label. `concerns` come from the review. `criteria` in a review's `verify` are an agent's report on up to 80 criteria, and no status is read from them.
 - A Decide with `plan` is a plan. It has Hub's two options and its answer no document. It ends as `superseded`, `moved` or `closed` when nothing is left to approve.
+- A Verify with `handed` came to the owner from an agent where they chose who closes work: `left` by that one, or `passed` on by an agent that was asked to look first. Only Hub sets it. `next` in `resolve` is the check an approval opened, a Verify or a Review (B138).
 - A Verify with `spot` is a spot check. Only Hub sets that, and the close entry holds it, so a restore keeps what was drawn.
 - A Review for any coordinator has `for: { kind: "Coordinator" }` without a name.
 
@@ -85,7 +86,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 
 - **Numbers.** An item's number is its place among the project's create entries, and a requirement's its place among the first requirement entries, with an R in its key.
 - **Whose work it is.** An agent's task is a subtask an agent created that isn't a suggestion. For items from before schema 17 the item names its creator (ADR 0044).
-- **Levels and who checks.** The level of a piece of work comes from the nearest epic above. Whom a check or an entry in triage waits for, and which agents were connected, isn't stored beyond the check that was opened.
+- **Levels and who checks.** The level of a piece of work and the agent that may close it come from the open work session whose package it is in, or else from the nearest epic above, the project and the default. Whom a check or an entry in triage waits for, and which agents were connected, isn't stored beyond the check that was opened.
 - **Requirements.** Status, which work counts, who last put a link in play, and work that is all done without a check.
 - **Checks.** Whether a plan's yes still holds, when a spot check leaves the list, whether a returned review still waits, and whether a retest needs a fresh check.
 - **Time.** Whether a work session is over, an item's cutoff, what is overdue, how a claim ended, who held an item, the feed, alerts and the closing handoff.
@@ -109,6 +110,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | 31, 32, 33 | `place`, discussion_receipt and discussion_watch, `share` and `unshare` |
 | 34, 35 | `level`, plans, spot checks and `doneBy`. `triage`, `parked`, `into`, `origin` and the owner's pictures |
 | 36 | `move`, `drop`, `back` and `by` in the journal. Later is sorted once |
+| 37 | `coordinator` in `level` and in the default level, `package` in a work session |
 
 Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, and 36 adds a `triage` entry for each plain idea in Later. Those entries aren't in the feed and don't count as activity. B59 and B61 needed no step.
 
@@ -137,8 +139,9 @@ None of these is in the catalog, backups, exports, the context folder or logs. D
 | links-v1.json | Whether links from a chat open here. On without the file, off if it can't be read (B128) |
 | workflow-v1.json, runs-v1.json | What the owner switched on for working with agents. The last 200 agent runs, each for seven days after it ended: IDs, times and fixed words (ADR 0065) |
 | crew-v1.json | Which model each agent said it is, or its run's settings name, and who coordinates it: name, session, time. Up to 200, each for seven days. The build before ignores it (B130) |
+| heard-v1.json | When Hub last heard from each remembered access: its ID and the time in milliseconds. Written at most every five minutes for each and when Hub closes, and removed with the access. A file that can't be read counts as none. The build before ignores it (B89) |
 | pulls-v1.json | Readable only by the owner, up to 1 MiB. For each project the owner allowed: the repository, `link` and `linkedAt`, when it was allowed, `key` when the yes was for reading with a key, and `saved`, what was last read: up to 50 pull requests, linked numbers GitHub doesn't have, and the last problem. `private` lists up to 200 repositories GitHub called private. Past the size the oldest results go first, and permissions stay. A file that can't be read in full allows nothing (B67) |
 | github-ACCOUNT.sealed.json | One for each account, readable only by the owner: the key sealed by the operating system, when it was saved, its end and when it was last refused. It opens for no other user or computer (B67) |
 | destinations-v1.json, pending-move-v1.json | Destinations with their folder's identity, names and status IDs. The notice of a move that isn't finished, with both paths |
 | `_hub` | Pictures of agents and of the owner's bugs. Hub deletes them after 7 or 30 days (SECURITY, Evaluation images) |
-| Browser storage | `hub.views.v1`, up to 50 saved views, and `hub.density.v1`, the size of cards. A list that isn't valid reads as empty (ADR 0031) |
+| Browser storage | `hub.sessionsSeen.v1`, up to 50 ended work sessions whose line in the Inbox the owner hid (B138). `hub.views.v1`, up to 50 saved views, and `hub.density.v1`, the size of cards. A list that isn't valid reads as empty (ADR 0031) |

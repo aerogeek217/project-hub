@@ -29,6 +29,7 @@ import { Sends } from "../packages/core/sends";
 import { nameOf, triageRows } from "../packages/core/triagePage";
 import { workspace } from "../packages/core/work";
 import { FormDesk } from "./fixtures/form-desk";
+import { goesBy } from "./fixtures/levels";
 import { png } from "./fixtures/pictures";
 import { another, thereWhen } from "./fixtures/requirements";
 
@@ -205,7 +206,7 @@ test("the line under the box says what then happens, at every level and whoever 
     for (const coordinator of [true, false]) {
       const d = new FormDesk(at);
       if (level) d.act({ type: "level", level }, -100);
-      const places = { standard: undefined, there: thereWhen(coordinator) };
+      const places = { standard: goesBy(), there: thereWhen(coordinator) };
       const said = goesTo(d.p, "bug", false, places);
       const id = d.act(bugAction({ title: "Hum", description: "" }), 1);
       const [row] = triageRows([d.p], places);
@@ -220,20 +221,20 @@ test("the line under the box says what then happens, at every level and whoever 
   expect(says.size).toBe(2);
   // Before Hub knows who is connected it says only what holds either way.
   const d = new FormDesk(at);
-  const unknown = { standard: undefined, there: undefined };
+  const unknown = { standard: goesBy(), there: undefined };
   expect(goesTo(d.p, "bug", false, unknown)).toBe("It goes to the Inbox.");
-  const owner = { ...unknown, standard: { level: "hands-on" as const } };
+  const owner = { ...unknown, standard: goesBy({ level: "hands-on" }) };
   expect(goesTo(d.p, "bug", false, owner)).toBe("You decide where it goes.");
   // The project's own level comes before the one for all projects.
   d.act({ type: "level", level: "hands-on" }, -100);
-  const elsewhere = { standard: { level: "delegated" as const }, there: another };
+  const elsewhere = { standard: goesBy({ level: "delegated" }), there: another };
   expect(goesTo(d.p, "bug", false, elsewhere)).toBe("You decide where it goes.");
 });
 
 test("a priority is planned at once and first in Up next, and an idea is parked (B64)", async () => {
   const bug = page();
   bug.d.issue("Quiet the supply");
-  const places = { standard: undefined, there: another };
+  const places = { standard: goesBy(), there: another };
   bug.form.write({ what: "The lamp hums", first: true });
   expect(goesTo(bug.d.p, "bug", true, places)).toBe(
     "It goes to the top of the backlog right away.",

@@ -399,7 +399,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 25;
+export const toolsLevel = 26;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
@@ -454,6 +454,11 @@ export type SessionInfo = {
    * heard from none: a remembered app is open whether it runs or not (B129).
    */
   heard?: string[];
+  /**
+   * When Hub last heard from it, in milliseconds, for a remembered app also before Hub started
+   * (B89). Left out when it hasn't since `started` and Hub doesn't know of any time before.
+   */
+  last?: number;
 };
 export type Activity = {
   id: string;

@@ -10,18 +10,23 @@ import {
   type Outcome,
 } from "../../packages/core/closing";
 import { dayOf, zoneName } from "../../packages/core/dates";
-import { placedIn } from "../../packages/core/detailsPage";
+import { type DetailsFrom, placedIn } from "../../packages/core/detailsPage";
 import { coordinatorWait } from "../../packages/core/focus";
 import { planWaits } from "../../packages/core/levels";
+import type { NeedRow } from "../../packages/core/now";
 import { agentName, concernWords, doneByWords, forCoordinator } from "../../packages/core/requests";
 import { sessionBoard, startWords } from "../../packages/core/sessionBoard";
+import { sessionResult } from "../../packages/core/sessionWork";
 import { workspace } from "../../packages/core/work";
 import { localTime } from "../../packages/core/workSession";
 import { load, submitWork } from "./catalog";
 import { type Refused, useKept } from "./DiscussionForm";
 import { Said } from "./Said";
-import { atClock, type Control, clock, OpenSession, StartForm, type Sync } from "./SessionBoard";
+import { atClock, type Control, clock, OpenSession, type Sync } from "./SessionBoard";
+import { SessionCame } from "./SessionResult";
 import { Config } from "./Settings";
+import { StartSession } from "./StartSession";
+import { wakeClock } from "./useNow";
 import "./session.css";
 
 /** What came of an item, in the order the owner reads it: what is open first. */
@@ -55,15 +60,18 @@ export function SessionPanel({
   project,
   drawn,
   keys,
-  now: tick,
+  now,
   sync,
   waits,
   openWaits,
+  needs,
+  openNeed,
   openItem,
   update,
 }: {
   project: Project;
-  drawn: Project;
+  /** The state by which everything was put in its place. */
+  drawn: Pick<DetailsFrom, "project" | "needs" | "now">;
   keys: ReadonlyMap<string, string>;
   now: number;
   sync?: Sync | undefined;
@@ -71,6 +79,9 @@ export function SessionPanel({
   waits: number;
   /** The Inbox, with only this project chosen. */
   openWaits: () => void;
+  /** What waits for the owner, and a row of it there (B138). */
+  needs: readonly NeedRow[];
+  openNeed: (row: string) => void;
   openItem: (id: string) => void;
   update: (p: Project) => void;
 }) {
@@ -79,26 +90,35 @@ export function SessionPanel({
   // Still open when the owner comes back from an item in it.
   const [shown, setShown] = useKept(`${project.id}:handoff`, false);
   const [said, setSaid] = useState({ text: "", alert: false });
-  // The page's clock, or the deadline itself once the countdown reaches it.
-  const [now, setNow] = useState(tick);
-  useEffect(() => setNow(tick), [tick]);
   const board = useMemo(() => sessionBoard(project, new Date(now), review), [project, now, review]);
   const handoff = useMemo(() => lastOf(project, new Date(now)), [project, now]);
+  const result = useMemo(() => sessionResult(project, needs, new Date(now)), [project, needs, now]);
   // Another session has nothing where the last one had it.
   const placed = useMemo(() => {
-    const at = new Date(now);
-    const had = sessionBoard(drawn, at, review);
-    const last = lastOf(drawn, at);
+    const at = new Date(drawn.now);
+    const had = sessionBoard(drawn.project, at, review);
+    const last = lastOf(drawn.project, at);
+    const came = sessionResult(drawn.project, drawn.needs, at);
     return {
-      board: board && had?.session.id === board.session.id ? had : board,
+      board: had,
       handoff: handoff && last?.session.id === handoff.session.id ? last : handoff,
+      result: result && came?.session === result.session ? came : result,
     };
-  }, [drawn, now, review, board, handoff]);
+  }, [drawn, review, handoff, result]);
+  // One that ended by the clock while the owner reads it stays, and says so (B141).
+  const before = placed.board?.session;
+  const over = !board && before && handoff?.session.id === before.id && !handoff.session.finished;
+  const ending = over ? handoff.session.end : undefined;
+  const last = useMemo(
+    () => (ending ? sessionBoard(project, new Date(Date.parse(ending) - 1), review) : null),
+    [project, ending, review],
+  );
+  const shows = board ?? last;
   const { form, busy, control, close, change } = useSession({
     project,
     update: (p) => {
       update(p);
-      setNow(Date.now());
+      wakeClock();
     },
     panel,
     open: board?.session.id,
@@ -109,27 +129,34 @@ export function SessionPanel({
       type="button"
       className="text-link"
       data-control="start"
-      aria-expanded={form === "start"}
+      aria-haspopup="dialog"
       onClick={() => void control("start")}
     >
       Start a {handoff ? "new " : ""}work session
     </button>
   );
-  const starting = form === "start" && !board && (
-    <StartForm draft={`${project.id}:start-session`} now={now} cancel={close} change={change} />
+  const starting = form === "start" && !shows && (
+    <StartSession
+      project={project}
+      draft={`${project.id}:start-session`}
+      now={now}
+      cancel={close}
+      change={change}
+    />
   );
   const note = (
     <p className={said.text ? "session-said" : "sr-only"} role={said.alert ? "alert" : "status"}>
       {said.text}
     </p>
   );
-  if (board)
+  if (shows)
     return (
       <section ref={panel} className="project-session" aria-labelledby="project-session">
         <OpenSession
           project={project}
-          board={board}
-          placed={placed.board ?? board}
+          board={shows}
+          placed={before?.id === shows.session.id ? (placed.board ?? shows) : shows}
+          ended={!!ending}
           keys={keys}
           now={now}
           sync={sync}
@@ -137,7 +164,7 @@ export function SessionPanel({
           openWaits={openWaits}
           form={form}
           busy={busy}
-          over={() => setNow(Date.now())}
+          over={wakeClock}
           control={(which) => void control(which)}
           close={close}
           change={change}
@@ -165,7 +192,7 @@ export function SessionPanel({
         </h2>
         <small>
           Ended {clock(ended, session.timeZone)}.{" "}
-          {parts.length ? parts.join(", ") : "Nobody worked on an issue"}.
+          {!result && `${parts.length ? parts.join(", ") : "Nobody worked on an issue"}.`}
           {owed > 0 && ` ${owed} ${owed === 1 ? "report" : "reports"} never came.`}
         </small>
         <button
@@ -181,6 +208,14 @@ export function SessionPanel({
       </div>
       {starting}
       {note}
+      {result && (
+        <SessionCame
+          result={result}
+          placed={placed.result ?? result}
+          open={openItem}
+          openNeed={openNeed}
+        />
+      )}
       <div id="closing-handoff" hidden={!shown}>
         {shown && (
           <HandoffView
@@ -322,7 +357,7 @@ function HandoffView({
   const next = placed.next.map((i) => items.get(i.id) ?? i);
   const start = (i: Item) => {
     if (i.stage === "Done") return "Done by now";
-    const plan = planWaits(project, i, items, review);
+    const plan = planWaits(project, i, items, { review, now });
     return startWords(project, i, new Date(now), (id) => keys.get(id) ?? "", plan);
   };
   const zone = session.timeZone;

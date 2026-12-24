@@ -71,13 +71,13 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good. After your answer they are still in the issue's panel, under **Pictures**.
 
-**What doesn't wait for you.** An agent can ask another agent to check its work. That reads **In review by** that agent and isn't counted. It is folded at the end of the Inbox, under **Worth a look**, and you can answer there yourself.
+**What doesn't wait for you.** An agent can ask another agent to check its work. That reads **In review by** that agent and isn't counted. It is folded at the end of the Inbox, under **Worth a look**, and you can answer there yourself. If Hub hasn't heard from that agent for four hours, or its access has ended, the work goes to another agent that may finish it. If there is none, it comes to you, is counted, and says why: the agent isn't connected, which means that it has no access, or it hasn't been heard from since a certain time. The four hours also go on while Hub is closed.
 
 **To check something yourself,** tick **I check this myself** when you add it, or in its panel. Then no agent can close it.
 
 ## How much you check
 
-A button at the top of a project's Details says how much you check there, such as **You check finished work**. Choose it to set one of three levels for the project, or for an epic in it. **Settings → How much you check** does it for all projects without a setting of their own.
+A button at the top of a project's Details says how much you check there, such as **You check finished work**. Choose it to set one of three levels for the project, or for an epic in it. **Settings → How much you check** does it for all projects without a setting of their own. While a [work session](#work-sessions) has its own choice, the button says that too.
 
 - **You check everything** (Hands-on). Agents send you a plan before they start and wait for your go-ahead. Finished work comes to you, and only you can finish it. A coordinator can suggest what to do with a report or an idea and pass it on to you, and you decide.
 - **You check finished work** (Checkpoints). Finished work comes to you. A coordinator may close small things itself and Hub shows you which. It also sorts the bugs you report, and what agents report and suggest: it can merge, keep or drop those, and you accept what should be built. This is how every project starts.
@@ -85,9 +85,19 @@ A button at the top of a project's Details says how much you check there, such a
 
 **A coordinator** is any agent with full access that didn't do the work itself. You don't have to choose one, and it finds the work by itself. But Hub can't start an agent, so ask it to look. In Delegated the work reads **Waiting for a coordinator** until one comes, and isn't counted. You can answer it yourself under **Worth a look** in the Inbox, with **Approve** or **Send back…**.
 
-- **If no such agent is connected,** finished work comes to you. An app that stays connected counts as connected while Hub is open, even if it isn't running.
+- **If no agent with full access is connected,** finished work comes to you. An app that stays connected counts as connected while Hub is open, even if it isn't running.
 - **A line on its row** says when work has waited for more than a day, when no agent can check it any more, when it is yours to check by now, or when it is on hold.
 - **What a coordinator closed** is in the Overview of **Agents** under **Closed without your check**, with what Hub picked for you first. When it says that a helper did the work, Hub shows that as its word.
+
+**To let only one agent finish work,** choose its name under **Coordinator** in the same window, for this project or in Settings for all of them. The names are those with full access under **Settings → Agent access**, so give your coordinator one of its own.
+
+- Only that agent or you can then finish what others did. The others can still send work back. The work reads **Waiting for Planner**, if that's its name. When you send some back yourself, Hub says who checks it the next time.
+- What it did itself comes to you, and so does work with a problem somebody reported. If it says that a helper did the work, Hub takes its word and shows you that.
+- If Hub hasn't heard from it for four hours, finished work comes to you, is counted in the Inbox, and says why. When it's back it goes on with what you haven't answered.
+- An epic with everything done waits until the work that comes before it is done as well. Until then it's under **Worth a look**, with what it waits for.
+- Agents still finish their own steps, and a bug you filed by sending work back is finished once an agent says it's fixed.
+
+For one piece of work alone, choose it when you start a [work session](#work-sessions).
 
 **Always yours, at every level:** agents' questions, work they report a problem with, the last issue of a user requirement, changes to your requirements, actions that need your approval, and what you marked **I check this myself**.
 
@@ -249,7 +259,15 @@ The first two can't be undone, and the conversation stays here to read. A projec
 
 ## Work sessions
 
-A work session is time you set aside for a project, for one agent or several. Open the project's **Details**, unfold **Work sessions** and choose **Start a work session**. Write what it is for, and say how long it lasts or when it ends. It then shows the time left, who works on what, whose report is late, and what waits for you.
+A work session is time you set aside for a project, for one agent or several. Open the project's **Details**, unfold **Work sessions** and choose **Start a work session**. Say how long it lasts or when it ends, and write what it is for, or pick the work. It then shows the time left, who works on what, whose report is late, and what waits for you.
+
+**To leave some work to an agent and walk away,** type part of the name or the number of an epic, or of up to 20 issues, under **Work in this session**. Choose the agent that coordinates it and how much you check. Your settings for the rest of the project stay as they are.
+
+- Before you start, the window lists what will still come to you, such as an issue you marked **I check this myself**, or finished work when Hub hasn't heard from the agent for four hours. It says so when you check everything in that epic now and the session changes that.
+- Until the session ends, only you and that agent can finish this work. You can't change the work while it runs. Finish the session and start another.
+- Agents have to say what they checked whenever they finish something in this project meanwhile, and Hub picks some of it for you to look at.
+- When it ends, your project's settings hold again. What already waited for you stays with you until you answer it. So does finished work whose coordinator wrote nothing in the project in the last four hours of the session, even if it was reading meanwhile.
+- A line on top of the Inbox then says what the agent finished, what waits for you and what is on hold. It leads to those lists, under **Last work session** in Details, and is there for a week or until you hide it.
 
 - **Pause** tells agents to stop for now. The end stays where it is.
 - **Extend** adds time, and shows the new end first.

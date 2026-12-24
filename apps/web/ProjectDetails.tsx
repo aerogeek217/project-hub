@@ -17,6 +17,7 @@ import {
 import type { Focus } from "../../packages/core/focus";
 import { openCount } from "../../packages/core/issuesPage";
 import { itemKeys } from "../../packages/core/keys";
+import type { NeedRow } from "../../packages/core/now";
 import { ownerWrote } from "../../packages/core/pictureView";
 import { type FieldName, fieldNames, fieldText } from "../../packages/core/projectFields";
 import { quoted } from "../../packages/core/requests";
@@ -27,7 +28,7 @@ import { useAnswerDesk } from "./Answers";
 import { Artwork, hasCover } from "./Artwork";
 import { demo } from "./catalog";
 import { CoverDesigner, Repository } from "./Discovery";
-import { keptAs } from "./DiscussionForm";
+import { keep, keptAs } from "./DiscussionForm";
 import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
 import { Fold, FoldsOf } from "./Fold";
@@ -51,6 +52,10 @@ import { useFocus } from "./useFocus";
 import { useStill } from "./useStill";
 
 const historyShown = 50;
+const sessionsFold = "Work sessions";
+/** Opens that part of a project's Details, for a link that leads to it. */
+export const unfoldSessions = (project: string) =>
+  keep(`fold:project:${project}:${sessionsFold}`, true);
 /**
  * What is known about a project and isn't work (W21, B134): what it is for, its folders, what
  * the owner wants of it and checks, and its records. Its work is in Issues. Everything but
@@ -64,6 +69,8 @@ export function ProjectDetails({
   path,
   waits,
   openWaits,
+  needs,
+  openNeed,
   now,
   sync,
   agents,
@@ -86,6 +93,9 @@ export function ProjectDetails({
   waits: number;
   /** The Inbox, with only this project chosen. */
   openWaits: () => void;
+  /** What waits for the owner in every project, and a row of it in the Inbox (B138). */
+  needs: readonly NeedRow[];
+  openNeed: (row: string) => void;
   /** The clock the pages share. */
   now: number;
   /** When Hub last answered this window, in the app (PH-5). */
@@ -116,8 +126,8 @@ export function ProjectDetails({
   };
   const data = useFocus(project);
   const latest = useMemo(
-    () => ({ project, data, waits, view, turn }),
-    [project, data, waits, view, turn],
+    () => ({ project, data, waits, needs, now, view, turn }),
+    [project, data, waits, needs, now, view, turn],
   );
   const folds = `project:${project.id}`;
   const open: DetailsOpen = {
@@ -125,7 +135,7 @@ export function ProjectDetails({
     requirements: keptAs(`fold:${folds}:Requirements`, !!(page.requirement || page.write)),
     sessions: keptAs(`fold:${folds}:Work sessions`, false),
   };
-  const places = (one: DetailsFrom) => detailsPlaces(one, open, new Date(now), prefs.review);
+  const places = (one: DetailsFrom) => detailsPlaces(one, open, prefs.review);
   const {
     value,
     newer,
@@ -200,7 +210,7 @@ export function ProjectDetails({
           {project.key && <small className="prefix">{project.key}</small>}
           <Status project={project} update={update} />
         </Crumbs>
-        <ChecksButton project={project} standard={prefs.review} update={update} />
+        <ChecksButton project={project} standard={prefs.review} now={now} update={update} />
         <button type="button" className="soft" onClick={edit}>
           Edit project
         </button>
@@ -239,9 +249,11 @@ export function ProjectDetails({
           data={data}
           drawn={value}
           waits={waits}
+          needs={needs}
           page={page}
           nav={nav}
           openWaits={openWaits}
+          openNeed={openNeed}
           now={now}
           sync={sync}
           agents={agents}
@@ -311,9 +323,11 @@ function Details({
   data,
   drawn,
   waits,
+  needs,
   page,
   nav,
   openWaits,
+  openNeed,
   now,
   sync,
   agents,
@@ -330,10 +344,12 @@ function Details({
   /** The state by which everything was put in its place. */
   drawn: DetailsFrom;
   waits: number;
+  needs: readonly NeedRow[];
   page: ProjectPageState;
   nav: Navigation;
   /** The Inbox, about this project alone. */
   openWaits: () => void;
+  openNeed: (row: string) => void;
   now: number;
   sync: Sync | undefined;
   agents: () => void;
@@ -347,7 +363,10 @@ function Details({
 }) {
   const keys = useMemo(() => itemKeys(project), [project]);
   const counts = useMemo(() => requirementCounts(project), [project]);
-  const from = useMemo(() => ({ project, data, waits }), [project, data, waits]);
+  const from = useMemo(
+    () => ({ project, data, waits, needs, now }),
+    [project, data, waits, needs, now],
+  );
   const asked = useRef<HTMLDetailsElement>(null);
   // What leads to a requirement opens the fold it is in.
   const asks = !!(page.requirement || page.write);
@@ -384,15 +403,17 @@ function Details({
               update={update}
             />
           </Fold>
-          <Fold name="Work sessions" note={sessionNote(project, new Date(now))}>
+          <Fold name={sessionsFold} note={sessionNote(project, new Date(now))}>
             <SessionPanel
               project={project}
-              drawn={drawn.project}
+              drawn={drawn}
               keys={keys}
               now={now}
               sync={sync}
               waits={waits}
               openWaits={openWaits}
+              needs={needs}
+              openNeed={openNeed}
               openItem={openItem}
               update={update}
             />

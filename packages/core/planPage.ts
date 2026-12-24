@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
-import type { Item, ReviewSetting } from "../contracts/work";
+import type { Item } from "../contracts/work";
 import { itemKeys } from "./keys";
-import { checkComes, levelFor, planOn } from "./levels";
+import { checkComes, levelFor, planOn, type Standard } from "./levels";
 import { aside, changed, goAheadIn, isPlan, marks, planChoice, takesPlans } from "./plans";
 import { type Author, drawsNothing, listed, quoted, type Request, requests } from "./requests";
 import { isAgentTask, setAside, takenIn, waitsInTriage } from "./tiers";
@@ -158,11 +158,7 @@ export type PlanPane = {
   afterNo: string;
 };
 /** What the pane says about a plan that waits. Undefined for any other request. */
-export function planPane(
-  p: Project,
-  r: Request,
-  standard: ReviewSetting | undefined,
-): PlanPane | undefined {
+export function planPane(p: Project, r: Request, standard: Standard): PlanPane | undefined {
   const d = r.raise.decide;
   const { items } = workspace(p);
   const item = items.get(r.on);
@@ -314,7 +310,7 @@ export function startLine(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ): StartLine | undefined {
   const now = item.hold ? undefined : planOn(p, item, items, standard);
   if (!now) return undefined;

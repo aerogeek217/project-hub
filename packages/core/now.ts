@@ -3,10 +3,11 @@ import type { Activity } from "../contracts/clients";
 import type { DroppedNote } from "../contracts/context";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
-import type { Item } from "../contracts/work";
+import type { Item, ReviewSetting } from "../contracts/work";
 import { ranOut } from "./assignments";
 import { type OwnerRow, ownerRows } from "./attention";
 import { picturesIn, sinceWords } from "./checks";
+import { type OwnersNow, wholesLater } from "./coordinatorPage";
 import {
   holdWords,
   inAgentReview,
@@ -24,6 +25,7 @@ import { type RequirementView, requirementKey } from "./requirements";
 import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
 import { portfolioRow } from "./table";
 import { ownerOf } from "./tiers";
+import type { There } from "./trail";
 import { gathered, type TriageRow, triageRows } from "./triagePage";
 import { localDay } from "./work";
 
@@ -68,6 +70,8 @@ export type NeedRow = {
   projectId: string | null;
   project: string | null;
   itemId?: string;
+  /** All the work it is about, where one row stands for several pieces. */
+  about?: string[];
   /** The message it is about, for a discussion (PH-15). */
   message?: { discussion: string; id: string };
   /** The requirement a Triage row proposes, or proposes to change (B62). A row for many has neither. */
@@ -105,7 +109,48 @@ export type NeedsInput = {
   sessions?: SessionRow[];
   /** What waits on the owner in discussions: the desktop only. */
   discussions?: DiscussionsWaiting;
+  /** Finished work that was an agent's to check and is the owner's by now, as `ownersNow` has it. */
+  owners?: OwnersNow[];
+  /** How much the owner checks by default, once that is known. */
+  standard?: ReviewSetting | undefined;
+  /** Who with full access Hub has heard from, once that is known. */
+  there?: There | undefined;
 };
+/**
+ * What is the owner's, each piece of work once (B138). What was handed to a person has its row for
+ * that. What is in Review without a check has the row of any such review, which says why it is
+ * theirs, whether or not that was one before. And an epic that other work comes before isn't theirs
+ * yet, wherever somebody moved it: those are `later`.
+ */
+export function ownersOnce(
+  input: Pick<NeedsInput, "projects" | "owners" | "standard" | "there">,
+  rows: OwnerRow[],
+  now: number,
+) {
+  const later = wholesLater(input.projects, { review: input.standard, now }, input.there);
+  const notYet = new Set(later.map(({ item }) => item.id));
+  const handed = new Set(rows.flatMap((r) => (r.kind === "handoff" ? [r.item?.id] : [])));
+  const all = (input.owners ?? []).filter(({ item }) => !handed.has(item.id));
+  const inReview = ({ item, request }: OwnersNow) => item.stage === "Review" && !request;
+  const why = new Map(all.filter(inReview).map((r) => [r.item.id, r]));
+  const owner = rows.flatMap((r) => {
+    if (r.kind !== "review" || !r.item) return [r];
+    if (notYet.has(r.item.id)) return [];
+    const waits = why.get(r.item.id)?.waits;
+    why.delete(r.item.id);
+    return [waits ? { ...r, waits } : r];
+  });
+  const more = [...why.values()].map(
+    ({ reviewer: _reviewer, item, ...r }): OwnerRow => ({
+      ...r,
+      item,
+      kind: "review",
+      title: item.title,
+      line: `Review ${item.title}`,
+    }),
+  );
+  return { owner: [...owner, ...more], owners: all.filter((r) => !inReview(r)), later };
+}
 
 const firstLine = (text: string | undefined) =>
   (text ?? "").split(/\r?\n/, 1)[0]?.trim().slice(0, 200) ?? "";
@@ -142,7 +187,12 @@ const oldest = (a: NeedRow, b: NeedRow) =>
 export function needsYou(input: NeedsInput): NeedRow[] {
   const { projects } = input;
   const byId = new Map(projects.map((p) => [p.id, p]));
-  const owner = input.owner ?? ownerRows(projects, new Date(input.now ?? Date.now()));
+  const now = input.now ?? Date.now();
+  const { owner, owners } = ownersOnce(
+    input,
+    input.owner ?? ownerRows(projects, new Date(now)),
+    now,
+  );
   const approvals: NeedRow[] = (input.pending ?? []).map((r) => ({
     kind: "approve",
     id: r.id,
@@ -171,6 +221,8 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     });
   const fromOwner = (r: OwnerRow): NeedRow => {
     const pictures = r.check ? picturesIn(r.check.requests) : pictureCount(r.request);
+    const { requests = [], closes = [] } = r.check ?? {};
+    const about = [...requests.map(({ on }) => on), ...closes];
     return {
       kind: r.request && isPlan(r.request) ? "plan" : r.kind,
       id: r.id,
@@ -179,6 +231,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
       projectId: r.project.id,
       project: r.project.title,
       ...(r.item ? { itemId: r.item.id } : {}),
+      ...(about.length > 1 ? { about } : {}),
       line: r.line,
       who: r.requester,
       ...(pictures ? { pictures } : {}),
@@ -188,7 +241,11 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     };
   };
   const triage = gathered(
-    input.triage ?? triageRows(projects, { standard: undefined, there: undefined }),
+    input.triage ??
+      triageRows(projects, {
+        standard: { review: undefined, now },
+        there: undefined,
+      }),
   ).map((row): NeedRow => {
     const { id, title, project } = row;
     const common = {
@@ -199,7 +256,10 @@ export function needsYou(input: NeedsInput): NeedRow[] {
       project: project.title,
       since: Date.parse(row.since),
     };
-    if (row.kind === "group") return { ...common, line: "", who: null, many: row.entries.length };
+    if (row.kind === "group") {
+      const about = row.entries.map(({ item }) => item.id);
+      return { ...common, about, line: "", who: null, many: about.length };
+    }
     const key = row.key ? { key: row.key } : {};
     if (row.kind === "proposal") {
       const { record } = row.view;
@@ -234,6 +294,20 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     who: w.who,
     since: Date.parse(w.since),
   }));
+  const theirs = owners.map(
+    (r): NeedRow => ({
+      kind: "review",
+      id: r.id,
+      title: r.item.title,
+      ...(r.key ? { key: r.key } : {}),
+      projectId: r.project.id,
+      project: r.project.title,
+      itemId: r.item.id,
+      line: firstLine(r.request?.note) || `Check ${r.item.title}`,
+      who: r.requester,
+      since: r.since ? Date.parse(r.since) : null,
+    }),
+  );
   const of = (kind: OwnerRow["kind"]) => owner.filter((r) => r.kind === kind).map(fromOwner);
   return [
     ...approvals.sort(oldest),
@@ -242,7 +316,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     ...of("decide"),
     ...asked.sort(oldest),
     ...of("verify").sort(oldest),
-    ...of("review").sort(oldest),
+    ...[...of("review"), ...theirs].sort(oldest),
     ...[...triage, ...notes].sort(oldest),
     ...of("handoff").sort(oldest),
     // Revisits keep the revisit queue's order: overdue first, then by date.

@@ -118,7 +118,10 @@ export const entriesOf = perProject((p): ReadonlyMap<string, readonly ItemEntry[
     const { work } = entry;
     if (!work || !("item" in work)) continue;
     parents.set(work.item.id, work.item.parent);
-    for (let up: string | null = work.item.id; up; up = parents.get(up) ?? null) {
+    // Two that changed places are above each other where only the history of one of them is read.
+    const seen = new Set<string>();
+    for (let up: string | null = work.item.id; up && !seen.has(up); up = parents.get(up) ?? null) {
+      seen.add(up);
       const entries = out.get(up);
       if (entries) entries.push(entry as ItemEntry);
       else out.set(up, [entry as ItemEntry]);

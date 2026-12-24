@@ -1206,6 +1206,8 @@ test("a read changes nothing in the project, and no result lets an agent close w
           client: "c/one",
           level: "checkpoints",
           shared: false,
+          closer: undefined,
+          kept: false,
         },
         { claimed: false },
       ),

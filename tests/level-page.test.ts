@@ -39,6 +39,7 @@ import { configure } from "../packages/core/preferences";
 import { openOn } from "../packages/core/requests";
 import { Sends } from "../packages/core/sends";
 import { workspace } from "../packages/core/work";
+import { goesBy } from "./fixtures/levels";
 import { asBuilder, asCoordinator, bench, issue, now } from "./fixtures/requirements";
 import { RequirementDesk } from "./fixtures/requirements-desk";
 
@@ -56,7 +57,7 @@ const day = 24 * 60 * 60_000;
 test("the button says the level that holds, and how many areas differ from it (B63)", () => {
   const b = bench();
   const [audio, power, case_] = ["Audio", "Power", "Case"].map((title) => b.act(epic(title)));
-  const label = (s?: ReviewLevel) => checksLabel(b.state.p, s && standard(s));
+  const label = (s?: ReviewLevel) => checksLabel(b.state.p, s && standard(s), +b.state.now);
   expect(label()).toBe("You check finished work");
   expect(label("delegated")).toBe("Your coordinator checks finished work");
   level(b, "hands-on");
@@ -294,7 +295,7 @@ test("work that names a person can't be closed where another part stays with age
 
   // In Settings too, where an area may keep its own while the default changes.
   const other = named(null);
-  const byDefault = () => defaultLine([other.b.state.p], standard("delegated"), "checkpoints");
+  const byDefault = () => defaultLine([other.b.state.p], standard("delegated"), "checkpoints", 0);
   other.name();
   expect(byDefault()).toMatch(small);
   // The rest of the project can stay with agents by that default alone.
@@ -311,13 +312,13 @@ test("in Settings the same is said across the projects that go by the default (B
   const own = delegated(["Label the jack"]);
   const all = [follows.b.state.p, own.b.state.p];
   const line = (to: ReviewLevel, was: ReviewLevel | undefined = "delegated") =>
-    defaultLine(all, was && standard(was), to);
+    defaultLine(all, was && standard(was), to, 0);
   expect(line("delegated")).toBeUndefined();
   expect(line("checkpoints")).toBe(
     "1 finished issue is waiting for a coordinator, who can still close it if it's small, or leave it to you. Until then you can see it in the Inbox.",
   );
   expect(line("hands-on")).toMatch(/^1 finished issue .* can't close it any more/);
-  expect(defaultLine([own.b.state.p], standard("delegated"), "hands-on")).toBeUndefined();
+  expect(defaultLine([own.b.state.p], standard("delegated"), "hands-on", 0)).toBeUndefined();
 });
 
 test("the owner is told when nobody could check, only once that is known and only where it counts (B63)", () => {
@@ -338,7 +339,10 @@ test("work that waits for a coordinator says why it shows (B63)", () => {
     const { p, standard } = b.state;
     const rows = leftWaiting([p], { standard, coordinator, now: now.getTime() + days * day });
     const why = rows[0]?.why;
-    return [waitLine(p, b.item(id), why), waitWords(p, b.item(id), standard, why, coordinator)];
+    return [
+      waitLine(p, b.item(id), why),
+      waitWords(p, b.item(id), goesBy(standard), why, coordinator),
+    ];
   };
   const also = "You can also approve it or send it back yourself.";
   expect(says(true)).toEqual([
@@ -436,7 +440,7 @@ test("work on hold is said to be on hold, by whoever put it there, and never as 
   const says = () => {
     const { p, standard } = b.state;
     const why = left().find((row) => row.item.id === asked)?.why;
-    return [waitLine(p, b.item(asked), why), waitWords(p, b.item(asked), standard, why)];
+    return [waitLine(p, b.item(asked), why), waitWords(p, b.item(asked), goesBy(standard), why)];
   };
   expect(says()).toEqual([
     "On hold until you answer “Which case?”",
@@ -457,7 +461,7 @@ test("work that names a person to check it is the owner's, though a coordinator 
   expect(why()).toBeUndefined();
   b.move(id, { reviewer: { kind: "Human", name: "Alex" } });
   expect(why()).toBe("yours");
-  expect(waitWords(b.state.p, b.item(id), b.state.standard, why())).toBe(
+  expect(waitWords(b.state.p, b.item(id), goesBy(b.state.standard), why())).toBe(
     `Only you can finish this, since ${apart("Alex")} is named to check it. Approve it or send it back.`,
   );
 });
@@ -470,7 +474,7 @@ test("what is with the owner stays theirs in every part of a project with one le
   for (const id of ids) b.move(id, { parent: area }, asCoordinator);
   const words = (id: string) => {
     const { p, standard } = b.state;
-    return [itemSays(b, id, "delegated"), waitWords(p, b.item(id), standard, "yours")];
+    return [itemSays(b, id, "delegated"), waitWords(p, b.item(id), goesBy(standard), "yours")];
   };
   const small = [
     "Another agent may close this if it's small.",
@@ -518,7 +522,7 @@ test("work that was put away as an idea and still waits says why it shows (B63)"
     const { p, standard } = b.state;
     const rows = leftWaiting([p], { standard, coordinator: true, now: now.getTime() });
     expect(rows.map((row) => [row.item.id, row.why])).toEqual([[idea, "yours"]]);
-    expect(waitWords(p, b.item(idea), standard, "yours")).toBe(
+    expect(waitWords(p, b.item(idea), goesBy(standard), "yours")).toBe(
       to === "hands-on"
         ? "Only you can finish issues here. Approve it or send it back."
         : `Only you can finish this, since ${apart("Alex")} is named to check it. Approve it or send it back.`,
@@ -536,9 +540,12 @@ test("what an agent left to the owner is theirs to finish, and no other agent is
   expect(itemSays(b, id, "delegated")).toBe(
     "Only you can finish this, since it came to you to check and you haven't answered yet.",
   );
-  // Where the owner checks more, a coordinator may close small things, whoever had them before.
+  // Where the owner checks more, a coordinator may close small things, but not what one of them has
+  // left to the owner (B138).
   level(b, "checkpoints");
-  expect(itemSays(b, id, "delegated")).toBe("Another agent may close this if it's small.");
+  expect(itemSays(b, id, "delegated")).toBe(
+    "Only you can finish this, since it came to you to check and you haven't answered yet.",
+  );
   // Delegated again, an agent may be first with the one that nobody left to them, and only that.
   const line = () => waitingLine(b.state.p, { own: "delegated", areas: {} }, undefined, now);
   expect(line()).toBe(
@@ -666,7 +673,7 @@ test("trying a choice out leaves what Hub knows of the project as it was (B63)",
     expect(levelsIn(p)).toEqual({ own: undefined, areas: new Map() });
     const item = workspace(p).items.get(work);
     if (!item) throw Error("No work");
-    expect(levelOf(p, item, workspace(p).items, undefined).level).toBe("checkpoints");
+    expect(levelOf(p, item, workspace(p).items, goesBy()).level).toBe("checkpoints");
   }
 });
 
@@ -744,7 +751,7 @@ test("the item's line says who may close it, as the rules have it (B63)", () => 
   const line = (which = id, s?: ReviewLevel) => {
     const { items } = workspace(b.state.p);
     const item = items.get(which);
-    return item && itemLine(b.state.p, item, items, s && standard(s));
+    return item && itemLine(b.state.p, item, items, goesBy(s && standard(s)));
   };
   expect(line()).toBe("Another agent may close this if it's small.");
   expect(line(id, "delegated")).toBe("Another agent may close this.");
@@ -776,7 +783,7 @@ test("the item's line says who may close it, as the rules have it (B63)", () => 
 function itemSays(b: Bench, id: string, s: ReviewLevel) {
   const { items } = workspace(b.state.p);
   const item = items.get(id);
-  return item && itemLine(b.state.p, item, items, standard(s));
+  return item && itemLine(b.state.p, item, items, goesBy(standard(s)));
 }
 
 test("a problem an agent reported keeps work with the owner only until they send it back (B63)", () => {
@@ -826,7 +833,7 @@ test("what the item's line promises is what happens when another agent closes it
       b.deliver(id);
       const { items } = workspace(b.state.p);
       const item = items.get(id);
-      const line = item && itemLine(b.state.p, item, items, b.state.standard);
+      const line = item && itemLine(b.state.p, item, items, goesBy(b.state.standard));
       const close = () => b.act({ type: "close", id, note: "Tests pass" }, asCoordinator);
       if (line?.startsWith("Another agent may")) expect(close).not.toThrow();
       else {
@@ -981,7 +988,7 @@ test("no step of a save leaves work where the owner checks less than before and 
       return ids.map((id) => {
         const item = items.get(id);
         if (!item) throw Error("No work");
-        return reviewLevels.indexOf(levelOf(as, item, items, standard(s)).level);
+        return reviewLevels.indexOf(levelOf(as, item, items, goesBy(standard(s))).level);
       });
     };
     const states: Chosen[] = options.flatMap((own) =>
@@ -1024,7 +1031,7 @@ test("an area inside another is cleared after the one it is in (B63)", async () 
     const result = write(input);
     const { items } = workspace(d.p);
     const item = items.get(work);
-    if (item) seen.push(levelOf(d.p, item, items, undefined).level);
+    if (item) seen.push(levelOf(d.p, item, items, goesBy()).level);
     return result;
   };
   const was: Chosen = { own: "hands-on", areas: { [inner]: "checkpoints", [outer]: "delegated" } };

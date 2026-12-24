@@ -25,7 +25,7 @@ import { Menu, type MenuNote, type MoreItem } from "./Menu";
 import { Messages } from "./Messages";
 import { MoveDialog } from "./Moves";
 import { PictureHost } from "./Pictures";
-import { ProjectDetails } from "./ProjectDetails";
+import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
 import { Projects, useProjectsPage } from "./Projects";
 import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { setPaused } from "./pause";
@@ -49,9 +49,9 @@ import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
 import { useChoice } from "./useChoice";
 import { useCrew } from "./useCrew";
 import { useIssues } from "./useIssues";
-import { useNow } from "./useNow";
+import { useMoments, useNow } from "./useNow";
 import { useTopics } from "./useTopics";
-import { Checked, Connected } from "./Waiting";
+import { Checked, Connected, Leads } from "./Waiting";
 import { Watch } from "./Watches";
 import { Workflows } from "./Workflows";
 import "@fontsource-variable/inter/index.css";
@@ -110,6 +110,7 @@ function Providers({
   github,
   coordinator,
   there,
+  leads,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
@@ -119,6 +120,7 @@ function Providers({
   github: OpenGitHub;
   coordinator: boolean | undefined;
   there: There | undefined;
+  leads: readonly string[] | undefined;
   children: React.ReactNode;
 }) {
   return (
@@ -128,9 +130,11 @@ function Providers({
           <GitHubPlace.Provider value={github}>
             <Checked.Provider value={coordinator}>
               <Connected.Provider value={there}>
-                <PictureHost>
-                  <BecomingOf value={becoming}>{children}</BecomingOf>
-                </PictureHost>
+                <Leads.Provider value={leads}>
+                  <PictureHost>
+                    <BecomingOf value={becoming}>{children}</BecomingOf>
+                  </PictureHost>
+                </Leads.Provider>
               </Connected.Provider>
             </Checked.Provider>
           </GitHubPlace.Provider>
@@ -219,12 +223,13 @@ function App() {
   const [agentWork, showAgentWork] = useState(false);
   /** Create project… from an unlinked harness session: its name, then a manual link. */
   const [fromSession, setFromSession] = useState<HarnessSession>();
-  const activity = useActivity(page.kind === "agents");
+  const activity = useActivity();
   const harness = useHarnessSource(projects);
   const inbox = useInbox();
   const ownerRows = useOwnerRows(projects);
   /** One clock for the menu and the pages, so their counts agree. */
   const tick = useNow();
+  useMoments(projects, tick);
   const bridge = !demo && !!window.portfolio?.access;
   const settingsButton = useRef<HTMLButtonElement>(null);
   const current =
@@ -647,6 +652,7 @@ function App() {
       github={openGitHub}
       coordinator={activity.coordinator}
       there={activity.there}
+      leads={activity.leads}
     >
       <Menu
         loaded={!!projects}
@@ -718,6 +724,8 @@ function App() {
                 openIssues={() => openIssues(current, "list", true)}
                 openMessages={() => nav.go({ kind: "messages", of: current.id })}
                 openWaits={() => nav.go({ kind: "inbox", of: current.id })}
+                needs={nowData.needs}
+                openNeed={(id) => openInbox(id)}
                 openProposal={(id) => openInbox(triageId(current, id))}
                 edit={() => setEditing("current")}
                 update={put}
@@ -786,6 +794,7 @@ function App() {
             discussions={discussions}
             topics={topics}
             left={nowData.left}
+            owners={nowData.owners}
             standard={prefs.review}
             inbox={inbox}
             choice={shows}
@@ -796,6 +805,11 @@ function App() {
             openRequirement={openRequirement}
             openDiscussion={openTopic}
             openSessions={() => openAgentView("sessions")}
+            needs={nowData.needs}
+            openWorkSessions={(p) => {
+              unfoldSessions(p.id);
+              openDetails(p);
+            }}
             openAgents={() => openMenu("agents")}
             newProject={() => setEditing("new")}
             keep={(id) => nav.keep({ ...page, id, again: undefined, start: undefined })}
@@ -1027,7 +1041,10 @@ function App() {
           projects={projects}
           entries={entries ?? []}
           // The demo has no agents, and never hears who is there.
-          places={{ standard: prefs.review, there: demo ? [] : activity.there }}
+          places={{
+            standard: { review: prefs.review, now: tick },
+            there: demo ? [] : activity.there,
+          }}
           sendsFor={sendsFor}
           plan={plan}
           close={() => report(undefined)}

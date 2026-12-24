@@ -2,6 +2,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, CircleCheck } from "lucide-react";
 import {
   type KeyboardEvent,
   type ReactNode,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -33,7 +34,7 @@ import { nearIn, stopWords } from "../../packages/core/inboxPane";
 import { itemKeys } from "../../packages/core/keys";
 import { waitLine } from "../../packages/core/levelPage";
 import { stoppedBy } from "../../packages/core/newer";
-import { amount } from "../../packages/core/now";
+import { amount, type NeedRow } from "../../packages/core/now";
 import { forCoordinator, quoted, type Request, requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
@@ -51,7 +52,7 @@ import {
   triageId,
   undoneWords,
 } from "../../packages/core/triagePage";
-import { whatItIs } from "../../packages/core/whatNext";
+import { cameWhy, ownersWhy, reviewerNote, whatItIs } from "../../packages/core/whatNext";
 import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCheck";
 import { localDay, workspace } from "../../packages/core/work";
 import { Slots } from "./AnswerForm";
@@ -81,6 +82,7 @@ import { OwnerOpened } from "./Pulls";
 import { alone, CopyText, EndedPane, KeptNote, keptOf, Section } from "./Requests";
 import { useSendAny } from "./Requirements";
 import { Named, Said } from "./Said";
+import { EndedSessions } from "./SessionResult";
 import { LeftOutLine } from "./TopBar";
 import {
   AfterLine,
@@ -101,6 +103,7 @@ import { useNarrow } from "./useNarrow";
 import { useNow } from "./useNow";
 import type { Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
+import { Connected } from "./Waiting";
 import { WhatItIs, whatId } from "./WhatNext";
 import { WholeCheck } from "./WholeCheck";
 
@@ -133,6 +136,9 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
   /** What was said in every project, for a message that is open. */
   topics: Topics;
   openSessions: () => void;
+  /** What needs the owner, as every page has it, and the work sessions of a project (B138). */
+  needs: readonly NeedRow[];
+  openWorkSessions: (p: Project) => void;
   openAgents: () => void;
   newProject: () => void;
   /** The row that shows now, which Back opens again after the owner has been elsewhere. */
@@ -207,6 +213,7 @@ export function InboxPage({
   discussions,
   topics,
   left,
+  owners,
   standard,
   inbox,
   choice,
@@ -217,6 +224,8 @@ export function InboxPage({
   openRequirement,
   openDiscussion,
   openSessions,
+  needs,
+  openWorkSessions,
   openAgents,
   newProject,
   keep,
@@ -225,6 +234,7 @@ export function InboxPage({
   again,
 }: InboxPageProps) {
   const answers = useAnswerDesk();
+  const there = useContext(Connected);
   const { triage: desk } = answers;
   const now = useNow();
   const narrow = useNarrow();
@@ -277,11 +287,16 @@ export function InboxPage({
         sessions,
         discussions,
         left,
+        owners,
         standard,
+        there,
         now,
         open: openId,
       }),
-    [projects, owner, triage, pending, drops, sessions, discussions, left, standard, now, openId],
+    [
+      ...[projects, owner, triage, pending, drops, sessions, discussions, left, owners],
+      ...[standard, there, now, openId],
+    ],
   );
   /** Whether the owner answered it in this window, and it isn't undone. */
   const answered = (row: InboxRow) => {
@@ -697,15 +712,30 @@ export function InboxPage({
   }
 
   const asked = useAsked(every, discussions);
+  const stands = { standard: { review: standard, now }, there };
   const notes = (one: string) => {
     if (under.has(one)) return "Saving…";
     const own = every.find((r) => r.id === one);
     const question = own && asked(own);
     if (question) return askedWords(question, now);
+    if (own?.opens.pane === "verify") {
+      const { project, item, check } = own.opens.row;
+      const [request, ...more] = check?.requests ?? [];
+      if (!item || !request || more.length || check?.requirements.length) return undefined;
+      return cameWhy(project, item, request, stands)?.note;
+    }
+    if (own?.opens.pane === "review") {
+      const { row } = own.opens;
+      const { item, waits } = row;
+      if (item && waits)
+        return ownersWhy({ ...row, item, waits, reviewer: "" }, stands.standard).note;
+    }
     if (own?.opens.pane === "agents") {
       const { project, item, request, reviewer } = own.opens.row;
-      if (!request || !forCoordinator(request)) return `${reviewer} is checking this`;
-      return waitLine(project, item, own.opens.why);
+      const { why, waits } = own.opens;
+      if (waits) return ownersWhy({ ...own.opens.row, waits }, stands.standard).note;
+      if (!request || !forCoordinator(request)) return reviewerNote(item, reviewer);
+      return waitLine(project, item, why, stands.standard);
     }
     const entry =
       own?.opens.pane === "entry"
@@ -891,6 +921,14 @@ export function InboxPage({
       look={(one, on) =>
         setLooking([...looking.filter((other) => other !== one), ...(on ? [one] : [])])
       }
+      above={
+        <EndedSessions
+          projects={choice.size ? projects.filter((p) => choice.has(p.id)) : projects}
+          needs={needs}
+          now={now}
+          open={openWorkSessions}
+        />
+      }
       rest={
         (view.groups.length > 0 || narrow) && (
           <>
@@ -996,6 +1034,7 @@ export function InboxPage({
           <AgentsOpen
             row={opens.row}
             why={opens.why}
+            waits={opens.waits}
             now={now}
             open={() => open(opens.row.project, opens.row.item.id)}
           />
@@ -1128,7 +1167,7 @@ export function InboxPage({
     }
   }
   const stops = row && !ended ? stopWords(row) : undefined;
-  const is = row && !over ? whatItIs(row.opens, pane?.check) : undefined;
+  const is = row && !over ? whatItIs(row.opens, stands, pane?.check) : undefined;
   const ofRequest = here && !over ? recordOf(projects, here) : undefined;
   const empty = (
     <Empty

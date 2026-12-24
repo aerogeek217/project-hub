@@ -3,6 +3,7 @@ import type { Item, ReviewSetting } from "../contracts/work";
 import { closingHandoff, endedSessions } from "./closing";
 import { moment } from "./dates";
 import type { Focus } from "./focus";
+import type { NeedRow } from "./now";
 import {
   mapsRequirements,
   type RequirementChip,
@@ -12,6 +13,7 @@ import {
 } from "./requirementPage";
 import { requirements } from "./requirements";
 import { sessionBoard } from "./sessionBoard";
+import { sessionResult } from "./sessionWork";
 import { workspace } from "./work";
 import { projectSessions, sessionClock } from "./workSession";
 
@@ -27,6 +29,10 @@ export type DetailsFrom = {
   data: Focus;
   /** How much in it waits for the owner, as the Inbox counts it. */
   waits: number;
+  /** What waits for them in every project, for what came of the last work session (B138). */
+  needs: readonly NeedRow[];
+  /** The time it is of: a claim runs out and a session ends by the clock alone. */
+  now: number;
 };
 /** What of it is open. A part that is folded away shows only its line. */
 export type DetailsOpen = {
@@ -113,10 +119,10 @@ export function placedIn<Row extends { item: Item }, Group extends string>(
 export function detailsPlaces(
   from: DetailsFrom,
   open: DetailsOpen,
-  now: Date,
   standard: ReviewSetting | undefined,
 ): string {
-  const { project: p, data } = from;
+  const { project: p, data, needs } = from;
+  const now = new Date(from.now);
   const { documents } = workspace(p);
   const links = mapsRequirements(p);
   const parts: Record<NonNullable<DetailsOpen["view"]>, () => unknown> = {
@@ -130,6 +136,7 @@ export function detailsPlaces(
   const last = open.sessions && endedSessions(p, now)[0];
   const ended = last && closingHandoff(p, last.id, now);
   const board = open.sessions && sessionBoard(p, now, standard);
+  const came = open.sessions && sessionResult(p, needs, now);
   const ids = (chips: RequirementChip[]) => chips.map(({ view }) => view.record.id);
   return JSON.stringify([
     links,
@@ -146,6 +153,7 @@ export function detailsPlaces(
         ended.rows.map(({ item, outcome }) => [item.id, outcome]),
         [ended.triage, ended.next].map((items) => items.map(({ id }) => id)),
       ],
+      came && [came.waits, came.held, came.finished].map((all) => all.map(({ id }) => id)),
       looseSessions(from).map(({ id }) => id),
     ],
   ]);

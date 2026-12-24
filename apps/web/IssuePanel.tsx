@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { Project } from "../../packages/contracts";
 import { fieldsOf } from "../../packages/core/control";
-import { leftWaiting } from "../../packages/core/coordinatorPage";
+import { leftWaiting, ownersNow } from "../../packages/core/coordinatorPage";
 import { inboxRows } from "../../packages/core/inboxPage";
 import { isBug, typeName } from "../../packages/core/issuePanel";
 import { itemKeys } from "../../packages/core/keys";
@@ -30,7 +30,7 @@ import { Config, Mark } from "./Settings";
 import type { Navigation, Page, Shown } from "./Shell";
 import { ProjectDot } from "./TopBar";
 import { useKeepsPlace } from "./useKeepsPlace";
-import { useNow } from "./useNow";
+import { useNow, useStandard } from "./useNow";
 import type { Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
 import { Checked, Connected } from "./Waiting";
@@ -297,24 +297,27 @@ function Content({
   const write = useWrite(project ? [project] : [], put);
   const item =
     project && shown.item !== undefined ? workspace(project).items.get(shown.item) : undefined;
+  const standard = useStandard(project ? [project] : [], prefs.review, now);
   const entry = useMemo(
     () =>
       project && item && waitsInTriage(item)
-        ? triageRows([project], { standard: prefs.review, there })
+        ? triageRows([project], { standard, there })
             .flatMap((row) => (row.kind === "entry" ? [row] : []))
             .find((row) => row.item.id === item.id)
         : undefined,
-    [project, item, prefs.review, there],
+    [project, item, standard, there],
   );
   // What waits on it, in the words of the Inbox (B139).
   const is = useMemo(() => {
     if (!project || !item) return undefined;
     const projects = [project];
-    const standard = prefs.review;
-    const left = leftWaiting(projects, { standard, coordinator, now });
+    const review = prefs.review;
+    const left = leftWaiting(projects, { standard: review, coordinator, now });
+    const owners = ownersNow(projects, { standard: review, there, now });
     const triage = entry ? [entry] : [];
-    return waitsOn(inboxRows({ projects, triage, left, standard, now }), item.id);
-  }, [project, item, entry, prefs.review, coordinator, now]);
+    const rows = inboxRows({ projects, triage, left, owners, standard: review, there, now });
+    return waitsOn(rows, item.id, { standard, there });
+  }, [project, item, entry, prefs.review, standard, there, coordinator, now]);
   // A field that saves is off for a moment, and a button can be gone after it: the focus stays here.
   useEffect(() => {
     const from = had.current;

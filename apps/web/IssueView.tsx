@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
-import type { Item, ReviewSetting } from "../../packages/contracts/work";
+import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
 import { entrySaid, ofItem, whoDid } from "../../packages/core/activity";
 import { workerName } from "../../packages/core/agentsPage";
@@ -31,7 +31,7 @@ import {
 import { waitsForCheck } from "../../packages/core/issuesBoard";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { heldLine, itemLine } from "../../packages/core/levelPage";
-import { planOn } from "../../packages/core/levels";
+import { planOn, type Standard } from "../../packages/core/levels";
 import { agentWrote } from "../../packages/core/newer";
 import { startLine } from "../../packages/core/planPage";
 import { stageFields } from "../../packages/core/preferences";
@@ -79,6 +79,7 @@ import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
 import { EntryStanding } from "./Triage";
 import { lasted } from "./time";
+import { useStands } from "./useNow";
 import type { Topics } from "./useTopics";
 import { NextStep } from "./WhatNext";
 import { Role, roleValue, type Send } from "./WorkForm";
@@ -183,6 +184,7 @@ export function IssueView({
   const { project, item, now, send, select } = props;
   const { id } = item;
   const prefs = useContext(Config);
+  const standard = { review: prefs.review, now };
   const { items } = workspace(project);
   const { bugs, issues, steps, done } = useMemo(() => partsOf(project, item), [project, item]);
   const sessions = useSessionViews(project.id).filter((view) => view.link.itemId === id);
@@ -195,7 +197,7 @@ export function IssueView({
   const asked =
     awaitingDecision(item) ||
     [...requests(project).values()].some((r) => r.on === id) ||
-    !!startLine(project, item, items, prefs.review);
+    !!startLine(project, item, items, standard);
   function openClaim() {
     if (!claim.current) return;
     claim.current.open = true;
@@ -246,7 +248,9 @@ export function IssueView({
                 lift={() => void send({ type: "unhold", id })}
               />
             )}
-            {!planWaits(project, item, prefs.review) && <StartLine project={project} item={item} />}
+            {!planWaits(project, item, standard) && (
+              <StartLine project={project} item={item} now={now} />
+            )}
             <ItemRequests project={project} item={item} now={now} />
           </Fold>
         )}
@@ -303,8 +307,8 @@ export function IssueView({
 }
 
 /** Nobody starts on it until the owner has answered a plan, its own or one above it. */
-const planWaits = (p: Project, item: Item, review: ReviewSetting | undefined) =>
-  !item.hold && planOn(p, item, workspace(p).items, review)?.state === "waiting";
+const planWaits = (p: Project, item: Item, standard: Standard) =>
+  !item.hold && planOn(p, item, workspace(p).items, standard)?.state === "waiting";
 /** What can go wrong with it, one line each. Nothing when all is well. */
 function Troubles({ project, item, now, send, select }: Props) {
   const prefs = useContext(Config);
@@ -399,7 +403,7 @@ function Troubles({ project, item, now, send, select }: Props) {
     ]);
   for (const words of [heldWords(project, item), ...waitsForWords(project, item)])
     if (words) lines.push([words, <Said key={words} text={words} />]);
-  const plan = planWaits(project, item, prefs.review);
+  const plan = planWaits(project, item, { review: prefs.review, now });
   if (!lines.length && !plan) return null;
   return (
     <div className="panel-troubles">
@@ -408,7 +412,7 @@ function Troubles({ project, item, now, send, select }: Props) {
           {line}
         </p>
       ))}
-      {plan && <StartLine project={project} item={item} />}
+      {plan && <StartLine project={project} item={item} now={now} />}
     </div>
   );
 }
@@ -436,7 +440,8 @@ function Facts({
   const mark = agentMark(project, item);
   const line = item.ownerCheck
     ? "No agent can close this without you."
-    : (itemLine(project, item, items, prefs.review) ?? "Then no agent can close this without you.");
+    : (itemLine(project, item, items, { review: prefs.review, now }) ??
+      "Then no agent can close this without you.");
   return (
     <>
       <div className="panel-facts">
@@ -788,6 +793,7 @@ function Activity({ project, item, now, send }: Props) {
   const pulls = useOpenPulls(project, finished ? [id] : []);
   // It has no request to go by, so whatever an agent did since is something to read first.
   const seen = useSeen(undefined, project, id, String(agentWrote(project, id)));
+  const stands = useStands(project);
   async function record(type: "comment" | "progress" | "review" | "return") {
     // A review says what it delivers, so retests can be tied to it (B74).
     const delivered = type === "review" && candidate.trim() ? { candidate: candidate.trim() } : {};
@@ -839,7 +845,7 @@ function Activity({ project, item, now, send }: Props) {
           />
         </label>
       )}
-      {finished && <NextStep next={checkNext(project, id, [], pulls)} id={`next-${id}`} />}
+      {finished && <NextStep next={checkNext(project, id, [], pulls, stands)} id={`next-${id}`} />}
       <div className="actions">
         {button("Comment", () => void record("comment"))}
         {live && button("Report progress", () => void record("progress"))}

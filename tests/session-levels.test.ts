@@ -8,6 +8,7 @@ import { isSpot, requests } from "../packages/core/requests";
 import { boardLines, sessionBoard, sessionRow, startWords } from "../packages/core/sessionBoard";
 import { workspace } from "../packages/core/work";
 import { openSession, projectSessions } from "../packages/core/workSession";
+import { here } from "./fixtures/led";
 import { at, bench, iso, type Reply, setClock } from "./timed";
 
 /* Work sessions where the owner sets how much they check (B63 with PH-5, PH-8, PH-9, PH-13). */
@@ -444,7 +445,8 @@ test("approved work that is held or waits says when it can be claimed (B63)", as
 
 test("work that names another agent to review it isn't offered for closing (B63)", async () => {
   for (const to of ["checkpoints", "delegated"]) {
-    const b = await bench();
+    // The one it names is there, or another could look in its place (B89).
+    const b = await bench(":memory:", undefined, () => here("Third"));
     const { p, ask, issue } = b;
     level(b, to);
     const id = issue("Parser", { reviewer: { kind: "Agent", name: "Third" } });

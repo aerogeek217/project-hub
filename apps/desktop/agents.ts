@@ -56,9 +56,10 @@ import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
 import { thereIn } from "../../packages/core/trail";
 import { stageSaid, triageReply } from "../../packages/core/triageTools";
+import { thereMs } from "../../packages/core/waits";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
-import type { WorkflowStore } from "./workflow";
+import { heardEvery, type WorkflowStore } from "./workflow";
 
 /**
  * Ask the owner before a gated action. The owner's own calls prompt at once.
@@ -311,8 +312,8 @@ function outcome(value: unknown) {
 }
 /** How many sessions Hub keeps for a grant. Two would do to tell that one isn't an entry's author. */
 const heardMost = 20;
-/** How long an agent counts as there after Hub last heard from it, for what waits to be sorted. */
-export const thereMs = 4 * 60 * 60 * 1000;
+
+export { thereMs };
 export class Sessions {
   private active = new Map<string, { info: SessionInfo; close: () => void }>();
   private running = new Map<Activity, string>();
@@ -330,7 +331,10 @@ export class Sessions {
     /** Finds the pictures agents name (B61). Without one, images are refused. */
     private pictures?: PictureSource,
     /** Keeps the runs that are reported (B116). Without one, a report is refused. */
-    private workflow?: Pick<WorkflowStore, "report" | "runs" | "settings" | "crew" | "tell">,
+    private workflow?: Pick<
+      WorkflowStore,
+      "report" | "runs" | "settings" | "crew" | "tell" | "heardAt" | "keepHeard"
+    >,
     /** Whether a link in a chat opens here now (B128). Agents hear it with `standard`. */
     private links?: () => boolean,
   ) {}
@@ -362,31 +366,83 @@ export class Sessions {
     return [...this.active.values()].some(({ info }) => !info.scope);
   }
   /**
-   * Who with full access Hub has heard from lately, for what waits to be sorted (B129). A
-   * remembered app is open from the start, and sorts nothing until it says something.
+   * Who with access Hub has heard from lately, for what waits to be sorted (B129) or checked (B138).
+   * A remembered app is open from the start, and counts by when Hub heard from it last, also before
+   * that start (B89).
    */
   there() {
     return thereIn(this.infos());
   }
-  /** When Hub last heard from each session of a grant, and under "" a call that named none. */
+  /**
+   * When Hub last heard from each session of a grant, and under "" a call that named none, or the
+   * last one before Hub started, of which it keeps no session.
+   */
   private lastHeard = new WeakMap<SessionInfo, Map<string, number>>();
+  /** When that was last written down for a remembered app, by its ID. */
+  private noted = new Map<string, number>();
+  /** What the clock said when Hub last looked. */
+  private latest = 0;
+  /**
+   * What it says now. Once it was set back, everything Hub heard goes back with it. So nobody was
+   * heard from in the future, or counts as there for longer. When it is set forward that looks like a
+   * computer that slept, and the hours count.
+   */
+  private clock() {
+    const at = this.now();
+    const back = this.latest - at;
+    this.latest = at;
+    if (back > 0)
+      for (const { info } of this.active.values()) {
+        info.started -= back;
+        const times = this.lastHeard.get(info);
+        for (const [session, was] of times ?? []) times?.set(session, was - back);
+      }
+    return at;
+  }
   /** Notes that a grant was used, and by which session. Only once the call was let through. */
   private hear(info: SessionInfo, session = "") {
+    const at = this.clock();
     const times = this.lastHeard.get(info) ?? new Map<string, number>();
     times.delete(session);
-    times.set(session, this.now());
+    times.set(session, at);
     const named = [...times.keys()].filter(Boolean);
     for (const old of named.slice(0, -heardMost)) times.delete(old);
     this.lastHeard.set(info, times);
+    // Most calls only read, so this reaches the disk once in a few minutes, and when Hub closes.
+    const noted = this.noted.get(info.id);
+    if (noted === undefined || Math.abs(at - noted) >= heardEvery) this.note([info]);
+  }
+  /** Writes down when Hub last heard from remembered apps, by the ID of the access alone (B89). */
+  private note(infos: SessionInfo[]) {
+    const times: Record<string, number> = {};
+    for (const info of infos) {
+      const last = this.lastOf(info);
+      // The access of any other ends with Hub.
+      if (info.grantFile === undefined || last === undefined) continue;
+      times[info.id] = last;
+      this.noted.set(info.id, this.latest);
+    }
+    try {
+      if (Object.keys(times).length) this.workflow?.keepHeard(times);
+    } catch {
+      // The agent is answered all the same. After the next start it counts as silent for longer.
+    }
+  }
+  private lastOf(info: SessionInfo) {
+    const times = this.lastHeard.get(info);
+    return times?.size ? Math.max(...times.values()) : undefined;
   }
   /** The open grants, each with the sessions that said something in the last hours. */
   private infos() {
+    const now = this.clock();
     return Array.from(this.active.values(), ({ info }) => {
       const lately = [...(this.lastHeard.get(info) ?? [])]
-        .filter(([, at]) => this.now() - at < thereMs)
+        .filter(([, at]) => now - at < thereMs)
         .map(([session]) => session);
       if (lately.length) info.heard = lately.filter(Boolean);
       else delete info.heard;
+      const last = this.lastOf(info);
+      if (last !== undefined) info.last = last;
       return info;
     });
   }
@@ -421,6 +477,8 @@ export class Sessions {
     );
   }
   close(id?: string) {
+    // Hub closes, or the owner takes the access from all, and then forgets these again.
+    if (id === undefined) this.note([...this.active.values()].map(({ info }) => info));
     for (const [key, channel] of this.active) {
       if (id && key !== id) continue;
       this.active.delete(key);
@@ -434,12 +492,13 @@ export class Sessions {
   }
   /**
    * Open a grant's channel. A remembered app (ADR 0038) brings its own ID and
-   * secret, so its leases and its client's setup carry across restarts.
+   * secret, so its leases, its client's setup and when Hub last heard from it carry across restarts.
    */
   async open(request: Approval, kept?: Kept) {
     if (kept && request.type !== "session") throw Error("Only full access is remembered");
     const id = kept?.id ?? randomUUID();
-    const started = this.now();
+    const started = this.clock();
+    const before = kept && this.workflow?.heardAt(kept.id);
     const info: SessionInfo = {
       id,
       name: request.name,
@@ -457,6 +516,7 @@ export class Sessions {
       this.now,
       kept?.secret,
     );
+    if (before !== undefined) this.lastHeard.set(info, new Map([["", before]]));
     this.active.set(id, { info, close: channel.close });
     return { id, secret: channel.secret };
   }
@@ -738,7 +798,10 @@ export class Sessions {
       const asker = { agent: info.name, client: holder, full: true };
       const triaged = (changed: Project) =>
         cmd?.action.type === "triage"
-          ? triageReply(changed, asker, this.db.preferences().review)
+          ? triageReply(changed, asker, {
+              review: this.db.preferences().review,
+              now: Date.now(),
+            })
           : undefined;
       const reply = compact(result, touched, cmd?.requestId, criteria, triaged);
       return { ok: true, requestId, result: reply };

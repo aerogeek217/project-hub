@@ -8,10 +8,10 @@ import { Said } from "./Said";
 import { Config } from "./Settings";
 
 /** On an item's panel, who may start it where the owner approves plans first, and the way to that plan. */
-export function StartLine({ project, item }: { project: Project; item: Item }) {
+export function StartLine({ project, item, now }: { project: Project; item: Item; now: number }) {
   const { review } = useContext(Config);
   const answers = useAnswerDesk();
-  const line = startLine(project, item, workspace(project).items, review);
+  const line = startLine(project, item, workspace(project).items, { review, now });
   if (!line) return null;
   const { text, to } = line;
   return (

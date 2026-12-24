@@ -127,17 +127,21 @@ async function openDesktop(
     keeps = [],
     answers = [],
     pulls,
+    there = [],
   }: {
     keeps?: Reply[];
     /** The stage each answer leaves the catalog in. Without one it is refused. */
     answers?: number[];
     pulls?: PullsResult;
+    /** The agents with full access that Hub hears from. */
+    there?: string[];
   } = {},
 ) {
   const { defaults } = await import("../packages/contracts/preferences");
   await page.clock.install({ time: at });
   await page.addInitScript(
-    ({ stages, sent, keeps, answers, pulls, prefs }) => {
+    ({ stages, sent, keeps, answers, pulls, there, prefs }) => {
+      const grants = there.map((name) => ({ id: name, name, started: 0, heard: [] }));
       let stage = 0;
       let reads = 0;
       const waiting: (() => void)[] = [];
@@ -243,7 +247,7 @@ async function openDesktop(
           usage: async () => 0,
           discover: async () => ({ kind: "watches", roots: [] }),
           inbox: async () => ({ state: { pending: [] } }),
-          access: async () => ({ grants: [], events: [], changes: 0 }),
+          access: async () => ({ grants, events: [], changes: 0 }),
           work: async (cmd: unknown) => {
             stub.worked.push(cmd);
             const next = answers.shift();
@@ -256,7 +260,7 @@ async function openDesktop(
         },
       });
     },
-    { stages, sent, keeps, answers, pulls, prefs: defaults() },
+    { stages, sent, keeps, answers, pulls, there, prefs: defaults() },
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
@@ -1296,7 +1300,8 @@ test("an agent's review shows them too, and an item's panel reads them once unfo
   const reviewer = { kind: "Agent", name: "Coordinator" };
   const id = one.issue("Settings page", { reviewer });
   one.deliver(id, -60, { verify, images: recorded(pair("Settings page")) });
-  await openDesktop(page, [one.p], twoPages);
+  // Coordinator is there to check it, or it would be the owner's by now (B89).
+  await openDesktop(page, [one.p], twoPages, { there: ["Coordinator"] });
   await worthALook(page);
   await openRow(page, "Settings page");
   await expect(small(page, openAfter)).toBeVisible();

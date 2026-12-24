@@ -32,7 +32,10 @@ const named = (p: Project, title: string, more: Partial<Project> = {}): Project 
   ...more,
 });
 function shelfFrom(projects: Project[], more: Partial<ShelfFrom> = {}): ShelfFrom {
-  const triage = triageRows(projects, { standard: undefined, there: [] });
+  const triage = triageRows(projects, {
+    standard: { review: undefined, now: now.getTime() },
+    there: [],
+  });
   const needs = needsYou({ projects, triage, now: now.getTime() });
   return {
     ...{ projects, choice: none, order: "name", statuses, lanes, entries: [], needs, triage },

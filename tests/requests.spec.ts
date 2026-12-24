@@ -60,22 +60,24 @@ type Reply = { stage?: number; reason?: string; why?: string };
  * The desktop bridge with a synthetic catalog that has several stages. Each
  * write takes the next reply: it may move the catalog on, as an agent does, and
  * then refuse, or answer with the project as it stands. `move` changes the
- * catalog without a write.
+ * catalog without a write, and `there` are the agents with full access that Hub hears from.
  */
 async function openDesktop(
   page: Page,
   stages: Project[],
   replies: Reply[] = [],
   pending: unknown[] = [],
+  there: string[] = [],
 ) {
   const { defaults } = await import("../packages/contracts/preferences");
   await page.clock.install({ time: at });
   await page.addInitScript(
-    ({ stages, replies, pending, prefs }) => {
+    ({ stages, replies, pending, there, prefs }) => {
       const calls: unknown[] = [];
       let stage = 0;
       let changes = 0;
-      const state = () => ({ grants: [], events: [], changes });
+      const grants = there.map((name) => ({ id: name, name, started: 0, heard: [] }));
+      const state = () => ({ grants, events: [], changes });
       Object.assign(window, {
         calls,
         move: (to: number) => {
@@ -110,7 +112,7 @@ async function openDesktop(
         },
       });
     },
-    { stages, replies, pending, prefs: defaults() },
+    { stages, replies, pending, there, prefs: defaults() },
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
@@ -570,7 +572,8 @@ test("a coordinator's review is only worth a look, and isn't counted (B60)", asy
   const d = await desk();
   const sweep = d.issue("Filter sweep", { reviewer: { kind: "Agent", name: "Coordinator" } });
   d.deliver(sweep, -180, { note: "Sweep is smooth" });
-  await openDesktop(page, [d.p]);
+  // Coordinator is there to check it, or it would be the owner's by now (B89).
+  await openDesktop(page, [d.p], [], [], ["Coordinator"]);
   await expectNeedYou(page, 0);
   await expect(waits(page)).toHaveText("Empty");
   await expect(inbox(page)).toContainText("You've answered everything");

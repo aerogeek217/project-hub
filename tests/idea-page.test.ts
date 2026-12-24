@@ -31,6 +31,7 @@ import {
 } from "../packages/core/report";
 import { FormDesk } from "./fixtures/form-desk";
 import { IdeaDesk } from "./fixtures/idea-desk";
+import { goesBy } from "./fixtures/levels";
 import { said } from "./fixtures/said";
 
 /*
@@ -273,7 +274,7 @@ test("an idea without a project keeps every word, with a category and a question
   const long = { ...text, more: "x".repeat(4001) };
   expect([tooLong("idea", long), tooLong("idea", long, true)]).toEqual([0, 1]);
   expect(
-    goesTo(undefined, "idea", false, { standard: { level: "checkpoints" }, there: [] }),
+    goesTo(undefined, "idea", false, { standard: goesBy({ level: "checkpoints" }), there: [] }),
   ).toContain("Ideas");
 
   const j = new Journal();

@@ -2,12 +2,13 @@ import type { Project } from "../contracts";
 import { evaluationLimits } from "../contracts/evaluation";
 import type { PictureProblem } from "../contracts/pictures";
 import type { Image } from "../contracts/requests";
-import type { Item, ReviewSetting } from "../contracts/work";
+import type { Item } from "../contracts/work";
 import { alike } from "./alike";
 import { landed } from "./blockers";
 import { forNextUp } from "./focus";
 import { picturesOn, pictureWords } from "./images";
 import { itemKeys } from "./keys";
+import type { Standard } from "./levels";
 import { agentName, listed, quoted } from "./requests";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
@@ -99,7 +100,7 @@ export type GroupRow = {
 };
 /** What says whom an entry waits for. `there` is who could sort it, undefined until Hub knows. */
 export type Places = {
-  standard: ReviewSetting | undefined;
+  standard: Standard;
   there: There | undefined;
 };
 
