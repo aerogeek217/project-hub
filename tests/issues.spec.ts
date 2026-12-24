@@ -380,6 +380,32 @@ test("the board counts what it has no card for, and leads to the list of it (B13
   await expect(titles(page)).toHaveText(["The cable is loose"]);
 });
 
+test("ideas that belong to no project are counted below the list, and lead to the big picture (B65, B133)", async ({
+  page,
+}) => {
+  const d = await desk();
+  synth(d);
+  await d.loose("A drum machine");
+  await open(page, d);
+  await openIssues(page);
+  const loose = view(page).locator(".issue-loose");
+  await expect(rows(page).first()).toBeVisible();
+  await expect(loose).toHaveCount(0);
+  await filter(page, "Type").selectOption({ label: "Ideas" });
+  await expect(titles(page)).toHaveText(["Tape echo"]);
+  await expect(loose).toContainText("1 idea has no project yet.");
+  // With a project chosen the question is about that one, and the board has no ideas at all.
+  await choose(page, "Synth");
+  await expect(loose).toHaveCount(0);
+  await topBar(page).getByRole("button", { name: "Remove Synth" }).click();
+  await issuesView(page, "Board");
+  await expect(loose).toHaveCount(0);
+  await issuesView(page, "List");
+  await button(loose, "Show in the big picture").click();
+  await expect(button(view(page), "Big picture")).toHaveAttribute("aria-pressed", "true");
+  await expect(view(page)).toContainText("A drum machine");
+});
+
 test("the backlog has what agents take next, in their order, and the owner changes it (W17, W21, B133)", async ({
   page,
 }) => {

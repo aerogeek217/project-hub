@@ -346,6 +346,10 @@ export function waitsForText(names: readonly string[]) {
 }
 export const overdue = isOverdue;
 
+/** What the list can't have, since it is in no project: ideas the owner keeps. */
+export const looseWords = (n: number) =>
+  n === 1 ? "1 idea has no project yet." : `${n} ideas have no project yet.`;
+
 /** Nothing shows: why, and what to do. */
 export function noneWords(projects: number, any: boolean) {
   if (!projects) return "Add a project first. Its issues show here.";

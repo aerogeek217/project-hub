@@ -11,6 +11,7 @@ import type { Project } from "../../packages/contracts";
 import { barWords } from "../../packages/core/backlog";
 import { type Choice, leftOutWords, nothingMore } from "../../packages/core/choice";
 import type { SessionHold } from "../../packages/core/harness";
+import { ideaList } from "../../packages/core/ideas";
 import {
   anyIssue,
   boardType,
@@ -18,6 +19,7 @@ import {
   type Filters,
   firstSort,
   type IssueRow,
+  looseWords,
   noFilters,
   noneWords,
   type Sort,
@@ -130,7 +132,8 @@ export function Issues({
     };
   }, []);
   const failed = error && <p role="alert">{error}</p>;
-  if (state.view !== "picture") return <Views {...props} tab={state.view} failed={failed} />;
+  if (state.view !== "picture")
+    return <Views {...props} tab={state.view} failed={failed} entries={picture.entries} />;
   const { projects, choice, showAll, beside, openItem, crumbs } = props;
   return (
     <Picture
@@ -150,6 +153,7 @@ export function Issues({
 function Views({
   tab,
   failed,
+  entries,
   state,
   choice,
   showAll,
@@ -163,7 +167,12 @@ function Views({
   holds,
   now,
   crumbs,
-}: Props & { tab: Exclude<IssuesView, "picture">; failed: ReactNode }) {
+}: Props & {
+  tab: Exclude<IssuesView, "picture">;
+  failed: ReactNode;
+  /** The ideas that belong to no project, which are kept apart from the issues. */
+  entries: PictureDesk["entries"];
+}) {
   const { stages, priorities, statuses, kinds, review } = useContext(Config);
   const { filters, sort, shown, whole, cards, rows } = state;
   /** The card or the row the owner drags. */
@@ -217,6 +226,7 @@ function Views({
     busy: !!held,
     also: ".issue-panel",
   });
+  const looseIn = useMemo(() => ideaList([], entries ?? []).ideas.length, [entries]);
   const drawn = useRef<Drawn>(undefined);
   const anew = useRef(false);
   const next = drawnNext(drawn.current, value, { reads, anew: anew.current });
@@ -233,6 +243,8 @@ function Views({
   const board = view.tab === "board" ? view.board : undefined;
   const backlog = view.tab === "backlog" ? view.backlog : undefined;
   const { asked } = list ?? board ?? {};
+  const ideasToo = filters.type === "idea" || filters.type === "all";
+  const loose = list && !asked && !choice.size && ideasToo ? looseIn : 0;
   const several = (choice.size || projects.length) > 1;
   /** The project as it is now, and not as it was when the page was drawn. */
   const latestOf = (p: Project) => projects.find(({ id }) => id === p.id) ?? p;
@@ -328,6 +340,14 @@ function Views({
         ) : (
           !asked && <p className="issue-none">{noneWords(projects.length, anyIssue(projects))}</p>
         ))}
+      {loose > 0 && (
+        <p className="issue-loose dim">
+          {looseWords(loose)}{" "}
+          <button type="button" className="text-link" onClick={() => state.show("picture")}>
+            Show in the big picture
+          </button>
+        </p>
+      )}
       {board && (
         <IssueBoard
           board={board}

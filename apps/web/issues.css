@@ -51,6 +51,7 @@ main:has(>.issues-page){max-width:none;padding:0}
 .issue-asked{margin:0;padding:12px 20px;border-bottom:1px solid #eaeeeb;background:#fbf7ec;font-size:14px}
 .issue-asked .text-link{font-size:14px}
 .issue-none{margin:0;padding:24px 20px;font-size:14px;color:#55625c}
+.issue-loose{margin:0;padding:12px 20px}
 .issue-more{display:block;min-height:40px;margin:12px 20px;padding:0 16px;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px;font-weight:500}
 .issue-more:hover{border-color:#8fa89c}
 .issues-page .pick{min-width:0;text-align:left;overflow-wrap:anywhere;font-size:14px;color:#16211d}
@@ -121,7 +122,8 @@ main:has(>.issues-page){max-width:none;padding:0}
 .issue-column[data-over][data-drop]:before{content:attr(data-drop);position:absolute;top:8px;right:8px;z-index:2;padding:5px 10px;border-radius:6px;background:#12332b;font-size:13px;font-weight:600;color:white}
 
 .issue-backlog{display:grid;gap:26px;padding:0 0 48px;background:white;font-size:14px;color:#16211d}
-.issue-backlog section{min-width:0;padding:0}
+/* A project out of sight isn't laid out until it is near: fifty of them take a while (B133). */
+.issue-backlog section{min-width:0;padding:0;content-visibility:auto;contain-intrinsic-size:auto 370px}
 .issue-backlog h2{display:flex;align-items:center;gap:8px;margin:0;padding:18px 20px 8px;font-size:15px;font-weight:700;letter-spacing:0}
 .issue-backlog h2 span:last-child{font-weight:400;color:#55625c}
 .issue-backlog section>:is(p,.groomed,[role=alert]){margin:0;padding:6px 20px}
@@ -172,7 +174,7 @@ main:has(>.issues-page){max-width:none;padding:0}
 @media(min-width:900px){html:has(.issues-head){scroll-padding-top:calc(var(--top) + var(--issues-head,105px) + 45px)}}
 @media(max-width:899px){
 .issues-head{position:static;padding:12px}
-.issue-asked,.issue-none{padding-inline:12px}
+.issue-asked,.issue-none,.issue-loose{padding-inline:12px}
 /* Two lines for each: what it is, then how it stands. */
 .issue-list,.issue-list tbody{display:block}
 .issue-list thead{display:none}
