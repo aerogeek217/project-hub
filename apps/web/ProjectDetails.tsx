@@ -5,6 +5,7 @@ import { display, historical, type Preferences } from "../../packages/contracts/
 import { dayOf, moment } from "../../packages/core/dates";
 import { openCount } from "../../packages/core/issuesPage";
 import { itemKeys } from "../../packages/core/keys";
+import type { NeedRow } from "../../packages/core/now";
 import { mapsRequirements, requirementCounts } from "../../packages/core/requirementPage";
 import { issueStandard } from "../../packages/core/standard";
 import { workspace } from "../../packages/core/work";
@@ -12,6 +13,7 @@ import { projectSessions, sessionClock } from "../../packages/core/workSession";
 import { Artwork, hasCover } from "./Artwork";
 import { demo } from "./catalog";
 import { CoverDesigner, Repository } from "./Discovery";
+import { keep } from "./DiscussionForm";
 import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
 import { Fold, FoldsOf } from "./Fold";
@@ -41,6 +43,10 @@ const fieldNames = {
   revisit: "Come back to it on",
 };
 
+const sessionsFold = "Work sessions";
+/** Opens that part of a project's Details, for a link that leads to it. */
+export const unfoldSessions = (project: string) =>
+  keep(`fold:project:${project}:${sessionsFold}`, true);
 /**
  * What is known about a project and isn't work (W21, B134): where it stands, its folders, what
  * the owner wants of it and checks, and its records. Its work is in Issues. Everything but
@@ -53,6 +59,8 @@ export function ProjectDetails({
   path,
   waits,
   openWaits,
+  needs,
+  openNeed,
   now,
   sync,
   agents,
@@ -75,6 +83,9 @@ export function ProjectDetails({
   waits: number;
   /** The Inbox, with only this project chosen. */
   openWaits: () => void;
+  /** What waits for the owner in every project, and a row of it in the Inbox (B138). */
+  needs: readonly NeedRow[];
+  openNeed: (row: string) => void;
   /** The clock the pages share. */
   now: number;
   /** When Hub last answered this window, in the app (PH-5). */
@@ -183,6 +194,8 @@ export function ProjectDetails({
           nav={nav}
           waits={waits}
           openWaits={openWaits}
+          needs={needs}
+          openNeed={openNeed}
           now={now}
           sync={sync}
           agents={agents}
@@ -205,6 +218,8 @@ function Details({
   nav,
   waits,
   openWaits,
+  needs,
+  openNeed,
   now,
   sync,
   agents,
@@ -222,6 +237,8 @@ function Details({
   waits: number;
   /** The Inbox, with only this project chosen. */
   openWaits: () => void;
+  needs: readonly NeedRow[];
+  openNeed: (row: string) => void;
   now: number;
   sync: Sync | undefined;
   agents: () => void;
@@ -277,7 +294,7 @@ function Details({
               update={update}
             />
           </Fold>
-          <Fold name="Work sessions" note={<SessionNote project={project} now={now} />}>
+          <Fold name={sessionsFold} note={<SessionNote project={project} now={now} />}>
             <SessionPanel
               project={project}
               keys={keys}
@@ -285,6 +302,8 @@ function Details({
               sync={sync}
               waits={waits}
               openWaits={openWaits}
+              needs={needs}
+              openNeed={openNeed}
               openItem={openItem}
               update={update}
             />

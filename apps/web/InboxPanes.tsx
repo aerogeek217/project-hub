@@ -23,7 +23,7 @@ import {
   helperLine,
   sentBy,
 } from "../../packages/core/checks";
-import type { LeftWhy } from "../../packages/core/coordinatorPage";
+import { handedWords, type LeftWhy } from "../../packages/core/coordinatorPage";
 import { dayOf } from "../../packages/core/dates";
 import {
   type Discussion,
@@ -35,7 +35,7 @@ import {
 import { holdWords } from "../../packages/core/focus";
 import { type SessionRow, wantsWords } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
-import { heldLine, waitWords } from "../../packages/core/levelPage";
+import { cameWords, heldLine, ownersWords, waitWords } from "../../packages/core/levelPage";
 import { planChanges } from "../../packages/core/planChanges";
 import { planPane } from "../../packages/core/planPage";
 import { servedBy } from "../../packages/core/project";
@@ -56,6 +56,7 @@ import {
 import { requirementKey, withChange } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
 import { nameOf, type ProposalRow } from "../../packages/core/triagePage";
+import type { WaitsOn } from "../../packages/core/waits";
 import { mergedFor } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
 import { AnswerForm, InBar, More } from "./AnswerForm";
@@ -92,7 +93,7 @@ import { Said } from "./Said";
 import { SentBack } from "./SentBack";
 import { Config } from "./Settings";
 import { agoFrom } from "./time";
-import { Checked } from "./Waiting";
+import { Checked, Connected } from "./Waiting";
 
 /**
  * What is open on the Inbox (B126, W22), one pane for each kind of thing that can wait: its title,
@@ -567,7 +568,11 @@ export function VerifyOpen({
   const who = sentBy(project, r) ?? "An agent";
   const text = bodyText(project, r);
   const { concerns, news } = useConcerns(project, r);
+  const { review } = useContext(Config);
+  const there = useContext(Connected);
   const { closed } = text;
+  // One that left it to the owner says so further down.
+  const came = !handedWords(project, r) && cameWords(project, item, r, { review, now }, there);
   return (
     <>
       <Title>
@@ -581,6 +586,11 @@ export function VerifyOpen({
         now={now}
         alerts={
           <>
+            {came && (
+              <p className="ip-dim">
+                <Said text={came.says} />
+              </p>
+            )}
             {concerns}
             <PartOfLines project={project} check={alone(r)} />
             {closed && (
@@ -611,31 +621,49 @@ export function VerifyOpen({
   );
 }
 
-/** Work an agent reviews, or that waits for any that coordinates, which the owner can settle. */
+/**
+ * Work an agent reviews, or that waits for one that coordinates, which the owner can settle. With
+ * `waits` it is theirs by now, and that says why (B138).
+ */
 export function AgentsOpen({
-  row: { project, item, request, reviewer, requester },
+  row,
   why,
+  waits,
   now,
   open,
 }: {
   row: AgentReviewRow;
   why: LeftWhy | undefined;
+  waits: WaitsOn | undefined;
   now: number;
   open: () => void;
 }) {
-  const waits = request && forCoordinator(request);
+  const { review } = useContext(Config);
+  const there = useContext(Checked);
+  const { project, item, request, reviewer, requester } = row;
+  const standard = { review, now };
+  const theirs = waits && ownersWords({ ...row, waits }, standard).says;
   return (
     <>
       <Title>
         <Name text={item.title} />
       </Title>
-      {waits ? (
-        <WaitOpen {...{ project, item, request, why, now }} />
+      {request && (theirs || forCoordinator(request)) ? (
+        <WaitOpen
+          {...{ project, item, request, now }}
+          says={theirs ?? waitWords(project, item, standard, why, there)}
+        />
       ) : (
         <>
           <p className="ip-dim">
-            <bdi>{reviewer}</bdi> is checking this. If that takes too long, open it and approve it
-            or send it back yourself.
+            {theirs ? (
+              <Said text={theirs} />
+            ) : (
+              <>
+                <bdi>{reviewer}</bdi> is checking this. If that takes too long, open it and approve
+                it or send it back yourself.
+              </>
+            )}
           </p>
           {request && (
             <CheckShown
@@ -663,22 +691,21 @@ function WaitOpen({
   project,
   request: r,
   item,
-  why,
+  says,
   now,
 }: {
   project: Project;
   request: Request;
   item: Item;
-  why: LeftWhy | undefined;
+  /** Whom it waits for, and what the owner can do. */
+  says: string;
   now: number;
 }) {
-  const { review } = useContext(Config);
-  const there = useContext(Checked);
   const { concerns, news } = useConcerns(project, r);
   return (
     <>
       <p className="ip-dim">
-        <Said text={waitWords(project, item, { review, now }, why, there)} />
+        <Said text={says} />
       </p>
       <CheckShown
         project={project}

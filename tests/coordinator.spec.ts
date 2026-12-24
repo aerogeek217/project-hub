@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { CoordinatorDesk } from "./fixtures/coordinator-desk";
-import { openPart, openProject, settingsButton, view } from "./fixtures/nav";
+import { expectNeedYou, goTo, openPart, openProject, settingsButton, view } from "./fixtures/nav";
 
 /* The one agent that finishes what others did (B138, W25), on screen. A stubbed desktop answers by
    the rules every write follows, on a synthetic project. */
@@ -273,4 +273,110 @@ test("a start with no agent to choose, or one that isn't there, says so on a nar
   await start.getByRole("button", { name: "Cancel" }).click();
   await view(page).getByRole("button", { name: "Start a work session" }).click();
   await expect(start.getByRole("list", { name: "Picked for this session" })).toHaveCount(0);
+});
+
+const rows = (page: Page) => view(page).locator(".ip-list .inbox-row");
+const pane = (page: Page) => view(page).locator(".inbox-detail");
+
+test("the Inbox says whom finished work waits for, and counts it once it's yours (B138)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.who({ Planner: true, Scout: true });
+  const { redesign, ids, search } = d.checkout();
+  d.act({ type: "level", level: "delegated", coordinator: "Planner" }, -200);
+  const [first = "", second = "", third = ""] = ids;
+  d.send(first, "Builder", -30);
+  // Planner did all there was in this epic, so nobody but the owner finishes it.
+  const only = [...d.p.history].flatMap(({ work: w }) =>
+    w && "item" in w && w.item.parent === search ? w.item.id : [],
+  );
+  const request = d.send(only[0] ?? "", "Planner", -20);
+  d.act({ type: "close", id: only[0] ?? "", request }, -10);
+  await open(page, d);
+  await expectNeedYou(page, 1);
+  await expect(rows(page).first()).toContainText("Search");
+  await expect(rows(page).first()).toContainText("Planner did this itself");
+  await expect(pane(page)).toContainText(
+    "Everything in this epic is done. Planner did the work itself, so only you can finish it. Open it, and set it to done if it's right.",
+  );
+  await expect(pane(page).getByRole("button", { name: "Open SY-11" })).toBeVisible();
+
+  await view(page).getByText("Worth a look (1)").click();
+  const waits = rows(page).filter({ hasText: "Shorten the address form" });
+  await expect(waits).toContainText("Waiting for Planner");
+  await waits.click();
+  await expect(pane(page)).toContainText(
+    "Planner will check this. You can also approve it or send it back yourself.",
+  );
+  await shot(page, "inbox");
+
+  // Nobody has heard from Planner for hours: it is the owner's, counted, and says why.
+  await meanwhile(page, () => {
+    d.send(second, "Builder", -1);
+    d.who({ Planner: false, Scout: true });
+    // Sent now, it goes straight to the owner, and says the same.
+    d.send(third, "Builder", 0);
+  });
+  await expectNeedYou(page, 4);
+  await expect(rows(page).filter({ hasText: "Keep the cart" })).toContainText(
+    "Planner isn't connected",
+  );
+  await expect(view(page).getByText(/^Worth a look/)).toHaveCount(0);
+  await expect(waits).toContainText("Planner isn't connected");
+  await expect(pane(page)).toContainText(
+    "Planner isn't connected, so this is yours to check. Approve it or send it back.",
+  );
+  await shot(page, "inbox-silent");
+  await pane(page).getByRole("button", { name: "Approve", exact: true }).click();
+  await page.clock.runFor(10_000);
+  await expectNeedYou(page, 3);
+  // Back again, Planner has what waited for it. What came to the owner stays with them.
+  await meanwhile(page, () => d.who({ Planner: true, Scout: true }));
+  await expectNeedYou(page, 2);
+  await expect(rows(page).filter({ hasText: "Keep the cart" })).not.toContainText("Planner");
+  expect(redesign).toBeTruthy();
+});
+
+test("once a session ends, the Inbox leads to what was finished and what waits (B138)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.who({ Planner: true });
+  const { redesign, ids } = d.checkout();
+  d.leave([redesign], -280, 240);
+  ids.slice(0, 7).forEach((id, i) => {
+    d.finish(id, "Builder", -270 + 10 * i);
+  });
+  d.send(ids[7] ?? "", "Planner", -60);
+  await open(page, d);
+  const line = view(page).getByRole("region", { name: "Work session in Synth" });
+  await expect(line).toHaveText(
+    "The work session in Synth ended at 11:20 AM. Planner finished 7 issues, and 1 thing waits for you. See what Planner finished",
+  );
+  await shot(page, "inbox-ended");
+  await line.getByRole("button", { name: "See what Planner finished" }).click();
+  await expect(view(page)).toHaveAccessibleName("Synth");
+  const came = view(page).locator(".session-came");
+  await expect(came).toContainText(
+    "Planner finished 7 issues, and 1 thing waits for you. 2 open issues are left.",
+  );
+  const finished = came.getByRole("region", { name: "Finished by Planner (7)" });
+  await expect(finished.getByRole("listitem")).toHaveCount(6);
+  await finished.getByRole("button", { name: "Show 1 more" }).click();
+  await expect(finished.getByRole("listitem")).toHaveCount(7);
+  await shot(page, "ended");
+  await came
+    .getByRole("region", { name: "Waiting for you (1)" })
+    .getByRole("button", { name: "SY-9 Offer a receipt by email" })
+    .click();
+  await expect(pane(page)).toContainText("Offer a receipt by email");
+  await expect(pane(page)).toContainText("Planner did this, so only you can finish it.");
+  await expect(rows(page).first()).toContainText("Planner did this itself");
+  await line.getByRole("button", { name: "Hide this" }).click();
+  await expect(line).toHaveCount(0);
+  await page.reload();
+  await goTo(page, "Inbox");
+  await expect(rows(page).first()).toBeVisible();
+  await expect(line).toHaveCount(0);
 });

@@ -4,7 +4,7 @@ import type { Item } from "../contracts/work";
 import { timeGate } from "./assignments";
 import { author } from "./index";
 import { itemKeys } from "./keys";
-import { heard, type Judged, levelSays, type Standard, whoAt } from "./levels";
+import { heard, type Judged, levelSays, levelsIn, type Standard, whoAt } from "./levels";
 import {
   agentMayClose,
   closesHere,
@@ -302,9 +302,15 @@ export function waitsOn(
   const since = keptSince(p, item, now);
   if (closer !== undefined && !since?.theirs)
     return waitsWhere(p, item, items, { ...who, agent: closer }, { now, silent });
-  if (!since || agentTasks(p).has(item.id)) return undefined;
+  if (agentTasks(p).has(item.id)) return undefined;
   const open = openOn(p, item).filter(isCheck);
   if (open.some(({ kind }) => kind === "verify")) return undefined;
+  if (!since) {
+    // Where they check everything by now, what still waits for the agent they had chosen is theirs.
+    const had = levelsIn(p).coordinator ?? standard.review?.coordinator;
+    const left = had !== undefined && who.level === "hands-on" && open.some(forCoordinator);
+    return left ? { kind: "owner", name: had } : undefined;
+  }
   const ended = { kind: "ended" as const, name: since.coordinator };
   // Sent again since, an agent it names looks first, and passes it on to the owner.
   const again = open.filter((r) => r.revision > since.until);

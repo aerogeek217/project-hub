@@ -58,6 +58,11 @@ export const isKept = (key: string) => kept.has(key);
 /** What `useKept` has for it, for whoever only looks. */
 export const keptAs = <T,>(key: string, initial: T) =>
   kept.has(key) ? (kept.get(key) as T) : initial;
+/** Keeps it from outside, for whatever shows it next. */
+export function keep(key: string, value: unknown) {
+  kept.set(key, value);
+  changed();
+}
 /** Forgets a form and what goes with it: everything under its name. */
 export function forget(form: string) {
   for (const all of [kept, sends])

@@ -15,7 +15,7 @@ import {
 } from "../../packages/contracts/inbox";
 import type { ReviewSetting } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
-import { leftWaiting } from "../../packages/core/coordinatorPage";
+import { leftWaiting, type OwnersNow, ownersNow } from "../../packages/core/coordinatorPage";
 import { type SessionHold, sessionRows } from "../../packages/core/harness";
 import { moving, needsYou } from "../../packages/core/now";
 import type { There } from "../../packages/core/trail";
@@ -108,6 +108,27 @@ export function useDiscussionsWaiting(projects: Project[] | undefined, changes: 
   return waiting;
 }
 /**
+ * What was an agent's to check and is the owner's by now (B138). The clock alone can make it so,
+ * and it is the same list until something in it changes, since the needs are worked out from it.
+ */
+function useOwners(
+  list: Project[],
+  { standard, there, now }: Parameters<typeof ownersNow>[1],
+): OwnersNow[] {
+  const latest = useMemo(
+    () => ownersNow(list, { standard, there, now }),
+    [list, standard, there, now],
+  );
+  const kept = useRef(latest);
+  const same = latest.every(({ id, project, waits }, i) => {
+    const was = kept.current[i];
+    if (was?.id !== id || was.project !== project) return false;
+    return was.waits.kind === waits.kind && was.waits.name === waits.name;
+  });
+  if (!same || latest.length !== kept.current.length) kept.current = latest;
+  return kept.current;
+}
+/**
  * What needs the owner and what is moving, computed once for the menu, the Inbox, Issues and every
  * project page, so they count the same (B58). Needs use the one rule: held requests and dropped
  * notes where the desktop has them, harness sessions where a source is on, then the catalog's
@@ -154,19 +175,24 @@ export function useNowData({
     () => triageRows(list, { standard: goesBy, there }),
     [list, goesBy, there],
   );
+  const owners = useOwners(list, { standard, there, now });
   const needs = useMemo(
     () =>
       needsYou({
         projects: list,
         owner,
         triage,
+        owners,
         // Dropped notes come from the context folder, which works without the approvals bridge.
         ...(inbox.available ? { pending: inbox.pending } : {}),
         drops: inbox.drops,
         ...(sessions ? { sessions } : {}),
         discussions,
       }),
-    [list, owner, triage, inbox.available, inbox.pending, inbox.drops, sessions, discussions],
+    [
+      ...[list, owner, triage, owners, inbox.available, inbox.pending, inbox.drops],
+      ...[sessions, discussions],
+    ],
   );
   // Apart from the needs, since it waits for a coordinator and nothing counts it (B63).
   const left = useMemo(
@@ -178,6 +204,7 @@ export function useNowData({
   return {
     needs,
     triage,
+    owners,
     left,
     late,
     sessions,

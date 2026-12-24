@@ -57,11 +57,14 @@ type ListProps = {
   /** The folded parts that are open. */
   looking: readonly InboxPart[];
   look: (part: InboxPart, on: boolean) => void;
+  /** What stands above the rows. */
+  above: ReactNode;
   /** What a filter leaves out, with the way to it. */
   rest: ReactNode;
 };
 export function InboxList(props: ListProps) {
-  const { crumbs, view, all, words, kind, setKind, order, setOrder, looking, look, rest } = props;
+  const { crumbs, view, all, words, kind, setKind, order, setOrder, looking, look, above, rest } =
+    props;
   return (
     <div className="ip-list">
       <div className="ip-list-head">
@@ -93,6 +96,7 @@ export function InboxList(props: ListProps) {
         </div>
       </div>
       <div className="ip-rows">
+        {above}
         {view.groups.map(
           ({ id, rows, count }) =>
             partOf({ id }) === "waits" && (

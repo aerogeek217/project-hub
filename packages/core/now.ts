@@ -69,6 +69,8 @@ export type NeedRow = {
   projectId: string | null;
   project: string | null;
   itemId?: string;
+  /** All the work it is about, where one row stands for several pieces. */
+  about?: string[];
   /** The message it is about, for a discussion (PH-15). */
   message?: { discussion: string; id: string };
   /** The requirement a Triage row proposes, or proposes to change (B62). A row for many has neither. */
@@ -179,6 +181,8 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     });
   const fromOwner = (r: OwnerRow): NeedRow => {
     const pictures = r.check ? picturesIn(r.check.requests) : pictureCount(r.request);
+    const { requests = [], closes = [] } = r.check ?? {};
+    const about = [...requests.map(({ on }) => on), ...closes];
     return {
       kind: r.request && isPlan(r.request) ? "plan" : r.kind,
       id: r.id,
@@ -187,6 +191,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
       projectId: r.project.id,
       project: r.project.title,
       ...(r.item ? { itemId: r.item.id } : {}),
+      ...(about.length > 1 ? { about } : {}),
       line: r.line,
       who: r.requester,
       ...(pictures ? { pictures } : {}),
@@ -211,7 +216,10 @@ export function needsYou(input: NeedsInput): NeedRow[] {
       project: project.title,
       since: Date.parse(row.since),
     };
-    if (row.kind === "group") return { ...common, line: "", who: null, many: row.entries.length };
+    if (row.kind === "group") {
+      const about = row.entries.map(({ item }) => item.id);
+      return { ...common, about, line: "", who: null, many: about.length };
+    }
     const key = row.key ? { key: row.key } : {};
     if (row.kind === "proposal") {
       const { record } = row.view;

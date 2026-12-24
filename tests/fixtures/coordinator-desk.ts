@@ -33,6 +33,12 @@ export class CoordinatorDesk extends LevelsDesk {
     const loose = this.issue("Tidy the footer");
     return { redesign, ids, mine, search, loose };
   }
+  /** Planner checks what an agent sent some minutes before, and finishes it. */
+  finish(id: string, agent: string, minutes: number) {
+    const request = this.send(id, agent, minutes);
+    const note = "Tried it on the shop; tests pass";
+    this.act({ type: "close", id, request, note }, minutes + 5, "Planner");
+  }
   /** The owner leaves some work to an agent for so many minutes: the ID of the session. */
   leave(items: string[], minutes: number, length: number, level: ReviewLevel = "delegated") {
     return this.act(
@@ -42,7 +48,7 @@ export class CoordinatorDesk extends LevelsDesk {
           type: "start",
           objectives: ["Checkout redesign"],
           coordinator: { kind: "Agent", name: "Planner" },
-          timeZone: "America/New_York",
+          timeZone: "UTC",
           length: { type: "minutes", minutes: length },
           package: { level, items },
         },

@@ -23,7 +23,7 @@ import { Menu, type MenuNote, type MoreItem } from "./Menu";
 import { Messages } from "./Messages";
 import { MoveDialog } from "./Moves";
 import { PictureHost } from "./Pictures";
-import { ProjectDetails } from "./ProjectDetails";
+import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
 import { Projects, useProjectsPage } from "./Projects";
 import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { setPaused } from "./pause";
@@ -756,6 +756,8 @@ function App() {
                 openIssues={() => openIssues("list", current.id)}
                 openMessages={() => only(current.id, { kind: "messages" })}
                 openWaits={() => only(current.id, { kind: "inbox" })}
+                needs={nowData.needs}
+                openNeed={(id) => openInbox(id, current.id)}
                 openProposal={(id) => openInbox(triageId(current, id), current.id)}
                 edit={() => setEditing("current")}
                 update={put}
@@ -807,6 +809,7 @@ function App() {
             sessions={nowData.sessions}
             discussions={discussions}
             left={nowData.left}
+            owners={nowData.owners}
             standard={prefs.review}
             inbox={inbox}
             choice={choice}
@@ -817,6 +820,11 @@ function App() {
             openRequirement={openRequirement}
             openDiscussion={openTopic}
             openSessions={() => openAgentView("sessions")}
+            needs={nowData.needs}
+            openWorkSessions={(p) => {
+              unfoldSessions(p.id);
+              openDetails(p);
+            }}
             openAgents={() => openMenu("agents")}
             newProject={() => setEditing("new")}
             keep={(id) => nav.keep({ kind: "inbox", id })}

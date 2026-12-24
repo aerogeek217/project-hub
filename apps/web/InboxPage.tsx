@@ -2,6 +2,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, CircleCheck } from "lucide-react";
 import {
   type KeyboardEvent,
   type ReactNode,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -31,8 +32,8 @@ import {
 } from "../../packages/core/inboxPage";
 import { nearIn, stopWords } from "../../packages/core/inboxPane";
 import { itemKeys } from "../../packages/core/keys";
-import { waitLine } from "../../packages/core/levelPage";
-import { amount } from "../../packages/core/now";
+import { cameWords, ownersWords, waitLine } from "../../packages/core/levelPage";
+import { amount, type NeedRow } from "../../packages/core/now";
 import { forCoordinator, quoted, type Request, requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
@@ -78,6 +79,7 @@ import { alone, CopyText, EndedPane, Section } from "./Requests";
 import { useSendAny } from "./Requirements";
 import { messages } from "./refusals";
 import { Said } from "./Said";
+import { EndedSessions } from "./SessionResult";
 import { LeftOutLine } from "./TopBar";
 import {
   AfterLine,
@@ -95,6 +97,7 @@ import { age, ago } from "./time";
 import { useInSight } from "./useInSight";
 import { useNarrow } from "./useNarrow";
 import { useNow } from "./useNow";
+import { Connected } from "./Waiting";
 import { WholeCheck } from "./WholeCheck";
 
 /**
@@ -124,6 +127,9 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
   openRequirement: (p: Project, requirement: string, write?: { change?: true }) => void;
   openDiscussion: (projectId: string, discussion: string, message?: string) => void;
   openSessions: () => void;
+  /** What needs the owner, as every page has it, and the work sessions of a project (B138). */
+  needs: readonly NeedRow[];
+  openWorkSessions: (p: Project) => void;
   openAgents: () => void;
   newProject: () => void;
   /** The row that shows now, which Back opens again after the owner has been elsewhere. */
@@ -198,6 +204,7 @@ export function InboxPage({
   sessions,
   discussions,
   left,
+  owners,
   standard,
   inbox,
   choice,
@@ -208,6 +215,8 @@ export function InboxPage({
   openRequirement,
   openDiscussion,
   openSessions,
+  needs,
+  openWorkSessions,
   openAgents,
   newProject,
   keep,
@@ -216,6 +225,7 @@ export function InboxPage({
   again,
 }: InboxPageProps) {
   const answers = useAnswerDesk();
+  const there = useContext(Connected);
   const { triage: desk } = answers;
   const now = useNow();
   const narrow = useNarrow();
@@ -268,11 +278,15 @@ export function InboxPage({
         sessions,
         discussions,
         left,
+        owners,
         standard,
         now,
         open: openId,
       }),
-    [projects, owner, triage, pending, drops, sessions, discussions, left, standard, now, openId],
+    [
+      ...[projects, owner, triage, pending, drops, sessions, discussions, left, owners],
+      ...[standard, now, openId],
+    ],
   );
   /** Whether the owner answered it in this window, and it isn't undone. */
   const answered = (row: InboxRow) => {
@@ -708,10 +722,19 @@ export function InboxPage({
     const own = every.find((r) => r.id === one);
     const question = own && asked(own);
     if (question) return askedWords(question, now);
+    if (own?.opens.pane === "verify") {
+      const { project, item, check } = own.opens.row;
+      const [request, ...more] = check?.requests ?? [];
+      if (!item || !request || more.length || check?.requirements.length) return undefined;
+      return cameWords(project, item, request, { review: standard, now }, there)?.note;
+    }
     if (own?.opens.pane === "agents") {
       const { project, item, request, reviewer } = own.opens.row;
+      const { why, waits } = own.opens;
+      const goesBy = { review: standard, now };
+      if (waits) return ownersWords({ ...own.opens.row, waits }, goesBy).note;
       if (!request || !forCoordinator(request)) return `${reviewer} is checking this`;
-      return waitLine(project, item, own.opens.why);
+      return waitLine(project, item, why, goesBy);
     }
     const entry =
       own?.opens.pane === "entry"
@@ -897,6 +920,14 @@ export function InboxPage({
       look={(one, on) =>
         setLooking([...looking.filter((other) => other !== one), ...(on ? [one] : [])])
       }
+      above={
+        <EndedSessions
+          projects={choice.size ? projects.filter((p) => choice.has(p.id)) : projects}
+          needs={needs}
+          now={now}
+          open={openWorkSessions}
+        />
+      }
       rest={
         (view.groups.length > 0 || narrow) && (
           <>
@@ -968,6 +999,7 @@ export function InboxPage({
           <AgentsOpen
             row={opens.row}
             why={opens.why}
+            waits={opens.waits}
             now={now}
             open={() => open(opens.row.project, opens.row.item.id)}
           />

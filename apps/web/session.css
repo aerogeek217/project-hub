@@ -78,3 +78,5 @@ dialog.session-start .discussion-form footer{flex:none;margin:0;padding:12px 22p
 /* Little height or width, as at 200% zoom: all of it scrolls. */
 @media(max-height:560px),(max-width:700px){dialog.session-start[open]{display:block;overflow:auto}.session-start-parts{overflow:visible}}
 @media(max-width:700px){.session-start-parts{grid-template-columns:minmax(0,1fr);gap:14px}.session-start-head,.session-start-parts,.session-start .session-effect,dialog.session-start .discussion-form footer{padding-left:16px;padding-right:16px}}
+.session-came{display:grid;gap:10px;margin-top:8px}
+.session-came>p{font-size:14px;color:#22332f}

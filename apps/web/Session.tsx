@@ -12,14 +12,17 @@ import {
 import { dayOf, zoneName } from "../../packages/core/dates";
 import { coordinatorWait } from "../../packages/core/focus";
 import { planWaits } from "../../packages/core/levels";
+import type { NeedRow } from "../../packages/core/now";
 import { agentName, concernWords, doneByWords, forCoordinator } from "../../packages/core/requests";
 import { sessionBoard, startWords } from "../../packages/core/sessionBoard";
+import { sessionResult } from "../../packages/core/sessionWork";
 import { workspace } from "../../packages/core/work";
 import { localTime } from "../../packages/core/workSession";
 import { load, submitWork } from "./catalog";
 import { type Refused, useKept } from "./DiscussionForm";
 import { Said } from "./Said";
 import { atClock, type Control, clock, OpenSession, type Sync } from "./SessionBoard";
+import { SessionCame } from "./SessionResult";
 import { Config } from "./Settings";
 import { StartSession } from "./StartSession";
 import "./session.css";
@@ -55,6 +58,8 @@ export function SessionPanel({
   sync,
   waits,
   openWaits,
+  needs,
+  openNeed,
   openItem,
   update,
 }: {
@@ -66,6 +71,9 @@ export function SessionPanel({
   waits: number;
   /** The Inbox, with only this project chosen. */
   openWaits: () => void;
+  /** What waits for the owner, and a row of it there (B138). */
+  needs: readonly NeedRow[];
+  openNeed: (row: string) => void;
   openItem: (id: string) => void;
   update: (p: Project) => void;
 }) {
@@ -83,6 +91,7 @@ export function SessionPanel({
     const last = endedSessions(project, at)[0];
     return last ? closingHandoff(project, last.id, at) : null;
   }, [project, now]);
+  const result = useMemo(() => sessionResult(project, needs, new Date(now)), [project, needs, now]);
   const { form, busy, control, close, change } = useSession({
     project,
     update: (p) => {
@@ -159,7 +168,7 @@ export function SessionPanel({
         </h2>
         <small>
           Ended {clock(ended, session.timeZone)}.{" "}
-          {parts.length ? parts.join(", ") : "Nobody worked on an issue"}.
+          {!result && `${parts.length ? parts.join(", ") : "Nobody worked on an issue"}.`}
           {owed > 0 && ` ${owed} ${owed === 1 ? "report" : "reports"} never came.`}
         </small>
         <button
@@ -175,6 +184,7 @@ export function SessionPanel({
       </div>
       {starting}
       {note}
+      {result && <SessionCame result={result} open={openItem} openNeed={openNeed} />}
       <div id="closing-handoff" hidden={!shown}>
         {shown && (
           <HandoffView project={project} handoff={handoff} keys={keys} now={now} open={openItem} />

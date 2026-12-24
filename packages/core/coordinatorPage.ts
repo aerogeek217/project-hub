@@ -81,11 +81,16 @@ export type OwnersNow = AgentReviewRow & { waits: WaitsOn };
  * the owner's now (B138): neither has been heard from for hours, or the coordinator may not close
  * it, as with an epic it did all of. Unlike `leftWaiting` it counts as what needs them, so the
  * Inbox and every count of it are given the same rows. Oldest first, without what is on hold.
- * `there` is who with full access Hub has heard from.
+ * `there` is who with full access Hub has heard from, and undefined while that isn't known, when
+ * nobody is called silent.
  */
 export function ownersNow(
   projects: Project[],
-  { standard, there, now }: { standard: ReviewSetting | undefined; there: There; now: number },
+  {
+    standard,
+    there,
+    now,
+  }: { standard: ReviewSetting | undefined; there: There | undefined; now: number },
 ): OwnersNow[] {
   const rows: OwnersNow[] = [];
   for (const project of projects) {
