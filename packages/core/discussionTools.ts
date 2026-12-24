@@ -24,10 +24,20 @@ const listPage = 25;
 /** Entries in one reply to `after`. */
 export const changePage = 25;
 const messagePage = 20;
-/** The text in one page of messages. A single message is always given whole. */
+/** The last messages of a discussion that is opened, besides its first one (B148). */
+const latestPage = 10;
+/** So few are given as well, since saying that they are left out takes as much room. */
+const fewLeft = 2;
+/** The text in one page of messages, of which there is always one. */
 const pageText = 24_000;
+/** An agent's message longer than this is cut to `cutTo`, unless it is the one that was asked for. */
+const longText = 4000;
+const cutTo = 3000;
 /** Earlier outcomes in one reply. The standing one is given whole besides. */
 const outcomes = 5;
+/** The text of an outcome, or of a message in the feed, where only its start is wanted. */
+const listText = 300;
+const feedText = 500;
 
 export type DiscussionQuery = {
   id?: string | undefined;
@@ -91,13 +101,26 @@ const short = (text: string) => {
   const { note, ...cut } = brief(text);
   return { body: note, ...cut };
 };
+/** The start of a text, which says when it isn't all of it. */
+const startOf = (text: string, max: number) =>
+  text.length > max
+    ? { body: clip(text, max), cut: true as const, length: text.length }
+    : { body: text };
+/** A message in a discussion that is read. The owner's own words are never cut. */
+const shown = (m: Message, whole: boolean) =>
+  whole || m.by.kind === "Owner" || m.body.length <= longText
+    ? { body: m.body }
+    : startOf(m.body, cutTo);
 const itemKey = (p: Project, id: string) => ({
   id,
   key: formatKey(p.key, itemNumbers(p).get(id), id),
 });
-/** An outcome in a list: its text is cut like a note. */
-function outcome(r: Resolution, named: Named, max = 1500) {
-  const cut = [r.text, r.rationale].some((t) => t.length > max);
+/**
+ * An outcome in a list: its text is cut like a note. The one that stands is given whole when its
+ * discussion is read, and an earlier one when its `link` is.
+ */
+function outcome(d: Discussion, r: Resolution, named: Named, max = 1500) {
+  const cut = [r.text, r.rationale, r.ended?.reason ?? ""].some((t) => t.length > max);
   return {
     id: r.id,
     by: named(r.by),
@@ -105,6 +128,7 @@ function outcome(r: Resolution, named: Named, max = 1500) {
     text: clip(r.text, max),
     rationale: clip(r.rationale, max),
     ...(cut ? { cut: true as const } : {}),
+    ...(cut && r.id !== d.resolution?.id ? { link: messageLink(d.id, r.id) } : {}),
     ended: r.ended && {
       how: r.ended.how,
       by: named(r.ended.by),
@@ -152,7 +176,7 @@ function row(p: Project, t: Thread, named: Named, view: ReaderView, place: Place
     unread: view.unread(d),
     ...(view.watch(d.id) ? { watch: view.watch(d.id) } : {}),
     items: d.items.map((i) => itemKey(p, i.id)),
-    resolution: d.resolution && outcome(d.resolution, named),
+    resolution: d.resolution && outcome(d, d.resolution, named, listText),
     ...audience(t, place),
   };
 }
@@ -228,7 +252,11 @@ export function noticeRow(
   t: Thread,
   reader: Reader,
   place: Place,
-  more: { delivery?: DeliveryState | undefined; given: string | null },
+  more: {
+    delivery?: DeliveryState | undefined;
+    given: { at: string; revision: number } | undefined;
+    feed?: FeedCount;
+  },
 ) {
   const { discussion: d, message: m, resolution: r } = n;
   const by = writers(t, reader, place);
@@ -237,10 +265,39 @@ export function noticeRow(
   const again = ended?.how === "reopened" ? ended : null;
   const first = d.messages.some((x) => x.id === d.id) ? d.id : (d.messages[0]?.id ?? d.id);
   const link = m?.id ?? (n.kind === "outcome" ? r?.answer : null) ?? first;
+  const { feed, given } = more;
+  const said = m?.body ?? (n.kind === "outcome" ? r?.text : undefined);
+  // The feed is read again and again, so what the reader has had by then isn't said again.
+  const had = !!feed && !!given;
+  const text = {
+    ...(said === undefined ? {} : feed ? startOf(said, feedText) : short(said)),
+    ...(n.kind === "outcome" && r ? { rationale: clip(r.rationale, around) } : {}),
+    ...(parent
+      ? {
+          replyTo: {
+            number: parent.number,
+            ...(feed ? {} : { body: clip(parent.body, around) }),
+          },
+        }
+      : {}),
+  };
+  // Why it asks again, unless it was given out since.
+  const toldWhy = had && given.revision >= (again?.revision ?? 0);
+  const reopened =
+    again && !toldWhy && (n.kind === "reopened" || m?.id === d.id)
+      ? {
+          reopened: {
+            by: by(again.by),
+            at: again.at,
+            reason: clip(again.reason ?? "", feed ? around : 1500),
+          },
+        }
+      : {};
   return {
     event: n.event,
     kind: n.kind,
     state: n.state,
+    ...feed,
     discussion: d.id,
     subject: d.subject,
     link: messageLink(d.id, link),
@@ -248,25 +305,60 @@ export function noticeRow(
     by: by(n.by),
     at: n.at,
     to: n.to,
-    ...(m ? short(m.body) : n.kind === "outcome" && r ? short(r.text) : {}),
-    ...(n.kind === "outcome" && r ? { rationale: clip(r.rationale, around) } : {}),
-    ...(parent ? { replyTo: { number: parent.number, body: clip(parent.body, around) } } : {}),
-    // Why it asks again.
-    ...(again && (n.kind === "reopened" || m?.id === d.id)
-      ? { reopened: { by: by(again.by), at: again.at, reason: clip(again.reason ?? "", 1500) } }
-      : {}),
+    ...(had ? {} : text),
+    ...reopened,
     ...(d.items.length ? { items: d.items.map((i) => itemKey(p, i.id)) } : {}),
     ...(more.delivery ? { delivery: more.delivery } : {}),
     ...audience(t, place),
-    given: more.given,
+    given: given?.at ?? null,
   };
 }
+/** Of a row that stands for a whole discussion: how much that is, and what wasn't read of it. */
+export type FeedCount = { count: number; unread: number };
 /** The discussion and the message a query names, by ID or by a message link. */
 export function named(id: string) {
   const [link] = messageLinks(id);
   return link ?? { discussion: id, message: undefined };
 }
-/** One discussion, with a page of its messages whole. Undefined when it has no such message. */
+/**
+ * Where a page that ends before `end` starts, so that it holds as much as one does. Read from there
+ * on, its first message is whole and still leaves room for the others.
+ */
+function pageBefore(all: readonly Message[], end: number, most: number) {
+  let start = end;
+  let length = 0;
+  while (start > 0 && end - start < most) {
+    const m = all[start - 1] as Message;
+    if (start < end && length + m.body.length > pageText) break;
+    length += shown(m, false).body.length;
+    start--;
+  }
+  return start;
+}
+/**
+ * What a reply leaves out before what it gives, in so many words, so that nobody takes a part of a
+ * discussion for all of it. `from` is where the page before begins.
+ */
+function leftOut(all: readonly Message[], opening: boolean, end: number, view: Unread) {
+  const left = all.slice(opening ? 1 : 0, end);
+  const [first] = left;
+  const last = left.at(-1);
+  if (!first || !last) return undefined;
+  const from = all[Math.max(pageBefore(all, end, messagePage), opening ? 1 : 0)]?.number;
+  const isNew = view(left);
+  const which = first === last ? `Message ${first.number} isn't` : "";
+  return {
+    count: left.length,
+    from,
+    ...(isNew ? { unread: isNew } : {}),
+    says: `${which || `Messages ${first.number} to ${last.number} aren't`} in this reply. To read back, pass from: ${from}.`,
+  };
+}
+type Unread = (messages: readonly Message[]) => number;
+/**
+ * One discussion: its first message and the last ones, or a page from one of them on. It says what
+ * it leaves out on either side. Undefined when there is no such message or outcome.
+ */
 export function wholeDiscussion(
   p: Project,
   t: Thread,
@@ -276,33 +368,54 @@ export function wholeDiscussion(
   place: Place,
 ) {
   const { d } = t;
+  const all = d.messages;
   const by = writers(t, reader, place);
+  /** An outcome that was asked for by its link, which is then given whole. */
+  const wanted = typeof from === "string" ? d.resolutions.find((r) => r.id === from) : undefined;
+  const latest = from === undefined || !!wanted;
   // Numbers are the discussion's, so a guest's first message may not be 1.
-  const first = d.messages.findIndex((m) =>
-    typeof from === "string" ? m.id === from : m.number >= (from ?? 1),
-  );
+  const first = latest
+    ? 0
+    : all.findIndex((m) => (typeof from === "string" ? m.id === from : m.number >= from));
   // Shared from now on, and nothing has been written since.
-  if (first < 0 && (d.messages.length || from !== undefined)) return undefined;
-  const number = (id: string | null) => d.messages.find((m) => m.id === id)?.number ?? null;
+  if (first < 0) return undefined;
+  const number = (id: string | null) => all.find((m) => m.id === id)?.number ?? null;
+  const back = latest ? pageBefore(all, all.length, latestPage) : first;
+  /** Where the page begins. The first message stands before it when it opens at the end. */
+  const start = latest && back <= 1 + fewLeft ? 0 : back;
+  const opening = latest && start > 0;
   const page: Message[] = [];
   let length = 0;
-  for (const m of d.messages.slice(Math.max(first, 0)).slice(0, messagePage)) {
-    length += m.body.length;
-    if (page.length && length > pageText) break;
+  for (const m of latest ? all.slice(start) : all.slice(start, start + messagePage)) {
+    length += shown(m, !page.length).body.length;
+    if (!latest && page.length && length > pageText) break;
     page.push(m);
   }
-  const next = d.messages[Math.max(first, 0) + page.length];
+  const next = all[start + page.length];
+  const unread: Unread = (messages) => view.unread({ ...d, messages: [...messages] });
+  const earlier = leftOut(all, opening, start, unread);
+  const [begin] = all;
+  if (opening && begin) page.unshift(begin);
   const ended = d.shares.filter((s) => s.ended).slice(-outcomes);
   const { items } = workspace(p);
-  const told = d.resolutions.slice(-outcomes);
+  const last = d.resolutions.slice(-outcomes);
+  const told = wanted && !last.includes(wanted) ? [wanted, ...last] : last;
   const given = [...page, ...told].map((m) => ({
     discussion: d.id,
     entry: m.id,
     by: m.by,
     revision: d.revision,
   }));
+  const { messages: count, ...head } = row(p, t, by, view, place);
   const discussion = {
-    ...row(p, t, by, view, place),
+    ...head,
+    // The outcome and what is left out come before the messages.
+    resolution: d.resolution && {
+      ...outcome(d, d.resolution, by, Number.POSITIVE_INFINITY),
+      answer: number(d.resolution.answer),
+    },
+    count,
+    ...(earlier ? { earlier } : {}),
     audience: sharedWith(d).length ? ("shared" as const) : d.audience,
     // Who could read it before, and until when.
     ...(ended.length
@@ -322,7 +435,7 @@ export function wholeDiscussion(
       by: by(m.by),
       at: m.at,
       to: number(m.to),
-      body: m.body,
+      ...shown(m, !latest && m === page[0]),
       ...(m.answer ? { answer: true as const } : {}),
       ...(m.acknowledged.length ? { acknowledged: m.acknowledged.map(by) } : {}),
       ...delivered(view.delivery(d, m), place),
@@ -333,11 +446,11 @@ export function wholeDiscussion(
       title: items.get(i.id)?.title ?? null,
       created: i.created,
     })),
-    resolution: d.resolution && {
-      ...outcome(d.resolution, by, Number.POSITIVE_INFINITY),
-      answer: number(d.resolution.answer),
-    },
-    resolutions: told.map((r) => outcome(r, by)),
+    // The one that stands is given above, so only its start is here.
+    resolutions: told.map((r) => {
+      const max = r === d.resolution ? listText : 1500;
+      return outcome(d, r, by, r === wanted ? Number.POSITIVE_INFINITY : max);
+    }),
     earlierResolutions: d.resolutions.length - told.length,
   };
   return { discussion, given };
@@ -382,6 +495,7 @@ export function changedDiscussions(
           return {
             ...short(e.text),
             rationale: clip(e.rationale, 1500),
+            ...(e.rationale.length > 1500 ? { cut: true } : {}),
             answer: number(e.answer),
             // Not when what it replaces is not for this reader.
             replaces: d.resolutions.some((r) => r.id === e.replaces) ? e.replaces : null,
@@ -398,6 +512,7 @@ export function changedDiscussions(
         }
       }
     };
+    const said = what();
     return [
       {
         discussion,
@@ -407,7 +522,9 @@ export function changedDiscussions(
         revision: e.revision,
         at: e.at,
         by: by(e.by),
-        ...what(),
+        ...said,
+        // What is read as this is whole.
+        ...("cut" in said && e.type !== "reopen" ? { link: messageLink(d.id, e.id) } : {}),
       },
     ];
   });

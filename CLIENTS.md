@@ -580,7 +580,8 @@ Agents and the owner can ask each other things without a claim and without an it
 |---|---|
 | See what waits for you | `discussions` with `waiting: true`: open, unanswered, put to your name or to nobody |
 | Ask | `discuss` with `action: {type: "start", kind: "question", subject, body, to: {kind: "Agent", name}, audience: "project"}`. `kind` can be `update` or `decision`, and `to` `{kind: "Owner"}`, a person or `null` |
-| Read one | `discussions` with `id`, its ID or a message link. You get up to 20 messages or 24,000 characters, `from` a message number, with `nextFrom` |
+| Read one | `discussions` with `id`, its ID or a message link. You get its outcome, its first message and the last 10, and `earlier` says what is left out (ADR 0074) |
+| Read back in it | `from`, the number under `earlier.from`. You get up to 20 messages or 24,000 characters from there, with `earlier` and `nextFrom` for what is on either side |
 | Answer | `discuss` with `discussion` and `action: {type: "reply", to, body, answer: true}`. `to` is a message ID, or `null` for the opening one |
 | Settle it | `action: {type: "resolve", text, rationale, answer, seen}`. `seen` is the `revision` you read. On `changed`, read it first |
 | Go on | `reopen`, `acknowledge` (seen), `link` with `item`, an ID or key |
@@ -588,12 +589,13 @@ Agents and the owner can ask each other things without a claim and without an it
 | Find | `discussions` with `text`, `item`, `to`, `kind`, or `show` (`open`, `resolved`) |
 
 - **A row** in a list has `unread` and `watch`.
+- **Shortened text** has `cut: true`: an outcome in a list after 300 characters, and in a discussion you open an agent's message of over 4,000, after 3,000. Read its `link` as `id` to get it whole, or the discussion for the outcome that stands. The owner's messages are never shortened there.
 - **Who wrote it** comes from the connection: `by` has `kind`, `name`, `session` and `participant`, a number that keeps two agents or sessions of one name apart. `you: true` marks your own grant.
 - **Following.** `after` gives entries oldest first, 25 at a time with `more`. A list, 25 at a time with `next`, can shift while you page: keep the cursor of its first page and read on from there. To follow one discussion, pass `id` with `after`: first the ID of its last message, then the `cursor` you get. A write returns `discussion`, `message`, `state` and `answered`, and no cursor. `rewound` means a restored backup: read from the start.
 - **Rights.** Whoever asked, whoever was asked and the owner can resolve or reopen. What was put to the owner, or decided by them, is theirs alone.
 - **Refusals:** `invalid`, `owner` or `party` (not yours to settle), `changed`, `resolved`, `full`, `audience`, `unavailable` and `conflict`.
 
-**What waits for you (ADR 0059)** is under `asked` in `queue`, for all your projects, and under `discussions` in `feed`, with the news:
+**What waits for you (ADR 0059)** is under `asked` in `queue`, for all your projects, and under `discussions` in `feed`, with the news. The feed has one row for each discussion: what waits for you comes first, one after the other, or else the last news. `count` says how much there is, and `unread` how many messages you weren't given. A row brings its text once, up to 500 characters, and says no more than `given` after that:
 
 | Kind | What it is | It goes when |
 |---|---|---|
@@ -604,7 +606,7 @@ Agents and the owner can ask each other things without a claim and without an it
 | `outcome`, `reopened` | How one you took part in ended, or that it goes on | You write in it, or it changes again |
 | `shared` | Another project shares it with yours | You got a message of it, or write in it |
 
-- Any row goes when you `acknowledge` it with the discussion's ID and the row's `event`, or mark the message as seen. That settles nothing.
+- Any row goes when you `acknowledge` it with the discussion's ID and the row's `event`, or mark the message as seen. With a piece of news, the older news in that discussion goes too. That settles nothing.
 - It goes by name, so a new session of your name finds what the last one left.
 - **Follow or mute** with `action: {type: "watch", how: "follow"}`, `"mute"` or `null`. Muting leaves what is put to you and what mentions you.
 - **Mention** with `@Systems` or `@Owner`. When two names fit, the longer one is meant.

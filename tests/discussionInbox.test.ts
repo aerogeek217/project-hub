@@ -118,12 +118,10 @@ test("an agent with an empty queue finds a question to its name, and the reply r
   // The same in the feed, where Hub now says when it was first given out.
   at(31);
   const [row] = feed("Systems/new", { mine: true }).discussions;
-  expect(row).toEqual({
-    ...queue.asked[0],
-    projectId: undefined,
-    project: undefined,
-    given: iso(30),
-  });
+  const { projectId: _, project: __, body, ...asked } = queue.asked[0];
+  expect(body).toBe("Which unit do you publish?");
+  // It has had the text by then, so that isn't said again.
+  expect(row).toEqual({ ...asked, given: iso(30), count: 1, unread: 0 });
   expect(kinds("Systems/new")).toEqual(["question waiting"]);
 
   // Whoever asked has nothing to do yet. The answer is theirs to settle.
@@ -137,8 +135,9 @@ test("an agent with an empty queue finds a question to its name, and the reply r
       link: `hub:discussion/${id}/${answer}`,
       message: { number: 2 },
       to: { kind: "Agent", name: "App" },
-      replyTo: { number: 1, body: "Which unit do you publish?" },
+      replyTo: { number: 1 },
       body: "In knots.",
+      ...{ count: 1, unread: 1 },
     },
   ]);
   resolve("App/two", id, { answer });
@@ -275,10 +274,11 @@ test("replies are news for who they reply to, until they have gone on from there
   expect(kinds("App/one")).toEqual(["reply info"]);
   // To someone else in a discussion App started: still news for App, not for Nav.
   const nav = reply("Nav/a", id, "The left one", { to: first });
-  expect(kinds("App/one")).toEqual(["reply info", "reply info"]);
-  expect(kinds("Systems/a")).toEqual(["question waiting", "reply info"]);
+  const row = () => feed("App/one", { mine: true }).discussions[0];
+  expect(row()).toMatchObject({ kind: "reply", count: 2, message: { number: 3 } });
+  expect(kinds("Systems/a")).toEqual(["question waiting"]);
   expect(kinds("Nav/a")).toEqual([]);
-  // Hub gave App both, so writing here says App knew. What comes later is new.
+  // Hub told App of both, so writing here says App knew. What comes later is new.
   reply("App/one", id, "Both");
   expect(kinds("App/two")).toEqual([]);
   const later = reply("Systems/a", id, "Then knots");
@@ -588,6 +588,71 @@ test("the owner sees what needs them, apart from what waits on agents (PH-15)", 
     { to: owner, state: "queued" },
   ]);
   expect(resolve("App/one", last)).toMatchObject({ reason: "owner" });
+  b.store.close();
+});
+
+test("the feed has one short row for each discussion, and gives a text once (B148)", async () => {
+  const b = await bench();
+  const { start, reply, feed, read, deal, resolve, write } = talk(b);
+  const rows = (who = "App/one", payload: object = { mine: true }) => {
+    const { discussions, moreDiscussions } = feed(who, payload);
+    expect(moreDiscussions).toBe(false);
+    return discussions;
+  };
+  const id = start("App/one", { to: null });
+  const other = start("App/one", { to: null, subject: "Which map?" });
+  const long = `Then ${"knots ".repeat(200)}`;
+  for (let n = 0; n < 30; n++) reply("Systems/a", id, `Thought ${n}`);
+  const last = reply("Systems/a", id, long);
+  at(1);
+  const paper = reply("Nav/a", other, "Paper");
+  const [first, second, ...none] = rows();
+  expect(none).toEqual([]);
+  expect(first).toMatchObject({
+    ...{ event: `reply@${last}`, kind: "reply", discussion: id, count: 31, unread: 31 },
+    ...{ message: { number: 32 }, replyTo: { number: 1 }, cut: true, length: long.trim().length },
+    given: null,
+  });
+  expect(first.body).toHaveLength(500);
+  expect(second).toMatchObject({ event: `reply@${paper}`, count: 1, body: "Paper" });
+  // Read again, by any session of that name, it is still there and says no text again.
+  const [had] = rows("App/two");
+  expect(had).toMatchObject({ event: `reply@${last}`, count: 31, unread: 30, given: iso(1) });
+  for (const field of ["body", "cut", "length", "replyTo"]) expect(had).not.toHaveProperty(field);
+  // Another one brings its own text, and nothing older.
+  at(2);
+  reply("Nav/a", id, "Or meters");
+  expect(rows()[1]).toMatchObject({ body: "Or meters", count: 32 });
+  // What they are told to deal with is the last of the news, and that goes for all before it.
+  const { event } = rows()[1];
+  expect(deal("App/one", id, event)).toMatchObject({ ok: true });
+  expect(rows().map((row: Reply) => row.discussion)).toEqual([other]);
+  reply("Nav/a", id, "One more");
+  expect(rows()).toMatchObject([{ discussion: other }, { body: "One more", count: 1 }]);
+  // Marked as seen in the discussion it is the same.
+  const [seen, later] = [reply("Nav/a", id, "And one"), reply("Nav/a", id, "The last")];
+  write("App/one", id, { type: "acknowledge", message: seen });
+  expect(rows()[1]).toMatchObject({ event: `reply@${later}`, count: 1 });
+
+  // What waits for them comes before the news, each with its own name, so that none is dropped.
+  const [ask, again] = [reply("Nav/a", id, "@App, sure?"), reply("Nav/a", id, "@App?")];
+  expect(rows()[0]).toMatchObject({ event: `mention@${ask}`, state: "waiting", count: 3 });
+  expect(rows()[0]).toMatchObject({ event: `mention@${again}`, body: "@App?" });
+  expect(rows()[0]).toMatchObject({ event: `mention@${ask}`, given: iso(2) });
+  deal("App/one", id, `mention@${ask}`);
+  expect(rows()[0]).toMatchObject({ event: `mention@${again}`, count: 2 });
+  deal("App/one", id, `mention@${again}`);
+  // Dealing with those says nothing of the news.
+  const news = rows().find((row: Reply) => row.discussion === id);
+  expect(news).toMatchObject({ kind: "reply", count: 1 });
+  // A question that is asked again says why once more, and not the question.
+  const asked = start("App/one", { subject: "Which pin?" });
+  const mine = () => rows("Systems/b").find((row: Reply) => row.discussion === asked);
+  expect(mine()).toMatchObject({ kind: "question", body: "Which unit do you publish?" });
+  resolve("Systems/a", asked);
+  const { resolution } = read("App/one", { id: asked }).discussion;
+  write("App/one", asked, { type: "reopen", resolution: resolution.id, reason: "Not so" });
+  expect(mine()).toMatchObject({ kind: "question", reopened: { reason: "Not so" } });
   b.store.close();
 });
 
