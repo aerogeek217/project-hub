@@ -61,6 +61,7 @@ import { askedWords, useAsked } from "./AskFirst";
 import { NewLine, openedAsNew, type Stop, StopLine } from "./asRead";
 import { load } from "./catalog";
 import { forget, typedText, useKept } from "./DiscussionForm";
+import { HoldsUp } from "./HoldsUp";
 import { InboxList } from "./InboxList";
 import {
   AgentsOpen,
@@ -1168,6 +1169,7 @@ export function InboxPage({
     }
   }
   const stops = row && !ended ? stopWords(row) : undefined;
+  const holds = project && stops?.text ? row?.holds : undefined;
   const is = row && !over ? whatItIs(row.opens, stands, pane?.check) : undefined;
   const ofRequest = here && !over ? recordOf(projects, here) : undefined;
   const empty = (
@@ -1201,6 +1203,12 @@ export function InboxPage({
                 key={key}
                 nav={here}
                 stops={stops}
+                holds={
+                  project &&
+                  holds && (
+                    <HoldsUp project={project} ids={holds} open={(id) => open(project, id)} />
+                  )
+                }
                 stop={stop}
                 drawn={() => {
                   drawn.current = key;
@@ -1323,6 +1331,7 @@ function Pane({
   nav,
   head,
   stops,
+  holds,
   stop,
   drawn,
   children,
@@ -1330,6 +1339,8 @@ function Pane({
   nav: string;
   head: ReactNode;
   stops: { text: string; wait: boolean } | undefined;
+  /** The issues that wait for it, in place of the words that some do. */
+  holds: ReactNode;
   /** Why its buttons do nothing any more. */
   stop: Stop | undefined;
   /** Its content is there, so its title can take the focus. */
@@ -1377,9 +1388,9 @@ function Pane({
           <StopLine stop={stop} />
           <div className="ip-bar" ref={setBar} />
           {stops?.text && (
-            <p className="ip-stops" data-tone={stops.wait ? "wait" : undefined}>
-              <bdi>{stops.text}</bdi>
-            </p>
+            <div className="ip-stops" data-tone={stops.wait ? "wait" : undefined}>
+              {holds || <bdi>{stops.text}</bdi>}
+            </div>
           )}
         </div>
       </div>

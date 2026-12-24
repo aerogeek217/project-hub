@@ -439,6 +439,75 @@ test("the issue's panel, a project's Details and Agents say it in the same words
   await shot(page, "agents");
 });
 
+for (const size of [
+  { width: 1280, height: 900 },
+  { width: 390, height: 780 },
+])
+  test(`the Inbox names what waits for an answer, with a way to it, at ${size.width} pixels (B143)`, async ({
+    page,
+  }) => {
+    const long = "Check that every sound still loads from the oldest backup on a slow computer";
+    await open(page, {
+      size,
+      before: ({ orbit, shelf }) => {
+        const one = shelf.issue("Glue the case");
+        shelf.issue("Pack the first ten", { dependencies: [one], lane: "Now" });
+        shelf.deliver(one, -30, { verify: { changed: "It holds.", test: "Shake it." } });
+        const many = orbit.issue("Save a sky");
+        for (const title of ["Share a sky", long, "Print a sky"])
+          orbit.issue(title, { dependencies: [many], lane: "Now" });
+        orbit.deliver(many, -20, { verify: { changed: "You can save.", test: "Save one." } });
+      },
+    });
+    await openRow(page, "Glue the case");
+    await expect(bar(page)).toContainText(/MS-\d+ Pack the first ten is waiting for this\./);
+    await bar(page)
+      .getByRole("button", { name: /Pack the first ten/ })
+      .click();
+    await expect(issue(page)).toContainText("Pack the first ten");
+    await expect(issue(page)).toContainText("This has to wait until");
+    await page.keyboard.press("Escape");
+    await expect(issue(page)).toHaveCount(0);
+    await expect(bar(page).getByRole("button", { name: /Pack the first ten/ })).toBeFocused();
+    if (size.width < 900)
+      await pane(page).getByRole("button", { name: "Back to the list" }).click();
+
+    await openRow(page, "Save a sky");
+    const several = bar(page).getByRole("button", { name: "3 other issues" });
+    await expect(bar(page)).toContainText("3 other issues are waiting for this.");
+    const list = page.getByRole("list", { name: "Waiting for this" });
+    await expect(list).toBeHidden();
+    await several.click();
+    await expect(list.getByRole("button")).toHaveText([
+      /Share a sky/,
+      /oldest backup/,
+      /Print a sky/,
+    ]);
+    // All of it can be seen, and nothing of the page moved or grew for it.
+    await expect(list).toBeInViewport({ ratio: 1 });
+    const [at, by] = [await list.boundingBox(), await several.boundingBox()];
+    expect(Math.abs((at?.x ?? 0) - (by?.x ?? 99))).toBeLessThanOrEqual(8);
+    expect(await fits(page)).toEqual([]);
+    await shot(page, `holds-${size.width}`);
+    // Escape closes the list alone, with what is open as it was.
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await expect(several).toBeFocused();
+    await expect(title(page)).toHaveText("Save a sky");
+    await several.click();
+    await list.getByRole("button", { name: /Print a sky/ }).click();
+    await expect(list).toBeHidden();
+    await expect(issue(page)).toContainText("Print a sky");
+    // The other way round, the issue names them as well.
+    await issue(page)
+      .getByRole("button", { name: /Save a sky/ })
+      .first()
+      .click();
+    const after = await fold(page, "Issues waiting for this");
+    await expect(after.getByRole("button")).toHaveCount(3);
+    await shot(page, `after-${size.width}`);
+  });
+
 test("what stops an agent comes first, and what is only worth a look is folded and not counted (W22)", async ({
   page,
 }) => {

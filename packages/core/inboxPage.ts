@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { DroppedNote } from "../contracts/context";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
+import type { Item } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
 import { landed } from "./blockers";
 import {
@@ -107,6 +108,8 @@ export type InboxRow = {
   since: number | null;
   /** Work or an agent can't go on until somebody answers, as far as Hub can tell. */
   stops: boolean;
+  /** The IDs of the issues that can't start before somebody has answered, where those are what stops. */
+  holds?: string[];
   /** When an approval runs out by itself. */
   expires?: number;
   /** It asks for nothing, so it is in no count and comes after what does. */
@@ -143,8 +146,8 @@ type Read = {
   open: string | undefined;
   now: number;
   standard: Standard;
-  /** Whether planned work can't start before the owner has answered on one of these items. */
-  holdsUp: (p: Project, items: readonly string[]) => boolean;
+  /** Whether other work waits until the owner has answered on one of these items, and which. */
+  holdsUp: (p: Project, items: readonly string[]) => Pick<InboxRow, "stops" | "holds">;
 };
 
 /**
@@ -156,30 +159,31 @@ export const unsorted = (row: TriageRow) => !waitsForOwner(row);
 /**
  * What planned work in Now or Next can't start without: what it comes after, whatever holds the
  * files it writes, an entry in triage that it is under, and what each of those needs in turn,
- * wherever it is planned. Work on hold stands still because of that, and a question that holds it
- * has a row of its own.
+ * wherever it is planned, each with what waits for it directly. Work on hold stands still because
+ * of that, and a question that holds it has a row of its own.
  */
-function neededFirst(p: Project, now: number): ReadonlySet<string> {
+function neededFirst(p: Project, now: number): ReadonlyMap<string, ReadonlySet<string>> {
   const { items } = facts(p);
   const share = sharing(p, now);
-  const needed = new Set<string>();
+  const needed = new Map<string, Set<string>>();
   const next = [...items.values()].filter(forNextUp);
-  const add = (id: string) => {
+  const add = (id: string, waits: Item) => {
     const item = items.get(id);
-    if (needed.has(id)) return;
-    needed.add(id);
+    const had = needed.get(id);
+    if (had) return had.add(waits.id);
+    needed.set(id, new Set([waits.id]));
     if (item) next.push(item);
   };
   for (const item of next) {
     if (item.hold) continue;
     const above = waitsAbove(p, item, items);
     if (above) {
-      add(above.id);
+      add(above.id, item);
       continue;
     }
-    for (const id of blockedBy(item, items)) add(landed(id, items));
+    for (const id of blockedBy(item, items)) add(landed(id, items), item);
     // Only work that hasn't begun still waits for files.
-    if (item.stage === "To do") for (const { id } of reservedBy(item, items, share)) add(id);
+    if (item.stage === "To do") for (const { id } of reservedBy(item, items, share)) add(id, item);
   }
   return needed;
 }
@@ -196,7 +200,7 @@ const row = (opens: Opens, rest: Omit<InboxRow, "opens" | "word">): InboxRow => 
 function ownerRow(
   pane: "plan" | OwnerRow["kind"],
   r: OwnerRow,
-  stops: boolean,
+  stops: boolean | ReturnType<Read["holdsUp"]>,
   { title = r.title, since = time(r.since) }: { title?: string; since?: number | null } = {},
 ) {
   // A check of whole requirements goes by their keys, so no one item belongs to its key.
@@ -212,7 +216,7 @@ function ownerRow(
       ...(r.key ? { key: r.key } : {}),
       who: r.requester,
       since,
-      stops,
+      ...(typeof stops === "boolean" ? { stops } : stops),
     },
   );
 }
@@ -235,7 +239,7 @@ function triageRow(r: TriageRow | GroupRow, { holdsUp, now }: Read): InboxRow {
           title: origin === "idea" ? `Idea: ${r.title}` : r.title,
           itemId: item.id,
           who: mine ? "You" : who,
-          stops: holdsUp(r.project, [item.id]),
+          ...holdsUp(r.project, [item.id]),
           ...(passed ? { passed } : {}),
           ...(unsorted(r) ? { unsorted: true as const } : {}),
           ...(waitedLong([r], now).length ? { late: true as const } : {}),
@@ -244,10 +248,9 @@ function triageRow(r: TriageRow | GroupRow, { holdsUp, now }: Read): InboxRow {
     }
     case "group": {
       const ids = r.entries.map(({ item }) => item.id);
-      const stops = holdsUp(r.project, ids);
       return row(
         { pane: r.kind, row: r },
-        { ...common, title: r.title, who: null, stops, many: ids.length },
+        { ...common, title: r.title, who: null, ...holdsUp(r.project, ids), many: ids.length },
       );
     }
     // Agents may wait for one, but nothing in Hub says so, and no work is refused for it.
@@ -277,7 +280,7 @@ const agentsRow = (
       ...(r.key ? { key: r.key } : {}),
       who: r.requester,
       since: time(r.since),
-      stops: holdsUp(r.project, [r.item.id]),
+      ...holdsUp(r.project, [r.item.id]),
     },
   );
 
@@ -449,7 +452,7 @@ export function inboxRows(input: InboxInput): InboxRow[] {
   const { projects, now } = input;
   const standard = { review: input.standard, now };
   const once = ownersOnce(input, input.owner ?? ownerRows(projects, new Date(now)), now);
-  const needed = new Map<string, ReadonlySet<string>>();
+  const needed = new Map<string, ReturnType<typeof neededFirst>>();
   const read: Read = {
     projects,
     now,
@@ -467,7 +470,10 @@ export function inboxRows(input: InboxInput): InboxRow[] {
     holdsUp: (p, items) => {
       const first = needed.get(p.id) ?? neededFirst(p, now);
       needed.set(p.id, first);
-      return items.some((id) => first.has(id));
+      const all = new Set(items.flatMap((id) => [...(first.get(id) ?? [])]));
+      // What is answered together with it waits for nothing else.
+      const holds = [...all].filter((id) => !items.includes(id));
+      return holds.length ? { stops: true, holds } : { stops: false };
     },
   };
   const counted = Object.values(waits).flatMap((rows) => rows(read));

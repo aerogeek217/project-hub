@@ -369,6 +369,31 @@ test("so does a bug the same answer closes, and a report merged into the work it
   expect(rowsOf(e).map((r) => [r.title, r.stops])).toEqual([["Trim it", true]]);
 });
 
+test("a row names the issues that wait for it directly, and none that is answered with it (B143)", () => {
+  const d = new TriageDesk(at);
+  const board = work(d, "Trim it", { stage: "Review" });
+  const holds = (title: string) => named(rowsOf(d), title).holds?.map((id) => d.item(id).title);
+  expect(named(rowsOf(d), "Trim it")).not.toHaveProperty("holds");
+  // Planned for later, so it holds nobody up yet.
+  const drill = work(d, "Drill it", { lane: "Later", dependencies: [board] });
+  expect(holds("Trim it")).toBeUndefined();
+  // Something that is planned needs that first, and one more waits for the board itself. What is
+  // planned to start next comes before what isn't.
+  work(d, "Mount it", { lane: "Now", dependencies: [drill] });
+  work(d, "Paint it", { lane: "Next", dependencies: [board] });
+  expect(holds("Trim it")).toEqual(["Paint it", "Drill it"]);
+  // On hold it stands still because of that.
+  d.act({ type: "hold", id: drill, reason: "No drill" } as WorkInput, -1, "");
+  expect(holds("Trim it")).toEqual(["Paint it"]);
+  // Two reports in one row: what waits for either is named once.
+  const [hiss, pop] = [d.bug("Hiss"), d.bug("Pop")];
+  for (const id of [hiss, pop]) d.decide(id, { leave: true, note: "Two people heard it" });
+  work(d, "Tune it", { lane: "Now", dependencies: [hiss, pop] });
+  const both = rowsOf(d).filter((r) => r.holds?.some((id) => d.item(id).title === "Tune it"));
+  expect(both.map((r) => r.holds?.length)).toEqual(both.map(() => 1));
+  expect(both.length).toBeGreaterThan(0);
+});
+
 test("an old review, a handoff and a report stop an agent only by the work that waits for them", () => {
   const d = new TriageDesk(at);
   const dial = work(d, "Check the dial", { stage: "Review" });

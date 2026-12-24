@@ -63,6 +63,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 - **Approve** makes the work done. On the board it stands under **Done** for a week, and the list has it with the status **Done**. Hub never merges a pull request: when it knows of an open one, the sentence by the button says that it stays open until someone merges it. **Approve with follow-ups…** also adds new issues, one per line.
 - **Send back…** asks what went wrong, sends the work back and files a bug under it. The next check lists those bugs.
 - If other reports were merged into the work, the check shows them, so you can try those too.
+- If other issues can't start until you answer, the line below the buttons names the one, or opens a list of them. Each is a link.
 - If the work is for a requirement, you may get one check for all of it. See [Requirements](#requirements).
 
 **An approval** waits for ten minutes. If you cancel the last prompt, it keeps waiting. If nobody decides, the agent hears that it expired.

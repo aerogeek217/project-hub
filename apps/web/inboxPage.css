@@ -201,6 +201,13 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 @container (min-width:560px){.ip .ip-stops{margin-bottom:14px}}
 @container (min-width:640px){.ip-bar:has(textarea)~.ip-stops{position:absolute;right:0;bottom:0;max-width:50%}}
 .ip-stops[data-tone=wait]{font-weight:600;color:#8a4b00}
+/* The issues that wait for it (B143): one by name, or a list above the bar. */
+.ip .ip-held{display:inline;padding:2px 0;font-size:inherit;font-weight:inherit;line-height:inherit;text-align:left;color:inherit;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.ip-holds>.popup{top:auto;bottom:calc(100% + 8px);left:anchor(--held left);right:auto;position-try-fallbacks:flip-inline;max-width:min(420px,calc(100vw - 24px));max-height:min(300px,40dvh);font-weight:400}
+.ip-holds>.popup button{align-items:baseline;padding:9px 10px;font-weight:400;line-height:20px;overflow-wrap:anywhere}
+.ip-holds>.ip-held{anchor-name:--held}
+.ip-held-key{flex:none;font-weight:600;color:#14513f}
+.ip-held>.ip-held-key{color:inherit}
 .ip .whole-answer{position:static;max-height:calc(50dvh - 52px);padding:0;border:0;gap:10px}
 .ip .whole-answer::before{display:none}
 .ip .whole{gap:18px}

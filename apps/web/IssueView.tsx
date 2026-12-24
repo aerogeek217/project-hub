@@ -41,7 +41,7 @@ import { requirementKey } from "../../packages/core/requirements";
 import { sessionRow } from "../../packages/core/sessionBoard";
 import { takenIn } from "../../packages/core/tiers";
 import { trailOf } from "../../packages/core/trail";
-import { backAsIdea, ownerTriage } from "../../packages/core/triage";
+import { backAsIdea, ownerTriage, stranded } from "../../packages/core/triage";
 import {
   alsoReported,
   awayWords,
@@ -197,6 +197,7 @@ export function IssueView({
   const sessions = useSessionViews(project.id).filter((view) => view.link.itemId === id);
   const inSession = !!sessionRow(project, id, new Date(now), prefs.review);
   const also = alsoReported(project, [id]);
+  const after = stranded(item, items);
   const claim = useRef<HTMLDetailsElement>(null);
   const answers = useAnswerDesk();
   // Nobody has planned it: what becomes of it comes before its fields.
@@ -265,6 +266,11 @@ export function IssueView({
               rows={item.dependencies.flatMap((one) => items.get(one) ?? [])}
               select={select}
             />
+          </Fold>
+        )}
+        {after.length > 0 && (
+          <Fold name="Issues waiting for this" note={`${after.length}`}>
+            <Rows project={project} rows={after} select={select} />
           </Fold>
         )}
         {(sessions.length > 0 || inSession) && (

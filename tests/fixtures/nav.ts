@@ -140,6 +140,7 @@ type FoldName =
   | "Questions and checks"
   | "Merged into this"
   | "What this waits for"
+  | "Issues waiting for this"
   | "Sessions"
   | "Files it changes"
   | "Files and version"
