@@ -706,6 +706,7 @@ test("the page for coordinators is about one screen, and says what goes to whom"
     ...["What always goes to the owner", "`hands-on`", "`checkpoints`", "`delegated`"],
     '`{"field":"reviewer","from":null,"to":"Scout"}`',
     "never the agent that does the work",
+    "have a separate checker look first",
     "all sessions under one name count as one agent",
     "naming a reviewer is no way around the owner",
     "Hub can't tell: security and the owner's data",

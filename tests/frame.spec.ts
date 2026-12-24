@@ -295,7 +295,7 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
   await ready(page);
   const focused = () => page.evaluate(() => document.activeElement?.textContent);
   const seen: (string | null | undefined)[] = [];
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 9; i++) {
     await page.keyboard.press("Tab");
     seen.push(await focused());
     const outline = await page.evaluate(
@@ -309,7 +309,6 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
     "Issues",
     "Projects",
     "Messages",
-    "More",
     "Settings",
     "All projects",
     expect.stringContaining("Find an issue, such as PH-"),

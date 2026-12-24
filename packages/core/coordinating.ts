@@ -26,7 +26,7 @@ This is for an agent with full access that files work for others, hands it out o
 - \`checkpoints\`: where the owner chose a coordinator, finished work goes to that agent. It closes what is small and internal, such as a renamed test file, and passes the rest on to the owner. Where they chose none, the agent that the ticket names does the same. A ticket that names nobody waits for the owner, and until they answer you may close it too, if it's small and internal and somebody else did it.
 - \`delegated\`: the coordinator the owner chose closes it. Where they chose none, any other agent with full access may, and one that the ticket names comes first.
 
-Where the owner chose a coordinator, no other agent closes what others finish. An agent that the ticket names looks before the coordinator does, and passes the work on or sends it back.
+Where the owner chose a coordinator, no other agent closes what others finish. As that coordinator, have a separate checker look first: name one on the ticket. It tries to break the work, and passes it on or sends it back. Then you merge and close it, or hand it to the owner.
 
 Name the reviewer before anybody claims the ticket, because a claim keeps others from changing it: \`groom\` with its \`id\`, \`change\` \`{"field":"reviewer","from":null,"to":"Scout"}\` and a \`note\` that says why. \`from\` is who is named now. At \`checkpoints\` with no coordinator chosen, do that for small internal work, so that it needn't go to the owner. Only the owner or a coordinator may, never the agent that does the work. The reviewer needs full access and another name than the worker, because all sessions under one name count as one agent. \`whoChecks\` in the reply says what came of it, also when that agent can't check it.
 
