@@ -137,7 +137,7 @@ export type LinkedFolder = Pick<Location, "path" | "device" | "fileId">;
  * overlap. Another system's device and file IDs could match one here by accident.
  */
 export function linkedFolders(
-  projects: readonly Project[],
+  projects: readonly Pick<Project, "locations">[],
   platform: string = process.platform,
 ): LinkedFolder[] {
   return projects.flatMap((p) => p.locations.filter((l) => l.platform === platform));
@@ -489,12 +489,17 @@ export async function saveHubImages(
  * it, never apart, so no caller can name a folder and lose the requests that
  * protect its images. A folder no project is or was named for is left alone,
  * so a catalog that gave nothing cleans nothing. When the catalog can't be
- * read, don't call this.
+ * read, don't call this. `away` are the projects the owner took out of Hub,
+ * whose linked folders are as safe as before (B145).
  */
 export async function sweepEvaluationImages(
   root: string,
   projects: readonly Project[],
-  options: { now?: () => number; limits?: Partial<EvaluationLimits> } = {},
+  options: {
+    now?: () => number;
+    limits?: Partial<EvaluationLimits>;
+    away?: readonly Pick<Project, "locations">[];
+  } = {},
 ): Promise<SweepResult> {
   const limits = { ...evaluationLimits, ...options.limits };
   checkHubRoot(root);
@@ -508,7 +513,7 @@ export async function sweepEvaluationImages(
     else references.set(reference.key, [reference]);
   }
   const known = new Set(projects.flatMap(imageFolders));
-  const avoid = linkedFolders(projects);
+  const avoid = linkedFolders([...projects, ...(options.away ?? [])]);
   const linked = identities(avoid);
   const result: SweepResult = {
     state: "swept",

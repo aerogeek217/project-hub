@@ -21,7 +21,7 @@ In the desktop app open **Settings**, then **Agent access**. Enter a unique agen
 | **Full access while Hub is open** | All current and future projects, and what the desktop can do. Only for a trusted agent |
 | **Full access that stays connected, for desktop apps** | The same, until you take it away (see below) |
 
-You can take access away from one agent or from all. All but those that stay connected lose it when Hub closes.
+You can take access away from one agent or from all. All but those that stay connected lose it when Hub closes. Access to one project ends as well when you remove that project from Hub, and every agent then gets the reply it gets for an ID or a key that doesn't exist.
 
 The installers include the client, and **Agent access → Set up another program** shows its path. On Windows it is `resources/client.cjs` beside the app, with the skill in `resources/skills/project-hub/SKILL.md`. On macOS both are under `Project Hub.app/Contents/Resources/`, normally in `/Applications`. Run it with Node 24. In a checkout, `pnpm install --frozen-lockfile` and `pnpm build` make `dist/client.cjs`.
 

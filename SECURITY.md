@@ -19,7 +19,7 @@ Read this first part, then the sections your change concerns:
 | [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
 | [Harness sessions](#harness-sessions) | Reading and answering Claude Code and Codex, and the context folder |
 | [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
-| [Project moves](#user-approved-project-moves) | Moving folders between disks |
+| [Project moves](#user-approved-project-moves), [Removed projects](#removed-projects) | Moving folders between disks, and taking a project out of Hub |
 
 | Attack | What holds today | Before going further |
 |---|---|---|
@@ -59,6 +59,7 @@ Hub has no implicit shell, runs no command it discovers, controls no machine and
 ## Linked locations
 
 - Only the native picker supplies a new path. The renderer can ask for the status of stored locations.
+- **A project that starts from a folder** (B145, [ADR 0072](docs/adr/0072-projects-come-and-go.md)) uses the picker too. Main reads the folder and one level below by the rules of [the search](#discovery-and-repositories), and keeps what it read last. The page gets its path to show and sends back only its ID. Before main saves, it checks that the same folder is still there. No second prompt asks, since only the exact bundled page reaches this and both steps are the owner's.
 - Opening details can touch mapped or mounted drives, so use trusted ones. The checks refuse UNC paths, traversal and the symlinks and junctions they detect. Mount mappings, races and reused IDs limit what they can prove.
 - A link lets Docs read Markdown within the limits below. It gives no permission to launch, scan or write. Git checks look at metadata without running Git or following gitdir files.
 - Paths can reveal user and project names, and detaching keeps the history. Protect the profile, exports and snapshots. Files outside the catalog aren't part of its recovery.
@@ -124,7 +125,7 @@ Agents leave screenshots for the owner in `_hub`, and the owner can keep one (H4
 
 - It deletes only plain, single-link images directly inside the folder of a project this catalog knows, by its current or an earlier key, and such a folder once it is empty.
 - It never deletes `_hub` itself, a folder it doesn't know, a hidden or oddly named file, a link or what that points to, or anything in a subfolder. It leaves a project's folder alone when that is itself linked to a project.
-- It deletes nothing while `_hub` and a linked project folder lie inside one another. It compares paths and also device and file IDs, for `_hub` and every folder above it, so a bind mount, a `subst` drive, a firmlink or a short name hides nothing.
+- It deletes nothing while `_hub` and a linked project folder lie inside one another, a removed project's included. It compares paths and also device and file IDs, for `_hub` and every folder above it, so a bind mount, a `subst` drive, a firmlink or a short name hides nothing.
 - A short-lived process of Hub's own runtime does the deleting, without a shell and from inside the folder it checked. It checks each file again and deletes it by name only. A swap at the last moment can only cost another entry of the same folder.
 - It runs half a minute after Hub starts and then daily, and goes on within the hour after it reached a limit. When the catalog can't be read it deletes nothing and tries again an hour later. It is given the projects themselves and never only a list of folders, so it always knows what requests and bugs protect.
 - The times come from this computer's clock. A wrong clock can remove answered or unnamed images early, and never one that an open request or check needs. A program that runs as the owner can set an image's change time, which gains nothing over deleting it.
@@ -170,7 +171,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 
 - Only a native confirmation by the owner creates a grant. No agent can grant access or answer a native prompt. Use one grant per client ([ADR 0026](docs/adr/0026-agent-sessions.md)).
 - **Full access** covers every project, path, note, plan and setting, future ones included. It allows direct edits and owner actions through the same checked commands, but for what this file refuses to agents. Treat its holder as trusted with your catalog. Folder moves, launches and paid requests still ask in a native prompt.
-- **A grant for one project** covers its issues. A grant that can write also learns the path of its project's folder in `_hub`, which holds the owner's user name, and the prompt says so.
+- **A grant for one project** covers its issues. A grant that can write also learns the path of its project's folder in `_hub`, which holds the owner's user name, and the prompt says so. It ends when the owner removes the project from Hub, and putting that back doesn't bring it back.
 - Keep grant material out of model context, logs and saved settings, but for remembered apps. Titles of work can be sensitive, and sharing a grant with an outside model host shows it what the grant can read. Clear the clipboard's history, and revoke when done. ADR 0009 has the leases and the local transport.
 - An agent's request that needs a native confirmation waits in the owner's inbox, in memory, for up to ten minutes. The confirmation opens only when the owner approves it there. Denying it or letting it expire tells the agent. Revoking the grant or closing Hub ends it without acting (ADR 0032).
 - **Pause all agents** answers reads only and ends waiting requests until the owner resumes. It lives in memory, and leases run on (ADR 0033).
@@ -680,7 +681,7 @@ The planning and drafting adapters are simulations without credentials. They sen
 ## Planning
 
 - Source citations, transcripts and step instructions in the planning journal are untrusted text. Hub never fetches a source, runs a step or takes a remembered gate for permission.
-- A grant for one project can't read the journal. Agents with full access can, and can add ideas and turns. Only the owner decides what becomes of an idea (see Ideas).
+- A grant for one project can't read the journal. Agents with full access can, and can add ideas and turns. An idea that became or went into a project the owner has removed reads to them as a dropped one without its text. Only the owner decides what becomes of an idea (see Ideas).
 - A project made of an idea gets ordinary titles, which others can read once that project is shared. Protect planning.json and backups as private data.
 
 ## Discovery and repositories
@@ -804,6 +805,16 @@ Turning links off ends all but the third.
 - Between volumes it compares the contents and saves the new link before it removes the originals, one checked file at a time and never a folder with everything in it.
 - Close the applications first and use trusted folders nobody is changing. Path checks can't stop hostile swaps, hidden mounts, platform aliases or a failing disk. Keep separate backups.
 - Destinations and notices of unfinished moves hold local paths. They are in the device's profile, outside the catalog and its backups. A notice blocks further moves until the owner acknowledges it, and Hub never resumes a cleanup by itself.
+
+## Removed projects
+
+The owner can take a project out of Hub (B145, [ADR 0072](docs/adr/0072-projects-come-and-go.md)). That hides it and is no way to destroy data.
+
+- **All of it stays** in the catalog, in plaintext, and in backups and exports. Nothing in Hub deletes it for good. Nothing of the owner's on the disk changes. Its pictures in `_hub` and the notes agents left in the context folder stay too, and the cleanup of `_hub` waits for it. Only the pages Hub wrote about it go from the context folder, at once.
+- **For agents it doesn't exist,** whatever their grant. Every tool, `desktop` method, key, search, cursor, feed and sent-again write answers as for a project that never was. The store leaves it out, so a new way to read it has to go through the same place. `tests/removed.test.ts` and `tests/removed-agents.test.ts` go through all there are.
+- **Only the window** removes one, puts one back or lists them, over `portfolio:projects`, from the exact bundled page. It is no client method.
+- **What ends with it:** grants for it alone, and what agents had asked the owner to confirm there. A permission question of a Claude Code or Codex session goes on waiting, without the project's name. Permission to read its pull requests waits for it, and nothing is read meanwhile.
+- **What can still be noticed.** Its prefix of issue keys stays taken, as a retired one does, and a label that only it uses can't be deleted. Text elsewhere that names it or one of its issues stays as it was written. In a discussion another project shared with it, the others see that a project is gone. What an agent read before, it has.
 
 ## Working with a runner
 

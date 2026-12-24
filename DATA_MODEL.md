@@ -1,6 +1,6 @@
 # Data model
 
-The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 37. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
+The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at schema 38. The source of truth is packages/sqlite/index.ts, and the shapes of records are in packages/contracts. Smoke mode and the default service use memory.
 
 | Read | For |
 |---|---|
@@ -27,6 +27,7 @@ The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at
 | discussion_receipt, discussion_watch | When Hub first gave an entry to a reader, and who follows or mutes a discussion. `reader` is `owner`, `agent/` and a name in lower case, or for a guest `agent:`, its project's ID, `/` and the name (ADR 0059, 0060) |
 | acknowledgement | The feed events an agent has dealt with: `requestId`, `projectId`, `event` (a history revision), `agent`, `client`, `at`. One for each event and agent, and the first stands (ADR 0053) |
 | alert_acknowledgement | The same for alerts and discussion rows, by `item` and the name of the `event`, such as `ready@41`. `item` is the item, the work session or the discussion (ADR 0056) |
+| removed_project | `projectId` and `at`, for each project the owner took out of Hub. Every read and write leaves those out. Nothing else of them changes, and putting one back deletes its row (ADR 0072) |
 | project_search | A full-text index of title and brief, kept in step on every write |
 
 A request ID is used once across history, discussions and acknowledgements. An acknowledgement or a discussion entry doesn't move the project's revision.
@@ -111,6 +112,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | 34, 35 | `level`, plans, spot checks and `doneBy`. `triage`, `parked`, `into`, `origin` and the owner's pictures |
 | 36 | `move`, `drop`, `back` and `by` in the journal. Later is sorted once |
 | 37 | `coordinator` in `level` and in the default level, `package` in a work session |
+| 38 | removed_project |
 
 Few steps rewrite anything that was stored. Those up to 13 rebuild the project table, 14 converts status mappings, 15 gives out prefixes, 31 numbers discussion entries, and 36 adds a `triage` entry for each plain idea in Later. Those entries aren't in the feed and don't count as activity. B59 and B61 needed no step.
 
@@ -126,7 +128,7 @@ Few steps rewrite anything that was stored. Those up to 13 rebuild the project t
 - **A backup** (format 1) is catalog.sqlite, the managed files named by their SHA-256, and a manifest with the schema version, the database's digest and the ordered list of files. The manifest is written last (ADR 0003, 0004).
 - Covers and kept pictures are managed files, for old revisions too. Snapshot and restore check that each one that is named is there. Removing a cover only clears the reference.
 - **A restore** goes into a new directory, refuses links, paths that lead out, sizes that are too large and missing files, checks the database, and upgrades the copy. The old one is kept. Folders that aren't there are reported, to be linked again. README has the steps.
-- **An export** has everything as JSON, with all revisions: projects, planning.json, definitions.json, keys.json, operations.json, discussions.json and acknowledgements.json, which has the alerts too. projects.md has the current state in words, with levels, requests, requirements and discussions. Pictures are named and not included.
+- **An export** has everything as JSON, with all revisions: projects, planning.json, definitions.json, keys.json, operations.json, discussions.json and acknowledgements.json, which has the alerts too. Removed projects are in all of them, and removed.json says which they are and since when. projects.md has the current state in words, with levels, requests, requirements and discussions. Pictures are named and not included.
 - Neither has originals from linked folders, pictures in `_hub`, passwords, keys or grants.
 
 ## Files beside the catalog
