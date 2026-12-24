@@ -119,7 +119,8 @@ test("everywhere Hub says who closed something, a helper is told as that agent's
   const read = readOf(b.state.p, alone(request));
   close(id, { request, ...helper });
   const closed = `Closed by Coordinator, not checked by you. ${says}`;
-  expect(settledWords(b.request(request))).toBe(closed);
+  // On the settled line it comes after who asked, so it starts small there.
+  expect(settledWords(b.request(request))).toBe(closed.replace("Closed", "closed"));
   expect(went(request)).toEqual({ text: `${closed}.` });
   expect(changesSince(b.state.p, read).map((one) => one.text)).toEqual([
     `Coordinator closed PS-1 before you checked it. ${says}.`,
@@ -129,7 +130,7 @@ test("everywhere Hub says who closed something, a helper is told as that agent's
   // One that names nobody says nothing of it.
   const other = send();
   close(other.id, { request: other.request });
-  expect(settledWords(b.request(other.request))).toBe("Closed by Coordinator, not checked by you");
+  expect(settledWords(b.request(other.request))).toBe("closed by Coordinator, not checked by you");
   const row = landed([b.state.p], later).rows.find((one) => one.item?.id === other.id);
   expect(row).toBeDefined();
   expect(row).not.toHaveProperty("doneBy");
