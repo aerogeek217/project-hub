@@ -368,6 +368,11 @@ export function InboxPage({
   const isIn = (list: InboxView, id: string) => lineUp(list).some((one) => one.id === id);
   /** What opens once a row is answered: the next one in its group, or in the list. */
   const follows = (one: string) => {
+    // They came to the question from what they can approve only after it, so that is next (B144).
+    const { opens } = every.find((r) => r.id === one) ?? {};
+    const on = opens?.pane === "decide" ? opens.row.request?.on : undefined;
+    const check = on && rows.find((r) => checkOf(r)?.requests.some((asks) => asks.on === on));
+    if (check && isIn(view, check.id)) return check.id;
     const group = inGroup(had.current, one);
     const others = group?.entries.map((entry) => entry.id) ?? [];
     const near = nearIn(others, others.indexOf(one), (other) => isIn(view, other));

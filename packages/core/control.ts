@@ -13,6 +13,7 @@ import { brief } from "./index";
 import { itemKeys } from "./keys";
 import { levelOf, planOn, type Standard, toldOf, whoAt } from "./levels";
 import { barsOn, byPriority, plannedWork } from "./next";
+import { askedIn } from "./ownerAsks";
 import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
@@ -225,9 +226,12 @@ export function returnedBug(p: Project, revision: number, items = workspace(p).i
 }
 /** The writes that take an answer in: the agent works on the item again, or stops (B60). */
 const takesUp = new Set(["claim", "progress", "review", "release", "handoff"]);
+/** How long an answer on finished work stays in the queue: nobody takes that up again (B144). */
+const answeredDays = 7;
 /**
  * The Decides an agent raised in a project that the owner has answered or
- * dismissed, by the item they are on, until an agent of that name works on the
+ * dismissed, and what they answered to a question in its review when they
+ * approved that (B144), by the item they are on, until an agent of that name works on the
  * item, or the task it asked from, again, or raises another request there. By
  * name, as `returned` is: the grant that asked may have expired and been
  * renewed by the time the owner answers. A comment takes nothing in (B60), and
@@ -237,9 +241,13 @@ function answeredFor(p: Project, agent: string) {
   const out = new Map<string, Answered[]>();
   const settled = [...requests(p).values()].filter(
     (r) =>
-      r.kind === "decide" &&
       r.by.agent === agent &&
-      (r.resolution?.outcome === "answered" || r.resolution?.outcome === "dismissed"),
+      (r.kind === "decide"
+        ? r.resolution?.outcome === "answered" || r.resolution?.outcome === "dismissed"
+        : r.resolution?.outcome === "passed" &&
+          !r.resolution.by.agent &&
+          !!r.resolution.note &&
+          askedIn(p, r).length > 0),
   );
   if (!settled.length) return out;
   const keys = itemKeys(p);
@@ -252,7 +260,7 @@ function answeredFor(p: Project, agent: string) {
   for (const r of settled) {
     const s = r.resolution;
     const d = r.raise.decide;
-    if (!s || !d) continue;
+    if (!s) continue;
     const last = Math.max(
       wrote.get(r.on) ?? 0,
       r.raise.about ? (wrote.get(r.raise.about) ?? 0) : 0,
@@ -261,12 +269,12 @@ function answeredFor(p: Project, agent: string) {
     const list = out.get(r.on) ?? [];
     list.push({
       request: r.id,
-      question: d.question,
-      outcome: s.outcome as Answered["outcome"],
+      question: d?.question ?? askedIn(p, r).join(" "),
+      outcome: s.outcome === "dismissed" ? "dismissed" : "answered",
       at: s.at,
       ...(r.raise.about ? { about: keys.get(r.raise.about) ?? r.raise.about } : {}),
-      ...(d.plan ? { plan: true as const } : {}),
-      ...(s.choice !== undefined && d.options[s.choice]
+      ...(d?.plan ? { plan: true as const } : {}),
+      ...(s.choice !== undefined && d?.options[s.choice]
         ? { choice: d.options[s.choice]?.title }
         : {}),
       ...(s.note ? brief(s.note) : {}),
@@ -401,7 +409,8 @@ export function queueFor(
       const question = item?.heldFor ? requests(p).get(item.heldFor) : undefined;
       const decide = entries.get(id);
       const kind = toCheck.get(id);
-      if (!item || (item.stage === "Done" && !decide)) continue;
+      const told = answered?.some(({ at }) => now - Date.parse(at) < answeredDays * 86_400_000);
+      if (!item || (item.stage === "Done" && !decide && !told)) continue;
       // Put away, but finished all the same: it waits for a check like any other (B63).
       if (item.suggestion === "dismissed" && !review) continue;
       const plan = planOn(p, item, items, standard);

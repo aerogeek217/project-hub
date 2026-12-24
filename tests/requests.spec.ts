@@ -166,7 +166,7 @@ test("the owner answers a Decide and the work unblocks (B60)", async ({ page }) 
   await expect(volume).not.toBeChecked();
   await expect(timeline).toHaveAccessibleDescription(/Builder suggests this/);
   await expect(volume).not.toHaveAccessibleDescription(/suggests/);
-  await expect(button(page, "Choose one")).toBeDisabled();
+  await expect(button(page, "Answer")).toBeDisabled();
   await page.screenshot({ path: "test-results/request-decide.png", fullPage: true });
   await volume.check();
   // The main action is the only solid one, and the row is one height.
@@ -1214,13 +1214,13 @@ test("long and blank agent text leaves the answer in reach, and an unseen title 
   await openRow(page, /Red or blue/);
   await expect(details(page).getByRole("radio", { name: "Option 2", exact: true })).toBeVisible();
   await expect(details(page)).toContainText("Then choose.");
-  await expect(button(page, "Choose one")).toBeInViewport();
+  await expect(button(page, "Answer")).toBeInViewport();
   await page.screenshot({ path: "test-results/request-blank-lines.png", fullPage: true });
   // The bar stays, however long the text above it is.
   await button(page, "Show all").click();
-  await expect(button(page, "Choose one")).toBeInViewport();
+  await expect(button(page, "Answer")).toBeInViewport();
   await expect(button(page, "Show less")).toBeVisible();
-  await expect(button(page, "Choose one")).toBeInViewport();
+  await expect(button(page, "Answer")).toBeInViewport();
   // A name that runs right to left stands apart from the words beside it.
   const fold = await moreAbout(page);
   await expect(fold.locator("bdi").getByText("\u05d7\u05d9\u05d1\u05d5\u05e8 3")).toBeVisible();

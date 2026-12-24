@@ -1144,6 +1144,86 @@ test("the owner reads a plan and says go ahead (B63)", async ({ page }) => {
   );
 });
 
+test("a plan waits for what the owner is asked, in it or beside it (B144)", async ({ page }) => {
+  const d = await desk();
+  d.handsOn();
+  const trim = d.issue("Trim the oscillator");
+  const request = d.plan(trim, "Swap the 741. Should the socket stay?", how);
+  const decide = {
+    question: "Which colour is the knob?",
+    options: [{ title: "Red" }, { title: "Blue" }],
+    fallback: "Red",
+  };
+  const colour = d.act({ type: "ask", id: trim, kind: "decide", decide }, -10, "Builder");
+  await open(page, d);
+  await openRow(page, /Plan: Trim the oscillator/);
+  const go = button(pane(page), "Approve the plan");
+  const beside = pane(page).getByRole("region", { name: "Builder asked you something about this" });
+  await expect(beside).toContainText("Which colour is the knob?");
+  const inside = pane(page).getByRole("region", { name: "Builder asks you something here" });
+  await expect(inside.locator("blockquote")).toHaveText(["Should the socket stay?"]);
+  await expect(go).toHaveAttribute("aria-disabled", "true");
+  await expect(go).toHaveAccessibleDescription(/Answer that first, and then you can approve it\./);
+  await shot(page, "plan-asks");
+  // Turning it down needs none of that.
+  await expect(button(pane(page), "Send back…")).toBeEnabled();
+  await button(beside, "Answer it").click();
+  await expect(title(page)).toHaveText("Which colour is the knob?");
+  await pane(page).getByRole("radio", { name: "Blue" }).check();
+  await button(pane(page), "Answer").click();
+  await expect(title(page)).toHaveText("Trim the oscillator");
+  await expect(beside).toHaveCount(0);
+  await expect(go).toHaveAttribute("aria-disabled", "true");
+  await inside.getByRole("textbox", { name: "Your answer (needed)" }).fill("Yes, keep it");
+  await expect(go).toHaveAttribute("aria-disabled", "false");
+  await go.click();
+  await page.clock.runFor(5200);
+  await expect.poll(() => d.sent.length).toBe(2);
+  expect(d.sent).toMatchObject([
+    { type: "answer", id: trim, request: colour, outcome: "answered", choice: 1 },
+    { type: "answer", id: trim, request, outcome: "answered", choice: 0, note: "Yes, keep it" },
+  ]);
+});
+
+test("a whole requirement and the issue itself wait for an answer too (B144)", async ({ page }) => {
+  const d = await desk();
+  const need = d.need("Stay in tune", { criteria: [{ text: "From cold" }] });
+  const trim = d.piece("Trim the oscillator", [need]);
+  const changed = "The trimmer sits on the board. Does the hum bother you?";
+  d.send(trim, "Builder", -30, { ...sent, changed });
+  const jack = d.issue("Label the jack");
+  d.send(jack, "Builder", -20, { ...sent, changed: "It says Out. Or do you want Line?" });
+  await open(page, d);
+  await openRow(page, "Stay in tune");
+  const asks = (scope: Locator) =>
+    scope.getByRole("region", { name: "Builder asks you something here" });
+  const answer = (scope: Locator) =>
+    asks(scope).getByRole("textbox", { name: "Your answer (needed)" });
+  const yes = button(pane(page), "Approve");
+  await expect(asks(pane(page)).locator("blockquote")).toHaveText(["Does the hum bother you?"]);
+  await expect(yes).toHaveAttribute("aria-disabled", "true");
+  await yes.click({ force: true });
+  await expect(answer(pane(page))).toBeFocused();
+  await shot(page, "whole-asks");
+  await answer(pane(page)).fill("Not at all");
+  await yes.click();
+  await page.clock.runFor(5200);
+  await expect.poll(() => d.sent.length).toBe(1);
+  expect(d.sent[0]).toMatchObject({ type: "verify", note: "Not at all" });
+
+  // On the issue it is the same.
+  const item = await onItem(page, "Label the jack");
+  await expect(asks(item).locator("blockquote")).toHaveText(["Or do you want Line?"]);
+  await expect(button(item, "Approve")).toHaveAttribute("aria-disabled", "true");
+  await shot(page, "item-asks");
+  await asks(item).getByRole("checkbox", { name: "This needs no answer" }).check();
+  await button(item, "Approve").click();
+  await page.clock.runFor(5200);
+  await expect.poll(() => d.sent.length).toBe(2);
+  expect(d.sent[1]).toMatchObject({ type: "close", id: jack });
+  expect(d.sent[1]).not.toHaveProperty("note");
+});
+
 test("a long plan is turned down by keyboard at 360 pixels, with the note beside it (B63)", async ({
   page,
 }) => {

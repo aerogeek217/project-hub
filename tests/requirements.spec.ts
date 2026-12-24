@@ -315,7 +315,7 @@ test("the owner checks a technical requirement and finds it isn't met (B62)", as
   await expect(asked.locator(".work-stage")).toContainText("Built, not checked by you");
   await press(asked, "I've checked it");
   await press(asked, "Not met…");
-  await box(asked, "What went wrong").fill("The mixer still reads the knobs");
+  await box(asked, "What went wrong (needed)").fill("The mixer still reads the knobs");
   await press(asked, "Add a bug");
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5000);

@@ -21,7 +21,7 @@ const blank = (d: Draft) =>
   !d.leave?.length &&
   !d.unmet?.length &&
   !Object.keys(d.back ?? {}).length &&
-  ![d.why, d.dismissal, d.followUps, d.wrong, d.bug].some((text) => text?.trim());
+  ![d.why, d.dismissal, d.followUps, d.wrong, d.bug, d.reply].some((text) => text?.trim());
 /** What a check goes by here and in the queue: its first requirement, or its one request. */
 export const draftKey = (check: Check) =>
   check.requirements[0]?.record.id ?? check.requests[0]?.id ?? "";
@@ -48,6 +48,10 @@ function together(all: readonly Draft[]): Draft {
     all.map((d) => d.followUps),
     "\n",
   );
+  const reply = joined(
+    all.map((d) => d.reply),
+    "\n\n",
+  );
   const form = all.find((d) => d.form === "fail")?.form ?? all.find((d) => d.form)?.form;
   const bug = all.find((d) => d.bug?.trim())?.bug;
   const went = all.find((d) => d.went)?.went;
@@ -56,10 +60,11 @@ function together(all: readonly Draft[]): Draft {
     ...(form ? { form } : {}),
     ...(unmet.length ? { unmet } : {}),
     ...(leave.length ? { leave } : {}),
-    ...(went && !wrong && !bug && !followUps ? { went } : {}),
+    ...(went && !wrong && !bug && !followUps && !reply ? { went } : {}),
     ...(wrong ? { wrong } : {}),
     ...(bug ? { bug } : {}),
     ...(followUps ? { followUps } : {}),
+    ...(reply ? { reply } : {}),
     back: Object.assign({}, ...all.map((d) => d.back)),
     ...(read.length
       ? {
@@ -127,7 +132,7 @@ function fitted(p: Project, check: Check, draft: Draft): Draft {
 }
 
 /** The words of a draft that go along from a piece to a whole, or back, by what they are for. */
-const spoken = [["wrong", "bug"], ["followUps"]] as const;
+const spoken = [["wrong", "bug"], ["followUps"], ["reply"]] as const;
 const says = (d: Draft, fields: readonly (typeof spoken)[number][number][]) =>
   fields.some((field) => d[field]?.trim());
 const worded = (d: Draft) => says(d, spoken.flat());
@@ -180,14 +185,15 @@ export function goneWords(
 
 /** All the owner wrote for a request that is gone, to read and copy: the title they gave a bug as well. */
 export function keptWords(draft: Draft) {
-  const [why, dismissal, wrong, bug, followUps] = [
+  const [why, dismissal, wrong, bug, followUps, reply] = [
     draft.why,
     draft.dismissal,
     draft.wrong,
     draft.bug,
     draft.followUps,
+    draft.reply,
   ].map((one) => cleaned(one ?? ""));
-  return [why, dismissal, wrong, bug && `Bug title: ${bug}`, followUps]
+  return [why, dismissal, wrong, bug && `Bug title: ${bug}`, followUps, reply]
     .filter(Boolean)
     .join("\n\n");
 }
@@ -341,7 +347,7 @@ export class Drafts {
       this.kept.delete(id);
       this.taken(id);
       for (const [at, ticks] of parts) {
-        const { wrong: _note, bug: _title, followUps: _ups, ...wordless } = draft;
+        const { wrong: _note, bug: _title, followUps: _ups, reply: _reply, ...wordless } = draft;
         const one: Draft = {
           ...(at === home ? draft : wordless),
           ...(at !== home && worded(draft) ? { went: { words: home } } : {}),

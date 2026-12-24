@@ -508,6 +508,93 @@ for (const size of [
     await shot(page, `after-${size.width}`);
   });
 
+for (const size of [
+  { width: 1280, height: 900 },
+  { width: 390, height: 780 },
+])
+  test(`nothing is approved past a question, and what is picked is clear, at ${size.width} pixels (B144)`, async ({
+    page,
+  }) => {
+    const ids = { print: "", legend: "" };
+    const hub = await open(page, {
+      size,
+      before: ({ orbit }) => {
+        ids.print = orbit.issue("Print a sky");
+        orbit.claim(ids.print, -90);
+        orbit.ask(ids.print, "Should the paper be black?", -89);
+        orbit.deliver(ids.print, -20, { verify: { changed: "It prints.", test: "Print one." } });
+        ids.legend = orbit.issue("Show a legend");
+        const changed = "There is a legend. Should it show on phones too?";
+        orbit.deliver(ids.legend, -10, { verify: { changed, test: "Does it open?" } });
+      },
+    });
+    /** The last thing written on some work. */
+    const last = (id: string) =>
+      hub.orbit.p.history
+        .flatMap(({ work }) => (work && "item" in work && work.item.id === id ? [work] : []))
+        .at(-1);
+    const approve = bar(page).getByRole("button", { name: "Approve", exact: true });
+
+    // A question of its own: the check shows it, and leads there and back.
+    await openRow(page, "Print a sky");
+    const asks = pane(page).getByRole("region", { name: "Builder asked you something about this" });
+    await expect(asks).toContainText("Should the paper be black?");
+    await expect(bar(page)).toContainText("Builder asked you something about this.");
+    await expect(approve).toHaveAttribute("aria-disabled", "true");
+    await shot(page, `asks-open-${size.width}`);
+    // A press on it, though it is off, brings them to the question.
+    await approve.click({ force: true });
+    await expect(asks.getByRole("button", { name: "Answer it" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(title(page)).toHaveText("Should the paper be black?");
+    await expect(bar(page)).toContainText("You haven't picked anything yet.");
+    await expect(bar(page).getByRole("button", { name: "Answer", exact: true })).toBeDisabled();
+    const high = async () => (await bar(page).boundingBox())?.height;
+    const before = await high();
+    await shot(page, `asks-none-picked-${size.width}`);
+    await pane(page).getByRole("radio", { name: "Yes" }).check();
+    await expect(bar(page)).toContainText("Your choice: Yes");
+    // Nothing of the bar moves with it.
+    expect(await high()).toBe(before);
+    await shot(page, `asks-picked-${size.width}`);
+    await bar(page).getByRole("button", { name: "Answer", exact: true }).click();
+    // Back on what they were about to approve, which says what they picked.
+    await expect(title(page)).toHaveText("Print a sky");
+    await expect(pane(page).getByRole("list", { name: "What you answered" })).toHaveText(
+      "“Should the paper be black?” You answered: Yes",
+    );
+    await expect(asks).toHaveCount(0);
+    await expect(approve).toHaveAttribute("aria-disabled", "false");
+    await shot(page, `asks-answered-${size.width}`);
+    if (size.width < 900)
+      await pane(page).getByRole("button", { name: "Back to the list" }).click();
+
+    // One in the text: they write an answer first, and it goes along with the yes.
+    await openRow(page, "Show a legend");
+    const text = pane(page).getByRole("region", { name: "Builder asks you something here" });
+    await expect(text.locator("blockquote")).toHaveText(["Should it show on phones too?"]);
+    const answer = text.getByRole("textbox", { name: "Your answer (needed)" });
+    await approve.click({ force: true });
+    await expect(answer).toBeFocused();
+    expect(last(ids.legend)?.item.stage).toBe("Review");
+    await shot(page, `asks-text-${size.width}`);
+    // Spaces are no answer. That it needs none is one, until they write something.
+    await answer.fill("  ");
+    await expect(approve).toHaveAttribute("aria-disabled", "true");
+    const none = text.getByRole("checkbox", { name: "This needs no answer" });
+    await none.check();
+    await expect(approve).toHaveAttribute("aria-disabled", "false");
+    await none.uncheck();
+    await expect(approve).toHaveAttribute("aria-disabled", "true");
+    await answer.fill("Only on wide ones");
+    await expect(approve).toHaveAttribute("aria-disabled", "false");
+    await expect(bar(page)).toContainText(/If you approve, OS-\d+ is done\./);
+    expect(await fits(page)).toEqual([]);
+    await approve.click();
+    await expect.poll(() => last(ids.legend)?.item.stage, { timeout: 9000 }).toBe("Done");
+    expect(last(ids.legend)).toMatchObject({ type: "close", note: "Only on wide ones" });
+  });
+
 test("what stops an agent comes first, and what is only worth a look is folded and not counted (W22)", async ({
   page,
 }) => {

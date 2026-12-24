@@ -11,6 +11,7 @@ import {
 } from "../../packages/core/checks";
 import { goneWords } from "../../packages/core/drafts";
 import { itemKeys } from "../../packages/core/keys";
+import { replied, replyIn, stillAsked } from "../../packages/core/ownerAsks";
 import { listed, type Request } from "../../packages/core/requests";
 import { type RequirementView, requirementKey } from "../../packages/core/requirements";
 import { wholeNext } from "../../packages/core/whatNext";
@@ -52,6 +53,7 @@ import { AnswerForm, More, Slots, useSlots } from "./AnswerForm";
 import { aboutOf, useAnswerDesk } from "./Answers";
 import { AlsoShown, CheckShown } from "./CheckShown";
 import { useKept } from "./DiscussionForm";
+import { AnswerFirst, AsksFirst, Needed, toQuestion, useOwnerAsks } from "./OwnerAsks";
 import { Pictures } from "./Pictures";
 import { Pulls, useOpenPulls } from "./Pulls";
 import { afterPress, unscrolled } from "./press";
@@ -268,6 +270,10 @@ export function WholeCheck({
   // An agent's write can stop an answer while its button has the focus, and a browser takes the focus
   // from a disabled button. So what stops one is `aria-disabled`, and the press does nothing.
   const { titles, unfit } = followUpsIn(draft);
+  const asked = useOwnerAsks(project, requests);
+  const left = fails ? undefined : stillAsked(asked, draft);
+  const reply = replyIn(asked, draft);
+  const waits = !!stop || !!left;
   const fail = fails ? wholeFail(project, current, draft) : undefined;
   const goes = goingBack(project, current, draft);
   const maybe = requests.length > 1 && fails ? mayGoBack(current, draft) : [];
@@ -279,7 +285,12 @@ export function WholeCheck({
   const gone = goneWords(project, { cleared, went }, !!(draft.wrong || draft.followUps));
   /** What a button that does nothing now is stopped by, and what speaks against a Pass. */
   const why = (stopped: boolean, pass = false) =>
-    [stopped && `${id}-moved`, pass && doubt && `${id}-doubt`, pass && !stopped && `${id}-next`]
+    [
+      stopped && `${id}-moved`,
+      pass && doubt && `${id}-doubt`,
+      left && !stopped && `${id}-asked`,
+      pass && !stopped && !left && `${id}-next`,
+    ]
       .filter(Boolean)
       .join(" ") || undefined;
 
@@ -350,7 +361,8 @@ export function WholeCheck({
   function answer() {
     if (under) return;
     if (fails ? !fail || stop === "any" : stop || (adding && (!titles.length || !!unfit))) return;
-    if (give(fail ?? wholePass(project, current, draft))) done();
+    if (left) return toQuestion(row.current);
+    if (give(replied(fail ?? wholePass(project, current, draft), reply))) done();
   }
 
   return (
@@ -381,6 +393,7 @@ export function WholeCheck({
               ))}
             </section>
           )}
+          {!under && <AsksFirst project={project} asked={asked} draft={draft} update={update} />}
           {page && (
             <More>
               <PartOfLines project={project} check={current} />
@@ -423,7 +436,7 @@ export function WholeCheck({
           {!under && fails && (
             <>
               <label className="req-field">
-                {needsNote(current, draft) ? "What went wrong" : "What went wrong (optional)"}
+                <span>What went wrong {needsNote(current, draft) ? <Needed /> : "(optional)"}</span>
                 <textarea
                   form={`${id}-form`}
                   data-place="note"
@@ -542,7 +555,8 @@ export function WholeCheck({
                 )}
               </div>
             )}
-            {!fails && !stop && (
+            {left && !stop && <AnswerFirst asked={asked} left={left} id={`${id}-asked`} />}
+            {!fails && !waits && (
               <NextStep
                 next={wholeNext(project, current, closesWith(project, current, draft), pulls)}
                 id={`${id}-next`}
@@ -571,7 +585,7 @@ export function WholeCheck({
                     type="submit"
                     className="primary"
                     disabled={!titles.length || !!unfit}
-                    aria-disabled={!!stop}
+                    aria-disabled={waits}
                     aria-describedby={why(!!stop, true)}
                     onClick={once}
                   >
@@ -587,8 +601,8 @@ export function WholeCheck({
                   <button
                     type="submit"
                     className="primary"
-                    data-answer
-                    aria-disabled={!!stop}
+                    data-answer={!left || undefined}
+                    aria-disabled={waits}
                     aria-describedby={why(!!stop, true)}
                     onClick={once}
                   >
@@ -598,10 +612,11 @@ export function WholeCheck({
                     type="button"
                     className="soft"
                     data-place="add"
-                    aria-disabled={!!stop}
+                    aria-disabled={waits}
                     aria-describedby={why(!!stop)}
                     onClick={onePress(() => {
                       if (stop) return;
+                      if (left) return toQuestion(row.current);
                       update({ form: "followUps" });
                       goTo("ups");
                     })}

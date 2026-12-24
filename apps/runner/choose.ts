@@ -128,7 +128,8 @@ export function candidates(v: View): { can: Candidate[]; not: Refusal[] } {
         ...(request ? { request } : {}),
       });
   }
-  const mine = v.queue.filter((row) => !row.review);
+  // An answer on finished work is only there to be read (B144).
+  const mine = v.queue.filter((row) => !row.review && row.stage !== "Done");
   for (const row of mine.filter((r) => r.returned))
     consider(row, "worker", "returned", rowBarred(row, v.now));
   // Work in hand mostly stands in no list of Hub's: it is in Doing, and nobody holds it. Where

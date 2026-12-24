@@ -103,7 +103,7 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip-options{display:grid;gap:10px}
 .ip .ip-option{display:grid;grid-template-columns:18px minmax(0,1fr) minmax(0,auto);gap:6px 12px;align-items:start;width:auto;padding:14px 16px;border:1px solid #cbd4ce;border-radius:10px;background:white;font-size:14px;font-weight:400;color:#16211d;cursor:pointer}
 .ip .ip-option:hover{border-color:#8fa89c}
-.ip .ip-option:has(:checked){border-color:#1b6b55;background:#f3f9f6;box-shadow:inset 0 0 0 1px #1b6b55}
+.ip .ip-option:has(:checked){border-color:#1b6b55;background:#e3f1ea;box-shadow:inset 0 0 0 2px #1b6b55}
 .ip .ip-option:has(:focus-visible){outline:3px solid #329681;outline-offset:1px}
 .ip .ip-option input{width:18px;height:18px;margin:2px 0 0;outline:none;accent-color:#1b6b55}
 .ip-option-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:16px;font-weight:600;overflow-wrap:anywhere}
@@ -273,3 +273,16 @@ html:has(.ip) .answers{left:50%;width:min(560px,calc(100vw - 24px))}
 main:has(>.ip){height:auto;min-height:calc(100dvh - var(--top))}
 .ip-scroll,.ip-rows,.ip-bar,.ip .whole-answer{overflow:visible;max-height:none}
 }
+
+/* What an agent asks before the owner can approve, and what they picked. */
+:is(.ip .inbox-detail,.issue-panel,.issue-page) .asks-first{display:grid;gap:10px;padding:14px 16px;border:1px solid #e0b978;border-left:5px solid #b06a00;border-radius:10px;background:#fff8ec}
+:is(.ip .inbox-detail,.issue-panel,.issue-page) .asks-first h3{margin:0;padding:0;border:0;font-size:15px;font-weight:700;letter-spacing:0;text-transform:none;color:#7a4300}
+.asks-first blockquote{margin:0;font-size:16px;font-weight:600;line-height:1.45;color:#16211d;overflow-wrap:anywhere}
+.asks-first .req-text{font-size:16px;font-weight:600}
+.asks-first .req-field textarea{background:white}
+.asks-first .actions{margin:0}
+.asks-first .asks-none{display:flex;align-items:center;gap:10px;width:auto;min-height:28px;padding:0;border:0;background:none;font-size:14px;font-weight:400;color:#22332f}
+.asks-first .asks-none input{flex:none;width:16px;height:16px;margin:0;accent-color:#1b6b55}
+.needed{font-weight:400;color:#7a4300}
+.ip-choice{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;color:#55625c}
+.ip-choice[data-picked]{color:#14513f}

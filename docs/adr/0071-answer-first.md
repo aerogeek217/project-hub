@@ -1,0 +1,18 @@
+# 0071 · A question is answered before the work is approved
+
+Accepted for B144, with W26.
+
+**Problem.** An issue had a question for the owner, and on 24 December 2026 they didn't notice it before they answered. A question sent with `decide` is a row of its own in the Inbox, apart from the check of the same work. Many never get that far: agents end a review with "Should it show on phones too?", as one sentence among others, and an approval says nothing about it.
+
+**Decision.**
+
+- **Approve waits for an answer** to every open question to the owner about the same work, on a check, a plan and a whole requirement, wherever they are answered. Sending back doesn't.
+- **Hub looks for questions in what the agent wrote,** in what changed, what is left and a plan, by plain rules: a sentence of three words or more that ends in a question mark, outside quotes, code and addresses, and not answered by the agent in the next words. It takes five at most.
+- **The owner can say that one needs no answer.** The rules will take some for a question that isn't, so one tick has to be enough.
+- **The answer is part of the approval's note,** which has been stored all along, and no new record. Agents read it in `queue` under `answered`, now also on finished work, for a week.
+- **Only the window holds back.** The desktop still takes an approval without an answer, since what a sentence means is no rule to refuse a write by.
+- **The guide asks agents** to use `decide`, which gives the owner options to choose from.
+
+**Rejected.** Refusing a review whose text has a question: an agent that is refused leaves the question out, and the owner never hears of it. An AI service that finds questions: it costs money, needs a connection and sends text away. A warning beside a working Approve: that is what was missed.
+
+**Migration.** None. Tools level 27, because a rule and what `answered` holds changed. Roll back with the build before. The notes stay as they are.

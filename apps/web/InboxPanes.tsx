@@ -28,6 +28,7 @@ import { itemKeys } from "../../packages/core/keys";
 import { heldLine, waitWords } from "../../packages/core/levelPage";
 import { levelOf } from "../../packages/core/levels";
 import { agentWrote, changedBy } from "../../packages/core/newer";
+import { replied, replyIn, stillAsked } from "../../packages/core/ownerAsks";
 import { planChanges } from "../../packages/core/planChanges";
 import { planPane } from "../../packages/core/planPage";
 import { servedBy } from "../../packages/core/project";
@@ -73,6 +74,7 @@ import { AlsoShown, CheckShown, Lead } from "./CheckShown";
 import { useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Markdown } from "./Markdown";
+import { AnswerFirst, AsksFirst, AsksOf, Needed, toQuestion, useOwnerAsks } from "./OwnerAsks";
 import { Pictures } from "./Pictures";
 import { useOpenPulls } from "./Pulls";
 import { firstClick } from "./press";
@@ -317,7 +319,26 @@ export function DecideOpen({
             </>
           ) : (
             <>
-              {!choices && reason("Your answer")}
+              {!choices &&
+                reason(
+                  <span>
+                    Your answer <Needed />
+                  </span>,
+                )}
+              {choices && (
+                <p className="ip-choice" data-picked={ready || undefined}>
+                  {draft.choice === undefined ? (
+                    "You haven't picked anything yet."
+                  ) : (
+                    <>
+                      Your choice:{" "}
+                      <b>
+                        <bdi>{optionTitle(d.options, draft.choice)}</bdi>
+                      </b>
+                    </>
+                  )}
+                </p>
+              )}
               <NextStep next={decideNext(r)} id={`${id}-next`} />
               <div className="actions">
                 <button
@@ -327,7 +348,7 @@ export function DecideOpen({
                   aria-describedby={`${id}-next`}
                   onClick={once}
                 >
-                  {choices && !ready ? "Choose one" : "Answer"}
+                  Answer
                 </button>
                 {button}
                 <button
@@ -365,6 +386,8 @@ export function PlanOpen({
   const { field, opener } = useOpened(refusing);
   const { asking, close, button } = useAsking(r);
   const [marked, mark] = useKept("inbox:marks", true);
+  const asked = useOwnerAsks(project, [r]);
+  const buttons = useRef<HTMLDivElement>(null);
   const live = {
     plan: planPane(project, r, { review, now: ask.now }),
     changes: planChanges(project, r),
@@ -377,6 +400,8 @@ export function PlanOpen({
   const show = marked && !!changes?.changes;
   const note = cleaned(draft.why ?? "");
   const said = !drawsNothing(note);
+  const left = stillAsked(asked, draft);
+  const reply = replyIn(asked, draft);
   const above = item.parent ? workspace(project).items.get(item.parent) : undefined;
   const to = (label: string, target: { item: string } | { requirement: string }) => (
     <button
@@ -400,6 +425,7 @@ export function PlanOpen({
         </p>
       )}
       <AskedLine {...ask} />
+      {!under && <AsksFirst project={project} asked={asked} draft={draft} update={update} />}
       <InBar>
         <StopLine
           stop={
@@ -518,14 +544,18 @@ export function PlanOpen({
       ) : (
         <AnswerForm
           submit={() => {
-            if (!refusing) give(goAction(r));
-            else if (said) give(noAction(r, note));
+            if (refusing) {
+              if (said) give(replied(noAction(r, note), reply));
+            } else if (left) toQuestion(buttons.current);
+            else give(replied(goAction(r), reply));
           }}
         >
           {refusing ? (
             <>
               <label className="req-field">
-                What should be different?
+                <span>
+                  What should be different? <Needed />
+                </span>
                 <textarea
                   ref={field}
                   rows={3}
@@ -563,12 +593,17 @@ export function PlanOpen({
             </>
           ) : (
             <>
-              <NextStep next={{ text: plan.next, names: [plan.who] }} id={`${id}-next`} />
-              <div className="actions" key="answer">
+              {left ? (
+                <AnswerFirst asked={asked} left={left} id={`${id}-next`} />
+              ) : (
+                <NextStep next={{ text: plan.next, names: [plan.who] }} id={`${id}-next`} />
+              )}
+              <div className="actions" key="answer" ref={buttons}>
                 <button
                   type="submit"
                   className="primary"
-                  data-answer
+                  data-answer={!left || undefined}
+                  aria-disabled={!!left}
                   aria-describedby={`${id}-next ${id}-also`}
                   onClick={once}
                 >
@@ -615,6 +650,7 @@ export function VerifyOpen({
       <Title>
         <Name text={item.title} />
       </Title>
+      <AsksOf project={project} request={r} />
       <CheckShown
         project={project}
         request={r}
@@ -741,6 +777,7 @@ function WaitOpen({
           <Said text={says} />
         </p>
       )}
+      <AsksOf project={project} request={r} />
       <CheckShown
         project={project}
         request={r}

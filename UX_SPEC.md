@@ -121,7 +121,14 @@ One list of everything that waits for the owner in the chosen projects, and besi
 - With nothing left it says so and leads to Agents. With nothing under the filters it says how many are left out and shows them.
 - An approval shows the whole held request as inert text, and the native confirmation follows. A session leads to Sessions, and a handoff to its item. A message is answered in the pane, and marked as seen where it asks nothing.
 
-**Decide.** Who asks, the question as the heading, the item, project and age, and whether the work is stopped until the owner answers. Then the reason, any pictures, and the options as cards with the case for and against and the effort. The one the agent suggests says so, and none is chosen. An option whose title draws nothing goes by its place. A line says what happens without an answer. Then an optional reason, or the answer itself where there are no options, **Answer**, which is off until there is one, and **Dismiss…** with an optional note. **Ask something first** sends a message to whoever asks. The row says so and stays until it is answered.
+**Decide.** Who asks, the question as the heading, the item, project and age, and whether the work is stopped until the owner answers. Then the reason, any pictures, and the options as cards with the case for and against and the effort. The one the agent suggests says so, and none is chosen. An option whose title draws nothing goes by its place. A line says what happens without an answer. Then an optional reason, or the answer itself where there are no options, **Answer**, which is off until there is one, and **Dismiss…** with an optional note. A picked option has a frame and a color of its own, and a line by the buttons names it, or says that nothing is picked yet. After the answer, a check or a plan of the same work opens next. **Ask something first** sends a message to whoever asks. The row says so and stays until it is answered.
+
+**Answer first** (B144, W26, ADR 0071). Nothing is approved past a question.
+
+- An amber box at the top of a check or a plan shows what the owner was asked. A question sent with `decide` about the same work has **Answer it**, which leads there. One an agent wrote in the text of its review or plan stands there in its words, with **Your answer (needed)** and a tick for **This needs no answer**.
+- Until then **Approve** looks off, also with follow-ups, and a line by it says why, with **Show the question**. A press on Approve leads there too. **Send back…** is always there, since a no needs no answer.
+- What the owner wrote goes to the agent with the yes or the no. Once a question is answered, the check says what they answered.
+- It is the same in the Inbox, on the issue and for a whole requirement. A field that has to be filled in says "(needed)" in its name.
 
 **A plan** is what an agent sends before it starts on work in Hands-on.
 

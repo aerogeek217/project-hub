@@ -49,6 +49,9 @@ export type Draft = {
   /** What went wrong, and the bug's title once the owner edits it. */
   wrong?: string;
   bug?: string;
+  /** What they answer to a question in the agent's text, or that it needs no answer (B144). */
+  reply?: string;
+  noReply?: true;
   /** Open bugs the owner unticked, which a Pass leaves open. */
   leave?: string[];
   /**
