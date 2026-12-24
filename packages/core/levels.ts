@@ -240,6 +240,23 @@ export function levelWrong(
   return (had?.level ?? null) === level ? levelWords.same : undefined;
 }
 
+/** What is still to do of the owner's in the work picked for a session: issues, and none of the steps agents made. */
+export function openWork(
+  p: Project,
+  picked: readonly string[],
+  items: ReadonlyMap<string, Item>,
+): Item[] {
+  const steps = agentTasks(p);
+  return [...items.values()].filter(
+    (i) =>
+      (i.kind === "Issue" || i.kind === "Subtask") &&
+      i.stage !== "Done" &&
+      takenIn(i) &&
+      !steps.has(i.id) &&
+      inWork(i, items, picked),
+  );
+}
+
 /**
  * What is wrong with the work the owner picked for a session, or undefined (B138): it is one epic
  * or a few issues that they have taken in, with something open of theirs in it. A session with
@@ -253,16 +270,7 @@ export function packageWrong(
   const work = picked.map((id) => items.get(id));
   const one = work.length === 1 && work[0]?.kind === "Epic";
   if (!work.every((i) => i && takenIn(i) && (one || i.kind === "Issue"))) return levelWords.package;
-  const steps = agentTasks(p);
-  const open = [...items.values()].some(
-    (i) =>
-      (i.kind === "Issue" || i.kind === "Subtask") &&
-      i.stage !== "Done" &&
-      takenIn(i) &&
-      !steps.has(i.id) &&
-      inWork(i, items, picked),
-  );
-  return open ? undefined : levelWords.packageDone;
+  return openWork(p, picked, items).length ? undefined : levelWords.packageDone;
 }
 
 /**

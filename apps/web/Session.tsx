@@ -19,8 +19,9 @@ import { localTime } from "../../packages/core/workSession";
 import { load, submitWork } from "./catalog";
 import { type Refused, useKept } from "./DiscussionForm";
 import { Said } from "./Said";
-import { atClock, type Control, clock, OpenSession, StartForm, type Sync } from "./SessionBoard";
+import { atClock, type Control, clock, OpenSession, type Sync } from "./SessionBoard";
 import { Config } from "./Settings";
+import { StartSession } from "./StartSession";
 import "./session.css";
 
 /** What came of an item, in the order the owner reads it: what is open first. */
@@ -97,14 +98,20 @@ export function SessionPanel({
       type="button"
       className="text-link"
       data-control="start"
-      aria-expanded={form === "start"}
+      aria-haspopup="dialog"
       onClick={() => void control("start")}
     >
       Start a {handoff ? "new " : ""}work session
     </button>
   );
   const starting = form === "start" && !board && (
-    <StartForm draft={`${project.id}:start-session`} now={now} cancel={close} change={change} />
+    <StartSession
+      project={project}
+      draft={`${project.id}:start-session`}
+      now={now}
+      cancel={close}
+      change={change}
+    />
   );
   const note = (
     <p className={said.text ? "session-said" : "sr-only"} role={said.alert ? "alert" : "status"}>

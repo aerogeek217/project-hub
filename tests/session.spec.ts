@@ -398,6 +398,8 @@ test("a session that is being set up keeps what was typed, and a pause leaves th
   const form = view(page).getByRole("form", { name: "Start a work session" });
   await form.getByLabel(/Goals/).fill("Ship\tthe filter");
   await form.getByLabel("Hours").fill("2");
+  // The form is a dialog, which the owner closes to look elsewhere.
+  await page.keyboard.press("Escape");
   await openSession(page);
   await view(page).getByRole("button", { name: "Start a work session" }).click();
   await expect(form.getByLabel("Hours")).toHaveValue("2");

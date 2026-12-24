@@ -8,9 +8,11 @@ import {
   useState,
 } from "react";
 import type { Project } from "../../packages/contracts";
+import type { WorkPackage } from "../../packages/contracts/levels";
 import type { Item } from "../../packages/contracts/work";
 import type { SessionInput, WorkSession } from "../../packages/contracts/workSession";
 import { moment, timeOf, zoneName } from "../../packages/core/dates";
+import { openWork } from "../../packages/core/levels";
 import {
   type Board,
   type BoardGroup,
@@ -21,6 +23,8 @@ import {
   sessionRow,
   span,
 } from "../../packages/core/sessionBoard";
+import { checksIn, openWords, workName } from "../../packages/core/sessionStart";
+import { workspace } from "../../packages/core/work";
 import {
   extension,
   instantAt,
@@ -29,7 +33,7 @@ import {
   sessionWords,
 } from "../../packages/core/workSession";
 import { load } from "./catalog";
-import { type Refused, text, useKept, WriteForm } from "./DiscussionForm";
+import { type Refused, useKept, WriteForm } from "./DiscussionForm";
 import { Config } from "./Settings";
 
 /* The open work session in a project's Details, and its controls (PH-5, ADR 0061). */
@@ -193,6 +197,14 @@ export function OpenSession({
         {checkpoint && <Fact name="Next report">{about(checkpoint)}</Fact>}
         {reassess && <Fact name="Look at the plan again">{about(reassess)}</Fact>}
         {session.coordinator && <Fact name="Coordinator">{session.coordinator.name}</Fact>}
+        {session.package && session.coordinator && (
+          <LeftTo
+            project={project}
+            picked={session.package}
+            coordinator={session.coordinator.name}
+            open={open}
+          />
+        )}
         {waits > 0 && (
           <Fact name="Waiting for you">
             <button
@@ -273,6 +285,41 @@ export function OpenSession({
         })}
       </div>
     </>
+  );
+}
+/** The work the owner left to one agent for this session (B138), and how much of it they check. */
+function LeftTo({
+  project,
+  picked: { items: picked, level },
+  coordinator,
+  open,
+}: {
+  project: Project;
+  picked: WorkPackage;
+  coordinator: string;
+  open: (id: string) => void;
+}) {
+  const [one = "", ...more] = picked;
+  const name = <bdi>{workName(project, picked)}</bdi>;
+  const left = openWork(project, picked, workspace(project).items).length;
+  return (
+    <Fact name="Work in this session">
+      {more.length ? (
+        name
+      ) : (
+        <button
+          type="button"
+          className="text-link"
+          data-nav={`session-work:${one}`}
+          onClick={() => open(one)}
+        >
+          {name}
+        </button>
+      )}
+      <small>
+        {left ? `${openWords(left)}.` : "Nothing is left to do."} {checksIn({ level, coordinator })}
+      </small>
+    </Fact>
   );
 }
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
@@ -378,8 +425,10 @@ export function ItemSession({
   );
 }
 
+/** Lengths a new session often has, in hours. One press says it. */
+const usual = [2, 4, 8];
 /** How long, or until when. Nothing is filled in: the owner always says it (ADR 0051). */
-function useLength(zone: string, form: string) {
+export function useLength(zone: string, form: string) {
   const [until, setUntil] = useKept(`${form}:until`, false);
   const [hours, setHours] = useKept(`${form}:hours`, "");
   const [minutes, setMinutes] = useKept(`${form}:minutes`, "");
@@ -391,7 +440,8 @@ function useLength(zone: string, form: string) {
     minutes: until || !Number.isInteger(total) || total < 0 ? 0 : total,
     /** The instant typed: undefined before one is, null when the clock never shows it. */
     at: until && at ? instantAt(at, zone) : undefined,
-    fields: (more: string) => (
+    /** `offer` shows the usual lengths, for a session that starts. */
+    fields: (more: string, offer = false) => (
       <>
         <label>
           How long
@@ -439,92 +489,34 @@ function useLength(zone: string, form: string) {
             </label>
           </div>
         )}
+        {offer && !until && (
+          <div className="session-usual">
+            {usual.map((n) => (
+              <button
+                key={n}
+                type="button"
+                className="soft"
+                aria-pressed={total === n * 60}
+                onClick={() => {
+                  setHours(String(n));
+                  setMinutes("");
+                }}
+              >
+                {n} hours
+              </button>
+            ))}
+          </div>
+        )}
       </>
     ),
   };
 }
-const never = "The clocks go forward that day and skip this time. Choose another one.";
-const say = "Say how long, or until when.";
-const week = 7 * 24 * 60 * 60_000;
+export const never = "The clocks go forward that day and skip this time. Choose another one.";
+export const say = "Say how long, or until when.";
+export const week = 7 * 24 * 60 * 60_000;
 
-export function StartForm({
-  draft,
-  now,
-  cancel,
-  change,
-}: {
-  draft: string;
-  now: number;
-  cancel: () => void;
-  change: Change;
-}) {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const length = useLength(zone, draft);
-  const end = length.at
-    ? Date.parse(length.at)
-    : length.minutes
-      ? now + length.minutes * 60_000
-      : 0;
-  const wrong =
-    length.at === null
-      ? never
-      : end && end <= now
-        ? "Choose a time later than now."
-        : end - now > week
-          ? "A session can last seven days at most."
-          : "";
-  const ends = end ? new Date(end).toISOString() : "";
-  return (
-    <WriteForm
-      label="Start a work session"
-      button="Start now"
-      draft={draft}
-      cancel={cancel}
-      save={async (data, requestId) => {
-        if (wrong || !end) return wrong || say;
-        const name = text(data, "coordinator").trim();
-        const objectives = text(data, "objectives")
-          .split("\n")
-          // A pasted line may hold tabs, which Hub refuses.
-          .map((line) => line.replace(/\s+/g, " ").trim())
-          .filter(Boolean);
-        if (!objectives.length || objectives.length > 10 || objectives.some((o) => o.length > 300))
-          return "Write one to ten goals, each on its own line and no longer than 300 characters.";
-        return change(
-          {
-            type: "start",
-            objectives,
-            coordinator: name ? { kind: "Agent", name } : null,
-            timeZone: zone,
-            length: length.at
-              ? { type: "until", at: length.at }
-              : { type: "minutes", minutes: length.minutes },
-          },
-          requestId,
-        );
-      }}
-    >
-      <label>
-        Goals, one on each line
-        <textarea name="objectives" required rows={3} />
-      </label>
-      {length.fields("For a length of time")}
-      <label>
-        Coordinator (optional)
-        <input name="coordinator" maxLength={80} aria-describedby="session-coordinator" />
-        <small id="session-coordinator">
-          The agent that gives out the work. Use the name you gave it under Agent access.
-        </small>
-      </label>
-      <Effect wrong={wrong}>
-        {ends &&
-          `The session ends ${atClock(ends, zone, dayOf(now, zone))}, ${zoneName(zone)}. That's ${span(end - now)} from now. Pausing doesn't move the end.`}
-      </Effect>
-    </WriteForm>
-  );
-}
 /** What a form would do, or why it can't, said as it changes. */
-const Effect = ({ wrong, children }: { wrong: string; children: ReactNode }) => (
+export const Effect = ({ wrong, children }: { wrong: string; children: ReactNode }) => (
   <p className={wrong ? "session-effect session-due" : "session-effect"} role="status">
     {wrong || children}
   </p>

@@ -71,7 +71,7 @@ export class LevelsDesk extends WholeCheckDesk {
     this.judged = { ...this.judged, coordinator: connected };
   }
   /** Who is connected: Builder for this project alone, and a coordinator for everything. */
-  grants() {
+  grants(): { id: string; name: string; started: number; scope?: object; heard?: string[] }[] {
     if (this.silent) throw Error("Nothing answers");
     const expires = Date.now() + 100 * 365 * 86_400_000;
     const scope = { projectId: this.p.id, write: true, expires };
