@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import { type DetailsFrom, suggested } from "../../packages/core/detailsPage";
 import type { Focus } from "../../packages/core/focus";
 import { areaLine } from "../../packages/core/levelPage";
 import { inWork } from "../../packages/core/project";
@@ -28,19 +29,23 @@ export type ProjectPageState = Extract<Page, { kind: "project" }>;
  */
 export function RequirementsPart({
   project,
+  data,
+  drawn,
   page,
   nav,
-  data,
   now,
   openItem,
   openPicture,
   toProposal,
   update,
 }: {
+  /** The newest, which what is open beside the list and every write are about. */
   project: Project;
+  data: Focus;
+  /** The same as the page draws it, so that no row moves under the owner's hands. */
+  drawn: DetailsFrom;
   page: ProjectPageState;
   nav: Navigation;
-  data: Focus;
   now: number;
   openItem: (item: string) => void;
   /** The big picture of this project, where the issues are that belong to no epic. */
@@ -61,10 +66,12 @@ export function RequirementsPart({
       ),
     [project, data, now],
   );
+  const { project: had } = drawn;
   const rows = useMemo(
-    () => (mapsRequirements(project) ? requirementRows(project, data.areas) : []),
-    [project, data.areas],
+    () => (mapsRequirements(had) ? requirementRows(had, drawn.data.areas) : []),
+    [had, drawn.data.areas],
   );
+  const waiting = suggested(had);
   const notes = useMemo(() => requirementNotes(project), [project]);
   const [saved, setSaved] = useState("");
   const { write } = page;
@@ -155,6 +162,21 @@ export function RequirementsPart({
           </span>
         )}
       </p>
+      {!rows.length && waiting[0] && (
+        <p className="req-waiting">
+          {waiting.length === 1
+            ? "An agent suggested one, which waits in your Inbox."
+            : `Agents suggested ${waiting.length}, which wait in your Inbox.`}{" "}
+          <button
+            type="button"
+            className="text-link"
+            data-nav="req-waiting"
+            onClick={() => waiting[0] && toProposal(waiting[0])}
+          >
+            Go to your Inbox
+          </button>
+        </p>
+      )}
       <div className="map">
         <div className="map-main">
           {rows.length > 0 && (
@@ -163,7 +185,7 @@ export function RequirementsPart({
                 <RequirementLine
                   key={row.id}
                   row={row}
-                  checks={areaLine(project, row.id)}
+                  checks={areaLine(had, row.id)}
                   chosen={view?.record.id}
                   choose={(id) => (id ? choose({ requirement: id }) : clear())}
                   openArea={() => openArea(row.id)}
@@ -172,7 +194,7 @@ export function RequirementsPart({
             </ul>
           )}
           <NotesLine
-            notes={notes}
+            notes={requirementNotes(had)}
             open={() => {
               setSaved("");
               choose({ write: { note: notes[0]?.id, rest: true } });

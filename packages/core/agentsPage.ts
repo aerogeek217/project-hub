@@ -275,21 +275,18 @@ export function agentsView(
   };
 }
 /**
- * How many agents have to do with each project: what the page lists once only that one is chosen.
- * `rows` are those of all projects.
+ * How many agents are at work in each project, by the count the menu has of them all. `rows` are
+ * those of all projects. Who works in another project isn't at work in this one.
  */
-export function agentsByProject(rows: readonly AgentRow[]) {
-  const counts = new Map<string, number>();
-  for (const { project, agent } of rows) {
-    const works = agent
-      ? [agent.works, agent.lapsed, agent.rests, agent.later, agent.finished]
-      : [];
-    const own = new Set(works.flatMap((list) => list.map((w) => w.project.id)));
-    if (agent?.next) own.add(agent.next.project.id);
-    if (project) own.add(project.id);
-    for (const id of own) counts.set(id, (counts.get(id) ?? 0) + 1);
+export function agentsByProject(rows: readonly AgentRow[]): ReadonlyMap<string, number> {
+  const here = new Map<string, AgentRow[]>();
+  for (const row of rows) {
+    const works = row.works.map((w) => w.project.id);
+    // Of a program that is linked to a project alone, that is all Hub knows.
+    const at = works.length || !row.project ? works : [row.project.id];
+    for (const id of new Set(at)) here.set(id, [...(here.get(id) ?? []), row]);
   }
-  return counts;
+  return new Map([...here].map(([id, all]) => [id, agentsWorking(all)]));
 }
 /** "3 more in other projects. 1 of them is waiting for you." */
 function leftWords(left: LeftOut, out: readonly AgentRow[]) {

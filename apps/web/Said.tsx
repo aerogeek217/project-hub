@@ -25,7 +25,8 @@ export function Said({ text }: { text: string }) {
 
 /**
  * The same with an agent's name in it, which stands in its own direction as well (B64). A title
- * can come before that: then `name` has both, in their order.
+ * can come before that: then `name` has both, in their order. One in quotation marks is part of
+ * what stands in them.
  */
 export function Named({
   text,
@@ -35,7 +36,8 @@ export function Named({
   name?: string | readonly string[] | undefined;
 }) {
   const [first, ...rest] = typeof name === "string" ? [name] : (name ?? []);
-  const at = first ? text.indexOf(first) : -1;
+  const outside = text.replace(/“[^”]*”/g, (quote) => " ".repeat(quote.length));
+  const at = first ? outside.indexOf(first) : -1;
   if (!first || at < 0) return <Said text={text} />;
   return (
     <>

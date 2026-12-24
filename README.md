@@ -45,7 +45,7 @@ Open **Settings** to customize statuses, priorities, labels, issue types, stages
 
 ![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
 
-Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. **Projects** has a card for each one, with what it is heading for, how far that is and what waits for you there. Its **Details** has the summary, the requirements, the folders and the documents, and there you can edit the project and draft where it stands or its next action from selected notes offline. **Back** or Escape returns to where you were.
+Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. **Projects** has a card for each one, with what it is heading for, how far that is and what waits for you there. Its **Details** has the summary, the requirements, the folders and the documents, and there you can edit the project and draft what it's for or its next action from selected notes offline. **Back** or Escape returns to where you were.
 
 ![A project page: what waits for you here, its epics, work in progress, Up next, and new bugs and ideas](docs/screenshots/project.png)
 

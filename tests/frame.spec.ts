@@ -75,7 +75,7 @@ test("the menu and the top bar stay beside every page, which has one heading and
 });
 
 test("a page opens at its top, and comes back as the owner left it (W21)", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.setViewportSize({ width: 960, height: 500 });
   await page.goto("/");
   await ready(page);
   await expect(opened(page)).toBeVisible();
@@ -86,15 +86,15 @@ test("a page opens at its top, and comes back as the owner left it (W21)", async
   await expect(view(page).locator("tbody tr")).toHaveCount(1);
   await goTo(page, "Projects");
   expect(await scrolled(page)).toBe(0);
-  await projects(page).getByRole("combobox", { name: "Status" }).selectOption("Active");
-  await page.mouse.wheel(0, 150);
-  await expect.poll(() => scrolled(page)).toBe(150);
+  await projects(page).getByRole("combobox", { name: "Status" }).selectOption("All");
+  await page.mouse.wheel(0, 100);
+  await expect.poll(() => scrolled(page)).toBe(100);
   await goTo(page, "Issues");
   expect(await scrolled(page)).toBe(0);
   await expect(view(page).getByRole("searchbox")).toHaveValue("rotary");
   await goTo(page, "Projects");
-  await expect.poll(() => scrolled(page)).toBe(150);
-  await expect(projects(page).locator(".project-card")).toHaveCount(3);
+  await expect.poll(() => scrolled(page)).toBe(100);
+  await expect(projects(page).locator(".project-card")).toHaveCount(6);
   // The entry of the page one is on goes to its top.
   await goTo(page, "Projects");
   await expect.poll(() => scrolled(page)).toBe(0);
@@ -102,7 +102,7 @@ test("a page opens at its top, and comes back as the owner left it (W21)", async
   // A project opens at its top too, and Back returns to the card, where it was.
   await page.mouse.wheel(0, 60);
   await expect.poll(() => scrolled(page)).toBe(60);
-  const card = projects(page).locator(".project-card").nth(1).getByRole("button").first();
+  const card = projects(page).locator(".project-card").nth(3).getByRole("button").first();
   await card.click();
   await expect(view(page).getByRole("button", { name: "Back", exact: true })).toBeVisible();
   expect(await scrolled(page)).toBe(0);
@@ -118,7 +118,7 @@ test("Hub opens at the top also when its data comes late, and after a reload far
     size: { width: 1280, height: 500 },
     before: (hub) => {
       for (let i = 0; i < 30; i++) hub.issue(`Part ${i}`);
-      for (let i = 0; i < 12; i++) hub.add(`Shelf ${i}`, `S${"ABCDEFGHIJKL"[i]}`);
+      for (let i = 0; i < 24; i++) hub.add(`Shelf ${i}`, `S${"ABCDEFGHIJKLMNOPQRSTUVWX"[i]}`);
     },
   });
   await ready(page);
@@ -135,7 +135,7 @@ test("Hub opens at the top also when its data comes late, and after a reload far
   await expect(page.getByRole("heading", { name: "Inbox", level: 1 })).toBeInViewport();
   expect(await scrolled(page)).toBe(0);
   await goTo(page, "Projects");
-  await expect(projects(page).locator(".project-card")).toHaveCount(13);
+  await expect(projects(page).locator(".project-card")).toHaveCount(25);
   expect(await scrolled(page)).toBe(0);
 });
 

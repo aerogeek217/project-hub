@@ -24,6 +24,11 @@ export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height
     await d.slow;
     return result;
   });
+  await page.exposeFunction("hubSave", async (cmd: unknown) => {
+    const result = d.save(cmd);
+    await d.slow;
+    return result;
+  });
   await page.exposeFunction("hubGrants", () => d.grants());
   await page.exposeFunction("hubSettings", (input?: unknown) => d.settings(input ?? undefined));
   await page.exposeFunction("hubEntries", () => d.entries);
@@ -39,6 +44,7 @@ export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height
         holding: async () => {},
         list: async () => ({ version: 2, projects: await hub.hubProjects?.() }),
         work: (cmd: unknown) => hub.hubWork?.(cmd),
+        save: (cmd: unknown) => hub.hubSave?.(cmd),
         planning: () => hub.hubEntries?.(),
         plan: (cmd: unknown) => hub.hubPlan?.(cmd),
         preferences: (input?: unknown) => hub.hubSettings?.(input),

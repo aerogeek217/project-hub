@@ -27,8 +27,7 @@ export async function openHub(
     hubList: (had?: unknown) => hub.list(had),
     hubDiscuss: async (input: unknown) => {
       const { type, projectId } = input as { type: string; projectId: string };
-      const ms = hub.slow[type];
-      if (ms) await new Promise((done) => setTimeout(done, ms));
+      await hub.held[type];
       if (type === "read") hub.reads.push(projectId);
       if (hub.down) throw Error("Down");
       const result = hub.discuss(input);

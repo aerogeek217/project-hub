@@ -18,7 +18,7 @@ import {
   topicRow,
   topics,
 } from "./fixtures/messages";
-import { choose, entry, goTo, openProject, projectLink, view } from "./fixtures/nav";
+import { choose, entry, goTo, needYou, openProject, projectLink, view } from "./fixtures/nav";
 
 /* Messages (B135, W21): the topics of all projects and one of them, with a synthetic catalog. */
 const soon = { timeout: 15_000 };
@@ -56,7 +56,7 @@ test("the topics of all projects are listed, the last written first, and one is 
   await unread(page, 1);
   await page.waitForTimeout(20);
   hub.agent("Nav", "discuss", start("Which map?", "Paper or none?", toOwner), air);
-  await unread(page, 2);
+  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
   await goTo(page, "Messages");
   // The first is open beside them, so it is read.
   await expect(topics(page)).toHaveText(
@@ -416,11 +416,19 @@ test("a project leads to its topics, and an empty Hub says what comes here (W21)
   await expect(heading(page)).toHaveText("Which bus?", soon);
   await openProject(page, "Air data");
   await projectLink(page, "Messages");
+  await expect(entry(page, "Messages")).toHaveAttribute("aria-current", "true");
+  await expect(view(page).getByRole("navigation", { name: "Breadcrumb" })).toContainText(
+    "Air data",
+  );
+  await expect(view(page)).toContainText("Nobody has written anything in this project yet.");
+  await expect(view(page).locator(".left-out")).toContainText("1 more in another project");
+  // The menu has the topics of every project that is chosen, and none is there either.
+  await choose(page, "Air data");
+  await goTo(page, "Messages");
   await expect(entry(page, "Messages")).toHaveAttribute("aria-current", "page");
   await expect(view(page)).toContainText(
     "Nobody has written anything in the projects you've chosen.",
   );
-  await expect(view(page).locator(".left-out")).toContainText("1 more in another project");
   hub.close();
 });
 

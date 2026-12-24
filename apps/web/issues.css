@@ -18,7 +18,6 @@ main:has(>.issues-page){max-width:none;padding:0}
 .issues-newer:hover{background:#dfeee5}
 .issues-newer[data-on=false]{visibility:hidden}
 .issues-head .left-out{margin:0}
-.issues-page>[role=alert]{margin:12px 20px 0}
 .move-menu{position:relative;z-index:1;flex:none;margin:-6px -8px -6px 0}
 .move-menu:has([aria-expanded=true]){z-index:3}
 .move-menu>button{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:#55625c}

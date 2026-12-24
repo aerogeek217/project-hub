@@ -1,7 +1,6 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { WorkInput } from "../../packages/contracts/work";
-import { workspace } from "../../packages/core/work";
 import { load, openedAt, submitWork } from "./catalog";
 import { Knowledge } from "./Knowledge";
 import { messages, refusedWith } from "./refusals";
@@ -9,11 +8,14 @@ import { messages, refusedWith } from "./refusals";
 /** Hub's own notes on a project's Docs, with what they send and what went wrong with it. */
 export function Workspace({
   project,
+  drawn,
   update,
   selected,
   requirement,
 }: {
   project: Project;
+  /** The project as the page draws it. */
+  drawn: Project;
   update: (p: Project) => void;
   /** Issues has the work, so the notes are all there is here (B133). */
   initial: "Knowledge";
@@ -64,7 +66,7 @@ export function Workspace({
       <fieldset className="workspace-body" disabled={busy}>
         <Knowledge
           project={project}
-          documents={workspace(project).documents}
+          drawn={drawn}
           send={send}
           selected={selected}
           requirement={requirement}

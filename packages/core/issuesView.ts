@@ -59,7 +59,7 @@ export const leftOf = (view: IssuesView) =>
       ? view.board.left
       : { ...nothingLeft, others: view.backlog.others };
 
-const sameFilters = (a: Filters, b: Filters) =>
+export const sameFilters = (a: Filters, b: Filters) =>
   a.type === b.type && a.status === b.status && a.who === b.who && a.words === b.words;
 /** Whether both are what the owner asked to see in the same way: the same view, filters and order. */
 export const sameAsk = (a: IssuesFrom, b: IssuesFrom) =>

@@ -98,6 +98,8 @@ type Props = {
   needs: readonly NeedRow[];
   openNeed: (row: NeedRow) => void;
   openProject: (p: Project) => void;
+  /** What is known about it that isn't work (B134). */
+  openDetails: (p: Project) => void;
   openTopic: (projectId: string, topic: string) => void;
   /** It lies over the page, which has no room to give. */
   over: boolean;
@@ -259,6 +261,7 @@ function Content({
   needs,
   openNeed,
   openProject,
+  openDetails,
   openTopic,
   close,
 }: Omit<Props, "projects" | "keys" | "changes" | "over" | "covers" | "idea"> & {
@@ -396,6 +399,15 @@ function Content({
             onClick={() => openProject(p)}
           >
             <ProjectDot id={p.id} /> <bdi>{p.title}</bdi>
+          </button>
+          <button
+            type="button"
+            className="text-link"
+            data-nav={`panel-details:${p.id}`}
+            aria-label={`Details of ${p.title}`}
+            onClick={() => openDetails(p)}
+          >
+            Details
           </button>
         </p>
         {item && !form && (

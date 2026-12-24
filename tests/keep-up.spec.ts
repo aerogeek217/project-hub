@@ -71,6 +71,7 @@ test("what an agent saves is on screen within about a second, on every page", as
     await until(700);
   }
   await openProject(page, "Radio");
+  await leave(page);
   for (const n of [6, 7]) {
     hub.report(`Report ${n}`);
     await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n), soon);
@@ -176,7 +177,7 @@ test("a part of Details that is left open stops nothing, and stays open as it wa
   for (const n of [1, 2]) {
     hub.report(`Report ${n}`);
     await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n), soon);
-    await expect(projectLinks(page)).toContainText(`Issues (${n + 1} open)`, soon);
+    await expect(newer(page)).toBeVisible(soon);
     await expect(part).toHaveAttribute("open", "");
     await expect(title).toBeFocused();
     await expect(title).toHaveValue("Stay in tu");
@@ -184,7 +185,8 @@ test("a part of Details that is left open stops nothing, and stays open as it wa
   // It opens again as they come back, and stops nothing then either.
   await projectLink(page, "History");
   hub.report("Report 3");
-  await expect(view(page)).toContainText("Report 3", soon);
+  await newer(page).click();
+  await expect(view(page)).toContainText("Report 3");
   await projectLink(page, "Details");
   await expect(part).toHaveAttribute("open", "");
   hub.report("Report 4");

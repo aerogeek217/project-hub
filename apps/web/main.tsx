@@ -14,7 +14,7 @@ import { Harness, useHarnessSource, useHoldsByProject } from "./Harness";
 import { InboxPage } from "./InboxPage";
 import { useIssueMoves } from "./IssueMoves";
 import { IssuePanel, Main } from "./IssuePanel";
-import { Issues, useIssues } from "./Issues";
+import { Issues } from "./Issues";
 import { type IssuesView, issueViews } from "./IssuesHead";
 import { useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inboxData";
 import { useKeys } from "./KeyText";
@@ -42,10 +42,13 @@ import {
   Palette,
   type PaletteCommand,
   type ProjectView,
+  projectOf,
   useNavigation,
 } from "./Shell";
 import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
+import { useChoice } from "./useChoice";
 import { useCrew } from "./useCrew";
+import { useIssues } from "./useIssues";
 import { useNow } from "./useNow";
 import { useTopics } from "./useTopics";
 import { Checked, Connected } from "./Waiting";
@@ -77,16 +80,9 @@ import type { Project } from "../../packages/contracts";
 import { agentsByProject, agentsView, menuWords } from "../../packages/core/agentsPage";
 import { freshest } from "../../packages/core/answers";
 import { rowOf } from "../../packages/core/checks";
-import {
-  type Choice,
-  chosenOnly,
-  type LeftOut,
-  leftOutWords,
-  nothingMore,
-} from "../../packages/core/choice";
+import { chosenOnly, type LeftOut, leftOutWords, nothingMore } from "../../packages/core/choice";
 import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
 import { checkRow } from "../../packages/core/issuesBoard";
-import { noFilters } from "../../packages/core/issuesPage";
 import { knownKeys } from "../../packages/core/keyText";
 import { amount } from "../../packages/core/now";
 import {
@@ -199,16 +195,16 @@ function App() {
   const [planning, showPlanning] = useState<{ id?: string }>();
   const [discovering, showDiscovery] = useState<boolean | string>(false);
   const [queue, showQueue] = useState(false);
-  /** The projects the owner chose in the top bar: none at every launch, which means all (W21). */
-  const [picked, choose] = useState<Choice>(new Set<string>());
-  const there = (projects ?? []).flatMap((p) => (picked.has(p.id) ? p.id : []));
-  // The same set until another project is chosen. A page takes a new one for the owner's own act.
-  const chosenIds = there.sort().join("\n");
-  const choice = useMemo(() => new Set(chosenIds ? chosenIds.split("\n") : []), [chosenIds]);
-  /** Shows a project the owner makes, or goes to the rows of, although others were chosen. */
-  const include = (id: string) =>
-    choose((had) => (had.size && !had.has(id) ? new Set([...had, id]) : had));
-  const showAll = () => choose(new Set());
+  const { choice, choose, only, showAll } = useChoice(projects);
+  /** The project whose page is open, or whose Details led here, whatever is chosen (B134). */
+  const about = projects?.find((p) => p.id === projectOf(page));
+  const alone = useMemo(() => about && new Set([about.id]), [about?.id]);
+  /** The projects a page shows, and from one that is about a single project the way to them all. */
+  const shows = alone ?? choice;
+  const showEvery = () => {
+    showAll();
+    if (about) nav.replace({ kind: page.kind } as Page);
+  };
   const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState<false | "new" | "current">(false);
   /** The form for a bug or an idea, and the project it is for (B64). */
@@ -278,7 +274,8 @@ function App() {
   );
   const agentsAt = useMemo(() => agentsByProject(everyone), [everyone]);
   const topics = useTopics(projects, discussions, activity, page.kind === "messages");
-  const issues = useIssues();
+  const issuesOf = useIssues();
+  const issues = issuesOf(about?.id);
   const cards = useProjectsPage();
   // What the pages of an agent show of the chosen projects, and what that leaves out.
   const chosen = useMemo(
@@ -301,8 +298,7 @@ function App() {
     [nav.go],
   );
   /** A topic in Messages, whatever is chosen there, at one message of it when that is named. */
-  function openTopic(project: string, id: string, message?: string) {
-    include(project);
+  function openTopic(_project: string, id: string, message?: string) {
     nav.go({ kind: "messages", id, ...(message ? { message } : {}) });
   }
   const keysOf = useKeys(projects, openItem);
@@ -331,44 +327,36 @@ function App() {
   const openAgentView = (view: AgentView) => nav.go({ kind: "agents", view });
   /** An idea that belongs to no project, in the panel as an issue (B132). */
   const openIdea = (idea: string) => nav.show({ project: "", idea });
-  /**
-   * A page with one project chosen alone. The way back brings back what was chosen before, unless
-   * the owner has chosen something else since (B134).
-   */
-  const only = (of: string, next: Page) => {
-    choose(new Set([of]));
-    nav.go(next, null, undefined, () =>
-      choose((had) => (had.size === 1 && had.has(of) ? picked : had)),
-    );
+  /** The page of a project: its big picture, or the list of its open issues (B134). */
+  const openIssues = ({ id }: Pick<Project, "id">, view: IssuesView, counted = false) => {
+    const own = issuesOf(id);
+    own.lead(view, counted ? id : undefined);
+    nav.go({ kind: "issues", of: id }, null, undefined, own.back);
   };
-  /** Issues in one of its views, of one project or of what is chosen. */
-  const openIssues = (view: IssuesView, of?: string) => {
-    // The link to the list says how many aren't done, so nothing else narrows it down.
-    if (view === "list") issues.filter(noFilters);
-    issues.show(view);
-    if (of) only(of, { kind: "issues" });
-    else nav.go({ kind: "issues" });
+  const openProject = (p: Pick<Project, "id">) => openIssues(p, "picture");
+  /** What a card counts, with its project chosen alone. Back brings back what was there before. */
+  const openCount = (p: Project, to: "inbox" | "agents" | "issues") => {
+    const chosenBefore = only(p.id);
+    const every = issuesOf();
+    if (to === "issues") every.lead("list", p.id);
+    nav.go({ kind: to }, null, undefined, () => {
+      chosenBefore();
+      if (to === "issues") every.back();
+    });
   };
-  /** The big picture of one project, which is where its name leads (B134). */
-  const openProject = (p: Pick<Project, "id">) => openIssues("picture", p.id);
-  const showInbox = (id: string | undefined) => {
+  /** The Inbox on one row, whatever kind it is and whatever is chosen. */
+  const openInbox = (id: string) => {
     if (page.kind === "inbox") nav.replace({ kind: "inbox", id, again: Date.now() });
     else nav.go({ kind: "inbox", id });
   };
-  /** The Inbox on one row, whatever kind it is. One of no project shows only among all of them. */
-  const openInbox = (id: string, of: string | null) => {
-    if (of) include(of);
-    else showAll();
-    showInbox(id);
-  };
-  const openRequest = (p: Project, request: string) => openInbox(rowOf(p, request), p.id);
+  const openRequest = (p: Project, request: string) => openInbox(rowOf(p, request));
   /** The check that some work waits for: in the Inbox, or in its panel where it isn't there. */
   function openCheck(p: Project, id: string) {
     const item = workspace(p).items.get(id);
     const row = item && checkRow(p, item);
     const need = nowData.needs.find((one) => one.projectId === p.id && one.itemId === id);
-    if (row) return openInbox(row, p.id);
-    if (need) return openInbox(need.id, need.projectId);
+    if (row) return openInbox(row);
+    if (need) return openInbox(need.id);
     nav.show({ project: p.id, item: id, fold: checksFold });
   }
   /** The project an idea became, which this window doesn't have yet. */
@@ -377,7 +365,7 @@ function App() {
     const p = rows.find((item) => item.id === id);
     if (!p) throw Error();
     adopt(rows);
-    cards.made(p);
+    cards.made(p, choice);
     openProject(p);
   }
   // The owner's answers, with five seconds to undo each, on every page (B60).
@@ -396,7 +384,7 @@ function App() {
         if (form) nav.go({ kind: "project", id: p.id, ...form });
         else openItem(p, target.item);
       } else if ("requirement" in target) openRequirement(p, target.requirement);
-      else if ("entry" in target) openInbox(triageId(p, target.entry), p.id);
+      else if ("entry" in target) openInbox(triageId(p, target.entry));
       else if ("topic" in target) openTopic(p.id, target.topic);
       else if ("check" in target) openCheck(p, target.check);
       else if ("requirementFrom" in target)
@@ -429,7 +417,7 @@ function App() {
    * which, and an idea belongs to no project until they choose one in the form.
    */
   function startReport(kind: IssueKind) {
-    const p = current ?? (chosen.length === 1 ? chosen[0] : undefined);
+    const p = current ?? about ?? (chosen.length === 1 ? chosen[0] : undefined);
     if (!p && kind !== "idea") ask(kind);
     else if (kind !== "task") report({ project: p?.id, kind });
     else if (p) nav.show({ project: p.id });
@@ -491,7 +479,7 @@ function App() {
   });
   const reportOn = projects?.find((p) => p.id === reporting?.project);
   // Docs search covers the projects indexed this session and the open one, never every project.
-  const openProjectId = page.kind === "project" ? page.id : undefined;
+  const openProjectId = current?.id ?? about?.id;
   const findDocs = useMemo(
     () => (docsBridge() ? (query: string) => searchDocs(query, openProjectId) : undefined),
     [openProjectId],
@@ -526,9 +514,19 @@ function App() {
   }, []);
   const crumb = (label: string, to: MenuPage): Crumb => ({ label, onClick: () => nav.open(to) });
   const projectPath = [crumb("Projects", "portfolio")];
-  /** A page of the menu is its name (W21), with a way back when something on another page led to it. */
+  const goBack = nav.canGoBack ? { back: nav.back } : {};
+  /**
+   * A page of the menu is its name (W21), with a way back when something on another page led to it.
+   * One that is about a project alone stands under that.
+   */
   const plain = (name: string) => (
-    <Crumbs path={[]} current={name} {...(nav.canGoBack ? { back: nav.back } : {})} />
+    <Crumbs
+      path={
+        about ? [...projectPath, { label: about.title, onClick: () => openDetails(about) }] : []
+      }
+      current={name}
+      {...goBack}
+    />
   );
   const leftOut = (left: LeftOut) =>
     choice.size > 0 && <LeftOutLine words={leftOutWords(left) || nothingMore} all={showAll} />;
@@ -592,7 +590,7 @@ function App() {
           label: issueViews[view],
           also: alsoCalled[view],
           run: () => {
-            issues.show(view);
+            issuesOf().show(view);
             openMenu("issues");
           },
         })),
@@ -715,11 +713,11 @@ function App() {
                 openIdea={openIdea}
                 openWorkflow={(id) => showPlanning({ id })}
                 openItem={(item) => openItem(current, item)}
-                openPicture={() => openIssues("picture", current.id)}
-                openIssues={() => openIssues("list", current.id)}
-                openMessages={() => only(current.id, { kind: "messages" })}
-                openWaits={() => only(current.id, { kind: "inbox" })}
-                openProposal={(id) => openInbox(triageId(current, id), current.id)}
+                openPicture={() => openProject(current)}
+                openIssues={() => openIssues(current, "list", true)}
+                openMessages={() => nav.go({ kind: "messages", of: current.id })}
+                openWaits={() => nav.go({ kind: "inbox", of: current.id })}
+                openProposal={(id) => openInbox(triageId(current, id))}
                 edit={() => setEditing("current")}
                 update={put}
               />
@@ -732,11 +730,11 @@ function App() {
           )
         ) : page.kind === "issues" ? (
           <Issues
+            key={about?.id ?? ""}
             state={issues}
-            choice={choice}
-            showAll={showAll}
+            choice={shows}
+            showAll={about ? undefined : showAll}
             projects={projects}
-            refresh={adopt}
             beside={nav.beside.at(-1)}
             openItem={openItem}
             agentWork={agentWork}
@@ -757,7 +755,23 @@ function App() {
               added: (project, id) => reported({ project, id }, "idea"),
               addedFree: keptFree,
             }}
-            crumbs={plain("Issues")}
+            crumbs={
+              about ? (
+                <Crumbs path={projectPath} current={about.title} {...goBack}>
+                  <button
+                    type="button"
+                    className="text-link"
+                    aria-label={`Details of ${about.title}`}
+                    data-nav={`details:${about.id}`}
+                    onClick={() => openDetails(about)}
+                  >
+                    Details
+                  </button>
+                </Crumbs>
+              ) : (
+                plain("Issues")
+              )
+            }
           />
         ) : page.kind === "inbox" ? (
           <InboxPage
@@ -772,8 +786,8 @@ function App() {
             left={nowData.left}
             standard={prefs.review}
             inbox={inbox}
-            choice={choice}
-            showAll={showAll}
+            choice={shows}
+            showAll={showEvery}
             refresh={adopt}
             update={put}
             open={(p, item) => (item ? openItem(p, item) : openDetails(p))}
@@ -782,7 +796,7 @@ function App() {
             openSessions={() => openAgentView("sessions")}
             openAgents={() => openMenu("agents")}
             newProject={() => setEditing("new")}
-            keep={(id) => nav.keep({ kind: "inbox", id })}
+            keep={(id) => nav.keep({ ...page, id, again: undefined, start: undefined })}
             start={!!page.start}
             id={page.id}
             again={page.again}
@@ -793,9 +807,8 @@ function App() {
             crumbs={plain("Messages")}
             page={page}
             projects={projects}
-            choice={choice}
-            showAll={showAll}
-            include={include}
+            choice={shows}
+            showAll={showEvery}
             topics={topics}
             waiting={discussions}
             told={crew.told}
@@ -888,10 +901,8 @@ function App() {
             crumbs={plain("Projects")}
             showAll={showAll}
             input={input}
-            open={(p, to) => {
-              if (to === "inbox" || to === "agents") return only(p.id, { kind: to });
-              openIssues(to === "issues" ? "list" : to, p.id);
-            }}
+            open={openProject}
+            count={openCount}
             details={openDetails}
             openIdea={openIdea}
             newProject={() => setEditing("new")}
@@ -908,8 +919,9 @@ function App() {
           changes={changes}
           put={put}
           needs={nowData.needs}
-          openNeed={(row) => openInbox(row.id, row.projectId)}
+          openNeed={(row) => openInbox(row.id)}
           openProject={openProject}
+          openDetails={openDetails}
           openTopic={openTopic}
           over={page.kind === "issues" && (issues.view === "picture" || issues.view === "board")}
           covers={issues.view === "picture" ? "list" : issues.view}
@@ -939,6 +951,7 @@ function App() {
           agentWork={agentWork}
           close={() => showPalette(false)}
           openProject={openProject}
+          openDetails={openDetails}
           openItem={openItem}
           searchDocs={findDocs}
           openDoc={openDoc}
@@ -990,8 +1003,7 @@ function App() {
           watched={typeof discovering === "string" ? discovering : undefined}
           close={() => showDiscovery(false)}
           add={(project) => {
-            cards.made(project);
-            include(project.id);
+            cards.made(project, choice);
             // It can be here already, from a read since it was saved.
             setProjects((old) => [project, ...(old ?? []).filter((p) => p.id !== project.id)]);
           }}
@@ -1059,10 +1071,7 @@ function App() {
             setProjects((old) =>
               freshest([p, ...(old ?? []).filter((item) => item.id !== p.id)], old),
             );
-            if (editing === "new") {
-              cards.made(p);
-              include(p.id);
-            }
+            if (editing === "new") cards.made(p, choice);
             setEditing(false);
           }}
         />

@@ -131,7 +131,7 @@ test("create with just a title, edit resume fields, inspect history and reload",
   await page.getByLabel("Title").fill("Workshop clock");
   await page.getByLabel("Categories", { exact: true }).fill("Electronics, Art");
   await page.getByLabel("Tags", { exact: true }).fill("brass, led");
-  await page.getByRole("combobox", { name: "Status" }).selectOption("Paused");
+  await page.getByRole("dialog").getByLabel("Status").selectOption("Paused");
   await page.getByRole("dialog").getByLabel("Next action").fill("Buy parts");
   await page.screenshot({ path: "test-results/editor.png" });
   await page.getByRole("button", { name: "Save changes" }).click();
@@ -156,11 +156,11 @@ test("keyboard search and labels find a project, and its card has the focus agai
   const search = page.getByRole("searchbox");
   await expect(search).toBeFocused();
   await page.keyboard.type("pocket filter");
-  await page.getByRole("button", { name: "Sort and filter" }).press("Enter");
+  await page.getByRole("button", { name: "Filter", exact: true }).press("Enter");
   await page.getByRole("combobox", { name: "Category" }).selectOption("Electronics");
   await page.getByRole("combobox", { name: "Tag" }).selectOption("Audio");
   await page.getByRole("combobox", { name: "Priority" }).selectOption("Normal");
-  await expect(page.getByRole("button", { name: "Sort and filter (3)" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Filter (3)" })).toBeVisible();
   await expect(cards).toHaveCount(1);
   const details = page.getByRole("button", { name: "Details of Pocket Synth" });
   await details.press("Enter");
@@ -655,14 +655,14 @@ test("offline context is opt-in and rejecting a cited draft preserves the brief"
   await dialog.getByLabel("Text").fill("Do not share this");
   await click("Save");
   await projectLink(page, "Details");
-  await openPart(page, "Draft where the project stands or what's next");
+  await openPart(page, "Draft what it's for or what's next");
   const help = dialog.getByRole("button", { name: "How drafting works" });
   await help.focus();
   await expect(dialog.getByRole("tooltip")).toContainText("Hub only uses the notes you tick");
   await help.press("Escape");
   await expect(dialog.getByRole("tooltip")).toHaveCount(0);
   const brief = "Tune the oscillator and test the new filter circuit.";
-  await dialog.getByLabel("Include Where the project stands").check();
+  await dialog.getByLabel("Include What it's for").check();
   await dialog.getByRole("combobox", { name: "How", exact: true }).selectOption("anthropic-sim");
   await expect(dialog.locator(".context-preview")).not.toContainText("Do not share this");
   await expect(dialog.locator(".context-preview")).toContainText(brief);
@@ -746,9 +746,10 @@ test("independent conversation, editable promotion and linked project survive re
   await page.getByLabel("Project title").fill("Window garden");
   await click("Create project");
   const project = view(page);
-  // It opens as the big picture of the new project, which is chosen alone.
-  await expect(project.getByRole("heading", { level: 1 })).toHaveText("Issues");
-  await expect(topBar(page).locator(".choice")).toContainText("Window garden");
+  // It opens on the page of the new project, at its big picture. The choice at the top stays.
+  await expect(project.getByRole("heading", { level: 1 })).toHaveText("Window garden");
+  await expect(project.getByRole("region", { name: /^Issues/ })).toBeVisible();
+  await expect(topBar(page).getByRole("button", { name: "All projects" })).toBeVisible();
   await openProject(page, "Window garden");
   await projectIssues(page, true);
   await expect(issueRow(page, /./)).toHaveCount(4);
@@ -761,7 +762,7 @@ test("independent conversation, editable promotion and linked project survive re
   await expect(panel.getByRole("button", { name: /^Make it a project/ })).toHaveCount(0);
   await click("Open project");
   await expect(panel).toHaveCount(0);
-  await expect(project.getByRole("heading", { level: 1 })).toHaveText("Issues");
+  await expect(project.getByRole("heading", { level: 1 })).toHaveText("Window garden");
   await openProject(page, "Window garden");
   await click("Its workflow");
   await expect(page.getByRole("dialog", { name: "Workflows" })).toContainText(
@@ -1107,7 +1108,7 @@ test("folder selection preserves broader assignments through overrides and atomi
   const cards = projects(page).locator(".project-card");
   await page.getByRole("combobox", { name: "Status" }).selectOption("Completed");
   await expect(cards).toHaveCount(2);
-  await click("Sort and filter");
+  await click("Filter");
   await page.getByRole("combobox", { name: "Tag", exact: true }).selectOption("Archive");
   await page.getByRole("combobox", { name: "Priority", exact: true }).selectOption("High");
   await expect(cards).toHaveCount(1);
@@ -1243,7 +1244,7 @@ test("single cover review keeps tree edits and renamed classification colors", a
   await expect(d).toContainText("Orbit Planner is in Hub now.");
   await click("Close");
   await page.getByRole("combobox", { name: "Status" }).selectOption({ label: "Completed" });
-  await click("Sort and filter");
+  await click("Filter");
   await page
     .getByRole("combobox", { name: "Category", exact: true })
     .selectOption({ label: "Programs" });
@@ -1614,7 +1615,7 @@ test("briefs, next actions and descriptions render Markdown as inert elements (B
   await page.getByRole("button", { name: "Edit project" }).click();
   const dialog = page.getByRole("dialog");
   await dialog
-    .getByLabel("Where the project stands")
+    .getByLabel("What it's for")
     .fill(
       [
         "# Markdown clock",
@@ -2481,7 +2482,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await page.screenshot({ path: "test-results/harness-work.png" });
 });
 
-test("the folders of the cards on screen are checked, each once a minute, and one that is gone is said (B31, B134)", async ({
+test("the folders of all projects that show are checked, each once a minute, and one that is gone is said (B31, B134)", async ({
   page,
 }) => {
   const { defaults } = await import("../packages/contracts/preferences");
@@ -2521,7 +2522,8 @@ test("the folders of the cards on screen are checked, each once a minute, and on
     ...make(`Filler ${String(i + 1).padStart(2, "0")}`),
     locations: [loc(`D:\\Filler ${i + 1}`)],
   }));
-  const projects = [synth, lamp, ...filler];
+  const paused = { ...make("Kite", { status: "Paused" }), locations: [loc("D:\\Kite")] };
+  const projects = [synth, lamp, ...filler, paused];
   await page.clock.install({ time: at });
   await page.addInitScript(
     ({ projects, prefs, missing }) => {
@@ -2555,15 +2557,16 @@ test("the folders of the cards on screen are checked, each once a minute, and on
   await goTo(page, "Projects");
   const cards = page.locator(".project-card");
   await expect(cards).toHaveCount(48);
-  // Only those on the page are checked, each once, until a minute passes.
+  // Those further down are checked too, each once until a minute passes, and a paused one isn't.
   const calls = () => page.evaluate(() => (window as unknown as { calls: string[] }).calls);
-  await expect.poll(async () => (await calls()).length).toBe(48);
-  expect(new Set(await calls()).size).toBe(48);
+  await expect.poll(async () => (await calls()).length).toBe(62);
+  expect(new Set(await calls()).size).toBe(62);
+  expect(await calls()).not.toContain(paused.id);
   await page.getByRole("button", { name: "Show 14 more" }).click();
   await expect(cards).toHaveCount(62);
   await expect.poll(async () => (await calls()).length).toBe(62);
-  await expect(cards.filter({ hasText: "Its folder can't be reached." })).toHaveCount(1);
-  await expect(cards.filter({ hasText: "Its folder can't be reached." })).toContainText("Lamp");
+  await expect(cards.filter({ hasText: "Hub can't find its folder." })).toHaveCount(1);
+  await expect(cards.filter({ hasText: "Hub can't find its folder." })).toContainText("Lamp");
   await page.clock.runFor(30_000);
   expect((await calls()).length).toBe(62);
   await page.clock.runFor(31_000);

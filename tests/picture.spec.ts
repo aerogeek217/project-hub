@@ -75,7 +75,7 @@ test("the big picture has a card for each epic, in its column, with what stands 
   await expect(card(page, "Play a tune")).toContainText("SY-1, Synth");
 
   await choose(page, "Synth");
-  await expect(head).toContainText("The goal: A synth that fits in a coat pocket");
+  await expect(head).toContainText("What it's for: A synth that fits in a coat pocket");
   await expect(head).toContainText("3 epics, 1 idea");
   await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
   await expect(cards(page, "Next")).toHaveText(["Follow a clock"]);
@@ -715,7 +715,9 @@ test("the choice of projects filters it, and says what it leaves out (W21, B132)
   await expect(left).toContainText(
     "5 more in other projects and 1 without a project, and 2 of them are waiting for you",
   );
-  await expect(view(page).locator(".issues-head")).toContainText("This project has no goal yet.");
+  await expect(view(page).locator(".issues-head")).toContainText(
+    "Nothing here yet about what this project is for.",
+  );
   await expect(cards(page, "Now")).toHaveText(["Hear stations at night"]);
   await expect(column(page, "Next")).toContainText("Nothing here. Drag an epic or an idea in.");
   await expect(ideas(page)).toContainText("No ideas yet. Write one down, however rough.");

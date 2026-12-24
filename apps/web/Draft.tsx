@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Project } from "../../packages/contracts";
+import type { Fields, Project } from "../../packages/contracts";
 import { type DraftRequest, draftResult } from "../../packages/contracts/inference";
 import { details } from "../../packages/core";
 import {
@@ -10,10 +10,14 @@ import {
   type Ledger,
   plan,
 } from "../../packages/core/inference";
+import { fieldNames } from "../../packages/core/projectFields";
 import { adapters } from "../../packages/inference";
-import { demo, submit } from "./catalog";
+import { demo, load } from "./catalog";
+import { useKept } from "./DiscussionForm";
+import { useFold } from "./Fold";
 import { Help } from "./Help";
 import { Markdown } from "./Markdown";
+import { saveFields } from "./saveFields";
 
 let used = 0;
 const holds = new Map<string, number>();
@@ -32,27 +36,29 @@ const demoLedger: Ledger = {
 const errors = {
   budget: "You've used all of today's simulated money. The template is still free.",
   invalid: "Some of these notes aren't there any more. Choose again.",
-  conflict: "This project has just changed, so nothing was drafted or saved. Try again.",
+  conflict: "This project has just changed, so nothing was drafted. Try again.",
   interrupted:
     "The draft was interrupted. It may have used some of the simulated money all the same.",
   storage: "Hub couldn't tell whether the draft was finished. Try again.",
 };
 type Task = DraftRequest["task"];
 type Model = DraftRequest["model"];
-type Props = { project: Project; update: (p: Project) => void };
-/** A draft takes the place of a text the owner has seen, so it is gone once that text changes. */
-export const Draft = (props: Props) => (
-  <Drafting key={JSON.stringify(details(props.project))} {...props} />
-);
-function Drafting({ project, update }: Props) {
-  const [task, setTask] = useState<Task>("resume");
+/** What it writes into. */
+const fieldOf = { resume: "brief", nextAction: "nextAction" } as const;
+/** A draft that waits for the owner to use or discard it, and the text it would replace. */
+type Written = { text: string; actual: number; task: Task; from: Fields };
+export function Draft({ project, update }: { project: Project; update: (p: Project) => void }) {
+  // It stays until the owner uses or discards it, whatever else is saved or opened meanwhile.
+  const [draft, setDraft] = useKept<Written | undefined>(`draft:${project.id}`, undefined);
+  const [task, setTask] = useState<Task>(draft?.task ?? "resume");
   const [models, setModels] = useState<Record<Task, Model>>({ ...defaults });
-  const [sources, select] = useState<string[]>([]);
-  const [draft, setDraft] = useState<{ text: string; actual: number }>();
+  const [ticked, select] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [spent, setSpent] = useState<number>();
+  const [fold] = useFold("Draft");
   const choices = excerpts(project);
+  const sources = ticked.filter((id) => choices.some((one) => one.id === id));
   const input = {
     projectId: project.id,
     expectedRevision: project.revision,
@@ -81,8 +87,14 @@ function Drafting({ project, update }: Props) {
           ? await generate(project, input, demoLedger, adapters)
           : await window.portfolio?.draft(input),
       );
-      if (result.ok) setDraft(result);
-      else setError(errors[result.reason]);
+      if (result.ok)
+        setDraft({ text: result.text, actual: result.actual, task, from: details(project) });
+      else {
+        // The next try goes by what is there now.
+        const now = result.reason === "conflict" && (await load()).find((p) => p.id === project.id);
+        if (now) update(now);
+        setError(errors[result.reason]);
+      }
     } catch {
       setError(errors.storage);
     } finally {
@@ -94,22 +106,19 @@ function Drafting({ project, update }: Props) {
     if (!draft) return;
     setBusy(true);
     try {
-      const result = await submit({
-        version: 2,
-        requestId: crypto.randomUUID(),
-        id: project.id,
-        expectedRevision: project.revision,
-        fields: { ...details(project), [task === "resume" ? "brief" : "nextAction"]: draft.text },
-      });
+      const result = await saveFields(draft.from, project, { [fieldOf[draft.task]]: draft.text });
       if (result.ok) {
         update(result.project);
         setDraft(undefined);
         select([]);
         setError("");
-      } else
+      } else if (result.reason === "clash") {
+        update(result.now);
+        setDraft({ ...draft, from: details(result.now) });
         setError(
-          result.reason === "conflict" ? errors.conflict : "The draft wasn't saved. Try again.",
+          `Someone changed "${fieldNames[fieldOf[draft.task]]}" after this was drafted, so nothing was saved. If you use the draft now, it replaces that.`,
         );
+      } else setError("The draft wasn't saved. Try again.");
     } catch {
       setError("Hub couldn't confirm that the draft was saved. Open the project again to see.");
     } finally {
@@ -117,8 +126,8 @@ function Drafting({ project, update }: Props) {
     }
   }
   return (
-    <details className="draft">
-      <summary>Draft where the project stands or what's next</summary>
+    <details className="draft" {...fold}>
+      <summary>Draft what it's for or what's next</summary>
       <p>
         Choose up to four notes for Hub to draft from.{" "}
         <Help label="How drafting works">
@@ -137,8 +146,8 @@ function Drafting({ project, update }: Props) {
                 setError("");
               }}
             >
-              <option value="resume">Where the project stands</option>
-              <option value="nextAction">Next action</option>
+              <option value="resume">{fieldNames.brief}</option>
+              <option value="nextAction">{fieldNames.nextAction}</option>
             </select>
           </label>
           <label>
@@ -157,7 +166,7 @@ function Drafting({ project, update }: Props) {
         </div>
         {choices.length === 0 && (
           <p>
-            There's nothing to draft from yet. Write where the project stands, its next action or
+            There's nothing to draft from yet. Write what the project is for, its next action or
             when to continue, or add a document.
           </p>
         )}
@@ -199,8 +208,8 @@ function Drafting({ project, update }: Props) {
       {draft ? (
         <>
           <p>
-            This cost {draft.actual} simulated cents. If you use it, it replaces the text you have
-            now.
+            This cost {draft.actual} simulated cents. If you use it, it replaces what "
+            {fieldNames[fieldOf[draft.task]]}" says now.
           </p>
           <label>
             Draft

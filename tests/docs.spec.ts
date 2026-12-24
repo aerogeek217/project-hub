@@ -265,7 +265,9 @@ test("Docs lists linked-folder docs by folder with their states, reads one and r
 
   // Refresh reads again: this time the folder was slow and the list limited.
   await d.getByRole("button", { name: "Refresh" }).click();
-  await expect(d.getByRole("status")).toHaveText("Reading docs from linked folders…");
+  await expect(d.getByRole("status").and(d.locator(".doc-state"))).toHaveText(
+    "Reading docs from linked folders…",
+  );
   await expect(d.getByRole("button", { name: "Refresh" })).toBeDisabled();
   await expect(repo).toContainText("Reading took too long. Showing what was read in time.");
   await expect(d).toContainText("Some folders are too large to read in full");

@@ -987,10 +987,13 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   await page.clock.runFor(5000);
   expect(await verdicts(page, "passed")).toBe(1);
   await editor.getByRole("button", { name: "Save changes" }).click();
-  await expect(editor.getByRole("alert")).toContainText(
-    "This project has changed since you opened it, so nothing was saved.",
-  );
-  await expect(editor.getByLabel("Next action")).toHaveValue("Order the vinyl");
+  // It saves on top of what is true now, so the answer stays as it was given.
+  await expect(editor).toHaveCount(0);
+  await expect(view(page)).toContainText("Order the vinyl");
+  expect(await verdicts(page, "passed")).toBe(1);
+  await projectIssues(page, true);
+  await issueRow(page, "Label the function row").click();
+  await expect(status(page)).toHaveValue("Done");
 });
 
 test("a document's form keeps its document when an answer adds another (B60)", async ({ page }) => {

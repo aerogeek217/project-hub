@@ -50,8 +50,8 @@ export function pictureView(from: PictureFrom) {
   const [one, ...others] = chosen;
   const goal = one && !others.length ? goalOf(one) : undefined;
   const alone = goal
-    ? `The goal: ${goal}`
-    : "This project has no goal yet. The first line of its brief is shown here.";
+    ? `What it's for: ${goal}`
+    : "Nothing here yet about what this project is for. You can write that in its Details.";
   const picture = pictureOf({
     ...rows,
     lanes,

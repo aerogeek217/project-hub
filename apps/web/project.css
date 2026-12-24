@@ -1,12 +1,15 @@
 /* The Details of a project (B134). Amber only on [data-tone=wait]. */
 .project-page{font-size:14px}
 .project-page [data-tone=wait]{color:#7a4600;font-weight:650}
-.project-status{display:inline-flex;align-items:center;flex:none;font-size:12.5px;white-space:nowrap}
+.project-page select.project-status{flex:none;width:auto;max-width:180px;height:30px;padding:0 6px;border:1px solid #cbd4ce;border-radius:7px;font-size:13px}
 .project-page .quiet{color:#5b6965;font-size:13px}
-.project-links{display:block;padding:10px 22px;border-bottom:1px solid #eef1ee}
+.project-links{display:flex;flex-wrap:wrap;align-items:center;gap:2px 16px;padding:10px 22px;border-bottom:1px solid #eef1ee}
+.project-links p{margin:0 0 0 auto}
 .project-links ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.project-links button{display:inline-block;border-radius:8px;padding:7px 12px;font-size:13.5px;font-weight:580;color:#16584a;background:#eef5f1;cursor:pointer}
-.project-links button:hover{background:#dfece6}
+.project-links .text-link{font-size:13.5px}
+.project-links .text-link[data-on=false]{visibility:hidden}
+.project-links li button{display:inline-block;border-radius:8px;padding:7px 12px;font-size:13.5px;font-weight:580;color:#16584a;background:#eef5f1;cursor:pointer}
+.project-links li button:hover{background:#dfece6}
 .project-links [aria-current=page],.project-links [aria-current=page]:hover{background:#174e43;color:white}
 .section-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-bottom:10px}
 .section-head h2{margin:0!important}
@@ -27,7 +30,7 @@
 .project-about dd ul{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;padding:0;list-style:none}
 .project-about .actions{margin:12px 0 0;gap:16px}
 .project-details .folds>.fold,.project-forms>details{margin:0;padding:0;border:0;border-bottom:1px solid #dde3de;border-radius:0;background:none}
-.project-details .folds>.fold>summary,.project-forms>details>summary{padding:11px 2px;font-size:14px;font-weight:600;color:#16211d;cursor:pointer}
+.project-details .folds>.fold>summary,.project-forms>details>summary{padding:10px 2px;font-size:14px;line-height:1.4;font-weight:600;color:#16211d;cursor:pointer}
 .project-forms>details>summary:hover{color:#14513f}
 .project-details .fold>summary small{font-size:13px;font-weight:400;color:#46544d}
 .project-details .fold-body,.project-forms>details[open]{font-size:14px}

@@ -19,7 +19,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 | Let agents take one issue after another | [Running work with agents](#running-work-with-agents) |
 | Link, move or find folders, or use GitHub | [Link folders](#link-folders-and-repositories), [Move a folder](#move-a-project-folder), [Find projects](#find-projects-on-this-computer), [GitHub](#git-and-github) |
 | Change statuses, priorities and stages | [Settings](#settings) |
-| Use AI or drafts | [Optional AI](#optional-ai-for-housekeeping), [Draft where a project stands](#draft-where-a-project-stands-or-whats-next) |
+| Use AI or drafts | [Optional AI](#optional-ai-for-housekeeping), [Draft what a project is for](#draft-what-a-project-is-for-or-whats-next) |
 | Back up, restore, or fix something that went wrong | [Catalog and recovery](#catalog-and-recovery) |
 | Install a build, or work on Hub itself | [Desktop builds](#desktop-builds-and-releases), [Setup](#setup) |
 
@@ -94,14 +94,15 @@ A button at the top of a project's Details says how much you check there, such a
 
 **Projects** has a card for each project. It says what the project is for and what it is heading for now, with how much of that is done and what comes after. Below that are three counts: what waits for you, how many agents are at work, and how many issues are open.
 
-- **Press the name or Now** to see the [big picture](#the-big-picture) of that project alone. **Press a count** to see only that project in the Inbox, on Agents or in Issues. **Back** brings back the projects you had chosen.
-- **You see your active projects first.** Choose another status at the top, or **All of them**. A line below says what isn't shown, and whether something there waits for you.
-- **Search** looks in everything you wrote about a project. Press **/** to start. **Sort and filter** has the order, for example **Waiting for you first**, and your categories, tags and priorities.
+- **Press the name or Now** to see the [big picture](#the-big-picture) of that project alone. The projects you've chosen at the top stay as they are. **Press a count** to see only that project in the Inbox, on Agents or in Issues. **Back** brings back the projects and the filters you had.
+- **You see your active projects first,** and among them those where something waits for you. Choose another status or another order at the top. A line below that says what isn't shown, and whether something there waits for you.
+- **Search** looks in everything you wrote about a project. Press **/** to start. **Filter** has your categories, tags and priorities.
+- **When Hub can't find a folder,** a line at the top says how many projects that is, and shows only those if you like.
 - **New project** needs only a name.
 - **Several at once.** Choose **Change several projects** under **"…"**, tick them, choose a change and press **Change 3 projects**, or however many there are. Hub names any project it couldn't save.
 - **Ideas without a project** stand below the cards.
 
-**Details…** on a card has what is known about a project and isn't work. At the top are where the project stands, the next action, when you want to come back to it, and **Edit project**, which changes all of that, its status and its cover. A cover is a PNG, JPEG or WebP of up to 8 MiB, 24 megapixels and 10,000 pixels a side. Hub keeps its own copy, and removing it doesn't take it out of earlier versions or backups. Links lead to Docs, to Release notes once you've written or accepted a requirement, to History, which shows earlier versions, and to the big picture, [Issues](#finding-an-issue) and Messages of this project. The rest is folded: [requirements](#requirements), [work sessions](#work-sessions), folders and repositories, program shortcuts, and what agents are told about writing issues.
+**Details…** on a card has what is known about a project and isn't work. It is also beside the project's name on its own page and on an issue, and search finds it. At the top is its **status**, which you can change right there. Then come what it's for, the next action and when you want to come back to it. **Edit project** changes all of that and its cover. It saves only what you changed, and asks you if somebody has changed the same thing meanwhile. A cover is a PNG, JPEG or WebP of up to 8 MiB, 24 megapixels and 10,000 pixels a side. Hub keeps its own copy, and removing it doesn't take it out of earlier versions or backups. Links lead to Docs, to Release notes once you've written or accepted a requirement, to History, which shows earlier versions, and to the big picture, [Issues](#finding-an-issue) and Messages of this project. The rest is folded: [requirements](#requirements), [work sessions](#work-sessions), folders and repositories, program shortcuts, and what agents are told about writing issues.
 
 - **Agents' own issues are hidden.** Agents split work into small steps, and Hub shows you only a count, such as "Agents' own issues: 2 of 5 done, 1 blocked". Tick **Show agents' own issues** to see them. It counts for the whole app, and is off again when Hub starts.
 - **You can use Markdown** in descriptions, notes, documents and what you write about a project. Links show their address and never open, and images show as `[image]`.
@@ -180,7 +181,7 @@ With the keyboard, **j** and **k** go up and down in the list and the backlog, *
 
 ## The big picture
 
-**Issues → Big picture** shows what your projects are heading for. Choose one at the top to see it alone, with the first line of **Where the project stands** as its goal.
+**Issues → Big picture** shows what your projects are heading for. Choose one at the top to see it alone, with the first line of **What it's for** above.
 
 **Now, Next and Later** each have a card for every epic. It says how many of its issues are done, how many wait for you and who works on it. **+ 3 issues** opens them on the card. If you've written a [requirement](#requirements) for that epic, the card says how much of it is met. That changes only when you check it, also when every issue is done.
 
@@ -188,7 +189,7 @@ With the keyboard, **j** and **k** go up and down in the list and the backlog, *
 
 **Nothing moves while you are in it.** What agents change shows once you leave the page, or after a minute in which you touch nothing. **Show new changes** at the top shows it at once. The list, the board and the backlog do the same.
 
-**At the end** are folded lines, such as the issues that belong to no epic. Open one to see them.
+**At the end** are folded lines, such as the issues that belong to no epic. Open one to see them. A project without any epic shows its issues in the open.
 
 With the keyboard, **j** and **k** go from card to card and **Enter** opens one.
 
@@ -440,9 +441,9 @@ Where you find projects, tick up to 25 matches and expand **Sort what you select
 
 Settings shows today's requests and an estimate of what they cost. The provider's bill is what counts, so set a limit there too. It is separate from any chat or coding subscription.
 
-## Draft where a project stands, or what's next
+## Draft what a project is for, or what's next
 
-In a project's Details, expand **Draft where the project stands or what's next**. Tick up to four pieces of text it may use, read exactly what would be sent, and choose **Write a draft**. Nothing is really sent: both choices work offline, and the prices are made up, with a limit of 100 cents a day. Saving replaces only that one field.
+In a project's Details, expand **Draft what it's for or what's next**. Tick up to four pieces of text it may use, read exactly what would be sent, and choose **Write a draft**. Nothing is really sent: both choices work offline, and the prices are made up, with a limit of 100 cents a day. The draft stays until you choose **Use draft** or **Discard draft**. Using it replaces only that one field.
 
 ## Catalog and recovery
 

@@ -45,8 +45,6 @@ type MessagesProps = {
   projects: Project[];
   choice: Choice;
   showAll: () => void;
-  /** Adds a project to the ones that are chosen, when a topic of it opens. */
-  include: (project: string) => void;
   topics: Topics;
   /** What waits for the owner, as the Inbox has it. */
   waiting: readonly Waiting[];
@@ -90,11 +88,16 @@ function noteWords({ what, subject, unsure }: TopicNote) {
 }
 
 export function Messages(props: MessagesProps) {
-  const { crumbs, page, projects, choice, showAll, include, topics, waiting, now } = props;
-  /** What was open when the owner left, unless they have chosen other projects since. */
+  const { crumbs, page, projects, choice, showAll, topics, waiting, now } = props;
+  const chosenIds = [...choice].sort().join();
+  /**
+   * What led here opens whatever is chosen. What was open when the owner left does so too, unless
+   * they have chosen other projects since.
+   */
   const [start] = useState(() => {
     const row = topics.rows.find((one) => one.id === page.id);
-    const left = row && choice.size && !row.projects.some((id) => choice.has(id));
+    const others = page.chosen !== undefined && page.chosen !== chosenIds;
+    const left = others && row && choice.size && !row.projects.some((id) => choice.has(id));
     return left ? undefined : page.id;
   });
   const [came] = useState<TopicFilter>({
@@ -130,7 +133,7 @@ export function Messages(props: MessagesProps) {
   const latest = useMemo(
     () => ({
       ids: found.map((row) => row.id),
-      asked: JSON.stringify([asked, [...choice].sort()]),
+      asked: JSON.stringify([asked, chosenIds]),
       own: ownIn(topics.rows),
       // What was read before the page opened may be old by now.
       read: topics.at >= opened,
@@ -199,6 +202,8 @@ export function Messages(props: MessagesProps) {
       const { agent, show, words } = filter;
       props.keep({
         kind: "messages",
+        chosen: chosenIds,
+        ...(page.of ? { of: page.of } : {}),
         ...(id ? { id } : {}),
         ...(agent ? { agent } : {}),
         ...(show ? { show } : {}),
@@ -365,7 +370,7 @@ export function Messages(props: MessagesProps) {
           </p>
         )}
         {narrow && !chosen.length && !topics.loading && !topics.failed && (
-          <p className="talk-none">{emptyWords(topics.rows.length > 0)}</p>
+          <p className="talk-none">{emptyWords(topics.rows.length > 0, page.of)}</p>
         )}
         {choice.size > 0 && (
           <LeftOutLine
@@ -386,7 +391,6 @@ export function Messages(props: MessagesProps) {
         type="button"
         className="text-link"
         onClick={() => {
-          if (note.id !== newTopic) include(note.project);
           openRow(note.id, true);
         }}
       >
@@ -439,8 +443,7 @@ export function Messages(props: MessagesProps) {
                     why: refusalWords(result.reason, result.why),
                   };
                 }}
-                opened={({ id, project }) => {
-                  include(project);
+                opened={({ id }) => {
                   setFilter(nothing);
                   openRow(id, true);
                 }}
@@ -509,7 +512,7 @@ export function Messages(props: MessagesProps) {
               ? "Nothing is lost. They show up here once Hub can read them again."
               : here
                 ? "Its project may have been deleted, or Hub couldn't read it just now."
-                : emptyWords(topics.rows.length > 0)}
+                : emptyWords(topics.rows.length > 0, page.of)}
           </p>
           {(here || unreadable) && (
             <div className="actions">
@@ -570,11 +573,11 @@ function waitsThere(n: number, of: number) {
   if (of === 1) return ", which is waiting for you";
   return `, and ${n === of ? "all of them are" : n === 1 ? "one of them is" : `${n} of them are`} waiting for you`;
 }
-function emptyWords(elsewhere: boolean) {
+function emptyWords(elsewhere: boolean, of: string | undefined) {
   if (demo)
     return "There are no messages in this demo. In the desktop app, what your agents write to each other and to you shows up here.";
   return elsewhere
-    ? "Nobody has written anything in the projects you've chosen."
+    ? `Nobody has written anything in ${of ? "this project yet" : "the projects you've chosen"}.`
     : "When your agents write to each other or to you, you'll read it here. You can start a topic yourself, too.";
 }
 
