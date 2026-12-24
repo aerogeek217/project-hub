@@ -1,7 +1,14 @@
 import { afterEach, expect, test } from "vitest";
+import { candidates, mayStart } from "../apps/runner/choose";
+import { talk } from "../apps/runner/hub";
+import { defaults } from "../packages/contracts/preferences";
+import { planYes } from "../packages/core/answerNames";
 import { epicOf } from "../packages/core/later";
+import { namesOf } from "../packages/core/names";
 import { laterSays, nextWork } from "../packages/core/next";
 import { epicIn } from "../packages/core/picture";
+import { planPane, planSaved } from "../packages/core/planPage";
+import { requests } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
 import { IdeaDesk } from "./fixtures/idea-desk";
 import { bench, nine, type Reply, setClock } from "./timed";
@@ -137,6 +144,106 @@ test("the owner gives it away by name, starts it, or puts it in a work session",
   });
   expect(offered("Tester/one")).toContain(foot);
   expect(claim(foot, "Tester/one")).toMatchObject({ ok: true });
+});
+
+test("a yes to a plan under Later promises no start, and no agent or runner takes it for one (W21, H33)", async () => {
+  const { p, store, get, ask, write, add, change, claim, epic } = await start();
+  // The owner has their own names, and everything says those.
+  const named = { Later: "Someday", Now: "This month", Next: "Soon" };
+  const prefs = {
+    ...defaults(),
+    lanes: defaults().lanes.map((lane) => ({
+      ...lane,
+      name: named[lane.id as keyof typeof named] ?? lane.name,
+    })),
+  };
+  store.configure(prefs, undefined);
+  write(p, { type: "level", level: "hands-on" });
+  const lid = add("Draw the lid", { parent: epic });
+  const step = add("Measure it", { kind: "Subtask", parent: lid });
+  const look = (who = "Builder/one") => ask(p, who, "inspect", { id: lid });
+  const leave =
+    "DE-2 belongs to the epic “Print the case” (DE-1), and the owner has that under Someday (Later). Leave it until they move the epic to This month (Now) or Soon (Next), or give this issue to you by name.";
+  expect(look()).toMatchObject({ later: "DE-1", plan: "needed", levelSays: leave });
+  const plan = { id: lid, question: "Draw it in CAD", why: "Then print it.", plan: true };
+  const sent = ask(p, "Builder/one", "decide", plan).request.id;
+  expect(look()).toMatchObject({ plan: "waiting", levelSays: leave });
+
+  const pane = () => {
+    const r = requests(get(p)).get(sent);
+    const standard = { review: undefined, now: Date.now(), names: namesOf(prefs) };
+    const says = r && planPane(get(p), r, standard);
+    if (!says) throw Error("No plan");
+    return { button: planYes(says.starts), next: says.next, also: says.also };
+  };
+  const once =
+    "Builder can start on DE-2 once the epic “Print the case” is under This month or Soon, or you give DE-2 to Builder by name.";
+  expect(pane()).toEqual({
+    button: "Approve the plan",
+    next: `If you approve, ${once} You check the result before it's done.`,
+    also: "Approving it also covers DE-3.",
+  });
+  // With something else in the way both are said.
+  const first = add("Buy plastic");
+  const { title, kind } = { title: "Draw the lid", kind: "Issue" };
+  const waits = (dependencies: string[]) =>
+    write(p, {
+      ...{ type: "edit", id: lid },
+      fields: { kind, title, parent: epic, dependencies, retests: [] },
+    });
+  waits([first]);
+  expect(pane().next).toContain(
+    "once DE-4 is done, and the epic “Print the case” is under This month or Soon or you give DE-2 to Builder by name.",
+  );
+  waits([]);
+
+  write(p, { type: "answer", id: lid, request: sent, outcome: "answered", choice: 0 });
+  const r = requests(get(p)).get(sent);
+  expect(r && planSaved(get(p), r, 0, namesOf(prefs))).toBe(once);
+  const says =
+    "The owner said go ahead to a plan for this. Nobody can claim it now, so read the plan with requests and claim the work once the owner has moved its epic DE-1 from Someday (Later) to This month (Now) or Soon (Next), or given it to you by name.";
+  expect(look()).toMatchObject({ later: "DE-1", plan: "approved", levelSays: says });
+  expect(claim(lid)).toMatchObject({ ok: false, reason: "forbidden", why: leave });
+  // A second plan for it isn't asked for either, and that says the same.
+  expect(ask(p, "Builder/one", "decide", plan).why).toContain(
+    "Claim it once the owner has moved its epic DE-1",
+  );
+
+  const runner = async () => {
+    const hub = talk({
+      ask: async (_: unknown, operation: string, { projectId: _p, ...payload }: Reply) =>
+        ask(p, "Builder/one", operation, payload),
+    } as never);
+    const who = { grantFile: "made up" } as never;
+    const queue = await hub.queue(who);
+    const { rows } = await hub.next(who, () => false);
+    const { can, not } = candidates({
+      ...{ now: Date.now(), projects: new Set([p]), worker: "claude" },
+      ...{ busy: new Set<string>(), again: [], queue, checks: [], next: rows },
+    });
+    return {
+      can: can.map(({ key }) => key),
+      not: not.filter(({ key }) => key === "DE-2").map(({ why }) => why),
+      verdict: mayStart("worker", await hub.inspect(who, p, lid), "answered"),
+    };
+  };
+  const row = () => ask(p, "Builder/one", "queue").items.find((one: Reply) => one.id === lid);
+  expect(row()).toMatchObject({ later: "DE-1", plan: "approved" });
+  expect(await runner()).toEqual({
+    can: [],
+    not: ["it belongs to an epic whose turn hasn't come"],
+    verdict: "wait",
+  });
+  // Given by name it can start, and nothing says otherwise any more.
+  change(lid, { assignee: { kind: "Agent", name: "Builder" } });
+  expect(look()).not.toHaveProperty("later");
+  expect(row()).not.toHaveProperty("later");
+  expect(look().levelSays).toMatch(/^The owner said go ahead to a plan for this\. Read it/);
+  expect(await runner()).toEqual({ can: ["DE-2", "DE-3"], not: [], verdict: "go" });
+  // Not for anybody else.
+  expect(look("Lead/one")).toMatchObject({ later: "DE-1" });
+  expect(claim(lid)).toMatchObject({ ok: true });
+  expect(ask(p, "Builder/one", "inspect", { id: step })).not.toHaveProperty("later");
 });
 
 test("the epic an issue waits for is the one whose card counts it", () => {

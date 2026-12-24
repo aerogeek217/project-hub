@@ -12,6 +12,8 @@ import {
 import { gateWords, timeGate } from "./assignments";
 import { blockedBy } from "./blockers";
 import { itemKeys } from "./keys";
+import { heldByEpic, heldByEpicWords } from "./later";
+import { hubNames, type Names } from "./names";
 import {
   type GoAhead,
   goAhead,
@@ -83,7 +85,12 @@ type Action = WorkCommand["action"];
  * and the time in milliseconds, since a work session sets its package's level only until it ends
  * (B138). They come together, so that whoever leaves out the time doesn't compile.
  */
-export type Standard = { review: ReviewSetting | undefined; now: number };
+export type Standard = {
+  review: ReviewSetting | undefined;
+  now: number;
+  /** What whoever reads it calls the columns and the statuses. Left out they have Hub's own names. */
+  names?: Names;
+};
 /** For what says the same at every level and at any time. */
 export const anyStandard: Standard = { review: undefined, now: 0 };
 /**
@@ -114,6 +121,8 @@ export type Judged = {
   full?: boolean;
   /** The IDs of the priorities, highest first, which Up next goes by (B115). */
   priorities?: readonly string[];
+  /** What the owner calls the columns and the statuses, for what a refusal says of them (B154). */
+  names?: Names;
   /** After how many returns by agents the owner looks at work themselves, if they said so (B117). */
   returns?: number;
 };
@@ -451,11 +460,20 @@ const gateAt = (p: Project, item: Item, items: ReadonlyMap<string, Item>, now: D
  * lifted". The first thing a claim would be refused for, or undefined when it can be now. An
  * agent told to claim work it can't have would try again and again.
  */
-function claimAfter(p: Project, item: Item, items: ReadonlyMap<string, Item>, now: Date) {
+function claimAfter(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  now: Date,
+  { agent, names = hubNames }: { agent: string | undefined; names?: Names | undefined },
+) {
   const gate = gateAt(p, item, items, now);
   if (gate?.reason === "sessionPaused") return "once the owner resumes its work session";
   if (gate) return "once the owner or the coordinator has given it more time";
   if (item.hold) return "once its hold is lifted";
+  const epic = heldByEpic(p, item, items, { now: now.getTime(), agent });
+  if (epic)
+    return `once the owner has moved its epic ${itemKeys(p).get(epic.id) ?? epic.id.slice(0, 8)} from ${names.Later} to ${names.Now} or ${names.Next}, or given it to you by name`;
   const first = waitsOn(p, item, items);
   return first.length ? `once ${listed(first)} ${first.length > 1 ? "are" : "is"} Done` : undefined;
 }
@@ -470,6 +488,7 @@ export function planWrong(
   standard: Standard,
   { decide: d, blocks }: Pick<Extract<Action, { type: "ask" }>, "decide" | "blocks">,
   now: Date,
+  agent: string,
 ) {
   const { options, fallback } = planAsk("", "");
   const { recommend, options: given } = d ?? {};
@@ -481,7 +500,7 @@ export function planWrong(
   if (!takenIn(on)) return untakenHere(p, on);
   const key = itemKeys(p).get(on.id) ?? on.id;
   if (on.stage === "Done") return planWords.finished(key);
-  const then = claimAfter(p, on, items, now);
+  const then = claimAfter(p, on, items, now, { agent, names: standard.names });
   if (begun(on)) {
     const gate = gateAt(p, on, items, now);
     return gate ? planWords.stopped(key, gateWords(gate)) : planWords.started(key, then);
@@ -922,7 +941,14 @@ export function levelSays(
     there,
   }: { agent: string; client: string; full: boolean; now: number; there?: There | undefined },
 ) {
+  const { names: called } = standard;
+  // Nobody starts on it before its epic's turn, whatever else is said of it (B153).
+  const later =
+    item.stage === "To do" && takesPlans(item) && takenIn(item)
+      ? heldByEpic(p, item, items, { now, agent })
+      : undefined;
   if (agentTasks(p).has(item.id)) {
+    if (later) return heldByEpicWords(p, item, later, called);
     const on = item.stage === "To do" ? stepWaits(p, item, items, standard) : undefined;
     return on && stepSays(p, on, items);
   }
@@ -932,8 +958,10 @@ export function levelSays(
   if (open && item.hold) return agentWords.held;
   // Before who closes it, since it can't be started yet.
   const plan = planOn(p, item, items, standard);
-  const then = plan?.state === "approved" && claimAfter(p, item, items, new Date(now));
+  const reader = { agent, names: called };
+  const then = plan?.state === "approved" && claimAfter(p, item, items, new Date(now), reader);
   if (then) return planLater(then);
+  if (later) return heldByEpicWords(p, item, later, called);
   if (plan) return planSays[plan.state];
   if (level === "hands-on" && open && takesPlans(item) && !takenIn(item)) return agentWords.triage;
   if (open && ownersToClose(p, item)) return agentWords.owners;

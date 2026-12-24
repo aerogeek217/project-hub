@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { itemKeys } from "./keys";
+import { hubNames, type Names } from "./names";
 import { quoted } from "./requests";
 import { requirements } from "./requirements";
 import { perProject, takenIn } from "./tiers";
@@ -116,10 +117,10 @@ export function heldByEpic(
 }
 
 /** Why an agent doesn't start on that, so that whoever reads it knows what the owner can do. */
-export function heldByEpicWords(p: Project, item: Item, epic: Item) {
+export function heldByEpicWords(p: Project, item: Item, epic: Item, names: Names = hubNames) {
   const keys = itemKeys(p);
   const name = (i: Item) => keys.get(i.id) ?? i.id.slice(0, 8);
-  return `${name(item)} belongs to the epic ${quoted(epic.title, 80)} (${name(epic)}), and the owner has that under Later. Leave it until they move the epic to Now or Next, or give this issue to you by name.`;
+  return `${name(item)} belongs to the epic ${quoted(epic.title, 80)} (${name(epic)}), and the owner has that under ${names.Later}. Leave it until they move the epic to ${names.Now} or ${names.Next}, or give this issue to you by name.`;
 }
 /**
  * What an agent's write would begin although it waits for an epic under Later, or undefined. Like

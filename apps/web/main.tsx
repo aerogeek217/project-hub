@@ -91,6 +91,7 @@ import { hasPage } from "../../packages/core/epicPage";
 import { longest, PlanIds, putWords, sendPlan } from "../../packages/core/ideaPage";
 import { askRow } from "../../packages/core/issuesBoard";
 import { knownKeys } from "../../packages/core/keyText";
+import { namesOf } from "../../packages/core/names";
 import { amount } from "../../packages/core/now";
 import { ideaAt, nextIdea } from "../../packages/core/oldIdeas";
 import type { IdeaCard } from "../../packages/core/picture";
@@ -437,6 +438,7 @@ function App() {
   }
   // The owner's answers, with five seconds to undo each, on every page (B60).
   const answers = useAnswers({
+    names: () => namesOf(prefs),
     project: (id) => latest.current.find((p) => p.id === id),
     reload: async () => adopt(await load()),
     saved: put,

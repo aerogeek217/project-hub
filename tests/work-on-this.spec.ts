@@ -33,6 +33,34 @@ async function start() {
   return { d, sound, later, voice };
 }
 
+test("a plan for work under Later is approved, and nothing says that it starts (W21, B153)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.handsOn();
+  const box = d.issue("Print the case", { kind: "Epic", lane: "Next" });
+  const lid = d.issue("Shape the lid", { parent: box });
+  d.plan(lid, "Draw the lid, then print it", "It has to fit.");
+  d.change(box, { lane: "Later" }, -5);
+  const { lanes, ...rest } = d.settings();
+  const soon = lanes.map((lane) => (lane.id === "Next" ? { ...lane, name: "Soon" } : lane));
+  d.settings({ ...rest, lanes: soon });
+  await open(page, d);
+  await goTo(page, "Inbox");
+  await openRow(page, "Shape the lid");
+  const once =
+    "Builder can start on SY-2 once the epic “Print the case” is under Now or Soon, or you give SY-2 to Builder by name.";
+  const yes = button(pane(page), "Approve the plan");
+  await expect(yes).toHaveAccessibleDescription(
+    `If you approve, ${once} You check the result before it's done.`,
+  );
+  await expect(button(pane(page), "Approve and start work")).toHaveCount(0);
+  await shot(page, "plan-later");
+  await yes.click();
+  await page.clock.runFor(6_000);
+  await expect(bar(page)).toContainText(once);
+});
+
 for (const width of [1280, 390])
   test(`the same step settles an idea in the Inbox and in the panel, at ${width} (W21, W22)`, async ({
     page,

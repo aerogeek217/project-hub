@@ -63,6 +63,7 @@ import {
   unplanned,
   whoAt,
 } from "./levels";
+import { hubNames } from "./names";
 import { askWrong, namedItself, namingWrong } from "./naming";
 import { isPlan, planChoice, planOver, planWords } from "./plans";
 import {
@@ -1349,7 +1350,11 @@ function update(
   };
   const live = (i: Item) => (i.lease && Date.parse(i.lease.until) > now.getTime() ? i.lease : null);
   /** How much the owner checks an item where it stands, or where this write would put it (B63). */
-  const standard: Standard = { review: judged?.standard, now: now.getTime() };
+  const names = judged?.names;
+  const standard: Standard = {
+    ...{ review: judged?.standard, now: now.getTime() },
+    ...(names ? { names } : {}),
+  };
   const standing = (i: Item) => levelOf(p, i, items, standard);
   const levelAt = (i: Item) => standing(i).level;
   /** Whether an agent writes where the owner checks everything themselves (B63). */
@@ -1703,7 +1708,7 @@ function update(
         // A question raised on an agent's task is on the owner's work above it (B59).
         const on = ownerOf(current, items, agentTasks(p));
         // How it means to do the work, for the owner to approve before anyone starts (B63).
-        const wrong = a.decide.plan && planWrong(p, on, items, standard, a, now);
+        const wrong = a.decide.plan && planWrong(p, on, items, standard, a, now, agent);
         if (wrong) throw refused("invalid", wrong);
         // Nor for a part of what nobody works on, or one that has just ended would be back (B65).
         const at = a.decide.plan && waitsAbove(p, on, items);
@@ -2602,7 +2607,8 @@ export function applyWork(
     const items = { before: workspace(p).items, after: workspace(next).items };
     const { action } = cmd;
     const wrote = "id" in action ? action.id : undefined;
-    const standard = { review: judged.standard, now: now.getTime() };
+    const { names = hubNames } = judged;
+    const standard = { review: judged.standard, now: now.getTime(), names };
     const waiting = action.type === "triage" ? items.before.get(action.id) : undefined;
     const joins =
       action.type === "triage" &&
@@ -2623,7 +2629,7 @@ export function applyWork(
     if (waits) throw refused("forbidden", untakenWords(p, waits));
     // Nor does it start on what the owner has under Later (B153).
     const later = begunUnderLater(p, items, { now: now.getTime(), agent });
-    if (later) throw refused("forbidden", heldByEpicWords(p, later.item, later.epic));
+    if (later) throw refused("forbidden", heldByEpicWords(p, later.item, later.epic, judged.names));
   }
   return next;
 }

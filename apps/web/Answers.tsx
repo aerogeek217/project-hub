@@ -22,11 +22,13 @@ import {
 } from "../../packages/core/answers";
 import type { Check } from "../../packages/core/checks";
 import { Drafts } from "../../packages/core/drafts";
+import { type Names, namesOf } from "../../packages/core/names";
 import { type ToldLine, toldWith } from "../../packages/core/report";
 import { TriageDrafts } from "../../packages/core/triagePage";
 import { aboutWhole } from "../../packages/core/wholeAnswer";
 import { demo, submitWork } from "./catalog";
 import { Said } from "./Said";
+import { Config } from "./Settings";
 import type { After } from "./Triage";
 
 /** How long a saved line stays, unless the owner is on it. */
@@ -44,6 +46,8 @@ function closeWindow() {
 
 /** What the app does for the answers: its catalog, its pages and starting afresh. */
 export type AnswersApp = {
+  /** What the owner calls the columns and the statuses. */
+  names: () => Names;
   project: (id: string) => Project | undefined;
   reload: () => Promise<void>;
   saved: (p: Project) => void;
@@ -216,7 +220,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   return useMemo(
     () => ({
       list,
-      words: (e) => answerWords(e, latest.current.project(e.projectId)),
+      words: (e) => answerWords(e, latest.current.project(e.projectId), latest.current.names()),
       notices,
       tell: (notice) => setNotices((all) => [...all, { ...notice, id: crypto.randomUUID() }]),
       hush: (id) => setNotices((all) => all.filter((one) => one.id !== id)),
@@ -310,6 +314,7 @@ export function focusPlace() {
  */
 export function AnswerBar({ projects }: { projects: Project[] }) {
   const answers = useAnswerDesk();
+  const names = namesOf(useContext(Config));
   const { list } = answers;
   const id = useId();
   const box = useRef<HTMLElement>(null);
@@ -351,7 +356,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
   }, [saved, drop]);
   const line = (e: Entry) => {
     const p = projects.find((one) => one.id === e.projectId);
-    const words = answerWords(e, p);
+    const words = answerWords(e, p, names);
     const { open } = words;
     // A refused answer stays while the owner goes on, so it says which one it is.
     const about = e.state === "refused" ? answerAbout(e, p) : undefined;

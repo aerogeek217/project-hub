@@ -39,6 +39,7 @@ import { author, brief, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { heldByEpic } from "./later";
 import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
+import { toolNames } from "./names";
 import { inactiveStatuses, laterCount, laterSays, nextPage, nextRows, rankBy } from "./next";
 import { isPlan, planAsk, planWords } from "./plans";
 import {
@@ -128,6 +129,8 @@ export interface Owner extends DiscussionShelf {
     review?: ReviewSetting;
     priorities?: readonly { id: string }[];
     statuses?: readonly ProjectStatus[];
+    lanes?: readonly { id: string; name: string }[];
+    stages?: readonly { id: string; name: string }[];
   };
   /**
    * Who with full access Hub has heard from in the last hours, so that something in triage can
@@ -1067,7 +1070,10 @@ export function dispatch(
   };
   /** Who could decide what is in triage, such as this one (B64). */
   /** How much the owner checks by default, and the time, which a level goes by as well (B138). */
-  const standards = (now = Date.now()): Standard => ({ review: db.preferences().review, now });
+  const standards = (now = Date.now()): Standard => {
+    const { review, ...lists } = db.preferences();
+    return { review, now, names: toolNames(lists) };
+  };
   const inactive = () => inactiveStatuses(db.preferences().statuses ?? defaults().statuses);
   const there = () => withAsker(db.there?.(), { agent: creator.name, client, full: !!grant.full });
   /** Who checks an item once it's finished, for the replies to what files, claims and reads it (B155). */
@@ -1187,7 +1193,7 @@ export function dispatch(
         items: shown,
         next: offset + shown.length < rows.length ? offset + shown.length : null,
         // What isn't in the list, so that it doesn't look as if Hub lost it (B153).
-        ...(later ? { later, says: laterSays(later) } : {}),
+        ...(later ? { later, says: laterSays(later, toolNames(kept)) } : {}),
       };
     }
     if (operation === "issue") {

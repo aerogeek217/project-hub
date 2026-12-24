@@ -119,7 +119,7 @@ hub-runner --settings /Users/me/hub-runner/settings.json
 
 **It stops a run** when someone else takes the item, or when you put it on hold or close it.
 
-**It doesn't start** what is on hold, blocked, claimed, assigned to a person or another agent, or waiting for a plan that you haven't approved.
+**It doesn't start** what is on hold, blocked, claimed, assigned to a person or another agent, waiting for a plan that you haven't approved, or in an epic whose turn hasn't come.
 
 **A coordinator,** if you have one, starts when fewer than `below` items are ready or something waits for it, such as a report or an idea it could sort. That is at most every `everyMinutes`, and only if something has changed.
 

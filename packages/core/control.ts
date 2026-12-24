@@ -197,6 +197,8 @@ export type QueueRow = {
   coordinator?: string;
   /** Whether the owner has approved a plan for it, where they do that before work starts (B63). */
   plan?: PlanState;
+  /** Its epic, by key, while the owner has that under Later and nobody starts on this (B153). */
+  later?: string;
   blocked: number;
   /** The owner's reason when the item is on hold (B70), and the question that holds it (B60). */
   hold?: string;
@@ -465,7 +467,8 @@ export function queueFor(
       if (item.suggestion === "dismissed" && !review) continue;
       // Another agent gave it this, but the owner has its epic under Later (B153).
       const only = !back && !answered && !review && !decide;
-      if (only && heldByEpic(p, item, items, { now, agent })) continue;
+      const later = heldByEpic(p, item, items, { now, agent });
+      if (only && later) continue;
       const plan = planOn(p, item, items, standard);
       const triage: QueueRow["triage"] = write
         ? (decide ?? entryOf(p, item, items, standard, reader))
@@ -481,6 +484,7 @@ export function queueFor(
         ...(item.kind === "Epic" ? { lane: item.lane } : {}),
         ...toldOf(p, item, items, standard),
         ...(plan ? { plan: plan.state } : {}),
+        ...(later && item.kind !== "Epic" ? { later: keys.get(later.id) ?? later.id } : {}),
         blocked: blockedBy(item, items).length,
         ...(item.hold ? { hold: item.hold } : {}),
         ...(question ? { request: requestRef(question) } : {}),

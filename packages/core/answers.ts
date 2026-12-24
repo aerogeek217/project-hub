@@ -3,6 +3,7 @@ import { type WorkInput, workCommand } from "../contracts/work";
 import { concernsIn, nameOf, needName, reportedSince, wentWords } from "./checks";
 import { clip } from "./index";
 import { itemKeys } from "./keys";
+import type { Names } from "./names";
 import { planSaid, planSaved } from "./planPage";
 import { isPlan, planChoice } from "./plans";
 import {
@@ -634,9 +635,10 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 
 /**
  * An answer's line in the bar, in the owner's words. An option's title is an
- * agent's, so it stands in quotation marks and never reads as Hub's own words.
+ * agent's, so it stands in quotation marks and never reads as Hub's own words. `names` is what
+ * they call the columns.
  */
-export function answerWords(e: Entry, p: Project | undefined): Words {
+export function answerWords(e: Entry, p: Project | undefined, names?: Names): Words {
   const items = p ? workspace(p).items : undefined;
   const keys = p ? itemKeys(p) : undefined;
   const key = p ? answered(p, e) : "This issue";
@@ -669,7 +671,7 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
           text: `You dismissed the question. ${r?.by.agent ?? "The agent"} will see that.`,
           retry: false,
         };
-      if (plan) return { text: planSaved(plan.p, plan.r, a.choice), retry: false };
+      if (plan) return { text: planSaved(plan.p, plan.r, a.choice, names), retry: false };
       return {
         text: "Your answer is saved. You can read it again in Docs.",
         ...(a.decision ? { open: { doc: a.decision.id, label: "Read it" } } : {}),

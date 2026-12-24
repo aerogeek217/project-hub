@@ -5,6 +5,7 @@ import { counted, nextUpCompare } from "./focus";
 import { itemKeys } from "./keys";
 import { epicOf, heldByEpic, type Inactive, restsWith } from "./later";
 import { claimWaits } from "./levels";
+import { hubNames, type Names } from "./names";
 import { agentTasks, perProject, takenIn } from "./tiers";
 import { waitsAbove } from "./trail";
 import { blockedBy, gateOf, reservedBy, scopeRequired, sharing, workspace } from "./work";
@@ -199,8 +200,8 @@ export function nextRows(
 export const laterCount = (projects: readonly Project[], rank: Rank, now = Date.now()) =>
   projects.reduce((sum, p) => sum + nextWork(p, rank, now).waits.length, 0);
 /** The same in words, for the agent that asks what is next. */
-export const laterSays = (n: number) =>
-  `${n} more ${n === 1 ? "waits for an epic" : "wait for epics"} that the owner has under Later. Leave ${n === 1 ? "it" : "them"} alone, unless the owner gives you one by name or puts it in a work session.`;
+export const laterSays = (n: number, names: Names = hubNames) =>
+  `${n} more ${n === 1 ? "waits for an epic" : "wait for epics"} that the owner has under ${names.Later}. Leave ${n === 1 ? "it" : "them"} alone, unless the owner gives you one by name or puts it in a work session.`;
 export const byPriority = (projects: readonly Project[], rank: Rank) =>
   projects
     .slice()
