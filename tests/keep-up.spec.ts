@@ -407,9 +407,10 @@ test("a document that an agent changes while the owner writes in it says so in i
   page,
 }) => {
   let id = "";
-  const write = (hub: Hub, body: string, name?: string) => {
-    const [project] = hub.list().projects.filter((p) => p.title === "Radio");
-    const fields = { kind: "Decision", title: "Filter", body, source: 1 };
+  const radio = (hub: Hub) => hub.list().projects.find((p) => p.title === "Radio");
+  const write = (hub: Hub, body: string, source: number, name?: string) => {
+    const project = radio(hub);
+    const fields = { kind: "Decision", title: "Filter", body, source };
     const requestId = crypto.randomUUID();
     const action = { type: "document", ...(id ? { id } : {}), fields };
     const [projectId, expectedRevision] = [project?.id, project?.revision];
@@ -419,7 +420,7 @@ test("a document that an agent changes while the owner writes in it says so in i
   const hub = await openHub(page, {
     before: (hub) => {
       hub.grants = [];
-      write(hub, "Two poles");
+      write(hub, "Two poles", 1);
     },
   });
   await ready(page);
@@ -427,8 +428,9 @@ test("a document that an agent changes while the owner writes in it says so in i
   await projectLink(page, "Docs");
   await view(page).getByRole("button", { name: "Edit", exact: true }).click();
   const text = view(page).getByLabel("Text");
+  await expect(view(page).getByLabel("The change it's about")).toHaveValue("1");
   await text.fill("Three poles");
-  write(hub, "Four poles", "Scout");
+  write(hub, "Four poles", 2, "Scout");
   const news = view(page).locator(".document-news");
   await expect(news).toContainText("Scout changed this while you were writing. Now it says:", soon);
   await expect(news).toContainText("Four poles");
@@ -438,6 +440,8 @@ test("a document that an agent changes while the owner writes in it says so in i
   await save.click();
   const asks = view(page).getByRole("alert");
   await expect(asks).toContainText("Now: Four poles");
+  // The owner never touched what it is about, so that isn't asked, and stays as Scout wrote it.
+  await expect(asks).not.toContainText("The change it's about");
   await expect(text).toHaveValue("Three poles");
   await asks.getByRole("button", { name: "Take what's there now" }).click();
   await expect(text).toHaveValue("Four poles");
@@ -447,6 +451,8 @@ test("a document that an agent changes while the owner writes in it says so in i
   await expect(text).toHaveCount(0);
   await expect(view(page)).toContainText("Which filter");
   await expect(view(page)).toContainText("Four poles");
+  const work = radio(hub)?.history.at(-1)?.work;
+  expect(work?.type === "document" && work.document.source).toBe(2);
   hub.close();
 });
 

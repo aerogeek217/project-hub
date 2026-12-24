@@ -31,7 +31,7 @@ import {
   waitsThere,
 } from "../../packages/core/projectsPage";
 import { ChangeSeveral, noChange } from "./ChangeSeveral";
-import { submit } from "./catalog";
+import { load, submit } from "./catalog";
 import { KeepsSize } from "./KeepsSize";
 import { Config, Mark, Options } from "./Settings";
 import { LeftOutLine, ProjectDot } from "./TopBar";
@@ -244,6 +244,7 @@ export function Projects(props: Props) {
       projects.filter(({ id }) => ticked?.has(id)),
       patch,
       submit,
+      async (id) => (await load()).find((p) => p.id === id),
     );
     props.put(...outcomes.flatMap((o) => o.project ?? []));
     state.changed();

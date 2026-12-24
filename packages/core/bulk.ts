@@ -58,34 +58,41 @@ export type Outcome = {
 /**
  * Save a bulk change one project at a time. Each project keeps its own revision
  * check and its own result; one conflict or failure never stops the rest, and
- * nothing here suggests a folder move.
+ * nothing here suggests a folder move. Agents write all the time, so what was
+ * refused for that goes on the `newest` state, unless the very status or
+ * priority the owner replaces has changed by then (B141).
  */
 export async function runBulk(
   projects: Project[],
   patch: Patch,
   save: (change: Change) => Promise<Result>,
-  requestId: () => string = () => crypto.randomUUID(),
+  newest: (id: string) => Promise<Project | undefined>,
 ): Promise<Outcome[]> {
   const outcomes: Outcome[] = [];
   for (const p of projects) {
     const base = { id: p.id, title: p.title };
-    const planned = changeFor(p, patch, requestId());
-    if ("skip" in planned) {
-      outcomes.push({ ...base, result: planned.skip });
-      continue;
-    }
     try {
-      const response = await save(planned.change);
-      outcomes.push(
-        response.ok
-          ? { ...base, result: "saved", project: response.project }
-          : { ...base, result: response.reason === "conflict" ? "conflict" : "failed" },
-      );
+      outcomes.push({ ...base, ...(await saveOne(p)) });
     } catch {
       outcomes.push({ ...base, result: "failed" });
     }
   }
   return outcomes;
+
+  async function saveOne(seen: Project): Promise<Pick<Outcome, "result" | "project">> {
+    let now = seen;
+    for (let tries = 1; ; tries++) {
+      const planned = changeFor(now, patch, crypto.randomUUID());
+      if ("skip" in planned) return { result: planned.skip };
+      const response = await save(planned.change);
+      if (response.ok) return { result: "saved", project: response.project };
+      if (response.reason !== "conflict") return { result: "failed" };
+      const next = tries < 3 ? await newest(now.id) : undefined;
+      const replaced = !("op" in patch) && next && next[patch.field] !== seen[patch.field];
+      if (!next || next.revision === now.revision || replaced) return { result: "conflict" };
+      now = next;
+    }
+  }
 }
 
 /** A one-line account of a bulk change for a status region. */

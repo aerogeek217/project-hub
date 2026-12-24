@@ -202,7 +202,7 @@ export function Knowledge({
         </label>
         <label>
           The change it's about
-          <select name="source" required defaultValue={before?.revision}>
+          <select name="source" required defaultValue={before?.source}>
             {history.map((e) => (
               <option value={e.revision} key={e.revision}>
                 {entryLine(e, items)}, {moment(e.at)}
