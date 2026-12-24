@@ -109,6 +109,7 @@ import {
   agentTasks,
   lastTouched,
   ownerOf,
+  perObject,
   setAside,
   takenIn,
   tierMove,
@@ -176,7 +177,7 @@ export class WorkError extends Error {
     super(reason);
   }
 }
-export function workspace(p: Project) {
+export const workspace = perObject((p: Project) => {
   const items = new Map<string, Item>();
   const documents = new Map<string, DocumentEntry>();
   for (const { work } of p.history) {
@@ -184,8 +185,11 @@ export function workspace(p: Project) {
     if (work.type === "document") documents.set(work.document.id, work.document);
     else if ("item" in work) items.set(work.item.id, work.item);
   }
-  return { items, documents };
-}
+  return { items, documents } as {
+    readonly items: ReadonlyMap<string, Item>;
+    readonly documents: ReadonlyMap<string, DocumentEntry>;
+  };
+});
 export { blockedBy };
 /** Item IDs of the newest Next up order event, or none. */
 export const nextUpOrder = (p: Project) => ordersOf(p).next().value ?? [];
@@ -212,7 +216,7 @@ export function orderKept(p: Project) {
  * The live claims on an item and on the subtasks above it, up to and including
  * their issue, nearest first (B59).
  */
-export function claimsAbove(item: Item, items: Map<string, Item>, now: Date) {
+export function claimsAbove(item: Item, items: ReadonlyMap<string, Item>, now: Date) {
   const claims: NonNullable<Item["lease"]>[] = [];
   const seen = new Set<string>();
   let current: Item | undefined = item;
@@ -227,7 +231,7 @@ export function claimsAbove(item: Item, items: Map<string, Item>, now: Date) {
   return claims;
 }
 /** The live claim that covers work under an item: the nearest of `claimsAbove` (B59). */
-export function coveringClaim(item: Item, items: Map<string, Item>, now: Date) {
+export function coveringClaim(item: Item, items: ReadonlyMap<string, Item>, now: Date) {
   return claimsAbove(item, items, now)[0] ?? null;
 }
 /**
@@ -236,7 +240,7 @@ export function coveringClaim(item: Item, items: Map<string, Item>, now: Date) {
  * after Done when one was recorded. The retest's own stage does not matter: a
  * finished one that passed on something else is flagged as well (B74).
  */
-export function recheck(item: Item, items: Map<string, Item>) {
+export function recheck(item: Item, items: ReadonlyMap<string, Item>) {
   return item.retests.flatMap(({ dependency, candidate }) => {
     const dep = items.get(dependency);
     const delivered = dep?.candidate ?? null;
@@ -248,11 +252,17 @@ export function recheck(item: Item, items: Map<string, Item>) {
  * Whether time lets work on an item start or go on (PH-4). An agent's task goes
  * by the owner's work it is a step of, as it has no assignment of its own.
  */
-export function gateOf(p: Project, item: Item, items: Map<string, Item>, now: Date) {
+export function gateOf(p: Project, item: Item, items: ReadonlyMap<string, Item>, now: Date) {
   return timeGate(p, ownerOf(item, items, agentTasks(p)), now);
 }
 /** The same for a start by an agent, which also waits for the work above a step to start (PH-4). */
-function refuseEarly(p: Project, item: Item, items: Map<string, Item>, now: Date, filing = false) {
+function refuseEarly(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  now: Date,
+  filing = false,
+) {
   const tasks = agentTasks(p);
   refuseTime(gateOf(p, item, items, now));
   // `item` may be the work a new step goes under, or the step itself.
@@ -263,7 +273,7 @@ function refuseTime(gate: TimeGate | null) {
   if (gate)
     throw new WorkError(gate.reason, undefined, undefined, undefined, gateWords(gate), gate);
 }
-function refuseBlocked(item: Item, items: Map<string, Item>) {
+function refuseBlocked(item: Item, items: ReadonlyMap<string, Item>) {
   const unmet = blockedBy(item, items);
   if (unmet.length) throw new WorkError("blocked", unmet);
 }
@@ -317,7 +327,7 @@ export function reserved(item: Item) {
 /** Another item's reservation, and the resource of yours that it overlaps. */
 export type Reservation = { id: string; resource: string; yours: string };
 /** The work above an item, up to and including its issue, nearest first (B59). */
-export function workAbove(item: Item, items: Map<string, Item>) {
+export function workAbove(item: Item, items: ReadonlyMap<string, Item>) {
   const above: Item[] = [];
   const seen = new Set([item.id]);
   let current = item.parent ? items.get(item.parent) : undefined;
@@ -353,7 +363,7 @@ function liveClaim(item: Item, now: number) {
  * owner's own writes always share, so Take over is never refused by the
  * agent's own task or issue (B59, B72).
  */
-function oneWork(a: Item, b: Item, items: Map<string, Item>, share: Sharing) {
+function oneWork(a: Item, b: Item, items: ReadonlyMap<string, Item>, share: Sharing) {
   const under = (task: Item, other: Item) =>
     (share.agent.has(task.id) || task.found !== undefined) &&
     workAbove(task, items).some((i) => i.id === other.id);
@@ -367,7 +377,7 @@ function oneWork(a: Item, b: Item, items: Map<string, Item>, share: Sharing) {
  * reserved resource. With `share`, an agent task and the work above it share
  * theirs unless another session holds a live claim on the other (B59).
  */
-export function reservedBy(item: Item, items: Map<string, Item>, share?: Sharing) {
+export function reservedBy(item: Item, items: ReadonlyMap<string, Item>, share?: Sharing) {
   const out: Reservation[] = [];
   if (!item.resources?.length) return out;
   for (const other of items.values()) {
@@ -381,12 +391,16 @@ export function reservedBy(item: Item, items: Map<string, Item>, share?: Sharing
   }
   return out;
 }
-function refuseReserved(item: Item, items: Map<string, Item>, share: Sharing) {
+function refuseReserved(item: Item, items: ReadonlyMap<string, Item>, share: Sharing) {
   const conflicts = reservedBy(item, items, share);
   if (conflicts.length) throw new WorkError("reserved", undefined, undefined, conflicts);
 }
 /** The owner's hold on the work above an agent task, nearest first, as `list` and `inspect` report it. */
-export function heldAbove(item: Item, items: Map<string, Item>, agent: ReadonlySet<string>) {
+export function heldAbove(
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  agent: ReadonlySet<string>,
+) {
   if (!agent.has(item.id)) return undefined;
   return workAbove(item, items).find((i) => i.hold && i.stage !== "Done")?.hold;
 }
@@ -931,7 +945,7 @@ function verifyAfter(p: Project, on: string, id: string, client: string): Raise 
 }
 /** What a write that composes several entries needs for each: its revision, and the checks any entry meets. */
 type Composing = {
-  items: Map<string, Item>;
+  items: ReadonlyMap<string, Item>;
   /** The next entry's revision. */
   take: () => number;
   /** Refuses the ID of a new record when anything has it. */
@@ -1206,7 +1220,7 @@ function checkWhole(
   return entries;
 }
 /** The report or idea a new requirement is made from, which that settles: it waits in triage or is parked (B64). */
-function madeFrom(a: WorkCommand["action"], items: Map<string, Item>) {
+function madeFrom(a: WorkCommand["action"], items: ReadonlyMap<string, Item>) {
   const from = a.type === "requirement" && !a.id && a.from?.type === "item" && a.from.id;
   const item = from ? items.get(from) : undefined;
   return item && (waitsInTriage(item) || item.suggestion === "parked") ? item : undefined;
@@ -1215,7 +1229,7 @@ function madeFrom(a: WorkCommand["action"], items: Map<string, Item>) {
  * Entries a write composes ahead of its own: a Decision document, a bug, follow-ups and bug
  * closes (B60), a new order of Up next, and the entry in triage a requirement is made from (B64).
  */
-function ahead(a: WorkCommand["action"], items: Map<string, Item>) {
+function ahead(a: WorkCommand["action"], items: ReadonlyMap<string, Item>) {
   if (a.type === "create") return a.first ? 1 : 0;
   if (a.type === "requirement") return madeFrom(a, items) ? 1 : 0;
   if (a.type === "answer") return a.decision ? 1 : 0;
@@ -1271,7 +1285,9 @@ function update(
   judged?: Judged,
 ): WorkEvent[] {
   const owner = agent === undefined;
-  const { items, documents } = workspace(p);
+  const { documents } = workspace(p);
+  // Its own copy, since what this write makes goes in as well.
+  const items = new Map(workspace(p).items);
   const known = requests(p);
   const records = requirements(p);
   let next = p.revision + 1;

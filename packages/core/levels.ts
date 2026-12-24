@@ -421,14 +421,14 @@ export function planWrong(
 export function unplanned(
   p: Project,
   next: Project,
-  { before, after }: Record<"before" | "after", Map<string, Item>>,
+  { before, after }: Record<"before" | "after", ReadonlyMap<string, Item>>,
   { standard }: Judged,
   wrote: string | undefined,
 ) {
   const strict = (item: Item, items: ReadonlyMap<string, Item>) =>
     levelOf(p, item, items, standard).level === "hands-on";
   const made = madeIn(next);
-  const stepsIn = (items: Map<string, Item>) => {
+  const stepsIn = (items: ReadonlyMap<string, Item>) => {
     const steps = [...items.values()].filter((i) => taskAmong(i, items, made));
     const ids = new Set(steps.map((i) => i.id));
     /** The work an agent's step is for, or undefined for anything else. */

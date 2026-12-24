@@ -405,7 +405,7 @@ export function closedLine(p: Project, now: number) {
 export function itemLine(
   p: Project,
   item: Item,
-  items: Map<string, Item>,
+  items: ReadonlyMap<string, Item>,
   standard: ReviewSetting | undefined,
 ) {
   if ((item.kind !== "Issue" && item.kind !== "Subtask") || !takenIn(item)) return undefined;

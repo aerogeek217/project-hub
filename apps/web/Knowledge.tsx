@@ -72,7 +72,7 @@ export function Knowledge({
   reloads = 0,
 }: {
   project: Project;
-  documents: Map<string, DocumentEntry>;
+  documents: ReadonlyMap<string, DocumentEntry>;
   send: Send;
   /** A note to show first, as the palette opens one (B66). */
   selected?: string;

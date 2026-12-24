@@ -35,6 +35,19 @@ export function perProject<T>(compute: (p: Project) => T): (p: Project) => T {
 }
 
 /**
+ * The same for what is asked of the same object again and again, as every page asks what the items
+ * of every project are. A write makes a new project, so nothing here gets old (B141).
+ */
+export function perObject<P extends object, T>(compute: (p: P) => T): (p: P) => T {
+  const cache = new WeakMap<P, { value: T }>();
+  return (p) => {
+    const kept = cache.get(p) ?? { value: compute(p) };
+    cache.set(p, kept);
+    return kept.value;
+  };
+}
+
+/**
  * Whether the owner has taken an item in: they planned it themselves, or it was accepted in
  * triage. What waits there, is parked or was put away counts as planned nowhere (ADR 0063).
  */
@@ -94,7 +107,7 @@ export function madeIn(p: Project): ReadonlySet<string> {
 /** The same for a project as it is, worked out once. */
 export const agentMade = perProject(madeIn);
 /** Whether an item is an agent's task beside the others as they are in `items`, now or at an earlier moment. */
-export function taskAmong(item: Item, items: Map<string, Item>, made: ReadonlySet<string>) {
+export function taskAmong(item: Item, items: ReadonlyMap<string, Item>, made: ReadonlySet<string>) {
   return made.has(item.id) && !item.ownerCheck && placedAsTask(item, items);
 }
 
@@ -122,7 +135,7 @@ export const agentTasks = perProject((p): ReadonlySet<string> => {
  * parent, or undefined when it stays in its own. The owner's mark does not
  * count: marked work would become a task as soon as the mark is cleared (B60).
  */
-export function tierMove(p: Project, before: Item, after: Item, items: Map<string, Item>) {
+export function tierMove(p: Project, before: Item, after: Item, items: ReadonlyMap<string, Item>) {
   const was = placedAsTask(before, items);
   const is = placedAsTask(after, items);
   if (was === is || !agentMade(p).has(after.id)) return undefined;

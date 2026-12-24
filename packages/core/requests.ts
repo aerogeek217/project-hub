@@ -524,14 +524,14 @@ export function concernsOf(p: Project, id: string): Concern[] {
  */
 export function concernLost(
   p: Project,
-  { before, after }: Record<"before" | "after", Map<string, Item>>,
+  { before, after }: Record<"before" | "after", ReadonlyMap<string, Item>>,
   wrote: string | undefined,
 ) {
   const latest = latestConcerns(p);
   if (!latest.size) return undefined;
   const made = agentMade(p);
   /** The owner's work each concern counts for, unless they are done with it. */
-  const carriers = (items: Map<string, Item>) => {
+  const carriers = (items: ReadonlyMap<string, Item>) => {
     const steps = [...items.values()].filter((i) => taskAmong(i, items, made));
     const tasks = new Set(steps.map((i) => i.id));
     return (id: string) => {

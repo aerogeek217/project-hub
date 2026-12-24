@@ -99,7 +99,7 @@ export function OpenSession({
 }: {
   project: Project;
   board: Board;
-  keys: Map<string, string>;
+  keys: ReadonlyMap<string, string>;
   now: number;
   sync?: Sync | undefined;
   /** How much in this project needs the owner, as the strip below counts it. */
@@ -341,7 +341,7 @@ export function ItemSession({
   project: Project;
   item: Item;
   now: number;
-  keys: Map<string, string>;
+  keys: ReadonlyMap<string, string>;
 }) {
   const id = useId();
   const project = useLatest(shown);

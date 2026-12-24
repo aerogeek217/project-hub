@@ -951,8 +951,10 @@ export function carriedFrom(p: Project, r: Request, drafted: (request: string) =
  */
 export function freshest(read: Project[], had: Project[] | undefined) {
   const byId = new Map((had ?? []).map((p) => [p.id, p]));
-  return read.map((p) => {
+  const rows = read.map((p) => {
     const mine = byId.get(p.id);
     return mine && mine.revision > p.revision ? mine : p;
   });
+  // The same list when nothing is new, so that nothing is worked out again for it (B141).
+  return had?.length === rows.length && rows.every((p, n) => p === had[n]) ? had : rows;
 }

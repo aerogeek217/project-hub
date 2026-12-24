@@ -7,7 +7,7 @@ import { isPlan } from "./plans";
 import { listed, type Request, requests } from "./requests";
 import { requirementKey } from "./requirements";
 import { isTop } from "./rollup";
-import { agentTasks } from "./tiers";
+import { agentTasks, perProject } from "./tiers";
 import { partsOf } from "./wholeCheck";
 import { revisit, workspace } from "./work";
 
@@ -58,6 +58,26 @@ const aside: ReadonlySet<string> = new Set([
   "cite",
 ]);
 
+/** What happened last to each item, and who had it. */
+const lastOf = perProject((p) => {
+  const last = new Map<string, { type: string; at: string; note?: string; from: string | null }>();
+  const workers = new Map<string, string | null>();
+  for (const h of p.history) {
+    const w = h.work;
+    if (!w || !("item" in w)) continue;
+    const before = workers.get(w.item.id) ?? null;
+    workers.set(w.item.id, w.item.worker?.name ?? null);
+    if (aside.has(w.type)) continue;
+    last.set(w.item.id, {
+      type: w.type,
+      at: h.at,
+      note: "note" in w && typeof w.note === "string" ? w.note : undefined,
+      from: w.type === "handoff" ? before : (w.item.worker?.name ?? null),
+    });
+  }
+  return last;
+});
+
 /**
  * What waits on the owner, oldest first within each kind. Every open question
  * comes first, those that stop work before the rest, whatever became of the
@@ -83,24 +103,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
   const handoffs: OwnerRow[] = [];
   for (const p of projects) {
     const keys = itemKeys(p);
-    const last = new Map<
-      string,
-      { type: string; at: string; note?: string; from: string | null }
-    >();
-    const workers = new Map<string, string | null>();
-    for (const h of p.history) {
-      const w = h.work;
-      if (!w || !("item" in w)) continue;
-      const before = workers.get(w.item.id) ?? null;
-      workers.set(w.item.id, w.item.worker?.name ?? null);
-      if (aside.has(w.type)) continue;
-      last.set(w.item.id, {
-        type: w.type,
-        at: h.at,
-        note: "note" in w && typeof w.note === "string" ? w.note : undefined,
-        from: w.type === "handoff" ? before : (w.item.worker?.name ?? null),
-      });
-    }
+    const last = lastOf(p);
     const { items } = workspace(p);
     const agent = agentTasks(p);
     const open = [...requests(p).values()].filter((r) => !r.resolution);

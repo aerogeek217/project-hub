@@ -33,6 +33,10 @@ import { saveBackup } from "./recovery";
 
 /** The draw for a spot check. It leaves no seed or count in the catalog, which agents can read (B63). */
 export const drawn = () => randomInt(spotEvery) === 0;
+/** How many projects keep what was read of them, so that a big catalog doesn't fill the memory. */
+const keptMost = 4;
+/** After how many entries the rest waits for the next question of a window that reads the catalog. */
+const entriesAtOnce = 10_000;
 /** Who hears of each write that was saved in a catalog (B141). */
 const listeners = new WeakMap<DatabaseSync, () => void>();
 const written = (db: DatabaseSync) => db.prepare("SELECT total_changes() n").get()?.n;
@@ -610,9 +614,25 @@ export async function openCatalog(
     // It moves with the writes of others only, such as another program that has the file open.
     const elsewhere = db.prepare("PRAGMA data_version");
     let others = elsewhere.get()?.data_version;
-    function get(id: string) {
-      const row = byId.get(id);
-      return row ? project.parse(unpack(row)) : undefined;
+    /**
+     * What was read of the projects that were used last. An entry never changes once it is saved, so
+     * a write to a project with a long history reads and checks only what is new in it (B141).
+     */
+    const kept = new Map<string, Project["history"]>();
+    function get(id: string): Project | undefined {
+      const had = kept.get(id);
+      const row = had ? newer.get(had.length, id) : byId.get(id);
+      kept.delete(id);
+      if (!row) return undefined;
+      const p = project.parse(unpack(row));
+      const history = had ? [...had, ...p.history] : p.history;
+      // Every write adds one entry, so when these don't fit together it is read whole.
+      if (had && history.length !== p.revision) return get(id);
+      // What a write that is under way has added may still be taken back.
+      const keep = db.isTransaction ? had : history;
+      if (keep) kept.set(id, keep);
+      for (const oldest of kept.keys()) if (kept.size > keptMost) kept.delete(oldest);
+      return { ...p, history: [...history] };
     }
     /** `comparable` reduces a stored or new payload to what must match for a replay. */
     function replay(requestId: string, payload: string, comparable = (s: string) => s) {
@@ -1252,19 +1272,29 @@ export async function openCatalog(
         others = now;
         return saves;
       },
-      /** The projects that aren't as `had` says, each with the entries after that revision. */
-      since(had: Had) {
+      /**
+       * The projects that aren't as `had` says, each with the entries after that revision. A big
+       * catalog comes in several answers, so that Hub goes on doing other things in between.
+       */
+      since(had: Had, room = entriesAtOnce) {
+        let more = false;
         const rows = revisions
           .all()
           .map((row) => ({ id: String(row.id), revision: Number(row.revision) }));
         const projects = rows.flatMap(({ id, revision }) => {
           const from = Object.hasOwn(had, id) ? had[id] : undefined;
           if (from === revision) return [];
+          if (room <= 0) {
+            more = true;
+            return [];
+          }
           // Whoever has more than there is, as after a backup was brought back, reads it whole.
-          const row = newer.get(from !== undefined && from < revision ? from : 0, id);
+          const after = from !== undefined && from < revision ? from : 0;
+          room -= revision - after;
+          const row = newer.get(after, id);
           return row ? [unpack(row)] : [];
         });
-        return { projects, order: rows.map(({ id }) => id) };
+        return { projects, order: rows.map(({ id }) => id), ...(more ? { more } : {}) };
       },
       cover(id: string, key: string) {
         if (!db.prepare("SELECT 1 FROM project WHERE id=? AND cover=?").get(id, key)) return null;

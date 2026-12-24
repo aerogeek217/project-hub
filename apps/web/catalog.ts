@@ -2,7 +2,6 @@ import { z } from "zod";
 import {
   type Change,
   catalogNews,
-  type Had,
   type LocationResult,
   locationResult,
   type Portfolio,
@@ -285,13 +284,23 @@ export async function storePlan(
 }
 /** The catalog as it was read last. */
 let read: Project[] = [];
-/** The projects as they are now. Hub is told what was read before, and sends only the rest (B141). */
-export async function load(): Promise<Project[]> {
+/**
+ * The projects as they are now. Hub is told what was read before, and sends only the rest (B141).
+ * A big catalog comes in parts, and `heard` is called with each that isn't the last.
+ */
+export async function load(heard?: () => void): Promise<Project[]> {
   if (!demo) {
-    const had = read;
-    const ask = async (known?: Had) => catalogNews.parse(await window.portfolio?.list(known));
-    read = joined(await ask(revisionsOf(had)), had) ?? (await ask()).projects;
-    return read;
+    const from = async (had: Project[]): Promise<Project[] | undefined> => {
+      const news = catalogNews.parse(await window.portfolio?.list(revisionsOf(had)));
+      const rows = joined(news, had);
+      if (!rows || !news.more) return rows;
+      heard?.();
+      return from(rows);
+    };
+    const rows = (await from(read)) ?? (await from([]));
+    if (!rows) throw Error("The catalog didn't fit together");
+    read = rows;
+    return rows;
   }
   // Older demo fixtures had no initial revision to cite.
   const projects = readDemo().projects.map((p) => {

@@ -300,7 +300,7 @@ export function nextAssignment(
   write: {
     id: string;
     now: Date;
-    items: Map<string, Item>;
+    items: ReadonlyMap<string, Item>;
     tasks: ReadonlySet<string>;
     held: boolean;
     client?: string;
@@ -360,7 +360,11 @@ function heldBy(p: Project, id: string, client: string, since: string) {
  * The work above an agent's step whose time has not started: the step can't start
  * before it, or that time would never run (PH-4).
  */
-export function unstarted(item: Item, items: Map<string, Item>, tasks: ReadonlySet<string>) {
+export function unstarted(
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  tasks: ReadonlySet<string>,
+) {
   const above = ownerOf(item, items, tasks);
   return above.assignment && !above.assignment.started ? above : null;
 }

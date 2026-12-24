@@ -27,6 +27,7 @@ export function onNews(run: () => void) {
   };
 }
 
+type Read = (heard: () => void) => Promise<() => void>;
 const [least, most] = [100, 1000];
 /** After a read that failed, before Hub tries again by itself. */
 const retryMs = 2000;
@@ -58,8 +59,8 @@ export class CatchUp {
   private readonly watch: ReturnType<typeof setInterval>;
   constructor(
     private readonly desk: {
-      /** Reads everything, and gives back what shows it. */
-      read: () => Promise<() => void>;
+      /** Reads everything, and gives back what shows it. `heard` says that a part of it came. */
+      read: Read;
       tell: (kept: Kept) => void;
     },
   ) {
@@ -87,6 +88,12 @@ export class CatchUp {
     clearInterval(this.watch);
     clearTimeout(this.rest);
   }
+  /** A part of a big catalog came, so Hub does answer. */
+  private heard() {
+    const said = this.silent >= silentFor;
+    this.silent = 0;
+    if (said) this.tell();
+  }
   private tell() {
     const old = this.silent >= silentFor;
     const none = this.at === undefined;
@@ -100,7 +107,7 @@ export class CatchUp {
     this.more = false;
     let failed = false;
     try {
-      const show = await this.desk.read();
+      const show = await this.desk.read(() => turn === this.turn && this.heard());
       if (turn !== this.turn) return;
       show();
       // Drawing it is a part of what it takes.
@@ -134,7 +141,7 @@ export class CatchUp {
  * answered last, and `asked` since when it hasn't.
  */
 export function useKeepUp(
-  read: () => Promise<() => void>,
+  read: Read,
   { saved, at, asked }: { saved: number; at: number | null; asked: number | null },
 ) {
   const [kept, tell] = useState<Kept>({ failed: false });
@@ -143,7 +150,7 @@ export function useKeepUp(
   const catchUp = useRef<CatchUp>(undefined);
   useEffect(() => {
     const one = new CatchUp({
-      read: () => latest.current(),
+      read: (heard) => latest.current(heard),
       tell: (next) =>
         tell((had) => (had.failed === next.failed && had.old === next.old ? had : next)),
     });

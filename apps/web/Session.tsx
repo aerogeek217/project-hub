@@ -58,7 +58,7 @@ export function SessionPanel({
   update,
 }: {
   project: Project;
-  keys: Map<string, string>;
+  keys: ReadonlyMap<string, string>;
   now: number;
   sync?: Sync | undefined;
   /** How much in this project needs the owner. */
@@ -284,7 +284,7 @@ function HandoffView({
 }: {
   project: Project;
   handoff: Handoff;
-  keys: Map<string, string>;
+  keys: ReadonlyMap<string, string>;
   now: number;
   open: (id: string) => void;
 }) {

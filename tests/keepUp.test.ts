@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { newsEveryMs, newsTo } from "../apps/desktop/news";
 import { workflowStore } from "../apps/desktop/workflow";
 import { CatchUp, type Kept, silentFor } from "../apps/web/keepUp";
-import { changedEvent, type Project } from "../packages/contracts";
+import { catalogNews, changedEvent, type Project } from "../packages/contracts";
 import { joined, listSince, revisionsOf } from "../packages/core/since";
 import { openCatalog } from "../packages/sqlite";
 
@@ -70,6 +70,73 @@ describe("what is read", () => {
     // Without an order it is all there is, as an older Hub answers.
     expect(joined({ version: 2, projects: old }, had)).toBe(old);
     store.close();
+  });
+
+  test("a big catalog comes in parts, whole in the end and with what changed meanwhile", async () => {
+    const store = await openCatalog(":memory:");
+    const ids = ["Radio", "Synth", "Cockpit"].map((title) => made(store, title, title.slice(0, 2)));
+    const [radio = "", synth = ""] = ids;
+    for (const id of [radio, synth])
+      for (let n = 0; n < 60; n++) store.work(issue(store, id, `Part ${n}`), "desktop-owner");
+    /** An answer that has room for 50 entries, and says what else there is. */
+    const answer = (had: Project[]) =>
+      catalogNews.parse({ version: 2, ...store.since(revisionsOf(had), 50) });
+    const first = answer([]);
+    expect(first.more).toBe(true);
+    const some = joined(first, []) ?? [];
+    expect(some.map((p) => [p.title, p.history.length])).toEqual([
+      ["Cockpit", 1],
+      ["Radio", 61],
+    ]);
+    store.work(issue(store, radio, "Meanwhile"), "desktop-owner");
+    const rest = answer(some);
+    expect(rest.more).toBeUndefined();
+    expect(joined(rest, some)).toEqual(all(store));
+    expect(joined(rest, some)?.[0]).toBe(some[0]);
+    store.close();
+  });
+
+  test("a long history is read once, and is right whatever becomes of a write", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hub-kept-"));
+    const path = join(dir, "catalog.sqlite");
+    const [store, other] = [await openCatalog(path), await openCatalog(path)];
+    try {
+      const ids = ["RA", "SY", "CO", "BE", "DR", "PI"].map((key) => made(store, key, key));
+      const [radio = ""] = ids;
+      const fresh = async (id: string) => {
+        const once = await openCatalog(path);
+        const p = once.get(id);
+        once.close();
+        return p;
+      };
+      for (const id of ids) {
+        store.work(issue(store, id, "Part 1"), "desktop-owner");
+        expect(store.get(id)).toEqual(await fresh(id));
+      }
+      // Who changes what they were given changes nothing for the next.
+      store.get(radio)?.history.pop();
+      expect(store.get(radio)).toEqual(await fresh(radio));
+      // A write that is refused adds nothing.
+      const before = store.get(radio);
+      const twice = issue(store, radio, "Part 2");
+      expect(() =>
+        store.work(twice, "desktop-owner", undefined, () => {
+          throw Error("Not now");
+        }),
+      ).toThrow("Not now");
+      expect(store.get(radio)).toEqual(before);
+      // Another program that has the file open writes as well.
+      other.work(issue(other, radio, "Part 2, by another"), "desktop-owner");
+      expect(store.get(radio)).toEqual(await fresh(radio));
+      store.work(issue(store, radio, "Part 3"), "desktop-owner");
+      expect(store.get(radio)).toEqual(await fresh(radio));
+      expect(store.get(radio)?.history.map((e) => e.revision)).toEqual([1, 2, 3, 4]);
+      expect(store.get("nothing")).toBeUndefined();
+    } finally {
+      store.close();
+      other.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("a window can ask for nothing but what it has", async () => {
@@ -251,6 +318,32 @@ describe("when it is read", () => {
     await done;
     expect(page.kept.old).toBeUndefined();
     expect(page.shows).toEqual([0, 1]);
+    catchUp.stop();
+  });
+
+  test("a big catalog that comes in parts isn't old while they come", async () => {
+    const { hub, page, catchUp } = desk();
+    let heard = () => {};
+    const parts = new CatchUp({
+      read: async (part) => {
+        heard = part;
+        await new Promise((done) => setTimeout(done, 30_000));
+        return () => void page.shows.push(1);
+      },
+      tell: (kept) => {
+        page.kept = kept;
+      },
+    });
+    parts.look();
+    for (let n = 0; n < 4; n++) {
+      await pass(6000);
+      heard();
+      expect(page.kept).toEqual({ failed: false });
+    }
+    await pass(7000);
+    expect([page.shows, page.kept]).toEqual([[1], { failed: false, old: undefined }]);
+    expect(hub.reads).toBe(0);
+    parts.stop();
     catchUp.stop();
   });
 

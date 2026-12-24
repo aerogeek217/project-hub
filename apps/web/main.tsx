@@ -235,9 +235,9 @@ function App() {
     page.kind === "project" ? projects?.find((item) => item.id === page.id) : undefined;
   const changes = activity.state.changes;
   const keep = useKeepUp(
-    async () => {
+    async (heard) => {
       const before = new Set(latest.current.map((p) => p.id));
-      const [rows, records, stored] = await Promise.all([load(), loadPlanning(), settings()]);
+      const [rows, records, stored] = await Promise.all([load(heard), loadPlanning(), settings()]);
       return () => {
         // One the owner made while this was read is none that is gone.
         const made = latest.current.filter(

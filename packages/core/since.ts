@@ -11,7 +11,7 @@ import {
  * and most writes add one entry to one project, so the window says what it has and gets the rest.
  */
 export interface Since {
-  since(had: Had): { projects: unknown[]; order: string[] };
+  since(had: Had): { projects: unknown[]; order: string[]; more?: boolean };
 }
 export function listSince(catalog: Since, input: unknown): CatalogNews {
   return catalogNews.parse({ version: 2, ...catalog.since(hadSchema.parse(input)) });
@@ -23,10 +23,10 @@ export const revisionsOf = (projects: readonly Project[]): Had =>
 /**
  * The whole catalog again, from what came and what the window had when it asked. A project that
  * didn't change stays the same object. Undefined when the two don't fit together, and then it has
- * to be read whole.
+ * to be read whole. While there is `more`, some are missing or not up to date yet.
  */
 export function joined(
-  { projects, order }: CatalogNews,
+  { projects, order, more }: CatalogNews,
   had: readonly Project[],
 ): Project[] | undefined {
   if (!order) return projects;
@@ -36,8 +36,8 @@ export function joined(
   for (const id of order) {
     const [before, now] = [mine.get(id), news.get(id)];
     if (!now) {
-      if (!before) return undefined;
-      rows.push(before);
+      if (before) rows.push(before);
+      else if (!more) return undefined;
       continue;
     }
     const first = now.history[0]?.revision;

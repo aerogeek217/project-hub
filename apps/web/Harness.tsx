@@ -803,7 +803,7 @@ export function SessionsPanel({
   openItem,
 }: {
   holds: SessionHold[];
-  keys: Map<string, string>;
+  keys: ReadonlyMap<string, string>;
   openItem?: (id: string) => void;
 }) {
   if (!holds.length) return null;

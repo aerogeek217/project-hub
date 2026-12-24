@@ -1,4 +1,5 @@
 import { type Project, prefixPattern } from "../contracts";
+import { perObject } from "./tiers";
 
 /**
  * Short issue keys (ADR 0029). A project has a prefix such as PS; an item's
@@ -41,13 +42,13 @@ export function suggestPrefix(title: string, taken: (prefix: string) => boolean)
 }
 
 /** Item number by item ID, in create order starting at 1. Documents have none. */
-export function itemNumbers(p: Pick<Project, "history">) {
+export const itemNumbers = perObject((p: Pick<Project, "history">): ReadonlyMap<string, number> => {
   const numbers = new Map<string, number>();
   for (const { work } of p.history)
     if (work?.type === "create" && !numbers.has(work.item.id))
       numbers.set(work.item.id, numbers.size + 1);
   return numbers;
-}
+});
 
 /** Display key for one item: PS-12, or the first eight ID characters without a prefix. */
 export function formatKey(prefix: string | undefined, number: number | undefined, id: string) {
@@ -55,11 +56,13 @@ export function formatKey(prefix: string | undefined, number: number | undefined
 }
 
 /** Keys for every item of a project, by item ID. */
-export function itemKeys(p: Pick<Project, "history" | "key">) {
-  const keys = new Map<string, string>();
-  for (const [id, n] of itemNumbers(p)) keys.set(id, formatKey(p.key, n, id));
-  return keys;
-}
+export const itemKeys = perObject(
+  (p: Pick<Project, "history" | "key">): ReadonlyMap<string, string> => {
+    const keys = new Map<string, string>();
+    for (const [id, n] of itemNumbers(p)) keys.set(id, formatKey(p.key, n, id));
+    return keys;
+  },
+);
 
 export function parseKey(value: string) {
   const match = keyPattern.exec(value.trim());
