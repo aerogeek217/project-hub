@@ -746,7 +746,7 @@ test("a connector from before the levels learns the rule from the reply", async 
   const c = await catalog();
   const sessions = bridge(c);
   try {
-    expect(toolsLevel).toBe(27);
+    expect(toolsLevel).toBe(28);
     c.act(level("hands-on"));
     const id = c.act(issue("Trim the oscillator"));
     c.move(id, { stage: "Doing" });

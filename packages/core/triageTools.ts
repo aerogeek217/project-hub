@@ -189,7 +189,7 @@ export function triagedIn(p: Project, work: WorkEvent) {
 }
 
 /** What the reply to an accept says besides, since it moves the item as well. */
-export const acceptedSays = "This is planned work now, in the Next lane.";
+export const acceptedSays = "This is planned work now.";
 /**
  * The stage of an item as a reply gives it. What was put away before anybody began is in To do as
  * the record has it, but nobody is going to do it, so a reply says nothing of that.

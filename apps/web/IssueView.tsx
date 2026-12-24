@@ -926,8 +926,12 @@ function Activity({ project, item, now, send }: Props) {
               </small>
               {work.raise?.decide && <PlainText text={work.raise.decide.question} />}
               <p>
-                <Mark rows={prefs.stages} id={work.item.stageId ?? work.item.stage} />,{" "}
-                <Mark rows={prefs.lanes} id={work.item.lane} />
+                <Mark rows={prefs.stages} id={work.item.stageId ?? work.item.stage} />
+                {work.item.kind === "Epic" && (
+                  <>
+                    , <Mark rows={prefs.lanes} id={work.item.lane} />
+                  </>
+                )}
               </p>
               {work.note && <Markdown text={work.note} />}
               {work.attachment && (
@@ -998,17 +1002,19 @@ function Details({ project, item, now, send, select }: Props) {
         </p>
       ))}
       {accepted && <EntryStanding project={project} item={item} send={send} select={select} />}
-      <label className="panel-lane">
-        When
-        <select
-          value={item.lane}
-          onChange={(e) =>
-            void send({ type: "edit", id, fields: { ...fieldsOf(item), lane: e.target.value } })
-          }
-        >
-          <Options rows={prefs.lanes} />
-        </select>
-      </label>
+      {item.kind === "Epic" && (
+        <label className="panel-lane">
+          When
+          <select
+            value={item.lane}
+            onChange={(e) =>
+              void send({ type: "edit", id, fields: { ...fieldsOf(item), lane: e.target.value } })
+            }
+          >
+            <Options rows={prefs.lanes} />
+          </select>
+        </label>
+      )}
       <dl>
         {item.milestone && (
           <>

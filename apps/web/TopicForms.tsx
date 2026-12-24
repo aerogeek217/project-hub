@@ -295,6 +295,7 @@ export function MakeForm({
 }: FormProps & InProjects) {
   const prefs = useContext(Config);
   const { project, gone, choice, more } = useFrom(d, home, projects, draft);
+  const [kind, setKind] = useKept(`${draft}:kind`, "Issue");
   /** The answer it began with, so that an agent who changes that changes nothing here. */
   const [standing] = useState(d.resolution);
   // Another project gets only what it may read, whatever was filled in for the topic's own (PH-14).
@@ -334,7 +335,7 @@ export function MakeForm({
             description: description.value,
             kind: (kind?.semantic ?? "Issue") as Item["kind"],
             kindId: kind && kind.id !== kind.semantic ? kind.id : undefined,
-            lane: text(data, "lane"),
+            ...(data.has("lane") ? { lane: text(data, "lane") } : {}),
           },
         };
         return send({ type: "followUp" }, requestId, { item, ...more });
@@ -348,16 +349,18 @@ export function MakeForm({
       <div className="pair">
         <label>
           Type
-          <select name="kind" defaultValue="Issue">
+          <select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
             <Options rows={prefs.kinds.filter((k) => k.semantic !== "Subtask")} />
           </select>
         </label>
-        <label>
-          When
-          <select name="lane" defaultValue="Next">
-            <Options rows={prefs.lanes} />
-          </select>
-        </label>
+        {prefs.kinds.find((k) => k.id === kind)?.semantic === "Epic" && (
+          <label>
+            When
+            <select name="lane" defaultValue="Next">
+              <Options rows={prefs.lanes} />
+            </select>
+          </label>
+        )}
       </div>
       <label>
         Description

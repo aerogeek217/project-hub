@@ -361,7 +361,7 @@ test("a start keeps the opening question the owner typed, and fills in any other
   });
 });
 
-test("the backlog has what is planned for later, and the big picture says once what Hub sorted (B65, B132)", async ({
+test("the backlog has what stayed in Later, and the big picture says once what Hub sorted (B65, B132)", async ({
   page,
 }) => {
   const d = await desk();
@@ -386,14 +386,12 @@ test("the backlog has what is planned for later, and the big picture says once w
   await expect(ideas(page)).toContainText("Tape echo");
   await expect(ideas(page)).not.toContainText("When Hub was updated");
 
-  // The backlog is empty, with the one that is planned for later.
+  // The backlog has the one that Hub left as it was.
   await openProject(page);
   await projectIssues(page);
   await issuesView(page, "Backlog");
   const backlog = part(page, "Backlog");
-  await expect(backlog).toContainText("The backlog is empty until you put something in it.");
-  await backlog.getByText("1 planned for later").click();
-  await expect(issueRow(page, "Order the case")).toBeVisible();
+  await expect(backlog.locator("ol .pick")).toHaveText(["Order the case"]);
   // What Hub kept as an idea says so in its panel.
   await issuesView(page, "List");
   await everyIssue(page);

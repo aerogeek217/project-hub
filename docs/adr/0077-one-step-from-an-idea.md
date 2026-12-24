@@ -1,0 +1,17 @@
+# 0077 · Priority says what comes first, and an epic when
+
+Accepted for B153, with W17, W21 and W22.
+
+**Problem.** A single issue had a lane and a priority, and the lane won: a small thing under Now went before an urgent one under Next. Putting an epic under Later changed nothing for the issues in it, which agents went on taking.
+
+**Decision.**
+
+- **One order for single issues.** What the owner put in order by hand comes first, then priority. With the same priority an issue in an epic under Now goes before the others, and one in no epic counts as one under Next. Then what is due sooner, and the oldest. `next.ts` has the one function, which the backlog, the board's To do, Ready to dispatch, `next` and the folder of notes go by.
+- **Only an epic has a lane.** The forms and the panel of an issue don't show one, and agents aren't given it. What is stored on an issue stays stored and does nothing.
+- **Agents leave an epic under Later alone,** with all that is in it. `next` and `queue` don't offer it, and whatever would begin it is refused, by a rule that looks only at the result, so a claim, an edit and a new item are the same to it. The nearest epic decides, as on its card.
+- **What somebody has begun goes on,** with all that is under it. What the owner gives an agent by name is that agent's, and what they put in the open work session is anybody's. An agent that gives another one work opens nothing by that. The owner is never held back.
+- **Nothing looks lost.** The backlog folds what waits under "7 wait for epics under Later", each with its epic, and `next` says how many there are. Once, the backlog says that the order has changed.
+
+**Rejected.** Taking the lane off issues in the store: nothing needs it gone, and an older build still reads it. Keeping issues out of the backlog that the owner once put under Later: then a lane nobody can see any more would decide who works on what. The line in the backlog says that they are in it.
+
+**Migration.** None. Tools level 28, since `next`, `list` and `inspect` say something new. Roll back with the build before, which goes by the lanes that are still stored.

@@ -3,7 +3,7 @@ import { type DragEvent, type RefObject, useContext, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Backlog, BacklogGroup } from "../../packages/core/backlog";
-import { barWords, laterWords } from "../../packages/core/backlog";
+import { barWords, inEpicWords, laterWords, orderChanged } from "../../packages/core/backlog";
 import { goneWords, type IssueRow } from "../../packages/core/issuesPage";
 import { pictureId } from "../../packages/core/picture";
 import { scopeRequired } from "../../packages/core/work";
@@ -13,10 +13,12 @@ import { Groomed } from "./Groomed";
 import { DueNote, Note, type Opens, PickIssue } from "./IssueList";
 import type { IssueMoves } from "./IssueMoves";
 import { IssueSign } from "./IssueSign";
+import { tell, wasTold } from "./once";
 import { Config } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { useFollow } from "./useFollow";
 
+const orderKey = "hub.order.v1";
 export const nothingNext = "The backlog is empty. Use New issue at the top to plan something.";
 
 type Props = {
@@ -43,8 +45,24 @@ export function IssueBacklog({
   several,
   ...props
 }: Props & { backlog: Backlog; several: boolean }) {
+  const [told, setTold] = useState(() => wasTold(orderKey));
   return (
     <div className="issue-backlog">
+      {!told && backlog.fromLater > 0 && (
+        <p className="issue-told">
+          {orderChanged(backlog.fromLater)}{" "}
+          <button
+            type="button"
+            className="text-link"
+            onClick={() => {
+              tell(orderKey);
+              focusRow(props.box, () => setTold(true));
+            }}
+          >
+            Got it
+          </button>
+        </p>
+      )}
       {backlog.groups.map((group) => (
         <Group key={group.project.id} group={group} several={several} {...props} />
       ))}
@@ -232,9 +250,7 @@ function Group({
         </ol>
       )}
       {!rows.length && (
-        <p className="dim">
-          {later.length ? "The backlog is empty until you put something in it." : nothingNext}
-        </p>
+        <p className="dim">{later.length ? "Agents have nothing to take here." : nothingNext}</p>
       )}
       {ids.length > rows.length && (
         <button
@@ -247,7 +263,7 @@ function Group({
       )}
       {later.length > 0 && (
         <details>
-          <summary>{laterWords(later.length, ids.length > 0)}</summary>
+          <summary>{laterWords(later.length)}</summary>
           <ul>
             {later.map((row) => (
               <li
@@ -262,29 +278,10 @@ function Group({
                 </span>
                 <div>
                   <PickIssue row={row} {...opens} />
-                  {row.waits && <Note text={row.waits} />}
+                  <Note text={inEpicWords(row.epic)} />
                   {row.gone && <Note text={goneWords} />}
                   {row.moved && <Note text={row.moved} />}
                 </div>
-                {!row.waits && !row.gone && !row.moved && (
-                  <button
-                    type="button"
-                    className="text-link"
-                    aria-label={`Put ${row.item.title} in the backlog`}
-                    onClick={() =>
-                      void follow(
-                        row.id,
-                        ["[data-way=up]", "[data-way=down]", ".pick"],
-                        async () => {
-                          const at = await moves.plan(today(project), row.item.id);
-                          if (at !== undefined) reach(project.id, at + 1);
-                        },
-                      )
-                    }
-                  >
-                    Put in the backlog
-                  </button>
-                )}
               </li>
             ))}
           </ul>

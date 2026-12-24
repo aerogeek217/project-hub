@@ -196,7 +196,11 @@ After you save, **Link an issue** finds work that's already there or adds someth
 
 **Board** has a column for each status. Drag a card to another one, or use the menu on it. Moving a card never approves an agent's work: if that waits for a check, the check opens instead, so you can answer it. If opening something again would undo a check or an approval, Hub asks first. What an agent is working on stays where it is.
 
-**Backlog** has what comes next in each project. Agents start with the first one that's ready, so put what matters most at the top: drag it, or use its arrows. Each says why it can't start yet, if something is in the way. What you planned for later is folded below. Hub keeps the order you set for 50 issues in each project.
+**Backlog** has what comes next in each project. Agents start with the first one that's ready, so put what matters most at the top: drag it, or use its arrows. Each says why it can't start yet, if something is in the way. Hub keeps the order you set for 50 issues in each project.
+
+What you haven't put in order goes by its priority. With the same priority, what belongs to an epic under **Now** comes first, then what is due sooner, then the oldest.
+
+**An epic under Later** keeps its issues out of the backlog, and agents leave them alone. They are folded below, as in **7 wait for epics under Later**. Move the epic to **Now** or **Next** and they come back. What an agent has started goes on. You can still start one of them yourself, give it to an agent by name, or put it in a work session.
 
 **Show agents' own issues** adds the steps agents made for themselves, under the issue they belong to.
 
@@ -383,7 +387,7 @@ A program's session that Hub can't match to an agent has a row of its own. You a
 
 You can let agents work through your list one issue after another, with one checking what another did. It's optional, and Hub works the same without it. **More → Running work with agents** says how, step by step, with texts and commands to copy. It shows beside each step what Hub can see, such as whether a coordinator is connected. Hub never starts an agent itself.
 
-- **A coordinator** is an agent with full access that you ask to keep the backlog in order. It can move issues in the backlog, and set when one comes, its priority, its due date, what it belongs to and what it waits for. Each change has a reason. One line at the end of the project's [backlog](#finding-an-issue), such as **Coordinator changed 4 issues today**, opens the list. **Put back** undoes a change. Where that can't be done any more, the list says why, such as **Changed since**. Of several moves, put back the last one first. The list goes back seven days.
+- **A coordinator** is an agent with full access that you ask to keep the backlog in order. It can move issues in the backlog, and set its priority, its due date, what it belongs to and what it waits for, and when an epic comes. Each change has a reason. One line at the end of the project's [backlog](#finding-an-issue), such as **Coordinator changed 4 issues today**, opens the list. **Put back** undoes a change. Where that can't be done any more, the list says why, such as **Changed since**. Of several moves, put back the last one first. The list goes back seven days.
 - **Names.** Give a worker, a reviewer and a coordinator a name each under **Settings → Agent access**. Under **Set up**, choose whether the name is for the whole app, one folder or one run.
 - **Runs.** When a program that starts agents reports to Hub, **Runs** in the Overview of **Agents** shows each run: what it works on, since when, and how it ended. One that has said nothing for 15 minutes reads **stopped reporting**. It counts only while somebody still waits for it.
 - **A limit on returns.** Agents can send the same work back and forth for a long time. On that page you can choose, for a project, that it comes to you after a number of returns. The check then says how often it was sent back, and why. It's off until you choose it.

@@ -929,7 +929,7 @@ export const keptAt = "You'll find it under Ideas in the big picture.";
 export const droppedWords = (name: string) => `${name} won't be done. ${droppedAt}`;
 /** Whether the backlog shows some work, as it is or as an answer would leave it. */
 export const inBacklog = (p: Project, item: Item) =>
-  forNextUp(item) && !agentTasks(p).has(item.id) && !waitsAbove(p, item, workspace(p).items);
+  forNextUp(p, item) && !agentTasks(p).has(item.id) && !waitsAbove(p, item, workspace(p).items);
 /** What an answer did, and where the entry is now. */
 function answeredText(p: Project, id: string, { outcome, into, under, kind }: TriageCall) {
   const name = nameOf(p, id);

@@ -17,6 +17,7 @@ import { foundBugs } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
 import { contextPages } from "../packages/core/context";
 import { feedNow } from "../packages/core/feed";
+import { groomWords } from "../packages/core/groom";
 import { agentGuide } from "../packages/core/guide";
 import { fromAgent, ideaList, plainLater } from "../packages/core/ideas";
 import { itemKeys } from "../packages/core/keys";
@@ -1073,17 +1074,21 @@ test("grooming never plans an idea or offers one as next (B115)", () => {
     to(b, level);
     const groom = (id: string, more: object) =>
       b.act({ type: "groom", id, note: "It comes next", ...more } as WorkInput, asCoordinator);
-    groom(idea, { change: { field: "lane", from: "Later", to: "Now" } });
     groom(idea, { change: { field: "priority", from: null, to: "High" } });
-    expect(b.item(idea)).toMatchObject({ suggestion: "parked", lane: "Now", priority: "High" });
+    expect(b.item(idea)).toMatchObject({ suggestion: "parked", priority: "High" });
     expect(refusal(() => groom(idea, { place: "top" })).reason).toBe("invalid");
     expect(
       refusal(() => groom(work, { change: { field: "parent", from: null, to: idea } })).reason,
     ).toBe("forbidden");
     expect(nextRows([b.state.p], rank).map((r) => r.id)).toEqual([work]);
-    // What it moves to Later stays planned.
-    groom(work, { change: { field: "lane", from: "Now", to: "Later" } });
-    expect(b.item(work).suggestion).toBeUndefined();
+    // Nor does it give either a lane, which only an epic has (B153).
+    for (const [id, from] of [
+      [idea, "Later"],
+      [work, "Now"],
+    ] as const)
+      expect(refusal(() => groom(id, { change: { field: "lane", from, to: "Next" } })).why).toBe(
+        groomWords.lane,
+      );
     expect(ideaList([b.state.p], []).ideas.map((i) => i.id)).toEqual([idea]);
   }
 });
@@ -1457,12 +1462,12 @@ test("a parked bug isn't closed with a check, and an agent isn't asked to fix it
   }
 });
 
-test("agents are told that Later is planned, and that an idea isn't", async () => {
+test("agents are told whom Later keeps waiting, and that an idea isn't planned", async () => {
   const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");
   const told = await descriptions();
   const readme = contextPages([], { now }).get("README.md") ?? "";
   for (const text of [agentGuide, readme]) {
-    expect(text).toContain("Later is planned, but not now.");
+    expect(text).toContain("Leave the issues of an epic under Later alone");
     expect(text).toContain("Only what is accepted is planned: a parked idea isn't.");
     expect(text).toContain("`idea` suggests what the product could do.");
   }

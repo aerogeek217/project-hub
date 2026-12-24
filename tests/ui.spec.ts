@@ -303,7 +303,7 @@ test("a hold removes Claim and refuses Done until the owner lifts it (B70)", asy
   ).toBeVisible();
   await expect(status(page)).toHaveValue("To do");
   // An edit that does not start the item keeps the hold.
-  await d.getByLabel("When").selectOption("Next");
+  await d.getByRole("combobox", { name: "Priority", exact: true }).selectOption("High");
   await expect(issue(page)).toContainText("On hold: Wait for the board");
   await press("Take off hold");
   await expect(d.getByLabel("Why this has to wait")).toBeVisible();
@@ -505,9 +505,8 @@ test("work views share selection and claims, notes and sources survive reload", 
   await d.getByLabel("Due date").fill("2027-02-03");
   await press("Save");
   await unfold(page);
-  await d.getByLabel("When").selectOption("Next");
-  await expect(d.getByLabel("When")).toHaveValue("Next");
-  await d.getByLabel("When").selectOption("Later");
+  // Only an epic says when its turn is (B153).
+  await expect(d.getByLabel("When")).toHaveCount(0);
   await press("Start working on this");
   await expect(status(page)).toHaveValue("Doing");
   // The list, the board and the backlog mark the issue that is open in the panel.
@@ -542,7 +541,6 @@ test("work views share selection and claims, notes and sources survive reload", 
   await issueRow(page, "Assemble kit").click();
   await fold(page, "Details");
   await expect(issue(page)).toContainText("Worked on byNobody");
-  await expect(d.getByLabel("When")).toHaveValue("Later");
   await openProject(page, "Pocket Synth");
   await projectLink(page, "Docs");
   await d.getByLabel("Search docs").fill("depth");

@@ -38,7 +38,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 
 **A project's fields and links.** An old history can have `launch` entries, what named launches left. Nothing writes them any more, and they stay as they are (ADR 0067). A location change holds before and after. `github` holds a snapshot of a public repository, or null when the link was removed (ADR 0012).
 
-**An item** has the ID of the request that created it. Parents and dependencies each form no circle. Stage and lane are independent, dates are local calendar days, and assignee, worker and reviewer are a kind and a name. A live `lease` has its owner and a UTC end. Beside its plain fields:
+**An item** has the ID of the request that created it. Parents and dependencies each form no circle. Stage and lane are independent, and only an epic's lane means anything (ADR 0077). Dates are local calendar days, and assignee, worker and reviewer are a kind and a name. A live `lease` has its owner and a UTC end. Beside its plain fields:
 
 | Field | Meaning |
 |---|---|
@@ -57,7 +57,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 | Entry | What it holds |
 |---|---|
 | `create` | Up to four `images`, the owner's pictures of a bug |
-| `order` | The item IDs of Up next as the owner arranged them |
+| `order` | The item IDs of the backlog as the owner arranged them |
 | `scope` | Whether work has to say what it writes. The newest counts |
 | `return`, `close` | Review to Doing with the reason, and Review to Done. Both end the lease. A close by an agent has `unchecked`, and can have `doneBy`, as that agent's word (ADR 0048, 0044) |
 | `retest`, `writes`, `cite` | One changed field with before and after. `cite` has `confirms` for an agent's link that the owner added too |
@@ -146,4 +146,4 @@ None of these is in the catalog, backups, exports, the context folder or logs. D
 | github-ACCOUNT.sealed.json | One for each account, readable only by the owner: the key sealed by the operating system, when it was saved, its end and when it was last refused. It opens for no other user or computer (B67) |
 | destinations-v1.json, pending-move-v1.json | Destinations with their folder's identity, names and status IDs. The notice of a move that isn't finished, with both paths |
 | `_hub` | Pictures of agents and of the owner's bugs. Hub deletes them after 7 or 30 days (SECURITY, Evaluation images) |
-| Browser storage | `hub.issues.v1`, the filters saved in Issues, `hub.sorted.v1`, that the owner has read what sorting Later did, and `hub.sessionsSeen.v1`, up to 50 ended work sessions whose line in the Inbox the owner hid (B138). One that isn't valid reads as empty. What earlier builds left there, such as `hub.views.v1` and `hub.density.v1`, stays and is never read (B136) |
+| Browser storage | `hub.issues.v1`, the filters saved in Issues, `hub.sorted.v1`, that the owner has read what sorting Later did, `hub.order.v1`, that they have read that the backlog goes by priority (B153), and `hub.sessionsSeen.v1`, up to 50 ended work sessions whose line in the Inbox the owner hid (B138). One that isn't valid reads as empty. What earlier builds left there, such as `hub.views.v1` and `hub.density.v1`, stays and is never read (B136) |

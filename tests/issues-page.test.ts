@@ -7,8 +7,9 @@ import {
   backlogOf,
   barWords,
   farWords,
+  laterWords,
+  orderChanged,
   placeIssue,
-  planFor,
 } from "../packages/core/backlog";
 import type { SessionHold } from "../packages/core/harness";
 import {
@@ -839,7 +840,8 @@ function queue(d: IdeaDesk) {
   const [one = "", two = "", three = ""] = ["One", "Two", "Three"].map((title) =>
     d.issue(title, { lane: "Next" }),
   );
-  return { one, two, three, later: d.issue("Some day", { lane: "Later" }) };
+  const epic = d.issue("Print the case", { kind: "Epic", lane: "Later" });
+  return { one, two, three, epic, later: d.issue("Some day", { parent: epic }) };
 }
 
 test("a project with nothing to take shows on its own, or for what an agent changed (B115, B133)", () => {
@@ -962,40 +964,33 @@ test("what falls out of the first 50 places comes next after them (B133)", async
   expect(order().slice(48, 50)).toEqual([last, low]);
 });
 
-test("what is planned for later comes into the backlog, and goes back (B133)", async () => {
+test("what waits for an epic under Later is folded away with its epic, and comes back with it (B153)", () => {
   const d = new IdeaDesk(now);
-  const { later } = queue(d);
-  const put = (lane: string, from: string) => planFor(writes(d), d.p, later, lane, from);
-  expect(await put("Next", "Later")).toMatchObject({
-    ok: true,
-    text: "SY-4 is in the backlog now.",
-  });
-  expect(backlog(d).groups[0]?.rows).toHaveLength(4);
-  expect((await put("Later", "Next")).text).toBe("SY-4 is planned for later again.");
-  expect((await put("Next", "Now")).ok).toBe(false);
+  const { later, epic } = queue(d);
+  const step = d.issue("Pick a colour", { kind: "Subtask", parent: later });
+  // A lane that an issue has kept from before says nothing.
+  const strap = d.issue("Sew a strap", { lane: "Later" });
+  const folded = () => backlog(d).groups[0]?.later.map(({ item, epic }) => [item.id, epic]);
+  expect(folded()).toEqual([
+    [later, "Print the case"],
+    [step, "Print the case"],
+  ]);
+  expect(backlogIds(d.p, prefs.priorities)).toContain(strap);
+  expect(backlog(d).fromLater).toBe(1);
+  expect(orderChanged(2)).toMatch(/^The backlog goes by priority now, and the 2 issues you had/);
+  expect(laterWords(1)).toBe("1 waits for an epic under Later");
+  expect(laterWords(7)).toBe("7 wait for epics under Later");
+  d.change(epic, { lane: "Next" });
+  expect(folded()).toEqual([]);
+  expect(backlogIds(d.p, prefs.priorities).slice(3)).toEqual([later, step, strap]);
 });
 
-test("what belongs to something that isn't planned says so, and isn't offered (B64, B133)", async () => {
+test("what belongs to something that isn't planned isn't offered (B64, B133)", () => {
   const d = new IdeaDesk(now);
-  const [echo, hum] = [d.idea("Tape echo", "", { agent: "" }), d.bug("It hums")];
-  d.decide(echo, { outcome: "park" }, -50, "");
-  const tape = d.issue("Pick a tape", { parent: echo, lane: "Later" });
-  const coil = d.issue("Shield the coil", { parent: hum, lane: "Later" });
-  d.issue("Sew a strap", { lane: "Later" });
-  const later = () =>
-    backlog(d).groups[0]?.later.map(({ item, waits }) => [item.title, waits] as const);
-  expect(later()).toEqual([
-    ["Pick a tape", "Belongs to SY-1, which is kept for later"],
-    ["Shield the coil", "Belongs to SY-2, which isn't sorted yet"],
-    ["Sew a strap", undefined],
-  ]);
-  const revision = d.p.revision;
-  expect((await planFor(writes(d), d.p, tape, "Next", "Later")).ok).toBe(false);
-  expect(d.p.revision).toBe(revision);
+  const hum = d.bug("It hums");
+  const coil = d.issue("Shield the coil", { parent: hum });
+  expect(backlogIds(d.p, prefs.priorities)).not.toContain(coil);
   d.decide(hum, { outcome: "accept" }, -5, "");
-  expect((await planFor(writes(d), d.p, coil, "Next", "Later")).text).toBe(
-    "SY-4 is in the backlog now.",
-  );
   expect(backlogIds(d.p, prefs.priorities)).toContain(coil);
 });
 

@@ -621,7 +621,7 @@ function answers(level: ReviewLevel) {
   const d = new TriageDesk(at);
   d.act({ type: "level", level }, -290);
   const later = { lane: "Later" };
-  const sound = d.issue("Sound", { kind: "Epic", ...later });
+  const sound = d.issue("Sound", { kind: "Epic", lane: "Next" });
   const other = d.issue("Find the hiss", later);
   const first = d.issue("Order parts", later);
   const id = d.bug("Loud hum", "It hums", { agent: "Scout" });
@@ -659,6 +659,14 @@ test("accepting a new bug plans it, and says rightly who can start on it (B139)"
       can,
     ]);
     expect(under.item.parent).toBe(sound);
+    // While the epic is under Later agents leave it alone, whatever the level (B153).
+    const rests = give({ outcome: "accept", under: sound }, () =>
+      d.change(sound, { lane: "Later" }, tick()),
+    );
+    expect([rests.next, rests.starts]).toEqual([
+      "If you add this, SY-4 goes under SY-1. SY-1 is under Later, so agents leave this alone until you move it to Now or Next.",
+      false,
+    ]);
     const waits = give({ outcome: "accept" }, () =>
       d.change(id, { dependencies: [first] }, tick()),
     );

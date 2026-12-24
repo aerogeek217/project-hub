@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import type { SessionHold } from "./harness";
+import { epicOf, heldByEpic } from "./later";
 import { listed, waitsForCoordinator } from "./requests";
 import { agentTasks, perProject, takenIn } from "./tiers";
 import { nextUpOrder, orderKept, workspace } from "./work";
@@ -32,7 +33,7 @@ export function counted(item: Item) {
 
 /**
  * What nobody has taken in is no plan, whatever its lane: it waits in triage or is parked. The
- * rest is planned, in Later as well, which only says not now (B65, ADR 0064).
+ * rest is planned, in Later as well (B65, ADR 0064).
  */
 export function bucket(item: Item): Bucket {
   if (!takenIn(item)) return "ideas";
@@ -134,9 +135,12 @@ export function areaOf(item: Item, items: ReadonlyMap<string, Item>) {
   return area?.id ?? otherArea;
 }
 
-/** Whether an item can stand in Up next, which shows the first few of these. An epic or a milestone never does. */
-export const forNextUp = (item: Item) =>
-  counted(item) && bucket(item) === "planned" && (item.lane === "Now" || item.lane === "Next");
+/**
+ * Whether an item can stand in Up next, which shows the first few of these. An epic or a milestone
+ * never does, and neither does what waits for an epic under Later (B153).
+ */
+export const forNextUp = (p: Project, item: Item, now = Date.now()) =>
+  counted(item) && bucket(item) === "planned" && !heldByEpic(p, item, workspace(p).items, { now });
 
 /**
  * A project's epics at the top, as areas its work and requirements go under, and the work that comes
@@ -162,7 +166,7 @@ export function focus(
   return {
     areas,
     nextUp: work
-      .filter(forNextUp)
+      .filter((item) => forNextUp(p, item))
       .sort(nextUpCompare(p, rank, order))
       .slice(0, nextUpLimit),
     sessions: holds,
@@ -172,9 +176,10 @@ export function focus(
 /** The places the owner's orders give, which the whole history is read for. */
 const placesKept = perProject((p) => new Map(orderKept(p).map((id, i) => [id, i])));
 /**
- * The Next up rule: the owner's latest explicit order first, then Now before
- * Next, priority, due date and creation order. `order` maps item IDs to their
- * creation position.
+ * The one order of planned work (B153): what the owner put in order by hand first, and then by
+ * priority. With the same priority, what is in an epic under Now comes first, and what is in none
+ * goes with those under Next. Then what is due sooner, and the oldest. A lane that is stored on an
+ * issue itself says nothing. `order` maps item IDs to their creation position.
  */
 export function nextUpCompare(
   p: Project,
@@ -182,13 +187,22 @@ export function nextUpCompare(
   order: ReadonlyMap<string, number>,
 ) {
   const priority = (i: Item) => rank(i.priority ?? p.priority);
-  const lane = (i: Item) => (i.lane === "Now" ? 0 : 1);
+  const { items } = workspace(p);
+  const lanes = new Map<string, number>();
+  const lane = (i: Item) => {
+    const had = lanes.get(i.id);
+    if (had !== undefined) return had;
+    const at = epicOf(p, i, items)?.lane;
+    const turn = at === "Now" ? 0 : at === "Later" ? 2 : 1;
+    lanes.set(i.id, turn);
+    return turn;
+  };
   const kept = placesKept(p);
   const placed = (i: Item) => kept.get(i.id) ?? Number.POSITIVE_INFINITY;
   return (a: Item, b: Item) =>
     placed(a) - placed(b) ||
-    lane(a) - lane(b) ||
     priority(a) - priority(b) ||
+    lane(a) - lane(b) ||
     (a.due ?? "9999-12-31").localeCompare(b.due ?? "9999-12-31") ||
     (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0);
 }

@@ -192,7 +192,7 @@ A head stays above the four views, with what the open one says of itself, how ma
 **Backlog** (B133) has what can be taken next in each project, in the order agents take it, and in a few words why something can't be started yet, such as "Waiting for PS-3". When it waits for the owner, only that is said, in amber.
 
 - **The order** changes by drag or with the arrows, within a project. Hub keeps the first 50 places, and says so when one is put further down. What falls out of them comes right after. With several projects each shows its first five, then "Show all 12". What a move takes below the last one that shows stays in sight.
-- **What is planned for later** is folded below, each with **Put in the backlog**, or with what it waits for, such as "Belongs to PS-3, which is kept for later".
+- **What waits for an epic under Later** is folded below, as "7 wait for epics under Later", each with its epic (B153). Once, a line at the top says that the order has changed and that issues which were under Later are in it.
 - **At the end of a project** stand what a coordinator changed, with why and **Put back** (ADR 0065), and **Ask which files an issue changes**, which refuses to start work that doesn't say.
 
 **The focus** goes to the first new row after **Show 39 more** and the like, and to the first row after **Show in the list**. Nothing above the rows moves the page when it gets the focus.

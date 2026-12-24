@@ -189,8 +189,8 @@ const item = workFields.extend({
   /** Its ID in the owner's own documents. No action takes it yet, so nothing writes it (B69). */
   ref: ownId.optional(),
 });
-/** Explicit Next up order, newest event wins. Reordering changes no priority. */
-/** How many items the owner's order of Up next holds. The rest follow by priority. */
+/** The order of the backlog set by hand, newest event wins. Reordering changes no priority. */
+/** How many items the owner's order of the backlog holds. The rest follow by priority. */
 export const orderMost = 50;
 const order = id
   .array()
@@ -225,7 +225,7 @@ const action = z.discriminatedUnion("type", [
    * `ownerCheck` files it with the owner's mark, in one write. Only the owner
    * sends it (B60). `cites` links it to requirements from the start (B62).
    * With `suggest` it waits in triage. An idea the owner adds for later is parked from the
-   * start with `"park"`, and a bug they need first is planned with `first`, on top of Up next.
+   * start with `"park"`, and a bug they need first is planned with `first`, on top of the backlog.
    * Neither is for an agent, which sends `origin` only with `suggest` (B64).
    * `images` are the owner's pictures of a bug, as Hub wrote them. Like those of
    * a review they are part of the command, and nobody sends them (B64).
@@ -243,7 +243,7 @@ const action = z.discriminatedUnion("type", [
     first: z
       .literal(true)
       .optional()
-      .describe("Only the owner puts a bug first in Up next from the start."),
+      .describe("Only the owner puts a bug first in the backlog from the start."),
     ownerCheck: z.literal(true).optional(),
     cites: cited.optional(),
     origin: origin

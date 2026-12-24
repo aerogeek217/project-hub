@@ -33,7 +33,7 @@ export const pictureRequest = z.discriminatedUnion("type", [
    * The owner reports a bug with pictures (B64, ADR 0063): bytes only, as the
    * window saved them anew, never a name or a path. `id` is a fresh ID, which
    * becomes the bug's own; send the same one to try again after a lost reply. It
-   * waits in triage, or with `first` is planned at once and first in Up next. A
+   * waits in triage, or with `first` is planned at once and first in the backlog. A
    * bug without pictures is an ordinary `create` through `work`.
    */
   z.strictObject({

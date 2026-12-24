@@ -68,7 +68,7 @@ export function issueBoard(input: BoardInput): Board {
   // What agents take first stands first, as in the backlog.
   const next = new Map(
     byPriority(projects, rank)
-      .flatMap((p) => plannedWork(p, rank).map((item) => issueRows(p).get(item.id)?.id))
+      .flatMap((p) => plannedWork(p, rank, now).map((item) => issueRows(p).get(item.id)?.id))
       .map((id, at) => [id, at]),
   );
   const newest = (a: IssueRow, b: IssueRow) =>

@@ -50,6 +50,7 @@ export async function bench(path = ":memory:", coordinator?: () => boolean, ther
       "list",
       "inspect",
       "queue",
+      "next",
       "feed",
       "acknowledge",
       "closing",

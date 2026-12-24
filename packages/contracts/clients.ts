@@ -162,12 +162,12 @@ export const operations = {
   /** `note` is a checkpoint recorded with the release (B73). */
   release: z.strictObject({ ...write, note: note.optional() }),
   /**
-   * Planned work in Now and Next, in the order of Up next, each with whether it can start and
+   * Planned work in the order of the backlog (B153), each with whether it can start and
    * what is in the way (B114). One project, or every project the grant reads. Read-only.
    */
   next: z.strictObject({ offset: z.int().nonnegative().optional() }),
   /**
-   * Groom the backlog, one small change at a time (B115): `place` moves an item in Up next, and
+   * Groom the backlog, one small change at a time (B115): `place` moves an item in the backlog, and
    * `change` sets one field, given what the caller read. Full access only. `note` is why, and the
    * owner reads it. Loose on purpose: core says what is wrong, instead of a bare `invalid`.
    */
@@ -414,7 +414,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 27;
+export const toolsLevel = 28;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

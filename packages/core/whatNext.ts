@@ -11,6 +11,7 @@ import { dayOf } from "./dates";
 import { reviewersOf } from "./focus";
 import type { SessionRow } from "./harness";
 import type { InboxRow, Opens } from "./inboxPage";
+import { heldByEpic } from "./later";
 import { awayWords, yoursWords } from "./levelPage";
 import { claimWaits, heard, levelFor, noAgent, type Standard, whoAt } from "./levels";
 import { writesTo } from "./planPage";
@@ -536,6 +537,9 @@ function whoStarts(p: Project, then: Item, review: ReviewSetting | undefined, no
   const items = new Map(workspace(p).items).set(then.id, then);
   if (!takesPlans(then) || then.stage !== "To do") return undefined;
   if (then.hold) return "Nobody starts on it while it's on hold.";
+  const later = heldByEpic(p, then, items, { now: now.getTime() });
+  if (later)
+    return `${nameOf(p, later.id)} is under Later, so agents leave this alone until you move it to Now or Next.`;
   const first = blockedBy(then, items);
   if (first.length)
     return `Nobody starts on it until ${

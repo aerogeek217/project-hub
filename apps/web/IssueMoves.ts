@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Definition, Preferences } from "../../packages/contracts/preferences";
 import { orderMost } from "../../packages/contracts/work";
-import { backlogIds, placed, placeIssue, planFor } from "../../packages/core/backlog";
+import { backlogIds, placed, placeIssue } from "../../packages/core/backlog";
 import { moveIssue, reopenAsks, waitsForCheck } from "../../packages/core/issuesBoard";
 import { pictureId } from "../../packages/core/picture";
 import type { Sends } from "../../packages/core/sends";
@@ -23,8 +23,6 @@ export type IssueMoves = {
   asks: { text: string; answer: (sure: boolean) => void } | undefined;
   /** Before another one in the backlog, or to its end. */
   place: (p: Project, id: string, before: string | undefined) => Promise<void>;
-  /** Into the backlog, for one that is planned for later. Gives the place it has there. */
-  plan: (p: Project, id: string) => Promise<number | undefined>;
 };
 /** The frame holds them, since the owner can leave the page before all is saved. */
 export function useIssueMoves({
@@ -112,23 +110,6 @@ export function useIssueMoves({
       showOrders();
       tell(sent.ok ? sent.text : "");
       if (!sent.ok) say({ ...lineOf(sent.project, id), text: sent.text });
-    },
-    async plan(p, id) {
-      const lane = workspace(p).items.get(id)?.lane ?? "Later";
-      const sent = await run(pictureId(p, id), undefined, () =>
-        planFor(sendsFor(p), p, id, "Next", lane),
-      );
-      if (!sent) return undefined;
-      const undo =
-        sent.ok &&
-        undoing(sent.project, id, lane, (now, was) => planFor(sendsFor(now), now, id, was, "Next"));
-      say({
-        ...lineOf(sent.project, id),
-        text: sent.text,
-        ...(undo ? { undo: () => void undo() } : {}),
-      });
-      const at = sent.ok ? backlogIds(sent.project, prefs.priorities).indexOf(id) : -1;
-      return at < 0 ? undefined : at;
     },
   };
 }

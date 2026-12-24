@@ -157,7 +157,7 @@ type Read = {
 export const unsorted = (row: TriageRow) => !waitsForOwner(row);
 
 /**
- * What planned work in Now or Next can't start without: what it comes after, whatever holds the
+ * What the planned work that comes next can't start without: what it comes after, whatever holds the
  * files it writes, an entry in triage that it is under, and what each of those needs in turn,
  * wherever it is planned, each with what waits for it directly. Work on hold stands still because
  * of that, and a question that holds it has a row of its own.
@@ -166,7 +166,7 @@ function neededFirst(p: Project, now: number): ReadonlyMap<string, ReadonlySet<s
   const { items } = facts(p);
   const share = sharing(p, now);
   const needed = new Map<string, Set<string>>();
-  const next = [...items.values()].filter(forNextUp);
+  const next = [...items.values()].filter((item) => forNextUp(p, item, now));
   const add = (id: string, waits: Item) => {
     const item = items.get(id);
     const had = needed.get(id);

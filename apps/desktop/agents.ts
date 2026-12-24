@@ -261,7 +261,7 @@ function compact(
             key: keyOf(changed, itemId),
             title: item.title,
             ...stageSaid(item),
-            lane: item.lane,
+            ...(item.kind === "Epic" ? { lane: item.lane } : {}),
             ...citedKeys(changed, item),
           },
         }

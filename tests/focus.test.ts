@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
-import { type WorkInput, workCommand } from "../packages/contracts/work";
+import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
 import { Conflict } from "../packages/core";
 import { dispatch } from "../packages/core/clients";
 import {
@@ -49,8 +49,8 @@ function build() {
     p = r.p;
     ids[key] = r.id;
   };
-  add("filter", { kind: "Epic", title: "Filter" });
-  add("parts", { kind: "Epic", title: "Parts" });
+  add("filter", { kind: "Epic", title: "Filter", lane: "Next" });
+  add("parts", { kind: "Epic", title: "Parts", lane: "Now" });
   add("tune", { title: "Tune resonance", parent: ids.filter, stage: "Review" });
   p = run(p, {
     type: "edit",
@@ -102,15 +102,34 @@ test("areas come from top-level epics and items join their topmost epic", () => 
   expect(f.areas[2]?.id).toBe(otherArea);
 });
 
-test("next up orders Now before Next, then priority, due date and creation", () => {
-  const { p } = build();
-  const f = focus(p, rank);
-  expect(f.nextUp.map((i) => i.title)).toEqual([
+test("next up goes by priority, then by the lane of the epic, due date and creation (B153)", () => {
+  let { p, ids } = build();
+  const add = (title: string, fields: object = {}) => {
+    const made = run(p, { type: "create", fields: { kind: "Issue", title, ...fields } });
+    p = made.p;
+    return made.id;
+  };
+  const next = () => focus(p, rank).nextUp.map((i) => i.title);
+  // The lane that an issue has itself says nothing, whichever it is.
+  expect(next()).toEqual([
     "Order parts",
     "Loose task",
-    "Generate BOM",
     "Record demo",
+    "Ladder variant",
+    "Generate BOM",
   ]);
+  // With the same priority an epic under Now goes first, and none is the same as one under Next.
+  add("Glue it", { parent: ids.parts });
+  expect(next().slice(0, 3)).toEqual(["Order parts", "Glue it", "Loose task"]);
+  // The nearest epic decides, and one under Later keeps its issues out.
+  const { items } = workspace(p);
+  const { title, parent } = items.get(ids.sub as string) as Item;
+  const rests = { kind: "Epic", title, parent, lane: "Later" } as const;
+  p = run(p, { type: "edit", id: ids.sub as string, fields: rests }).p;
+  expect(next()).not.toContain("Generate BOM");
+  // What the owner put in order by hand still comes before all of it.
+  p = run(p, { type: "order", ids: [ids.ladder as string] }).p;
+  expect(next()[0]).toBe("Ladder variant");
 });
 
 test("an empty project has no areas and none for work without an epic", () => {

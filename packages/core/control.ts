@@ -12,6 +12,7 @@ import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
+import { heldByEpic } from "./later";
 import { levelOf, planOn, type Standard, toldOf, whoAt } from "./levels";
 import { barsOn, byPriority, plannedWork } from "./next";
 import { hasReply, textAsks } from "./ownerAsks";
@@ -162,7 +163,8 @@ export type QueueRow = {
   key: string;
   title: string;
   stage: Item["stage"];
-  lane: string;
+  /** When its turn is, which only an epic says. */
+  lane?: string;
   /** How much the owner checks there (B63). None on an agent's own task. */
   level?: ReviewLevel;
   /** The one agent that closes what others finish there, where the owner chose one (B138). */
@@ -435,6 +437,9 @@ export function queueFor(
       if (!item || (item.stage === "Done" && !decide && !told)) continue;
       // Put away, but finished all the same: it waits for a check like any other (B63).
       if (item.suggestion === "dismissed" && !review) continue;
+      // Another agent gave it this, but the owner has its epic under Later (B153).
+      const only = !back && !answered && !review && !decide;
+      if (only && heldByEpic(p, item, items, { now, agent })) continue;
       const plan = planOn(p, item, items, standard);
       const triage: QueueRow["triage"] = write
         ? (decide ?? entryOf(p, item, items, standard, reader))
@@ -447,7 +452,7 @@ export function queueFor(
         key: keys.get(id) ?? id,
         title: item.title,
         stage: item.stage,
-        lane: item.lane,
+        ...(item.kind === "Epic" ? { lane: item.lane } : {}),
         ...toldOf(p, item, items, standard),
         ...(plan ? { plan: plan.state } : {}),
         blocked: blockedBy(item, items).length,

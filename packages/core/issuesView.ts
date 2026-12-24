@@ -15,8 +15,10 @@ import {
   settled,
   stageOf,
 } from "./issuesPage";
+import { heldByEpic } from "./later";
 import { pictureId } from "./picture";
 import { ownerWrote, sameChoice } from "./pictureView";
+import { facts } from "./rollup";
 
 /*
  * What the owner sees of the list, the board or the backlog (B133). What a row or a card says is
@@ -90,9 +92,10 @@ export const issuesAtOnce = (had: IssuesFrom, now: IssuesFrom) =>
 const movedTo = (row: Listed, stages: readonly Definition[]) =>
   row.away ?? `Moved to ${display([...stages], stageOf(row, stages))}`;
 /** The same for one that isn't in the backlog any more. */
-const leftFor = (row: Listed, stages: readonly Definition[]) => {
+const leftFor = (row: Listed, stages: readonly Definition[], now: number) => {
   if (row.away || row.item.stage !== "To do") return movedTo(row, stages);
-  return row.item.lane === "Later" ? "Planned for later now" : undefined;
+  const { project: p, item } = row;
+  return heldByEpic(p, item, facts(p).items, { now }) ? "Its epic is under Later now" : undefined;
 };
 const says = (row: Listed, moved: string | undefined): Listed =>
   moved && !row.gone ? { ...row, moved } : row;
@@ -160,17 +163,25 @@ export function liveView(
         now: group.ids.filter((id) => next.has(id)),
         rows: group.rows.map((had) => {
           const row = asNow(had, newest);
-          return says(row, next.has(row.item.id) ? undefined : leftFor(row, stages));
+          return says(row, next.has(row.item.id) ? undefined : leftFor(row, stages, from.now));
         }),
         later: group.later.map((had) => {
-          const row = later.get(had.item.id) ?? asNow(had, newest);
-          if (later.has(row.item.id)) return row;
-          return says(row, next.has(row.item.id) ? "In the backlog now" : leftFor(row, stages));
+          const still = later.get(had.item.id);
+          if (still) return still;
+          const row = asNow(had, newest);
+          const there = next.has(row.item.id);
+          return {
+            ...says(row, there ? "In the backlog now" : leftFor(row, stages, from.now)),
+            epic: had.epic,
+          };
         }),
         ...(group.still ? { still: now?.still ?? "Agents take work from here again." } : {}),
       };
     });
-    return { tab: "backlog", backlog: { ...view.backlog, groups } };
+    return {
+      tab: "backlog",
+      backlog: { ...view.backlog, fromLater: had.backlog.fromLater, groups },
+    };
   }
   return view;
 }

@@ -1,13 +1,13 @@
 import { z } from "zod";
 
 /**
- * Grooming (B115, ADR 0065): a coordinator keeps the backlog and Up next in shape, one small
+ * Grooming (B115, ADR 0065): a coordinator keeps the backlog in shape, one small
  * change at a time. It is stored as the `order` and `edit` entries history has always had, so
  * nothing about a project's history is new. Imports nothing from work.ts, which uses this file.
  */
 const id = z.uuid();
 const note = z.string().trim().min(1).max(2000);
-/** Where an item goes in Up next: first, or right before or after another one. */
+/** Where an item goes in the backlog: first, or right before or after another one. */
 export const groomPlace = z.union([
   z.literal("top"),
   z.strictObject({ before: id }),
