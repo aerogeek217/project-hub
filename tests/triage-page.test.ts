@@ -1539,22 +1539,25 @@ test("lists and activity say triage in words, never as Hub stores it", () => {
     const entry = d.p.history.at(-1);
     return entry && triageEntryWords(entry, name);
   };
-  expect(away()).toBe("In triage");
+  expect(away()).toBe("Not sorted yet");
   expect(awayWords(d.item(power))).toBeUndefined();
   const p = name(power);
   const said = (call: TriageCall, agent = "Scout") => {
     d.decide(id, call, -5, agent);
     return [last(), away()];
   };
-  expect(said({ outcome: "drop", note: "Lamp" })).toEqual(["Said it would drop it", "In triage"]);
+  expect(said({ outcome: "drop", note: "Lamp" })).toEqual([
+    "Said it would drop it",
+    "Not sorted yet",
+  ]);
   expect(said({ leave: true, outcome: "drop", note: "Lamp" })).toEqual([
     "Left to you, would drop it",
-    "In triage",
+    "Not sorted yet",
   ]);
   expect(said({ outcome: "merge", into: power }, "")).toEqual([`Merged into ${p}`, "Merged"]);
-  expect(said({ outcome: "back" }, "")).toEqual(["Put back in triage", "In triage"]);
+  expect(said({ outcome: "back" }, "")).toEqual(["Put back in triage", "Not sorted yet"]);
   expect(said({ outcome: "park" }, "")[1]).toBe("Parked");
-  expect(said({ outcome: "back" }, "")[1]).toBe("In triage");
+  expect(said({ outcome: "back" }, "")[1]).toBe("Not sorted yet");
   expect(said({ outcome: "drop" }, "")[1]).toBe("Dropped");
 });
 

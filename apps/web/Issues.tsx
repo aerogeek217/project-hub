@@ -267,7 +267,7 @@ function Views({
         show={state.show}
         hint={
           backlog &&
-          `Agents take the top one${several ? " of each project" : ""} next. Drag an issue, or use the arrows.`
+          `${several ? "In each project, agents" : "Agents"} start with the first one that's ready. Drag an issue to change the order, or use the arrows.`
         }
         filters={
           !backlog && (
@@ -328,6 +328,7 @@ function Views({
         (next.rows.length ? (
           <IssueList
             rows={next.rows}
+            several={several}
             most={rows}
             more={state.moreRows}
             sort={sort}

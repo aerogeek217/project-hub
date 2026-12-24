@@ -1865,9 +1865,9 @@ test("owner accepts or drops what agents report and reorders the backlog without
   await ticket.click();
   await expect(issue(page).locator(".suggestion-row")).toContainText("You dropped this.");
   await press("Put back in triage");
-  await expect(ticket).toContainText("In triage");
+  await expect(ticket).toContainText("Not sorted yet");
   await press("Plan it");
-  await expect(ticket).not.toContainText("In triage");
+  await expect(ticket).not.toContainText("Not sorted yet");
   await issueRow(page, "Drill jacks").click();
   await expect(issue(page)).toContainText("Normal");
   await backlog();

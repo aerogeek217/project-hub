@@ -64,6 +64,8 @@ export type IssueRow = {
   changed: string;
   /** When it was closed, while it is. */
   closed?: number;
+  /** The words the owner looks for are in its description, and not all in its number and title. */
+  inText?: true;
 };
 
 const signOf = (item: Item): IssueRow["sign"] => {
@@ -166,6 +168,16 @@ const ofStatus = (row: IssueRow, status: string, today: string) => {
 };
 const ofWho = ({ who }: IssueRow, wanted: string) =>
   wanted === "anyone" || (wanted === "nobody" ? !who : !!who && personId(who) === wanted);
+/** What the words are looked for in, by the ID of the item: its number and title, and all it says. */
+const textsOf = perProject(
+  (p): ReadonlyMap<string, { name: string; all: string }> =>
+    new Map(
+      [...issueRows(p).values()].map(({ key, item }) => {
+        const name = `${key} ${item.title}`.toLowerCase();
+        return [item.id, { name, all: `${name}\n${item.description.toLowerCase()}` }];
+      }),
+    ),
+);
 const wordsIn = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
 
 /** What keeps an issue the owner named by its key from showing, as a sentence. */
@@ -226,12 +238,15 @@ export function letThrough(input: IssuesInput, board = false): Let {
   }
   const words = wordsIn(typed);
   const found: IssueRow[] = [];
-  for (const p of projects)
+  for (const p of projects) {
+    const texts = words.length ? textsOf(p) : undefined;
     for (const row of issueRows(p).values()) {
       if (!fits(row) && row.id !== shown) continue;
-      const said = `${row.key} ${row.item.title}`.toLowerCase();
-      if (words.every((word) => said.includes(word))) found.push(row);
+      const text = texts?.get(row.item.id);
+      if (!text || words.every((word) => text.name.includes(word))) found.push(row);
+      else if (words.every((word) => text.all.includes(word))) found.push({ ...row, inText: true });
     }
+  }
   const { rows, left } = chosenOnly(found, choice, (row) => row.project.id);
   const none = parseKey(typed) && !rows.length && !left.others;
   return {

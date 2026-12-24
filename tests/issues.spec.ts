@@ -10,7 +10,7 @@ const button = (scope: Locator, name: string | RegExp) =>
   scope.getByRole("button", { name, exact: true });
 const filter = (page: Page, name: "Type" | "Status" | "Who" | "Order") =>
   view(page).getByRole("combobox", { name, exact: true });
-const words = (page: Page) => view(page).getByRole("searchbox", { name: "Title or number" });
+const words = (page: Page) => view(page).getByRole("searchbox", { name: "Find in issues" });
 const own = (page: Page) => view(page).getByRole("checkbox", { name: "Show agents' own issues" });
 const head = (page: Page) => view(page).locator(".issues-head");
 const rows = (page: Page) => view(page).locator("[data-row]");
@@ -120,6 +120,107 @@ test("the choice of projects narrows the list down, and the head says what it le
   await expect(titles(page).filter({ hasText: "Hear stations at night" })).toBeVisible();
   await expect(head(page)).not.toContainText("other project");
 });
+
+test("a row says which project it is of, once there are several (W21, B133)", async ({ page }) => {
+  const d = await desk();
+  synth(d);
+  d.other.issue("Hear stations at night");
+  await open(page, d, { width: 1280, height: 900 });
+  await openIssues(page);
+  const night = row(page, "Hear stations at night");
+  const radio = night.locator(".issue-of");
+  // A square in its color stands for it, with the name in words for who can't see that.
+  await expect(radio.locator(".project-dot")).toBeVisible();
+  await expect(radio).toHaveText("Radio");
+  expect((await radio.boundingBox())?.width).toBeLessThan(20);
+  // What lies under the pointer there says the name, and opens the issue as the rest of the row does.
+  const at = await radio.locator(".project-dot").boundingBox();
+  const [x, y] = [(at?.x ?? 0) + 4, (at?.y ?? 0) + 4];
+  const tip = ([x = 0, y = 0]: number[]) =>
+    document.elementFromPoint(x, y)?.closest("[title]")?.getAttribute("title");
+  expect(await page.evaluate(tip, [x, y])).toBe("Radio");
+  await page.mouse.click(x, y);
+  await expect(issue(page).getByRole("heading", { name: "Hear stations at night" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(button(night, "Hear stations at night")).toBeFocused();
+  // On a phone the name shows.
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect((await radio.boundingBox())?.width).toBeGreaterThan(40);
+  await choose(page, "Synth");
+  await expect(rows(page).first()).toBeVisible();
+  await expect(view(page).locator(".issue-list .issue-of")).toHaveCount(0);
+});
+
+test("words find what a description says, and the row says so (W21, B133)", async ({ page }) => {
+  const d = await desk();
+  synth(d);
+  d.issue("Buy the wood", { description: "Walnut, for the **side panels**." });
+  await open(page, d);
+  await openIssues(page);
+  await words(page).fill("panel");
+  await expect(titles(page)).toHaveText(["Draw the panel", "Buy the wood"]);
+  const found = (within: Locator) => within.getByText("Found in the description", { exact: true });
+  await expect(found(row(page, "Buy the wood"))).toBeVisible();
+  await expect(found(view(page))).toHaveCount(1);
+  await issuesView(page, "Board");
+  await expect(cards(page, "To do")).toHaveText(["Draw the panel", "Buy the wood"]);
+  await expect(found(view(page))).toHaveCount(1);
+});
+
+for (const [width, height] of [
+  [1440, 900],
+  [1280, 800],
+  [1200, 800],
+  [1024, 768],
+  [800, 900],
+  [360, 740],
+] as const)
+  test(`no choice in the filters is cut at ${width} wide, with the panel or without (W21, B133)`, async ({
+    page,
+  }) => {
+    const d = await desk();
+    synth(d);
+    await open(page, d, { width, height });
+    await openIssues(page);
+    const cut = () =>
+      view(page)
+        .locator(".issue-filters")
+        .evaluate((of) => {
+          const all = [...of.querySelectorAll<HTMLElement>("select, input")];
+          const ends = document.querySelector(".issues-head")?.getBoundingClientRect().right ?? 0;
+          const over = (e: HTMLElement) =>
+            e.scrollWidth > e.clientWidth || e.getBoundingClientRect().right > ends;
+          return all.filter((e) => e.offsetParent && over(e)).map((e) => e.ariaLabel);
+        });
+    const where = () =>
+      rows(page).evaluateAll((all) => all.map((one) => one.getBoundingClientRect().y));
+    const turns = async (to: () => Promise<unknown>) => {
+      await to();
+      await expect(rows(page).first()).toBeVisible();
+      const was = await where();
+      expect(await cut()).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+      const [title = ""] = await titles(page).allTextContents();
+      await row(page, title).getByRole("button", { name: title }).click();
+      await expect(issue(page)).toBeVisible();
+      // Under 900 pixels it covers the page, and between there and 1200 it lies over it.
+      if (width >= 1200) {
+        expect(await cut()).toEqual([]);
+        expect(await where()).toEqual(was);
+        expect(await sideways(page)).toBe(0);
+      }
+      await page.keyboard.press("Escape");
+      await expect(issue(page)).toHaveCount(0);
+    };
+    await turns(async () => {});
+    await turns(() => filter(page, "Status").selectOption({ label: "Waiting for another issue" }));
+    await turns(async () => {
+      await filter(page, "Status").selectOption({ label: "Not done" });
+      await filter(page, "Type").selectOption({ label: "Everything" });
+      await filter(page, "Who").selectOption({ label: "Builder" });
+      await own(page).check();
+    });
+  });
 
 test("a number finds its issue, also when a filter hides it (B133)", async ({ page }) => {
   const d = await desk();
@@ -416,7 +517,7 @@ test("the backlog has what agents take next, in their order, and the owner chang
   await openIssues(page, "Backlog");
   await choose(page, "Synth");
   await expect(head(page)).toContainText(
-    "Agents take the top one next. Drag an issue, or use the arrows.",
+    "Agents start with the first one that's ready. Drag an issue to change the order, or use the arrows.",
   );
   const first = ["Draw the panel", "Wire the jack", "The knob squeaks"];
   const order = () => view(page).locator("ol .pick");
@@ -467,7 +568,9 @@ test("each project has a backlog of its own, and nothing is dragged into another
   d.other.issue("Hear stations at night");
   await open(page, d);
   await openIssues(page, "Backlog");
-  await expect(head(page)).toContainText("Agents take the top one of each project next.");
+  await expect(head(page)).toContainText(
+    "In each project, agents start with the first one that's ready.",
+  );
   const synths = column(page, "Synth");
   const radio = column(page, "Radio");
   await expect(synths.locator("ol .pick")).toHaveCount(5);

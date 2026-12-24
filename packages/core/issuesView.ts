@@ -120,6 +120,7 @@ const rowSeen = (row: IssueRow) => [
   row.priority,
   whoWords(row.who),
   noteOf(row)?.text,
+  row.inText,
   row.item.due,
 ];
 /** All that can be seen of a view, so that two that look the same are the same text. */

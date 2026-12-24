@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { useContext } from "react";
+import { type MouseEvent, useContext } from "react";
 import { display } from "../../packages/contracts/preferences";
 import {
   type IssueRow,
@@ -13,6 +13,7 @@ import {
 } from "../../packages/core/issuesPage";
 import { IssueSign } from "./IssueSign";
 import { Config } from "./Settings";
+import { ProjectDot } from "./TopBar";
 import { agoFrom } from "./time";
 
 /** How the page opens a row, and which one is open in the panel. */
@@ -50,6 +51,7 @@ export function IssueNotes({
       {overdue(row, today) && row.item.due && (
         <small data-tone="wait">Was due {dayOf(row.item.due)}</small>
       )}
+      {row.inText && <small>Found in the description</small>}
     </>
   );
 }
@@ -70,9 +72,17 @@ export function PickIssue({ row, isOpen, open }: { row: IssueRow } & Opens) {
   );
 }
 
+/** Presses the button of the row, which then has the focus to come back to. */
+function press(e: MouseEvent<HTMLElement>) {
+  const pick = e.currentTarget.closest("[data-row]")?.querySelector<HTMLElement>("[data-pick]");
+  pick?.focus();
+  pick?.click();
+}
+
 /** The issues as a list (W21, B133). A click on a head sorts it, and on a row opens the issue. */
 export function IssueList({
   rows,
+  several,
   most,
   more,
   sort,
@@ -83,6 +93,8 @@ export function IssueList({
   ...opens
 }: {
   rows: readonly Listed[];
+  /** Whether the rows can be of more than one project, and say which. */
+  several: boolean;
   /** How many are drawn, and the way to more of them. */
   most: number;
   more: () => void;
@@ -97,7 +109,7 @@ export function IssueList({
   const [top] = priorities;
   return (
     <>
-      <table className="issue-list">
+      <table className="issue-list" data-several={several || undefined}>
         <thead>
           <tr>
             {heads.map(({ by, name }) => (
@@ -129,9 +141,16 @@ export function IssueList({
               data-context={row.context}
             >
               <td>
-                <span className="issue-no" title={row.project.title}>
+                {/* It lies above the button of the row so that it can say what it is, and does the same. */}
+                {/* biome-ignore lint/a11y: the button in the row is there for the keyboard */}
+                <span className="issue-no" title={row.project.title} onClick={press}>
                   <IssueSign row={row} />
                   <span className="key">{row.key}</span>
+                  {several && (
+                    <span className="issue-of">
+                      <ProjectDot id={row.project.id} /> <bdi>{row.project.title}</bdi>
+                    </span>
+                  )}
                 </span>
               </td>
               <th scope="row">

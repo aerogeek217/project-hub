@@ -188,9 +188,9 @@ One scrolling page. At the top a breadcrumb, the title, key and status, a button
 
 A head stays above the four views, with what the open one says of itself, how many issues it shows and what the choice of projects leaves out. The view, the filters and the order stay as the owner left them while Hub runs. **Show agents' own issues** is off at first.
 
-**List** (B133) has a row for each issue: a sign for its type, its number, its title with what it waits for, its status and priority, who has it and when it last changed. A click on a head sorts by it, and another one turns that round. An issue opens in the panel, and its row stays marked and in its place. An agent's own issue stands under the owner's it belongs to. An issue nobody has is with the agent that works on something of its own for it.
+**List** (B133) has a row for each issue: a sign for its type, its number, with several projects a square in the color of its own, which says the name under the pointer and on a phone beside it, its title with what it waits for, its status and priority, who has it and when it last changed. A click on a head sorts by it, and another one turns that round. An issue opens in the panel, and its row stays marked and in its place. An agent's own issue stands under the owner's it belongs to. An issue nobody has is with the agent that works on something of its own for it.
 
-- **The filters** stand in one line and hold for the board too: Type, Status, which only the list has, Who, and words in the title or the number. At first the list has tasks and bugs that aren't done. **Clear filters** is there while one is set.
+- **The filters** stand in one line and hold for the board too: Type, Status, which only the list has, Who, and words in the title, the number or the description. An issue that only its description brings up says "Found in the description". No choice is ever cut: what has no room goes to the next line. How many issues there are, **Clear filters** and **Save this view** stand below them, and beside them from 1860 pixels up. All of that is laid out as if the panel was open, so no row moves when it opens. Between 1200 and 1440 pixels the priority and the time are hidden while it is. At first the list has tasks and bugs that aren't done. **Clear filters** is there while one is set.
 - **A whole number,** such as PS-4, shows that issue alone. When a filter hides it, one line says why, as in "PS-4 is done, so the filters leave it out.", with **Show it**.
 - **Ideas with no project** aren't in the list. With ideas among what it shows, a line below counts them and leads to the big picture.
 - **Save this view** keeps the filters, the order and the view under a name on this computer.
@@ -201,7 +201,7 @@ A head stays above the four views, with what the open one says of itself, how ma
 - **Nothing is approved by a drag.** Work that waits for the owner's check opens that check when it is dropped on Done, and the column says so before it lands. What an agent holds stays with the agent. The bar says why, and opens the issue.
 - **What has no card** is counted in one line: in the first column new bugs nobody has sorted, and under Done what is older than 7 days. Both lead to the list. Ideas and epics are in the list and the big picture.
 
-**Backlog** (B133) has what can be taken next in each project, in the order agents take it, and in a few words why something can't be yet, such as "Waiting for PS-3". When it waits for the owner, only that is said, in amber.
+**Backlog** (B133) has what can be taken next in each project, in the order agents take it, and in a few words why something can't be started yet, such as "Waiting for PS-3". When it waits for the owner, only that is said, in amber.
 
 - **The order** changes by drag or with the arrows, within a project. Hub keeps the first 50 places. With several projects each shows its first five, then "Show all 12".
 - **What is planned for later** is folded below, each with **Put in the backlog**.

@@ -83,7 +83,7 @@ test("a page opens at its top, and comes back as the owner left it (W21)", async
   expect(await scrolled(page)).toBe(0);
   // Issues keeps what was typed there, and Projects where it was scrolled to.
   await goTo(page, "Issues");
-  await view(page).getByRole("searchbox", { name: "Title or number" }).fill("rotary");
+  await view(page).getByRole("searchbox", { name: "Find in issues" }).fill("rotary");
   await expect(view(page).locator("tbody tr")).toHaveCount(1);
   await goTo(page, "Projects");
   expect(await scrolled(page)).toBe(0);
@@ -390,7 +390,7 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await goTo(page, "Issues");
   const rows = view(page).locator("tbody tr");
   await expect(rows).toHaveCount(1);
-  await view(page).getByRole("searchbox", { name: "Title or number" }).fill("e");
+  await view(page).getByRole("searchbox", { name: "Find in issues" }).fill("e");
   hub.report("Softer attack");
   // While the owner is in the page no row comes by itself. They ask for it, and keep what they typed.
   await view(page).getByRole("button", { name: "Show new changes" }).click({ timeout: 15_000 });

@@ -716,7 +716,7 @@ test("an item's panel says where it stands, and brings it back (B64)", async ({ 
   await expect(idea).toContainText("You parked this.");
   await expect(idea).toContainText("Next year");
   await button(idea, "Put back in triage").click();
-  await expect(ticket("A strap")).toContainText("In triage");
+  await expect(ticket("A strap")).toContainText("Not sorted yet");
   await expect(idea).toContainText("From Scout");
   await expect(idea).toContainText("Nobody has sorted this yet. You can answer it yourself");
   await button(idea, "Open in the Inbox").click();

@@ -164,11 +164,11 @@ After you save, **Link work** finds work that's already there or adds something 
 
 **Issues** shows the issues of every project, or of those you chose at the top. It has four views: **List**, **Board**, **Backlog** and [**Big picture**](#the-big-picture).
 
-**List** starts with tasks and bugs that aren't done. Choose a type, a status or a person above it, or type words from the title. Type a number, such as PS-12, to see just that issue. If a filter hides it, Hub says so, and **Show it** brings it up. Click a heading to sort. **Save this view** keeps your choices under a name.
+**List** starts with tasks and bugs that aren't done. Choose a type, a status or a person above it, or type words from the title or the description. Type a number, such as PS-12, to see just that issue. If a filter hides it, Hub says so, and **Show it** brings it up. Click a heading to sort. **Save this view** keeps your choices under a name.
 
 **Board** has a column for each status. Drag a card to another one, or use the menu on it. Dropping work on **Done** never approves it: if it waits for your check, the check opens instead. What an agent is working on stays where it is.
 
-**Backlog** has what comes next in each project. Agents take the top one first, so put what matters most there: drag it, or use its arrows. Each says why it can't start yet, if something is in the way. What you planned for later is folded below.
+**Backlog** has what comes next in each project. Agents start with the first one that's ready, so put what matters most at the top: drag it, or use its arrows. Each says why it can't start yet, if something is in the way. What you planned for later is folded below.
 
 **Show agents' own issues** adds the steps agents made for themselves, under the issue they belong to.
 

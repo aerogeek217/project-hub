@@ -187,7 +187,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
   const rows = linkedRows(p, view);
   expect(each(ids, (id) => rows.find((r) => r.item.id === id)?.text)).toEqual({
     none: "To do",
-    open: "In triage",
+    open: "Not sorted yet",
     accepted: "To do",
     dismissed: "Dropped",
     parked: "Parked",
@@ -529,6 +529,7 @@ test("the list of issues says what is new, kept for later or dropped (B64, B133)
   const props = {
     ...{ rows: list.rows, most: 50, sort: firstSort, now: now.getTime(), today: "2026-01-01" },
     ...{ more: () => {}, setSort: () => {}, isOpen: () => false, open: () => {} },
+    several: false,
     asks: new Map(),
   };
   const rows = renderToStaticMarkup(createElement(IssueList, props)).split("<tr").slice(2);

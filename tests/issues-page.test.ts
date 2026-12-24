@@ -113,7 +113,7 @@ test("tasks and bugs that aren't done show first, the last changed on top (W21, 
     asked: undefined,
   });
   // One nobody has sorted yet has no status to go by.
-  expect(rows[0]?.away).toBeTruthy();
+  expect(rows[0]?.away).toBe("Not sorted yet");
 });
 
 test("type, status, who and words each narrow it down (B133)", () => {
@@ -140,6 +140,43 @@ test("type, status, who and words each narrow it down (B133)", () => {
   // Words can stand in any order, and part of a key is one of them.
   expect(of({ words: " the DRAW" })).toEqual(["Draw the panel"]);
   expect(of({ words: "sy-4 jack" })).toEqual(["Wire the jack"]);
+});
+
+test("words find what the description says too, and the row says so (W21, B133)", () => {
+  const d = new IdeaDesk(now);
+  const jack = d.issue("Wire the jack", {
+    description: "The **Rotary** switch stands beside it. See SY-3.",
+    dependencies: [d.issue("Tune the filter", { description: "Tune it by ear." })],
+  });
+  d.issue("Turn the rotary knob", { description: "It is rotary." });
+  const of = (words: string) =>
+    list(d, { filters: { words } })
+      .rows.map((one) => [one.item.title, noteOf(one)?.text, one.inText])
+      .sort();
+  // One that has it in its title says nothing about where it was found.
+  expect(of("rotary")).toEqual([
+    ["Turn the rotary knob", undefined, undefined],
+    ["Wire the jack", "Waiting for SY-1", true],
+  ]);
+  // Some words can stand in the title and the others in the description.
+  expect(of("jack switch")).toEqual([["Wire the jack", "Waiting for SY-1", true]]);
+  expect(of("tune")).toEqual([["Tune the filter", undefined, undefined]]);
+  // A whole number still means that issue alone.
+  expect(of("sy-3")).toEqual([["Turn the rotary knob", undefined, undefined]]);
+  // The board finds the same, and what is found is no part of the row itself.
+  const board = issueBoard({
+    ...ask(d, { filters: { words: "switch" } }),
+    now: +now,
+    doing: new Map(),
+  });
+  expect(
+    board.columns.flatMap(({ cards }) => cards).map((card) => [card.item.id, card.inText]),
+  ).toEqual([[jack, true]]);
+  expect(row(d, jack).inText).toBeUndefined();
+  // Once the description says something else, it is found by that.
+  d.change(jack, { description: "The slider stands beside it." }, 0);
+  expect(of("switch")).toEqual([]);
+  expect(of("slider")).toHaveLength(1);
 });
 
 test("who has an issue is the owner, an agent or nobody, and who did it once it was sent (B133)", () => {

@@ -429,7 +429,7 @@ describe("work and requirements", () => {
     expect(list()).toEqual([
       [mine, "To do", false, undefined],
       [theirs, "To do", false, { did: "Linked", agent: "Coordinator" }],
-      [found, "In triage", false, undefined],
+      [found, "Not sorted yet", false, undefined],
     ]);
     b.cite(theirs, [id]);
     expect(list()[1]).toEqual([theirs, "To do", false, undefined]);

@@ -127,7 +127,7 @@ test("the panel stands beside a list and over other pages, and the page stays in
 }) => {
   await demo(page, 1440);
   await goTo(page, "Issues");
-  const search = view(page).getByRole("searchbox", { name: "Title or number" });
+  const search = view(page).getByRole("searchbox", { name: "Find in issues" });
   await search.fill("the");
   const row = (name: string) => view(page).locator("tbody tr", { hasText: name });
   await button(row("Map the rotary encoder"), "Map the rotary encoder").click();

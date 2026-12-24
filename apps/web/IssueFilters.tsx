@@ -129,8 +129,8 @@ export function IssueFilters({
       <input
         ref={words}
         type="search"
-        aria-label="Title or number"
-        placeholder="Title or number"
+        aria-label="Find in issues"
+        placeholder="Find in issues"
         value={filters.words}
         onChange={(e) => change({ words: e.target.value })}
       />
