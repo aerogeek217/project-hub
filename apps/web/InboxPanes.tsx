@@ -649,7 +649,7 @@ export function VerifyOpen({
 
 /**
  * Work an agent reviews, or that waits for one that coordinates, which the owner can settle. With
- * `waits` it is theirs by now, and that says why (B138).
+ * `waits` it is theirs by now, and that says why, or that other work comes first (B138).
  */
 export function AgentsOpen({
   row,
@@ -676,7 +676,7 @@ export function AgentsOpen({
       <Title>
         <Name text={item.title} />
       </Title>
-      {request && (waits || forCoordinator(request)) ? (
+      {request && waits?.kind !== "work" && (waits || forCoordinator(request)) ? (
         <WaitOpen
           {...{ project, item, request, now }}
           says={led ? undefined : waitWords(project, item, standard, why, there)}
@@ -697,7 +697,9 @@ export function AgentsOpen({
             <div className="req-form">
               <NextStep
                 next={
-                  waits ? wholeSelf(project, item.id) : reviewerNext(project, item.id, reviewer)
+                  waits
+                    ? wholeSelf(project, item.id, waits.kind === "work")
+                    : reviewerNext(project, item.id, reviewer)
                 }
               />
               <div className="actions">
@@ -1400,7 +1402,7 @@ export function NoteOpen({
   );
 }
 
-/** Work in review from before there were requests. */
+/** Work in review that no check was asked for: moved there by hand, or from before there were any. */
 export function ReviewOpen({
   row: r,
   busy,
@@ -1423,7 +1425,7 @@ export function ReviewOpen({
       <Title>
         <Name text={r.title} />
       </Title>
-      {r.line && <Lead text={r.line} />}
+      {r.line && !r.waits && <Lead text={r.line} />}
       <InBar>
         {refusing ? (
           <Refuse

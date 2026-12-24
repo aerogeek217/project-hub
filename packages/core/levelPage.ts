@@ -20,6 +20,8 @@ import {
 } from "./levels";
 import { isPlan, takesPlans } from "./plans";
 import {
+  didWork,
+  filedAlone,
   forCoordinator,
   heldQuestion,
   ledItself,
@@ -493,8 +495,16 @@ export function itemLine(p: Project, item: Item, items: Map<string, Item>, stand
   if (staysTheirs(p, item, standard)) return withOwner(item);
   const small = level === "delegated" ? "" : " if it's small";
   if (coordinator === undefined) return `Another agent may close this${small}.`;
-  return ledItself(p, item, coordinator)
-    ? `${coordinator} did this, so only you can finish it.`
+  // What was moved to Review by hand nobody else has sent, so it stays whose it was.
+  const who =
+    item.stage === "Review"
+      ? whoAt(p, item, items, standard, { agent: coordinator, client: "" })
+      : undefined;
+  if (ledItself(p, item, coordinator) || (who && didWork(p, item, who)))
+    return `${coordinator} did this, so only you can finish it.`;
+  const alone = who && filedAlone(p, item, who);
+  return alone
+    ? `${coordinator} ${alone} this and no other agent has worked on it, so only you can finish it.`
     : `${coordinator} may finish this${small}.`;
 }
 

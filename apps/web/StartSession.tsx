@@ -40,6 +40,7 @@ export function StartSession({
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const leader = useRef<HTMLSelectElement>(null);
   const { review } = useContext(Config);
   const names = useContext(Leads);
   const there = useContext(Connected);
@@ -104,6 +105,7 @@ export function StartSession({
         label="Start a work session"
         button="Start now"
         draft={draft}
+        chosen={[...picked, lead, level, length.minutes, length.at].join()}
         cancel={cancel}
         save={async (data, requestId) => {
           if (some && !lead) return leads.length ? pickLead : noLeads;
@@ -138,10 +140,11 @@ export function StartSession({
       >
         <div className="session-start-parts">
           <div>
-            <PickWork project={project} all={all} work={work} pick={pick} />
+            <PickWork {...{ project, all, work, pick }} next={() => leader.current?.focus()} />
             <div>
               <label htmlFor={`${id}-lead`}>Coordinator{!some && " (optional)"}</label>
               <select
+                ref={leader}
                 id={`${id}-lead`}
                 value={lead ?? ""}
                 aria-describedby={`${id}-says`}
@@ -239,11 +242,14 @@ function PickWork({
   all,
   work,
   pick,
+  next,
 }: {
   project: Project;
   all: readonly Pickable[];
   work: readonly Pickable[];
   pick: (picked: readonly string[]) => void;
+  /** Goes to the field after this one, once nothing more can be picked. */
+  next: () => void;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -263,7 +269,10 @@ function PickWork({
   const { rows, more } = findWork(offered, query, picked);
   function choose(one: Pickable | undefined) {
     if (!one) return;
-    pick(one.item.kind === "Epic" ? [one.item.id] : [...picked, one.item.id]);
+    const whole = one.item.kind === "Epic";
+    pick(whole ? [one.item.id] : [...picked, one.item.id]);
+    // The box goes, or takes no more, so the focus would be nowhere.
+    if (whole || picked.length + 1 >= packageMost) next();
     setQuery("");
     move(-1);
     show(false);

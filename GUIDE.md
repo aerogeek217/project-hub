@@ -92,6 +92,7 @@ A button at the top of a project's Details says how much you check there, such a
 - Only that agent or you can then finish what others did. The others can still send work back. The work reads **Waiting for Planner**, if that's its name. When you send some back yourself, Hub says who checks it the next time.
 - What it did itself comes to you, and so does work with a problem somebody reported. If it says that a helper did the work, Hub takes its word and shows you that.
 - If Hub hasn't heard from it for four hours, finished work comes to you, is counted in the Inbox, and says why. When it's back it goes on with what you haven't answered.
+- An epic with everything done waits until the work that comes before it is done as well. Until then it's under **Worth a look**, with what it waits for.
 - Agents still finish their own steps, and a bug you filed by sending work back is finished once an agent says it's fixed.
 
 For one piece of work alone, choose it when you start a [work session](#work-sessions).
@@ -263,8 +264,8 @@ A work session is time you set aside for a project, for one agent or several. Op
 - Before you start, the window lists what will still come to you, such as an issue you marked **I check this myself**, or finished work when Hub hasn't heard from the agent for four hours. It says so when you check everything in that epic now and the session changes that.
 - Until the session ends, only you and that agent can finish this work. You can't change the work while it runs. Finish the session and start another.
 - Agents have to say what they checked whenever they finish something in this project meanwhile, and Hub picks some of it for you to look at.
-- When it ends, your project's settings hold again. What already waited for you stays with you until you answer it.
-- A line on top of the Inbox then says what the agent finished and what waits for you. It leads to both lists, under **Last work session** in Details, and is there for a week or until you hide it.
+- When it ends, your project's settings hold again. What already waited for you stays with you until you answer it. So does finished work whose coordinator wrote nothing in the project in the last four hours of the session, even if it was reading meanwhile.
+- A line on top of the Inbox then says what the agent finished, what waits for you and what is on hold. It leads to those lists, under **Last work session** in Details, and is there for a week or until you hide it.
 
 - **Pause** tells agents to stop for now. The end stays where it is.
 - **Extend** adds time, and shows the new end first.

@@ -149,12 +149,16 @@ test("some work is left to one agent, all on one screen (B138)", async ({ page }
   await expect(start.getByRole("list", { name: "Picked for this session" })).toHaveText(
     "SY-1 Checkout redesign, 9 open issues",
   );
-  await expect(start.getByRole("combobox", { name: "Coordinator" })).toHaveValue("Planner");
+  const lead = start.getByRole("combobox", { name: "Coordinator" });
+  await expect(lead).toHaveValue("Planner");
+  // The box is gone with an epic picked, so the focus is on what comes next.
+  await expect(lead).toBeFocused();
   const level = start.getByRole("combobox", { name: "How much you check" });
   await expect(level.locator("option:checked")).toHaveText("Planner checks finished work");
   await start.getByRole("button", { name: "Start now" }).click();
   await expect(start.getByRole("alert")).toHaveText("Say how long, or until when.");
   await start.getByRole("button", { name: "8 hours" }).click();
+  await expect(start.getByRole("alert")).toHaveCount(0);
   await expect(start.getByRole("region", { name: "What still comes to you" })).toContainText(
     "SY-10, marked “I check this myself”",
   );
@@ -275,6 +279,44 @@ test("a start with no agent to choose, or one that isn't there, says so on a nar
   await expect(start.getByRole("list", { name: "Picked for this session" })).toHaveCount(0);
 });
 
+test("the buttons of a start stay in sight in a narrow or a low window (B138)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.who({ Planner: true });
+  d.checkout();
+  await open(page, d);
+  await begin(page);
+  const start = starting(page);
+  await find(page).fill("sy-1");
+  await find(page).press("Enter");
+  const level = start.getByRole("combobox", { name: "How much you check" });
+  await start.getByRole("button", { name: "Start now" }).click();
+  const parts = [
+    start.getByRole("button", { name: "Cancel" }),
+    start.getByRole("button", { name: "Start now" }),
+    start.getByRole("alert"),
+  ];
+  for (const [width, height] of [
+    [700, 740],
+    [700, 600],
+    [390, 844],
+    [390, 600],
+    [700, 420],
+    [390, 420],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    // At the top of the form and at its end.
+    for (const field of [start.getByRole("heading").first(), level, start.getByRole("textbox")]) {
+      await field.evaluate((e) => e.scrollIntoView({ block: "nearest" }));
+      for (const part of parts) await expect(part).toBeInViewport({ ratio: 1 });
+      await expect(field).toBeInViewport({ ratio: 0.99 });
+    }
+    expect(await start.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    await shot(page, `start-${width}-${height}`);
+  }
+});
+
 const rows = (page: Page) => view(page).locator(".ip-list .inbox-row");
 const pane = (page: Page) => view(page).locator(".inbox-detail");
 /** What is open and why it is there, and what the answer does that stands ready. */
@@ -347,6 +389,70 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   expect(redesign).toBeTruthy();
 });
 
+test("an epic in Review is one row, one that waits is none of yours yet, and a missing reviewer is named (B89, B138)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.who({ Planner: true, Scout: true });
+  const { search, loose } = d.checkout();
+  d.act({ type: "level", level: "delegated", coordinator: "Planner" }, -200);
+  const parts = d.issue("Order the parts");
+  const box = d.issue("Gift wrap", { kind: "Epic" });
+  const pieces = [d.issue("Fold the paper", { parent: box })];
+  for (const { work: w } of d.p.history)
+    if (w && "item" in w && w.item.parent === search) pieces.push(w.item.id);
+  for (const id of new Set(pieces)) {
+    const request = d.send(id, "Planner", -60);
+    d.act({ type: "close", id, request }, -50);
+  }
+  d.edit(search, { stage: "Review" }, -40);
+  d.edit(box, { dependencies: [parts] }, -40);
+  await open(page, d);
+  await expectNeedYou(page, 1);
+  await expect(rows(page).filter({ hasText: "Search" })).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("Planner did this itself");
+  await expect(is(page)).toHaveText(
+    "Everything in this epic is done. It comes to you because Planner did the work in it itself.",
+  );
+  await expect(next(page)).toHaveText("If you approve, SY-11 is done.");
+  await shot(page, "inbox-epic");
+  await pane(page).getByRole("button", { name: "Approve", exact: true }).click();
+  await page.clock.runFor(10_000);
+  await expectNeedYou(page, 0);
+
+  await view(page).getByText("Worth a look (1)").click();
+  const waits = rows(page).filter({ hasText: "Gift wrap" });
+  await expect(waits).toContainText("Waiting for SY-14");
+  await waits.click();
+  const later = "Everything in this epic is done. It can't be finished before SY-14 is.";
+  await expect(is(page)).toHaveText(later);
+  await expect(next(page)).toHaveText("Nobody has to do anything about SY-15 until then.");
+  await shot(page, "inbox-later");
+  await pane(page).getByRole("button", { name: "Open SY-15" }).click();
+  await expect(page.locator(".issue-panel .what-it-is")).toHaveText(later);
+  await page.keyboard.press("Escape");
+
+  // Scout moves it there for an agent that Hub hasn't heard from, and Planner isn't there either.
+  await meanwhile(page, () => {
+    d.who({ Planner: false, Scout: true });
+    const worker = { kind: "Agent", name: "Scout" };
+    d.edit(
+      loose,
+      { stage: "Review", worker, reviewer: { kind: "Agent", name: "Flight" } },
+      1,
+      "Scout",
+    );
+  });
+  await expectNeedYou(page, 1);
+  const lost = rows(page).filter({ hasText: "Tidy the footer" });
+  await expect(lost).toContainText("Flight isn't connected");
+  await lost.click();
+  await expect(is(page)).toHaveText(
+    "Finished work from Scout to check. It comes to you because Flight isn't connected.",
+  );
+  await shot(page, "inbox-hand");
+});
+
 test("once a session ends, the Inbox leads to what was finished and what waits (B138)", async ({
   page,
 }) => {
@@ -368,7 +474,7 @@ test("once a session ends, the Inbox leads to what was finished and what waits (
   await expect(view(page)).toHaveAccessibleName("Synth");
   const came = view(page).locator(".session-came");
   await expect(came).toContainText(
-    "Planner finished 7 issues, and 1 thing waits for you. 2 open issues are left.",
+    "Planner finished 7 issues, and 1 thing waits for you. 1 open issue is left besides that.",
   );
   const finished = came.getByRole("region", { name: "Finished by Planner (7)" });
   await expect(finished.getByRole("listitem")).toHaveCount(6);

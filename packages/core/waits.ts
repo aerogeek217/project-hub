@@ -5,11 +5,13 @@ import { blockedBy } from "./blockers";
 import {
   agentMayClose,
   answeredAt,
+  filedAlone,
   isCheck,
   itemAt,
   ledItself,
   openOn,
   ownersToClose,
+  ownWork,
   reviewersIn,
   type Who,
   withTheOwner,
@@ -40,25 +42,55 @@ export type WaitsOn = {
     /** Nobody but the owner: the coordinator did it, or it is theirs to close anyway. */
     | "owner"
     /** The same since the session ended in which it waited for that agent, or for the owner already. */
-    | "ended";
-  /** The agent it is about: who it waits for, or for the last two the coordinator. */
+    | "ended"
+    /** Nobody yet: an epic or a milestone with everything done, which other work comes before. */
+    | "work";
+  /** The agent it is about: who it waits for, or for the last three the coordinator. */
   name: string;
 };
 /** Whether the owner has to act on it, so that it counts as what waits for them. */
-export const onOwner = ({ kind }: WaitsOn) => kind !== "coordinator" && kind !== "reviewer";
+export const onOwner = ({ kind }: WaitsOn) =>
+  kind !== "coordinator" && kind !== "reviewer" && kind !== "work";
 
-/** Whether an epic or a milestone is done but for a last look, and this agent may close it. */
+/**
+ * The agent that work in Review names to check it while no check was asked for, because somebody
+ * moved it there by hand or it is older than requests. That agent isn't told, so it can't be the
+ * only one the work waits for. Undefined for any other work.
+ */
+export const namedOnly = (p: Project, { id, stage, reviewer }: Item) =>
+  stage === "Review" && reviewer?.kind === "Agent" && !openOn(p, id).some(isCheck)
+    ? reviewer.name
+    : undefined;
+/** Since when each piece of work is in Review: when it was last sent there, or moved by hand. */
+export const reviewSince = perProject((p): ReadonlyMap<string, string> => {
+  const sent = new Map<string, string>();
+  const stage = new Map<string, Item["stage"]>();
+  for (const { work, at } of p.history) {
+    if (!work || !("item" in work)) continue;
+    const { id, stage: now } = work.item;
+    if (now === "Review" && (work.type === "review" || stage.get(id) !== "Review"))
+      sent.set(id, at);
+    stage.set(id, now);
+  }
+  return sent;
+});
+
+/**
+ * Whether an epic or a milestone is done but for a last look, and this agent may close it: `now`, or
+ * `later`, once the work that comes before it is done.
+ */
 export function readyWhole(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
   who: Who,
   now: number,
-) {
-  if (!takenIn(item) || item.hold || wholeOf(p, item)?.back) return false;
+): "now" | "later" | undefined {
+  if (!takenIn(item) || item.hold || wholeOf(p, item)?.back) return undefined;
   const claimed = !!item.lease && Date.parse(item.lease.until) > now;
-  if (claimed && item.lease?.client !== who.client) return false;
-  return !blockedBy(item, items).length && agentMayClose(p, item, who, { claimed }).ok;
+  if (claimed && item.lease?.client !== who.client) return undefined;
+  if (!agentMayClose(p, item, who, { claimed }).ok) return undefined;
+  return blockedBy(item, items).length ? "later" : "now";
 }
 /**
  * The same for work where `who` is the agent the owner chose. `silent` says of a name that Hub
@@ -80,13 +112,25 @@ export function waitsWhere(
   const first = names.find((one) => !silent(one));
   if (first) return { kind: "reviewer", name: first };
   const whole = wholeOf(p, item);
-  if (whole) {
+  const named = namedOnly(p, item);
+  if (whole && !whole.open.length) {
     const claimed = !!item.lease && Date.parse(item.lease.until) > now;
-    if (whole.open.length || whole.back || claimed || item.hold || !takenIn(item)) return undefined;
+    if (whole.back || claimed || item.hold || !takenIn(item)) return undefined;
+    // Not even the owner can finish it before that.
+    if (blockedBy(item, items).length) return { kind: "work", name };
     if (!readyWhole(p, item, items, who, now)) return { kind: "owner", name };
+  } else if (named !== undefined) {
+    if (!takenIn(item)) return undefined;
+    const may = who.level === "delegated" && agentMayClose(p, item, who, { claimed: false }).ok;
+    if (may && !silent(name)) return { kind: "coordinator", name };
+    if (named !== name && silent(named)) return { kind: "silent", name: named };
+    if (named !== name && !ownWork(p, item, { ...who, agent: named, client: "" }))
+      return { kind: "reviewer", name: named };
+    return { kind: may ? "silent" : "owner", name };
   } else {
-    if (!open.length) return undefined;
-    const own = ledItself(p, item, name);
+    if (whole || !open.length) return undefined;
+    // What it filed and nobody has worked on it can't close either.
+    const own = ledItself(p, item, name) || filedAlone(p, item, who) !== undefined;
     const [other] = names;
     if (own && other) return { kind: "silent", name: other };
     // Where the owner checks more, an agent may be first with something small, and no more.
@@ -180,7 +224,8 @@ function atEnd(p: Project, { work, coordinator: name, at }: End, before: End[]):
     const who = { agent: name, client: "", level: work.level, shared: true, closer: name, kept };
     const verify = openOn(p, item).some(({ kind }) => kind === "verify");
     const waits = verify || waitsWhere(p, item, items, who, { now: at - 1, silent });
-    if (waits) out.set(item.id, { theirs: waits === true || onOwner(waits) });
+    if (waits && (waits === true || waits.kind !== "work"))
+      out.set(item.id, { theirs: waits === true || onOwner(waits) });
   }
   return out;
 }

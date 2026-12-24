@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { WorkInput } from "../packages/contracts/work";
 import { type AnswerInput, acceptAction } from "../packages/core/answers";
+import { closingHandoff } from "../packages/core/closing";
 import { ownersNow } from "../packages/core/coordinatorPage";
 import { type DetailsFrom, detailsSeen } from "../packages/core/detailsPage";
 import { focus } from "../packages/core/focus";
@@ -197,7 +198,8 @@ test("once a session ends, one place says what the coordinator finished and what
   expect(said.waits.map(({ itemId }) => itemId)).toEqual([own, open]);
   expect(needs(b).length).toBe(3);
   expect(resultWords(said)).toBe("Planner finished 2 issues, and 2 things wait for you.");
-  expect(stillWords(said)).toBe("2 open issues are left.");
+  // Those two are the ones that are still open, so they aren't told of twice.
+  expect(stillWords(said)).toBe("Nothing else in it is open.");
   expect(says(b)).toEqual([
     {
       note: "The work session ended",
@@ -224,6 +226,40 @@ test("once a session ends, one place says what the coordinator finished and what
   expect([lately(5), lately(4 + 7 * 24 - 1), lately(4 + 7 * 24 + 1)]).toEqual([1, 1, 0]);
   start();
   expect(result(b)).toBeUndefined();
+});
+
+test("what is on hold is told of, and what is left is counted besides all that", () => {
+  const { b, whole, ids, start } = away(5);
+  const [one = "", own = "", open = ""] = ids;
+  start();
+  send(b, one);
+  settle(b, one);
+  // Planner did this itself, so it is the owner's, and nobody has to look while it is on hold.
+  send(b, own, planner);
+  const hold = (id: string, by = planner) =>
+    b.act({ type: "hold", id, reason: "Wait for the shop" } as WorkInput, by);
+  hold(own);
+  b.state.now = later(5);
+  const both = () => {
+    const now = result(b) as SessionResult;
+    return `${resultWords(now)} ${stillWords(now)}`;
+  };
+  expect(both()).toBe(
+    "Planner finished 1 issue, and 1 issue is on hold. 3 open issues are left besides that.",
+  );
+  expect((result(b) as SessionResult).held.map(({ id }) => id)).toEqual([own]);
+  send(b, open);
+  b.act({ type: "ownerCheck", id: open, on: true } as WorkInput);
+  expect(both()).toBe(
+    "Planner finished 1 issue, 1 thing waits for you, and 1 issue is on hold. 2 open issues are left besides those.",
+  );
+  hold(whole, owner);
+  expect(both()).toContain(", 1 thing waits for you, and 1 issue and 1 epic are on hold.");
+  // Once it isn't on hold any more, it waits for the owner again.
+  for (const id of [own, whole]) b.act({ type: "unhold", id } as WorkInput);
+  expect(both()).toBe(
+    "Planner finished 1 issue, and 2 things wait for you. 2 open issues are left besides those.",
+  );
 });
 
 test("the Details move only for what shows of it, and say what the session has of its own", () => {
@@ -303,4 +339,31 @@ test("many reports count for the session only where they are about its work", ()
   expect(needs(b).find(({ kind }) => kind === "triage")).toMatchObject({ many: 5 });
   expect(inside).toMatchObject([{ many: 3 }]);
   expect(resultWords(found)).toBe("Planner didn't finish anything, and 3 things wait for you.");
+});
+
+test("the handoff is worked out when two pieces changed places in the session", () => {
+  const b = bench();
+  const step = (title: string, parent: string) =>
+    b.act({ type: "create", fields: { kind: "Subtask", title, parent } } as WorkInput);
+  const top = b.act(issue("Checkout"));
+  const cart = step("Cart", top);
+  const form = step("Form", cart);
+  const id = b.act({
+    type: "session",
+    action: {
+      ...{ type: "start", objectives: ["Finish it"], timeZone: "America/New_York" },
+      ...{ coordinator: null, length: { type: "minutes", minutes: 60 } },
+    },
+  } as WorkInput);
+  b.act({ type: "claim", id: cart, worker: { kind: "Agent", name: "Builder" } }, asBuilder);
+  b.act({ type: "progress", id: cart, note: "Half of it" } as WorkInput, asBuilder);
+  b.act({ type: "comment", id: form, note: "Later" } as WorkInput);
+  b.act({ type: "release", id: cart } as WorkInput, asBuilder);
+  b.move(form, { parent: top });
+  b.move(cart, { parent: form });
+  b.act(during({ type: "finish", id }));
+  const rows = closingHandoff(b.state.p, id, b.state.now)?.rows;
+  expect(
+    rows?.map(({ item, outcome, worker }) => [item.title, outcome, worker?.last.type]),
+  ).toEqual([["Cart", "released", "release"]]);
 });

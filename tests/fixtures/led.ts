@@ -69,4 +69,5 @@ export const only = (name = "Planner") =>
 export const row = (b: Bench, id: string, as: As) =>
   queueFor([b.state.p], as.agent ?? "", as.client, b.state.standard, +b.state.now, {
     full: true,
+    there: b.state.there,
   }).find((one) => one.id === id);

@@ -8,6 +8,7 @@ import { type Check, deliveryOf, nameOf, needName, picturesIn, sentBy } from "./
 import { checksAgain, handedWords, type OwnersNow } from "./coordinatorPage";
 import { passesOn, waitsOn as waitsNow } from "./coordinators";
 import { dayOf } from "./dates";
+import { reviewersOf } from "./focus";
 import type { SessionRow } from "./harness";
 import type { InboxRow, Opens } from "./inboxPage";
 import { yoursWords } from "./levelPage";
@@ -17,6 +18,8 @@ import { isPlan, takesPlans } from "./plans";
 import {
   agentMayClose,
   agentName,
+  didWork,
+  filedAlone,
   isSpot,
   ledItself,
   listed,
@@ -87,6 +90,7 @@ function begunOn(p: Project, ids: readonly string[]) {
   });
 }
 const lookOnly = "You can look, but you don't have to.";
+const done = ({ kind }: Item) => told(`Everything in this ${kind.toLowerCase()} is done.`);
 /** Finished work, with who sent it and the pictures that came with it. */
 function finishedWork(r: Request | undefined, who: string | undefined, end: string) {
   const pictures = r && picturesIn([r]);
@@ -100,21 +104,41 @@ const comes = (note: string, why: string, name: string): Comes => ({
 });
 const away = (name: string) => comes(`${name} isn't connected`, `${name} isn't connected`, name);
 const didIt = (name: string) => comes(`${name} did this itself`, `${name} did it itself`, name);
-/** The same for work that was an agent's to check and is the owner's by now, as `ownersNow` gives it (B138). */
+/** Whether everything in an epic or a milestone is done. */
+const allDone = (p: Project, item: Item) => wholeOf(p, item)?.open.length === 0;
+/**
+ * The same for work that was an agent's to check and is the owner's by now, as `ownersNow` gives it
+ * (B138), and what an epic with everything done waits for, as `wholesLater` does.
+ */
 export function ownersWhy(
-  { project: p, item, request, waits: { kind, name } }: OwnersNow,
+  { project: p, item, request, waits: { kind, name } }: Omit<OwnersNow, "id">,
   standard: Standard,
 ): Comes {
+  const { items } = workspace(p);
+  if (kind === "work") {
+    const all = blockedBy(item, items);
+    const first =
+      all.length > 3 ? `${all.length} other issues` : listed(all.map((id) => nameOf(p, id)));
+    const says = `It can't be finished before ${first} ${all.length === 1 ? "is" : "are"}.`;
+    return { note: `Waiting for ${first}`, says: told(says) };
+  }
   if (kind === "silent") return away(name);
   if (kind === "ended")
     return comes("The work session ended", `the work session with ${name} has ended`, name);
-  if (request) {
-    if (ledItself(p, item, name)) return didIt(name);
-  } else if (
-    wholeOf(p, item)?.done.some(({ by }) => by?.agent === name) &&
-    !othersPart(p, item, { agent: name, client: "" })
-  )
-    return comes(`${name} did this itself`, `${name} did the work in it itself`, name);
+  const agent = whoAt(p, item, items, standard, { agent: name, client: "" });
+  if (!request && allDone(p, item)) {
+    if (wholeOf(p, item)?.done.some(({ by }) => by?.agent === name) && !othersPart(p, item, agent))
+      return comes(`${name} did this itself`, `${name} did the work in it itself`, name);
+  } else {
+    if (ledItself(p, item, name) || (!request && didWork(p, item, agent))) return didIt(name);
+    const alone = filedAlone(p, item, agent);
+    if (alone)
+      return comes(
+        `${name} ${alone} this itself`,
+        `${name} ${alone} it itself and no other agent has worked on it`,
+        name,
+      );
+  }
   return { note: "Yours to check", says: told(yoursWords(p, item, standard)) };
 }
 /**
@@ -221,11 +245,13 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
       if (check?.requirements.length) return checkIs(p, check);
       return r ? requestIs(p, r, now) : finishedWork(r, undefined, " to check");
     }
-    // From before there were requests, so all Hub has is who worked on it.
+    // Nobody asked for this check, so all Hub has is who worked on it.
     case "review": {
-      const { requester } = opens.row;
+      const { requester, project: p, item, waits } = opens.row;
       const who = requester && requester !== "Owner" ? agentName(requester) : undefined;
-      return finishedWork(undefined, who, " to check");
+      if (!item || !waits) return finishedWork(undefined, who, " to check");
+      const { says } = ownersWhy({ ...opens.row, item, reviewer: "", waits }, now.standard);
+      return both(allDone(p, item) ? done(item) : finishedWork(undefined, who, " to check"), says);
     }
     // Another agent has it, unless nobody comes for it or it is the owner's to check by now.
     case "agents": {
@@ -234,13 +260,8 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
       const who = r ? senderOf(p, r) : requester ? agentName(requester) : undefined;
       if (waits) {
         const { says } = ownersWhy({ ...row, waits }, now.standard);
-        const whole = !r && wholeOf(p, item);
-        return both(
-          whole
-            ? told(`Everything in this ${item.kind.toLowerCase()} is done.`)
-            : finishedWork(r, who, " to check"),
-          says,
-        );
+        const whole = waits.kind === "work" || (!r && allDone(p, item));
+        return both(whole ? done(item) : finishedWork(r, who, " to check"), says);
       }
       const next = checkerNow(p, item, now);
       if (why === "held" || (next && item.hold)) return finishedWork(r, who, ", on hold");
@@ -440,18 +461,37 @@ export const handoffNext = (p: Project, on: string): Told =>
   told(`${nameOf(p, on)} leaves the Inbox once somebody works on it or changes it.`);
 export const revisitNext = ({ title }: Pick<Project, "title">): Told =>
   told(`${title} stays in the Inbox until you set another date.`, title);
-/** Work that waits for one agent's check. Who comes after that is in the line above its title. */
-export const reviewerNext = (p: Project, on: string, reviewer: string): Told =>
-  told(
-    `${reviewer} is checking this. If that takes too long, open ${nameOf(p, on)} and approve it or send it back yourself.`,
-    reviewer,
-  );
+/**
+ * Work that waits for one agent's check. Who comes after that is in the line above its title, and so
+ * is who has it where that isn't the agent the work names.
+ */
+export function reviewerNext(p: Project, on: string, reviewer: string): Told {
+  const item = workspace(p).items.get(on);
+  return !item || itNames(item, reviewer)
+    ? told(
+        `${reviewer} is checking this. If that takes too long, open ${nameOf(p, on)} and approve it or send it back yourself.`,
+        reviewer,
+      )
+    : told(`Open ${nameOf(p, on)} if you want to approve it or send it back yourself.`);
+}
+/** The same in a few words, for its row. */
+export const reviewerNote = (item: Item, reviewer: string) =>
+  itNames(item, reviewer) ? `${reviewer} is checking this` : `Waiting for ${reviewer}`;
+/** Whether an agent is the one the work names, and does not have it in the place of that one. */
+function itNames(item: Item, reviewer: string) {
+  const names = reviewersOf(item);
+  return !names.length || names.includes(reviewer);
+}
 /**
  * Work that is the owner's and has no check to answer (B138): an epic or a milestone with everything
- * done, which is finished where it stands.
+ * done, which is finished where it stands. `later` is while other work comes before it.
  */
-export const wholeSelf = (p: Project, on: string): Told =>
-  told(`Open ${nameOf(p, on)}, and set it to done if it's right.`);
+export const wholeSelf = (p: Project, on: string, later = false): Told =>
+  told(
+    later
+      ? `Nobody has to do anything about ${nameOf(p, on)} until then.`
+      : `Open ${nameOf(p, on)}, and set it to done if it's right.`,
+  );
 
 /**
  * Accepting a new requirement or a change to one. `same` is whether the owner says that only the

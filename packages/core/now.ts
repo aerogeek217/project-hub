@@ -3,11 +3,11 @@ import type { Activity } from "../contracts/clients";
 import type { DroppedNote } from "../contracts/context";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
-import type { Item } from "../contracts/work";
+import type { Item, ReviewSetting } from "../contracts/work";
 import { ranOut } from "./assignments";
 import { type OwnerRow, ownerRows } from "./attention";
 import { picturesIn, sinceWords } from "./checks";
-import type { OwnersNow } from "./coordinatorPage";
+import { type OwnersNow, wholesLater } from "./coordinatorPage";
 import {
   holdWords,
   inAgentReview,
@@ -25,6 +25,7 @@ import { type RequirementView, requirementKey } from "./requirements";
 import { facts, type Heard, type Rollup, rollupOf, shownUnder } from "./rollup";
 import { portfolioRow } from "./table";
 import { ownerOf } from "./tiers";
+import type { There } from "./trail";
 import { gathered, type TriageRow, triageRows } from "./triagePage";
 import { localDay } from "./work";
 
@@ -110,11 +111,45 @@ export type NeedsInput = {
   discussions?: DiscussionsWaiting;
   /** Finished work that was an agent's to check and is the owner's by now, as `ownersNow` has it. */
   owners?: OwnersNow[];
+  /** How much the owner checks by default, once that is known. */
+  standard?: ReviewSetting | undefined;
+  /** Who with full access Hub has heard from, once that is known. */
+  there?: There | undefined;
 };
-/** Those of it that have no row for having been handed to a person, which counts already. */
-export function withoutHanded(owners: OwnersNow[], rows: OwnerRow[]) {
+/**
+ * What is the owner's, each piece of work once (B138). What was handed to a person has its row for
+ * that. What is in Review without a check has the row of any such review, which says why it is
+ * theirs, whether or not that was one before. And an epic that other work comes before isn't theirs
+ * yet, wherever somebody moved it: those are `later`.
+ */
+export function ownersOnce(
+  input: Pick<NeedsInput, "projects" | "owners" | "standard" | "there">,
+  rows: OwnerRow[],
+  now: number,
+) {
+  const later = wholesLater(input.projects, { review: input.standard, now }, input.there);
+  const notYet = new Set(later.map(({ item }) => item.id));
   const handed = new Set(rows.flatMap((r) => (r.kind === "handoff" ? [r.item?.id] : [])));
-  return owners.filter(({ item }) => !handed.has(item.id));
+  const all = (input.owners ?? []).filter(({ item }) => !handed.has(item.id));
+  const inReview = ({ item, request }: OwnersNow) => item.stage === "Review" && !request;
+  const why = new Map(all.filter(inReview).map((r) => [r.item.id, r]));
+  const owner = rows.flatMap((r) => {
+    if (r.kind !== "review" || !r.item) return [r];
+    if (notYet.has(r.item.id)) return [];
+    const waits = why.get(r.item.id)?.waits;
+    why.delete(r.item.id);
+    return [waits ? { ...r, waits } : r];
+  });
+  const more = [...why.values()].map(
+    ({ reviewer: _reviewer, item, ...r }): OwnerRow => ({
+      ...r,
+      item,
+      kind: "review",
+      title: item.title,
+      line: `Review ${item.title}`,
+    }),
+  );
+  return { owner: [...owner, ...more], owners: all.filter((r) => !inReview(r)), later };
 }
 
 const firstLine = (text: string | undefined) =>
@@ -152,7 +187,12 @@ const oldest = (a: NeedRow, b: NeedRow) =>
 export function needsYou(input: NeedsInput): NeedRow[] {
   const { projects } = input;
   const byId = new Map(projects.map((p) => [p.id, p]));
-  const owner = input.owner ?? ownerRows(projects, new Date(input.now ?? Date.now()));
+  const now = input.now ?? Date.now();
+  const { owner, owners } = ownersOnce(
+    input,
+    input.owner ?? ownerRows(projects, new Date(now)),
+    now,
+  );
   const approvals: NeedRow[] = (input.pending ?? []).map((r) => ({
     kind: "approve",
     id: r.id,
@@ -203,7 +243,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
   const triage = gathered(
     input.triage ??
       triageRows(projects, {
-        standard: { review: undefined, now: input.now ?? Date.now() },
+        standard: { review: undefined, now },
         there: undefined,
       }),
   ).map((row): NeedRow => {
@@ -254,7 +294,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     who: w.who,
     since: Date.parse(w.since),
   }));
-  const theirs = withoutHanded(input.owners ?? [], owner).map(
+  const theirs = owners.map(
     (r): NeedRow => ({
       kind: "review",
       id: r.id,

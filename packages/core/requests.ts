@@ -470,7 +470,7 @@ export function ownWork(p: Project, item: Item, who: Who) {
   return didWork(p, item, who) || filedAlone(p, item, who) !== undefined;
 }
 /** The same as `aloneOn`, but for work somebody has delivered where the owner chose who closes it. */
-const filedAlone = (p: Project, item: Item, who: Who) =>
+export const filedAlone = (p: Project, item: Item, who: Who) =>
   led(who) && (roundOf(p, item.id).last || othersPart(p, item, who))
     ? undefined
     : aloneOn(p, item, who);

@@ -299,7 +299,7 @@ function Content({
     const left = leftWaiting(projects, { standard: review, coordinator, now });
     const owners = ownersNow(projects, { standard: review, there, now });
     const triage = entry ? [entry] : [];
-    const rows = inboxRows({ projects, triage, left, owners, standard: review, now });
+    const rows = inboxRows({ projects, triage, left, owners, standard: review, there, now });
     return waitsOn(rows, item.id, { standard, there });
   }, [project, item, entry, prefs.review, standard, there, coordinator, now]);
   // A field that saves is off for a moment, and a button can be gone after it: the focus stays here.

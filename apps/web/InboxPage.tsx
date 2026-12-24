@@ -50,7 +50,7 @@ import {
   triageId,
   undoneWords,
 } from "../../packages/core/triagePage";
-import { cameWhy, ownersWhy, whatItIs } from "../../packages/core/whatNext";
+import { cameWhy, ownersWhy, reviewerNote, whatItIs } from "../../packages/core/whatNext";
 import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCheck";
 import { localDay, workspace } from "../../packages/core/work";
 import { Slots } from "./AnswerForm";
@@ -282,12 +282,13 @@ export function InboxPage({
         left,
         owners,
         standard,
+        there,
         now,
         open: openId,
       }),
     [
       ...[projects, owner, triage, pending, drops, sessions, discussions, left, owners],
-      ...[standard, now, openId],
+      ...[standard, there, now, openId],
     ],
   );
   /** Whether the owner answered it in this window, and it isn't undone. */
@@ -731,11 +732,17 @@ export function InboxPage({
       if (!item || !request || more.length || check?.requirements.length) return undefined;
       return cameWhy(project, item, request, stands)?.note;
     }
+    if (own?.opens.pane === "review") {
+      const { row } = own.opens;
+      const { item, waits } = row;
+      if (item && waits)
+        return ownersWhy({ ...row, item, waits, reviewer: "" }, stands.standard).note;
+    }
     if (own?.opens.pane === "agents") {
       const { project, item, request, reviewer } = own.opens.row;
       const { why, waits } = own.opens;
       if (waits) return ownersWhy({ ...own.opens.row, waits }, stands.standard).note;
-      if (!request || !forCoordinator(request)) return `${reviewer} is checking this`;
+      if (!request || !forCoordinator(request)) return reviewerNote(item, reviewer);
       return waitLine(project, item, why, stands.standard);
     }
     const entry =

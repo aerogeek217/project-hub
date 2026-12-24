@@ -1,0 +1,357 @@
+import { expect, test } from "vitest";
+import type { WorkInput } from "../packages/contracts/work";
+import { leftWaiting, ownersNow } from "../packages/core/coordinatorPage";
+import { agentSays, waitsSays } from "../packages/core/coordinators";
+import { inboxRows } from "../packages/core/inboxPage";
+import { amount, needsYou } from "../packages/core/now";
+import { openOn } from "../packages/core/requests";
+import {
+  ownersWhy,
+  reviewerNext,
+  reviewerNote,
+  whatItIs,
+  wholeSelf,
+} from "../packages/core/whatNext";
+import { workspace } from "../packages/core/work";
+import {
+  type Bench,
+  back,
+  choose,
+  close,
+  epic,
+  here,
+  later,
+  led,
+  planner,
+  row,
+  send,
+  session,
+  third,
+  why,
+} from "./fixtures/led";
+import { type As, asBuilder, bench, builder, issue } from "./fixtures/requirements";
+
+/*
+ * Finished work is always somebody's, and counted once when it is the owner's (B138, W25): work that
+ * was moved to Review by hand, and epics that other work comes before. Synthetic projects in memory
+ * only.
+ */
+/** What the Inbox has of some work, how many things wait for the owner, and whether it says why. */
+function inbox(b: Bench, id: string) {
+  const projects = [b.state.p];
+  const { there, standard: review } = b.state;
+  const now = +b.state.now;
+  const input = {
+    projects,
+    now,
+    standard: review,
+    there,
+    owners: ownersNow(projects, { standard: review, there, now }),
+    left: leftWaiting(projects, { standard: review, coordinator: true, now }),
+  };
+  const rows = inboxRows(input);
+  const waits = needsYou(input);
+  // The rows and every count of them are the same.
+  expect(rows.filter((r) => !r.look).map((r) => r.id)).toEqual(waits.map((r) => r.id));
+  const goes = { standard: { review, now }, there };
+  return {
+    count: amount(waits),
+    rows: rows
+      .filter(({ itemId }) => itemId === id)
+      .map(({ opens, look }) => {
+        const says = whatItIs(opens, goes).text;
+        const { pane } = opens;
+        if (opens.pane === "review" && opens.row.item && opens.row.waits) {
+          const { item, waits } = opens.row;
+          const of = { ...opens.row, item, waits, reviewer: "" };
+          return { pane, look, says, note: ownersWhy(of, goes.standard).note };
+        }
+        if (opens.pane !== "agents") return { pane, look, says };
+        const { row: r, waits } = opens;
+        const note = waits
+          ? ownersWhy({ ...r, waits }, goes.standard).note
+          : reviewerNote(r.item, r.reviewer);
+        return { pane, look, says, note };
+      }),
+  };
+}
+const asks = (name: string) => ({ reviewer: { kind: "Agent", name } });
+const says = (b: Bench, id: string, as: As) => {
+  const review = row(b, id, as)?.review;
+  return review && "says" in review ? review.says : undefined;
+};
+/** What `inspect` tells an agent about some work. */
+const inspected = (b: Bench, id: string, { agent = "", client }: As) =>
+  agentSays(
+    b.state.p,
+    b.item(id),
+    workspace(b.state.p).items,
+    { review: b.state.standard, now: +b.state.now },
+    { agent, client, full: true, now: +b.state.now, there: b.state.there },
+  );
+/** A piece of an epic that one agent did and Planner, or the owner, closed. */
+function piece(b: Bench, parent: string, by: As = asBuilder) {
+  const id = b.act(issue("Piece", { parent }));
+  send(b, id, by);
+  b.act({ type: "close", id, request: openOn(b.state.p, id)[0]?.id } as WorkInput);
+  return id;
+}
+/** An agent moves work to Review and names another to check it, and asks nobody. */
+const byHand = (b: Bench, id: string, reviewer: string, by: As = asBuilder) =>
+  b.move(id, { stage: "Review", worker: builder, ...asks(reviewer) }, by);
+
+test("a finished epic that was moved to Review is one row and counted once, with the reason", () => {
+  const b = led();
+  const [own = "", other = ""] = ["Sound", "Case"].map((title) => b.act(epic(title)));
+  piece(b, own, planner);
+  piece(b, other);
+  const itself =
+    "Everything in this epic is done. It comes to you because Planner did the work in it itself.";
+  expect(inbox(b, own)).toMatchObject({ count: 1, rows: [{ pane: "agents", says: itself }] });
+  for (const id of [own, other]) b.move(id, { stage: "Review" });
+  expect(inbox(b, own).rows).toEqual([
+    { pane: "review", look: undefined, says: itself, note: "Planner did this itself" },
+  ]);
+  // Planner may still close the other one, which was the owner's to look at before as well.
+  expect(inbox(b, own).count).toBe(2);
+  b.state.there = here("Third");
+  expect(inbox(b, other)).toEqual({
+    count: 2,
+    rows: [
+      {
+        ...{ pane: "review", look: undefined, note: "Planner isn't connected" },
+        says: "Everything in this epic is done. It comes to you because Planner isn't connected.",
+      },
+    ],
+  });
+  b.act({ type: "close", id: own } as WorkInput);
+  expect(inbox(b, own)).toEqual({ count: 1, rows: [] });
+});
+
+test("a finished epic that waits for other work is nobody's until that is done", () => {
+  const b = led();
+  const first = b.act(issue("Order the parts"));
+  const [did = "", left = ""] = ["Sound", "Case"].map((title) => b.act(epic(title)));
+  piece(b, did, planner);
+  piece(b, left);
+  for (const id of [did, left]) b.move(id, { dependencies: [first] });
+  const waiting = {
+    count: 0,
+    rows: [
+      {
+        ...{ pane: "agents", look: true, note: "Waiting for PS-1" },
+        says: "Everything in this epic is done. It can't be finished before PS-1 is.",
+      },
+    ],
+  };
+  expect([inbox(b, did), inbox(b, left)]).toEqual([waiting, waiting]);
+  // It is so for the owner as well.
+  expect(() => b.act({ type: "close", id: did } as WorkInput)).toThrow();
+  expect(wholeSelf(b.state.p, did, true).text).toBe(
+    "Nobody has to do anything about PS-2 until then.",
+  );
+  // Planner hears it both ways, for the one it may close.
+  const told =
+    "Everything under PS-3 is done, but it waits for PS-1. Close it once that is done, and do nothing about it until then.";
+  expect(says(b, left, planner)).toBe(told);
+  expect(inspected(b, left, planner)).toBe(told);
+  expect(says(b, did, planner)).toBeUndefined();
+  expect(() => close(b, left, planner)).toThrow();
+  // Nor is it the owner's once somebody has moved it to Review, or while Planner is away.
+  b.move(first, { stage: "Done" });
+  b.move(did, { stage: "Review" });
+  expect(inbox(b, did)).toMatchObject({ count: 1, rows: [{ pane: "review" }] });
+  b.move(first, { stage: "Doing" });
+  expect(inbox(b, did)).toEqual(waiting);
+  b.state.there = here("Third");
+  expect(inbox(b, left)).toEqual(waiting);
+  const second = b.act(issue("Pay for them"));
+  b.move(left, { dependencies: [first, second] });
+  expect(inbox(b, left).rows).toMatchObject([
+    {
+      note: "Waiting for PS-1 and PS-6",
+      says: "Everything in this epic is done. It can't be finished before PS-1 and PS-6 are.",
+    },
+  ]);
+  const more = ["Unpack", "Sort"].map((title) => b.act(issue(title)));
+  b.move(left, { dependencies: [first, second, ...more] });
+  expect(inbox(b, left).rows).toMatchObject([{ note: "Waiting for 4 other issues" }]);
+  b.move(left, { dependencies: [first] });
+
+  b.state.there = here("Planner");
+  b.move(first, { stage: "Done" });
+  expect(inbox(b, did)).toMatchObject({ count: 1, rows: [{ note: "Planner did this itself" }] });
+  expect(inbox(b, left).rows).toEqual([]);
+  expect(says(b, left, planner)).toMatch(/^Everything under PS-3 is done\. Check it as a whole/);
+  close(b, left, planner);
+  expect(b.item(left).stage).toBe("Done");
+});
+
+test("where nobody was chosen, an epic that waits for other work stays as it was", () => {
+  const b = bench();
+  const first = b.act(issue("Order the parts"));
+  const whole = b.act(epic("Sound"));
+  piece(b, whole);
+  b.move(whole, { dependencies: [first] });
+  expect(inbox(b, whole)).toEqual({ count: 0, rows: [] });
+  b.move(first, { stage: "Done" });
+  b.move(whole, { stage: "Review" });
+  b.move(first, { stage: "Doing" });
+  expect(inbox(b, whole)).toMatchObject({ count: 1, rows: [{ pane: "review" }] });
+});
+
+test("work moved to Review by hand is the coordinator's while it is there", () => {
+  const b = led();
+  b.state.there = here("Planner", "Flight");
+  const id = b.act(issue("Wire the jack"));
+  byHand(b, id, "Flight");
+  expect(openOn(b.state.p, id)).toEqual([]);
+  expect(inbox(b, id)).toEqual({
+    count: 0,
+    rows: [
+      {
+        ...{ pane: "agents", look: true, note: "Waiting for Planner" },
+        says: "Finished work from Builder. Planner will check it.",
+      },
+    ],
+  });
+  expect(reviewerNext(b.state.p, id, "Planner").text).toBe(
+    "Open PS-1 if you want to approve it or send it back yourself.",
+  );
+  const flight: As = { client: "f/fly", agent: "Flight", full: true };
+  expect(says(b, id, planner)).toBe(waitsSays.unasked);
+  expect(inspected(b, id, planner)).toBe(waitsSays.unasked);
+  expect(says(b, id, flight)).toBeUndefined();
+  // What it is told works.
+  const { p } = b.state;
+  b.state.p = { ...p, id: crypto.randomUUID() };
+  back(b, id, planner);
+  expect(b.item(id).stage).toBe("Doing");
+  b.state.p = { ...p, id: crypto.randomUUID() };
+  close(b, id, planner);
+  expect(b.item(id).stage).toBe("Done");
+  b.state.p = p;
+
+  // Without Planner it is Flight's, which can only pass it on.
+  b.state.there = here("Flight");
+  expect(says(b, id, flight)).toBe(waitsSays.named);
+  expect(inbox(b, id)).toEqual({
+    count: 0,
+    rows: [
+      {
+        ...{ pane: "agents", look: true, note: "Flight is checking this" },
+        says: "Finished work from Builder. Flight will check it, and then it comes to you.",
+      },
+    ],
+  });
+  expect(why(() => close(b, id, flight))).toMatch(/Planner/);
+  b.move(id, { reviewer: null }, flight);
+  expect(inbox(b, id)).toMatchObject({ count: 1, rows: [{ pane: "review" }] });
+});
+
+test("work moved to Review by hand for an agent that isn't there is the owner's, and counted", () => {
+  const b = led("checkpoints");
+  const id = b.act(issue("Wire the jack"));
+  byHand(b, id, "Flight");
+  const away = {
+    count: 1,
+    rows: [
+      {
+        ...{ pane: "review", look: undefined, note: "Flight isn't connected" },
+        says: "Finished work from Builder to check. It comes to you because Flight isn't connected.",
+      },
+    ],
+  };
+  expect(inbox(b, id)).toEqual(away);
+  expect([planner, third].map((as) => says(b, id, as))).toEqual([undefined, undefined]);
+  // The same where agents check each other's work, once Planner is away or did it.
+  b.act(choose(undefined, "delegated"));
+  expect(inbox(b, id)).toMatchObject({ count: 0, rows: [{ note: "Waiting for Planner" }] });
+  b.state.there = here("Third");
+  expect(inbox(b, id)).toEqual(away);
+  b.state.there = here("Planner", "Third");
+  const own = b.act(issue("Trim the oscillator"));
+  b.act({ type: "claim", id: own, worker: { kind: "Agent", name: "Planner" } }, planner);
+  b.move(own, { stage: "Review", ...asks("Planner") }, planner);
+  b.act({ type: "release", id: own } as WorkInput, planner);
+  expect(inbox(b, own)).toEqual({
+    count: 1,
+    rows: [
+      {
+        ...{ pane: "review", look: undefined, note: "Planner did this itself" },
+        says: "Finished work from Planner to check. It comes to you because Planner did it itself.",
+      },
+    ],
+  });
+  // What Planner filed and nobody has worked on it can't close either, and it says so.
+  const filed = b.act(issue("Paint the case"), planner);
+  b.move(filed, { stage: "Review", ...asks("Planner") });
+  expect(inbox(b, filed).rows).toMatchObject([
+    {
+      note: "Planner filed this itself",
+      says: "Finished work to check. It comes to you because Planner filed it itself and no other agent has worked on it.",
+    },
+  ]);
+});
+
+test("without a chosen coordinator, another agent that may finish it has it, or else the owner", () => {
+  const b = bench();
+  const flight: As = { client: "f/fly", agent: "Flight", full: true };
+  b.act(choose(undefined, "delegated"));
+  b.state.there = here("Flight", "Third");
+  const id = b.act(issue("Wire the jack"));
+  byHand(b, id, "Flight");
+  const checking = {
+    count: 0,
+    rows: [
+      {
+        ...{ pane: "agents", look: true, note: "Flight is checking this" },
+        says: "Finished work from Builder. You can look, but you don't have to.",
+      },
+    ],
+  };
+  expect(inbox(b, id)).toEqual(checking);
+  expect([flight, third].map((as) => says(b, id, as))).toEqual([waitsSays.unasked, undefined]);
+  // Nobody is called away while Hub doesn't know who is there.
+  b.state.there = undefined;
+  expect(inbox(b, id)).toEqual(checking);
+  b.state.there = here("Third");
+  expect(inbox(b, id)).toMatchObject({ count: 0, rows: [{ note: "Waiting for a coordinator" }] });
+  expect(says(b, id, third)).toBe(waitsSays.unasked);
+  // The one that did it has nothing to check.
+  b.state.there = here("Builder");
+  expect(says(b, id, { ...asBuilder, full: true })).toBeUndefined();
+  const away = { note: "Flight isn't connected" };
+  expect(inbox(b, id)).toMatchObject({ count: 1, rows: [away] });
+  // Where the owner checks more, no other agent finishes it.
+  b.act(choose(undefined, "checkpoints"));
+  b.state.there = here("Third");
+  expect(inbox(b, id)).toMatchObject({ count: 1, rows: [away] });
+  expect(says(b, id, third)).toBeUndefined();
+  // And on hold it waits for that, as before.
+  b.act({ type: "hold", id, reason: "Wait for the part" } as WorkInput);
+  expect(inbox(b, id)).toMatchObject({ count: 0, rows: [{ look: true }] });
+});
+
+test("what a session left with the owner stays theirs, also when it was moved by hand", () => {
+  const b = bench();
+  b.state.coordinator = true;
+  const id = b.act(issue("Wire the jack"));
+  b.act(session([id], "checkpoints", "Planner"));
+  b.state.there = here("Planner");
+  byHand(b, id, "Flight");
+  expect(inbox(b, id)).toMatchObject({ count: 1, rows: [{ note: "Flight isn't connected" }] });
+  b.state.now = later(5);
+  b.act(choose("Third", "delegated"));
+  b.state.there = here("Third");
+  expect(inbox(b, id)).toEqual({
+    count: 1,
+    rows: [
+      {
+        ...{ pane: "review", look: undefined, note: "The work session ended" },
+        says: "Finished work from Builder to check. It comes to you because the work session with Planner has ended.",
+      },
+    ],
+  });
+  expect(says(b, id, third)).toBeUndefined();
+});

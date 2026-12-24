@@ -8,6 +8,7 @@ import { listed, type Request, requests } from "./requests";
 import { requirementKey } from "./requirements";
 import { isTop } from "./rollup";
 import { agentTasks } from "./tiers";
+import type { WaitsOn } from "./waits";
 import { partsOf } from "./wholeCheck";
 import { revisit, workspace } from "./work";
 
@@ -34,6 +35,8 @@ export type OwnerRow = {
   since: string | null;
   /** One line of consequence or context. */
   line: string;
+  /** Why work in Review is the owner's by now, as `ownersNow` has it, once `ownersOnce` put that here (B138). */
+  waits?: WaitsOn;
 };
 
 /**

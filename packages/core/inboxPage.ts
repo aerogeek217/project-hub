@@ -2,7 +2,6 @@ import type { Project } from "../contracts";
 import type { DroppedNote } from "../contracts/context";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
-import type { ReviewSetting } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
 import { landed } from "./blockers";
 import {
@@ -12,14 +11,14 @@ import {
   type SpotCheckRow,
   spotChecks,
 } from "./checks";
-import type { LeftWaiting, LeftWhy } from "./coordinatorPage";
+import { checkerOf, type LeftWaiting, type LeftWhy, type OwnersNow } from "./coordinatorPage";
 import { forNextUp } from "./focus";
 import type { SessionRow } from "./harness";
 import { planWaits, type Standard } from "./levels";
-import { amount, type NeedKind, type NeedsInput, sessionWork, withoutHanded } from "./now";
+import { amount, type NeedKind, type NeedsInput, ownersOnce, sessionWork } from "./now";
 import { isPlan } from "./plans";
 import { facts } from "./rollup";
-import { waitsAbove } from "./trail";
+import { type There, waitsAbove } from "./trail";
 import {
   type EntryRow,
   type GroupRow,
@@ -54,7 +53,8 @@ export type Opens =
   | { pane: "note"; note: DroppedNote }
   /**
    * Work an agent reviews, and why the owner may want to look when nobody has come for it (B63).
-   * `waits` is why it is theirs by now, where they chose who closes work, and then it counts (B138).
+   * `waits` is why it is theirs by now, where they chose who closes work, and then it counts, or
+   * that other work comes before it (B138).
    */
   | { pane: "agents"; row: AgentReviewRow; why?: LeftWhy; waits?: WaitsOn }
   | { pane: "spot"; row: SpotCheckRow };
@@ -123,8 +123,6 @@ export type InboxRow = {
 
 export type InboxInput = NeedsInput & {
   now: number;
-  /** How much the owner checks by default, once that is known. */
-  standard?: ReviewSetting | undefined;
   /** Finished work no coordinator has come for, as `leftWaiting` gives it. */
   left?: LeftWaiting[];
   /** The row that is open now: a spot check stays past its two weeks for as long as it is. */
@@ -135,6 +133,9 @@ type Read = {
     InboxInput[K]
   >;
 } & {
+  /** Finished epics that other work comes before. */
+  later: OwnersNow[];
+  there: There | undefined;
   projects: Project[];
   byId: ReadonlyMap<string, Project>;
   owner: OwnerRow[];
@@ -402,14 +403,19 @@ const looks = {
   // Those nobody has come for say so.
   agents: (read) => {
     const whys = new Map(read.left.map(({ request, why }) => [request.id, why]));
-    const theirs = new Set(read.owners.map(({ item }) => item.id));
+    const theirs = new Set([
+      ...[...read.owners, ...read.later].map(({ item }) => item.id),
+      ...of(read, "review").map(({ item }) => item?.id),
+    ]);
     return agentReviews(read.projects)
       .filter(({ item }) => !theirs.has(item.id))
       .map((r) => {
         const why = whys.get(r.request?.id ?? "");
-        return agentsRow(read, r, why ? { why } : {});
+        return agentsRow(read, { ...r, reviewer: checkerOf(r, read) }, why ? { why } : {});
       });
   },
+  // Not even the owner can finish these yet.
+  later: (read) => read.later.map(({ waits, ...r }) => agentsRow(read, r, { waits })),
   // Spot checks have a tab and a line on Agents, and leave after two weeks.
   spot: ({ projects, now, open }) =>
     spotChecks(projects, now, open).map((r) =>
@@ -436,7 +442,7 @@ const looks = {
 export function inboxRows(input: InboxInput): InboxRow[] {
   const { projects, now } = input;
   const standard = { review: input.standard, now };
-  const owner = input.owner ?? ownerRows(projects, new Date(now));
+  const once = ownersOnce(input, input.owner ?? ownerRows(projects, new Date(now)), now);
   const needed = new Map<string, ReadonlySet<string>>();
   const read: Read = {
     projects,
@@ -444,14 +450,14 @@ export function inboxRows(input: InboxInput): InboxRow[] {
     standard,
     open: input.open,
     byId: new Map(projects.map((p) => [p.id, p])),
-    owner,
+    ...once,
+    there: input.there,
     triage: input.triage ?? triageRows(projects, { standard, there: undefined }),
     pending: input.pending ?? [],
     drops: input.drops ?? [],
     sessions: input.sessions ?? [],
     discussions: input.discussions ?? [],
     left: input.left ?? [],
-    owners: withoutHanded(input.owners ?? [], owner),
     holdsUp: (p, items) => {
       const first = needed.get(p.id) ?? neededFirst(p, now);
       needed.set(p.id, first);

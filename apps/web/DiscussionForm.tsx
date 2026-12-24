@@ -151,6 +151,7 @@ export function WriteForm({
   save,
   cancel,
   draft,
+  chosen,
   typed,
   missed,
   children,
@@ -162,6 +163,8 @@ export function WriteForm({
   cancel?: () => void;
   /** The name to keep what is typed under, until it is saved or cancelled. */
   draft?: string;
+  /** What was chosen for it by anything but a field of its own, such as a button for a length. */
+  chosen?: string;
   /** Told of each change. */
   typed?: () => void;
   /** Told why it was refused when the owner has gone on, and no form is there to say it. */
@@ -192,6 +195,13 @@ export function WriteForm({
       if (!draft) forget(name);
     };
   }, [name, draft]);
+  // A refusal is about what was sent, not about what is chosen now.
+  const had = useRef(chosen);
+  useEffect(() => {
+    if (had.current === chosen) return;
+    had.current = chosen;
+    if (sends.get(name)?.error) set({ error: "" });
+  });
   // Also once it was saved, for whatever was typed while it was on its way.
   useLayoutEffect(() => {
     if (turn) form.current?.reset();
@@ -203,7 +213,7 @@ export function WriteForm({
       className="work-form discussion-form"
       aria-label={label}
       onInput={() => {
-        // A refusal is about what was sent, not about what is typed now.
+        // Nor is it about what is typed now.
         if (error) set({ error: "" });
         if (form.current) pin(form.current);
         keep();

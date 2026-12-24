@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { Item, ReviewSetting } from "../contracts/work";
 import type { AgentReviewRow } from "./checks";
 import { requestRowId, sentBy } from "./checks";
-import { asksFor, goesToCoordinator, waitsOn } from "./coordinators";
+import { asksFor, goesToCoordinator, namedGoes, waitsOn } from "./coordinators";
 import { itemKeys } from "./keys";
 import { closesItself, heard, noAgent, type Standard, whoAt } from "./levels";
 import {
@@ -20,7 +20,7 @@ import { returnsToTell } from "./returns";
 import { wholeOf } from "./rounds";
 import { agentTasks } from "./tiers";
 import type { There } from "./trail";
-import { onOwner, type WaitsOn } from "./waits";
+import { onOwner, reviewSince, type WaitsOn } from "./waits";
 import { workspace } from "./work";
 
 /*
@@ -78,10 +78,27 @@ export function leftWaiting(
 }
 /** Finished work only the owner can go on with, though no check of their own is open on it. */
 export type OwnersNow = AgentReviewRow & { waits: WaitsOn };
+function rowOf(project: Project, item: Item, waits: WaitsOn): OwnersNow {
+  const request = openOn(project, item).find(isCheck);
+  const key = itemKeys(project).get(item.id);
+  const { done, settled } = wholeOf(project, item) ?? {};
+  return {
+    id: requestRowId(project, request?.id ?? item.id),
+    project,
+    item,
+    ...(key ? { key } : {}),
+    ...(request ? { request } : {}),
+    reviewer: waits.name,
+    requester: request ? sentBy(project, request) : done ? null : (item.worker?.name ?? null),
+    since: request?.at ?? settled ?? reviewSince(project).get(item.id) ?? null,
+    waits,
+  };
+}
 /**
  * What waits for the agent the owner chose to close work, or for one it was to ask first, and is
  * the owner's now (B138): neither has been heard from for hours, or the coordinator may not close
- * it, as with an epic it did all of. Unlike `leftWaiting` it counts as what needs them, so the
+ * it, as with an epic it did all of. So is work somebody moved to Review by hand for an agent that
+ * isn't there, when no other can take it. Unlike `leftWaiting` it counts as what needs them, so the
  * Inbox and every count of it are given the same rows. Oldest first, without what is on hold.
  * `there` is who with full access Hub has heard from, and undefined while that isn't known, when
  * nobody is called silent.
@@ -100,23 +117,44 @@ export function ownersNow(
     for (const item of items.values()) {
       if (item.hold) continue;
       const waits = waitsOn(project, item, items, { review: standard, now }, there);
-      if (!waits || !onOwner(waits)) continue;
-      const request = openOn(project, item).find(isCheck);
-      const key = itemKeys(project).get(item.id);
-      rows.push({
-        id: requestRowId(project, request?.id ?? item.id),
-        project,
-        item,
-        ...(key ? { key } : {}),
-        ...(request ? { request } : {}),
-        reviewer: waits.name,
-        requester: request ? sentBy(project, request) : null,
-        since: request?.at ?? wholeOf(project, item)?.settled ?? null,
-        waits,
-      });
+      if (waits && onOwner(waits)) rows.push(rowOf(project, item, waits));
     }
   }
   return rows.sort((a, b) => (a.since ?? "").localeCompare(b.since ?? ""));
+}
+/**
+ * Epics and milestones with everything in them done that other work comes before, where they would
+ * wait for the agent the owner chose, or for the owner in its place (B138). Nobody can finish one
+ * until then, so none is counted.
+ */
+export const wholesLater = (
+  projects: Project[],
+  standard: Standard,
+  there: There | undefined,
+): OwnersNow[] =>
+  projects.flatMap((p) => {
+    const { items } = workspace(p);
+    return [...items.values()].flatMap((item) => {
+      const { kind, stage, dependencies } = item;
+      if ((kind !== "Epic" && kind !== "Milestone") || stage === "Done") return [];
+      const waits = dependencies.length ? waitsOn(p, item, items, standard, there) : undefined;
+      return waits?.kind === "work" ? [rowOf(p, item, waits)] : [];
+    });
+  });
+/**
+ * Who checks work that names an agent, while it isn't the owner's: that agent, or the one the owner
+ * chose where that has it by now. Where nobody asked the one it names, it can be any that coordinates.
+ */
+export function checkerOf(
+  { project: p, item, reviewer, request }: AgentReviewRow,
+  { standard, there }: { standard: Standard; there: There | undefined },
+) {
+  if (request && forCoordinator(request)) return reviewer;
+  const { items } = workspace(p);
+  const waits = waitsOn(p, item, items, standard, there);
+  if (waits) return waits.name;
+  const others = !request && namedGoes(p, item, items, standard, there) === "others";
+  return others ? "a coordinator" : reviewer;
 }
 /** The quiet row's sentence. Undefined when there is nothing to say. */
 export function leftWords(rows: LeftWaiting[]) {

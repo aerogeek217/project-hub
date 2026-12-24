@@ -75,8 +75,11 @@ dialog.session-start .discussion-form footer{flex:none;margin:0;padding:12px 22p
 .session-found :is([role=option]:hover,[aria-selected=true]){background:#e6f2ec;color:#155747}
 .session-found small{margin-top:1px}
 .session-found p{padding:7px 9px;color:#4a5a55}
-/* Little height or width, as at 200% zoom: all of it scrolls. */
-@media(max-height:560px),(max-width:700px){dialog.session-start[open]{display:block;overflow:auto}.session-start-parts{overflow:visible}}
-@media(max-width:700px){.session-start-parts{grid-template-columns:minmax(0,1fr);gap:14px}.session-start-head,.session-start-parts,.session-start .session-effect,dialog.session-start .discussion-form footer{padding-left:16px;padding-right:16px}}
+/* Little height, as at 200% zoom: all of it scrolls but the buttons, and why it can't start stands above them. */
+@media(max-height:560px){dialog.session-start[open]{display:block;overflow:auto;scroll-padding-bottom:110px}.session-start-parts{overflow:visible}
+dialog.session-start .discussion-form footer{position:sticky;bottom:0;z-index:4;box-sizing:border-box;min-height:60px;padding-block:10px;border-top:1px solid #e1e8e3;background:white}
+.session-start .discussion-form>[role=alert]{position:sticky;bottom:60px;z-index:4;border-top:1px solid #e1e8e3;background:white}
+dialog.session-start .discussion-form>[role=alert]+footer{border-top:0}}
+@media(max-width:700px){.session-start-parts{grid-template-columns:minmax(0,1fr);gap:14px}.session-start-head,.session-start-parts,.session-start .session-effect,.session-start .discussion-form>[role=alert],dialog.session-start .discussion-form footer{padding-left:16px;padding-right:16px}}
 .session-came{display:grid;gap:10px;margin-top:8px}
 .session-came>p{font-size:14px;color:#22332f}

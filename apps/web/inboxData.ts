@@ -188,10 +188,13 @@ export function useNowData({
         drops: inbox.drops,
         ...(sessions ? { sessions } : {}),
         discussions,
+        standard: goesBy.review,
+        there,
+        now: goesBy.now,
       }),
     [
       ...[list, owner, triage, owners, inbox.available, inbox.pending, inbox.drops],
-      ...[sessions, discussions],
+      ...[sessions, discussions, goesBy, there],
     ],
   );
   // Apart from the needs, since it waits for a coordinator and nothing counts it (B63).

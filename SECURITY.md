@@ -527,7 +527,7 @@ Where any part of a project is Delegated, an agent's close of one of the owner's
 - **A default of Delegated reaches every project without a level of its own,** new ones included.
 - **An agent that works without telling Hub isn't seen.** Hub refuses the claim, the step or the close, not the typing. It can't tell that work began before the go-ahead or does more than the plan says. What is delivered still comes to the owner's check.
 - **Work can drift from its plan.** An agent can reword work once it is started, add steps under it, or assign it with an objective of its own words. None of that ends the go-ahead. The history and the item show it, and the check at the end is what catches it.
-- Finished work can wait up to a day for a coordinator before the owner sees a sign of it, or four hours for the one they chose. A remembered app counts as connected while Hub is open, whether or not it is running. Work that names an agent as reviewer waits with no such sign, under Agent reviews. When it was moved to Review by hand, that agent's `queue` doesn't show it either (B89).
+- Finished work can wait up to a day for a coordinator before the owner sees a sign of it, or four hours for the one they chose. A remembered app counts as connected while Hub is open, whether or not it is running. Where the owner chose nobody, work an agent was asked to review waits for that agent with no such sign, under Worth a look. What was only moved to Review by hand and names an agent doesn't: when that one is silent or did it, another that may close it has it in its `queue`, or else it is the owner's and counted (B89).
 - A build from before B63 would skip a level and check less than the owner asked, so it can't open the catalog (schema 34).
 
 ### Triage

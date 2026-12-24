@@ -82,7 +82,10 @@ export function EndedSessions({
 }
 
 const shown = 6;
-/** Under the last work session in Details: what waits for the owner first, then what was finished. */
+/**
+ * Under the last work session in Details: what waits for the owner first, then what is on hold and
+ * what was finished.
+ */
 export function SessionCame({
   result,
   open,
@@ -93,7 +96,7 @@ export function SessionCame({
   /** Its row in the Inbox. */
   openNeed: (row: string) => void;
 }) {
-  const { project, coordinator, finished, waits } = result;
+  const { project, coordinator, finished, waits, held } = result;
   const keys = itemKeys(project);
   const link = (id: string, key: string | undefined, title: string, go: () => void) => (
     <button type="button" className="text-link" data-nav={id} onClick={go}>
@@ -112,6 +115,16 @@ export function SessionCame({
           <li key={r.id}>
             {link(`came:${r.id}`, r.key, r.title, () => openNeed(r.id))}
             <small>{waitsAs[r.kind]}</small>
+          </li>
+        )}
+      />
+      <Some
+        name={`On hold (${held.length})`}
+        all={held}
+        row={(item: Item) => (
+          <li key={item.id}>
+            {link(`came:${item.id}`, keys.get(item.id), item.title, () => open(item.id))}
+            <small>{item.hold}</small>
           </li>
         )}
       />

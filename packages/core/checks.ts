@@ -30,6 +30,7 @@ import {
 } from "./requests";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { agentTasks, perProject, setAside } from "./tiers";
+import { reviewSince } from "./waits";
 import { blockedBy, workspace } from "./work";
 
 /**
@@ -424,16 +425,7 @@ export function agentReviews(projects: Project[]): AgentReviewRow[] {
       (i) => inAgentReview(i) && !agent.has(i.id) && !asked.has(i.id),
     );
     if (!older.length) continue;
-    // An older review waits since it was last sent, or moved into Review by hand.
-    const sent = new Map<string, string>();
-    const stage = new Map<string, Item["stage"]>();
-    for (const { work, at } of project.history) {
-      if (!work || !("item" in work)) continue;
-      const { id, stage: now } = work.item;
-      if (now === "Review" && (work.type === "review" || stage.get(id) !== "Review"))
-        sent.set(id, at);
-      stage.set(id, now);
-    }
+    const sent = reviewSince(project);
     for (const item of older)
       rows.push({
         ...base(item),

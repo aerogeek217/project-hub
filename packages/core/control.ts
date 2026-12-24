@@ -19,6 +19,7 @@ import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf } from "./tiers";
 import { type There, trailOf } from "./trail";
 import { type Entry, entryOf, mergedKeys, type Standing, saidAll, standingOf } from "./triageSays";
+import { namedOnly } from "./waits";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 import { projectSessions } from "./workSession";
 
@@ -285,6 +286,7 @@ function reviewsFor(
   client: string,
   items: Map<string, Item>,
   standard: Standard,
+  there: There | undefined,
 ) {
   const out = new Map<string, { at: string; review: NonNullable<QueueRow["review"]> }>();
   for (const r of requests(p).values()) {
@@ -297,7 +299,7 @@ function reviewsFor(
     out.set(r.on, { at: r.at, review: { request: r.id, by: deliveredBy(p, item) } });
   }
   for (const item of items.values()) {
-    const waits = waitsFor(p, item, items, standard, { agent, client, now: standard.now });
+    const waits = waitsFor(p, item, items, standard, { agent, client, now: standard.now, there });
     if (!waits || out.has(item.id)) continue;
     const { at, ...review } = waits;
     out.set(item.id, { at, review });
@@ -360,15 +362,17 @@ export function queueFor(
     // Review that waits for it, until that is settled or ends (B60).
     const answers = write ? answeredFor(p, agent) : new Map<string, Answered[]>();
     for (const [id, list] of answers) if (!since.has(id)) since.set(id, list[0]?.at ?? "");
-    const reviews = full ? reviewsFor(p, agent, client, items, standard) : undefined;
+    const reviews = full ? reviewsFor(p, agent, client, items, standard, there) : undefined;
     const toCheck = new Map<string, keyof typeof checks>();
     for (const [id, { at, review }] of reviews ?? []) {
       if (since.has(id)) continue;
       since.set(id, at);
       const asked = requests(p).get(review.request ?? "");
       // An epic with nothing left to do has no check, and waits for nobody but this agent (B138).
-      const whole = items.get(id)?.stage !== "Review";
-      const of = asked ? (forCoordinator(asked) ? "any" : "mine") : whole ? "any" : "owner";
+      // Nor has work that was moved to Review by hand, which isn't with the owner either.
+      const item = items.get(id);
+      const free = item && (item.stage !== "Review" || namedOnly(p, item) !== undefined);
+      const of = asked ? (forCoordinator(asked) ? "any" : "mine") : free ? "any" : "owner";
       toCheck.set(id, of);
     }
     // And what waits in triage for an agent with full access, whatever its stage says (B64).

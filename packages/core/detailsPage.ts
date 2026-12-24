@@ -124,6 +124,7 @@ export function detailsSeen(
       came && [
         ...[resultWords(came), stillWords(came), came.finished.map(({ id }) => id)],
         came.waits.map(({ id, key, title, kind }) => [id, key, title, waitsAs[kind]]),
+        came.held.map(({ id, title, hold }) => [id, title, hold]),
       ],
       looseSessions(from).map((one) => [one.id, one.needsYou]),
     ],

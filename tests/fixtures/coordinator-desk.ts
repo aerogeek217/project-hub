@@ -1,4 +1,6 @@
 import type { ReviewLevel } from "../../packages/contracts/work";
+import { fieldsOf } from "../../packages/core/control";
+import { workspace } from "../../packages/core/work";
 import { LevelsDesk } from "./levels-desk";
 
 /** The same desk with agents that have a name of their own, one of which the owner lets finish work (B138). */
@@ -32,6 +34,12 @@ export class CoordinatorDesk extends LevelsDesk {
     this.issue("Find a product by its colour", { parent: search });
     const loose = this.issue("Tidy the footer");
     return { redesign, ids, mine, search, loose };
+  }
+  /** Somebody changes some fields of an item by hand: the owner, or an agent by name. */
+  edit(id: string, more: object, minutes: number, agent?: string) {
+    const item = workspace(this.p).items.get(id);
+    if (!item) throw Error("Nothing goes by that");
+    this.act({ type: "edit", id, fields: { ...fieldsOf(item), ...more } }, minutes, agent);
   }
   /** Planner checks what an agent sent some minutes before, and finishes it. */
   finish(id: string, agent: string, minutes: number) {

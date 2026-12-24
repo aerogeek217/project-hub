@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { Concern } from "../contracts/requests";
 import type { Item } from "../contracts/work";
 import { timeGate } from "./assignments";
+import { blockedBy } from "./blockers";
 import { author } from "./index";
 import { itemKeys } from "./keys";
 import { asksFirst, heard, type Judged, levelSays, levelsIn, type Standard, whoAt } from "./levels";
@@ -37,10 +38,10 @@ import {
 } from "./requests";
 import { lastPieceIn } from "./requirements";
 import { wholeOf } from "./rounds";
-import { agentTasks } from "./tiers";
-import type { There } from "./trail";
+import { agentTasks, takenIn } from "./tiers";
+import { type Present, type There, withAsker } from "./trail";
 import { mergedKeys, triageFirst } from "./triageSays";
-import { keptSince, readyWhole, type WaitsOn, waitsWhere } from "./waits";
+import { keptSince, namedOnly, readyWhole, reviewSince, type WaitsOn, waitsWhere } from "./waits";
 import { openSession, projectSessions } from "./workSession";
 
 /*
@@ -121,6 +122,35 @@ export function asksFor(
     ? { kind: "Coordinator" as const }
     : undefined;
 }
+/** An agent that is there, once for each of its sessions, as the rules on some work see it. */
+const eachOf = (
+  { name: agent, sessions }: Present,
+  ...where: [Project, Item, ReadonlyMap<string, Item>, Standard]
+) =>
+  (sessions.length ? sessions : [""]).map((session) =>
+    whoAt(...where, { agent, client: session && `/${session}` }),
+  );
+/**
+ * Who goes on with work that names an agent to check it which nobody asked (`namedOnly`), where the
+ * owner chose no one to close it: that agent, while Hub hears from it and it didn't do the work, or
+ * else, where agents check each other's work, any other that may close it. Undefined where only the
+ * owner is left. While nobody knows who is there, it is the one that is named.
+ */
+export function namedGoes(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: Standard,
+  there: There | undefined,
+): "named" | "others" | undefined {
+  if (!there) return "named";
+  const named = namedOnly(p, item);
+  const all = there.flatMap((one) => eachOf(one, p, item, items, standard));
+  if (all.some((who) => who.agent === named && !ownWork(p, item, who))) return "named";
+  const may = (who: Who) =>
+    who.level === "delegated" && agentMayClose(p, item, who, { claimed: false }).ok;
+  return all.some(may) ? "others" : undefined;
+}
 /** What each row in `queue` says to do, before `saysTo` adds to it. All under 200 characters. */
 export const waitsSays = {
   close:
@@ -131,6 +161,12 @@ export const waitsSays = {
     "The owner checks finished work here now. Close this only if it's a small, low-risk fix with passing tests, with a note. Otherwise hand it to them with answer and approved, or return it.",
   first:
     "This waits for the owner, and you may check it first, without claiming it. Close it with a note that says what you checked and how, return it, or leave it to them. Pass no request.",
+  /** For work that is in Review though nobody asked for a check of it. */
+  unasked:
+    "Check this without claiming it. Close it with a note that says what you checked and how, return it with what to correct, or leave it to the owner: take its reviewer off with edit. Pass no request.",
+  /** The same for the agent it names, where the owner checks more or another agent closes it. */
+  named:
+    "You're named to check this, without claiming it. If it's right, leave it to the owner: take its reviewer off with edit. If it isn't, return it with what to correct. Pass no request.",
   /** In a row of work this agent's session sent. The next is for what it only worked on. */
   own: "You sent this. If a helper of yours did it, check it, then close it with a note and doneBy. If you did it yourself and no other agent will check it, hand it to the owner with answer and approved.",
   ownElsewhere:
@@ -159,6 +195,9 @@ export const leadSays = {
   /** Instead: an epic or a milestone with nothing open in it. */
   whole: (key: string) =>
     `Everything under ${key} is done. Check it as a whole, then close it, or leave it to the owner. Close it with a note that says what you checked. To leave it, claim it and send it with review.`,
+  /** The same while other work has to be done before it. */
+  later: (key: string, first: string[]) =>
+    `Everything under ${key} is done, but it waits for ${listed(first)}. Close it once ${first.length === 1 ? "that is" : "those are"} done, and do nothing about it until then.`,
 };
 /**
  * The words of a row with what goes with them (B63): the check to name in any of those writes,
@@ -234,7 +273,12 @@ export function waitsFor(
   item: Item,
   items: ReadonlyMap<string, Item>,
   standard: Standard,
-  { agent, client, now }: { agent: string; client: string; now: number },
+  {
+    agent,
+    client,
+    now,
+    there,
+  }: { agent: string; client: string; now: number; there?: There | undefined },
 ): (WaitsFor & { at: string }) | undefined {
   const holds = item.kind === "Epic" || item.kind === "Milestone";
   if ((item.stage !== "Review" && !holds) || item.stage === "Done" || item.hold) return undefined;
@@ -244,16 +288,23 @@ export function waitsFor(
   const lead = who.closer === agent;
   if (item.stage !== "Review" && !lead) return undefined;
   const open = openOn(p, item).filter(isCheck);
-  if (lead && holds && wholeOf(p, item))
-    return readyWhole(p, item, items, who, now)
-      ? {
-          at: wholeOf(p, item)?.settled ?? "",
-          by: null,
-          ...(reviewersIn(open).length ? { request: open[0]?.id ?? "" } : {}),
-          says: leadSays.whole(itemKeys(p).get(item.id) ?? item.id.slice(0, 8)),
-        }
-      : undefined;
-  if (!open.length) return undefined;
+  const whole = lead && holds ? wholeOf(p, item) : undefined;
+  if (whole && (!whole.open.length || open.length)) {
+    const ready = readyWhole(p, item, items, who, now);
+    const name = (id: string) => itemKeys(p).get(id) ?? id.slice(0, 8);
+    return (
+      ready && {
+        at: whole.settled,
+        by: null,
+        ...(reviewersIn(open).length ? { request: open[0]?.id ?? "" } : {}),
+        says:
+          ready === "now"
+            ? leadSays.whole(name(item.id))
+            : leadSays.later(name(item.id), blockedBy(item, items).map(name)),
+      }
+    );
+  }
+  if (!open.length) return unasked(p, item, items, standard, who, { now, there });
   const by = deliveredBy(p, item);
   const names = reviewersIn(open).filter((name) => name !== agent);
   if (!closesHere(who)) {
@@ -302,6 +353,40 @@ export function waitsFor(
     return { at, by, own: true as const, says: saysTo("ownWithOwner", undefined, late, merged) };
   return { at, by, says: withFixed(p, item, lead, saysTo("first", undefined, late, merged)) };
 }
+/**
+ * The same for work that names an agent to check it which nobody asked (`namedOnly`), such as an
+ * issue that was moved to Review by hand. The agent the owner chose has it where it may close it,
+ * else the one that is named, and else who `namedGoes` says.
+ */
+function unasked(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: Standard,
+  who: Who,
+  { now, there }: { now: number; there: There | undefined },
+): (WaitsFor & { at: string }) | undefined {
+  const { agent, client, closer } = who;
+  const claimed = !!item.lease && Date.parse(item.lease.until) > now;
+  if (namedOnly(p, item) === undefined || !takenIn(item) || claimed) return undefined;
+  // What was the owner's as a session ended stays theirs.
+  if (keptSince(p, item, now)?.theirs) return undefined;
+  const known = there && withAsker(there, { agent, client, full: true });
+  const silent = (name: string) => name !== agent && !!known && !heard(known, name);
+  const goes = closer === undefined ? namedGoes(p, item, items, standard, known) : undefined;
+  const lead = { ...who, agent: closer ?? "", client: "" };
+  const on = closer !== undefined && waitsWhere(p, item, items, lead, { now, silent });
+  const mine = on
+    ? (on.kind === "coordinator" || on.kind === "reviewer") && on.name === agent
+    : goes === "others" || (goes === "named" && namedOnly(p, item) === agent);
+  if (!mine || ownWork(p, item, who)) return undefined;
+  const may = who.level === "delegated" && agentMayClose(p, item, who, { claimed }).ok;
+  // Among several that are there, only those that may close it have it.
+  if (!may && namedOnly(p, item) !== agent) return undefined;
+  const late = timeLeft(p, item, new Date(now));
+  const says = saysTo(may ? "unasked" : "named", undefined, late, mergedKeys(p, item, items));
+  return { at: reviewSince(p).get(item.id) ?? "", by: deliveredBy(p, item), says };
+}
 /** What an agent reads that may close something, with the problems the one they chose looks at too. */
 function withFixed(p: Project, item: Item, lead: boolean, says: string) {
   const fixed = lead ? problemsBefore(p, item) : [];
@@ -331,6 +416,14 @@ export function waitsOn(
   if (agentTasks(p).has(item.id)) return undefined;
   const open = openOn(p, item).filter(isCheck);
   if (open.some(({ kind }) => kind === "verify")) return undefined;
+  const named = namedOnly(p, item);
+  const all = wholeOf(p, item)?.open.length === 0;
+  /** Not even the owner can finish it before the work that comes first. */
+  const later = all && blockedBy(item, items).length > 0;
+  if (named !== undefined && !since?.theirs) {
+    if (!takenIn(item) || namedGoes(p, item, items, standard, there)) return undefined;
+    return { kind: later ? "work" : silent(named) ? "silent" : "owner", name: named };
+  }
   if (!since) {
     // Where they check everything by now, what still waits for the agent they had chosen is theirs.
     const had = levelsIn(p).coordinator ?? standard.review?.coordinator;
@@ -342,7 +435,10 @@ export function waitsOn(
   const again = open.filter((r) => r.revision > since.until);
   const first = reviewersIn(again).find((one) => !silent(one) && !ledItself(p, item, one));
   if (first) return { kind: "reviewer", name: first };
-  if (since.theirs) return open.length || wholeOf(p, item)?.open.length === 0 ? ended : undefined;
+  if (since.theirs) {
+    if (!open.length && later) return { kind: "work", name: since.coordinator };
+    return open.length || named !== undefined || all ? ended : undefined;
+  }
   const waited = open.some((r) => forCoordinator(r) && r.revision <= since.until);
   return waited && who.level !== "delegated" ? ended : undefined;
 }

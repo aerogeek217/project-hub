@@ -4,7 +4,7 @@ import { endedSessions } from "./closing";
 import { openWork } from "./levels";
 import { amount, type NeedKind, type NeedRow } from "./now";
 import { openWords, workName } from "./sessionStart";
-import { agentTasks } from "./tiers";
+import { agentTasks, takenIn } from "./tiers";
 import { inWork } from "./waits";
 import { workspace } from "./work";
 import { projectSessions } from "./workSession";
@@ -28,7 +28,9 @@ export type SessionResult = {
   finished: Item[];
   /** What waits for the owner in this work now, as the Inbox has it. */
   waits: NeedRow[];
-  /** How many of its issues aren't done yet. */
+  /** What else is on hold in it, which nobody goes on with before that is lifted. */
+  held: Item[];
+  /** How many more of its issues aren't done yet. */
   open: number;
 };
 
@@ -73,6 +75,18 @@ export function sessionResult(
       const some = r.about.filter(inside).length;
       return some ? [{ ...r, ...(r.many ? { many: some } : {}) }] : [];
     });
+  // Each of its issues is told of once.
+  const told = new Set(waits.flatMap((r) => r.about ?? r.itemId ?? []));
+  const held = [...items.values()].filter(
+    (i) =>
+      i.hold &&
+      i.stage !== "Done" &&
+      takenIn(i) &&
+      !tasks.has(i.id) &&
+      !told.has(i.id) &&
+      inside(i.id),
+  );
+  for (const { id: one } of held) told.add(one);
   return {
     project: p,
     session: id,
@@ -82,30 +96,39 @@ export function sessionResult(
     timeZone,
     finished,
     waits,
-    open: openWork(p, work.items, items).length,
+    held,
+    open: openWork(p, work.items, items).filter((i) => !told.has(i.id)).length,
   };
 }
 
 const count = (n: number, one: string) => (n ? [`${n} ${one}${n === 1 ? "" : "s"}`] : []);
-/** "Planner finished 6 issues and 1 epic, and 2 things wait for you." */
-export function resultWords({ coordinator, finished, waits }: SessionResult) {
-  const of = (...kinds: Item["kind"][]) =>
-    finished.filter(({ kind }) => kinds.includes(kind)).length;
-  const what = [
+/** "6 issues", "1 issue and 1 epic". */
+function kindsOf(all: readonly Item[]) {
+  const of = (...kinds: Item["kind"][]) => all.filter(({ kind }) => kinds.includes(kind)).length;
+  return [
     ...count(of("Issue", "Subtask"), "issue"),
     ...count(of("Epic"), "epic"),
     ...count(of("Milestone"), "milestone"),
-  ];
-  const did = what.length
-    ? `${coordinator} finished ${what.join(" and ")}`
+  ].join(" and ");
+}
+/** "Planner finished 6 issues and 1 epic, and 2 things wait for you." What is on hold comes last. */
+export function resultWords({ coordinator, finished, waits, held }: SessionResult) {
+  const did = finished.length
+    ? `${coordinator} finished ${kindsOf(finished)}`
     : `${coordinator} didn't finish anything`;
   const n = amount(waits);
+  const holds = held.length && `${kindsOf(held)} ${held.length === 1 ? "is" : "are"} on hold`;
   const left = n === 0 ? "nothing from it waits" : n === 1 ? "1 thing waits" : `${n} things wait`;
-  return `${did}, and ${left} for you.`;
+  if (!holds) return `${did}, and ${left} for you.`;
+  return n ? `${did}, ${left} for you, and ${holds}.` : `${did}, and ${holds}.`;
 }
-/** What isn't done, under those words. */
-export const stillWords = ({ open }: SessionResult) =>
-  open ? `${openWords(open)} ${open === 1 ? "is" : "are"} left.` : "Everything in it is done.";
+/** What isn't done besides that, under those words. */
+export function stillWords({ waits, held, open }: SessionResult) {
+  const n = amount(waits) + held.length;
+  if (!open) return n ? "Nothing else in it is open." : "Everything in it is done.";
+  const besides = n ? ` besides ${n === 1 ? "that" : "those"}` : "";
+  return `${openWords(open)} ${open === 1 ? "is" : "are"} left${besides}.`;
+}
 
 /** What each of those is, under its title. */
 export const waitsAs: Record<NeedKind, string> = {
