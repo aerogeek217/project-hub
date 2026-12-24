@@ -300,7 +300,8 @@ test("nothing moves on an epic's page while agents write (W21, B141, B152)", asy
 test("an epic under Later says that agents leave it alone (B152)", async ({ page }) => {
   const d = await desk();
   const { box } = synth(d);
-  d.issue("Smooth the lid", { parent: box });
+  const lid = d.issue("Smooth the lid", { parent: box });
+  d.bug("The lid creaks", "", { agent: "", fields: { parent: box } });
   const color = d.issue("Pick a color", { parent: box, kind: "Epic", lane: "Next" });
   await open(page, d);
   await openPicture(page);
@@ -309,6 +310,20 @@ test("an epic under Later says that agents leave it alone (B152)", async ({ page
     "Agents leave these issues alone while the epic is under Later.",
   );
   await page.screenshot({ path: "test-results/epic-later-1280.png" });
+  // What an agent has started goes on, so the line doesn't say that they leave everything alone.
+  d.change(box, { lane: "Now" }, 1);
+  d.claim(lid, 1);
+  d.change(box, { lane: "Later" }, 2);
+  await hears(page);
+  await expect(view(page)).toContainText("Builder is working");
+  await expect(view(page)).toContainText(
+    "Agents finish what has been started here, and start nothing else while the epic is under Later.",
+  );
+  await expect(view(page)).not.toContainText("Agents leave these issues alone");
+  await page.screenshot({ path: "test-results/epic-later-begun-1280.png" });
+  // What nobody has planned goes to the epic, since the backlog doesn't have it.
+  await button(view(page), "Add SY-14 to the epic").click();
+  await expect(bar(page)).toContainText("Added. SY-14 is under SY-2 now.");
   // Another epic in it has a page of its own, and this one is on the way back.
   await button(part(page, "inside"), "Pick a color").click();
   await expect(heading(page)).toHaveText("Pick a color");

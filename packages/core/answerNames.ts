@@ -36,5 +36,11 @@ export const needYes = (isNew: boolean) =>
   isNew ? "Approve the requirement" : "Approve the change";
 export const needNo = (isNew: boolean) => (isNew ? "Drop" : "Keep the old text");
 
+/** A new bug or an idea to work on, on every page, by where it goes (B153). */
+export const addWords = {
+  backlog: "Add to backlog",
+  epic: "Add to epic",
+  plan: "Add to the plan",
+} as const;
 /** A new bug or an idea nobody should work on. */
 export const wontDo = "Won't do";

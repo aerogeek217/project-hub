@@ -2,7 +2,7 @@ import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useS
 import type { Project } from "../../packages/contracts";
 import type { Action, PlanningEntry, Proposal, Turn } from "../../packages/contracts/planning";
 import { topics } from "../../packages/contracts/planning";
-import { wontDo } from "../../packages/core/answerNames";
+import { addWords, wontDo } from "../../packages/core/answerNames";
 import type { Becomes } from "../../packages/core/becomes";
 import { moment } from "../../packages/core/dates";
 import { becameWords, type Planned } from "../../packages/core/ideaPage";
@@ -24,7 +24,6 @@ import {
   wroteWords,
 } from "../../packages/core/planning";
 import { quoted } from "../../packages/core/requests";
-import { addIt } from "../../packages/core/triagePage";
 import { useAnswerDesk } from "./Answers";
 import type { CameBy } from "./IdeaView";
 import { KeyText } from "./KeyText";
@@ -523,7 +522,7 @@ function WorkOnFree({ id, entries, projects, now, busy, notes, put, keep, drop }
                 else field.current?.focus();
               })}
             >
-              {addIt}
+              {addWords.backlog}
             </button>
           )}
           <button type="button" className="soft" onClick={firstClick(keep)}>

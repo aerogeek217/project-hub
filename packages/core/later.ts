@@ -116,6 +116,35 @@ export function heldByEpic(
   return epic;
 }
 
+/**
+ * What the owner reads on the page of an epic under Later (B152): whether agents leave all of it
+ * alone, or still go on with something there. What the owner works on themselves is no agent's.
+ */
+export function alongWords(
+  p: Project,
+  epic: Item,
+  items: Items,
+  { now, names = hubNames }: { now: number; names?: Names },
+) {
+  const begun = (i: Item) => i.kind !== "Epic" && (i.stage === "Doing" || i.stage === "Review");
+  const goesOn = [...items.values()].filter(
+    (i) =>
+      i.kind !== "Epic" &&
+      i.stage !== "Done" &&
+      takenIn(i) &&
+      epicOf(p, i, items)?.id === epic.id &&
+      !heldByEpic(p, i, items, { now }),
+  );
+  const started = goesOn.some((i) => begun(i) && i.worker?.kind !== "Human");
+  const given = goesOn.some((i) => ![...upFrom(i, items)].some(begun));
+  const still = `while the epic is under ${names.Later}.`;
+  if (started && given)
+    return `Agents finish what has been started here and work on what you've given them. They start nothing else ${still}`;
+  if (started) return `Agents finish what has been started here, and start nothing else ${still}`;
+  if (given) return `Agents work on what you've given them here, and on nothing else ${still}`;
+  return `Agents leave these issues alone ${still}`;
+}
+
 /** Why an agent doesn't start on that, so that whoever reads it knows what the owner can do. */
 export function heldByEpicWords(p: Project, item: Item, epic: Item, names: Names = hubNames) {
   const keys = itemKeys(p);

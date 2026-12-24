@@ -4,11 +4,12 @@ import type { PictureProblem } from "../contracts/pictures";
 import type { Image } from "../contracts/requests";
 import type { Item } from "../contracts/work";
 import { alike } from "./alike";
-import { wontDo } from "./answerNames";
+import { addWords, wontDo } from "./answerNames";
 import { landed } from "./blockers";
 import { forNextUp } from "./focus";
 import { picturesOn, pictureWords } from "./images";
 import { itemKeys } from "./keys";
+import { heldByEpic } from "./later";
 import type { Standard } from "./levels";
 import { hubNames, type Names } from "./names";
 import { agentName, listed, quoted } from "./requests";
@@ -308,14 +309,30 @@ const doing = (p: Project, item: Item, { outcome, into, under }: Advice, what: s
     drop: `not doing ${what}`,
     back: "",
   })[outcome ?? "back"];
-/** What a yes says, on every page (B153). */
-export const addIt = "Add to backlog";
+/**
+ * Where a yes puts something. What is begun or done stays that, so it goes to no backlog, and an
+ * epic under Later keeps its issues out of there.
+ */
+export function goesInto(
+  p: Project,
+  item: Item,
+  { kind, under }: Pick<TriageCall, "kind" | "under">,
+  now: number,
+): keyof typeof addWords {
+  const then = answered(p, item, {
+    ...{ outcome: "accept" },
+    ...(kind ? { kind } : {}),
+    ...(under ? { under } : {}),
+  });
+  if (then.stage !== "To do") return "plan";
+  const items = new Map(workspace(p).items).set(then.id, then);
+  return heldByEpic(p, then, items, { now }) ? "epic" : "backlog";
+}
 /** What the button for an answer says, wherever the answer is given or suggested (B139, B149). */
-export const callWords = (p: Project, item: Item, call: TriageCall) => {
+export const callWords = (p: Project, item: Item, call: TriageCall, now: number) => {
   const { outcome, into } = call;
   return {
-    // What is begun or done stays that, so it goes to no backlog. The epic is chosen beside it.
-    accept: answered(p, item, { outcome: "accept" }).stage === "To do" ? addIt : "Add to the plan",
+    accept: addWords[goesInto(p, item, outcome === "accept" ? call : {}, now)],
     merge: into ? `Merge into ${nameOf(p, into)}` : "Merge",
     park: "Keep for later",
     drop: wontDo,
@@ -942,8 +959,11 @@ export const keptAt = "You'll find it under Ideas on the board.";
 /** What became of one that won't be done. */
 export const droppedWords = (name: string) => `${name} won't be done. ${droppedAt}`;
 /** Whether the backlog shows some work, as it is or as an answer would leave it. */
-export const inBacklog = (p: Project, item: Item) =>
-  forNextUp(p, item) && !agentTasks(p).has(item.id) && !waitsAbove(p, item, workspace(p).items);
+export const inBacklog = (p: Project, item: Item, now = Date.now()) =>
+  forNextUp(p, item) &&
+  !agentTasks(p).has(item.id) &&
+  !waitsAbove(p, item, workspace(p).items) &&
+  !heldByEpic(p, item, workspace(p).items, { now });
 /** What an answer did, and where the entry is now. */
 function answeredText(p: Project, id: string, { outcome, into, under, kind }: TriageCall) {
   const name = nameOf(p, id);

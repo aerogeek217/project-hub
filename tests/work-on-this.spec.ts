@@ -86,7 +86,11 @@ for (const width of [1280, 390])
       await expect(says(scope)).toHaveText(
         "SY-2 is under Later, so agents leave this alone until you move it to Now or Next.",
       );
+      // It doesn't go to the backlog then, and the button says so.
+      await expect(button(step(scope), "Add to epic")).toBeVisible();
+      await expect(button(step(scope), "Add to backlog")).toHaveCount(0);
       await epic.selectOption("");
+      await expect(button(step(scope), "Add to backlog")).toBeVisible();
       await expect(says(scope)).toHaveText(/^It'll be 2nd in the backlog\./);
       expect(await sideways(page)).toBe(0);
     };
@@ -120,6 +124,34 @@ for (const width of [1280, 390])
     await expect(ideaIn(page)).toContainText("Coordinator left it to you.");
     expect(d.item(voice).suggestion).toBe("open");
   });
+
+test("a yes with an epic under Later says that it goes there, in the Inbox as in the panel (B153)", async ({
+  page,
+}) => {
+  const { d, later, voice } = await start();
+  const hiss = d.bug("The amp hisses");
+  await open(page, d);
+  await goTo(page, "Inbox");
+  const into = async (scope: Locator) => {
+    await step(scope).getByLabel(/^Epic/).selectOption(later);
+    await button(step(scope), "Add to epic").click();
+  };
+  await openRow(page, "The amp hisses");
+  await into(pane(page));
+  const line = page.locator(".triage-after");
+  await expect(line).toContainText("Added. SY-6 is under SY-2 now.");
+  await button(line, "Undo").click();
+  await expect(line).toHaveText("SY-6 is waiting for you again.");
+  expect(d.item(hiss)).toMatchObject({ suggestion: "open", parent: null });
+  await openPicture(page);
+  await button(view(page), "A second voice").click();
+  await into(ideaIn(page));
+  await expect(bar(page)).toContainText("SY-5 is now an issue in “Print the case”.");
+  await button(bar(page), "Undo").last().click();
+  await expect(ideaIn(page)).toContainText("Coordinator left it to you.");
+  await expect(bar(page)).not.toContainText("backlog");
+  expect(d.item(voice)).toMatchObject({ suggestion: "open", parent: null });
+});
 
 test("an epic needs a lane and says that it's empty, and a question comes with its idea (B153)", async ({
   page,

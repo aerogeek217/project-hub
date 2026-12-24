@@ -2,11 +2,13 @@ import { ChevronDown } from "lucide-react";
 import { type HTMLAttributes, type ReactNode, useContext } from "react";
 import { display } from "../../packages/contracts/preferences";
 import type { Participant } from "../../packages/contracts/work";
+import { addWords } from "../../packages/core/answerNames";
 import type { EpicRow } from "../../packages/core/epicPage";
 import { type Change, itWords, whyNot } from "../../packages/core/issueChanges";
 import { holderOf, owner, people, personId } from "../../packages/core/issuePanel";
 import { goneWords, placeName, whoWords } from "../../packages/core/issuesPage";
 import type { NeedKind } from "../../packages/core/now";
+import { goesInto } from "../../packages/core/triagePage";
 import { goWords } from "./Asks";
 import { keep } from "./DiscussionForm";
 import { useEpicsDesk } from "./Epics";
@@ -124,6 +126,8 @@ export function EpicLine({
     act(row, [`[data-does=${on}] :is(select,button)`, ".pick"], () => change(p, [item.id], to));
   const add = () => act(row, ["[data-does=status] select", ".pick"], () => plan(p, item.id));
 
+  /** Where that puts it. */
+  const into = row.unplanned ? goesInto(p, item, {}, now) : "backlog";
   const stage = moves.doing.get(row.id) ?? item.stageId ?? item.stage;
   const noStatus = item.stage === "Done" ? undefined : not({ to: "status", id: another });
   const status: ReactNode =
@@ -133,10 +137,10 @@ export function EpicLine({
       <button
         type="button"
         className="soft epic-go"
-        aria-label={`Add ${key} to the backlog`}
+        aria-label={`Add ${key} to the ${into}`}
         onClick={add}
       >
-        Add to backlog
+        {addWords[into]}
       </button>
     ) : out || noStatus ? (
       <span title={out ? undefined : noStatus}>

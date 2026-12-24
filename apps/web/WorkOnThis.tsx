@@ -176,7 +176,7 @@ export function WorkOnThis(props: Props) {
           if (!busy) give(to, by !== undefined);
         })}
       >
-        <Said text={callWords(project, item, callOf(project, item.id, to))} />
+        <Said text={callWords(project, item, callOf(project, item.id, to), now)} />
       </button>
     );
     if (by === undefined) return press;

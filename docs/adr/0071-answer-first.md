@@ -12,7 +12,7 @@ Accepted for B144 and B149, with W26.
 - **An answer is for the questions it was written for.** When another round or another piece asks something else, the words stay and the owner says whether they still fit. A tick doesn't stay.
 - **The answer is part of the approval's note,** which has been stored all along, and no new record. Everyone who asked reads it in `queue` under `answered`, whoever closed the work or passed it on, now also on finished work, for a week.
 - **Only the window holds back.** The desktop still takes an approval without an answer, since what a sentence means is no rule to refuse a write by.
-- **A button says what comes next** (B149): Approve and close, Approve and start work, Add to backlog. Approve and Accept stood beside each other, and the owner asked whether they were the same. Accept is gone from what the owner reads, and all the names are in `answerNames.ts`. The stored outcomes keep theirs.
+- **A button says what comes next** (B149): Approve and close, Approve and start work, Add to backlog, or Add to epic where the epic is under Later. Approve and Accept stood beside each other, and the owner asked whether they were the same. Accept is gone from what the owner reads, and all the names are in `answerNames.ts`. The stored outcomes keep theirs.
 - **A question is dismissed with one press,** with Undo and without a note. Who wants to say more chooses Something else and writes their own answer, which is a decision like any other.
 - **The guide asks agents** to use `decide`, which gives the owner options to choose from.
 

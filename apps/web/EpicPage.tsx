@@ -15,6 +15,7 @@ import {
 } from "../../packages/core/epicPage";
 import type { Change } from "../../packages/core/issueChanges";
 import type { IssueRow } from "../../packages/core/issuesPage";
+import { alongWords } from "../../packages/core/later";
 import type { MovingRow, NeedRow } from "../../packages/core/now";
 import {
   askedOf,
@@ -419,10 +420,7 @@ function Epic({
           </span>
         </div>
         {when === "Later" && (
-          <p className="dim">
-            Agents leave these issues alone while the epic is under{" "}
-            {whenName("Later", { lanes, stages })}.
-          </p>
+          <p className="dim">{alongWords(p, item, workspace(p).items, { now, names })}</p>
         )}
       </header>
       <div className="epic-body" style={{ "--long": wide } as CSSProperties}>

@@ -762,16 +762,20 @@ test("who reported it can see what the owner chose, and why (B139)", () => {
 
 test("the button for an answer has its real name (B139)", () => {
   const { d, sound, other } = answers("checkpoints");
+  const box = d.issue("Print the case", { kind: "Epic", lane: "Later" });
   const calls: TriageCall[] = [
     { outcome: "accept" },
     { outcome: "accept", under: sound },
+    // Agents leave the issues of such an epic alone, so the backlog doesn't have them.
+    { outcome: "accept", under: box },
     { outcome: "merge", into: other },
     { outcome: "park" },
     { outcome: "drop" },
   ];
-  expect(calls.map((call) => callWords(d.p, itemOf(d, other), call))).toEqual([
+  expect(calls.map((call) => callWords(d.p, itemOf(d, other), call, at.getTime()))).toEqual([
     "Add to backlog",
     "Add to backlog",
+    "Add to epic",
     "Merge into SY-2",
     "Keep for later",
     "Won't do",

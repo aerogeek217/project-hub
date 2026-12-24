@@ -149,7 +149,7 @@ What agents report or suggest waits here, and nobody works on it until it's plan
 
 What waits for you is in the Inbox, as **New**. A project with more than three has one row, which unfolds, and each of them counts. Read one, then choose:
 
-- **Add to backlog** when it should be done. Choose its **Priority** first, and an **Epic** if it belongs to one. The line above the buttons says where it'll stand and when agents can start.
+- **Add to backlog** when it should be done. Choose its **Priority** first, and an **Epic** if it belongs to one. With an epic under **Later** the button is **Add to epic**, since the backlog doesn't have those. The line above the buttons says where it'll stand and when agents can start.
 - **Keep for later** to put it under [Ideas](#ideas).
 - **Won't do** when nobody should work on it. You can still find it in Issues by its number.
 
@@ -216,7 +216,7 @@ With the keyboard, **j** and **k** go up and down in the list and the backlog, *
 
 An epic is a bigger goal with its own issues. **Issues → Epics** shows what your projects are heading for. Choose a project at the top to see it alone.
 
-**You decide when an epic comes:** under **Now**, **Next** or **Later**. Its card says how it's going, such as "3 of 9 done, 1 waiting for you". Agents leave the issues of an epic under **Later** alone. If they had already started on something in it, the card says so and offers **Move to Now**.
+**You decide when an epic comes:** under **Now**, **Next** or **Later**. Its card says how it's going, such as "3 of 9 done, 1 waiting for you". Agents leave the issues of an epic under **Later** alone. If they've already started on something in it, they finish that and start nothing else. The card says so and offers **Move to Now**.
 
 **To move an epic,** drag its card to another column, or use **…** on it. **Undo** puts it back.
 

@@ -3,7 +3,7 @@ import { candidates, mayStart } from "../apps/runner/choose";
 import { talk } from "../apps/runner/hub";
 import { defaults } from "../packages/contracts/preferences";
 import { planYes } from "../packages/core/answerNames";
-import { epicOf } from "../packages/core/later";
+import { alongWords, epicOf } from "../packages/core/later";
 import { namesOf } from "../packages/core/names";
 import { laterSays, nextWork } from "../packages/core/next";
 import { epicIn } from "../packages/core/picture";
@@ -101,6 +101,38 @@ test("what is begun goes on when its epic goes under Later", async () => {
   expect(claim(knob)).toMatchObject({ ok: true });
   expect(claim(dial)).toMatchObject({ ok: false, reason: "forbidden" });
   expect(offered()).toEqual([]);
+});
+
+test("the page of an epic under Later says what agents still do there, and nothing else (B152)", async () => {
+  const { get, p, add, change, epic, item, items, write } = await start();
+  const says = (names = namesOf()) => alongWords(get(p), item(epic), items(), { now: nine, names });
+  const alone = "Agents leave these issues alone while the epic is under Later.";
+  const lid = add("Draw the lid", { parent: epic });
+  add("Measure it", { kind: "Subtask", parent: lid });
+  const hinge = add("Fit a hinge", { parent: epic });
+  const other = add("Hinges", { kind: "Epic", parent: epic, lane: "Next" });
+  add("Turn a pin", { parent: other, stage: "Doing" });
+  expect(says()).toBe(alone);
+  change(lid, { stage: "Doing" });
+  const words = "Agents finish what has been started here, and start nothing else while the epic";
+  expect(says()).toBe(`${words} is under Later.`);
+  expect(says(namesOf({ lanes: [{ id: "Later", name: "Someday" }] }))).toBe(
+    `${words} is under Someday.`,
+  );
+  change(hinge, { assignee: { kind: "Agent", name: "Builder" } });
+  expect(says()).toBe(
+    "Agents finish what has been started here and work on what you've given them. They start nothing else while the epic is under Later.",
+  );
+  change(lid, { stage: "Done" });
+  expect(says()).toBe(
+    "Agents work on what you've given them here, and on nothing else while the epic is under Later.",
+  );
+  change(hinge, { assignee: null });
+  expect(says()).toBe(alone);
+  // What the owner does themselves is no agent's.
+  write(p, { type: "claim", id: hinge, worker: { kind: "Human", name: "Owner" } });
+  expect(item(hinge).stage).toBe("Doing");
+  expect(says()).toBe(alone);
 });
 
 test("the owner gives it away by name, starts it, or puts it in a work session", async () => {
