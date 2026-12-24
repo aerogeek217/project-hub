@@ -145,7 +145,7 @@ export class CatchUp {
 
 /**
  * Keeps what `read` reads up to date. Hub's word that something was saved is what counts. Below it
- * is the question Hub is asked every few seconds: `saved` moves with each write, `at` is when Hub
+ * is the question Hub is asked every second: `saved` moves with each write, `at` is when Hub
  * answered last, and `asked` since when it hasn't.
  */
 export function useKeepUp(

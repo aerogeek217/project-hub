@@ -13,8 +13,9 @@
 /* The open session: one line of controls, what the owner looks up in a grid, then the work. */
 .project-session>.text-link[data-control=start]{padding:0}
 .session-phase{font-weight:650;color:#155747}
-.session-phase[data-phase=paused]{color:#17221f}
+.session-phase:is([data-phase=paused],[data-phase=over]){color:#17221f}
 .session-controls{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.session-controls [aria-disabled=true]{opacity:.55;cursor:default}
 .session-goals{margin:8px 0;padding-left:18px;font-size:13.5px;max-width:72ch;overflow-wrap:anywhere}
 .session-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px 18px;margin:10px 0;padding:12px 14px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb}
 .session-facts>div{min-width:0}

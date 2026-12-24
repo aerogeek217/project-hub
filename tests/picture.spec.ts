@@ -582,6 +582,7 @@ test("the panel says where an idea came from, and each thing it can become can b
   d.decide(voice, { outcome: "park", note: "I'd wait a year" }, 1, "Builder");
   await hears(page);
   await expect(what(page)).toContainText("Coordinator left this to you: worth keeping");
+  await button(what(page), "Show it").click();
   await expect(what(page)).toContainText("Builder suggests keeping this for later.");
   await expect(what(page)).toContainText("I'd wait a year");
   // It is an answer like the others, said in the bar with its Undo, and isn't there twice.

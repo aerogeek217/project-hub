@@ -704,7 +704,7 @@ function App() {
                 waits={amount(nowData.needs.filter((r) => r.projectId === current.id))}
                 now={tick}
                 sync={
-                  // Asked every four seconds, so half a minute without an answer is not chance.
+                  // Asked every second, so half a minute without an answer is not chance.
                   bridge
                     ? {
                         at: activity.at,

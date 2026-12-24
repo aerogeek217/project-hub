@@ -6,12 +6,13 @@ Accepted for B141, with W21. Changes ADR 0061, where an open issue stayed as the
 
 **Decision.**
 
-- **Main tells the window that something was saved, and nothing else.** The window then asks for what it doesn't have, by the revisions it has, one read at a time. The question every four seconds stays beneath that, for what another program writes in the file.
+- **Main tells the window that something was saved, and nothing else.** The window then asks for what it doesn't have, by the revisions it has, one read at a time. The question every second stays beneath that, for what another program writes in the file and for what no write says.
 - **What a row says is current, and only its place waits.** Order, groups, columns and new rows wait for **Show new changes**, or until the owner leaves the page.
 - **An answer is bound to the version that was on the screen.** What the owner read stays until they ask for the newer one, and its buttons can't be pressed. The store refuses such an answer as well, also a reply to an agent that wrote on. Agents' own tools haven't changed.
 - **A form writes only what the owner changed, on the newest state.** Hub asks only when the same field says something else by now. The store still takes a write only for the newest revision, so the window reads again and tries at most three times.
 - **Questions of Hub's own** about folders, repositories and access to one project hold as long as what they name is the same. Moving a folder and starting a program still need the project exactly as it was, since both act outside Hub.
-- **What no write says is asked for on a timer,** as UX_SPEC lists. Access an app gives up or takes again is among that: telling the window at once would let an agent cause that message without a write.
+- **What no write says is asked for on a timer,** as UX_SPEC lists. Access an app gives up or takes again is among that: telling the window at once would let an agent cause that message without a write. Whether an agent is silent decides whom finished work waits for (ADR 0068), so the window asks every second whom Hub has heard from, and draws nothing anew for the same answer.
+- **What the clock ends** the window sees by itself, at the moment a work session or a claim is over. A session that ends under the owner's eyes stays until they ask for what came of it.
 
 **Consequences.** A row can say Done under Doing until the owner lets the page settle. A project that can't be read is named, and the others go on.
 

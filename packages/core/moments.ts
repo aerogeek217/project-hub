@@ -24,3 +24,20 @@ export function nextMoment(projects: readonly Project[], now: number): number | 
   }
   return next;
 }
+
+/**
+ * Keeps what is worked out for a project from who is there and what the clock ends, since every
+ * page asks it again with each write in any project (B138, B141). `by` is all else that it goes by,
+ * in words. A write makes a new project, so nothing here gets old.
+ */
+export function perMoment<T>() {
+  const cache = new WeakMap<Project, { by: string; value: T }>();
+  return (p: Project, now: number, by: string, compute: () => T): T => {
+    const goesBy = `${endsIn(p).filter((at) => at <= now).length}/${by}`;
+    const kept = cache.get(p);
+    if (kept?.by === goesBy) return kept.value;
+    const value = compute();
+    cache.set(p, { by: goesBy, value });
+    return value;
+  };
+}

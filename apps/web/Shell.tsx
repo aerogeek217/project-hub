@@ -511,8 +511,11 @@ export function Palette({
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [query, setQuery] = useState("");
-  /** The row that is marked, by what it is and not by its place. Undefined is the first. */
-  const [active, setActive] = useState<string>();
+  /**
+   * The row that is marked, by what it is and not by its place. Undefined is the first. `for` is
+   * the answer in which Hub marked it, and it has none once the owner went to it.
+   */
+  const [active, setActive] = useState<{ id: string | undefined; for?: string }>();
   const [found, setFound] = useState<{ query: string; hits: DocHit[] }>();
   const [searching, setSearching] = useState(false);
   useEffect(() => {
@@ -650,16 +653,18 @@ export function Palette({
     openNote,
     openRequirement,
   ]);
-  const rows = useHeldRows(all, `${query}\n${found?.query === query.trim()}`);
+  const answer = `${query}\n${found?.query === query.trim()}`;
+  const rows = useHeldRows(all, answer);
+  const stays = active?.for === undefined || active.for === answer;
   const current = Math.max(
     0,
-    rows.findIndex((row) => row.id === active),
+    rows.findIndex((row) => stays && row.id === active?.id),
   );
   const marked = rows[current]?.id;
-  // The first one stays marked too, whatever comes before it.
+  // The first one stays marked too, whatever an agent puts before it.
   useEffect(() => {
-    if (active !== marked) setActive(marked);
-  }, [active, marked]);
+    if (!stays || active?.id !== marked) setActive({ id: marked, for: answer });
+  }, [active, marked, stays, answer]);
   // Close now: the dialog's close event arrives later, and a quick Ctrl+K can come first. The
   // browser may run that key press before the event, so a late close would leave nothing open.
   function dismiss() {
@@ -701,7 +706,9 @@ export function Palette({
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               const step = e.key === "ArrowDown" ? 1 : -1;
-              setActive(rows[(current + step + rows.length) % Math.max(rows.length, 1)]?.id);
+              setActive({
+                id: rows[(current + step + rows.length) % Math.max(rows.length, 1)]?.id,
+              });
             } else if (e.key === "Enter") {
               e.preventDefault();
               choose(rows[current]);
@@ -718,7 +725,7 @@ export function Palette({
             tabIndex={-1}
             role="option"
             aria-selected={i === current}
-            onMouseMove={() => setActive(row.id)}
+            onMouseMove={() => setActive({ id: row.id })}
             onClick={() => choose(row)}
           >
             {row.kind === "command" ? (

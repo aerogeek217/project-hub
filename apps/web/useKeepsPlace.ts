@@ -47,6 +47,12 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
       const [is, all] = [one.getBoundingClientRect(), at.getBoundingClientRect()];
       return is.bottom > all.top && is.top < all.bottom;
     };
+    /** It, or what is there for the same when it went to another part of a list. */
+    const asNow = (one: Element) => {
+      const name = one.getAttribute("data-nav");
+      if (one.isConnected || !name) return one.isConnected ? one : undefined;
+      return at.querySelector(`[data-nav="${CSS.escape(name)}"]`) ?? undefined;
+    };
     const set = (above: number, below: number) => {
       Object.assign(room, { above, below });
       at.style.setProperty("--room-above", `${above}px`);
@@ -75,9 +81,12 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
     }
     function settle() {
       if (!at) return;
-      const found = chain.find(([one]) => one.isConnected);
+      const found = chain.flatMap(([had, was]) => {
+        const one = asNow(had);
+        return one ? [{ one, was }] : [];
+      })[0];
       if (found) {
-        const [one, was] = found;
+        const { one, was } = found;
         const top = at.scrollTop;
         const end = () => at.scrollHeight - at.clientHeight;
         // What was below is shorter now, so the browser had to go up.
@@ -130,6 +139,8 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
     };
     const written = new MutationObserver(settle);
     written.observe(at, { childList: true, subtree: true, characterData: true, attributes: true });
+    // Who draws a row anew can give it the focus back at once, before this has looked at it.
+    const focused = () => (written.takeRecords().length ? settle() : mark());
     // A picture that has loaded grows without a change to the page.
     const grown = new ResizeObserver(settle);
     for (const part of at.children) grown.observe(part);
@@ -139,7 +150,7 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
     at.addEventListener("pointerleave", left);
     at.addEventListener("keydown", typed);
     at.addEventListener("input", typed);
-    at.addEventListener("focusin", mark);
+    at.addEventListener("focusin", focused);
     at.addEventListener("scroll", mark);
     at.addEventListener("scrollend", relaxed);
     mark();
@@ -151,7 +162,7 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
       at.removeEventListener("pointerleave", left);
       at.removeEventListener("keydown", typed);
       at.removeEventListener("input", typed);
-      at.removeEventListener("focusin", mark);
+      at.removeEventListener("focusin", focused);
       at.removeEventListener("scroll", mark);
       at.removeEventListener("scrollend", relaxed);
       reset.current = undefined;

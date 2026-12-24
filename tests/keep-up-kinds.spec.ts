@@ -24,7 +24,8 @@ import {
  * something was saved, and shows it within about a second. What isn't saved in the catalog it has
  * to ask for: those say `asks`, with how often, and show with the next answer. A window that comes
  * back asks for all of it at once. A catalog that is restored from a backup isn't here, since Hub
- * puts it in place as it starts, and then reads everything.
+ * puts it in place as it starts, and then reads everything. What the clock alone ends, such as a
+ * work session, is in by-the-clock.spec.ts.
  */
 type Hub = Awaited<ReturnType<typeof openHub>>;
 /** The desktop's own side: what is there apart from the catalog. */
@@ -65,6 +66,12 @@ const own = (hub: Hub, action: object) =>
       "desktop-owner",
     ] as const),
   );
+/** Only Planner finishes what other agents did, and Scout has just sent something (B138). */
+const waitsForPlanner = (hub: Hub, at: At) => {
+  hub.grants = [{ name: "Planner" }];
+  own(hub, { type: "level", level: "delegated", coordinator: "Planner" });
+  sends(hub, at);
+};
 const done = { evidence: "Commit", verification: "Tests", remaining: "None", release: true };
 const sends = (hub: Hub, at: At) => {
   scout(hub, at, "claim");
@@ -283,6 +290,26 @@ const kinds: Kind[] = [
     before: (hub) => hub.grants.push({ name: "Nav" }),
     happens: (hub) => void hub.grants.pop(),
     shows: onPage("Nav"),
+  },
+  {
+    ...{ what: "a check whose coordinator is silent", where: "Inbox", asks: 1, open: inbox },
+    before: waitsForPlanner,
+    happens: (hub) => {
+      hub.grants = [{ name: "Planner", silent: true }];
+    },
+    shows: inList("Planner hasn't been heard from"),
+  },
+  {
+    ...{ what: "a check whose coordinator is back", where: "Inbox", asks: 1, open: inbox },
+    before: (hub, at) => {
+      waitsForPlanner(hub, at);
+      hub.grants = [{ name: "Planner", silent: true }];
+    },
+    happens: (hub) => {
+      hub.grants = [{ name: "Planner" }];
+    },
+    shows: inList("Planner hasn't been heard from"),
+    goes: true,
   },
   {
     ...{ what: "a project that moved", where: "Details" },

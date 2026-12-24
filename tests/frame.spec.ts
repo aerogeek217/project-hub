@@ -353,7 +353,7 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await expect(view(page).getByRole("searchbox")).toHaveValue("e");
   await expectNeedYou(page, 1);
 
-  // With a form open the page goes on: nothing typed is lost, and the save says what happened (B141).
+  // With a form open the page goes on: nothing typed is lost, and it saves on what came (B141).
   await rows.filter({ hasText: "Filter sweep" }).getByRole("button").first().click();
   await issue(page).getByRole("button", { name: "Edit" }).click();
   const title = issue(page).getByLabel("Title", { exact: true });
@@ -362,9 +362,8 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await expectNeedYou(page, 2);
   await expect(title).toHaveValue("Filter sweep, slower");
   await issue(page).getByRole("button", { name: "Save" }).click();
-  await expect(issue(page).getByRole("alert")).toContainText("changed");
-  await expect(title).toHaveValue("Filter sweep, slower");
-  await issue(page).locator("footer").getByRole("button", { name: "Cancel" }).click();
+  await expect(title).toHaveCount(0);
+  await expect(rows.filter({ hasText: "Filter sweep, slower" })).toHaveCount(1);
 
   // A note typed beside an item stays through a write as well, and is still there for the owner to send.
   const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Note" });

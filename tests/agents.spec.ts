@@ -833,7 +833,7 @@ test("the issue takes nothing over either that was delivered in the meantime (B3
   const { revision } = hub.notes.p;
   await take.click();
   await expect(issue(page).getByRole("alert")).toContainText(
-    "Somebody changed this project just now, so nothing was saved.",
+    "Scout changed this just now, so nothing was saved.",
   );
   expect(hub.notes.p.revision).toBe(revision);
 });
