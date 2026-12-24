@@ -10,7 +10,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { AgentRules } from "../../../apps/desktop/agentRules";
 import { agentName, Sessions, workReply } from "../../../apps/desktop/agents";
+import { rulesHere } from "../../../apps/desktop/rules";
 import { workflowStore } from "../../../apps/desktop/workflow";
 import { type Hub, realHub } from "../../../apps/runner/hub";
 import { type Deps, Runner } from "../../../apps/runner/loop";
@@ -103,6 +105,8 @@ export async function world(
   if (more.level) work(id, { type: "level", level: more.level } as WorkInput);
   const other = make("Another project");
   const reports = workflowStore({ profile: join(dir, "profile") });
+  // The owner has written no rules, unless a test does.
+  const rules = rulesHere({ store: db, profile: join(dir, "profile") });
   const sessions = new Sessions(
     db,
     (caller, method, input) => {
@@ -114,6 +118,8 @@ export async function world(
     undefined,
     undefined,
     reports,
+    undefined,
+    new AgentRules(rules, db),
   );
   channels = sessions;
   const grants: Record<string, string> = {};
@@ -188,7 +194,7 @@ export async function world(
       lines,
       asked,
     },
-    ...{ hub, deps, item, shown, reports, work },
+    ...{ hub, deps, item, shown, reports, rules, work },
     get now() {
       return clock;
     },

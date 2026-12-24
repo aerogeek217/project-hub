@@ -421,6 +421,15 @@ export const release = "0.19.0";
  * owner installs several builds of one version.
  */
 export const toolsLevel = 28;
+const runnerMark = "+runner";
+/**
+ * What the runner says it is. It looks at an issue under the session of the agent that it starts,
+ * and Hub mustn't take such a look for that agent's own, or the agent misses what it is told once
+ * (B156). A Hub from before takes the mark for a part of the version.
+ */
+export const runnerClient = { version: `${release}${runnerMark}`, tools: toolsLevel };
+export const isRunner = (client: { version: string } | undefined) =>
+  !!client?.version.endsWith(runnerMark);
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

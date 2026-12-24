@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { Project } from "../../packages/contracts";
-import { release as hubRelease, type tools, toolsLevel } from "../../packages/contracts/clients";
+import { runnerClient, type tools } from "../../packages/contracts/clients";
 import { modelMost } from "../../packages/contracts/crew";
 import type { RunReport } from "../../packages/contracts/runs";
 import { workspace } from "../../packages/core/work";
@@ -47,7 +47,7 @@ export const realHub: Hub = {
       operation,
       payload,
       ...(session ? { session } : {}),
-      client: { version: hubRelease, tools: toolsLevel },
+      client: runnerClient,
     });
     try {
       return await Promise.race([asked, late]);

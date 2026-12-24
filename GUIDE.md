@@ -415,7 +415,7 @@ A program's session that Hub can't match to an agent has a row of its own. You a
 
 **Documents** are longer pages for every project, such as how you want work to be checked. Give each a title and one line that says when to read it. Agents get the list, and open one when they need it. **Save and add another** helps when you have several to bring in. **Put away** takes one from the list, and you can bring it back.
 
-**Every version stays.** Choose **Earlier versions** to read one, see what differs and use it again. An agent that read an older one is told that it has changed.
+**Every version stays.** Choose **Earlier versions** to read one, see what differs and use it again. An agent that read an older one is told that it has changed. If Hub was closed in between, it gets the list with the version of each, and is told to read again what differs.
 
 **An agent can suggest a change.** You find it in the Inbox and on the page, with the old text and the new one side by side. Nothing changes before you approve it. You can also edit it first, or keep the old text and say why.
 

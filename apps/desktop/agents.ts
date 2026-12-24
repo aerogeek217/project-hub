@@ -7,6 +7,7 @@ import {
   type Activity,
   type AgentPause,
   agentEnvelope,
+  isRunner,
   longMethods,
   type Method,
   manyWait,
@@ -679,7 +680,9 @@ export class Sessions {
           const guide = operation === "standard" && !("topic" in args);
           if (guide && reply.ok && this.links?.() === false)
             Object.assign(reply, { standard: guideWithoutLinks });
-          if ((operation === "standard" || operation === "queue") && reply.ok)
+          const first = operation === "standard" || operation === "queue";
+          // What the runner asks under an agent's session isn't the agent's (B156).
+          if (first && reply.ok && !isRunner(parsed.data.client))
             Object.assign(reply, this.introduce(info, session, parsed.data.client?.tools));
           // Whoever takes the next item has to know that none may be taken now (B114).
           return operation === "next" && reply.ok ? { ...reply, paused: this.paused } : reply;

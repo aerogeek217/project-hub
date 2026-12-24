@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { Project } from "../../packages/contracts";
-import type { agentEnvelope, SessionInfo } from "../../packages/contracts/clients";
+import { type agentEnvelope, isRunner, type SessionInfo } from "../../packages/contracts/clients";
 import {
   connecting,
   readRules,
@@ -115,17 +115,19 @@ export class AgentRules {
   }
   /**
    * What a reply that went through brings besides: all of the rules the first time a session hears
-   * from Hub, or from a project with rules of its own, and what changed since after that.
+   * from Hub, or from a project with rules of its own, and what changed since after that. `standard`
+   * brings all of them each time, since several agents can work in one session. The runner's own
+   * calls bring none and use nothing up.
    */
   with(info: SessionInfo, input: Input, reply: Reply): { rules?: unknown } {
     // `rules` alone gives all of it anyway.
-    if (!reply.ok || "rules" in reply) return {};
+    if (!reply.ok || "rules" in reply || isRunner(input.client)) return {};
     const { view, unapproved } = this.rules.read();
     const reader = this.reader(this.about(info, input, reply));
     const now = rulesNow(view, reader, unapproved);
     const had = this.of(info, input.session);
     const rules = had
-      ? rulesNews(now, reader, had)
+      ? rulesNews(now, reader, had, input.operation === "standard")
       : early.has(input.operation)
         ? wholeRules(now)
         : versionsAlone(now);
@@ -164,7 +166,7 @@ export class AgentRules {
     const hides = (id: string) => !this.db.get(id);
     return {
       ok: true,
-      rules: wholeRules(now) ?? { says: noneSaid, versions: { shared: now.shared } },
+      rules: wholeRules(now) ?? { says: noneSaid(reader), versions: { shared: now.shared } },
       suggestions: suggestionsOf(view, { name: info.name, only: info.scope?.projectId }, hides),
     };
   }
@@ -188,8 +190,9 @@ export class AgentRules {
     if (target !== undefined && !project) return { ok: false, reason: "unavailable" };
     const { view, unapproved } = this.rules.read();
     // What it would change isn't what the owner approved here, so no agent has read it.
-    if (rulesNow(view, { project }, unapproved).state === "waits")
-      return { ok: false, reason: "unavailable", why: waitsSaid };
+    const { state, ownWaits } = rulesNow(view, { project }, unapproved);
+    if (state === "waits" || ownWaits)
+      return { ok: false, reason: "unavailable", why: ownWaits ?? waitsSaid };
     if (!this.db.suggestRules) return { ok: false, reason: "unavailable" };
     try {
       const { id } = this.db.suggestRules(

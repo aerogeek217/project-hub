@@ -116,7 +116,8 @@ test("the longest rules fit whole in the first 4,000 characters, with how to sta
     [undefined, undefined, false],
   ] as const) {
     const text = rulesBlock(all, mine, key, known);
-    const start = atConnect({ state: "there", shared: 1, text, documents }) ?? "";
+    const has = { shared: true, project: !!mine };
+    const start = atConnect({ state: "there", shared: 1, has, text, documents }) ?? "";
     const kept = start.slice(0, startLimits.kept);
     expect(kept).toContain(text);
     // Everything an agent needs before it does anything.
@@ -262,6 +263,59 @@ test("the first reply of a session brings the rules whole, whatever it asks, and
   });
 });
 
+test("standard brings the rules whole each time, so a helper in the same session gets them too (B156)", async () => {
+  await hub(async (h) => {
+    h.save(shared, boatyard);
+    h.save(forProject(h.radio), dinghy);
+    const full = await h.sessions.open({ type: "session", name: "Planner" });
+    const grant = { type: "grant", name: "Builder", projectId: h.radio, write: true } as const;
+    const own = await h.sessions.open(grant);
+    for (const [{ secret }, text] of [
+      [full, "Never paint over the name"],
+      [own, "In project RAD:\n\n- Never drill the keel."],
+    ] as const) {
+      const ask = asker(secret);
+      expect(rulesOf(await ask("queue"))?.text).toContain(text);
+      // Whoever comes second under this session name.
+      for (const payload of [{}, {}, { topic: "coordinating" }]) {
+        const again = rulesOf(await ask("standard", payload));
+        expect(again?.text).toContain(text);
+        expect(again?.says).not.toMatch(/changed|once more\./);
+      }
+      expect(await ask("queue")).not.toHaveProperty("rules");
+    }
+    h.save(shared, set({ also: "Whisper." }));
+    const news = rulesOf(await asker(full.secret)("standard"));
+    expect(news?.says).toContain("The owner has changed the rules for every project");
+    expect(news?.text).toContain("Whisper.");
+    expect(await asker(full.secret)("queue")).not.toHaveProperty("rules");
+  });
+});
+
+test("rules of one project that wait hold back those alone, and no suggestion can be made to them (security, B156)", async () => {
+  await hub(async (h) => {
+    h.save(shared, boatyard);
+    h.store.saveRules({
+      ...{ type: "save", requestId: uuid(), about: forProject(h.radio), text: dinghy, read: 0 },
+    });
+    const { secret } = await h.sessions.open({ type: "session", name: "Planner" });
+    const ask = asker(secret);
+    const first = rulesOf(await ask("list", { projectId: h.radio }));
+    expect(first?.says).toContain("hasn't confirmed their rules for project RAD");
+    expect(first?.text).toContain("Never paint over the name");
+    expect(first?.versions).toEqual({ shared: 1 });
+    expect(JSON.stringify(first)).not.toContain("keel");
+    const change = { of: "project", projectId: h.radio, version: 1, may: "- Row.", why: "x" };
+    expect(await ask("suggest", change)).toMatchObject({
+      ...{ ok: false, reason: "unavailable" },
+      why: expect.stringContaining("hasn't confirmed their rules for project RAD"),
+    });
+    // The ones for every project are confirmed, so they can be suggested a change to.
+    const other = { of: "shared", version: 1, may: "- Row.", why: "x" };
+    expect(await ask("suggest", other)).toMatchObject({ ok: true });
+  });
+});
+
 test("whoever read an older version is told, and gets the new one (done when 5, B156)", async () => {
   await hub(async (h) => {
     const { secret } = await h.sessions.open({ type: "session", name: "Planner" });
@@ -272,7 +326,7 @@ test("whoever read an older version is told, and gets the new one (done when 5, 
     expect(await next()).toMatchObject({ says: expect.stringContaining("written rules") });
     h.save(shared, set({ ...boatyard, never: "- Never row alone." }));
     const changed = await next();
-    expect(changed?.says).toContain("The owner has changed the rules since you read them.");
+    expect(changed?.says).toContain("changed the rules for every project since you read them.");
     expect(changed?.text).toContain("Never row alone");
     expect(await next()).toBeUndefined();
     // A document that was opened, by its number or its title.
@@ -289,7 +343,7 @@ test("whoever read an older version is told, and gets the new one (done when 5, 
     // Another session never opened it, and an agent that never read an old one isn't told of any.
     expect(rulesOf(await asker(secret, "two")("queue"))?.says).not.toMatch(/changed|now/);
     h.save(shared, set());
-    expect((await next())?.says).toContain("taken back their rules");
+    expect((await next())?.says).toContain("taken back the rules for every project.");
     // Those of a project tell only who had them.
     expect(await next({ projectId: h.synth })).toBeUndefined();
     h.save(forProject(h.synth), dinghy);
@@ -516,7 +570,7 @@ test("nothing of a removed project's rules is left for an agent, and they are ba
     expect(await ask("suggest", change)).toMatchObject(none);
     expect(plain(await read())).toBe(plain(await ask("rules", { projectId: uuid() })));
     const all = await ask("rules");
-    expect(all).toMatchObject({ rules: { says: noneSaid }, suggestions: [] });
+    expect(all).toMatchObject({ rules: { says: noneSaid({}) }, suggestions: [] });
     expect(JSON.stringify(all)).not.toMatch(new RegExp(`${word}|${h.synth}`));
     h.store.putBack(h.synth);
     expect(JSON.stringify(await read())).toContain(`Never lend the ${word}`);
