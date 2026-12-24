@@ -289,8 +289,12 @@ function reviewsFor(
   for (const r of requests(p).values()) {
     const item = items.get(r.on);
     if (r.resolution || !item || forCoordinator(r)) continue;
-    const { level } = levelOf(p, item, items, standard);
-    if (!mayReview(p, r, item, { agent, client, level, shared })) continue;
+    const { level, coordinator: closer } = levelOf(p, item, items, standard);
+    // Where agents check each other's work and the owner chose who does, `waitsFor` has it all for
+    // that agent, and nobody else is asked. Elsewhere it is asked only for what names it (B138).
+    if (closer !== undefined && level === "delegated") continue;
+    if (closer === agent && !(r.for?.kind === "Agent" && r.for.name === agent)) continue;
+    if (!mayReview(p, r, item, { agent, client, level, shared, closer })) continue;
     out.set(r.on, { at: r.at, review: { request: r.id, by: deliveredBy(p, item) } });
   }
   for (const item of items.values()) {

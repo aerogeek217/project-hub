@@ -807,6 +807,7 @@ export async function openCatalog(
             standard: prefs.review,
             pick: agent !== undefined && drawn(),
             coordinator: agent !== undefined && coordinator(),
+            there: agent === undefined ? undefined : there(),
             full,
             priorities: prefs.priorities.map((r) => r.id),
             returns: agent === undefined ? undefined : returns(current.id),

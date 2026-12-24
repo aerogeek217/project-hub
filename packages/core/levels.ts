@@ -641,7 +641,8 @@ export function noteMissing(a: Action, { hold }: Item) {
 
 /**
  * Why an agent's write may not stand, when it leaves any of the owner's work
- * where they check less than before, or undefined. It looks at every item and
+ * where they check less than before, or where another agent may close it (B138), or undefined. Into
+ * Hands-on it may, since there no agent closes anything. It looks at every item and
  * only at the result, so a way nobody thought of is refused as well. Finished
  * work and findings count too: an agent could else move them first and reopen
  * or take them in later. An agent's own tasks don't. `before` and `after` are the
@@ -657,16 +658,20 @@ export function loosened(
   if (!levelsIn(p).areas.size && !openPackage(p, standard.now)) return undefined;
   const tasks = agentTasks(p);
   // An agent's write changes no level, so both are judged by the project as it was.
-  const level = (item: Item, items: ReadonlyMap<string, Item>) =>
-    levelOf(p, item, items, standard).level;
-  const moved = [...before.values()].filter((was) => {
-    const is = after.get(was.id);
-    return !tasks.has(was.id) && !!is && looser(level(is, after), level(was, before));
+  const moved = [...before.values()].flatMap((was) => {
+    const now = after.get(was.id);
+    if (tasks.has(was.id) || !now) return [];
+    const [had, has] = [levelOf(p, was, before, standard), levelOf(p, now, after, standard)];
+    const less = looser(has.level, had.level);
+    const other = has.level !== "hands-on" && has.coordinator !== had.coordinator;
+    return less || other ? [{ id: was.id, less }] : [];
   });
   const named = moved.find((i) => i.id === wrote) ?? moved[0];
   if (!named) return undefined;
   const key = itemKeys(p).get(named.id) ?? named.id.slice(0, 8);
-  return `This would put ${key} where the owner checks less. Only the owner does that.`;
+  return named.less
+    ? `This would put ${key} where the owner checks less. Only the owner does that.`
+    : `This would change who may close ${key}. Only the owner does that.`;
 }
 
 /**
@@ -775,11 +780,11 @@ export function levelSays(
   standard: Standard,
   { agent, client, full, now }: { agent: string; client: string; full: boolean; now: number },
 ) {
-  const level = levelFor(p, item, items, standard);
-  if (!level) {
+  if (agentTasks(p).has(item.id)) {
     const on = item.stage === "To do" ? stepWaits(p, item, items, standard) : undefined;
     return on && stepSays(p, on, items);
   }
+  const { level, coordinator: closer } = levelOf(p, item, items, standard);
   const open = item.stage !== "Done";
   if (open && item.hold) return agentWords.held;
   // Before who closes it, since it can't be started yet.
@@ -793,7 +798,7 @@ export function levelSays(
   if (closesItself(p, item, items, standard) && open) return agentWords.bug;
   if (level === "hands-on") return agentWords.handsOn;
   // An agent handed it to them and they haven't answered, or it names a person to check it.
-  const who = { agent, client, level, shared: partDelegated(p, standard) };
+  const who = { agent, client, level, shared: partDelegated(p, standard), closer };
   if (open && keptForOwner(item, who) && leftToOwner(p, item))
     return item.check?.kind === "verify" ? agentWords.withOwner : agentWords.owners;
   if (!full) return level === "delegated" ? agentWords.sendDelegated : agentWords.sendCheckpoints;

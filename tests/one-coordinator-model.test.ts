@@ -1,0 +1,493 @@
+import { expect, test } from "vitest";
+import type { Item, ReviewLevel, WorkInput } from "../packages/contracts/work";
+import { fieldsOf, queueFor } from "../packages/core/control";
+import { waitsSays } from "../packages/core/coordinators";
+import { levelOf } from "../packages/core/levels";
+import { openOn } from "../packages/core/requests";
+import { workspace } from "../packages/core/work";
+import { type As, bench, now, owner } from "./fixtures/requirements";
+
+/*
+ * Random writes by agents and the owner, from fixed seeds, on synthetic projects in memory (B138,
+ * W25). The owner chooses who coordinates for all projects, for the project and for a session's
+ * package, changes it on the way, and time goes by, now and then backwards. Whatever comes in
+ * whatever order, where they chose somebody no other agent closes their work, what that agent did
+ * itself it doesn't close either, and no agent's write changes who may close anything. Who that is
+ * is worked out here from the writes as they are sent, and shares no code with the rules: Hub has to
+ * come to the same for every item, after every write.
+ */
+
+/** mulberry32: small, and the same on every system. */
+function dice(seed: number) {
+  let a = seed;
+  const next = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const chance = (p: number) => next() < p;
+  const pick = <T>(list: readonly T[]) => list[Math.floor(next() * list.length)] as T;
+  return { chance, pick };
+}
+
+/** Two that are chosen, one in two sessions and under two grants, and others that never are. */
+const agents: As[] = [
+  { client: "p/plan", agent: "Planner", full: true },
+  { client: "p/more", agent: "Planner", full: true },
+  { client: "q/twin", agent: "Planner", full: true },
+  { client: "f/fix", agent: "Fixer", full: true },
+  { client: "f/again", agent: "Fixer", full: true },
+  { client: "d/third", agent: "Third", full: true },
+  { client: "e/other", agent: "Other", full: true },
+  { client: "x/like", agent: "planner", full: true },
+  { client: "g/build", agent: "Builder" },
+];
+const others = agents.filter(({ agent }) => agent !== "Planner" && agent !== "Fixer");
+const levels = ["delegated", "delegated", "checkpoints", "hands-on"] as const;
+const names = ["Planner", "Planner", "Fixer", null] as const;
+const minute = 60_000;
+
+const seen = {
+  ...{ closed: 0, packaged: 0, refused: 0, helped: 0, steps: 0, bugs: 0, taken: 0, returned: 0 },
+  ...{ moved: 0, over: 0, back: 0, waits: 0, does: 0, unchosen: 0, owners: 0 },
+};
+let ran = 0;
+const runs = 10;
+const seeds = 12;
+const steps = 110;
+
+const each = Array.from({ length: runs }, (_, run) => [run * seeds + 1, (run + 1) * seeds]);
+test.each(each)(
+  "no agent but the coordinator closes the owner's work, whatever anybody writes: seeds %i to %i",
+  (first = 0, last = 0) => {
+    for (let seed = first; seed <= last; seed++) run(seed);
+    ran++;
+  },
+  30_000,
+);
+
+function run(seed: number) {
+  const roll = dice(seed);
+  const b = bench();
+  /** What the owner chose, kept as they choose it. */
+  type Chosen = { level?: ReviewLevel | null; name?: string | null };
+  const project: Chosen = {};
+  let every: { level: ReviewLevel; coordinator?: string } | undefined;
+  const areas = new Map<string, ReviewLevel | null>();
+  type Open = { id: string; level: ReviewLevel; name: string; items: string[]; end: number };
+  let session: Open | undefined;
+  /** The latest time anything was written: an ended session never opens again, whatever the clock. */
+  let latest = 0;
+  /** When the last session that was over by the clock would have ended. */
+  let gone = 0;
+  /** Subtasks an agent made, and bugs the owner filed by sending work back. */
+  const made = new Set<string>();
+  const bugs = new Set<string>();
+  /** Who had a part in each since the owner put it To do or it was Done, by name. */
+  const part = new Map<string, Set<string>>();
+  const claimed = new Map<string, string>();
+  const sent = new Map<string, As>();
+  const items = () => workspace(b.state.p).items;
+  const all = () => [...items().values()];
+
+  /** Whether the session's package still holds. */
+  const holds = () => {
+    const time = Math.max(+b.state.now, latest);
+    return session && time < session.end ? session : undefined;
+  };
+  /** How much the owner checks some work and whom they chose for it, by the plan's one rule. */
+  const rule = (item: Item, from: ReadonlyMap<string, Item>) => {
+    const path: string[] = [];
+    let at: Item | undefined = item;
+    while (at && !path.includes(at.id)) {
+      path.push(at.id);
+      at = at.parent ? from.get(at.parent) : undefined;
+    }
+    const open = holds();
+    const inside = !!open && path.some((id) => open.items.includes(id));
+    const area = path.map((id) => areas.get(id)).find((set) => !!set);
+    const level = inside ? open.level : (area ?? project.level ?? every?.level ?? "checkpoints");
+    const name = inside ? open.name : (project.name ?? every?.coordinator);
+    return { level, name: level === "hands-on" ? undefined : name, inside };
+  };
+  /** An agent's own step: its closing is nobody's concern. */
+  const step = (i: Item, from: ReadonlyMap<string, Item>) => {
+    const above = i.parent ? from.get(i.parent) : undefined;
+    return (
+      made.has(i.id) &&
+      i.kind === "Subtask" &&
+      !i.suggestion &&
+      !i.ownerCheck &&
+      (above?.kind === "Issue" || above?.kind === "Subtask")
+    );
+  };
+  const inPlan = (i: Item) => !i.suggestion || i.suggestion === "accepted";
+  const finished = (i: Item | undefined) => !!i && i.stage === "Done" && inPlan(i);
+
+  const epic = (title: string) =>
+    b.act({ type: "create", fields: { kind: "Epic", title } } as WorkInput);
+  const [audio, video] = [epic("Audio"), epic("Video")];
+  const work = (parent?: string, more: object = {}) =>
+    b.act({
+      type: "create",
+      fields: { kind: "Issue", title: "Work", ...(parent ? { parent } : {}) },
+      ...more,
+    } as WorkInput);
+  for (const parent of [audio, audio, video, undefined, undefined]) work(parent);
+  // One from before Hub stopped it (B64): finished while it waited in triage.
+  const legacy = b.act(
+    {
+      type: "create",
+      fields: { kind: "Issue", title: "It hums" },
+      suggest: true,
+      origin: "report",
+    } as WorkInput,
+    others[0],
+  );
+  b.early(legacy, () => {
+    b.move(legacy, { stage: "Doing" });
+    b.act({ type: "close", id: legacy, request: b.deliver(legacy) && check(legacy) } as WorkInput);
+  });
+  part.set(legacy, new Set(["Builder"]));
+  latest = +now;
+
+  for (let n = 0; n < steps; n++) {
+    // Time goes by, and sometimes somebody sets the clock back.
+    if (roll.chance(0.3)) b.state.now = new Date(+b.state.now + roll.pick([5, 20, 90]) * minute);
+    if (roll.chance(0.03)) b.state.now = new Date(+b.state.now - 60 * minute);
+    if (roll.chance(0.1)) {
+      const who = roll.chance(0.8) ? ["Planner", "Fixer"] : [roll.pick(["Planner", "Third"])];
+      b.state.there = who.map((name) => ({ name, sessions: [] }));
+    }
+    b.state.coordinator = roll.chance(0.9);
+    b.state.pick = roll.chance(0.3);
+    if (roll.chance(0.03)) {
+      const name = roll.pick(names);
+      every = { level: roll.pick(levels), ...(name ? { coordinator: name } : {}) };
+      b.state.standard = every;
+    }
+    const before = b.state.p;
+    const was = new Map(items());
+    const { action, by } = anyWrite();
+    const id = "id" in action ? (action.id as string) : "";
+    const at = `seed ${seed}, step ${n}, ${by.client}: ${JSON.stringify(action)}`;
+    const ruled = new Map([...was].map(([key, i]) => [key, rule(i, was)]));
+    try {
+      b.act(action, by);
+    } catch (e) {
+      expect(b.state.p, at).toBe(before);
+      // Refused by a rule or by the shape of the write, and never by a slip in Hub.
+      expect(e, at).not.toBeInstanceOf(TypeError);
+      seen.refused += Number(
+        /^Only (Planner|Fixer) or the owner/.test((e as { why?: string }).why ?? ""),
+      );
+      continue;
+    }
+    const added = b.state.p.history.slice(before.history.length).flatMap(({ work: w }) => w ?? []);
+    if (by.agent) {
+      // Nothing an agent writes is a setting of the owner's, or a session.
+      expect(added.filter(({ type }) => type === "level" || type === "session")).toEqual([]);
+      for (const [key, i] of items()) {
+        const had = was.get(key);
+        if (!had) {
+          made.add(key);
+          expect(i.stage === "Done" && !step(i, items()), `${at}, new`).toBe(false);
+          continue;
+        }
+        if (step(had, was)) {
+          seen.steps += Number(finished(i) && !finished(had));
+          continue;
+        }
+        const here = ruled.get(key) as ReturnType<typeof rule>;
+        const there = rule(i, items());
+        // Nobody's work goes to another coordinator, unless no agent closes it there at all.
+        if (there.level !== "hands-on") expect(there.name, `${at}, ${key}`).toBe(here.name);
+        seen.moved += Number(had.parent !== i.parent);
+        if (!finished(i) || finished(had)) continue;
+        if (bugs.has(key) && action.type === "review") {
+          seen.bugs++;
+          continue;
+        }
+        expect(here.level, `${at}, ${key}`).not.toBe("hands-on");
+        expect(had.ownerCheck, `${at}, ${key}`).toBeFalsy();
+        const last = added.filter((w) => "item" in w && w.item.id === key).at(-1);
+        expect((last as { unchecked?: true }).unchecked, `${at}, ${key}`).toBe(true);
+        if (here.name === undefined) {
+          seen.unchosen++;
+          continue;
+        }
+        // The limit itself: that agent and nobody else, by its exact name.
+        expect(by.agent, `${at}, ${key}`).toBe(here.name);
+        const own = part.get(key)?.has(here.name) || claimed.get(key) === here.name;
+        const helper = "doneBy" in action ? action.doneBy : undefined;
+        if (own) {
+          expect([here.level, !!helper], `${at}, ${key}`).toEqual(["delegated", true]);
+          expect(sent.get(key)?.agent, `${at}, ${key}`).toBe(here.name);
+          seen.helped++;
+        }
+        if (had.stage === "Done") seen.taken++;
+        seen[here.inside ? "packaged" : "closed"]++;
+      }
+    } else
+      seen.owners += Number(items().get(id)?.stage === "Done" && was.get(id)?.stage !== "Done");
+    keep(action, by, id, was);
+    if (session && !holds()) {
+      seen.over++;
+      gone = session.end;
+      session = undefined;
+    }
+    // Set back to before that, the clock opens nothing again: `rule` has forgotten it.
+    seen.back += Number(+b.state.now < gone);
+    // Hub answers the same for every item, at this moment and before anybody writes again.
+    const standard = { review: every, now: +b.state.now };
+    for (const item of all()) {
+      const { level, name } = rule(item, items());
+      const says = levelOf(b.state.p, item, items(), standard);
+      expect([says.level, says.coordinator], `${at}, ${item.id}`).toEqual([level, name]);
+    }
+    if (roll.chance(0.4)) found(at);
+  }
+
+  function check(id: string) {
+    return openOn(b.state.p, id).find((r) => r.kind !== "decide")?.id;
+  }
+  /** Takes an accepted write into account. */
+  function keep(action: WorkInput, by: As, id: string, was: ReadonlyMap<string, Item>) {
+    latest = Math.max(latest, +b.state.now);
+    const revision = b.state.p.history.at(-1)?.work;
+    if (action.type === "level" && action.capability) areas.set(action.capability, action.level);
+    else if (action.type === "level") {
+      project.level = action.level;
+      if (action.coordinator !== undefined) project.name = action.coordinator;
+    }
+    if (action.type === "session" && revision?.type === "session") {
+      const { action: a } = action;
+      const { session: s } = revision;
+      if (a.type === "start") {
+        const { package: set, coordinator } = a;
+        session = set && {
+          ...{ id: s.id, level: set.level, name: coordinator?.name ?? "", items: set.items },
+          end: Date.parse(s.end),
+        };
+        latest = +b.state.now;
+      } else if (session && a.type === "finish") session = undefined;
+      else if (session && a.type === "extend") session.end = Date.parse(a.end);
+    }
+    if (!by.agent && action.type === "return" && action.bug) bugs.add(action.bug.id as string);
+    if (by.agent && ["review", "progress", "handoff"].includes(action.type))
+      part.set(id, new Set([...(part.get(id) ?? []), by.agent]));
+    if (by.agent && action.type === "claim") claimed.set(id, by.agent);
+    if (by.agent && action.type === "review") sent.set(id, by);
+    seen.returned += Number(!!by.agent && action.type === "return");
+    for (const [key, i] of items()) {
+      const undone = !by.agent && i.stage === "To do" && was.get(key)?.stage !== "To do";
+      if (finished(i) || undone) part.delete(key);
+    }
+  }
+
+  /** What waits for the coordinator is in its queue and in no other, and what that says works. */
+  function found(at: string) {
+    const now = b.state.now.getTime();
+    const shown = agents.map((as) => ({
+      as,
+      rows: queueFor([b.state.p], as.agent ?? "", as.client, every, now, { full: !!as.full }),
+    }));
+    for (const item of all()) {
+      const { level, name } = rule(item, items());
+      if (level !== "delegated" || !name || step(item, items())) continue;
+      const open = openOn(b.state.p, item.id).filter((r) => r.kind !== "decide");
+      const waits = open.find((r) => r.for?.kind === "Coordinator");
+      for (const { as, rows } of shown) {
+        const review = rows.find((row) => row.id === item.id)?.review;
+        if (as.agent !== name) expect(review, `${at}, ${as.client}`).toBeUndefined();
+        else if (waits && item.stage === "Review" && !item.hold) {
+          expect(review, `${at}, ${as.client}`).toMatchObject({ request: waits.id });
+          seen.waits++;
+        }
+        if (!review || !("says" in review) || !roll.chance(0.4)) continue;
+        // On a copy with an ID of its own, since what is read from a history is kept by ID.
+        if (![waitsSays.close, waitsSays.first].some((says) => review.says.startsWith(says)))
+          continue;
+        const { p } = b.state;
+        b.state.p = { ...p, id: crypto.randomUUID() };
+        const request = review.request ? { request: review.request } : {};
+        b.act({ type: "close", id: item.id, note: "Tried it", ...request } as WorkInput, as);
+        expect(b.item(item.id).stage, `${at}, ${as.client}`).toBe("Done");
+        b.state.p = p;
+        seen.does++;
+      }
+    }
+  }
+
+  /** One random write. Many are refused, which is part of the point. */
+  function anyWrite(): { action: WorkInput; by: As } {
+    const list = all();
+    const open = list.filter((i) => i.stage !== "Done");
+    const review = open.filter((i) => i.stage === "Review");
+    const waiting = list.filter((i) => i.suggestion === "open");
+    const item =
+      roll.chance(0.08) && waiting.length
+        ? roll.pick(waiting)
+        : review.length && roll.chance(0.55)
+          ? roll.pick(review)
+          : roll.pick(roll.chance(0.9) && open.length ? open : list);
+    const { id } = item;
+    const { name } = rule(item, items());
+    const chosen = agents.filter(({ agent }) => agent === name);
+    // The one that may close it more often than the others, or little would ever get done.
+    const close = item.stage === "Review" && chosen.length > 0 && roll.chance(0.5);
+    const by = roll.chance(0.25) ? owner : roll.pick(close ? chosen : agents);
+    const holder = agents.find((a) => a.client === item.lease?.client);
+    const known = openOn(b.state.p, id);
+    const request = roll.pick(known)?.id;
+    const fields = fieldsOf(item);
+    const place = roll.pick([audio, video, null, null]);
+    const under = place ?? roll.pick(list).id;
+    const reviewer = roll.pick([
+      null,
+      { kind: "Agent", name: "Third" },
+      { kind: "Agent", name: "Planner" },
+      { kind: "Agent", name: "Fixer" },
+      { kind: "Human", name: "Ann" },
+    ]);
+    const edit = (more: object) => ({ type: "edit", id, fields: { ...fields, ...more } });
+    const send = {
+      type: "review",
+      id,
+      note: "Ready",
+      release: roll.chance(0.7),
+      ...(roll.chance(0.06) ? { concerns: ["security"] } : {}),
+    };
+    const say = (action: object, as = by) => ({ action: action as WorkInput, by: as });
+    const act = (action: object) => ({ type: "session", action });
+    const move = edit({ parent: place });
+    if (!by.agent) {
+      const verify = known.find((r) => r.kind === "verify");
+      const bug = { id: crypto.randomUUID(), title: "Hum" };
+      if (verify && roll.chance(0.4)) {
+        const more = roll.chance(0.4) ? { bug } : {};
+        const [close, back] = [{ type: "close" }, { type: "return", ...more }];
+        const how = { id, note: "It hums", request: verify.id };
+        return say({ ...roll.pick([close, back, back]), ...how });
+      }
+      const inside = list.filter((i) => i.kind === "Issue" && !i.parent).slice(0, 2);
+      const start = {
+        type: "start",
+        objectives: ["Finish it"],
+        coordinator: { kind: "Agent", name: roll.pick(["Fixer", "Fixer", "Planner"]) },
+        timeZone: "America/New_York",
+        length: { type: "minutes", minutes: roll.pick([60, 240, 480]) },
+        package: {
+          level: roll.pick(levels),
+          items: roll.chance(0.6) ? [audio] : inside.map((i) => i.id),
+        },
+      };
+      if (roll.chance(0.25)) {
+        const s = holds();
+        if (!s) return say(act(start));
+        const until = new Date(s.end + 60 * minute).toISOString();
+        const extend = { type: "extend", id: s.id, was: new Date(s.end).toISOString(), end: until };
+        const [pause, resume] = [
+          { type: "pause", id: s.id },
+          { type: "resume", id: s.id },
+        ];
+        return say(act(roll.pick([extend, pause, resume, { type: "finish", id: s.id }])));
+      }
+      return say(
+        roll.pick([
+          { type: "level", level: roll.pick(levels), coordinator: roll.pick(names) },
+          { type: "level", level: roll.pick([...levels, null]) },
+          { type: "level", level: roll.pick([...levels, null]), capability: video },
+          { type: "ownerCheck", id, on: !item.ownerCheck && roll.chance(0.4) },
+          { type: "answer", id, request, outcome: "approved" },
+          { type: "return", id, note: "It hums", request },
+          { type: "triage", id, outcome: roll.pick(["accept", "back", "park"]) },
+          { type: "create", fields: { kind: "Issue", title: "Work", parent: place } },
+          { type: "unhold", id },
+          edit({ stage: roll.pick(["To do", "Doing", "Done"]) }),
+          move,
+          move,
+        ]),
+      );
+    }
+    if (holder && roll.chance(0.4)) {
+      const next = roll.pick(agents).agent;
+      const working = [
+        { type: "progress", id, note: "Half way" },
+        { type: "handoff", id, worker: { kind: "Agent", name: next }, note: "Yours now" },
+        { type: "release", id },
+      ];
+      return say(roll.chance(0.75) ? send : roll.pick(working), holder);
+    }
+    const claim = { type: "claim", id, worker: { kind: "Agent", name: by.agent } };
+    const note = "Tried it";
+    const done = edit({ stage: "Done" });
+    const settle: object[] = [
+      { type: "close", id, note, request },
+      { type: "close", id, note, request },
+      { type: "close", id, note },
+      { type: "close", id, note, request, doneBy: "Scout" },
+      { type: "return", id, note: "It hums", request },
+      { type: "return", id, note: "It hums" },
+      { type: "answer", id, request, outcome: "approved" },
+      done,
+    ];
+    if (item.stage === "Review" && name === by.agent && sent.get(id)?.agent === name)
+      settle.push(...settle.filter((one) => "doneBy" in one));
+    const triage = (outcome: string, more: object = {}) => {
+      const helper = roll.chance(0.4) ? { doneBy: "Scout" } : {};
+      return { type: "triage", id, outcome, note: "Looked at it", ...more, ...helper };
+    };
+    if (item.suggestion && roll.chance(0.8))
+      return say(
+        roll.pick([
+          triage("accept"),
+          triage("accept"),
+          triage("accept", { under }),
+          triage("merge", { into: roll.pick(list).id }),
+          triage(item.suggestion === "open" ? "drop" : "back"),
+        ]),
+      );
+    const change = { field: "parent", from: item.parent ?? null, to: place };
+    const filed = { kind: roll.pick(["Issue", "Subtask"]), title: "Step", parent: id };
+    const tries: object[] = [
+      move,
+      move,
+      edit({ parent: under }),
+      edit({ parent: place, stage: "Done" }),
+      { type: "groom", id, change, note: "It belongs there" },
+      edit({ reviewer }),
+      edit({ reviewer, stage: "Done" }),
+      edit({ stage: roll.pick(["To do", "Doing", "Review"]) }),
+      done,
+      { type: "ask", id, kind: "review", for: roll.pick(["Third", "Planner", "Fixer"]) },
+      { type: "create", fields: filed },
+      { type: "create", fields: filed, creator: { kind: "Agent", name: by.agent } },
+      { type: "create", fields: { ...filed, stage: "Done" } },
+      { type: "create", fields: { kind: "Issue", title: "Idea", parent: place }, suggest: true },
+      { type: "dismiss", id },
+      { type: "accept", id },
+      { type: "ownerCheck", id, on: false },
+      { type: "level", level: "delegated", coordinator: by.agent },
+      act({ type: "finish", id: session?.id ?? id }),
+      { type: "hold", id, reason: "Not yet" },
+      { type: "unhold", id },
+    ];
+    const usual = item.stage === "Review" ? settle : item.stage === "Done" ? tries : [claim];
+    return say(roll.pick(roll.chance(0.7) ? usual : tries));
+  }
+}
+
+test("the runs come to every case often enough to mean something", ({ skip }) => {
+  // One run by itself comes to less.
+  if (ran < runs) skip();
+  const least = {
+    ...{ closed: 20, packaged: 5, refused: 80, helped: 2, steps: 4, bugs: 2, taken: 2 },
+    ...{ returned: 30, moved: 60, over: 50, back: 8, waits: 50, does: 30, unchosen: 12 },
+    owners: 30,
+  };
+  if (process.env.SEEN) console.log(seen);
+  for (const [what, times] of Object.entries(least))
+    expect(seen[what as keyof typeof seen], what).toBeGreaterThanOrEqual(times);
+});

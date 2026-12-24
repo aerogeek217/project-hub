@@ -2,7 +2,14 @@ import type { Project } from "../contracts";
 import type { Item, ReviewLevel, WorkCommand, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
 import { itemKeys } from "./keys";
-import { levelOf, levelWords, partDelegated, type Standard, stricter } from "./levels";
+import {
+  levelOf,
+  levelWords,
+  partDelegated,
+  type Standard,
+  type Standing,
+  stricter,
+} from "./levels";
 import { helperNameWrong, quoted, type Who } from "./requests";
 import { agentTasks, takenIn, waitsInTriage } from "./tiers";
 import {
@@ -183,6 +190,7 @@ export const ownersWords = {
   accepts: "The owner decides here what gets done, so only they accept this.",
   done: "This is linked to a requirement and already done, so only the owner accepts it.",
   looser: "The owner checks less there than where this is, so only they put it there.",
+  closer: "Who may close work is different there, so only the owner puts this there.",
   place: "The owner decides there, so only they put this there.",
   begun: "Somebody has begun on this, so only the owner puts it away.",
   marked: "The owner wants to check this themselves, so only they put it away.",
@@ -368,7 +376,8 @@ export function agentTriage(
   const wrong = callWrong(call);
   if (wrong) return invalid(wrong);
   if (call.note === undefined) return invalid(triageWords.note);
-  const level = (i: Item) => levelOf(p, i, items, standard).level;
+  const standing = (i: Item) => levelOf(p, i, items, standard);
+  const level = (i: Item) => standing(i).level;
   const here = level(item);
   const { agent, client, full } = asker;
   const { outcome, doneBy } = call;
@@ -422,7 +431,7 @@ export function agentTriage(
     return invalid(
       `${keyOf(p, into.id)} is in review, so nothing can be merged into it now. Accept this, or try again later.`,
     );
-  const why = ownersAnswer(p, item, call, items, here, level);
+  const why = ownersAnswer(p, item, call, items, standing);
   // Taking back an idea never puts it to the owner, or its author could that way (B129).
   if (why && idea && withdraws && (author || !full)) return { does: "advise", why };
   if (why) return { does: "advise", left: true, why };
@@ -443,11 +452,11 @@ export function leftWhy(
   items: Items,
   standard: Standard,
 ) {
-  const level = (i: Item) => levelOf(p, i, items, standard).level;
-  const here = level(item);
+  const standing = (i: Item) => levelOf(p, i, items, standard);
+  const here = standing(item).level;
   if (!call.outcome || here === "hands-on" || withOwner(p, item) || ownersIdea(p, item))
     return undefined;
-  return ownersAnswer(p, item, call, items, here, level);
+  return ownersAnswer(p, item, call, items, standing);
 }
 /** Whether anything that wasn't put away is directly under an item. */
 const hasBelow = ({ id }: Item, items: Items) =>
@@ -465,12 +474,13 @@ function ownersAnswer(
   item: Item,
   { outcome, into, under }: TriageCall,
   items: Items,
-  here: ReviewLevel,
-  level: (item: Item) => ReviewLevel,
+  standing: (item: Item) => Standing,
 ) {
   const bug = ownersBug(p, item);
   const target = into === undefined ? undefined : items.get(into);
-  const there = under === undefined ? target && level(target) : level({ ...item, parent: under });
+  const here = standing(item).level;
+  const placed = under === undefined ? undefined : standing({ ...item, parent: under });
+  const there = placed ? placed.level : target && standing(target).level;
   if (outcome === "accept") {
     if (!bug && originOf(item) === "idea") return ownersWords.idea;
     if (!settledAt(bug, outcome, here)) return ownersWords.accepts;
@@ -478,6 +488,8 @@ function ownersAnswer(
   }
   if (there && stricter(here, there) !== there) return ownersWords.looser;
   if (there && !settledAt(bug, outcome, there)) return ownersWords.place;
+  if (placed && placed.level !== "hands-on" && placed.coordinator !== standing(item).coordinator)
+    return ownersWords.closer;
   if (outcome === "accept") return undefined;
   // Whatever keeps work from being put away needs one of these three: a check or a concern on
   // it came with work on it, and one that a step under it reported with that step.
@@ -634,7 +646,7 @@ export function recorded(
 }
 
 /** Why an agent can't change the text of an item, or undefined for planned work, which has rules of its own. */
-export function textWrong(p: Project, item: Item, who: Who) {
+export function textWrong(p: Project, item: Item, who: Omit<Who, "closer">) {
   if (!outOfPlan(p, item)) return undefined;
   if (item.suggestion === "parked") return triageWords.textParked;
   if (!waitsInTriage(item)) return triageWords.textAway;
