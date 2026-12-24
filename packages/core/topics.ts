@@ -226,6 +226,14 @@ export const liftTopics = (rows: readonly Topic[], first: ReadonlySet<string>): 
   ...rows.filter((row) => !first.has(row.id)),
 ];
 
+/** A topic with all that is written in it, and what the owner has read there. */
+export function writtenIn(talks: ReadonlyMap<string, Talk>, id: string) {
+  for (const { topics, seen } of talks.values()) {
+    const written = topics.get(id);
+    if (written) return { written, seen };
+  }
+  return undefined;
+}
 /** A topic as a project reads it: its own whole, and of another project's what is shared with it. */
 export function topicIn(talks: ReadonlyMap<string, Talk>, project: string, id: string) {
   const own = talks.get(project)?.topics.get(id);

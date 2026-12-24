@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { discussionLimits } from "../../packages/contracts/discussions";
 import {
   type Discussion,
   type Message,
+  type Resolution,
   readDiscussion,
   wroteSince,
 } from "../../packages/core/discussions";
 import { quoted } from "../../packages/core/requests";
 import { nameList } from "../../packages/core/runningWork";
-import { nameIn, topicIn, type Waiting } from "../../packages/core/topics";
+import { toOwner } from "../../packages/core/toOwner";
+import { nameIn, newIn, topicIn, type Waiting, writtenIn } from "../../packages/core/topics";
 import { asksIn, replyNext } from "../../packages/core/whatNext";
 import { InBar } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
@@ -25,12 +27,17 @@ import {
 import { Name, replyTo, Title, useIsHere } from "./InboxPanes";
 import { firstClick } from "./press";
 import { PlainText } from "./Requests";
+import { outcomeName } from "./TopicForms";
 import { agoFrom } from "./time";
+import { useSight } from "./useSight";
 import type { Topics } from "./useTopics";
 import { NextStep } from "./WhatNext";
 
-/** How far down the owner has read: all that was there when it opened, and what came since once its end was in sight. */
-function useReadTo({ projectId, discussion }: Waiting, thread: Discussion | null | undefined) {
+/**
+ * What a reply goes by: all that was there when it opened, and what came since once its end was in
+ * sight. What counts as read is another thing, which `useSight` tells message by message.
+ */
+function useReadTo(thread: Discussion | null | undefined) {
   const revision = thread?.revision;
   const end = useRef<HTMLElement>(null);
   const [to, setTo] = useState<number>();
@@ -43,8 +50,6 @@ function useReadTo({ projectId, discussion }: Waiting, thread: Discussion | null
     const seen = () => {
       if (!shown || document.visibilityState !== "visible" || !document.hasFocus()) return;
       setTo(revision);
-      if (window.portfolio?.discuss)
-        void discuss({ type: "seen", projectId, discussion, revision }).catch(() => {});
     };
     const watch = new IntersectionObserver((all) => {
       shown ||= all.some((one) => one.isIntersecting);
@@ -57,8 +62,54 @@ function useReadTo({ projectId, discussion }: Waiting, thread: Discussion | null
       watch.disconnect();
       window.removeEventListener("focus", seen);
     };
-  }, [projectId, discussion, revision, first]);
+  }, [revision, first]);
   return { end, opened: first, to: to ?? first, setTo };
+}
+
+/**
+ * Marks as read what was in sight here, and nothing that is folded away (B148). `last` is what the
+ * row is about when it goes once that is read. It is told only as the owner goes on from here, or
+ * the row would go away while they read it.
+ */
+function useReads(
+  scroll: RefObject<HTMLElement | null>,
+  { projectId, discussion }: Waiting,
+  at: ReturnType<typeof writtenIn>,
+  last: string | undefined,
+  shows: (id: string) => boolean,
+) {
+  const latest = useRef({ revision: 0, last });
+  latest.current = { revision: at?.written.d.revision ?? 0, last };
+  const waits = useRef(false);
+  const read = async (entries: readonly string[]) => {
+    const { revision } = latest.current;
+    if (!window.portfolio?.discuss || !entries.length) return true;
+    const seen = { type: "seen" as const, projectId, discussion, revision };
+    return (await discuss({ ...seen, entries: [...entries] })).ok;
+  };
+  /** Marks the last one too, and says whether that was kept. */
+  const goesOn = useRef<() => Promise<boolean>>(undefined);
+  goesOn.current = async () => {
+    waits.current = false;
+    return read(last ? [last] : []).catch(() => false);
+  };
+  useSight(
+    scroll,
+    at?.written,
+    at?.seen,
+    (entries) => {
+      if (last && entries.includes(last)) waits.current = true;
+      return read(entries.filter((one) => one !== last));
+    },
+    (id) => (shows(id) ? id : undefined),
+  );
+  useEffect(
+    () => () => {
+      if (waits.current) void goesOn.current?.();
+    },
+    [],
+  );
+  return async () => !!(await goesOn.current?.());
 }
 
 /**
@@ -90,9 +141,15 @@ export function MessageOpen({
   const { projectId, discussion: id, message, event, who } = waiting;
   const found = topicIn(topics.talks ?? new Map(), projectId, id);
   // The list can be a moment ahead of the topics.
-  const whole = found?.messages.some((m) => m.id === message) ? found : undefined;
+  const whole = [...(found?.messages ?? []), ...(found?.resolutions ?? [])].some(
+    (one) => one.id === message,
+  )
+    ? found
+    : undefined;
   const thread = whole ?? (topics.failed ? null : undefined);
-  const { end, opened = 0, to = 0, setTo } = useReadTo(waiting, thread);
+  const { end, opened = 0, to = 0, setTo } = useReadTo(thread);
+  /** What closed a question of theirs, when that is what the row is about. */
+  const closed = thread?.resolutions.find((r) => r.id === message);
   const asks = asksIn(event);
   const [answers, setAnswers] = useKept(`message:${event}:answers`, true);
   const [error, setError] = useState("");
@@ -129,12 +186,37 @@ export function MessageOpen({
   // A reply that others can read is written where Hub says who they are.
   const wide = !!thread && (thread.shares.some((s) => !s.ended) || !!thread.guest);
   const messages = thread?.messages ?? [];
-  const at = Math.max(
-    messages.findIndex((m) => m.id === message),
-    0,
+  const at = closed
+    ? messages.filter((m) => m.revision < closed.revision).length
+    : Math.max(
+        messages.findIndex((m) => m.id === message),
+        0,
+      );
+  const earlier = messages.slice(0, at);
+  /** Whether the earlier ones are unfolded. */
+  const [early, setEarly] = useState(false);
+  const written = thread ? writtenIn(topics.talks ?? new Map(), id) : undefined;
+  const scroll = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    scroll.current = list.current?.closest<HTMLElement>(".ip-scroll") ?? null;
+  });
+  const goOn = useReads(
+    ...[scroll, waiting, written, closed?.id],
+    (one) => early || !earlier.some((m) => m.id === one),
   );
+  /** Folded, they aren't read. So it says when one of them is for the owner. */
+  const missed = written
+    ? newIn(written.written, written.seen).filter(
+        (one) => earlier.some((m) => m.id === one) && toOwner(written.written.d).has(one),
+      ).length
+    : 0;
   const said = (m: Message) => (
-    <li key={m.id} data-message={m.id} data-own={m.by.kind === "Owner" || undefined}>
+    <li
+      key={m.id}
+      data-entry={m.id}
+      data-message={m.id}
+      data-own={m.by.kind === "Owner" || undefined}
+    >
       <small>
         {m.revision > opened && m.by.kind !== "Owner" && (
           <>
@@ -145,6 +227,16 @@ export function MessageOpen({
       </small>
       <PlainText text={m.body} />
       {m === messages.at(-1) && <i ref={end} aria-hidden="true" />}
+    </li>
+  );
+  const outcome = (r: Resolution, d: Discussion) => (
+    <li data-entry={r.id} data-message={r.id}>
+      <small>
+        {outcomeName(d)} by <bdi>{nameIn(r.by)}</bdi>, {agoFrom(Date.parse(r.at), now)}
+      </small>
+      <PlainText text={r.text} />
+      <PlainText text={`Why: ${r.rationale}`} />
+      {at === messages.length && <i ref={end} aria-hidden="true" />}
     </li>
   );
   const write = async (requestId: string, action: Reply): Promise<Refused | undefined> => {
@@ -189,15 +281,17 @@ export function MessageOpen({
         </>
       )}
       {at > 0 && (
-        <details className="ip-earlier">
+        <details className="ip-earlier" onToggle={(e) => setEarly(e.currentTarget.open)}>
           <summary>
             {at} earlier {at === 1 ? "message" : "messages"}
+            {missed > 0 && <b>, {missed} new for you</b>}
           </summary>
-          <ol className="ip-messages">{messages.slice(0, at).map(said)}</ol>
+          <ol className="ip-messages">{earlier.map(said)}</ol>
         </details>
       )}
       {thread && (
         <ol className="ip-messages" aria-label="Messages" ref={list}>
+          {closed && outcome(closed, thread)}
           {messages.slice(at).map(said)}
         </ol>
       )}
@@ -226,7 +320,7 @@ export function MessageOpen({
                 sent.current = { requestId, seen };
                 const refused = await write(requestId, {
                   ...{ type: "reply", seen, body: text(data, "body") },
-                  to: message === id ? null : message,
+                  to: closed || message === id ? null : message,
                   ...(asks && answers ? { answer: true } : {}),
                 });
                 // Without an answer it may have been saved, so it stays as it was sent.
@@ -234,7 +328,10 @@ export function MessageOpen({
                 if (refused) return refused;
                 if (asks && !answers)
                   stays(`You replied to ${who}. The question is still waiting for your answer.`);
-                else done(`You replied to ${who}.`);
+                else {
+                  void goOn();
+                  done(`You replied to ${who}.`);
+                }
                 return undefined;
               }}
             >
@@ -288,15 +385,15 @@ export function MessageOpen({
                   type="button"
                   className="soft"
                   data-refuse="focus"
-                  onClick={firstClick(
-                    () =>
+                  onClick={firstClick(() => {
+                    const seen = () => done(`You've seen ${quoted(waiting.subject)}.`);
+                    if (closed)
+                      void goOn().then((kept) => (kept ? seen() : setError(refusals.storage)));
+                    else
                       void write(crypto.randomUUID(), { type: "acknowledge", message }).then(
-                        (refused) =>
-                          refused
-                            ? setError(refused.why)
-                            : done(`You've seen ${quoted(waiting.subject)}.`),
-                      ),
-                  )}
+                        (refused) => (refused ? setError(refused.why) : seen()),
+                      );
+                  })}
                 >
                   Mark as seen
                 </button>

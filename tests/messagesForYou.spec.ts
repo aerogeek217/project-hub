@@ -291,3 +291,113 @@ test("the owner's own reply takes them to what is for them first (B148)", async 
   expect(discussion).toBeTruthy();
   hub.close();
 });
+
+const inbox = (page: Page) => view(page).getByRole("complementary");
+const inboxRow = (page: Page, says: RegExp) => view(page).getByRole("button", { name: says });
+/** The messages the owner has read, by their number in the topic. */
+function readOf(hub: Hub, discussion: string) {
+  const all = hub.discuss({ type: "read", projectId: hub.id });
+  if (!all.ok) throw Error("Not read");
+  const entries = all.discussions.find(([one]) => one?.id === discussion) ?? [];
+  const read = new Set(all.kept?.receipts.filter((r) => r.reader === "owner").map((r) => r.entry));
+  return entries.flatMap((e, i) => (read.has(e.id) ? [i + 1] : []));
+}
+
+test("the Inbox reads only what it showed, and says what is for the owner in the rest (B148)", async ({
+  page,
+}) => {
+  const hub = await openHub(page);
+  await goTo(page, "Agents");
+  const { discussion } = hub.agent("App", "discuss", start("Which bus?", "CAN?"));
+  const id = own(hub, discussion, { type: "reply", to: null, body: "What does it cost?" });
+  hub.agent("Nav", "discuss", says(discussion, "Forty euros", { to: id }));
+  chat(hub, discussion, 3);
+  hub.agent("App", "discuss", says(discussion, "@Owner, can you pay?"));
+  hub.agent("Nav", "discuss", says(discussion, "It's cheap"));
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 2 for you", soon);
+  await goTo(page, "Inbox");
+  await expect(inbox(page)).toContainText("can you pay?");
+  const earlier = inbox(page).locator("summary", { hasText: "6 earlier messages" });
+  await expect(earlier).toHaveText("6 earlier messages, 1 new for you");
+  await expect.poll(() => readOf(hub, discussion), soon).toEqual([7, 8]);
+  await page.waitForTimeout(1500);
+  expect(readOf(hub, discussion)).toEqual([7, 8]);
+  // The reply from before is still to be read, and the menu says so.
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 1 for you", soon);
+  await page.screenshot({ path: "test-results/for-you-inbox-1280.png" });
+  await earlier.click();
+  await expect.poll(() => readOf(hub, discussion), soon).toEqual([1, 3, 4, 5, 6, 7, 8]);
+  await expect(earlier).toHaveText("6 earlier messages");
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages");
+  hub.close();
+});
+
+for (const width of [1280, 390])
+  test(`what closed the owner's question is in the Inbox once, until it's read, at ${width} (B148)`, async ({
+    page,
+  }) => {
+    const hub = await openHub(page, { size: { width, height: 844 } });
+    await goTo(page, "Agents");
+    const to = { to: { kind: "Agent", name: "Systems" } };
+    const asked = own(hub, null, start("Which unit?", "Knots or meters?", to).action);
+    // A plain reply stays out of the Inbox.
+    hub.agent("App", "discuss", says(asked, "Good question"));
+    await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 1 for you", soon);
+    await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox");
+    const closes = { type: "resolve", text: "In knots", rationale: "Pilots read knots", seen: 2 };
+    hub.agent("Systems", "discuss", { discussion: asked, action: closes });
+    await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox, 1 waiting for you", soon);
+    hub.agent("App", "discuss", start("Which pin?", "Four, @Owner?"));
+    await goTo(page, "Inbox");
+    if (width < 900) await inboxRow(page, /Which unit/).click();
+    else await expect(inboxRow(page, /Which unit/)).toHaveAttribute("aria-current", "true");
+    const pane = inbox(page);
+    await expect(pane).toContainText("Systems answered what you asked in Messages.");
+    await expect(pane).toContainText("Answer by Systems");
+    await expect(pane).toContainText("In knots");
+    await expect(pane).toContainText("Why: Pilots read knots");
+    await expect(pane.locator(".ip-earlier summary")).toHaveText(
+      "2 earlier messages, 1 new for you",
+    );
+    expect(await tooWide(page)).toBeLessThanOrEqual(0);
+    // Read, but it stays while they have it open.
+    await page.waitForTimeout(2500);
+    await expect(pane).toContainText("In knots");
+    await page.screenshot({ path: `test-results/for-you-closed-${width}.png` });
+    if (width < 900) await view(page).getByRole("button", { name: "Back to the list" }).click();
+    else await inboxRow(page, /Which pin/).click();
+    await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox, 1 waiting for you", soon);
+    await expect(inboxRow(page, /Which unit/)).toHaveCount(0);
+    // What was folded there is still new in Messages.
+    await goTo(page, "Messages");
+    await expect(topicRow(page, /Which unit/)).toContainText("App to you: Good question", soon);
+    await expect(topicRow(page, /Which unit/)).toContainText("Replied to you");
+    hub.close();
+  });
+
+test("the answer to the owner's question goes when they say they've seen it, or read it in Messages (B148)", async ({
+  page,
+}) => {
+  const hub = await openHub(page);
+  await goTo(page, "Agents");
+  const to = { to: { kind: "Agent", name: "Systems" } };
+  const close = (subject: string) => {
+    const discussion = own(hub, null, start(subject, "Hm?", to).action);
+    const action = { type: "resolve", text: `${subject} Yes`, rationale: "I looked", seen: 1 };
+    hub.agent("Systems", "discuss", { discussion, action });
+  };
+  close("Is it wired?");
+  close("Is it sealed?");
+  await goTo(page, "Inbox");
+  await expect(inbox(page)).toContainText("Is it wired? Yes", soon);
+  await page.getByRole("button", { name: "Mark as seen" }).click();
+  await expect(inbox(page)).toContainText("Is it sealed? Yes", soon);
+  await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox, 1 waiting for you", soon);
+  await page.getByRole("button", { name: "Open the topic" }).click();
+  // Straight to the answer, which stands at the top there and is marked as theirs.
+  await expect(answer(page)).toContainText("Is it sealed? Yes");
+  await expect(answer(page)).toContainText("To you");
+  await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox", soon);
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages", soon);
+  hub.close();
+});

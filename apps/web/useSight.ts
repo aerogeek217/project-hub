@@ -28,7 +28,7 @@ const same = (a: readonly string[], b: readonly string[]) => a.join() === b.join
  */
 export function useSight(
   scroll: RefObject<HTMLElement | null>,
-  topic: Written,
+  topic: Written | undefined,
   seen: ReadonlySet<string> | undefined,
   read: (entries: readonly string[]) => Promise<boolean>,
   stands: (id: string) => string | undefined = (id) => id,
@@ -59,7 +59,7 @@ export function useSight(
       const time = performance.now();
       /** One is on the screen that isn't read yet, whatever keeps it from that. */
       let waits = false;
-      for (const id of newIn(topic, seen)) {
+      for (const id of topic ? newIn(topic, seen) : []) {
         const place = stands(id);
         const message = place ? placeIn(scroll.current, place) : undefined;
         const at = message?.getBoundingClientRect();
