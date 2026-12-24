@@ -4023,6 +4023,8 @@ test("an agent's review isn't counted for the owner and shows quietly on Agents 
       type: "review",
       item: { ...knobs, stage: "Review", worker: builder, reviewer: coordinator, lease: lease(20) },
       note: "Ready for Coordinator",
+      // The check Hub writes with it. Without one, nobody would have told Coordinator (B89).
+      raise: { id: crypto.randomUUID(), kind: "review", for: coordinator, grant: "g1" },
     },
     -20,
     asBuilder,
