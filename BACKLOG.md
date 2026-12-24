@@ -137,3 +137,4 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B135 · proposed | Messages, after B127 | W21. Discussions of all chosen projects in one place, to read and reply. |
 | B136 · proposed | Clear out, last | W21. No old page or unused file is left. The guide and its pictures match. |
 | B137 · built | Tools & runs and Named launches taken out | C06, S02, S03, A04. The owner used neither. What you've stored in them stays in the catalog, in backups and in the export, and a project's history has a plain line for each old launch. Agents lose `operate` and `launch`, at tools level 25. Shortcuts stay. No schema change. ADR 0067 |
+| B140 · built | Open the file an agent made | W24. In where to get the work you can select any part of the text, copy only a file's path, open a web page, a PDF or a picture, and see any file in its folder. Hub reads the path from the saved review and never opens what could run. No schema change. ADR 0069 |

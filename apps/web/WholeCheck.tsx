@@ -947,6 +947,8 @@ function Piece({ project, request: r, now }: { project: Project; request: Reques
     <>
       <Handed project={project} request={r} />
       <CheckBody
+        project={project}
+        request={r}
         text={bodyText(project, r)}
         who={sentBy(project, r) ?? "An agent"}
         pictures={<Pictures project={project} request={r} />}

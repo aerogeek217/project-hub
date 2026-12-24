@@ -10,8 +10,9 @@ import { useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
-import { Also, CopyText, PlainText, Section } from "./Requests";
+import { Also, PlainText, Section } from "./Requests";
 import { Named } from "./Said";
+import { WhereToGet } from "./WhereToGet";
 
 /**
  * Work to check as the Inbox shows it (B126, W22): what changed in a sentence or two, what can
@@ -161,7 +162,7 @@ export function CheckShown({
           {text.build && (
             <div className="ip-get">
               <span>Where to get it</span>
-              <CopyText text={text.build} label="where to get it" />
+              <WhereToGet project={project} request={r} text={text.build} />
             </div>
           )}
           {text.test && <ToTry id={r.id} text={text.test} />}

@@ -43,7 +43,9 @@ form.req-form{padding:0;gap:12px}
 .req-form .req-bugs label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;font-size:13.5px;font-weight:500}
 .req-bugs p{font-size:13.5px;overflow-wrap:anywhere}
 .req-copy{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-.req-copy code{flex:1 1 200px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;background:#f3f5f3;border-radius:7px;padding:6px 9px;user-select:all}
+.req-copy code{flex:1 1 200px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;background:#f3f5f3;border-radius:7px;padding:6px 9px;user-select:text}
+.req-copy .actions{flex:1 1 100%}
+.req-copy .actions button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .copying{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
 .req-more{border-top:1px solid #eef1ee;padding-top:10px}
 .req-more .req-section{margin-top:10px}
