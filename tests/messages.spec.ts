@@ -366,7 +366,9 @@ test("how far a message got shows where it matters, and a muted topic is quiet (
   await expect(said(page, 1)).toContainText("Nav isn't connected", { useInnerText: true });
   await page.keyboard.press("Escape");
   await send(page, "@Nav, which one?");
-  await expect(said(page, 2)).toContainText("Nav isn't connected", { useInnerText: true });
+  await expect(said(page, 2)).toContainText("App and Nav aren't connected.", {
+    useInnerText: true,
+  });
 
   await pick(page, "Mute this topic");
   await expect(note(page)).toContainText("Muted. Hub still tells you when someone asks you");

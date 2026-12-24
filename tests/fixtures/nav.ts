@@ -51,32 +51,59 @@ export const settingsButton = (page: Page) =>
   menu(page).getByRole("button", { name: "Settings", exact: true });
 
 export const projects = (page: Page) => page.getByRole("region", { name: "Projects", exact: true });
-/** Opens a project from its card on Projects, from any page. */
-export async function openProject(page: Page, name = "Synth") {
+/** The card of a project on Projects, which shows those with every status. */
+export async function projectCard(page: Page, name: string) {
   await goTo(page, "Projects");
-  await projects(page).getByRole("button", { name, exact: true }).click();
+  await projects(page).getByRole("combobox", { name: "Status" }).selectOption("All");
+  return projects(page)
+    .locator(".project-card")
+    .filter({ has: page.getByRole("button", { name, exact: true }) });
+}
+/** The window that finds projects on this computer, from Projects. */
+export async function findProjects(page: Page) {
+  await projects(page).getByRole("button", { name: "More for projects" }).click();
+  await projects(page).getByRole("button", { name: "Find projects on this computer" }).click();
+}
+/** Opens the Details of a project from its card, from any page. */
+export async function openProject(page: Page, name = "Synth") {
+  const card = await projectCard(page, name);
+  await card.getByRole("button", { name: `Details of ${name}`, exact: true }).click();
   await expect(view(page)).toHaveAccessibleName(name);
 }
 export const projectLinks = (page: Page) =>
   view(page).getByRole("navigation", { name: "More about this project" });
 type ProjectLink =
-  | "Overview"
+  | "Details"
   | "Docs"
   | "All work"
+  | "Big picture"
   | "Messages"
   | "History"
-  | "Details and locations"
   | "Plan"
   | "Release notes";
 /** Opens a page of the open project. */
 export async function projectLink(page: Page, name: ProjectLink) {
-  const links = projectLinks(page);
-  if (name === "Plan" || name === "Release notes") {
-    const rest = links.locator("details.project-more");
-    if (!(await rest.evaluate((d) => (d as HTMLDetailsElement).open)))
-      await rest.locator("summary").click();
-  }
-  await links.getByRole("link", { name: new RegExp(`^${name}( \\(\\d+( open)?\\))?$`) }).click();
+  await projectLinks(page)
+    .getByRole("link", { name: new RegExp(`^${name}( \\(\\d+( open)?\\))?$`) })
+    .click();
+}
+type DetailsPart =
+  | "Requirements"
+  | "Work sessions"
+  | "Places on disk"
+  | "Git and GitHub"
+  | "Application shortcuts"
+  | "Design a cover"
+  | "Draft a brief or next action"
+  | "For agents"
+  | "In work and up next";
+/** A part of a project's Details, which starts closed. Opens it. */
+export async function openPart(page: Page, name: DetailsPart) {
+  const summary = page.locator(":scope > summary", { hasText: new RegExp(`^${name}( · |$)`) });
+  const part = view(page).locator(".project-details .folds details", { has: summary });
+  if (!(await part.evaluate((d) => (d as HTMLDetailsElement).open)))
+    await part.locator("summary").first().click();
+  return part;
 }
 
 /** The panel with one issue, or with the form for a new one, beside any page (B127). */

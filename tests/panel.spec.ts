@@ -13,6 +13,7 @@ import {
   moreButton,
   moreFields,
   newTask,
+  openPart,
   openProject,
   projectLink,
   ready,
@@ -83,6 +84,7 @@ test("an issue opens beside every page, and closing it gives the page back (B127
       "Macro Pad",
       async () => {
         await openProject(page, "Macro Pad");
+        await openPart(page, "In work and up next");
       },
       () => button(view(page), "MP-1 Map the rotary encoder"),
       "Map the rotary encoder",
@@ -162,10 +164,10 @@ test("the panel stands beside a list and over other pages, and the page stays in
   await expect(heading(page)).toHaveText("Map the rotary encoder");
   expect(await box(view(page))).toEqual(before);
   await expect(issue(page)).not.toHaveCSS("box-shadow", "none");
-  // Its project is a page of its own, and Back brings the panel along.
+  // Its project's name leads to the big picture, and Back brings the panel along.
   await button(issue(page), "Open Macro Pad").click();
   await expect(issue(page)).toHaveCount(0);
-  await expect(view(page)).toHaveAccessibleName("Macro Pad");
+  await expect(view(page)).toHaveAccessibleName("Issues");
   await view(page).getByRole("button", { name: "Back", exact: true }).click();
   await expect(view(page)).toHaveAccessibleName("Inbox");
   await expect(heading(page)).toHaveText("Map the rotary encoder");

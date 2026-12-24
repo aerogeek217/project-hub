@@ -327,7 +327,7 @@ Hub decides this inside the write, for the agent tools, `desktop` and a retry al
 - The last piece of a technical one follows the rules under Requests. The requirement then reads Delivered, never Verified.
 - Open work that only an agent linked or reopened doesn't count as a piece still to come. A link becomes the owner's when they add it too, accept the finding or start work on it. It stays the agent's when a coordinator accepts the finding.
 
-**The owner's check of a whole requirement** is one write, `verify`. Only that, or **I've checked it** on the project page, makes one Verified. It passes the checks it names and closes the bugs it names. When a requirement isn't met it sends back the pieces the owner picked, accepts the others and can file one bug. Another requirement in the same check that is met but has open work stays unchecked and comes back later. So an agent's link can hold up a Pass and never a Fail. Hub refuses the whole write when:
+**The owner's check of a whole requirement** is one write, `verify`. Only that, or **I've checked it** in the project's Details, makes one Verified. It passes the checks it names and closes the bugs it names. When a requirement isn't met it sends back the pieces the owner picked, accepts the others and can file one bug. Another requirement in the same check that is met but has open work stays unchecked and comes back later. So an agent's link can hold up a Pass and never a Fail. Hub refuses the whole write when:
 
 - an agent sends it;
 - the requirement isn't accepted, or was put aside;
@@ -468,7 +468,7 @@ A resumed session with the same ID is the same agent. A move to Review by hand h
 - Who is connected is the app's list of open grants at the time of the review. It decides only who sees the work first. Who may close it is judged at the close.
 - When the owner turns Delegated off, checks that wait for a coordinator stay there, and a coordinator can do what the new level allows. When they turn it on, checks that wait for the owner stay with them, and coordinators may close those a worker sent first, but not what an agent left to the owner.
 - A Review can name another grant of the very session that did the work. Hub finds that out only when it answers, and refuses. Until the reviewer is changed with `edit` and the work sent again, only the owner can close it.
-- **Nothing waits unseen.** Finished work that isn't on hold is in the Inbox, with an agent it names, or in the `queue` of every connected agent with full access. A queue shows 50 rows and leaves out work to check before what was sent to the agent. An assignment whose time is over stops nobody from checking. The Inbox and the project page show what has waited for more than a day, what nobody connected could check and what is the owner's by now, on hold too.
+- **Nothing waits unseen.** Finished work that isn't on hold is in the Inbox, with an agent it names, or in the `queue` of every connected agent with full access. A queue shows 50 rows and leaves out work to check before what was sent to the agent. An assignment whose time is over stops nobody from checking. The Inbox shows what has waited for more than a day, what nobody connected could check and what is the owner's by now, on hold too.
 
 ### Spot checks
 

@@ -29,7 +29,7 @@ import { awayWords } from "./triagePage";
 import { workspace } from "./work";
 
 /**
- * What the project page says of requirements (ADR 0044, B62): the map, the
+ * What a project's Details say of requirements (ADR 0044, B62): the map, the
  * panel, the form and what waits in Triage. Pure read projections and the
  * form's own arithmetic; nothing here writes.
  */
@@ -553,23 +553,6 @@ export function stateMoved(key: string, was: Reading, now: Reading): string | un
 /** Whether anything the form was opened on is different by now. */
 export const hasMoved = (p: Project, was: Reading, now: Reading) =>
   !!stateMoved("", was, now) || compared(p, was, now).length > 0;
-
-export type WaitingProposal = {
-  view: RequirementView;
-  key: string;
-  /** Null for a new requirement. An empty list is a change that would change nothing any more. */
-  changes: Difference[] | null;
-};
-/** What agents propose here, oldest first. */
-export const waitingProposals = (p: Project): WaitingProposal[] =>
-  [...requirements(p).values()]
-    .filter((view) => view.proposal)
-    .sort((a, b) => (a.proposal?.revision ?? 0) - (b.proposal?.revision ?? 0))
-    .map((view) => ({
-      view,
-      key: requirementKey(p, view),
-      changes: view.record.state === "proposed" ? null : proposedDifferences(p, view),
-    }));
 
 /**
  * What the owner is told once they have accepted a requirement or a change to

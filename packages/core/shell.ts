@@ -9,7 +9,8 @@ import {
   requirementKey,
   requirements,
 } from "./requirements";
-import { agentTasks, takenIn } from "./tiers";
+import { facts } from "./rollup";
+import { agentTasks, perProject, takenIn } from "./tiers";
 import { workspace } from "./work";
 
 /**
@@ -17,10 +18,10 @@ import { workspace } from "./work";
  * What waits in triage, is parked or was put away is not open work (B64), and
  * agent tasks never count, whatever Show agent work says (B59).
  */
-export function openWork(p: Project) {
+export const openWork = perProject((p) => {
   const agent = agentTasks(p);
   let n = 0;
-  for (const item of workspace(p).items.values())
+  for (const item of facts(p).items.values())
     if (
       (item.kind === "Issue" || item.kind === "Subtask") &&
       takenIn(item) &&
@@ -29,7 +30,7 @@ export function openWork(p: Project) {
     )
       n++;
   return n;
-}
+});
 
 export type PaletteHit =
   | { kind: "project"; project: Project }

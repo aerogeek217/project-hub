@@ -31,7 +31,7 @@ import { load } from "./catalog";
 import { type Refused, text, useKept, WriteForm } from "./DiscussionForm";
 import { Config } from "./Settings";
 
-/* The open work session on the project page, and its controls (PH-5, ADR 0061). */
+/* The open work session in a project's Details, and its controls (PH-5, ADR 0061). */
 
 /** When this window last heard from Hub, and whether that is too long ago. */
 export type Sync = { at: number | null; stale: boolean };
@@ -84,6 +84,7 @@ export function OpenSession({
   now,
   sync,
   waits,
+  openWaits,
   form,
   busy,
   over,
@@ -99,6 +100,8 @@ export function OpenSession({
   sync?: Sync | undefined;
   /** How much in this project needs the owner, as the strip below counts it. */
   waits: number;
+  /** The Inbox, with only this project chosen. */
+  openWaits: () => void;
   /** The control whose form is open. */
   form: Control | null;
   busy: boolean;
@@ -190,12 +193,11 @@ export function OpenSession({
             <button
               type="button"
               className="text-link"
-              onClick={() =>
-                document.querySelector<HTMLElement>('.project-needs [data-nav^="need:"]')?.focus()
-              }
+              data-nav="session:waits"
+              onClick={openWaits}
             >
               {waits}
-              <span className="sr-only">, listed below</span>
+              <span className="sr-only">, in the Inbox</span>
             </button>
           </Fact>
         )}

@@ -9,7 +9,7 @@ import type {
   SavedPull,
 } from "../packages/contracts/pulls";
 import { row as listed, openRow, pane, rows, title } from "./fixtures/inbox";
-import { fold, goTo, issue, openProject, projectLink, ready, view } from "./fixtures/nav";
+import { fold, goTo, issue, openPart, openProject, projectLink, ready, view } from "./fixtures/nav";
 
 /* Pull requests beside work and their settings (B67): the demo's sample, or a stubbed desktop that
    answers as a test says. Synthetic data only, and nothing is ever contacted. */
@@ -24,8 +24,7 @@ const press = (scope: Locator, name: string) =>
 /** Git and GitHub in the project's Details, and its part about pull requests. */
 async function openSettings(page: Page) {
   await openProject(page, "Presets");
-  await projectLink(page, "Details and locations");
-  await view(page).getByText("Git and GitHub", { exact: true }).click();
+  await openPart(page, "Git and GitHub");
   return pulls(view(page));
 }
 /** The page never scrolls sideways. */
@@ -794,7 +793,7 @@ test("a check with none says so, and an issue shows nothing until there is one (
 }) => {
   const { one } = await check();
   const area = one.file("Search", { kind: "Epic" });
-  one.file("Sort items", { parent: area });
+  one.file("Sort items", { parent: area, lane: "Next" });
   await openDesktop(page, [one.state.p], { status: on([]) });
   await openCheck(page);
   const here = pulls(details(page));
@@ -804,32 +803,27 @@ test("a check with none says so, and an issue shows nothing until there is one (
   await press(here, "Refresh");
   await expect(here).toContainText("Links to another repository, not checked");
 
-  // The panel on the project page, and the issue's own in All work.
+  // The issue, as it opens beside All work.
   await openProject(page, "Presets");
-  const chip = view(page)
-    .getByRole("button", { name: /Sort items/ })
-    .first();
-  const panel = view(page).getByRole("complementary", { name: "Selected" });
-  await chip.click();
+  await projectLink(page, "All work");
+  const ticket = view(page).locator(".ticket", { hasText: "Sort items" });
+  const panel = issue(page);
+  await ticket.click();
   await page.clock.runFor(500);
   await expect(panel.getByRole("heading", { name: /Sort items/ })).toBeVisible();
   await expect(pulls(panel)).toHaveCount(0);
   for (const status of [off({ linked: true }), { ...unlinked, linked: true as const }]) {
     await set(page, { status });
     await press(panel, "Close");
-    await chip.click();
+    await ticket.click();
     await page.clock.runFor(500);
     await expect(pulls(panel)).toHaveCount(0);
   }
   await set(page, { status: on([row(41)]) });
   await press(panel, "Close");
-  await chip.click();
-  await expect(pulls(panel)).toContainText("Pull request 41 · Merged · Checks passed (3)");
-  await shot(page, "project-panel");
-  await projectLink(page, "All work");
-  await view(page).locator(".ticket", { hasText: "Sort items" }).click();
+  await ticket.click();
   await fold(page, "Pull requests");
-  await expect(pulls(issue(page))).toContainText("Pull request 41 · Merged");
+  await expect(pulls(panel)).toContainText("Pull request 41 · Merged · Checks passed (3)");
   await shot(page, "issue-panel");
 });
 
@@ -1202,8 +1196,8 @@ test("turning it off and removing a key say what is left to do (B67)", async ({ 
   const lines = settings.locator(".pulls-notice");
   const reopen = async () => {
     await projectLink(page, "History");
-    await projectLink(page, "Details and locations");
-    await view(page).getByText("Git and GitHub", { exact: true }).click();
+    await projectLink(page, "Details");
+    await openPart(page, "Git and GitHub");
   };
   await reopen();
   await expect(lines).toHaveText([/^No GitHub key is saved/, /^Hub no longer uses the key/]);

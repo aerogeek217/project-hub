@@ -1,5 +1,5 @@
 import type { Project } from "../contracts";
-import type { Item, Participant, WorkInput } from "../contracts/work";
+import type { Item, Participant } from "../contracts/work";
 import type { SessionHold } from "./harness";
 import { listed, waitsForCoordinator } from "./requests";
 import { agentTasks, ownerOf, takenIn, waitsInTriage } from "./tiers";
@@ -344,19 +344,6 @@ export const ideaAction = (fields: {
   suggest: "park" as const,
   origin: "idea" as const,
 });
-export type AddAs = "idea" | "planned";
-/**
- * Quick add from the project page (ADR 0027): an Issue under the open area's epic, or
- * with no parent from Other or no open area. An idea is parked, as Add idea does, and
- * planned work goes to Next. Sent through the normal create command, so the revision
- * check and agent grants are unchanged.
- */
-export function quickAdd(title: string, as: AddAs, area: Area | null): WorkInput {
-  const fields = { title: title.trim(), parent: area?.epic?.id ?? null };
-  if (as === "idea") return ideaAction(fields);
-  return { type: "create", fields: { kind: "Issue", ...fields, lane: "Next" } };
-}
-
 /** Initials for an avatar: first letters of up to two words. */
 export function initials(name: string) {
   const words = name.trim().split(/\s+/).filter(Boolean);

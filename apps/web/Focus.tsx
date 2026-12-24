@@ -1,18 +1,8 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import {
-  type Dispatch,
-  type ReactNode,
-  type SetStateAction,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item, WorkInput } from "../../packages/contracts/work";
 import {
-  type AddAs,
   type Area,
   awaitingDecision,
   bucket,
@@ -22,7 +12,6 @@ import {
   holdWords,
   inAgentReview,
   onHold,
-  quickAdd,
   reorder,
   returnedWords,
   reviewText,
@@ -267,180 +256,6 @@ function ItemRow({
         <span className="item-row">{body}</span>
       )}
     </li>
-  );
-}
-
-export function AreaPanel({
-  area,
-  items,
-  keys,
-  close,
-  openItem,
-}: {
-  area: Area;
-  items: Map<string, Item>;
-  keys: Map<string, string>;
-  close: () => void;
-  openItem?: (id: string) => void;
-}) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
-  const s = status(area);
-  return (
-    <section className="area-panel" aria-labelledby="open-area">
-      <header>
-        <h3 id="open-area" tabIndex={-1} ref={heading} data-initial-focus>
-          {area.title}
-        </h3>
-        <small
-          className={`tile-status ${s.tone}`}
-          data-tone={s.tone === "wait" ? "wait" : undefined}
-        >
-          {s.text}
-        </small>
-        <button type="button" className="soft" onClick={close}>
-          Close
-        </button>
-      </header>
-      <StageBar area={area} />
-      <div className="area-buckets">
-        {buckets.map((b) => {
-          const list = area.items.filter((i) => bucket(i) === b.id);
-          return (
-            <section key={b.id} aria-label={`${area.title} · ${b.label}`}>
-              <h4>
-                {b.label} <span className="quiet">{list.length}</span>
-              </h4>
-              {list.length ? (
-                <ul className="item-rows">
-                  {list.map((item) => (
-                    <ItemRow
-                      key={item.id}
-                      item={item}
-                      items={items}
-                      keys={keys}
-                      openItem={openItem}
-                    />
-                  ))}
-                </ul>
-              ) : (
-                <p className="quiet">None</p>
-              )}
-            </section>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-/** What is in the quick-add box. The page keeps it, so it is still there after a look at a requirement. */
-export type Adding = { title: string; as: AddAs };
-/** Add an idea or planned issue without leaving the project page (ADR 0027). */
-export function QuickAdd({
-  project,
-  area,
-  update,
-  adding: { title, as },
-  set,
-}: {
-  project: Project;
-  area: Area | null;
-  update: (p: Project) => void;
-  adding: Adding;
-  set: Dispatch<SetStateAction<Adding>>;
-}) {
-  const id = useId();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [done, setDone] = useState("");
-  /** What nobody said was saved, and the ID it went by. Added again as it is, it keeps that and is made once. */
-  const unsure = useRef<{ said: string; id: string }>(undefined);
-  const scope = area?.epic ? area.title : "project";
-  async function add() {
-    const text = title.trim();
-    if (!text) return;
-    const action = quickAdd(text, as, area);
-    const said = JSON.stringify(action);
-    const id = unsure.current?.said === said ? unsure.current.id : crypto.randomUUID();
-    setBusy(true);
-    const result = await submitWork(project, action, id);
-    setBusy(false);
-    unsure.current = !result.ok && result.reason === "storage" ? { said, id } : undefined;
-    if (!result.ok) {
-      setDone("");
-      setError(messages[result.reason]);
-      return;
-    }
-    update(result.project);
-    // What was typed since stays.
-    set((now) => (now.title === title ? { ...now, title: "" } : now));
-    setError("");
-    setDone(`Added ${text} to ${as === "idea" ? "Ideas" : "Planned"}.`);
-  }
-  return (
-    <form
-      className="quick-add"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void add();
-      }}
-    >
-      <label htmlFor={id}>Add to {scope}</label>
-      <div className="quick-row">
-        <input
-          id={id}
-          value={title}
-          maxLength={160}
-          autoComplete="off"
-          onChange={(e) => {
-            set({ as, title: e.target.value });
-            setDone("");
-          }}
-        />
-        <button type="submit" className="primary" disabled={busy || !title.trim()}>
-          Add
-        </button>
-      </div>
-      <fieldset className="quick-as">
-        <legend className="sr-only">Add as</legend>
-        {(["idea", "planned"] as const).map((v) => (
-          <label key={v}>
-            <input
-              type="radio"
-              name={`${id}-as`}
-              checked={as === v}
-              onChange={() => set({ title, as: v })}
-            />
-            {v === "idea" ? "Idea" : "Planned"}
-          </label>
-        ))}
-      </fieldset>
-      {error && (
-        <p role="alert">
-          {error}{" "}
-          <button
-            type="button"
-            className="text-link"
-            onClick={async () => {
-              try {
-                const p = (await load()).find((row) => row.id === project.id);
-                if (!p) throw Error();
-                update(p);
-                setError("");
-              } catch {
-                setError(messages.storage);
-              }
-            }}
-          >
-            Reload work
-          </button>
-        </p>
-      )}
-      <p className={done ? "quiet" : "sr-only"} role="status">
-        {done}
-      </p>
-    </form>
   );
 }
 

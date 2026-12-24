@@ -26,7 +26,7 @@ export type Sent =
   | { ok: false; project: Project; text: string; unsure?: string };
 
 /**
- * The owner's writes from one project's page (B62), each sent once the one before it is
+ * The owner's writes from one project's Details (B62), each sent once the one before it is
  * answered, so a second quick answer is never lost. Agents write while the owner reads:
  * when the project has moved on, a write goes again on the newer one if `still` says it
  * means the same there. A refusal shows what is there now. When an answer gets lost, the

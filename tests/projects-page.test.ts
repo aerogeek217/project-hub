@@ -1,0 +1,213 @@
+import { expect, test } from "vitest";
+import type { Project } from "../packages/contracts";
+import type { Availability } from "../packages/contracts/locations";
+import { defaults } from "../packages/contracts/preferences";
+import { needsYou } from "../packages/core/now";
+import {
+  everyStatus,
+  hiddenWords,
+  placesOf,
+  placesWords,
+  type ShelfFrom,
+  shelfOf,
+  waitsThere,
+} from "../packages/core/projectsPage";
+import { triageRows } from "../packages/core/triagePage";
+import { IdeaDesk } from "./fixtures/idea-desk";
+
+/* The cards of Projects: what each is heading for, and what waits (W21, B134). */
+
+const now = new Date("2026-12-24T12:00:00.000Z");
+const { lanes, statuses } = defaults();
+const none: ReadonlySet<string> = new Set();
+/** A project as it stands, under another name, with what is said of it. */
+const named = (p: Project, title: string, more: Partial<Project> = {}): Project => ({
+  ...p,
+  id: title.toLowerCase(),
+  title,
+  status: "Active",
+  ...more,
+});
+function look(projects: Project[], more: Partial<ShelfFrom> = {}) {
+  const triage = triageRows(projects, { standard: undefined, there: [] });
+  const needs = needsYou({ projects, triage, now: now.getTime() });
+  return shelfOf({
+    ...{ projects, choice: none, order: "name", statuses, lanes, entries: [], needs, triage },
+    agents: new Map(),
+    ...more,
+  });
+}
+const titles = ({ cards }: ReturnType<typeof shelfOf>) => cards.map(({ project }) => project.title);
+
+test("a card names the epic in Now with its count, and what comes after it", () => {
+  const d = new IdeaDesk(now);
+  const tune = d.issue("Play a tune", { kind: "Epic", lane: "Now" });
+  d.issue("Tune the filter", { parent: tune, stage: "Done" });
+  const knob = d.issue("Smooth the knob", { parent: tune });
+  d.task(knob, "Read the datasheet", -100);
+  for (const title of ["Print the case", "Write the manual"])
+    d.issue(title, { kind: "Epic", lane: "Next" });
+  d.issue("Sell it", { kind: "Epic", lane: "Later" });
+  d.idea("A second knob", "", { agent: "" });
+  // One that a coordinator still sorts isn't the owner's to count.
+  d.idea("A third knob");
+  const p = named(d.p, "Synth", { brief: "\nA synth that fits in a **coat pocket**.\n\nMore." });
+  const [card] = look([p]).cards;
+  expect(card).toMatchObject({
+    now: { title: "Play a tune", done: 1, total: 2 },
+    ahead: "2 next, 1 later, 1 idea",
+    open: 1,
+    // The owner's idea is new, and they haven't said yet what becomes of it.
+    waits: 1,
+    agents: 0,
+  });
+  expect(card?.goal).toBe("A synth that fits in a coat pocket.");
+});
+
+test("a card without plans, a brief or anything in Now says so by leaving it out", () => {
+  const d = new IdeaDesk(now);
+  const [empty] = look([named(d.p, "Synth", { brief: "" })]).cards;
+  expect(empty).toMatchObject({ ahead: "", open: 0 });
+  expect(empty).not.toHaveProperty("now");
+  expect(empty).not.toHaveProperty("goal");
+  // An epic with nothing in it yet has no count to show.
+  d.issue("Play a tune", { kind: "Epic", lane: "Now" });
+  expect(look([named(d.p, "Synth")]).cards[0]?.now).toEqual({
+    ...{ title: "Play a tune", done: 0, total: 0 },
+  });
+});
+
+test("of several epics in Now the card names one that isn't finished, and counts the rest", () => {
+  const d = new IdeaDesk(now);
+  const over = d.issue("Print the case", { kind: "Epic", lane: "Now" });
+  d.issue("Sand it", { parent: over, stage: "Done" });
+  const tune = d.issue("Play a tune", { kind: "Epic", lane: "Now" });
+  d.issue("Smooth the knob", { parent: tune });
+  const [card] = look([named(d.p, "Synth")]).cards;
+  expect(card?.now?.title).toBe("Play a tune");
+  expect(card?.ahead).toBe("1 more now");
+});
+
+test("a lane of the owner's own is told by its name", () => {
+  const d = new IdeaDesk(now);
+  d.issue("Sell it", { kind: "Epic", lane: "Later" });
+  const [later] = lanes.filter(({ id }) => id === "Later");
+  const own = [...lanes, { ...later, id: "someday", name: "Someday" }] as typeof lanes;
+  const p = structuredClone(named(d.p, "Synth"));
+  for (const { work } of p.history)
+    if (work && "item" in work && work.item.title === "Sell it")
+      (work.item as { lane: string }).lane = "someday";
+  expect(look([p], { lanes: own }).cards[0]?.ahead).toBe("1 in Someday");
+});
+
+test("what waits is counted as in the Inbox, and an order can put it first", () => {
+  const calm = new IdeaDesk(now);
+  const busy = new IdeaDesk(now);
+  busy.bug("The knob squeaks");
+  busy.bug("The cable is loose");
+  const rows = [named(calm.p, "Air"), named(busy.p, "Synth")];
+  expect(look(rows).cards.map(({ waits }) => waits)).toEqual([0, 2]);
+  expect(titles(look(rows, { order: "waits" }))).toEqual(["Synth", "Air"]);
+});
+
+test("the last changed stands first when the owner asks for that, and else the name decides", () => {
+  const old = new IdeaDesk(now);
+  old.issue("Early", {});
+  const fresh = new IdeaDesk(new Date("2026-12-25T12:00:00.000Z"));
+  fresh.issue("Late", {});
+  const rows = [named(old.p, "Air"), named(fresh.p, "Synth")];
+  expect(titles(look(rows))).toEqual(["Air", "Synth"]);
+  expect(titles(look(rows, { order: "changed" }))).toEqual(["Synth", "Air"]);
+});
+
+test("active projects show first, and the page says how many have another status", () => {
+  const { p } = new IdeaDesk(now);
+  const rows = [
+    named(p, "Air"),
+    named(p, "Lamp", { status: "Paused" }),
+    named(p, "Boat", { status: "Paused" }),
+    named(p, "Radio", { status: "Planned" }),
+  ];
+  const page = look(rows);
+  expect(page.status).toBe("Active");
+  expect(titles(page)).toEqual(["Air"]);
+  expect(hiddenWords(page)).toBe("Not shown: 1 Planned and 2 Paused.");
+  expect(titles(look(rows, { status: "Paused" }))).toEqual(["Boat", "Lamp"]);
+  const all = look(rows, { status: everyStatus });
+  expect(titles(all)).toEqual(["Air", "Boat", "Lamp", "Radio"]);
+  expect(hiddenWords(all)).toBeUndefined();
+  // A status that was taken out of Settings can't hide everything.
+  expect(look(rows, { status: "gone" }).status).toBe("Active");
+});
+
+test("without an active one all of them show, also among those chosen or looked for", () => {
+  const { p } = new IdeaDesk(now);
+  const lamp = named(p, "Lamp", { status: "Paused" });
+  const rows = [named(p, "Air"), lamp];
+  expect(look([lamp]).status).toBe(everyStatus);
+  expect(titles(look(rows, { choice: new Set(["lamp"]) }))).toEqual(["Lamp"]);
+  expect(titles(look(rows, { found: new Set(["lamp"]) }))).toEqual(["Lamp"]);
+  expect(titles(look(rows, { found: new Set() }))).toEqual([]);
+});
+
+test("the choice of projects says what it leaves out, and what waits there", async () => {
+  const d = new IdeaDesk(now);
+  await d.loose("A lamp that folds");
+  await d.loose("A boat of paper", undefined, "Scout");
+  const busy = new IdeaDesk(now);
+  busy.bug("The knob squeaks");
+  const rows = [named(d.p, "Air"), named(busy.p, "Synth"), named(d.p, "Radio")];
+  const entries = d.entries;
+  const all = look(rows, { entries });
+  expect(all.left).toBeUndefined();
+  expect(all.ideas.map(({ title }) => title)).toEqual(["A lamp that folds"]);
+  expect(all.theirs.map(({ title }) => title)).toEqual(["A boat of paper"]);
+  const some = look(rows, { entries, choice: new Set(["air"]) });
+  expect(titles(some)).toEqual(["Air"]);
+  expect(some.left).toBe(
+    "2 other projects and 1 idea without a project aren't shown. 1 thing there waits for you.",
+  );
+  expect([some.ideas, some.theirs]).toEqual([[], []]);
+  const both = rows.slice(0, 2);
+  expect(look(both, { choice: new Set(["synth"]) }).left).toBe("1 other project isn't shown.");
+  expect(look(both, { choice: new Set(["air", "synth"]) }).left).toBe(
+    "These are all your projects.",
+  );
+});
+
+test("a folder that can't be reached is told once Hub has looked at all of them", () => {
+  const at = (...ids: string[]) => ({ locations: ids.map((id) => ({ id })) }) as unknown as Project;
+  const said = (p: Project, health: Record<string, Availability>) => placesWords(p, health);
+  expect(said(at(), {})).toBeUndefined();
+  expect(said(at("a"), {})).toBeUndefined();
+  expect(said(at("a"), { a: "available" })).toBeUndefined();
+  expect(said(at("a"), { a: "missing" })).toBe("Its folder can't be reached.");
+  expect(said(at("a", "b"), { a: "offline" })).toBeUndefined();
+  expect(said(at("a", "b"), { a: "offline", b: "available" })).toBe(
+    "1 of its 2 folders can't be reached.",
+  );
+  expect(said(at("a", "b"), { a: "offline", b: "missing" })).toBe(
+    "None of its folders can be reached.",
+  );
+});
+
+test("only another card or another order moves anything", () => {
+  const d = new IdeaDesk(now);
+  const before = look([named(d.p, "Air"), named(d.p, "Synth")]);
+  d.issue("Smooth the knob", {});
+  const after = look([named(d.p, "Air"), named(d.p, "Synth")]);
+  expect(after.cards[0]?.open).toBe(1);
+  expect(placesOf(after)).toBe(placesOf(before));
+  expect(placesOf(look([named(d.p, "Air")]))).not.toBe(placesOf(before));
+});
+
+test("what waits in a project that doesn't show is said with it", () => {
+  const d = new IdeaDesk(now);
+  d.idea("A second knob", "", { agent: "" });
+  const lamp = named(d.p, "Lamp", { status: "Paused" });
+  const air = named(new IdeaDesk(now).p, "Air");
+  expect(hiddenWords(look([air, lamp]))).toBe("Not shown: 1 Paused. 1 thing there waits for you.");
+  const all = look([air, lamp], { status: everyStatus });
+  expect(waitsThere(all.cards)).toBe("1 thing there waits for you.");
+  expect(waitsThere(all.cards.slice(0, 1))).toBeUndefined();
+});

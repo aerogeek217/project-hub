@@ -86,7 +86,7 @@ import {
   VerifyAnswer,
   WaitAnswer,
 } from "./Requests";
-import { Differences } from "./Requirements";
+import { Differences, tellFailed } from "./Requirements";
 import { Said } from "./Said";
 import { SentBack } from "./SentBack";
 import { Config } from "./Settings";
@@ -727,7 +727,7 @@ export function ProposalOpen({
 }: {
   row: ProposalRow;
   sends: Sends;
-  /** To its form, on the project's page. */
+  /** To its form, in the project's Details. */
   edit: () => void;
   /** It was answered. Says what came of it. */
   done: (text: string, wait?: boolean) => void;
@@ -770,9 +770,7 @@ export function ProposalOpen({
     setBusy(false);
     if (!sent.ok) {
       if (here.current) return setError(sent.text);
-      const about = `${key} · ${record.title}`;
-      const told = { about, text: sent.text, projectId: project.id, item: record.id };
-      return answers.tell(told);
+      return tellFailed(answers, sent.project, view, sent, `${key} · ${record.title}`);
     }
     setError("");
     if (outcome === "drop") return done(`${key} dropped.`);
@@ -1168,7 +1166,7 @@ export function MessageOpen({
   const earlier = messages.slice(0, Math.max(at, 0));
   const button = (
     <button type="button" className="soft" onClick={open}>
-      Open the discussion
+      Open the topic
     </button>
   );
   return (

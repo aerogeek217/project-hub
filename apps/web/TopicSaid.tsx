@@ -32,10 +32,16 @@ const readWords = ({ read, delivered }: Reach) => [
   ...(read.length ? [`Read by ${names(read)}`] : []),
   ...(delivered.length ? [`Delivered to ${names(delivered)}`] : []),
 ];
-const awayWords = ({ waiting, away }: Reach) => [
-  ...(waiting.length ? [`Not delivered to ${names(waiting)} yet`] : []),
-  ...away.map((one) => `${one} isn't connected`),
-];
+/** "Systems hasn't seen this yet, and App isn't connected." */
+function awayWords({ waiting, away }: Reach) {
+  const parts = [
+    ...(waiting.length
+      ? [`${names(waiting)} ${waiting.length > 1 ? "haven't" : "hasn't"} seen this yet`]
+      : []),
+    ...(away.length ? [`${names(away)} ${away.length > 1 ? "aren't" : "isn't"} connected`] : []),
+  ];
+  return parts.length ? [`${parts.join(", and ")}.`] : [];
+}
 
 export type OpenMessage = (topic: string, message: string) => void;
 export type Live = {

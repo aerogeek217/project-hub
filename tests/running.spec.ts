@@ -5,7 +5,7 @@ import type { WorkInput } from "../packages/contracts/work";
 import { agents, lineOf, overview } from "./fixtures/agents";
 import { moreAbout, openRow } from "./fixtures/inbox";
 import type { LevelsDesk } from "./fixtures/levels-desk";
-import { command, issue, more, openProject, ready, view } from "./fixtures/nav";
+import { command, issue, more, openPart, openProject, ready, view } from "./fixtures/nav";
 
 /* Working with agents, on screen (B114 to B121). A stubbed desktop answers by the rules every write
    follows, on synthetic projects. No agent and no runner is started. */
@@ -95,6 +95,7 @@ test("without agents nothing of this shows on a project, on Agents or in a check
   d.move(id, "Doing", -20);
   await open(page, d);
   await openProject(page);
+  await openPart(page, "In work and up next");
   await expect(view(page).getByRole("heading", { name: "Up next" })).toBeVisible();
   await expect(view(page).locator(".groomed")).toHaveCount(0);
   await overview(page);
@@ -113,6 +114,7 @@ test("the owner reads what a coordinator changed, and puts one back (B115)", asy
   groom(first, { change: { field: "priority", from: null, to: "Low" } }, -20);
   await open(page, d);
   await openProject(page);
+  await openPart(page, "In work and up next");
   const next = view(page).getByRole("region", { name: "Up next" });
   await expect(next.getByRole("listitem").first()).toContainText("Write the manual");
   const line = next.getByText("Coordinator changed 2 items today");

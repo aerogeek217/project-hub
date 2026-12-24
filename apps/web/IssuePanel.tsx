@@ -123,7 +123,7 @@ export function IssuePanel({ nav, keys, changes, projects, over, idea, ...props 
   const open = turn !== undefined;
   /** What was open in it is closed again the next time. */
   function close() {
-    forget("fold");
+    forget("fold:issue");
     latest.current.hide();
   }
   // On the body: after a menu, a form or a field in it has heard the key, and before the page does.
@@ -397,7 +397,7 @@ function Content({
             cancel={() => (item ? nav.turn(at, shown) : close())}
           />
         ) : (
-          <FoldsOf.Provider value={`${p.id}:${item.id}`}>
+          <FoldsOf.Provider value={`issue:${p.id}:${item.id}`}>
             <h2 tabIndex={-1}>
               <bdi>{item.title}</bdi>
             </h2>

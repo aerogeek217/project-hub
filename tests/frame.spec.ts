@@ -86,9 +86,7 @@ test("a page opens at its top, and comes back as the owner left it (W21)", async
   await expect(view(page).locator("tbody tr")).toHaveCount(1);
   await goTo(page, "Projects");
   expect(await scrolled(page)).toBe(0);
-  await projects(page)
-    .getByRole("button", { name: /^Active/ })
-    .click();
+  await projects(page).getByRole("combobox", { name: "Status" }).selectOption("Active");
   await page.mouse.wheel(0, 150);
   await expect.poll(() => scrolled(page)).toBe(150);
   await goTo(page, "Issues");
@@ -96,20 +94,20 @@ test("a page opens at its top, and comes back as the owner left it (W21)", async
   await expect(view(page).getByRole("searchbox")).toHaveValue("rotary");
   await goTo(page, "Projects");
   await expect.poll(() => scrolled(page)).toBe(150);
-  await expect(projects(page).locator(".card")).toHaveCount(3);
+  await expect(projects(page).locator(".project-card")).toHaveCount(3);
   // The entry of the page one is on goes to its top.
   await goTo(page, "Projects");
   await expect.poll(() => scrolled(page)).toBe(0);
   await expect(projects(page).getByRole("heading", { level: 1 })).toBeFocused();
   // A project opens at its top too, and Back returns to the card, where it was.
-  await page.mouse.wheel(0, 150);
-  await expect.poll(() => scrolled(page)).toBe(150);
-  const card = projects(page).locator(".card").nth(1).getByRole("button").first();
+  await page.mouse.wheel(0, 60);
+  await expect.poll(() => scrolled(page)).toBe(60);
+  const card = projects(page).locator(".project-card").nth(1).getByRole("button").first();
   await card.click();
   await expect(view(page).getByRole("button", { name: "Back" })).toBeVisible();
   expect(await scrolled(page)).toBe(0);
   await view(page).getByRole("button", { name: "Back" }).click();
-  await expect.poll(() => scrolled(page)).toBe(150);
+  await expect.poll(() => scrolled(page)).toBe(60);
   await expect(card).toBeFocused();
 });
 
@@ -137,7 +135,7 @@ test("Hub opens at the top also when its data comes late, and after a reload far
   await expect(page.getByRole("heading", { name: "Inbox", level: 1 })).toBeInViewport();
   expect(await scrolled(page)).toBe(0);
   await goTo(page, "Projects");
-  await expect(projects(page).locator(".card")).toHaveCount(13);
+  await expect(projects(page).locator(".project-card")).toHaveCount(13);
   expect(await scrolled(page)).toBe(0);
 });
 
@@ -161,8 +159,8 @@ test("one project or several can be chosen, and each page says what it leaves ou
   await expect(leftOut(page)).toContainText("2 more in other projects");
   await expect(view(page).locator("tbody tr")).toHaveCount(0);
   await goTo(page, "Projects");
-  await expect(leftOut(page)).toContainText("5 more in other projects");
-  await expect(projects(page).locator(".card")).toHaveCount(1);
+  await expect(leftOut(page)).toContainText("5 other projects aren't shown. 2 things there wait");
+  await expect(projects(page).locator(".project-card")).toHaveCount(1);
   await goTo(page, "Messages");
   await expect(leftOut(page)).toContainText("Nothing more in other projects");
 

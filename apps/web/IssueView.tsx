@@ -850,6 +850,14 @@ function Details({ project, item, now, send, select }: Props) {
           >
             <span className="key">{requirementKey(project, view)}</span>{" "}
             <bdi>{view.record.title}</bdi>
+          </button>{" "}
+          <button
+            type="button"
+            className="text-link"
+            aria-label={`Remove the link to ${requirementKey(project, view)}`}
+            onClick={() => void send({ type: "cite", id, remove: [view.record.id] })}
+          >
+            Remove
           </button>
         </p>
       ))}

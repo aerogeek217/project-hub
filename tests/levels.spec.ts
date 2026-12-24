@@ -19,7 +19,9 @@ import {
   fold,
   goTo,
   issue,
+  openPart,
   openProject,
+  projectCard,
   projectLink,
   settingsButton,
   view,
@@ -36,9 +38,6 @@ const dialog = (page: Page) => page.getByRole("dialog", { name: "How much you ch
 const settings = (page: Page) => page.getByRole("dialog", { name: "Settings" });
 const radio = (scope: Locator, name: string) => scope.getByRole("radio", { name, exact: true });
 const area = (scope: Locator, name: string) => scope.getByRole("combobox", { name, exact: true });
-/** An area on the map. */
-const onMap = (page: Page, name: string) =>
-  view(page).locator(".map-area").filter({ hasText: name });
 const waits = (page: Page) => dialog(page).locator(".levels-foot [role=status]");
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/levels-${name}.png`, fullPage: true });
@@ -182,8 +181,6 @@ test("the owner sets a level for a project and one area (B63)", async ({ page })
   ]);
   await expect(checks(page)).toHaveText("Your checks: Delegated, 1 area differs");
   await expect(checks(page)).toBeFocused();
-  await expect(onMap(page, "Sound")).toContainText("Your checks: Hands-on");
-  await expect(onMap(page, "Power")).not.toContainText("Your checks");
   await shot(page, "project");
 
   // The panel of an item says what holds there.
@@ -1435,8 +1432,6 @@ test("the dialog says what becomes of a plan that waits (B63)", async ({ page })
 /* Coordinators: in Delegated they check finished work first, and the owner may at any time (B63). */
 
 const empty = "You have answered everything";
-/** The quiet line about finished work nobody came for, on a project's page. */
-const left = (page: Page) => page.locator(".left-waiting");
 const accept = (page: Page) => button(pane(page), "Accept as Done");
 const sendBack = (page: Page) => button(pane(page), "Return for corrections…");
 const change = (page: Page) => pane(page).getByLabel("What has to change");
@@ -1472,9 +1467,9 @@ test("finished work waits for a coordinator without asking for the owner (B63)",
   await expect(amber(inbox(page))).toHaveCount(0);
   await shot(page, "coordinator-pane");
 
-  // On the project's page nothing asks for them either.
-  await openProject(page);
-  await expect(left(page)).toHaveCount(0);
+  // On the project's card nothing asks for them either.
+  const card = await projectCard(page, "Synth");
+  await expect(card.getByRole("button", { name: "0 wait for you" })).toBeVisible();
   await expect(amber(view(page))).toHaveCount(0);
 
   // The coordinator did part of it with a helper, and says so. The owner reads it as its word.
@@ -1490,9 +1485,7 @@ test("finished work waits for a coordinator without asking for the owner (B63)",
   );
 });
 
-test("after a day the Inbox and a quiet line on the project page say so (B63)", async ({
-  page,
-}) => {
+test("after a day the Inbox says so, quietly (B63)", async ({ page }) => {
   const { d } = await leftToAgents(["Trim the oscillator", "Tune the filter"]);
   await open(page, d, 1280, 2);
   // It is no need of the owner's: under the list and folded, in no count, and never amber.
@@ -1509,32 +1502,11 @@ test("after a day the Inbox and a quiet line on the project page say so (B63)", 
   await expect(amber(inbox(page))).toHaveCount(0);
   await shot(page, "coordinator-left");
 
-  // Its project has a line that leads there, and no other has.
-  const late = "2 finished pieces have waited more than a day for a coordinator.";
-  await openProject(page, "Radio");
-  await expect(left(page)).toHaveCount(0);
-  await openProject(page);
-  await expect(left(page)).toHaveText(`${late} Look at them`);
-  await expect(amber(view(page))).toHaveCount(0);
-  await shot(page, "coordinator-left-project");
-  await button(left(page), "Look at them").click();
-  // The oldest is open, and the fold with it.
-  await expect(looks(page)).toHaveAttribute("open", "");
-  await expect(title(page)).toHaveText("Trim the oscillator");
-
   // Nobody is connected any more, which is what counts then.
   await meanwhile(page, () => d.connect(false));
   await expect(rows(page).first()).toContainText("No coordinator is connected");
-  await openProject(page);
-  await expect(left(page)).toHaveText(
-    "2 finished pieces wait for a coordinator, and no agent that could check them is connected. Look at them",
-  );
   // Where the owner checks more now, it is theirs by the level.
   await meanwhile(page, () => d.act({ type: "level", level: "hands-on" }, 1));
-  await expect(left(page)).toHaveText(
-    "A coordinator still has 2 finished pieces that are yours to check. Look at them",
-  );
-  await button(left(page), "Look at them").click();
   await expect(pane(page)).toContainText("Only you can finish work here.");
   await expect(rows(page).first()).toContainText("Yours to check");
 });
@@ -1582,8 +1554,6 @@ test("nothing says that nobody is connected before Hub knows it (B63)", async ({
   d.connect(false);
   d.silent = true;
   await open(page, d);
-  const gone =
-    "1 finished piece waits for a coordinator, and no agent that could check it is connected. Look at it";
   const none = "No agent with full access is connected now, so finished work comes to you.";
   await expect(inbox(page)).toContainText(empty);
   await lookAt(page, "Trim the oscillator");
@@ -1594,13 +1564,12 @@ test("nothing says that nobody is connected before Hub knows it (B63)", async ({
   await expect(radio(dialog(page), "Delegated")).toBeChecked();
   await expect(dialog(page)).not.toContainText(none);
   await button(dialog(page), "Cancel").click();
-  await expect(left(page)).toHaveCount(0);
 
   // Hub answers, and now it is known.
   await meanwhile(page, () => {
     d.silent = false;
   });
-  await expect(left(page)).toHaveText(gone);
+  await expect(checks(page)).toBeFocused();
   await checks(page).click();
   await expect(dialog(page)).toContainText(none);
   await button(dialog(page), "Cancel").click();
@@ -1614,11 +1583,7 @@ test("work on hold says so, and blames no coordinator for it (B63)", async ({ pa
   // An agent can put it on hold too, which must not take it out of the owner's sight.
   d.act({ type: "hold", id, reason: "Waiting for parts" }, -30, "Third");
   await open(page, d, 1280, 2);
-  await openProject(page);
-  await expect(left(page)).toHaveText(
-    "1 finished piece is on hold, so no coordinator can check it. Look at it",
-  );
-  await button(left(page), "Look at it").click();
+  await lookAt(page, "Trim the oscillator");
   await expect(rows(page).first()).toContainText("On hold: Waiting for parts");
   await expect(pane(page)).toContainText("On hold: Waiting for parts");
   await expect(pane(page)).toContainText("A coordinator can check this once the hold is lifted.");
@@ -1873,8 +1838,7 @@ test("long titles and names fit at 360 pixels, while it waits and once it is clo
   const long = "T".repeat(150);
   const { d, ids, checks: sentIn } = await leftToAgents([long]);
   await open(page, d, 360, 2);
-  await openProject(page);
-  await expect(left(page)).toBeVisible();
+  await projectCard(page, "Synth");
   await fits(page, 360);
   await goTo(page, "Inbox");
   await worthALook(page);
@@ -1988,6 +1952,7 @@ test("a work session says who has the work, and who did it, as the rest of the p
   d.act(close as Parameters<typeof d.act>[0], -30, "Coordinator");
   await open(page, d);
   await openProject(page);
+  await openPart(page, "Work sessions");
   const panel = view(page).getByRole("region", { name: "Work session", exact: true });
   await expect(panel.getByRole("region", { name: "In review" })).toContainText(
     "Waiting for a coordinator",
@@ -2027,9 +1992,6 @@ test("the dialog says when no agent could check (B63)", async ({ page }) => {
   await shot(page, "dialog-leaving");
   await button(box, "Save").click();
   await expect(checks(page)).toHaveText("Your checks: Checkpoints");
-  await expect(left(page)).toHaveText(
-    "A coordinator still has 1 finished piece that is yours to check. Look at it",
-  );
   // A coordinator connects, and the dialog promises what will happen then.
   await meanwhile(page, () => d.connect());
   await checks(page).click();
@@ -2086,6 +2048,4 @@ for (const width of [1280, 360])
     await expect(rows(page)).toHaveCount(0);
     expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
     await expect(looks(page)).toHaveCount(0);
-    await openProject(page);
-    await expect(left(page)).toHaveCount(0);
   });

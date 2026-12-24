@@ -14,7 +14,7 @@ export function Fold({
 }: {
   name: string;
   /** What it says while closed, such as "2 of 3 done". */
-  note?: string | undefined;
+  note?: ReactNode;
   start?: boolean;
   at?: Ref<HTMLDetailsElement>;
   children: ReactNode;

@@ -7,10 +7,10 @@ import {
   areaOf,
   bucket,
   focus,
+  ideaAction,
   inAgentReview,
   initials,
   otherArea,
-  quickAdd,
   reviewerName,
   reviewText,
   waiting,
@@ -204,12 +204,15 @@ test("initials use two words or the first two letters", () => {
   expect(initials("  gemini cli agent ")).toBe("GC");
 });
 
-test("quick add files ideas and planned work under the open area or Other", () => {
+test("an idea and planned work stand under the epic they were made in, or Other", () => {
   let { p } = build();
-  const filter = focus(p, rank, now).areas[0] ?? null;
-  p = run(p, quickAdd("  Notch mode ", "idea", filter)).p;
-  p = run(p, quickAdd("Wire jack", "planned", filter)).p;
-  p = run(p, quickAdd("Write manual", "planned", null)).p;
+  const epic = focus(p, rank, now).areas[0]?.epic?.id ?? null;
+  p = run(p, ideaAction({ title: "Notch mode", parent: epic })).p;
+  p = run(p, {
+    type: "create",
+    fields: { kind: "Issue", title: "Wire jack", parent: epic, lane: "Next" },
+  }).p;
+  p = run(p, { type: "create", fields: { kind: "Issue", title: "Write manual", lane: "Next" } }).p;
   const f = focus(p, rank, now);
   const added = (title: string) =>
     [...workspace(p).items.values()].find((i) => i.title === title) as never;
@@ -224,9 +227,9 @@ test("quick add files ideas and planned work under the open area or Other", () =
   expect(f.nextUp.map((i) => i.title)).toContain("Wire jack");
 });
 
-test("quick add checks the revision and leaves a stale project unchanged", () => {
+test("adding an idea checks the revision and leaves a stale project unchanged", () => {
   const { p } = build();
-  const action = quickAdd("Late idea", "idea", null);
+  const action = ideaAction({ title: "Late idea" });
   const stale = workCommand.parse({
     projectId: p.id,
     requestId: crypto.randomUUID(),

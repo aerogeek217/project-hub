@@ -22,7 +22,6 @@ import {
   stillMeant,
 } from "../../packages/core/requirementForms";
 import {
-  acceptedWords,
   asksSame,
   type CriterionDraft,
   checkWords,
@@ -53,13 +52,11 @@ import {
   tookOut,
   touched,
   unsavedWords,
-  type WaitingProposal,
 } from "../../packages/core/requirementPage";
 import {
   type RequirementView,
   requirementKey,
   requirements,
-  withChange,
 } from "../../packages/core/requirements";
 import { facts } from "../../packages/core/rollup";
 import { type SendDesk, Sends, type Sent } from "../../packages/core/sends";
@@ -67,27 +64,23 @@ import { takenIn } from "../../packages/core/tiers";
 import { trailOf } from "../../packages/core/trail";
 import { alsoReported, entryBecomes, nameOf, readOfEntry } from "../../packages/core/triagePage";
 import { type AnswersApi, useAnswerDesk } from "./Answers";
-import { Avatar } from "./Avatar";
 import { load, submitWork } from "./catalog";
 import { firstClick } from "./press";
 import { Also, OwnText, onlySpace, PlainText, saving } from "./Requests";
 import { messages } from "./refusals";
 import { Parts, Said } from "./Said";
 import { startOf } from "./Shell";
-import type { After } from "./Triage";
 import { agoFrom } from "./time";
 import { WholeCheck } from "./WholeCheck";
 
 /**
- * Requirements on the project page (B62, ADR 0044): the map, the panel of the
+ * Requirements in a project's Details (B62, ADR 0044): the map, the panel of the
  * chosen one, the form, and what agents propose in Triage. What an agent wrote
  * is plain text in a marked block, never where it could pass for Hub's words.
  */
 
 /** Chips shown for a capability before "3 more". */
 const chipsShown = 12;
-/** Proposals shown before "Show 4 more": each is read whole before it is answered. */
-const proposalsShown = 3;
 /** The place a write or a choice puts focus back to, by its `data-nav`. */
 export const spot = {
   chip: (id: string) => `req:${id}`,
@@ -110,7 +103,7 @@ function refusal({ reason, why }: { reason: keyof typeof messages; why?: string 
   return refusedWords(why ?? "") || (reason === "conflict" ? conflict : messages[reason]);
 }
 /**
- * One way to write from a project's page: each write after the one before it. `words` says
+ * One way to write from a project's Details: each write after the one before it. `words` says
  * why one was refused, which is about requirements when it isn't given.
  */
 export function useSend(
@@ -168,11 +161,17 @@ export function useHere() {
 }
 type Failed = Extract<Sent, { ok: false }>;
 /** Says in the bar that an answer about a requirement failed, once the owner is somewhere else. */
-function tellFailed(answers: AnswersApi, p: Project, view: RequirementView, sent: Failed) {
+export function tellFailed(
+  answers: AnswersApi,
+  p: Project,
+  view: RequirementView,
+  sent: Failed,
+  about?: string,
+) {
   const { id } = view.record;
   forms.missed.set(id, sent.text);
   const words = unsavedWords(p, { view, title: "", typed: false, unsure: !!sent.unsure });
-  answers.tell({ ...words, projectId: p.id, item: id });
+  answers.tell({ ...words, ...(about ? { about } : {}), projectId: p.id, item: id });
 }
 
 const rowsIn = (box: RefObject<HTMLElement | null>) => [
@@ -285,38 +284,31 @@ export function RequirementLine({
   row,
   checks,
   chosen,
-  area,
   choose,
+  openArea,
 }: {
   row: RequirementRow;
   /** What the owner checks here, when the area has its own setting (B63). */
   checks?: string;
   chosen?: string;
-  /** The area that is open beside the map. */
-  area?: string;
-  choose: (pick: { requirement?: string; area?: string }) => void;
+  /** Opens a requirement, or closes the one that is open. */
+  choose: (id: string | undefined) => void;
+  /** Opens the epic beside the page, or what belongs to none. */
+  openArea: () => void;
 }) {
   const box = useRef<HTMLLIElement>(null);
   const goTo = useGoTo(box, "data-nav");
   const [all, setAll] = useState(false);
   const [folded, setFolded] = useState(false);
-  const pressed = area === row.id;
   const list = all ? row.open : row.open.slice(0, chipsShown);
   const more = row.open.slice(list.length);
-  const pick = (id: string) => choose(chosen === id ? {} : { requirement: id });
+  const pick = (id: string) => choose(chosen === id ? undefined : id);
   const { counts } = row;
-  const openArea = () => choose({ area: row.id });
   return (
-    <li className="map-row" data-open={pressed || undefined} ref={box}>
+    <li className="map-row" ref={box}>
       <div className="map-area">
         {row.area ? (
-          <button
-            type="button"
-            className="map-name"
-            aria-pressed={pressed}
-            data-nav={`area:${row.id}`}
-            onClick={() => (pressed ? choose({}) : openArea())}
-          >
+          <button type="button" className="map-name" data-nav={`area:${row.id}`} onClick={openArea}>
             {row.title}
           </button>
         ) : (
@@ -407,7 +399,7 @@ export function RequirementPanel({
   close: () => void;
   openWork: (item: string) => void;
   edit: () => void;
-  /** Goes to the change proposed to it, in Triage. */
+  /** Goes to the change proposed to it, in the Inbox. */
   toProposal: () => void;
 }) {
   const { record, proposal } = view;
@@ -848,236 +840,12 @@ function OnlyWording({ on, set }: { on: boolean; set: (on: boolean) => void }) {
   );
 }
 
-/** What agents propose, in Triage: each whole, with the answers that fit it. */
-export function Proposals({
-  project,
-  list,
-  chosen,
-  now,
-  send,
-  edit,
-  say,
-  heading,
-}: {
-  project: Project;
-  list: WaitingProposal[];
-  /** The requirement open in the panel: its proposal always shows. */
-  chosen?: string;
-  now: number;
-  send: Sends;
-  edit: (view: RequirementView) => void;
-  /** Says what came of an answer, above the list. */
-  say: (after: After) => void;
-  /** Triage's heading, which takes focus when the last row goes. */
-  heading: RefObject<HTMLElement | null>;
-}) {
-  const box = useRef<HTMLDivElement>(null);
-  const [all, setAll] = useState(false);
-  const answers = useAnswerDesk();
-  const here = useHere();
-  useFocusKept(box, () => heading.current);
-  const goTo = useGoTo(box, "data-triage");
-  const shown = all
-    ? list
-    : list.filter(({ view }, i) => i < proposalsShown || view.record.id === chosen);
-  const more = list.filter((one) => !shown.includes(one));
-  return (
-    <div ref={box}>
-      {shown.length > 0 && (
-        <ul className="proposals" aria-label="Proposed requirements">
-          {shown.map((one) => (
-            <Proposal
-              key={one.view.record.id}
-              project={project}
-              proposal={one}
-              now={now}
-              send={send}
-              edit={() => edit(one.view)}
-              said={(text, wait = false) =>
-                say({ requirement: { id: one.view.record.id, key: one.key }, text, wait })
-              }
-              failed={(sent) => {
-                const { id } = one.view.record;
-                if (!here.current) return tellFailed(answers, project, one.view, sent);
-                const now = requirements(sent.project).get(id)?.proposal;
-                if (now?.revision === one.view.proposal?.revision) return;
-                // Its row, which says why, goes with the proposal.
-                const text = sent.unsure
-                  ? `Hub couldn't confirm that your answer to ${one.key} was saved.`
-                  : `Your answer to ${one.key} wasn't saved. ${sent.text}`;
-                say({ requirement: { id, key: one.key }, text });
-              }}
-            />
-          ))}
-        </ul>
-      )}
-      {more[0] && (
-        <button
-          type="button"
-          className="text-link"
-          onClick={() => {
-            setAll(true);
-            goTo(more[0]?.view.record.id);
-          }}
-        >
-          Show {more.length} more
-        </button>
-      )}
-    </div>
-  );
-}
-
-function Proposal({
-  project,
-  proposal: { view, key, changes },
-  now,
-  send,
-  edit,
-  said,
-  failed,
-}: {
-  project: Project;
-  proposal: WaitingProposal;
-  now: number;
-  send: Sends;
-  edit: () => void;
-  said: (text: string, wait?: boolean) => void;
-  failed: (sent: Failed) => void;
-}) {
-  const [error, setError] = useState("");
-  /** The proposal the owner ticked "only the wording" for. */
-  const [same, setSame] = useState<number>();
-  const { record, proposal } = view;
-  if (!proposal) return null;
-  const { id } = record;
-  const isNew = changes === null;
-  const asks = !isNew && asksSame(view, withChange(view));
-  const epic = record.capability ? facts(project).items.get(record.capability) : undefined;
-  async function settle(outcome: "accept" | "drop" | "keep") {
-    const more =
-      outcome === "accept"
-        ? {
-            read: record.revision,
-            ...(asks && same === view.proposal?.revision ? { same: true as const } : {}),
-          }
-        : {};
-    const base = { type: "settle" as const, id, proposal: view.proposal?.revision ?? 1 };
-    const sent = await send.send(() => ({ action: { ...base, outcome, ...more } }));
-    if (!sent.ok) {
-      setError(sent.text);
-      return failed(sent);
-    }
-    setError("");
-    if (outcome === "drop") return said(`${key} dropped.`);
-    if (outcome === "keep") return said(`${key} stays as it is.`);
-    const { text, wait } = acceptedWords(sent.project, id, isNew ? "accepted" : "changed");
-    said(text, wait);
-  }
-  const keep = (main: boolean) => (
-    <button
-      type="button"
-      className={main ? "primary" : "soft"}
-      aria-label={`Keep as it is: ${key}`}
-      onClick={firstClick(() => void settle("keep"))}
-    >
-      Keep as it is
-    </button>
-  );
-  return (
-    <li data-row data-nav={spot.proposal(id)}>
-      <div className="proposal-head">
-        <Avatar who={{ kind: "Agent", name: proposal.by }} />
-        <div>
-          <h3 tabIndex={-1} data-triage={id}>
-            <span className="key">{key}</span> <bdi>{record.title}</bdi>
-          </h3>
-          <small>
-            {isNew ? "New requirement" : "Change"} from <bdi>{proposal.by}</bdi> ·{" "}
-            {agoFrom(Date.parse(proposal.at), now)}
-          </small>
-        </div>
-      </div>
-      <Reason by={proposal.by} why={proposal.why} />
-      {isNew ? (
-        <>
-          <Asked record={record} />
-          <p className="req-facts">
-            {kindLine(record.for)}. {kindWords[record.for].means}
-            {epic && (
-              <>
-                {" "}
-                Area: <bdi>{epic.title}</bdi>.
-              </>
-            )}
-          </p>
-        </>
-      ) : changes.length ? (
-        <Differences list={changes} sides={["Now", "Proposed"]} />
-      ) : (
-        <p className="req-facts">{key} already reads this way, so there is nothing to accept.</p>
-      )}
-      {asks && (
-        <OnlyWording
-          on={same === proposal.revision}
-          set={(on) => setSame(on ? proposal.revision : undefined)}
-        />
-      )}
-      {error && <p role="alert">{error}</p>}
-      <div className="actions">
-        {isNew || changes.length ? (
-          <>
-            <button
-              type="button"
-              className="primary"
-              aria-label={isNew ? `Accept ${key}` : `Accept change to ${key}`}
-              onClick={firstClick(() => void settle("accept"))}
-            >
-              {isNew ? "Accept" : "Accept change"}
-            </button>
-            <button
-              type="button"
-              className="soft"
-              aria-label={isNew ? `Edit ${key}` : `Edit the change to ${key}`}
-              data-nav={spot.change(id)}
-              onClick={firstClick(edit)}
-            >
-              Edit
-            </button>
-            {isNew ? (
-              <button
-                type="button"
-                className="soft"
-                aria-label={`Drop ${key}`}
-                onClick={firstClick(() => void settle("drop"))}
-              >
-                Drop
-              </button>
-            ) : (
-              keep(false)
-            )}
-          </>
-        ) : (
-          keep(true)
-        )}
-      </div>
-    </li>
-  );
-}
-
-/** What the owner has typed and not saved, on every project's page. */
+/** What the owner has typed and not saved, in every project. */
 const forms = new RequirementForms();
 /** The forms on the page now. One that is there says itself what became of its save. */
 const onPage = new Set<string>();
 /** Where a line in the bar leads, for a write about a requirement that failed after the owner had left. */
 export const formPlace = (p: Project, about: string) => forms.place(p, about);
-/** Puts what the owner had typed for a new requirement in the area they now add one in. */
-export function addIn(p: Project, capability: string) {
-  const at = forms.key(p, {});
-  const kept = forms.open(p, {});
-  // One that is being saved goes as it was sent.
-  if (kept && !forms.saves.has(at))
-    forms.drafts.set(at, { ...kept, draft: { ...kept.draft, capability } });
-}
 /** A held Enter saves once: it never answers the form or the button that comes next. */
 export function notHeld(e: {
   key: string;

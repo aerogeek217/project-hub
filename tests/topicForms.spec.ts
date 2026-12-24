@@ -39,7 +39,7 @@ test("a topic goes from open to answered to closed, and back (PH-12)", async ({ 
   const t = topic(page);
   await expect(t.getByRole("heading", { level: 2 })).toHaveText("Who owns the airspeed signal?");
   await expect(t).toContainText("Waiting for Systems to answer");
-  await expect(said(page, 1)).toContainText("Not delivered to Systems yet");
+  await expect(said(page, 1)).toContainText("Systems hasn't seen this yet");
 
   const [id = ""] = await topics(page)
     .getByRole("button")
@@ -344,7 +344,7 @@ test("an agent of the other project answers, and a draft for one project isn't s
     "Every agent in Radio can read this, and so can Systems in Air data.",
   );
   await expect(replyText(page)).toHaveValue("Between us: hurry");
-  await expect(said(page, 1)).toContainText("Not delivered to Systems yet");
+  await expect(said(page, 1)).toContainText("Systems hasn't seen this yet");
   hub.agent(
     "Systems",
     "discuss",

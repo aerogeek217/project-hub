@@ -47,8 +47,8 @@ import { workspace } from "./work";
  */
 
 const day = 86_400_000;
-/** More entries than this from one project are one row in the Inbox, and "See all" on its page. */
-export const entriesShown = 3;
+/** More entries than this from one project are one row in the Inbox, which opens them all. */
+const entriesShown = 3;
 /** How much of a title stands in for a key, for something that has none. */
 export const titleShown = 60;
 /** The longest title an item takes, where all of it is told. */
@@ -75,7 +75,7 @@ export type EntryRow = {
 };
 /** Who passed an entry on to the owner, and the reason that agent gave. */
 export type Passed = { by: string; why: string };
-/** A requirement an agent proposes, or proposes to change. It is read and answered on the project's page. */
+/** A requirement an agent proposes, or proposes to change. It is read and answered in the Inbox. */
 export type ProposalRow = {
   kind: "proposal";
   id: string;
@@ -238,12 +238,6 @@ export function waitedLong(rows: readonly TriageRow[], now: number): EntryRow[] 
     })
     .sort((a, b) => a.since.localeCompare(b.since));
 }
-/** The quiet line for those. Undefined when there are none. */
-export const waitedWords = (rows: readonly EntryRow[]) =>
-  rows.length
-    ? `${entriesWords(rows)} ${rows.length === 1 ? "has" : "have"} waited more than a day for a coordinator.`
-    : undefined;
-
 /** What an item goes by in a sentence: its key, else its title in quotation marks. */
 export const nameOf = (p: Project, id: string) => {
   const key = itemKeys(p).get(id);

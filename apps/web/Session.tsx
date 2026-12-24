@@ -52,6 +52,7 @@ export function SessionPanel({
   now: tick,
   sync,
   waits,
+  openWaits,
   openItem,
   update,
 }: {
@@ -61,6 +62,8 @@ export function SessionPanel({
   sync?: Sync | undefined;
   /** How much in this project needs the owner. */
   waits: number;
+  /** The Inbox, with only this project chosen. */
+  openWaits: () => void;
   openItem: (id: string) => void;
   update: (p: Project) => void;
 }) {
@@ -117,6 +120,7 @@ export function SessionPanel({
           now={now}
           sync={sync}
           waits={waits}
+          openWaits={openWaits}
           form={form}
           busy={busy}
           over={() => setNow(Date.now())}

@@ -1,5 +1,4 @@
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.project-view{width:min(1180px,96vw);min-height:min(630px,90dvh)}
 .project-bar{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:6px 22px 6px;border-bottom:1px solid #e1e8e4;position:sticky;top:var(--top);background:white;z-index:4}
 .project-bar h2{margin:0;font-size:17px}
 .focus-main{flex:999 1 520px;min-width:0;padding:22px}
@@ -22,21 +21,6 @@
 .sorted-note{margin:0 0 10px;font-size:13px;line-height:1.5;color:#40534e}
 .make-idea{margin:10px 0 0}
 @media(max-width:650px){.project-bar{padding:6px 12px 0;gap:6px}.focus-main{padding:14px}}
-.quick-add{display:flex;flex-direction:column;gap:6px}
-.quick-add>label{font-size:12px;font-weight:620;color:#53635e}
-.quick-row{display:flex;gap:6px}
-.quick-row input{flex:1;min-width:0}
-.quick-as{display:flex;gap:14px;border:0;margin:0;padding:0;font-size:13px}
-.quick-as label{display:inline-flex;align-items:center;gap:5px}
-.quick-add [role=alert]{margin:0;font-size:12.5px;color:#8a2f1d}
-.area-panel{border:1px solid #e1e6e4;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:12px}
-.area-panel header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:0;background:none}
-.area-panel h3{margin:0;font-size:16px;color:#17221f}
-.area-panel header .tile-status{margin:0}
-.area-panel header button{margin-left:auto}
-.area-buckets{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
-.area-buckets h4{margin:0 0 6px;font-size:12px;font-weight:620;color:#53635e}
-.area-buckets .quiet{margin:0;font-size:13px}
 .item-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
 .item-row{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 6px;border-radius:6px;text-align:left;font-size:13px;background:none;box-sizing:border-box}
 button.item-row:hover{background:#f1f5f3}
@@ -57,13 +41,10 @@ button.item-row:hover{background:#f1f5f3}
 .ticket .key{background:none;padding:0;border-radius:0;color:#53635e}
 .item-row .key{flex:none}
 .next-main{flex:1;min-width:0;display:flex;flex-direction:column;padding:5px 0}
-.review-count{margin-left:8px;padding:1px 8px;border-radius:10px;background:#fdf1df;color:#7a4600;font-size:11.5px;font-weight:600}
 .suggestions{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}
 .suggestions li{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;justify-items:start;padding:10px;border:1px dashed #9db8e3;border-radius:8px;overflow-wrap:anywhere}
 .suggestions .entry-title{padding:0;text-align:left;font-size:13.5px;font-weight:600}
 .suggestions small{font-size:12px}
-.entry-line{max-width:100%;font-size:12.5px;color:#40534e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.entry-said{font-size:13px;color:#22332f}
 .decide{display:flex;align-items:center;gap:12px}
 .decide .soft{padding:3px 10px;font-size:12.5px}
 .decide .text-link{font-size:12px}

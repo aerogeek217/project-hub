@@ -3,7 +3,16 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { FormDesk } from "./fixtures/form-desk";
-import { issue, openProject, projectLink, ready, view } from "./fixtures/nav";
+import {
+  goTo,
+  issue,
+  openPart,
+  openProject,
+  projectLink,
+  ready,
+  topBar,
+  view,
+} from "./fixtures/nav";
 import { chunk } from "./fixtures/pictures";
 
 /* The form where the owner reports a bug or adds an idea (H37, B64). A stubbed desktop answers by
@@ -354,9 +363,11 @@ async function open(page: Page, d: FormDesk) {
 }
 const hub = (page: Page, what: keyof Hub, fail?: boolean) =>
   page.evaluate(({ what, fail }) => (window as unknown as Hub)[what](fail), { what, fail });
-/** Opens the form from the project's page, by the button it goes back to. */
-async function start(page: Page, name = "Report bug") {
-  await button(view(page), name).click();
+const newIssue = (page: Page) => topBar(page).getByRole("button", { name: "New issue" });
+/** Opens the form with New issue, the button it goes back to. It is for the open project. */
+async function start(page: Page, kind: "Bug" | "Idea" = "Bug") {
+  await newIssue(page).click();
+  await topBar(page).getByRole("button", { name: kind, exact: true }).click();
   await expect(form(page)).toBeVisible();
 }
 /** Something else happens while the page is open, and the page sees it at its next look. */
@@ -368,7 +379,7 @@ async function meanwhile(page: Page, write: () => void) {
 const created = (d: FormDesk) =>
   d.p.history.flatMap(({ work }) => (work?.type === "create" ? work.item.title : []));
 
-test("the owner reports a bug on the project's page, and can take it back (B64)", async ({
+test("the owner reports a bug for the open project, and can take it back (B64)", async ({
   page,
 }) => {
   const d = await desk();
@@ -406,8 +417,7 @@ test("the owner reports a bug on the project's page, and can take it back (B64)"
 
   await expect(form(page)).toHaveCount(0);
   await expect(bar(page)).toContainText("Reported as SY-2.");
-  await expect(button(view(page), "Report bug")).toBeFocused();
-  await expect(onProject(page, /^Triage/)).toBeVisible();
+  await expect(newIssue(page)).toBeFocused();
   expect(d.sent).toMatchObject([
     {
       type: "create",
@@ -452,6 +462,7 @@ test("a priority stands first in Up next, and Undo takes it out (B64)", async ({
   await button(form(page), "Report bug").focus();
   await page.keyboard.press("Enter");
   await expect(bar(page)).toContainText("Added SY-2 to Up next.");
+  await openPart(page, "In work and up next");
   const rows = view(page).locator(".next-up li .next-main > span:first-child");
   await expect(rows).toHaveText(["Smoke from the plug", "Quiet the supply"]);
   expect(d.sent).toMatchObject([{ first: true, origin: "report" }]);
@@ -601,7 +612,7 @@ test("pictures are pasted and dropped, text stays text, and no file opens in the
   await save(page, "Close");
 
   // An idea has no pictures. A file dropped there opens nowhere either.
-  await start(page, "Add idea");
+  await start(page, "Idea");
   await expect(form(page).getByRole("group", { name: "Pictures (optional)" })).toHaveCount(0);
   expect(await give(form(page), "drop", [one])).toBe(true);
   expect(page.url()).toBe(url);
@@ -631,10 +642,10 @@ test("what was typed and the pictures are still there when the form was closed (
   await expect(added(page).getByRole("img")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(form(page)).toHaveCount(0);
-  await expect(button(view(page), "Report bug")).toBeFocused();
+  await expect(newIssue(page)).toBeFocused();
 
   // An idea and another project have a form of their own.
-  await start(page, "Add idea");
+  await start(page, "Idea");
   await expect(box(page, "What's the idea?")).toHaveValue("");
   await save(page, "Close");
   await openProject(page, "Radio");
@@ -872,7 +883,7 @@ test("when words were added to a bug that was saved after all, another Enter ope
   await expect(button(form(page), "Open SY-1")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(form(page)).toHaveCount(0);
-  await expect(view(page)).toContainText("The lamp hums");
+  await expect(issue(page)).toContainText("The lamp hums");
   expect(created(d)).toEqual(["The lamp hums"]);
 });
 
@@ -901,7 +912,7 @@ test("a bug that was saved after all is named when the form opens again (B64)", 
   await shots(page, "saved-before");
   await button(form(page), "Open SY-1").click();
   await expect(form(page)).toHaveCount(0);
-  await expect(view(page)).toContainText("The lamp hums");
+  await expect(issue(page)).toContainText("The lamp hums");
   expect(created(d)).toEqual(["The lamp hums"]);
 });
 
@@ -958,7 +969,7 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
   const d = await desk();
   await open(page, d);
   await openProject(page);
-  await start(page, "Add idea");
+  await start(page, "Idea");
   await expect(form(page)).toHaveAccessibleName("Add an idea");
   await expect(form(page).getByLabel("Project").locator("option:checked")).toHaveText("Synth");
   await expect(form(page)).toContainText(
@@ -970,14 +981,13 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
   await box(page, "More about it (optional)").fill("An octave up.");
   await save(page, "Add idea");
   await expect(bar(page)).toContainText("Added SY-1 to Ideas.");
-  await expect(button(view(page), "Add idea")).toBeFocused();
-  await view(page).getByLabel("Add to project").fill("Tape echo");
-  await button(view(page), "Add").click();
-  await expect(view(page).getByLabel("Add to project")).toHaveValue("");
-  await expect(onProject(page, "Up next")).not.toContainText("Tape echo");
-  // Both are in the big picture, where the page of the project leads (B132).
-  await button(view(page), "See its ideas in the big picture").click();
+  await expect(newIssue(page)).toBeFocused();
+  await expect(await openPart(page, "In work and up next")).not.toContainText("A second voice");
+  // The big picture has it, and its box under the ideas adds one as well (B132).
+  await projectLink(page, "Big picture");
   const ideas = onProject(page, "Ideas");
+  await ideas.getByLabel("Add an idea").fill("Tape echo");
+  await ideas.getByLabel("Add an idea").press("Enter");
   await expect(ideas).toContainText("A second voice");
   await expect(ideas).toContainText("Tape echo");
   expect(d.sent).toMatchObject([
@@ -985,15 +995,15 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
     { fields: { title: "Tape echo" }, suggest: "park", origin: "idea" },
   ]);
   await button(bar(page), "Undo").click();
-  await expect(bar(page)).toContainText("Dropped SY-1. You'll find it in All work.");
-  await expect(ideas).not.toContainText("A second voice");
+  await expect(bar(page)).toContainText("Dropped SY-2. You'll find it in All work.");
+  await expect(ideas).not.toContainText("Tape echo");
   await openProject(page);
   // The table says so as well, whatever their stage is.
   await projectLink(page, "All work");
   await button(view(page), "Table").click();
   const row = (name: string) => view(page).getByRole("row").filter({ hasText: name });
-  await expect(row("Tape echo")).toContainText("Parked");
-  await expect(row("A second voice")).toContainText("Dropped");
+  await expect(row("A second voice")).toContainText("Parked");
+  await expect(row("Tape echo")).toContainText("Dropped");
 });
 
 test("the palette reports for the open project, and asks for one when none is open (B64)", async ({
@@ -1042,5 +1052,6 @@ test("the demo's form takes no pictures, and saves in the browser (B64)", async 
   await what(page).fill("The lamp hums");
   await save(page);
   await expect(bar(page)).toContainText(/Reported as [A-Z]+-1\./);
-  await expect(onProject(page, /^Triage/)).toContainText("The lamp hums");
+  await goTo(page, "Inbox");
+  await expect(view(page)).toContainText("The lamp hums");
 });

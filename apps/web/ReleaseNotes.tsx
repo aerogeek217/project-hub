@@ -21,7 +21,7 @@ const kept = new Map<string, Choice>();
 /** Where the notes begin the first time: Hub doesn't know when the last release was. */
 const daysBack = 30;
 
-/** A day as the project page writes it. Made from its parts, since the text alone would mean midnight UTC. */
+/** A day as Hub writes it. Made from its parts, since the text alone would mean midnight UTC. */
 function dayText(day: string) {
   const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
   return new Date(year, month - 1, date).toLocaleDateString(undefined, {

@@ -98,7 +98,7 @@ export function CloseForm({ d, draft, cancel, send }: FormProps) {
       <p className="hint">
         {standing
           ? "The one you have now stays in the topic, so everyone can see what changed."
-          : "Everyone in the topic is told. Nothing is approved by it, and no issue changes."}
+          : "Everyone in the topic is told. This doesn't approve anything or change any issue."}
       </p>
     </WriteForm>
   );

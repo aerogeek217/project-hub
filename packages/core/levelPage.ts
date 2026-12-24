@@ -134,7 +134,7 @@ export function lostWords(p: Project, was: Chosen, next: Chosen) {
     : `${listed(titles)} aren't areas of this project any more, so they can't have their own settings.`;
 }
 
-/** The button on the project's page: "Your checks: Checkpoints, 2 areas differ". */
+/** The button in a project's Details: "Your checks: Checkpoints, 2 areas differ". */
 export function checksLabel(p: Project, standard: ReviewSetting | undefined) {
   const chosen = chosenIn(p);
   const level = applying(chosen, standard);

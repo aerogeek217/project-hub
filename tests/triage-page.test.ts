@@ -55,7 +55,6 @@ import {
   triageRows,
   undoneWords,
   waitedLong,
-  waitedWords,
   waitsForOwner,
   waitsForWords,
   waitsWords,
@@ -246,13 +245,6 @@ test("what a coordinator decides on is in no need, until nobody has come for it 
   expect(titles(needsYou({ projects: d.projects() }))).toEqual(["Hum", "Hiss"]);
   const waited = waitedLong(rows, at.getTime());
   expect(waited.map((r) => r.item.id)).toEqual([late, old]);
-  expect(waitedWords(waited)).toBe(
-    "2 reports and ideas have waited more than a day for a coordinator.",
-  );
-  expect(waitedWords(waited.slice(0, 1))).toBe(
-    "1 idea has waited more than a day for a coordinator.",
-  );
-  expect(waitedWords([])).toBeUndefined();
   // The owner's own are not late for anybody.
   expect(waitedLong(rowsOf(d, alone), at.getTime())).toEqual([]);
   // One the owner parked and took back waits for a coordinator from then on.

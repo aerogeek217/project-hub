@@ -133,7 +133,7 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B131 · built | The Agents page, after B130 | W24, H27, W19. Who is stuck, what each works on, what comes next and what is finished, with a page for each agent. Replaces the control room and Moving. |
 | B132 · built | The big picture, after B127 and B129 | W21, W23, H40. Epics in Now, Next and Later with their criteria and issues, ideas below. Decide there what becomes of an idea. It replaces the window with ideas and those on the project page. |
 | B133 · proposed | List, board and backlog, after B127 | W21, H33. Filters, drag and order over one or several projects, with agents' own issues behind a switch. |
-| B134 · proposed | Projects, after B125 | W21, H23. Cards with the current epic and what waits. Details one click away. |
+| B134 · built | Projects, after B125 | W21, H23 to H25. A card for each project with the epic in Now and what waits, which leads to its work with only that project chosen. What is known of it is in Details. Replaces the portfolio and the page of a project. |
 | B135 · built | Messages, after B127 | W21, PH-12 to PH-15. The topics of all chosen projects, with one beside the list to read and answer. Replaces the list of discussions and each project's Discussions page. |
 | B136 · proposed | Clear out, last | W21. No old page or unused file is left. The guide and its pictures match. |
 | B137 · built | Tools & runs and Named launches taken out | C06, S02, S03, A04. The owner used neither. What you've stored in them stays in the catalog, in backups and in the export, and a project's history has a plain line for each old launch. Agents lose `operate` and `launch`, at tools level 25. Shortcuts stay. No schema change. ADR 0067 |

@@ -1,6 +1,4 @@
 /* The form where the owner reports a bug or adds an idea (B64). Its frame is that of the dialog about levels. */
-.report-buttons{display:flex;flex-wrap:wrap;gap:8px}
-.report-buttons .soft{margin:4px 0 0;padding:4px 10px;font-size:12.5px}
 /* The form is no box of its own, so what is between the title and the buttons scrolls. */
 .report-dialog>form{display:contents}
 .report-dialog .levels-body textarea{overflow-wrap:anywhere}

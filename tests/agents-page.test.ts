@@ -3,6 +3,7 @@ import type { WorkInput } from "../packages/contracts/work";
 import {
   type AgentRow,
   type AgentsView,
+  agentsByProject,
   agentsView,
   answerPlace,
   closedUnchecked,
@@ -533,4 +534,15 @@ test("an agent's words and names never pass for Hub's or the owner's (B130, H27)
   synth.give(ids.click, "Tester", 0, "You");
   const handed = reportsOn(synth.p, synth.item(ids.click), { name: "Tester" }).map(asRead);
   expect(handed[0]).toBe("You (agent) gave it to Tester");
+});
+
+test("a project counts the agents its page of agents would list (B134)", () => {
+  const hub = agentsHub(at);
+  const rows = see(hub).all;
+  const counts = agentsByProject(rows);
+  for (const { id } of projectsOf(hub)) {
+    const listed = see(hub, { chosen: [id] }).groups.flatMap((group) => group.rows);
+    expect(counts.get(id) ?? 0, id).toBe(listed.length);
+  }
+  expect(counts.size).toBeGreaterThan(1);
 });

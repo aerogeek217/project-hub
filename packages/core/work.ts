@@ -2021,7 +2021,7 @@ function update(
       item.suggestion = "accepted";
       break;
     case "dismiss":
-      // Keep the item and its history, hidden from the project page and Plan. An agent answers
+      // Keep the item and its history, hidden from Up next and Plan. An agent answers
       // what is in triage with `triage`, which has it say why (B64).
       if (!owner && waitsInTriage(current)) throw refused("forbidden", triageWords.instead);
       if (current.suggestion === "dismissed") throw new WorkError("invalid");

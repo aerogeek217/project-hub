@@ -10,7 +10,9 @@ import {
   goTo,
   issue,
   moreFields,
+  openPart,
   openProject,
+  projectCard,
   projectLink,
   status,
   view,
@@ -766,7 +768,7 @@ test("Agents says who closed work unchecked, and Show all lists the rest (B60, B
   await expect(rows).toHaveCount(5);
 });
 
-test("the project page and board show a decision in amber, and so does everywhere else (B60)", async ({
+test("Details, the board and the panel show a decision in amber, and so does everywhere else (B60)", async ({
   page,
 }) => {
   const d = await desk();
@@ -788,22 +790,19 @@ test("the project page and board show a decision in amber, and so does everywher
   await expectNeedYou(page, 2);
   await goTo(page, "Inbox");
 
-  // The project page: chips, In work and Up next.
+  // Details: In work and Up next.
   await openProject(page, "Synth");
-  await said(view(page).getByRole("region", { name: "Areas" }).locator(".chips"), 2);
+  await openPart(page, "In work and up next");
   await said(view(page).getByRole("region", { name: "In work" }), 2);
   await said(view(page).getByRole("region", { name: "Up next" }), 1);
   expect(await strays(view(page))).toEqual([]);
-  // The area's panel says it in its heading and on each row. A decision is nobody else's.
-  await view(page).getByRole("button", { name: "Sound", exact: true }).click();
-  const panel = view(page).getByRole("complementary", { name: "Selected" });
-  await said(panel, 3);
-  await expect(panel.getByRole("img", { name: /Alex/ })).toHaveCount(0);
-  // A chip's detail asks the question, and leads to its answer.
+  // The issue asks the question, and leads to its answer.
   await view(page)
     .getByRole("button", { name: /Wire jack/ })
     .first()
     .click();
+  const panel = issue(page);
+  await fold(page, "Requests and checks");
   await expect(panel).toContainText("Mono or stereo?");
   await expect(panel.getByRole("button", { name: "Lift hold", exact: true })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Answer", exact: true })).toHaveCSS(
@@ -833,13 +832,11 @@ test("the project page and board show a decision in amber, and so does everywher
   expect(await strays(view(page))).toEqual([]);
   expect(await strays(issue(page))).toEqual([]);
 
-  // All issues, and Projects' cards and table.
+  // All issues, and the card of the project.
   await goTo(page, "Issues");
   await said(view(page).locator("tbody"), 2);
-  await goTo(page, "Projects");
-  await said(page.locator(".card"), 1);
-  await page.getByRole("button", { name: "Table view" }).click();
-  await said(page.locator(".portfolio-table tbody"), 1);
+  const two = (await projectCard(page, "Synth")).getByRole("button", { name: "2 wait for you" });
+  await expect(two.locator("b")).toHaveCSS("color", amber);
 });
 
 test("amber marks only what waits on you on the Inbox (B60)", async ({ page }) => {
@@ -913,7 +910,6 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   await page.reload();
   await pass();
   await openProject(page, "Macro Pad");
-  await view(page).getByRole("link", { name: "Details and locations" }).click();
   await view(page).getByRole("button", { name: "Edit project" }).click();
   const editor = page.getByRole("dialog", { name: "Edit project" });
   await editor.getByLabel("Next action").fill("Order the vinyl");
