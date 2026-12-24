@@ -149,7 +149,7 @@ test("a decision for the owner is in the Inbox and in Messages, and an answer in
   hub.close();
 });
 
-test("only what was in sight is read, and a new message moves nothing (W21)", async ({ page }) => {
+test("what the owner got to is read, and a new message moves nothing (W21)", async ({ page }) => {
   let id = "";
   const hub = await openHub(page, {
     before: (hub) => {
@@ -173,26 +173,25 @@ test("only what was in sight is read, and a new message moves nothing (W21)", as
   expect(await top(page)).toBe(place);
   expect(await reply(page).boundingBox()).toEqual(foot);
 
-  // To the first of them, and on to the end. What was jumped over stays new.
+  // To the first of them, and on to the end, which reads what is between agents before it.
   await below(page).click();
   await expect(said(page, 3)).toBeFocused();
   await expect(said(page, 3)).toBeInViewport();
   await flow(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect(below(page)).toBeHidden();
-  await unreadIn(page, /Which bus/, 3);
-  await page.waitForTimeout(1_500);
-  await unreadIn(page, /Which bus/, 3);
+  await expect(topicRow(page, /Which bus/)).not.toContainText("new between agents", soon);
 
-  // It opens at the first of those, and what came last is at the end.
+  // It opens at the first that came since.
   await goTo(page, "Agents");
+  for (const n of [7, 8, 9]) hub.agent("Nav", "discuss", says(id, long(n)));
   await goTo(page, "Messages");
   await expect(heading(page)).toHaveText("Which bus?");
-  await expect(below(page)).toHaveText("2 new below");
-  await expect(said(page, 2)).toBeInViewport();
+  await expect(below(page)).toHaveText("2 new below", soon);
+  await expect(said(page, 7)).toBeInViewport();
   // A reply goes under what is there. What is new before it stays in sight first.
   await send(page, "Got it");
-  await expect(said(page, 3)).toBeInViewport();
-  await expect(said(page, 7)).toContainText("Got it");
+  await expect(said(page, 8)).toBeInViewport();
+  await expect(said(page, 10)).toContainText("Got it");
   hub.close();
 });
 

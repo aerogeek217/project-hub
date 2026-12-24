@@ -11,7 +11,7 @@ Accepted for B148, with W21, W22, W12 and W13. Changes ADR 0059, where the feed 
 - **A topic looks like a chat app,** with the owner at the right and agents at the left, and one line where the new messages begin instead of a mark on each. Whom it is for stays in words, since a side and a color alone don't tell the owner from an agent.
 - **A number always means the owner.** What agents write to each other only gets a dot. Messages opens on **For you**, or on **Everything** when nothing is theirs.
 - **A topic opens at the first new message to them,** and five or more messages between agents fold into one line. Which ones fold is settled as it opens, so a new message moves nothing.
-- **What was read is kept for each message.** A fold's line that was in sight counts for all in it, or the dot would never go. In the Inbox, what stands under "earlier messages" stays unread until it is opened.
+- **What was read is kept for each message, and getting to the end reads all of it.** At first only what stood still on the screen for a second counted, so the owner scrolled to the bottom and the dot stayed. Now what they came past counts with the message they stop at, as in other chat apps. A message to them that never was on the screen stays unread, with a button that leads there. In the Inbox, what stands under "earlier messages" stays unread until it is opened.
 - **A topic an agent closes with an answer to the owner's question is in the Inbox once,** until they have read it. Plain replies stay out, as before.
 
 **Decision, for agents.**

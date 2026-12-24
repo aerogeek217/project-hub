@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
 import {
   answer,
+  hint,
   openTopic,
   people,
   pick,
@@ -34,6 +35,17 @@ const long = (n: number) => Array.from({ length: 30 }, (_, i) => `Line ${i} of $
 function read(hub: Hub) {
   const all = hub.discuss({ type: "read", projectId: hub.id });
   return all.ok ? (all.kept?.receipts ?? []).filter((r) => r.reader === "owner").length : 0;
+}
+/** Straight through to the end without a stop, as with a wheel. */
+async function through(page: Page) {
+  await flow(page).hover();
+  for (let last = -1; ; ) {
+    const at = await flow(page).evaluate((el) => el.scrollTop);
+    if (at === last) return;
+    last = at;
+    await page.mouse.wheel(0, 500);
+    await page.waitForTimeout(40);
+  }
 }
 const y = async (page: Page, n: number) => (await said(page, n).boundingBox())?.y ?? Number.NaN;
 const sizes = [
@@ -71,7 +83,9 @@ test("a message under a panel or a dialog isn't read (PH-15)", async ({ page }) 
   hub.close();
 });
 
-test("a message is read once it has been in sight for a second (PH-15)", async ({ page }) => {
+test("a message is read once it has been in sight for a second, and with it what came before (PH-15)", async ({
+  page,
+}) => {
   const hub = await openHub(page);
   await goTo(page, "Agents");
   const { discussion } = hub.agent("App", "discuss", start("Which bus?", "Short"));
@@ -83,22 +97,66 @@ test("a message is read once it has been in sight for a second (PH-15)", async (
   await expect(said(page, 2)).toBeInViewport();
   await said(page, 1).evaluate((el) => el.scrollIntoView({ block: "end" }));
   await expect.poll(() => read(hub), soon).toBe(1);
-  // Straight through to the end, as with a wheel. Only what they stop at counts, and all
-  // before that is still to be read.
-  await flow(page).evaluate(async (el) => {
-    while (el.scrollTop + el.clientHeight < el.scrollHeight - 2) {
-      el.scrollTop += 500;
-      await new Promise((done) => requestAnimationFrame(done));
-    }
-  });
-  await page.waitForTimeout(2000);
-  expect(read(hub)).toBe(2);
-  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 38 for you", soon);
-  // One after the other, each for a while.
+  // Without a stop nothing counts yet.
   for (const n of [2, 3]) {
     await said(page, n).evaluate((el) => el.scrollIntoView({ block: "end" }));
-    await expect.poll(() => read(hub), soon).toBe(n + 1);
+    await page.waitForTimeout(50);
   }
+  expect(read(hub)).toBe(1);
+  // Then the one they stopped at does, with the one they came past.
+  await expect.poll(() => read(hub), soon).toBe(3);
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 37 for you", soon);
+  // A jump to the end leaves unread what is for them and was never on the screen, and says so.
+  await flow(page).evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect.poll(() => read(hub), soon).toBe(4);
+  await expect(hint(page, "above")).toHaveText("36 for you above");
+  await hint(page, "above").click();
+  await expect(said(page, 4)).toBeInViewport();
+  // Straight through to the end, as with a wheel, reads it all.
+  await through(page);
+  await expect.poll(() => read(hub), soon).toBe(40);
+  await expect(hint(page, "above")).toHaveCount(0);
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages", soon);
+  hub.close();
+});
+
+test("scrolling to the bottom clears the dot, and Hub remembers it (B148)", async ({ page }) => {
+  const hub = await openHub(page);
+  hub.agent("App", "discuss", start("Which map?", "Paper?"));
+  await page.waitForTimeout(5);
+  const { discussion } = hub.agent("App", "discuss", start("Which bus?", "CAN or ARINC?"));
+  // Agents with each other, too few in a row to fold, and what was done in between.
+  for (let n = 1; n <= 10; n++) {
+    for (const name of ["Nav", "App", "Nav"])
+      hub.agent(name, "discuss", says(discussion, `Pin ${n}.\nIt's on the bench.\nTwice.`));
+    hub.agent("App", "discuss", {
+      discussion,
+      action: { type: "link", item: hub.issue(`Pin ${n}`) },
+    });
+  }
+  await goTo(page, "Messages");
+  const bus = topicRow(page, /Which bus/);
+  await expect(bus).toContainText("31 new between agents", soon);
+  await bus.click();
+  await expect(said(page, 1)).toBeInViewport();
+  await through(page);
+  // On to another at once, as somebody does who is through with it.
+  await page.waitForTimeout(500);
+  await topicRow(page, /Which map/).click();
+  await expect(bus).not.toContainText("new between agents", soon);
+  expect(read(hub)).toBeGreaterThanOrEqual(31);
+  await bus.click();
+  await expect(said(page, 31)).toBeInViewport();
+  await expect(topic(page).locator(".talk-fresh")).toHaveCount(0);
+  // Also after a new start.
+  await page.reload();
+  await goTo(page, "Messages");
+  await expect(bus).toBeVisible(soon);
+  await expect(bus).not.toContainText("new between agents");
+  await topicRow(page, /Which map/).click();
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages", soon);
   hub.close();
 });
 

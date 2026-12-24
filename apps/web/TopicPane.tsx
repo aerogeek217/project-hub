@@ -326,7 +326,7 @@ export function TopicPane({
   catchUp.current = () => {
     const from = form?.read ?? begun;
     const [first] = from ? wroteSince(d, from.revision).messages : [];
-    if (first) showEntry(scroll.current, first.id);
+    if (first) reveal({ message: first.id });
     if (form) setOpened({ ...form, read: readNow(d) });
     if (begun) setBegun(readNow(d));
   };
