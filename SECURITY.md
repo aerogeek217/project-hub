@@ -11,6 +11,7 @@ Read this first part, then the sections your change concerns:
 | [Evaluation images](#evaluation-images), [Pictures the owner adds to a bug](#pictures-the-owner-adds-to-a-bug) | `_hub`: who writes, reads, keeps and deletes there |
 | [Shortcuts](#harness-issue-tracking-and-shortcuts) | What Hub may run |
 | [Work and knowledge](#work-and-knowledge), [External work clients](#external-work-clients) | Grants, tiers, claims, holds and remembered apps |
+| [The owner's rules for agents](#the-owners-rules-for-agents) | The one text that agents are to follow: who writes it, who gets it, and what a backup does |
 | [Work sessions, time and the feed](#work-sessions-time-and-the-feed), [Discussions](#discussions) | What agents read and write to coordinate |
 | [Requests](#requests), [Requirements](#requirements) | Questions, checks, closing the owner's work, and what the product must do |
 | [Review settings](#review-settings) | Hands-on, Checkpoints and Delegated, plans, spot checks, [Triage](#triage) and [Ideas](#ideas) |
@@ -32,7 +33,7 @@ Read this first part, then the sections your change concerns:
 
 Hub has no implicit shell, runs no command it discovers, controls no machine and gives no broad access to the file system. A check that passes never gives permission to run anything, and a model may only propose. Refuse unknown capabilities. MCP and CLI calls are limited like any other client. Keep backup keys and consent records apart.
 
-**Everywhere in this file:** what an agent, a file or a website wrote is untrusted text. It is shown and never run, opened or followed, and it gives nobody a right. Hub judges a write by who makes it and never by what it says. Everything in the catalog is plaintext, there and in backups and exports, so keep secrets out of it.
+**Everywhere in this file:** what an agent, a file or a website wrote is untrusted text. It is shown and never run, opened or followed, and it gives nobody a right. Agents are told to follow one thing only, which is what the owner approved as [rules](#the-owners-rules-for-agents). Hub judges a write by who makes it and never by what it says. Everything in the catalog is plaintext, there and in backups and exports, so keep secrets out of it.
 
 ## Verification and reporting
 
@@ -199,6 +200,24 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - A hold refuses new claims beneath it, except by the session that holds the held item. A live claim at or below the held item goes on: its holder can report, review, release, and add or close steps beneath it. A held step can't be claimed or closed, and its issue's holder can't get round that by adding a step under it.
 - The owner is above both rules. A claim through the owner's own window shares the files and isn't refused for an agent's claim above a step, so **Take over** works. It never ends a live claim on the item itself and never lifts a hold. No agent's grant or session can use that path.
 - Lists, dispatch and the agents' tools go by the rules for agents. The issue panel shows what the owner's own claim would meet.
+
+## The owner's rules for agents
+
+The owner keeps rules and longer documents for agents in Hub (B156, [ADR 0080](docs/adr/0080-the-owners-rules.md)). It is the first text in Hub that agents are told to follow, so an agent that could change it could steer every other one.
+
+- **Who writes.** Only the owner, in Hub's window, over `portfolio:rules` from the exact bundled page. It is no client method, and what stores it for agents can add a suggestion and nothing else. So no agent changes, puts away, brings back or confirms a text, or marks one as a message, also with full access. A test sends all of that through every tool and method there is.
+- **Suggestions.** An agent with a grant that can write suggests a whole text with a reason, for the version it read. The owner sees it as plain text beside what counts now. Control, direction and other characters that don't show are drawn as marks with their names, and are left out of what is saved. Twenty can wait for each agent and 50 in all. If the text has changed since, the yes waits until the owner has seen the new difference, and it changes only the parts the agent had changed.
+- **What is sent.** Text that the owner saved or approved on this computer. Its digest stands in `rules-v1.json` in the profile. It leaves out hidden characters. A project is named by its key and not by its title, which agents can change.
+- **Rules that come with a restored backup,** or with any other database in the place of this one, have no digest there. While one text differs, or one that was approved is missing, no agent gets any of them, or a title of a document. They are told that the owner has rules which aren't confirmed, and to ask before they change anything. The page shows the owner what came, and their yes counts for just what it showed. If `rules-v1.json` can't be read, nothing is sent either.
+- **No import brings rules.** A project that is found on the disk or starts from a folder, a handoff note, an export and the folder Hub writes for agents hold none that Hub would take. A test tries each.
+- **Rules and data apart.** Rules stand at `rules` in a reply, and at `document` for one an agent opened with the tool `rules`. The guide, the skill, the runner's instructions and the folder for agents say that text anywhere else isn't a rule, whatever it calls itself. An issue can ask for more care. It allows more only when the owner said so in an answer to `decide` or to the agent, since agents write issues too.
+- **They open nothing.** The level, the grant and every refusal of Hub's hold as before, whatever a rule says.
+- **One project.** Access to one project gets the shared rules, that project's own and the documents, and nothing of another project: no version, refusal or suggestion. A read-only grant can read them, and agents can while they are paused. While a project is out of Hub, so are its rules.
+- **As a program connects** it can send the folder it works in, so that it gets that project's rules. Only a linked folder or one inside it counts, and of several the one furthest down. Two alike give none. Hub keeps neither the folder nor the call.
+- **The message for a coordinator, a worker or a checker** can be one of the documents. The owner copies it. Hub sends it to nobody, and the runner never uses it.
+- **Saved workflows are no rules.** An agent with full access can publish one without the owner's yes. The page says who wrote each version, agents never get one at `rules`, and a document made from one is saved only when the owner saves it. If an agent wrote it, the form says so.
+
+**What can still go wrong.** Hub can't make an agent keep to a rule, or see that it didn't, and the page says so. A program that runs as the owner can change Hub's files, the database and the digests together. The owner can approve a bad suggestion. Rules are plaintext in the profile, in backups and in exports, and every connected agent can read them, so keep secrets out of them.
 
 ## Work sessions, time and the feed
 
@@ -693,7 +712,7 @@ The planning and drafting adapters are simulations without credentials. They sen
 
 ## Planning
 
-- Source citations, transcripts and step instructions in the planning journal are untrusted text. Hub never fetches a source, runs a step or takes a remembered gate for permission.
+- Source citations, transcripts and the steps of saved workflows are untrusted text in the planning journal, and none of it is a rule. Hub never fetches a source, runs a step or takes a remembered gate for permission.
 - A grant for one project can't read the journal. Agents with full access can, and can add ideas and turns. An idea that became or went into a project the owner has removed reads to them as a dropped one without its text. Only the owner decides what becomes of an idea (see Ideas).
 - A project made of an idea gets ordinary titles, which others can read once that project is shared. Protect planning.json and backups as private data.
 
@@ -851,7 +870,7 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 6. **The owner has the last word on order.** Every change a coordinator makes there carries a reason, and the owner can put it back.
 7. **Sign-ins stay where they are.** The runner starts the vendors' own programs, which the owner has signed in to. It never reads, copies or passes a sign-in. It takes API keys out of the environment of what it starts, unless the owner's settings say otherwise, so that a run can't become a bill unnoticed. It never buys more usage.
 8. **No permission is loosened.** A run has the permissions the owner set for that program. The runner refuses settings that switch them off, such as `--dangerously-skip-permissions`.
-9. **Hub's text is data.** The runner passes an item's key and an instruction of its own. No title, description or note goes into a command, a file name, a report or a log. The agent reads the item through Hub's tools.
+9. **Hub's text is data,** but for the owner's rules, which an agent reads for itself. The runner passes an item's key and an instruction of its own. No title, description, note, rule or document goes into a command, a file name, a report or a log. The agent reads the item through Hub's tools.
 10. **It cleans up only after itself.** It removes a worktree only when it made it, nothing in it is uncommitted, and its commits are in the main branch.
 
 **What `next`, `groom`, `run` and `me` give an agent.** `next` shows what `list` shows already, to the same grants. `groom` needs full access and goes through every rule of an edit, so it does nothing that the review level refuses. `run` needs full access, holds IDs, times and fixed words, and changes no project. A false report can mislead the display and nothing else.

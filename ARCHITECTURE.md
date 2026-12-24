@@ -72,6 +72,8 @@ See [finding a project](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-re
 
 [ADR 0061](docs/adr/0061-session-panel.md) shows an open work session in the project's Details, with its controls (PH-5). packages/core/sessionBoard.ts works out how each piece of work stands, and the words for it, for the panel and an item's detail. The countdown runs in the window and writes nothing.
 
+[ADR 0080](docs/adr/0080-the-owners-rules.md) brings the owner's rules to agents (B156). packages/contracts/rules.ts holds the entries and limits. In packages/core, rules.ts works out what counts and what a write adds, rulesDesk.ts what the owner approved here, and rulesText.ts the text agents get. packages/sqlite/rules.ts keeps the entries. apps/desktop/rules.ts answers the window and keeps the digests, and agentRules.ts adds the rules to replies and can only store a suggestion. The connector asks for them as it starts, for a second and a half at most.
+
 [ADR 0062](docs/adr/0062-session-recovery.md) says what a work session keeps through a crash, a sleep and a restored backup (PH-6). tests/recovery.test.ts runs a Hub without its window and real connectors as processes of their own, on a clock from a file, and kills them in the middle of writes.
 
 [ADR 0057](docs/adr/0057-closing-handoff.md) gives a work session a closing handoff (PH-9). packages/core/closing.ts works it out for a given time from history, and nothing stores it. The agent dispatch and apps/web/Session.tsx read the same function.
