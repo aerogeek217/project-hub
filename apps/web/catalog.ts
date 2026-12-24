@@ -541,6 +541,7 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
       case "group":
       case "design":
       case "title":
+      case "details":
       case "watches":
       case "configureWatch":
       case "watch":

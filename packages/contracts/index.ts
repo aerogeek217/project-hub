@@ -58,6 +58,7 @@ import {
   remote,
   report,
   status,
+  suggestedDetails,
   suggestedTitle,
   watches,
 } from "./discovery";
@@ -191,6 +192,7 @@ export const discoveryResult = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("group"), categories: category.array().max(25) }),
   z.strictObject({ kind: z.literal("design"), design }),
   z.strictObject({ kind: z.literal("title"), title: suggestedTitle }),
+  z.strictObject({ kind: z.literal("details"), details: suggestedDetails }),
   z.strictObject({ kind: z.literal("image"), bytes: z.instanceof(Uint8Array) }),
   z.strictObject({ kind: z.literal("project"), project }),
   z.strictObject({ kind: z.literal("status"), status }),

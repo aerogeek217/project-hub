@@ -12,6 +12,7 @@ import { Artwork, type DraftCover, prepareCover } from "./Artwork";
 import { submit } from "./catalog";
 import { Labels } from "./Labels";
 import { Config, Options } from "./Settings";
+import { type DetailName, SuggestDetails } from "./SuggestDetails";
 import { SureDialog } from "./SureDialog";
 import { saveFields } from "./saveFields";
 
@@ -80,6 +81,8 @@ export function Editor({
     }
   }
   const [title, setTitle] = useState(p?.title ?? suggested ?? "");
+  /** Counts what is typed, since the suggestions go by what the fields hold. */
+  const [, retype] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const retry = useRef({ body: "", id: "" });
@@ -111,6 +114,19 @@ export function Editor({
     if (JSON.stringify(typed()) === JSON.stringify(first.current)) close();
     else ask(true);
   }
+  /** What a field holds, and another text for it, as suggestions need them (B146). */
+  function holds(name: DetailName) {
+    if (name === "categories") return categories;
+    if (name === "tags") return tags;
+    const field = form.current?.elements.namedItem(name);
+    return field && "value" in field ? String(field.value) : (p?.[name] ?? "");
+  }
+  function fill(name: DetailName, value: string) {
+    const field = form.current?.elements.namedItem(name);
+    if (name === "categories") setCategories(value);
+    else if (name === "tags") setTags(value);
+    else if (field && "value" in field) field.value = value;
+  }
   /** Takes over what is there now where they were asked, and keeps the rest of what they typed. */
   function takeTheirs() {
     if (!clash) return;
@@ -121,8 +137,7 @@ export function Editor({
       else if (name === "cover") {
         setDraft(undefined);
         setCover(now.cover);
-      } else if (name === "categories") setCategories(fieldText(prefs, now, name));
-      else if (name === "tags") setTags(fieldText(prefs, now, name));
+      } else if (name === "categories" || name === "tags") fill(name, fieldText(prefs, now, name));
       else if (field && "value" in field) field.value = now[name] ?? "";
     }
     setClash(undefined);
@@ -203,7 +218,10 @@ export function Editor({
       <form
         onSubmit={save}
         ref={form}
-        onInput={() => clash && setClash({ ...clash, mine: typed() })}
+        onInput={() => {
+          retype((n) => n + 1);
+          if (clash) setClash({ ...clash, mine: typed() });
+        }}
       >
         <h2 id="editor-title">{p ? "Edit project" : "New project"}</h2>
         <div className="cover-editor">
@@ -280,6 +298,10 @@ export function Editor({
               <Options rows={prefs.priorities} />
             </select>
           </label>
+        </div>
+        {/* Not beside the question what to keep, which has its own two texts. */}
+        <div hidden={!!clash}>
+          <SuggestDetails projectId={p?.id} title={title} read={holds} write={fill} />
         </div>
         <div className="pair">
           <Labels

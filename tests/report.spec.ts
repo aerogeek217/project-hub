@@ -16,7 +16,7 @@ import {
   view,
 } from "./fixtures/nav";
 import { chunk } from "./fixtures/pictures";
-import { suggestsTitles } from "./fixtures/titles";
+import { suggests } from "./fixtures/suggests";
 
 /* The form where the owner reports a bug or adds an idea (H37, B64). A stubbed desktop answers by
    the rules every write follows. Projects are synthetic, and every picture is made here. */
@@ -991,7 +991,7 @@ test("a title is suggested for a bug, and stays the owner's to change or take ba
   await expect(suggest).toHaveCount(0);
   await save(page, "Cancel");
   const title = { kind: "title", title: "The lamp hums at night" };
-  const ai = await suggestsTitles(page, [
+  const ai = await suggests(page, "title", [
     title,
     title,
     { kind: "error", reason: "quota" },

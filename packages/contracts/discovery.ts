@@ -127,6 +127,8 @@ export const aiSettings = z.strictObject({
   covers: z.boolean(),
   /** Titles for what the owner types (B146). Settings saved before this was there have it off. */
   titles: z.boolean().default(false),
+  /** What a project's details could say (B146), off in older settings like titles. */
+  details: z.boolean().default(false),
   preferred: provider,
   OpenAI: model,
   Claude: model,
@@ -142,6 +144,7 @@ export function initialAI(): AISettings {
     tags: true,
     covers: true,
     titles: false,
+    details: false,
     preferred: "OpenAI",
     OpenAI: { model: "gpt-4.1-mini", input: 0.4, output: 1.6 },
     Claude: { model: "claude-sonnet-4-6", input: 3, output: 15 },
@@ -178,6 +181,14 @@ export const suggestedTitle = z
   .regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u);
 /** The most text a window hands over for a title, in characters. */
 export const titleText = 8000;
+/** What a model suggests for a project's details. Each can be empty, and all of it is plain text. */
+export const suggestedDetails = z.strictObject({
+  brief: z.string().max(1200),
+  nextAction: z.string().max(300),
+  categories: label.array().max(3),
+  tags: label.array().max(5),
+});
+export type SuggestedDetails = z.infer<typeof suggestedDetails>;
 const target = { projectId: z.string().min(1), revision: z.int().positive() };
 const watchFields = {
   enabled: z.boolean(),
@@ -240,6 +251,15 @@ export const discovery = z.discriminatedUnion("action", [
     of: z.enum(["bug", "idea"]),
     text: z.string().trim().min(1).max(titleText),
     about: z.string().trim().min(1).max(160).optional(),
+  }),
+  /** The owner pressed "Suggest details" in a project's form, which has this in it so far. */
+  z.strictObject({
+    action: z.literal("details"),
+    /** The project, once there is one. Main reads the start of its readme. */
+    projectId: id.optional(),
+    title: z.string().trim().min(1).max(160),
+    brief: z.string().max(1000),
+    nextAction: z.string().max(1000),
   }),
   z.strictObject({ action: z.literal("discard") }),
   z.strictObject({

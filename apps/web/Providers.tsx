@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AIState, Discovery, Provider } from "../../packages/contracts/discovery";
+import { aiIs } from "./askedAI";
 import { discover } from "./catalog";
-import { aiIs } from "./SuggestTitle";
 
 /** Millionths of a dollar as "0.00" or "0.0123": no more digits than it needs. */
 const dollars = (micros: number) =>
@@ -54,9 +54,9 @@ export function Providers() {
     <fieldset className="workspace-body reading providers" disabled={busy}>
       <h3>AI providers</h3>
       <p>
-        An AI model can help you sort projects, choose covers and find titles for issues. Hub shows
-        you what it sends and asks first. Only for a title, pressing <b>Suggest a title</b> is
-        enough. You don't need this for your agents.
+        An AI model can help you sort projects, fill in their details, choose covers and find titles
+        for issues. Hub shows you what it sends and asks first. Only for a title, pressing{" "}
+        <b>Suggest a title</b> is enough. You don't need this for your agents.
       </p>
       <form
         key={JSON.stringify(s)}
@@ -79,6 +79,7 @@ export function Providers() {
               tags: data.has("tags"),
               covers: data.has("covers"),
               titles: data.has("titles"),
+              details: data.has("details"),
               preferred: data.get("preferred") === "Claude" ? "Claude" : "OpenAI",
               attempts: Number(data.get("attempts")),
               dailyCents: Number(data.get("cents")),
@@ -89,7 +90,7 @@ export function Providers() {
         }}
       >
         <div className="actions">
-          {(["enabled", "categories", "tags", "covers", "titles"] as const).map((k) => (
+          {(["enabled", "categories", "tags", "covers", "titles", "details"] as const).map((k) => (
             <label key={k} className="gate">
               <input name={k} type="checkbox" defaultChecked={s[k]} />
               {k === "enabled"
@@ -100,7 +101,9 @@ export function Providers() {
                     ? "Suggest tags"
                     : k === "covers"
                       ? "Suggest covers"
-                      : "Suggest titles for issues"}
+                      : k === "titles"
+                        ? "Suggest titles for issues"
+                        : "Suggest a project's details"}
             </label>
           ))}
         </div>

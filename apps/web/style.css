@@ -37,6 +37,13 @@ button:disabled{opacity:.55;cursor:default}
 .suggest{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:#53635e}
 .suggest .soft[aria-disabled=true]{opacity:.55;cursor:default}
 .suggest>span{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+/* What it suggests for a project's details, beside the form until the owner uses it. */
+.suggest-details{display:grid;gap:10px;min-width:0}
+.suggest-details section{display:grid;gap:12px;min-width:0;padding:12px 14px;border:1px solid #c0d8cd;border-radius:8px;background:#f1f7f3}
+.suggest-details :is(dl,dd){margin:0}
+.suggest-details dl{display:grid;gap:10px;font-size:13.5px;line-height:1.5;color:#16211d}
+.suggest-details dt{font-weight:600}
+.suggest-details dd{display:grid;justify-items:start;gap:2px;min-width:0;overflow-wrap:anywhere}
 dialog{max-height:92dvh}
 :is(dialog,.page) .art{aspect-ratio:2}
 .editor{width:min(550px,94%)}

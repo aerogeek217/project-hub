@@ -12,7 +12,9 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { initialAI } from "../packages/contracts/discovery";
 import { classify } from "../packages/core/discovery";
+import { fitted } from "../packages/core/suggest";
 import { readPreview, scan } from "../packages/platform/discovery";
+import { readme } from "../packages/platform/readme";
 import { openCatalog } from "../packages/sqlite";
 
 const roots: string[] = [];
@@ -829,6 +831,149 @@ test("a title is suggested once the owner turned titles on and saved a key, and 
   } finally {
     db.close();
   }
+});
+
+test("a project's details are suggested from its form and its readme, once the owner has seen what goes out (B146)", async () => {
+  const profile = temp();
+  const root = temp();
+  const key = `sk-ant-${"d".repeat(28)}`;
+  const db = await openCatalog(":memory:");
+  const asked: string[] = [];
+  const sent: string[] = [];
+  let yes = true;
+  let reply: unknown = {
+    brief: "A synth\nyou can **pocket**.",
+    nextAction: "Order the board",
+    categories: ["electronics", "a, b", "x".repeat(60)],
+    tags: ["#Synth", "synth", "Audio"],
+  };
+  const p = {
+    authorize() {},
+    choose: async () => undefined,
+    confirm: async (message: string, detail: string) => {
+      asked.push(`${message}\n${detail}`);
+      return yes;
+    },
+  };
+  const call = discoverySession(
+    db,
+    undefined,
+    async (_url, init) => {
+      sent.push(JSON.parse(String(init?.body)).messages[0].content);
+      return Response.json({
+        content: [{ type: "text", text: JSON.stringify(reply) }],
+        usage: { input_tokens: 900, output_tokens: 60 },
+      });
+    },
+    {
+      profile,
+      key: () => key,
+      vault: {
+        encrypt: async (plain) => Buffer.from(plain).reverse(),
+        decrypt: async (bytes) => Buffer.from(bytes).reverse().toString(),
+      },
+    },
+  );
+  const form = { title: "Pocket Synth", brief: "", nextAction: "" };
+  const details = (more: object = {}) => call({ action: "details", ...form, ...more }, p);
+  try {
+    expect(await details()).toEqual({ kind: "error", reason: "disabled" });
+    const settings = { ...initialAI(), enabled: true, details: true };
+    await call({ action: "saveAI", settings }, p);
+    expect(asked[0]).toContain("Hub still asks you before each request. ");
+    expect(asked[0]).toContain("covers and what a project's details could say.");
+    expect(await details()).toEqual({ kind: "error", reason: "credential" });
+    await call({ action: "storeKey", provider: "Claude" }, p);
+
+    // The readme comes from the folder of the project, and the owner sees all of it first.
+    writeFileSync(
+      join(root, "Readme.md"),
+      `# Pocket Synth\nFits a pocket.\npassword: hunter22hunter\n${"Notes. ".repeat(2000)}`,
+    );
+    const { id } = db.importCandidate(await inspectLocation(root, "folder"), {
+      title: "Pocket Synth",
+      categories: ["Electronics"],
+    });
+    asked.length = 0;
+    yes = false;
+    expect(await details({ projectId: id })).toEqual({ kind: "error", reason: "cancelled" });
+    expect(sent).toEqual([]);
+    yes = true;
+    expect(await details({ projectId: id, brief: "For the train" })).toEqual({
+      kind: "details",
+      details: {
+        brief: "A synth you can **pocket**.",
+        nextAction: "Order the board",
+        categories: ["Electronics"],
+        tags: ["Synth", "Audio"],
+      },
+    });
+    const [first = ""] = sent;
+    expect(asked[1]).toContain("Send this to Claude?");
+    expect(asked[1]).toContain(first);
+    expect(Buffer.byteLength(first)).toBeLessThanOrEqual(4096);
+    const told = JSON.parse(first);
+    expect(told).toMatchObject({ title: "Pocket Synth", whatItsFor: "For the train" });
+    expect(told.categories).toContain("Electronics");
+    expect(told.readme).toMatch(/^# Pocket Synth\nFits a pocket\.\npassword: \[hidden\]\nNotes/);
+
+    // What the model leaves out is empty, and what isn't details never comes through.
+    reply = { brief: "A synth." };
+    expect(await details()).toEqual({
+      kind: "details",
+      details: { brief: "A synth.", nextAction: "", categories: [], tags: [] },
+    });
+    expect(JSON.parse(sent[1] ?? "").readme).toBe("");
+    reply = ["A synth."];
+    expect(await details()).toEqual({ kind: "error", reason: "provider" });
+    expect(await details({ projectId: crypto.randomUUID() })).toEqual({
+      kind: "error",
+      reason: "changed",
+    });
+    expect(sent).toHaveLength(3);
+  } finally {
+    db.close();
+  }
+});
+
+test("a readme is read only as a plain file right in the folder (B146)", async () => {
+  const at = async (folder: string) => [await inspectLocation(folder, "folder")];
+  const empty = temp();
+  const linked = temp();
+  const secret = join(temp(), "secret.md");
+  writeFileSync(secret, "Private");
+  if (process.platform !== "win32") symlinkSync(secret, join(linked, "README.md"));
+  const binary = temp();
+  writeFileSync(join(binary, "README"), "a\0b");
+  const plain = temp();
+  writeFileSync(join(plain, "readme.TXT"), `  It hums. ${"ü".repeat(5000)}`);
+  writeFileSync(join(plain, "README.html"), "<p>No</p>");
+  for (const folder of [empty, linked, binary]) expect(await readme(await at(folder))).toBe("");
+  const text = await readme([...(await at(empty)), ...(await at(plain))]);
+  expect(text).toMatch(/^It hums\. ü+$/);
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(6000);
+  const [gone] = await at(plain);
+  rmSync(plain, { recursive: true });
+  expect(await readme(gone ? [gone] : [])).toBe("");
+});
+
+test("what goes out about a project is cut from the readme first, and what the owner typed last (B146)", () => {
+  const about = {
+    ...{ title: "Synth", whatItsFor: "ü".repeat(1000), nextAction: "n".repeat(1000) },
+    categories: Array.from({ length: 60 }, (_, i) => `Category ${i}`),
+    tags: Array.from({ length: 200 }, (_, i) => `Tag ${i}`),
+    readme: "😀".repeat(3000),
+  };
+  const size = (one: object) => Buffer.byteLength(JSON.stringify(one));
+  const some = fitted(about, 4096);
+  expect(size(some)).toBeLessThanOrEqual(4096);
+  expect(some).toMatchObject({ whatItsFor: about.whatItsFor, nextAction: about.nextAction });
+  expect(some.readme).toMatch(/^😀+$/u);
+  expect(some.tags.length).toBeLessThan(200);
+  expect(size(fitted({ ...about, title: "ü".repeat(160) }, 900))).toBeLessThanOrEqual(900);
+  expect(fitted({ ...about, categories: [], tags: [], readme: "" }, 4096).whatItsFor).toHaveLength(
+    1000,
+  );
 });
 
 test("linked projects do not consume the candidate budget or hide nested matches", async () => {

@@ -19,7 +19,7 @@ import {
   status,
   view,
 } from "./fixtures/nav";
-import { suggestsTitles } from "./fixtures/titles";
+import { suggests } from "./fixtures/suggests";
 
 /* The owner's questions and checks (B60): the demo's samples, or a stubbed desktop. Synthetic data only. */
 const at = new Date(2026, 11, 21, 12);
@@ -296,7 +296,7 @@ test("a title is suggested for the bug when work goes back (B146)", async ({ pag
   const d = await desk();
   d.deliver(d.issue("Filter sweep"), -30, { note: "Sweep is smooth" });
   await openDesktop(page, [d.p], [], [], []);
-  const ai = await suggestsTitles(page, [
+  const ai = await suggests(page, "title", [
     { kind: "title", title: "The sweep clicks in fast songs" },
     { kind: "error", reason: "provider" },
   ]);

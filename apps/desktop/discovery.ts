@@ -27,14 +27,23 @@ import {
   resolveFolders,
   within,
 } from "../../packages/core/boundaries";
+import { masked } from "../../packages/core/closing";
 import { duplicate } from "../../packages/core/locations";
 import { titled } from "../../packages/core/pulls";
 import { untouched } from "../../packages/core/untouched";
 import { readPreview } from "../../packages/platform/discovery";
 import { compareTip, github } from "../../packages/platform/github";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
+import { readme } from "../../packages/platform/readme";
 import type { openCatalog } from "../../packages/sqlite";
-import { ask, askTitle, controlAI, type ProviderOptions, saveSetting } from "./housekeeping";
+import {
+  ask,
+  askDetails,
+  askTitle,
+  controlAI,
+  type ProviderOptions,
+  saveSetting,
+} from "./housekeeping";
 
 type Task =
   | {
@@ -146,21 +155,32 @@ export function discoverySession(
   let expires = 0;
   let busy = false;
   let polling = false;
-  let titling = false;
+  let suggesting = false;
   return async (input: unknown, p: Prompts): Promise<DiscoveryResult> => {
     const parsed = discovery.safeParse(input);
     if (!parsed.success) return { kind: "error", reason: "invalid" };
     const cmd = parsed.data;
-    if (cmd.action === "title") {
-      // It touches nothing the others do, so it neither waits for a scan nor holds one up.
-      if (titling) return { kind: "error", reason: "changed" };
-      titling = true;
+    if (cmd.action === "title" || cmd.action === "details") {
+      // They touch nothing the others do, so they neither wait for a scan nor hold one up.
+      if (suggesting) return { kind: "error", reason: "changed" };
+      suggesting = true;
       try {
-        return await askTitle(cmd, options, p, request);
+        if (cmd.action === "title") return await askTitle(cmd, options, p, request);
+        const { title, brief, nextAction, projectId } = cmd;
+        const from = projectId ? store.get(projectId)?.locations : [];
+        if (!from) return { kind: "error", reason: "changed" };
+        const { categories, tags } = store.preferences();
+        const about = {
+          ...{ title, whatItsFor: brief, nextAction },
+          categories: categories.map(({ name }) => name),
+          tags: tags.map(({ name }) => name),
+          readme: masked(await readme(from)),
+        };
+        return await askDetails(about, options, p, request);
       } catch {
         return { kind: "error", reason: "provider" };
       } finally {
-        titling = false;
+        suggesting = false;
       }
     }
     const poll = cmd.action === "poll";
