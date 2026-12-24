@@ -2273,7 +2273,10 @@ function update(
         const early = handsOn(current) && startBars(p, current, items, standard);
         throw early ? refused("forbidden", early) : refused("expired", why.claimBug);
       }
-      if (active && active.client !== client) throw new WorkError("claimed");
+      // Only whoever holds it reports on it. The owner can take it back, or give it to somebody
+      // else, at any time (B151).
+      const takes = owner && (a.type === "release" || a.type === "handoff");
+      if (active && active.client !== client && !takes) throw new WorkError("claimed");
       if (a.type === "handoff") {
         item.worker = a.worker;
         item.lease = null;

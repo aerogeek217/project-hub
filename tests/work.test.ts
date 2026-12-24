@@ -247,6 +247,48 @@ test("calendar queue prioritizes due dates and stale projects, snooze persists a
   );
   expect(revisit([later, future], now).map((r) => r.project.id)).toEqual(["future", "due"]);
 });
+test("the owner takes work back from an agent that is on it, or gives it to somebody else, and no other agent can (B151)", async () => {
+  const store = await openCatalog(":memory:");
+  try {
+    let p = store.save({
+      version: 2,
+      requestId: crypto.randomUUID(),
+      expectedRevision: 0,
+      fields: { title: "Demo" },
+    });
+    const id = crypto.randomUUID();
+    // The window writes under a name of its own, never under that of the agent's connection.
+    const act = (action: WorkInput, client = "desktop-owner", agent?: string) => {
+      const made = command(p, action);
+      if (action.type === "create") made.requestId = id;
+      p = store.work(made, client, agent);
+      return workspace(p).items.get(id);
+    };
+    const claim = () => act({ type: "claim", id, worker }, "grant/a", "Builder");
+    act({ type: "create", fields: { title: "Test", kind: "Issue" } });
+    claim();
+    const other = { kind: "Agent", name: "Tester" } as const;
+    for (const action of [
+      { type: "release", id },
+      { type: "handoff", id, worker: other, note: "Go on here" },
+    ] as const)
+      expect(() => act(action, "grant/b", "Tester")).toThrow("claimed");
+    // Nobody but the holder reports on it, not even the owner.
+    expect(() => act({ type: "progress", id, note: "Half" })).toThrow("claimed");
+    expect(act({ type: "release", id })).toMatchObject({ lease: null, stage: "Doing", worker });
+    // The agent is told that its claim is over, and somebody else can go on.
+    expect(() => act({ type: "progress", id, note: "Half" }, "grant/a", "Builder")).toThrow(
+      "expired",
+    );
+    claim();
+    expect(act({ type: "handoff", id, worker: other, note: "Go on here" })).toMatchObject({
+      lease: null,
+      worker: other,
+    });
+  } finally {
+    store.close();
+  }
+});
 test("work inputs reject forged leases, file paths and oversized UTF-8 evidence", () => {
   const p = fixture();
   const id = crypto.randomUUID();

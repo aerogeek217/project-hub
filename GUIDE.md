@@ -250,7 +250,7 @@ The first two can't be undone, and the conversation stays here to read. A projec
 - **New issue** at the top, with **Task**, adds a task, an epic, a milestone or a subtask. A subtask needs the work it is part of. What you rarely need, such as dates, is under **More**, which says what is set there.
 - **Edit** sets whom it is given to, who works on it and who checks it, under **More**. These are only names and start no agent.
 - **Status** moves it on or back. **Approve and close** and **Send back to fix…** are under **Questions and checks** while a check is open. Other work in Review has the same two under **Activity**, where Send back to fix needs a note.
-- **Start working on this,** under **Who's working on this**, takes it for yourself for 30 minutes. **Report progress** or **Ready to check**, with a note under **Activity**, starts that time again. **Give to somebody else** names who goes on, and **Stop working on this** lets it go.
+- **Start working on this,** under **Who's working on this**, takes it for yourself for 30 minutes. **Report progress** or **Ready to check**, with a note under **Activity**, starts that time again. **Give to somebody else** names who goes on, and **Stop working on this** lets it go. While an agent has it, that button reads **Take it from** and the agent's name. The agent is told the next time it reports.
 - **Numbers** such as PS-12 never change. You can set the **Letters in front of the number** under **Edit project**, and earlier ones keep working. **Copy branch name**, under **Details**, gives a name such as `ps-12-filter-sweep`.
 - **Comments and text files** of up to 32 KB stay with the issue. Keep your own copy of a file.
 
