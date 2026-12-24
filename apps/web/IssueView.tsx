@@ -29,7 +29,6 @@ import {
   people,
   personId,
 } from "../../packages/core/issuePanel";
-import { waitsForCheck } from "../../packages/core/issuesBoard";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { heldLine, itemLine } from "../../packages/core/levelPage";
 import { planOn, type Standard } from "../../packages/core/levels";
@@ -42,6 +41,7 @@ import { agentMark, servedBy, stageText } from "../../packages/core/project";
 import { requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import { sessionRow } from "../../packages/core/sessionBoard";
+import { asksFirst, unsettledSteps } from "../../packages/core/settle";
 import { takenIn } from "../../packages/core/tiers";
 import { trailOf } from "../../packages/core/trail";
 import { backAsIdea, ownerTriage, stranded } from "../../packages/core/triage";
@@ -472,6 +472,9 @@ function Facts({
   const prefs = useContext(Config);
   const { id } = item;
   const { items } = workspace(project);
+  // They wanted it done while something in it isn't settled, which is said until that is.
+  const [tried, setTried] = useState(false);
+  const step = tried && item.stage !== "Done" ? unsettledSteps(project, item, now)[0] : undefined;
   const change = (fields: Partial<ReturnType<typeof fieldsOf>>) =>
     send({ type: "edit", id, fields: { ...fieldsOf(item), ...fields } });
   const parent = item.parent ? items.get(item.parent) : undefined;
@@ -496,13 +499,24 @@ function Facts({
               value={item.stageId ?? item.stage}
               onChange={(e) => {
                 const fields = stageFields(prefs, e.target.value);
-                // No status answers a check, and none ends it (B133).
-                if (fields.stage !== "Review" && waitsForCheck(project, item)) toCheck();
-                else void change(fields);
+                const { stage } = fields;
+                const done = stage === "Done";
+                setTried(done);
+                // No status answers what waits for the owner or for a check, and none ends it (B133).
+                if (asksFirst(project, item, stage)) toCheck();
+                else if (!done || !unsettledSteps(project, item, now).length) void change(fields);
               }}
             >
               <Options rows={prefs.stages} />
             </select>
+            {step && (
+              <p role="alert" className="panel-first">
+                {nameOf(project, step.id)} {step.why}, so this stays open.{" "}
+                <button type="button" className="text-link" onClick={() => select(step.id)}>
+                  Open {nameOf(project, step.id)}
+                </button>
+              </p>
+            )}
           </>
         )}
         <label htmlFor={`${id}-priority`}>Priority</label>

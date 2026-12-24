@@ -3,15 +3,18 @@ import { type Definition, display, type Preferences } from "../contracts/prefere
 import type { Item } from "../contracts/work";
 import type { Made } from "./becomes";
 import { fieldsOf, refusalText } from "./control";
+import { counted } from "./focus";
 import {
-  asksWords,
   type Change,
   type ChangeContext,
   type Changed,
   changeMany,
-  heldBy,
+  fitsOf,
+  kindsOf,
   type Left,
+  type Many,
   undoMany,
+  undoWords,
   whyNot,
 } from "./issueChanges";
 import { reopenAsks } from "./issuesBoard";
@@ -21,6 +24,7 @@ import { listed, quoted } from "./requests";
 import { requirementKey } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
+import { unsettled, unsettledSteps } from "./settle";
 import { takenIn } from "./tiers";
 import { nameOf, titleShown } from "./triagePage";
 
@@ -35,9 +39,12 @@ export type LeftTo = { to: "epic"; epic: string } | { to: "none" } | { to: "drop
 export const leftChange = (to: LeftTo): Change =>
   to.to === "drop" ? { to: "drop" } : { to: "epic", epic: to.to === "epic" ? to.epic : null };
 export type Closing = {
-  /** The issues in it that are open, in the order they were made. */
+  /**
+   * What is open in it: its issues in the order they were made, then other epics and milestones,
+   * which take along what is in them.
+   */
   open: Item[];
-  /** What has to be settled before it can be closed, the epic itself included, with why. */
+  /** What has to be settled before it can be closed, with why: the epic itself, those, or a step. */
   first: Left[];
   /** Those a requirement keeps in it, wherever they are put. */
   stay: Item[];
@@ -53,12 +60,30 @@ const epicAt = (p: Project, id: string) => {
 /** What closing an epic would come to now. */
 export function closingOf(p: Project, id: string, now: number): Closing {
   const epic = epicAt(p, id);
-  const open = issuesOf(p, id).filter((i) => i.stage !== "Done");
-  const first = [...(epic ? [epic] : []), ...open].flatMap((item) => {
-    const who = heldBy(item, now);
-    const why = who ? `is with ${who}` : asksWords(p, item);
-    return why ? [{ id: item.id, why }] : [];
-  });
+  const { items, children } = facts(p);
+  const inside = (children.get(id) ?? []).filter(
+    (i) => !counted(i) && takenIn(i) && i.stage !== "Done",
+  );
+  /** Whether it is in one of those, however deep. */
+  const goesAlong = ({ parent }: Item) => {
+    const seen = new Set<string>();
+    for (let at = parent; at && at !== id && !seen.has(at); at = items.get(at)?.parent ?? null) {
+      if (inside.some((one) => one.id === at)) return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  const all = issuesOf(p, id).filter((i) => !goesAlong(i));
+  const issues = all.filter((i) => i.stage !== "Done");
+  const open = [...issues, ...inside];
+  const first = [
+    ...[...(epic ? [epic] : []), ...inside].flatMap((item) => unsettled(p, item, now) ?? []),
+    // One that is done can still have a step in it that isn't.
+    ...all.flatMap((item) => [
+      ...(item.stage === "Done" ? [] : [unsettled(p, item, now) ?? []].flat()),
+      ...unsettledSteps(p, item, now),
+    ]),
+  ];
   const out: Change = { to: "epic", epic: null };
   const stay = open.filter(
     (item) => !first.some((one) => one.id === item.id) && whyNot(p, item, out, { now }),
@@ -74,10 +99,8 @@ export function cantLeave(p: Project, { open, stay }: Closing, to: LeftTo, now: 
   const change = leftChange(to);
   // Left without an epic, one that a requirement keeps here just stays.
   const rows = to.to === "none" ? open.filter((item) => !stay.includes(item)) : open;
-  return rows.flatMap((item) => {
-    const why = whyNot(p, item, change, { now });
-    return why ? [{ id: item.id, why }] : [];
-  });
+  const ids = rows.map((item) => item.id);
+  return fitsOf(p, ids, change, { now }).left;
 }
 
 /** What was done to close one, for Undo. */
@@ -102,12 +125,15 @@ export async function closeEpic(
   seen: readonly string[],
   context: Context,
   step?: (done: number) => void,
-): Promise<Made & { closed?: Closed }> {
+): Promise<Made & { closed?: Closed; at?: string }> {
   const { now, prefs } = context;
   const epic = epicAt(project, id);
-  const no = (p: Project, text: string, changed: Changed[] = []) => ({
-    ...{ ok: false as const, project: p, text },
-    ...(changed.length ? { closed: { from: "", changed } } : {}),
+  /** What has already gone where the owner said, which stays with what is said after it. */
+  let went: Many | undefined;
+  const no = (p: Project, text: string, at = closingOf(p, id, now).first[0]?.id) => ({
+    ...{ ok: false as const, project: p, text: went?.ok ? `${went.text} ${text}` : text },
+    ...(went?.changed.length ? { closed: { from: "", changed: went.changed } } : {}),
+    ...(at ? { at } : {}),
   });
   if (!epic) return no(project, "This isn't an epic any more, so nothing was closed.");
   const done = stageOf(prefs.stages, "Done");
@@ -128,14 +154,13 @@ export async function closeEpic(
   const { open, stay } = closingOf(project, id, now);
   const go = to?.to === "none" ? open.filter((item) => !stay.includes(item)) : open;
   let p = project;
-  let changed: Changed[] = [];
   if (go.length) {
     if (!to) return no(project, `${titled(epic)} still has open issues, so it stays open.`);
     const ids = go.map((item) => item.id);
-    const sent = await changeMany(sends, project, ids, leftChange(to), context, step);
-    p = sent.project;
-    changed = sent.changed;
-    if (!sent.ok) return no(p, `${sent.text} ${titled(epic)} stays open.`, changed);
+    went = await changeMany(sends, project, ids, leftChange(to), context, step);
+    p = went.project;
+    const [stop] = went.left;
+    if (stop) return no(p, `${went.text} ${titled(epic)} stays open.`, stop.at ?? stop.id);
   }
   let from = statusOf(epic);
   let late: string | undefined;
@@ -151,21 +176,35 @@ export async function closeEpic(
     (now) => !!epicAt(now, id) && !wrong(now, true),
   );
   p = sent.project;
-  if (late) return no(p, late, changed);
+  if (late) return no(p, late);
   if (!sent.ok) {
-    const why = wrong(p, true) ?? (sent.reason && refusalText(p, id, sent.reason)) ?? sent.text;
-    return no(p, `${titled(epic)} stays open: ${why}`, changed);
+    const why = (sent.reason && refusalText(p, id, sent.reason)) || sent.text;
+    return no(p, wrong(p, true) ?? `${titled(epic)} stays open: ${why}`);
   }
-  return { ok: true, project: p, text: closedWords(p, epic, to, go), closed: { from, changed } };
+  const text = [
+    closedWords(p, epic, to, go),
+    ...(went?.after.slice(0, 1) ?? []),
+    ...(went ? undoWords(p, went.fixed, true) : []),
+  ].join(" ");
+  return { ok: true, project: p, text, closed: { from, changed: went?.changed ?? [] } };
 }
 /** "SY-4 is with Builder and SY-6 waits for your check" */
-const whyOpen = (p: Project, first: readonly Left[]) =>
-  listed(first.slice(0, 3).map(({ id, why }) => `${nameOf(p, id)} ${why}`));
+function whyOpen(p: Project, first: readonly Left[]) {
+  const more = first.length - 3;
+  return listed([
+    ...first.slice(0, 3).map(({ id, why }) => `${nameOf(p, id)} ${why}`),
+    ...(more > 0 ? [`${more} more ${more === 1 ? "isn't" : "aren't"} settled`] : []),
+  ]);
+}
 function closedWords(p: Project, epic: Item, to: LeftTo | undefined, gone: readonly Item[]) {
   const closed = `Closed ${titled(epic)}.`;
   const [one] = gone;
   if (!to || !one) return closed;
-  const what = gone.length === 1 ? nameOf(p, one.id) : `The ${gone.length} open issues`;
+  const kinds = kindsOf(
+    p,
+    gone.map((item) => item.id),
+  );
+  const what = gone.length === 1 ? nameOf(p, one.id) : `The ${gone.length} open ${kinds}`;
   const are = gone.length === 1 ? "is" : "are";
   if (to.to === "drop") return `${closed} ${what} won't be done.`;
   const other = to.to === "epic" && epicAt(p, to.epic);

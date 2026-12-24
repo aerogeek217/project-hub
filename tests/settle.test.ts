@@ -1,0 +1,250 @@
+import { expect, test } from "vitest";
+import { defaults } from "../packages/contracts/preferences";
+import {
+  cantLeave,
+  closeEpic,
+  closingOf,
+  type LeftTo,
+  undoClose,
+} from "../packages/core/epicClose";
+import { type Change, changeMany, fitsOf, undoMany, whyNot } from "../packages/core/issueChanges";
+import { askRow, moveIssue } from "../packages/core/issuesBoard";
+import { issueRows, noteOf } from "../packages/core/issuesPage";
+import { needsYou } from "../packages/core/now";
+import { requests } from "../packages/core/requests";
+import { triageRows } from "../packages/core/triagePage";
+import { workspace } from "../packages/core/work";
+import { IdeaDesk } from "./fixtures/idea-desk";
+import { goesBy } from "./fixtures/levels";
+import { ownerWrites as writes } from "./fixtures/owner-writes";
+
+/* What an agent holds, and what waits for the owner or for a check, is settled before work is done or
+   put away, on the work itself and on every step under it (W21, B152). */
+
+const now = new Date("2026-12-22T12:00:00.000Z");
+const at = now.getTime();
+const prefs = defaults();
+const context = { now: at, prefs };
+const stage = (id: string) => {
+  const found = prefs.stages.find((one) => one.id === id);
+  if (!found) throw Error("No such status");
+  return found;
+};
+/** Everything in the Inbox, by what it is and whose it is. */
+const needs = (d: IdeaDesk) =>
+  needsYou({
+    projects: [d.p],
+    triage: triageRows([d.p], { standard: goesBy(), there: [] }),
+    now: at,
+  }).map(({ kind, itemId }) => `${kind} ${itemId && d.item(itemId).title}`);
+const all = (d: IdeaDesk) => JSON.stringify([...workspace(d.p).items.values()].map(plain));
+/** An item without what every write changes. */
+const plain = ({ revision: _r, ...item }: ReturnType<IdeaDesk["item"]>) => item;
+
+/** An issue with a step under it that somebody has to settle first, and how that reads. */
+const steps: Record<string, { make: (d: IdeaDesk, step: string) => void; why: string }> = {
+  "an agent holds": { make: (d, step) => d.claim(step, -10), why: "is with Builder" },
+  "waits for a check": { make: (d, step) => d.deliver(step, -10), why: "waits for your check" },
+  "waits for an answer": {
+    make: (d, step) => d.ask(step, "Which paper?", -10),
+    why: "waits for your answer",
+  },
+  "has a plan to read": {
+    make: (d, step) => {
+      d.handsOn();
+      d.plan(step, "Sand it", "It's rough");
+    },
+    why: "has a plan for you to read",
+  },
+};
+function withStep(make: (d: IdeaDesk, step: string) => void) {
+  const d = new IdeaDesk(now);
+  const tune = d.issue("Play a tune", { kind: "Epic", lane: "Now" });
+  const knob = d.issue("Smooth the knob", { parent: tune });
+  const step = d.issue("Sand the edge", { parent: knob, kind: "Subtask" });
+  make(d, step);
+  return { d, tune, knob, step };
+}
+for (const [what, { make, why }] of Object.entries(steps))
+  test(`an issue isn't done or put away over a step that ${what} (B152)`, async () => {
+    const { d, tune, knob, step } = withStep(make);
+    const had = all(d);
+    const waits = needs(d);
+    const says = `has SY-3 in it, which ${why}`;
+    const ends: Change[] = [{ to: "status", id: "Done" }, { to: "drop" }, { to: "park" }];
+    for (const change of ends) {
+      expect(whyNot(d.p, d.item(knob), change, context), change.to).toBe(says);
+      expect(fitsOf(d.p, [knob], change, context).left).toEqual([
+        { id: knob, why: says, at: step },
+      ]);
+      const made = await changeMany(writes(d), d.p, [knob], change, context);
+      expect(made).toMatchObject({ ok: false, text: `SY-2 ${says}.`, changed: [] });
+    }
+    // Nothing is lost when it only moves on, or matters more.
+    expect(whyNot(d.p, d.item(knob), { to: "status", id: "Doing" }, context)).toBeUndefined();
+    expect(whyNot(d.p, d.item(knob), { to: "priority", id: "High" }, context)).toBeUndefined();
+    // The board says the same, with the way to the step.
+    const moved = await moveIssue(writes(d), d.p, knob, stage("Done"), prefs, {
+      ...{ from: "To do", now: at },
+    });
+    expect(moved).toMatchObject({
+      ...{ ok: false, at: step },
+      text: `SY-2 ${says}, so SY-2 stays in To do.`,
+    });
+    // And so does closing the epic, whatever should happen to the issue.
+    const closing = closingOf(d.p, tune, at);
+    expect(closing.first).toEqual([{ id: step, why }]);
+    for (const to of [{ to: "drop" }, { to: "none" }] satisfies LeftTo[]) {
+      const made = await closeEpic(writes(d), d.p, tune, to, [knob], context);
+      expect(made).toMatchObject({
+        ok: false,
+        text: `SY-3 ${why}, so “Play a tune” stays open.`,
+      });
+      expect(made.closed).toBeUndefined();
+    }
+    expect(all(d)).toBe(had);
+    expect(needs(d)).toEqual(waits);
+  });
+
+test("what becomes of a step while the epic closes is said with what went through (B152)", async () => {
+  const d = new IdeaDesk(now);
+  const tune = d.issue("Play a tune", { kind: "Epic", lane: "Now" });
+  const knob = d.issue("Smooth the knob", { parent: tune });
+  const panel = d.issue("Draw the panel", { parent: tune });
+  const step = d.issue("Letter it", { parent: panel, kind: "Subtask" });
+  let saves = 0;
+  // Builder takes the step up once the first of them is saved.
+  const sends = writes(d, () => {
+    if (++saves === 1) d.claim(step, -1);
+  });
+  const made = await closeEpic(sends, d.p, tune, { to: "drop" }, [knob, panel], context);
+  expect(made).toMatchObject({
+    ok: false,
+    text: "1 of 2 issues won't be done. SY-3 has SY-4 in it, which is with Builder. “Play a tune” stays open.",
+  });
+  if (!made.closed) throw Error("Nothing to take back");
+  const back = await undoClose(writes(d), d.p, tune, made.closed, context);
+  expect(back).toMatchObject({ ok: true, text: "SY-2 is as before." });
+  expect(d.item(knob)).toMatchObject({ suggestion: "accepted", parent: tune, stage: "To do" });
+
+  // Also when all of them are away, and only the epic itself is left to close.
+  d.act({ type: "release", id: step }, 0);
+  let left = 2;
+  const late = writes(d, () => {
+    if (--left === 0) d.issue("Wire the port", { parent: tune });
+  });
+  const then = await closeEpic(late, d.p, tune, { to: "none" }, [knob, panel], context);
+  expect(then).toMatchObject({
+    ok: false,
+    text: "Took 2 issues out of the epic. SY-5 is open in “Play a tune” by now, so that stays open. Have a look first.",
+  });
+  expect(then.closed?.changed).toHaveLength(2);
+});
+
+test("a card with a plan or a question stays, and opens that instead (B133, B152)", async () => {
+  const asks: Record<string, (d: IdeaDesk, id: string) => string> = {
+    "has a plan for you to read": (d, id) => {
+      d.handsOn();
+      return d.plan(id, "Sand it", "It's rough");
+    },
+    "waits for your answer": (d, id) => d.ask(id, "Which paper?", -10),
+  };
+  for (const [why, ask] of Object.entries(asks))
+    for (const to of ["Done", "Doing", "Review"]) {
+      const d = new IdeaDesk(now);
+      const knob = d.issue("Smooth the knob");
+      const id = ask(d, knob);
+      const had = all(d);
+      const moved = await moveIssue(writes(d), d.p, knob, stage(to), prefs, { from: "To do" });
+      expect(moved, to).toMatchObject({
+        ...{ ok: false, check: true },
+        text: `SY-1 ${why}, so it stays in To do.`,
+      });
+      expect(all(d)).toBe(had);
+      expect(requests(d.p).get(id)?.resolution).toBeUndefined();
+      expect(askRow(d.p, d.item(knob))).toContain(id);
+    }
+});
+
+test("a card says that a plan or a question waits for the owner (B133, B152)", () => {
+  const d = new IdeaDesk(now);
+  d.handsOn();
+  const [knob, panel] = [d.issue("Smooth the knob"), d.issue("Draw the panel")];
+  const says = (id: string) => {
+    const row = issueRows(d.p).get(id);
+    return row && noteOf(row);
+  };
+  expect(says(knob)).toBeUndefined();
+  d.plan(knob, "Sand it", "It's rough");
+  d.ask(panel, "Which font?", -10);
+  expect(says(knob)).toEqual({ text: "Waiting for you to read a plan", wait: true });
+  expect(says(panel)).toEqual({ text: "Waiting for your answer", wait: true });
+});
+
+test("there's no Undo for what ends a plan the owner approved, and the line says so (B63, B152)", async () => {
+  const approved = () => {
+    const d = new IdeaDesk(now);
+    d.handsOn();
+    const [knob, panel] = [d.issue("Smooth the knob"), d.issue("Draw the panel")];
+    const request = d.plan(knob, "Sand it", "It's rough");
+    d.act({ type: "answer", id: knob, request, outcome: "answered", choice: 0 }, -5);
+    return { d, knob, panel };
+  };
+  const { d, knob } = approved();
+  const moved = await moveIssue(writes(d), d.p, knob, stage("Done"), prefs, { from: "To do" });
+  expect(moved).toMatchObject({
+    ok: true,
+    text: "Moved SY-1 to Done. There's no Undo, since an agent would have to send you a new plan for it.",
+  });
+  expect(moved.undo).toBeUndefined();
+
+  const { d: other, knob: first, panel } = approved();
+  const gone = await changeMany(writes(other), other.p, [first, panel], { to: "drop" }, context);
+  expect(gone).toMatchObject({
+    ok: true,
+    text: "2 issues won't be done. Undo leaves SY-1 as it is, since an agent would have to send you a new plan for it.",
+    changed: [{ id: panel }],
+  });
+  const back = await undoMany(writes(other), other.p, gone.changed, context);
+  expect(back.text).toBe("SY-2 is as before.");
+});
+
+test("closing an epic asks about the epics and milestones in it, and closes none of them (B152)", async () => {
+  const d = new IdeaDesk(now);
+  const tune = d.issue("Play a tune", { kind: "Epic", lane: "Now" });
+  const box = d.issue("Print the case", { kind: "Epic", lane: "Next" });
+  const loop = d.issue("Make a loop", { kind: "Epic", lane: "Now", parent: tune });
+  const inLoop = d.issue("Record a bar", { parent: loop });
+  const show = d.issue("Show it", { kind: "Milestone", parent: tune });
+  const inShow = d.issue("Write the talk", { parent: show });
+  const empty = d.issue("Try a drum", { kind: "Epic", parent: tune });
+  const closing = closingOf(d.p, tune, at);
+  // What is in a milestone goes along with it.
+  expect(closing.open.map(({ id }) => id)).toEqual([loop, show, empty]);
+  expect(await closeEpic(writes(d), d.p, tune, undefined, [], context)).toMatchObject({
+    ok: false,
+    text: "SY-3, SY-5 and SY-7 are open in “Play a tune” by now, so that stays open. Have a look first.",
+  });
+  // Won't do never puts away what is in them.
+  expect(cantLeave(d.p, closing, { to: "drop" }, at)).toEqual([
+    { id: loop, why: "has an open issue in it" },
+    { id: show, why: "has an open issue in it" },
+  ]);
+  const seen = closing.open.map(({ id }) => id);
+  const made = await closeEpic(writes(d), d.p, tune, { to: "epic", epic: box }, seen, context);
+  expect(made).toMatchObject({
+    ok: true,
+    text: "Closed “Play a tune”. The 3 open epics and milestones are in “Print the case” now.",
+  });
+  for (const id of [loop, show, empty])
+    expect(d.item(id)).toMatchObject({ parent: box, stage: "To do" });
+  expect(d.item(inLoop)).toMatchObject({ parent: loop, stage: "To do" });
+  expect(d.item(inShow)).toMatchObject({ parent: show, stage: "To do" });
+  if (!made.closed) throw Error("Nothing to take back");
+  const back = await undoClose(writes(d), d.p, tune, made.closed, context);
+  expect(back).toMatchObject({
+    ok: true,
+    text: "SY-1 is open again. 3 epics and milestones are as before.",
+  });
+  for (const id of [loop, show, empty]) expect(d.item(id).parent).toBe(tune);
+});

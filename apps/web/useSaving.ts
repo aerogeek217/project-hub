@@ -9,11 +9,14 @@ export type SavingDesk = {
   say: (told: Told) => void;
   waitFor: (save: Promise<boolean>) => void;
 };
-/** The line in the bar about one issue, which opens it from there. */
-export const lineOf = (p: Project, id: string) => ({
+/**
+ * The line in the bar about one issue, which opens it from there, or what has to be settled before
+ * it. That can be a step in it.
+ */
+export const lineOf = (p: Project, id: string, first = id) => ({
   id,
   projectId: p.id,
-  open: { item: id, label: `Open ${nameOf(p, id)}` },
+  open: { item: first, label: `Open ${nameOf(p, first)}` },
 });
 /** What the owner moves on a page, there at once while Hub saves it, and Undo in the bar (B132, B133). */
 export function useSaving<What>({ project, say, waitFor }: SavingDesk) {

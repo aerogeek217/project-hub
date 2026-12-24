@@ -14,14 +14,13 @@ import {
 } from "../packages/core/backlog";
 import type { SessionHold } from "../packages/core/harness";
 import {
+  askRow,
   type BoardInput,
-  checkRow,
   freshFilters,
   issueBoard,
   moveIssue,
   opensOn,
   reopenAsks,
-  waitsForCheck,
 } from "../packages/core/issuesBoard";
 import {
   countWords,
@@ -60,6 +59,7 @@ import { pictureId } from "../packages/core/picture";
 import { withLabels } from "../packages/core/preferences";
 import { openSaved, readSaved, type SavedIssues, withSaved } from "../packages/core/savedIssues";
 import { Sends } from "../packages/core/sends";
+import { waitsForCheck } from "../packages/core/settle";
 import { namedTypes } from "../packages/core/typeName";
 import { IdeaDesk } from "./fixtures/idea-desk";
 
@@ -645,7 +645,7 @@ for (const [who, send] of Object.entries(sent))
       const moved = await moveIssue(writes(d), d.p, id, stage(to), prefs, { from: "Review" });
       expect(moved, to).toMatchObject({ ok: false, check: true });
       expect(d.p.revision).toBe(revision);
-      expect(checkRow(d.p, d.item(id)) === undefined).toBe(who === "nobody by name");
+      expect(askRow(d.p, d.item(id)) === undefined).toBe(who === "nobody by name");
     }
   });
 
@@ -684,7 +684,7 @@ test("a check under a hold isn't in the Inbox, and no move ends it (B70, B133)",
   d.act({ type: "hold", id, reason: "The parts are late" }, -15);
   const moved = await moveIssue(writes(d), d.p, id, stage("Doing"), prefs, { from: "Review" });
   expect(moved).toMatchObject({ ok: false, check: true });
-  expect(checkRow(d.p, d.item(id))).toBeUndefined();
+  expect(askRow(d.p, d.item(id))).toBeUndefined();
 });
 
 test("what an agent sent while the owner dragged it waits for its check (H33, B133)", async () => {

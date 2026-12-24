@@ -5,7 +5,7 @@ import { ranOut } from "./assignments";
 import { backlogIds, barWords } from "./backlog";
 import type { Made } from "./becomes";
 import { counted, returnedWords } from "./focus";
-import { heldBy, whyNot } from "./issueChanges";
+import { whyNot } from "./issueChanges";
 import { claimed } from "./issuePanel";
 import { blockersOf, type IssueRow, issueRows, type Listed, waitsForText } from "./issuesPage";
 import { itemByNumber, parseKey, prefixesOf } from "./keys";
@@ -16,6 +16,7 @@ import { quoted } from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import { facts, tasksOf } from "./rollup";
 import type { Sends } from "./sends";
+import { heldBy } from "./settle";
 import { takenIn, waitsInTriage } from "./tiers";
 import { nameOf, type TriageRow, titleShown, triageId, waitsForOwner } from "./triagePage";
 

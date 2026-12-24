@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Preferences } from "../../packages/contracts/preferences";
+import type { Item } from "../../packages/contracts/work";
 import {
   type Closed,
   cantLeave,
@@ -24,8 +25,10 @@ import {
   type Changed,
   changeMany,
   itWords,
+  kindsOf,
   leftWords,
   type Many,
+  openIn,
   undoMany,
 } from "../../packages/core/issueChanges";
 import { reopenAsks } from "../../packages/core/issuesBoard";
@@ -34,6 +37,7 @@ import {
   doneWords,
   epicsOf,
   type Going,
+  isInEpic,
   pictureId,
   waitsForYou,
   worksWords,
@@ -75,7 +79,7 @@ export function useEpicsDesk(): EpicsDesk {
   return desk;
 }
 
-type Prefs = Pick<Preferences, "stages" | "priorities" | "lanes">;
+type Prefs = Pick<Preferences, "stages" | "priorities" | "lanes" | "review">;
 /** The one desk, which the frame holds, since the owner can leave the page before all is saved. */
 export function useEpics({
   sendsFor,
@@ -119,7 +123,7 @@ export function useEpics({
         undoClose(sendsFor(now), now, id, closed, context()),
       );
     say({
-      ...lineOf(made.project, id),
+      ...lineOf(made.project, id, made.at),
       text: made.text,
       ...(undo ? { undo: () => void undo() } : {}),
     });
@@ -221,7 +225,15 @@ export function useEpics({
       say({ ...line, text: said, ...(rest ? { undo: () => void back(then, rest)() } : {}) });
     };
     const undo = made.changed.length ? back(made.project, made.changed) : undefined;
-    say({ ...line, text: made.text, ...(undo ? { undo: () => void undo() } : {}) });
+    // The way to what has to be settled first, which can be a step in one of them.
+    const [stop] = made.left;
+    const first = stop && lineOf(made.project, only, stop.at ?? stop.id).open;
+    say({
+      ...line,
+      ...(first ? { open: first } : {}),
+      text: made.text,
+      ...(undo ? { undo: () => void undo() } : {}),
+    });
     return made;
   }
 
@@ -252,7 +264,10 @@ export function useEpics({
   };
 }
 
-/** What becomes of the issues that are still open in an epic, before it is closed (B152). */
+/**
+ * What becomes of all that is still open in an epic, before it is closed (B152). Another epic or a
+ * milestone in it is asked about like an issue, and none of them closes with it.
+ */
 function CloseEpic({
   project,
   id,
@@ -274,7 +289,12 @@ function CloseEpic({
   const now = Date.now();
   const { items, keys } = facts(project);
   const { open, first, stay, unplanned, unmet } = closingOf(project, id, now);
-  const others = epicsOf(project).filter((one) => one.id !== id && one.stage !== "Done");
+  const inside = open.filter(({ kind }) => kind === "Epic" || kind === "Milestone");
+  // What is in it can't go into itself, so an epic in this one is no place for the rest either.
+  const others = epicsOf(project).filter(
+    (one) =>
+      one.id !== id && one.stage !== "Done" && !(inside.length && isInEpic(project, one.id, id)),
+  );
   const choice: LeftTo | undefined =
     to === "epic" ? (epic ? { to, epic } : undefined) : to && { to };
   const cant = choice
@@ -297,6 +317,13 @@ function CloseEpic({
     then?.();
   }
   const name = items.get(id)?.title ?? "";
+  /** Why it comes first, and of a step also what it is in, since the epic's page may not show it. */
+  function firstWords(one: { id: string; why: string }) {
+    const above = items.get(items.get(one.id)?.parent ?? "");
+    return above?.kind === "Issue" || above?.kind === "Subtask"
+      ? `It's part of ${nameOf(project, above.id)}, and ${one.why}.`
+      : itWords(one.why);
+  }
   const way = (one: LeftTo["to"], label: ReactNode, more?: ReactNode) => (
     <div className="close-way">
       <label>
@@ -339,15 +366,15 @@ function CloseEpic({
           </p>
           <ul>
             {first.map((one) =>
-              row(one.id, one.id === id ? `The epic itself ${one.why}.` : itWords(one.why)),
+              row(one.id, one.id === id ? `The epic itself ${one.why}.` : firstWords(one)),
             )}
           </ul>
         </>
       ) : (
         open.length > 0 && (
           <>
-            <p>{open.length === 1 ? "One issue is" : `${open.length} issues are`} still open.</p>
-            <ul>{open.map((item) => row(item.id))}</ul>
+            <p>{stillOpen(project, open)}</p>
+            <ul>{open.map((item) => row(item.id, insideWords(project, item)))}</ul>
             <fieldset>
               <legend>What should happen to {open.length === 1 ? "it" : "them"}?</legend>
               {others.length > 0 &&
@@ -417,6 +444,23 @@ function CloseEpic({
       </footer>
     </dialog>
   );
+}
+/** "2 issues are still open." */
+function stillOpen(p: Project, open: readonly Item[]) {
+  const [one] = open;
+  if (one && open.length === 1) {
+    const what = { Epic: "epic", Milestone: "milestone" }[one.kind as string] ?? "issue";
+    return `One ${what} is still open.`;
+  }
+  const ids = open.map(({ id }) => id);
+  return `${open.length} ${kindsOf(p, ids)} are still open.`;
+}
+/** What another epic or a milestone takes along. Undefined for an issue. */
+function insideWords(p: Project, item: Item) {
+  if (item.kind !== "Epic" && item.kind !== "Milestone") return undefined;
+  const n = openIn(p, item);
+  const what = item.kind === "Epic" ? "An epic of its own" : "A milestone";
+  return `${what}, ${n ? `with ${n} open ${n === 1 ? "issue" : "issues"}` : "with nothing open in it"}.`;
 }
 const staysWords = (p: Project, stay: readonly { id: string }[]) =>
   `${stay

@@ -200,7 +200,7 @@ After you save, **Link an issue** finds work that's already there or adds someth
 
 **List** starts with tasks and bugs that aren't done. Choose a type, a status, a person or an epic above it, or type words from the title or the description. Type a number, such as PS-12 or just 12, to see that issue. If a filter hides what you're looking for, Hub says so, and **Show it** brings it up. Click a heading to sort. **Save this view** keeps your choices under a name.
 
-**Board** has your [ideas](#ideas) first, and then a column for each status. Drag a card to another one, or use the menu on it. Moving a card never approves an agent's work: if that waits for a check, the check opens instead, so you can answer it. If opening something again would undo a check or an approval, Hub asks first. What an agent is working on stays where it is.
+**Board** has your [ideas](#ideas) first, and then a column for each status. Drag a card to another one, or use the menu on it. Moving a card never answers anything for you: if it waits for a check, for your answer or for you to read a plan, the card says so, and that opens instead. If opening something again would undo a check or an approval, Hub asks first. What an agent is working on stays where it is, and an issue isn't done while a step in it is with an agent or waits for you. Hub then says which step, and takes you there.
 
 **Backlog** has what comes next in each project. Agents start with the first one that's ready, so put what matters most at the top: drag it, or use its arrows. Each says why it can't start yet, if something is in the way. To see one epic alone, choose it above, here as in the list and on the board. Hub keeps the order you set for 50 issues in each project.
 
@@ -220,7 +220,7 @@ An epic is a bigger goal with its own issues. **Issues → Epics** shows what yo
 
 **To move an epic,** drag its card to another column, or use **…** on it. **Undo** puts it back.
 
-**To close an epic,** choose **Close epic** under **…**, or drag it to **Done**. If some of its issues are still open, Hub asks what should happen to them: move them to another epic, leave them without an epic, or **Won't do**. What an agent is working on or what waits for you has to be settled first, and Hub takes you there. Done shows what you closed in the last 7 days, and a line below brings up what's older. **To open one again,** drag it out of Done, or use **…**.
+**To close an epic,** choose **Close epic** under **…**, or drag it to **Done**. If some of its issues are still open, or other epics or milestones in it, Hub asks what should happen to them: move them to another epic, leave them without an epic, or **Won't do**. An epic in it keeps its own issues, and never closes along with it. What an agent is working on or what waits for you has to be settled first, also when that's just a step in an issue, and Hub takes you there. Done shows what you closed in the last 7 days, and a line below brings up what's older. **To open one again,** drag it out of Done, or use **…**.
 
 **Nothing moves while you are in it.** What a card or a row says is always up to date, but it stays where it is, also when its status no longer fits there. New ones wait too. Everything goes to its place once you leave the page, or after a minute in which you touch nothing. **Show new changes** at the top does it at once. The list, the board and the backlog do the same.
 
@@ -234,9 +234,9 @@ Click an epic to open its page. You see its issues by what they need: what waits
 
 **To add issues,** choose **Add an issue**, type a title and press Enter. The line stays open for the next one. If the issue is there already, type its number instead, such as SY-30, to move it here. Words from its title find it too: choose it with the arrow keys.
 
-**To change an issue,** choose its status, its priority or who has it right in the row. **…** has the rest: move it to another epic, take it out of this one, put it on hold, keep it for later, or decide you won't do it. If something isn't possible, the menu says why. Every change can be undone in the line at the bottom.
+**To change an issue,** choose its status, its priority or who has it right in the row. **…** has the rest: move it to another epic, take it out of this one, put it on hold, keep it for later, or decide you won't do it. If something isn't possible, the menu says why. You can undo a change in the line at the bottom. Only a plan you've approved is over once its work is done or put away, and Hub says so there.
 
-**To change several at once,** tick them, or press **X** on each. With Shift you take all from the last one to this. The bar at the bottom then changes the status, the priority, who has them or their epic, and **More** has the rest. "Won't do 3 of 4" means that it's possible for three of them. The fourth stays ticked, and Hub says why. One **Undo** takes it all back. What waits for your check or your answer you always decide one by one.
+**To change several at once,** tick them, or press **X** on each. With Shift you take all from the last one to this. The bar at the bottom then changes the status, the priority, who has them or their epic, and **More** has the rest. "Won't do 3 of 4" means that it's possible for three of them. The fourth stays ticked, and Hub says why. One **Undo** takes it all back, apart from such a plan. What waits for your check or your answer you always decide one by one.
 
 **To change what comes next,** drag an issue in **Up next**, or press Alt with the up or down arrow on it. That changes the order of the backlog too.
 

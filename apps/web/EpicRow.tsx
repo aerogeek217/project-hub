@@ -106,7 +106,8 @@ export function EpicLine({
   /** What dragging it takes, in the backlog. */
   drag?: HTMLAttributes<HTMLLIElement> | undefined;
 } & Opens) {
-  const { stages, lanes, priorities } = useContext(Config);
+  const prefs = useContext(Config);
+  const { stages, lanes, priorities } = prefs;
   const { changing, change, plan } = useEpicsDesk();
   const { now, moves, act, ask, others, up, down } = does;
   const { project: p, key, item, steps } = row;
@@ -115,7 +116,7 @@ export function EpicLine({
   const out = row.gone || row.away !== undefined;
   /** Why something can't be changed here, as a sentence. */
   const not = (to: Change) => {
-    const why = whyNot(p, item, to, { now });
+    const why = whyNot(p, item, to, { now, prefs });
     return why && itWords(why);
   };
   /** Makes a change, and the focus stays on what it was made with. */

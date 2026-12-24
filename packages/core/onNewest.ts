@@ -4,10 +4,10 @@ import type { Item, Participant, WorkInput } from "../contracts/work";
 import { type ItemEntry, whoDid } from "./activity";
 import { workerName } from "./agentsPage";
 import { fieldsOf } from "./control";
-import { waitsForCheck } from "./issuesBoard";
 import { agentWrote, lastOn } from "./newer";
 import { listed, quoted } from "./requests";
 import type { Sends } from "./sends";
+import { asksFirst } from "./settle";
 import { nameOf, readOfEntry } from "./triagePage";
 import { workspace } from "./work";
 
@@ -178,10 +178,11 @@ export function onNewest(
       if (!had || !is) return { moved: true };
       const next = edited((opened as IssueFields) ?? fieldsOf(had), action.fields, fieldsOf(is));
       if ("clash" in next || "action" in next || "moved" in next) return next as OnNewest;
-      // No status answers a check, and none ends it (B133).
+      // No status answers what waits for the owner or for a check, and none ends it (B133).
       const fields = next as IssueFields;
-      const moves = fields.stage !== is.stage && fields.stage !== "Review";
-      if (moves && waitsForCheck(now, is) && !waitsForCheck(read, had)) return { moved: true };
+      const { stage } = fields;
+      if (stage !== is.stage && asksFirst(now, is, stage) && !asksFirst(read, had, stage))
+        return { moved: true };
       return { action: { ...action, fields } };
     }
     case "document": {

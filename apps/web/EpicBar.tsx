@@ -236,7 +236,8 @@ function Fits({
   press: () => void;
 }) {
   const id = useId();
-  const { fits, left } = fitsOf(project, ids, change, { now });
+  const prefs = useContext(Config);
+  const { fits, left } = fitsOf(project, ids, change, { now, prefs });
   const no = busy || !fits.length;
   return (
     <li>
