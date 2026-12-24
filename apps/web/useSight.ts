@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { newIn, readTo, type Topic } from "../../packages/core/topics";
+import { newIn, type Written } from "../../packages/core/topics";
 
 /** A message counts as read once it has been in sight for this long. One that only scrolls past isn't. */
 const readMs = 1000;
@@ -16,46 +16,57 @@ function onTop(message: HTMLElement, { left, right }: DOMRect, y: number) {
   );
 }
 
+const none = { above: [] as readonly string[], below: [] as readonly string[] };
+const same = (a: readonly string[], b: readonly string[]) => a.join() === b.join();
 /**
- * What of a topic the owner has had in sight, and what of the new is still below (B135). A message
- * counts once its end was on a screen they are at for a second, with nothing over it. `read` is told
- * how far they have read whenever that is further than Hub knows.
+ * What of a topic the owner has had in sight, and what of the new is still above and below what
+ * shows (B135, B148). A message counts once its end was on a screen they are at for a second, with
+ * nothing over it. `read` is told which ones those are, and only those.
+ *
+ * `stands` says in the place of which other entry a message shows, such as the line it is folded in.
+ * Undefined is for one that doesn't show at all, which is neither read nor above or below.
  */
 export function useSight(
   scroll: RefObject<HTMLElement | null>,
-  topic: Topic,
+  topic: Written | undefined,
   seen: ReadonlySet<string> | undefined,
-  read: (revision: number) => Promise<boolean>,
+  read: (entries: readonly string[]) => Promise<boolean>,
+  stands: (id: string) => string | undefined = (id) => id,
 ) {
-  const [below, setBelow] = useState<readonly string[]>([]);
+  const [out, setOut] = useState(none);
   const sight = useRef(new Set<string>());
-  const told = useRef(0);
-  const latest = useRef({ topic, seen, read });
-  latest.current = { topic, seen, read };
-  const look = useRef<() => void>(undefined);
+  /** What `read` was told of, unless that failed. */
+  const told = useRef(new Set<string>());
+  const latest = useRef({ topic, seen, read, stands });
+  latest.current = { topic, seen, read, stands };
+  const again = useRef<() => void>(undefined);
   useEffect(() => {
     /** Since when each new message has been in sight without a break. */
     const since = new Map<string, number>();
     let frame = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const now = () => {
+    const look = () => {
       clearTimeout(timer);
       const box = scroll.current?.getBoundingClientRect();
       if (!box) return;
-      const { topic, seen, read } = latest.current;
+      const { topic, seen, read, stands } = latest.current;
       const here = document.visibilityState === "visible" && document.hasFocus();
       // On a low window the page scrolls, and not the box in it.
       const top = Math.max(box.top, 0);
       const bottom = Math.min(box.bottom, window.innerHeight);
-      const after: string[] = [];
+      const above: string[] = [];
+      const below: string[] = [];
       const time = performance.now();
       /** One is on the screen that isn't read yet, whatever keeps it from that. */
       let waits = false;
-      for (const id of newIn(topic, seen)) {
-        const message = placeIn(scroll.current, id);
+      for (const id of topic ? newIn(topic, seen) : []) {
+        const place = stands(id);
+        const message = place ? placeIn(scroll.current, place) : undefined;
         const at = message?.getBoundingClientRect();
-        if (!message || !at) continue;
-        if (at.top >= bottom - edge) after.push(id);
+        // What is in a closed part of the page has no size.
+        if (!message || !at?.height) continue;
+        if (at.top >= bottom - edge) below.push(id);
+        else if (at.bottom <= top + edge) above.push(id);
         if (sight.current.has(id)) continue;
         const shows = here && at.bottom <= bottom + 1 && at.bottom > top;
         waits ||= shows;
@@ -63,23 +74,22 @@ export function useSight(
         else if (!since.has(id)) since.set(id, time);
         else if (time - (since.get(id) ?? time) >= readMs) sight.current.add(id);
       }
-      setBelow((had) => (had.join() === after.join() ? had : after));
+      setOut((had) => (same(had.above, above) && same(had.below, below) ? had : { above, below }));
       // Nothing tells when something comes to lie over the page or goes, so it is looked at again.
-      if (waits) timer = setTimeout(now, lookMs);
-      const to = readTo(topic, seen, sight.current);
-      if (!to || to <= told.current) return;
-      const before = told.current;
-      told.current = to;
+      if (waits) timer = setTimeout(look, lookMs);
+      const isNew = [...sight.current].filter((id) => !told.current.has(id));
+      if (!isNew.length) return;
+      for (const id of isNew) told.current.add(id);
       const undo = () => {
-        told.current = before;
+        for (const id of isNew) told.current.delete(id);
       };
-      read(to).then((kept) => kept || undo(), undo);
+      read(isNew).then((kept) => kept || undo(), undo);
     };
     const soon = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(now);
+      frame = requestAnimationFrame(look);
     };
-    look.current = soon;
+    again.current = soon;
     soon();
     const how = { capture: true, passive: true };
     const sizes = new ResizeObserver(soon);
@@ -98,8 +108,8 @@ export function useSight(
       document.removeEventListener("visibilitychange", soon);
     };
   }, [scroll]);
-  useEffect(() => look.current?.(), [topic, seen]);
-  return below;
+  useEffect(() => again.current?.(), [topic, seen, stands]);
+  return out;
 }
 /** Shows an entry at the top of the box, or the end of all of them. */
 export function showEntry(scroll: HTMLElement | null, id: string | undefined, room = 14) {

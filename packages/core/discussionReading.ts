@@ -20,7 +20,14 @@ import {
   type Seat,
   seenFrom,
 } from "./discussions";
-import { changePage, noticeRow, type Place, type ReaderView, type Thread } from "./discussionTools";
+import {
+  changePage,
+  type FeedCount,
+  noticeRow,
+  type Place,
+  type ReaderView,
+  type Thread,
+} from "./discussionTools";
 import { workspace } from "./work";
 
 /**
@@ -158,7 +165,7 @@ export function talk(
     [
       ...ownReceipts.filter((r) => r.reader === homeKey),
       ...guestReceipts.filter((r) => r.reader === guestKey),
-    ].map((r) => [r.entry, r.at]),
+    ].map((r) => [r.entry, r]),
   );
   const given = new Set(mine.keys());
   const as = (t: Thread) => ({ ...reader, project: t.project });
@@ -190,8 +197,11 @@ export function talk(
           .filter((t) => t.project)
           .flatMap((t) => notices([t.d], as(t), namesFor(t), { receipts, dealt, watches })),
       ].sort(inOrder),
-    /** Rows for the feed and the queue, which hand over what they are about. */
-    rows(list: Notice[]) {
+    /**
+     * Rows for the feed and the queue, which hand over what they are about. In the feed one row
+     * stands for all there is in a discussion, and `counts` says how much that is.
+     */
+    rows(list: Notice[], counts?: ReadonlyMap<string, FeedCount>) {
       // One write for each project's discussions, not one for each row.
       const out = new Map<string, { t: Thread; given: (Given & { by: Voice })[] }>();
       const rows = list.flatMap((n) => {
@@ -206,7 +216,8 @@ export function talk(
           : undefined;
         const row = noticeRow(p, n, t, reader, place, {
           delivery: delivery?.state,
-          given: (entry && mine.get(entry)) ?? null,
+          given: entry ? mine.get(entry) : undefined,
+          ...(counts ? { feed: counts.get(d.id) ?? { count: 1, unread: 0 } } : {}),
         });
         if (entry) {
           const to = out.get(t.home) ?? { t, given: [] };
@@ -217,6 +228,23 @@ export function talk(
       });
       for (const { t, given } of out.values()) handOver(db, t, reader, given);
       return rows;
+    },
+    /** Of each discussion what comes first for the reader, with how much there is in it (B148). */
+    feed(list: Notice[]) {
+      const all = new Map<string, Notice[]>();
+      for (const n of list) all.set(n.discussion.id, [...(all.get(n.discussion.id) ?? []), n]);
+      const isNew = (n: Notice) => !mine.has(n.message?.id ?? n.resolution?.id ?? "");
+      return [...all.values()]
+        .flatMap((some) => {
+          // What waits comes one by one, what the reader hasn't had first. Of news the last will do.
+          const waits = some.filter((n) => n.state === "waiting" && n.mine);
+          const news = some.filter((n) => n.state === "info");
+          const first = waits.find(isNew) ?? waits[0] ?? news.at(-1) ?? some[0];
+          if (!first) return [];
+          const { discussion } = first;
+          return [{ first, counts: { count: some.length, unread: view.unread(discussion) } }];
+        })
+        .sort((a, b) => inOrder(a.first, b.first));
     },
   };
 }

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, Ellipsis, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Ellipsis, X } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -28,6 +28,7 @@ import {
   wroteSince,
 } from "../../packages/core/discussions";
 import { quoted } from "../../packages/core/requests";
+import { toOwner } from "../../packages/core/toOwner";
 import {
   firstNew,
   nameIn,
@@ -35,6 +36,7 @@ import {
   newIn,
   peopleIn,
   peopleWords,
+  runsIn,
   saidIn,
   standsWords,
   type Talk,
@@ -184,33 +186,87 @@ export function TopicPane({
     (id) => titles.find((p) => p.id === id)?.title ?? "another project",
     [titles],
   );
+  const asIs = useRef(d);
+  asIs.current = d;
   const { entries } = topic;
   const flow = useMemo(() => saidIn({ d, entries }), [d, entries]);
   const { seen } = talk;
   /** What was new when it came on screen. It stays marked while this is open. */
   const fresh = useRef(new Set<string>());
   for (const id of newIn(topic, seen)) fresh.current.add(id);
-  const below = useSight(scroll, topic, seen, async (revision) => {
-    const request = { type: "seen", projectId: home.id, discussion: d.id, revision } as const;
-    return (await discuss(request)).ok;
-  });
-
-  // It opens at the message that was named, else at the first that is new, else at the end.
+  // It opens at the message that was named, else at the first that is new and to the owner, else at
+  // the first that is new, else at the end.
   const target =
     aim && [...d.messages, ...d.resolutions].some((one) => one.id === aim.message)
       ? aim
       : undefined;
+  // What folds stays as it was when this opened, so nothing goes away while it's being read.
+  const [runs] = useState(() => runsIn(topic));
+  const runOf = useMemo(
+    () => new Map(runs.flatMap((run) => run.ids.map((id) => [id, run.id] as const))),
+    [runs],
+  );
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(
+    () => new Set([runOf.get(target?.message ?? "") ?? []].flat()),
+  );
+  /** Where an entry shows: itself, or the line it is folded in. */
+  const placeOf = useCallback(
+    (id: string) => {
+      const run = runOf.get(id);
+      return run && !unfolded.has(run) ? run : id;
+    },
+    [runOf, unfolded],
+  );
+  const markRead = async (entries?: readonly string[]) => {
+    const { revision } = asIs.current;
+    const request = { type: "seen", projectId: home.id, discussion: d.id, revision } as const;
+    return (await discuss({ ...request, ...(entries ? { entries: [...entries] } : {}) })).ok;
+  };
+  const { above: unreadAbove, below } = useSight(scroll, topic, seen, markRead, placeOf);
+  const forOwner = toOwner(d);
+  /** Of what is new above or below, how many to say, and where that leads: to the owner's first. */
+  const ahead = (ids: readonly string[]) => {
+    const yours = ids.filter((id) => forOwner.has(id));
+    const [first] = yours.length ? yours : ids;
+    return { n: yours.length || ids.length, yours: yours.length > 0, first };
+  };
+
   const start = useRef(target?.message ?? firstNew(topic, seen));
   useLayoutEffect(() => {
-    showEntry(scroll.current, start.current);
+    showEntry(scroll.current, start.current && placeOf(start.current));
   }, []);
+  /** Where to go once a fold that hid it is open. */
+  const goes = useRef<Aim>(undefined);
+  /** Shows a message, and opens what it is folded in first. */
+  const reveal = ({ message, focus }: Aim) => {
+    const run = runOf.get(message);
+    if (run && !unfolded.has(run)) {
+      goes.current = { message, ...(focus ? { focus } : {}) };
+      setUnfolded(new Set([...unfolded, run]));
+      return;
+    }
+    const at = showEntry(scroll.current, message);
+    if (focus) at?.focus({ preventScroll: true });
+  };
+  useLayoutEffect(() => {
+    const to = goes.current;
+    goes.current = undefined;
+    if (to) reveal(to);
+  }, [unfolded]);
   /** Goes to a message, which takes the focus. */
   const show = (id: string | undefined) => {
-    showEntry(scroll.current, id)?.focus({ preventScroll: true });
+    if (id) reveal({ message: id, focus: true });
+    else showEntry(scroll.current, undefined);
+  };
+  /** Goes to what is new. Between agents that can be a line, which stays folded. */
+  const goTo = (id: string | undefined) => {
+    const at = showEntry(scroll.current, id && placeOf(id));
+    (at?.querySelector<HTMLElement>("[aria-expanded]:only-child") ?? at)?.focus({
+      preventScroll: true,
+    });
   };
   useEffect(() => {
-    const at = target && showEntry(scroll.current, target.message);
-    if (target?.focus) at?.focus({ preventScroll: true });
+    if (target) reveal(target);
   }, [target]);
   /** After the owner wrote: to the end, or first to what is new before it. */
   const wrote = useRef<{ entries: number; below: string | undefined }>(undefined);
@@ -287,7 +343,8 @@ export function TopicPane({
   const asks = d.kind !== "update";
 
   const write: Write = async ({ from = home.id, ...command }) => {
-    const at = { entries: topic.entries.length, below: below[0] };
+    const { first } = ahead(below);
+    const at = { entries: topic.entries.length, below: first && placeOf(first) };
     const put = (one: typeof command) =>
       discuss({ type: "write", command: { projectId: from, ...one } });
     const newest = async () => (await load().catch((): Project[] => [])).find((p) => p.id === from);
@@ -374,8 +431,6 @@ export function TopicPane({
     else if (here.current) setSaid({ text: refused.why, alert: true });
     else missed("press")(refused);
   };
-  const asIs = useRef(d);
-  asIs.current = d;
   const seenIt = (m: Message) =>
     void act({ type: "acknowledge", message: m.id }, "Marked as seen.", async () => {
       // They may have done that in the Inbox, and then it is as they want it.
@@ -400,8 +455,11 @@ export function TopicPane({
     const done = how
       ? "Muted. Hub still tells you when someone asks you something here or mentions you."
       : "No longer muted.";
-    setSaid(ok ? { text: done } : { text: "Hub couldn't save that. Try again.", alert: true });
+    setSaid(ok ? { text: done } : notSaved);
   };
+
+  const notSaved = { text: "Hub couldn't save that. Try again.", alert: true };
+  const readAll = async () => setSaid((await markRead()) ? { text: "Marked as read." } : notSaved);
 
   const reach = useCallback(
     (m: Message) => {
@@ -439,6 +497,11 @@ export function TopicPane({
   const latest = useRef<Acts & { openMessage: OpenMessage }>(null as never);
   latest.current = {
     ...{ show, seenIt, reach, openMessage },
+    fold: (run) => {
+      const next = new Set(unfolded);
+      if (!next.delete(run)) next.add(run);
+      setUnfolded(next);
+    },
     reply: (m) => {
       setPanel(undefined);
       setToId(m.id === d.id ? null : m.id);
@@ -458,6 +521,7 @@ export function TopicPane({
     reply: (m) => latest.current.reply(m),
     seenIt: (m) => latest.current.seenIt(m),
     copy: (m) => latest.current.copy(m),
+    fold: (run) => latest.current.fold(run),
     reach: (m) => latest.current.reach(m),
   }));
 
@@ -487,6 +551,9 @@ export function TopicPane({
           },
         ]
       : []),
+    ...(newIn(topic, seen).length
+      ? [{ label: "Mark everything here as read", run: () => void readAll() }]
+      : []),
     ...(talk.kept
       ? [{ label: muted ? "Stop muting this topic" : "Mute this topic", run: () => void mute() }]
       : []),
@@ -495,8 +562,9 @@ export function TopicPane({
   const newer = from === undefined ? undefined : wroteSince(d, from);
   const [later, ...evenLater] = newer?.messages ?? [];
   /** What waits for the owner here and isn't a question: it goes once they have seen it. */
-  const named = waiting.find((w) => waitsFor(w) !== "asks");
-  const toSee = named && d.messages.find((m) => m.id === named.message);
+  const toSee = waiting.flatMap((w) =>
+    waitsFor(w) === "asks" ? [] : d.messages.filter((m) => m.id === w.message),
+  )[0];
   const forms = {
     ...{ d, cancel, send, title, home, projects, draft: `${d.id}:${panel}` },
     missed: missed("change"),
@@ -510,6 +578,22 @@ export function TopicPane({
   const above = standing?.by.kind === "Owner" ? standing : theirs;
   const who = usePopup();
   const people = peopleIn(topic);
+  /** What is new and out of sight. It has its place also while there is nothing, so nothing moves. */
+  const hint = (ids: readonly string[], where: "above" | "below") => {
+    const { n, yours, first } = ahead(ids);
+    const Arrow = where === "above" ? ArrowUp : ArrowDown;
+    return (
+      <button
+        type="button"
+        className="talk-hint"
+        data-on={n > 0}
+        data-yours={yours || undefined}
+        onClick={() => goTo(first)}
+      >
+        {n || 1} {yours ? "for you" : "new"} {where} <Arrow size={14} aria-hidden="true" />
+      </button>
+    );
+  };
   const stands = standsWords(d);
   const where = `${home.title}${shares.length ? `, shared with ${names(shares.map((s) => readerWords(s, title)))}` : ""}`;
   return (
@@ -573,6 +657,7 @@ export function TopicPane({
               </li>
             ))}
           </ul>
+          {hint(unreadAbove, "above")}
         </div>
         <div className="talk-more" ref={more.box}>
           <button
@@ -607,6 +692,8 @@ export function TopicPane({
           {...{ flow, d, now, title, live, reach, acts, projects, home, openItem }}
           modelOf={model}
           fresh={fresh.current}
+          runs={runs}
+          open={unfolded}
           target={target?.message}
           above={above?.id}
         />
@@ -617,15 +704,7 @@ export function TopicPane({
             <span role={said.alert ? "alert" : "status"}>
               {said.text || (panel ? <b>{panels[panel]}</b> : audienceWords(d, home, title))}
             </span>
-            {/* It has its place also while there is nothing below, so nothing moves when it comes. */}
-            <button
-              type="button"
-              className="talk-below"
-              data-on={below.length > 0}
-              onClick={() => show(below[0])}
-            >
-              {below.length || 1} new below <ArrowDown size={14} aria-hidden="true" />
-            </button>
+            {hint(below, "below")}
           </p>
           {newer && (later || newer.outcome) && (
             <p role="status" className="talk-since">

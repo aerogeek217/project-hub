@@ -1,4 +1,4 @@
-import { Ellipsis } from "lucide-react";
+import { ChevronRight, Ellipsis } from "lucide-react";
 import { Fragment, memo, type ReactNode, useContext, useId, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Voice } from "../../packages/contracts/discussions";
@@ -11,7 +11,8 @@ import {
   type Resolution,
 } from "../../packages/core/discussions";
 import { agentName, quoted } from "../../packages/core/requests";
-import { issuesIn, nameIn, type Said } from "../../packages/core/topics";
+import { toOwner } from "../../packages/core/toOwner";
+import { issuesIn, nameIn, type Run, runWords, type Said } from "../../packages/core/topics";
 import { KeyText } from "./KeyText";
 import { Config, Mark } from "./Settings";
 import { outcomeName, readerWords, type Title } from "./TopicForms";
@@ -156,7 +157,16 @@ type RowProps<Is extends Said["is"]> = {
   model: string | undefined;
   /** It came since the owner was here last. */
   fresh: boolean;
+  /** It's written to the owner (B148). */
+  yours: boolean;
 };
+/** What is written to the owner says so for good, and not only while it's new. */
+const Marks = ({ yours, fresh }: { yours: boolean; fresh?: boolean }) => (
+  <>
+    {yours && <em className="talk-yours">To you</em>}
+    {fresh && <em>New</em>}
+  </>
+);
 /** Who wrote something, with the project when that is another one than the topic's. */
 /** `amid` is for the middle of a sentence. */
 function Who({ by, title, amid }: { by: Voice; title: Title; amid?: true }) {
@@ -185,6 +195,8 @@ export type Acts = {
   reply: (m: Message) => void;
   seenIt: (m: Message) => void;
   copy: (m: Message) => void;
+  /** Opens a long run between agents, or folds it again. */
+  fold: (run: string) => void;
   /** How far a message got. It takes a while, so it is worked out only for what says it. */
   reach: (m: Message) => Reach;
 };
@@ -207,10 +219,10 @@ const MessageRow = memo(function MessageRow({
   title,
   live,
   model,
-  fresh,
   target,
   far,
   acts,
+  ...marks
 }: RowProps<"message"> & { target: boolean; far: string; acts: Acts }) {
   const own = by.kind === "Owner";
   const id = useId();
@@ -256,11 +268,12 @@ const MessageRow = memo(function MessageRow({
                 </>
               )}
             </small>
-            {fresh && <em>New</em>}
+            <Marks {...marks} />
           </p>
           {to && (
             <button type="button" className="text-link talk-to" onClick={() => acts.show(to.id)}>
-              To {to.by.kind === "Owner" ? "you" : nameIn(to.by)}: <bdi>{quoted(to.body, 80)}</bdi>
+              {to.by.kind === "Owner" ? "You wrote" : `To ${nameIn(to.by)}`}:{" "}
+              <bdi>{quoted(to.body, 80)}</bdi>
             </button>
           )}
           <Text text={m.body} {...{ ...live, d }} show={acts.show} />
@@ -325,9 +338,9 @@ function Outcome({
   title,
   live,
   model,
-  fresh,
   target,
   show,
+  ...marks
 }: RowProps<"closed"> & { target: boolean; show: Acts["show"] }) {
   const text = { ...live, d, show };
   return (
@@ -349,7 +362,7 @@ function Outcome({
           )}
           , <When at={at} now={now} />
         </small>
-        {fresh && <em>New</em>}
+        <Marks {...marks} />
       </p>
       <Text text={outcome.text} {...text} />
       <p className="talk-why">Why</p>
@@ -417,6 +430,7 @@ export function Standing({
         <small>
           Closed by <Who by={outcome.by} title={title} amid />, <When at={outcome.at} now={now} />
         </small>
+        <Marks yours={toOwner(d).has(outcome.id)} />
       </p>
       <Text text={outcome.text} {...text} />
       <Text text={outcome.rationale} before={<b>Why: </b>} {...text} />
@@ -464,7 +478,8 @@ function Deed({
   home,
   openItem,
   show,
-}: RowProps<Exclude<Said["is"], "message">> & InProjects & { show: Acts["show"] }) {
+}: Omit<RowProps<Exclude<Said["is"], "message">>, "fresh" | "yours"> &
+  InProjects & { show: Acts["show"] }) {
   const { stages } = useContext(Config);
   const words = () => {
     switch (one.is) {
@@ -530,6 +545,31 @@ function Deed({
   );
 }
 
+/** Many messages between agents as one line, which opens where it is (B148). */
+function Folded({
+  run,
+  fresh,
+  open,
+  toggle,
+}: {
+  run: Run;
+  fresh: number;
+  open: boolean;
+  toggle: (id: string) => void;
+}) {
+  return (
+    <li className="talk-fold" data-entry={open ? undefined : run.id} data-fold={run.id}>
+      <button type="button" aria-expanded={open} onClick={() => toggle(run.id)}>
+        <ChevronRight size={16} aria-hidden="true" />
+        <span>
+          <bdi>{runWords(run)}</bdi>
+        </span>
+        {fresh > 0 && <em>{fresh} new</em>}
+      </button>
+    </li>
+  );
+}
+
 /** All of a topic, which draws again only when something in it does and not for each letter typed. */
 export const Flow = memo(function Flow({
   labelledBy,
@@ -540,6 +580,8 @@ export const Flow = memo(function Flow({
   live,
   modelOf,
   fresh,
+  runs,
+  open,
   target,
   above,
   reach,
@@ -555,6 +597,9 @@ export const Flow = memo(function Flow({
   modelOf: (by: Voice) => string | undefined;
   /** What came since the owner was here last. */
   fresh: ReadonlySet<string>;
+  /** What folds into one line, and which of those the owner has opened. */
+  runs: readonly Run[];
+  open: ReadonlySet<string>;
   /** The message that something led to. */
   target: string | undefined;
   /** The answer that shows over the messages, so that one line is enough of it here. */
@@ -563,31 +608,46 @@ export const Flow = memo(function Flow({
   reach: Acts["reach"];
   acts: Acts;
 } & InProjects) {
+  const theirs = toOwner(d);
+  const first = new Map(runs.map((run) => [run.id, run]));
+  const folded = new Set(runs.flatMap((run) => (open.has(run.id) ? [] : run.ids)));
+  const row = (one: Said) => {
+    const props = { d, now, title, model: modelOf(one.by) };
+    const marks = { fresh: fresh.has(one.id), yours: theirs.has(one.id) };
+    if (one.is === "message") {
+      // Most have no link in them, and needn't draw again when another topic goes on.
+      const links = messageLinks(one.message.body).length > 0;
+      return (
+        <MessageRow
+          {...{ ...props, ...marks, one, acts }}
+          live={links ? live : nowhere}
+          target={one.id === target}
+          far={farWords(one.message, d, reach)}
+        />
+      );
+    }
+    const { show } = acts;
+    if (one.is === "closed" && one.id !== above)
+      return <Outcome {...{ ...props, ...marks, one, live, show }} target={one.id === target} />;
+    return <Deed {...{ ...props, one, live, show, ...deeds }} />;
+  };
   return (
     <ol className="talk-flow" aria-labelledby={labelledBy}>
       {flow.map((one) => {
-        const props = {
-          ...{ d, now, title, model: modelOf(one.by), fresh: fresh.has(one.id) },
-        };
-        if (one.is === "message") {
-          // Most have no link in them, and needn't draw again when another topic goes on.
-          const links = messageLinks(one.message.body).length > 0;
-          return (
-            <MessageRow
-              key={one.id}
-              {...{ ...props, one, acts }}
-              live={links ? live : nowhere}
-              target={one.id === target}
-              far={farWords(one.message, d, reach)}
-            />
-          );
-        }
-        const { show } = acts;
-        if (one.is === "closed" && one.id !== above)
-          return (
-            <Outcome key={one.id} {...{ ...props, one, live, show }} target={one.id === target} />
-          );
-        return <Deed key={one.id} {...{ ...props, one, live, show, ...deeds }} />;
+        const run = first.get(one.id);
+        return (
+          <Fragment key={one.id}>
+            {run && (
+              <Folded
+                run={run}
+                fresh={run.ids.filter((id) => fresh.has(id)).length}
+                open={open.has(run.id)}
+                toggle={acts.fold}
+              />
+            )}
+            {!folded.has(one.id) && row(one)}
+          </Fragment>
+        );
       })}
     </ol>
   );

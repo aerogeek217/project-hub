@@ -97,7 +97,11 @@ export type Page =
       message?: string;
       /** The projects that were chosen as the owner left it, for a topic that was open then. */
       chosen?: string;
-      /** What the list shows: the topics of one agent, of one kind, or with these words. */
+      /**
+       * What the list shows: the owner's topics or all of them, and of those the ones of one agent,
+       * of one kind, or with these words.
+       */
+      whose?: "you" | "all";
       agent?: string;
       show?: "new" | "waits" | "open" | "closed";
       words?: string;

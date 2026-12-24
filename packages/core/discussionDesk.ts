@@ -50,10 +50,11 @@ function keptFor(store: DiscussionStore, projectId: string, all: readonly Thread
  * reaches it.
  */
 export function discussionDesk(store: DiscussionStore) {
-  /** The owner has what they can see of it open, up to a revision (PH-15). */
-  const markSeen = ({ d, home }: Thread, revision: number) => {
+  /** The owner has read it up to a revision, or only these entries of it (PH-15, B148). */
+  const markSeen = ({ d, home }: Thread, revision: number, entries?: readonly string[]) => {
     const told = [...d.messages, ...d.resolutions].filter(
-      (e) => e.revision <= revision && e.by.kind !== "Owner",
+      (e) =>
+        e.revision <= revision && e.by.kind !== "Owner" && (!entries || entries.includes(e.id)),
     );
     store.receive?.(
       home,
@@ -75,7 +76,7 @@ export function discussionDesk(store: DiscussionStore) {
         const [t] = readable(store, projectId, null, request.discussion);
         if (!t) return { ok: false, reason: "conflict" };
         if (request.type === "watch") store.watch?.(t.home, me, request.discussion, request.how);
-        else markSeen(t, request.revision);
+        else markSeen(t, request.revision, request.entries);
       }
       const project =
         request.type === "write"
@@ -123,17 +124,18 @@ function waitsIn(store: DiscussionStore, projectId: string): Waits {
       projectId,
       event: n.event,
       discussion: n.discussion.id,
-      message: n.message?.id ?? n.discussion.id,
+      message: n.message?.id ?? n.resolution?.id ?? n.discussion.id,
       subject: n.discussion.subject,
-      line: clip((n.message?.body ?? "").replace(/\s+/g, " "), 200),
+      line: clip((n.message?.body ?? n.resolution?.text ?? "").replace(/\s+/g, " "), 200),
       by: n.by,
       since: n.at,
     }));
   return { of, talked, rows };
 }
 /**
- * What waits on the owner in discussions: questions and decisions put to them,
- * mentions, and answers for them to settle (PH-15). Oldest first. Only the
+ * What waits on the owner in discussions: questions and decisions put to them, mentions, answers
+ * for them to settle, and what came of a question of theirs until they have read it (PH-15, B148).
+ * Oldest first. Only the
  * discussions of a project where something changed are read again (B141).
  */
 export function waitingForOwner(

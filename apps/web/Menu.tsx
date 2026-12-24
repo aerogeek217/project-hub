@@ -16,7 +16,7 @@ import { usePopup } from "./usePopup";
 export type MoreItem = { label: string; run: () => void };
 /**
  * What stands beside an entry: in full, as short as the narrow row needs it, and as it is said.
- * Amber is only for what waits on the owner.
+ * Amber is only for what waits on the owner or is written to them. Without a text it's a quiet dot.
  */
 export type MenuNote = { text: string; short: string; says: string; waits?: boolean };
 
@@ -74,11 +74,13 @@ export function Menu({
                   className="menu-entry"
                   aria-current={here ? (isMenuPage(nav.page) ? "page" : "true") : undefined}
                   aria-label={note ? `${label}, ${note.says}` : undefined}
+                  title={note && !note.text ? `${label}, ${note.says}` : undefined}
                   onClick={() => open(page)}
                 >
                   <Icon size={17} aria-hidden="true" />
                   <span className="menu-label">{label}</span>
-                  {note &&
+                  {note && !note.text && <span className="menu-dot" aria-hidden="true" />}
+                  {note?.text &&
                     (["text", "short"] as const).map((size) => (
                       <span
                         key={size}

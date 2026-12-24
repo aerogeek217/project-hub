@@ -1,17 +1,20 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DiscussionInput, DiscussionResult } from "../packages/contracts/discussions";
+import { toOwner } from "../packages/core/toOwner";
 import {
   agentsIn,
   findTopics,
   firstNew,
-  freshTopics,
   guestsOf,
   hitIn,
+  liftTopics,
   newIn,
+  newsIn,
   ownIn,
   peopleIn,
   peopleWords,
-  readTo,
+  runsIn,
+  runWords,
   saidIn,
   standsWords,
   type Talk,
@@ -94,7 +97,7 @@ test("topics of every project stand newest first, with who wrote last and what (
   const [first] = rows();
   expect(first).toMatchObject({ d: { subject: "Which bus?" }, who: "Systems", fresh: 2 });
   expect(first?.line).toHaveLength(200);
-  expect(freshTopics(rows())).toBe(3);
+  expect(newsIn(rows())).toEqual({ toYou: 0, others: true });
   later();
   hub.agent("Nav", "discuss", { action: { ...start, subject: "Which chart?" } }, other);
   // That somebody has seen a message brings nothing to the top.
@@ -260,30 +263,201 @@ test("a topic tells what was said and done in it in order (PH-12, PH-14)", () =>
   ]);
 });
 
-test("only what was in sight is read, up to the first that wasn't (PH-15)", () => {
+test("what was read is kept for each message, and a topic opens at what is for the owner (B148)", () => {
   const { discussion } = hub.agent("App", "discuss", { action: start });
   const [second, third] = [says("Systems", discussion, "CAN"), says("App", discussion, "Sure?")];
   own(discussion, { type: "reply", to: null, body: "One moment" });
   const fifth = says("Systems", discussion, "Yes");
+  const sixth = says("App", discussion, "Good");
+  const read = (...entries: string[]) => {
+    const { revision } = by("Which bus?").d;
+    const seen = { type: "seen", projectId: hub.id, discussion, revision, entries };
+    expect(hub.discuss(seen)).toMatchObject({ ok: true });
+    return by("Which bus?");
+  };
   let row = by("Which bus?");
-  const seen = (...ids: string[]) => readTo(row, seenIn(), new Set(ids));
+  expect(newIn(row, seenIn())).toEqual([discussion, second, third, fifth, sixth]);
+  // Three of the agents' stand before the one for the owner.
+  expect(firstNew(row, seenIn())).toBe(fifth);
+  expect(row).toMatchObject({ fresh: 5, toYou: 1, first: { id: fifth, who: "Systems" } });
+  // Read past the others, which stay new.
+  row = read(fifth);
+  expect(newIn(row, seenIn())).toEqual([discussion, second, third, sixth]);
+  expect(row).toMatchObject({ fresh: 4, toYou: 0 });
+  expect(row.first).toBeUndefined();
+  // Nothing is for the owner any more, so it opens at the first that is new.
   expect(firstNew(row, seenIn())).toBe(discussion);
-  expect(seen()).toBeUndefined();
-  expect(seen(discussion, second)).toBe(2);
-  // The last one was in sight, as after a jump to the end, and the one before it wasn't.
-  expect(seen(discussion, second, fifth)).toBe(2);
-  expect(seen(second, third, fifth)).toBeUndefined();
-  expect(seen(discussion, second, third, fifth)).toBe(5);
+  row = read(discussion, third);
+  expect(newIn(row, seenIn())).toEqual([second, sixth]);
+  // What isn't in this topic, or is the owner's own, is no news to them.
+  read(crypto.randomUUID());
+  // Without a list it is all of it, up to there.
   hub.discuss({ type: "seen", projectId: hub.id, discussion, revision: 2 });
   row = by("Which bus?");
-  expect(row.fresh).toBe(2);
-  expect(firstNew(row, seenIn())).toBe(third);
-  expect(newIn(row, seenIn())).toEqual([third, fifth]);
-  expect(seen(discussion)).toBeUndefined();
-  expect(seen(third)).toBe(3);
+  expect(newIn(row, seenIn())).toEqual([sixth]);
   // The demo keeps nothing of it, so nothing is new there.
   expect(firstNew(row, undefined)).toBeUndefined();
-  expect(readTo(row, undefined, new Set([discussion]))).toBeUndefined();
+});
+
+/** What is for the owner in a topic, by the text of each. */
+const theirs = (subject: string) => {
+  const { d } = by(subject);
+  const ids = toOwner(d);
+  return [
+    ...d.messages.flatMap((m) => (ids.has(m.id) ? [m.body] : [])),
+    ...d.resolutions.flatMap((r) => (ids.has(r.id) ? [r.text] : [])),
+  ];
+};
+
+test("in a topic between agents only what answers or names the owner is for them (B148)", () => {
+  const { discussion } = hub.agent("App", "discuss", { action: start });
+  const nav = says("Nav", discussion, "CAN");
+  says("App", discussion, "Why?", { to: nav });
+  expect(theirs("Which bus?")).toEqual([]);
+  expect(by("Which bus?").yours).toBe(false);
+  const asked = own(discussion, { type: "reply", to: nav, body: "What does it cost?" });
+  // Right after their own words, and naming no other message, it is taken as said to them.
+  says("Nav", discussion, "Not much");
+  says("App", discussion, "Agreed");
+  own(discussion, { type: "reply", to: null, body: "And the weight?" });
+  // This one says itself what it answers.
+  says("App", discussion, "It's quick", { to: nav });
+  says("Nav", discussion, "Light");
+  says("Systems", discussion, "Forty euros", { to: asked });
+  says("Systems", discussion, "@Owner, can you pay?");
+  says("Nav", discussion, "Ask the owner, not me");
+  expect(theirs("Which bus?")).toEqual(["Not much", "Forty euros", "@Owner, can you pay?"]);
+  expect(by("Which bus?").yours).toBe(true);
+  // By now they were asked here, so they hear what came of it.
+  says("App", discussion, "CAN then", { answer: true });
+  const { revision } = by("Which bus?").d;
+  const closes = { type: "resolve", text: "CAN it is", rationale: "Known", seen: revision };
+  hub.agent("App", "discuss", { discussion, action: closes });
+  expect(theirs("Which bus?").slice(3)).toEqual(["CAN then", "CAN it is"]);
+});
+
+test("an outcome among agents isn't for the owner, also after they wrote there (B148)", () => {
+  const { discussion } = hub.agent("App", "discuss", { action: start });
+  own(discussion, { type: "reply", to: null, body: "I like CAN" });
+  const closes = { type: "resolve", text: "ARINC", rationale: "Fits", seen: 2 };
+  hub.agent("App", "discuss", { discussion, action: closes });
+  says("Nav", discussion, "Good");
+  expect(theirs("Which bus?")).toEqual([]);
+  // They wrote in it, so it's among theirs all the same.
+  expect(by("Which bus?").yours).toBe(true);
+});
+
+test("in a topic the owner started, agents who talk to each other don't write to them (B148)", () => {
+  const mine = own(null, start as DiscussionInput);
+  says("Systems", mine, "Let me look");
+  says("App", mine, "I can help");
+  says("Systems", mine, "Please do", { to: mine });
+  says("App", mine, "It's wired", { answer: true });
+  expect(theirs("Which bus?")).toEqual(["Let me look", "It's wired"]);
+  own(mine, { type: "resolve", text: "CAN", rationale: "It's wired", seen: 5 });
+  own(mine, { type: "reopen", resolution: by("Which bus?").d.resolution?.id ?? "", reason: "Wet" });
+  // Why they reopened it is their own word too.
+  says("Systems", mine, "I'll dry it");
+  says("App", mine, "Hurry");
+  expect(theirs("Which bus?").slice(2)).toEqual(["I'll dry it"]);
+});
+
+test("a question to the owner is for them, and an agent with a like name isn't them (B148)", () => {
+  hub.agent("App", "discuss", { action: { ...start, to: { kind: "Owner" } } });
+  expect(theirs("Which bus?")).toEqual([start.body]);
+  const { id } = by("Which bus?");
+  says("Nav", id, "CAN, if you ask me", { answer: true });
+  says("Nav", id, "Or not");
+  expect(theirs("Which bus?")).toEqual([start.body, "CAN, if you ask me"]);
+  const map = { ...start, subject: "Which map?", body: "@Owner Tools, yours?" };
+  const { discussion } = hub.agent("Owner Tools", "discuss", { action: map });
+  says("Owner", discussion, "Paper");
+  expect(theirs("Which map?")).toEqual([]);
+});
+
+test("what waits for the owner in the Inbox is always for them by the same rule (B148)", () => {
+  hub.agent("App", "discuss", { action: { ...start, to: { kind: "Owner" } } });
+  const mine = own(null, { ...start, subject: "Which plug?" } as DiscussionInput);
+  says("Nav", mine, "Hm");
+  says("Systems", mine, "USB-C", { answer: true });
+  const closed = own(null, { ...start, subject: "Which pin?" } as DiscussionInput);
+  says("Nav", closed, "Hm");
+  says("App", closed, "Hm?");
+  const to = { kind: "Agent", name: "Systems" };
+  const asked = own(null, { ...start, subject: "Which map?", to } as DiscussionInput);
+  const closes = { type: "resolve", text: "Paper", rationale: "It works", seen: 1 };
+  hub.agent("Systems", "discuss", { discussion: asked, action: closes });
+  hub.agent("App", "discuss", { action: { ...start, subject: "News", body: "@Owner, look" } });
+  const waiting = hub.waiting();
+  expect(waiting.map((w) => w.event.split("@")[0]).sort()).toEqual([
+    ...["answer", "mention", "outcome", "question"],
+  ]);
+  const all = new Set(rows().flatMap((row) => [...toOwner(row.d)]));
+  for (const { message } of waiting) expect(all.has(message)).toBe(true);
+});
+
+test("topics with something for the owner stand first, and only theirs can show (B148)", () => {
+  const mine = own(null, start as DiscussionInput);
+  later();
+  const { discussion } = hub.agent("App", "discuss", {
+    action: { ...start, subject: "Which map?" },
+  });
+  later();
+  says("App", mine, "It is wired, and tested on both benches");
+  later();
+  says("Nav", mine, "It is");
+  later();
+  says("Nav", discussion, "Paper");
+  const bus = by("Which bus?");
+  // The row has what is for the owner, and not what was said last.
+  expect(bus).toMatchObject({
+    ...{ who: "Nav", line: "It is", fresh: 2, toYou: 1, told: "replied" },
+    first: { who: "App", line: "It is wired, and tested on both benches" },
+  });
+  expect(rows().map((r) => r.id)).toEqual([discussion, mine]);
+  const lifted = liftTopics(rows(), new Set(rows().flatMap((r) => (r.toYou ? [r.id] : []))));
+  expect(lifted.map((r) => r.id)).toEqual([mine, discussion]);
+  expect(newsIn(rows())).toEqual({ toYou: 1, others: true });
+  expect(found({ whose: "you" })).toEqual(["Which bus?"]);
+  expect(found({ whose: "all" })).toHaveLength(2);
+  // A link leads to its message also when it is between agents.
+  const link = `hub:discussion/${discussion}/${discussion}`;
+  expect(found({ whose: "you", words: link })).toEqual(["Which map?"]);
+  hub.discuss({ type: "seen", projectId: hub.id, discussion: mine, revision: 9 });
+  expect(newsIn(rows())).toEqual({ toYou: 0, others: true });
+  // Muted, nothing in it is new.
+  says("App", mine, "Still wired", { to: mine, answer: true });
+  hub.discuss({ type: "watch", projectId: hub.id, discussion: mine, how: "mute" });
+  expect(by("Which bus?")).toMatchObject({ toYou: 0, fresh: 0 });
+  expect(by("Which bus?").waits).toBeUndefined();
+});
+
+test("long runs between agents fold, and nothing of the owner's or for them does (B148)", () => {
+  const { discussion } = hub.agent("App", "discuss", { action: start });
+  const run = (names: string[], n: number) =>
+    Array.from({ length: n }, (_, i) => says(names[i % names.length] ?? "", discussion, `${i}`));
+  const runs = () => runsIn(by("Which bus?"));
+  run(["Nav"], 7);
+  // Four and the last three, so there is no run that is long enough.
+  expect(runs()).toEqual([]);
+  const more = run(["App", "Nav"], 5);
+  const [first] = runs();
+  expect(first?.ids).toHaveLength(9);
+  expect(first?.ids).not.toContain(discussion);
+  expect(first?.ids).not.toContain(more[2]);
+  expect(first && runWords(first)).toBe("9 messages between Nav and App");
+  const mine = own(discussion, { type: "reply", to: null, body: "Which one?" });
+  const reply = says("Nav", discussion, "This one");
+  run(["Systems"], 5);
+  hub.agent("App", "discuss", { discussion, action: { type: "link", item: hub.issue("Draw it") } });
+  run(["Systems", "Nav", "App", "Panel", "Flight"], 9);
+  expect(runs().map(runWords)).toEqual([
+    "12 messages between Nav and App",
+    "5 messages from Systems",
+    "6 messages between Systems, Nav, App and 2 others",
+  ]);
+  const folded = runs().flatMap((one) => one.ids);
+  for (const id of [discussion, mine, reply]) expect(folded).not.toContain(id);
 });
 
 test("a topic names who takes part, and an agent that is called You is told apart (W24)", () => {
@@ -335,26 +509,41 @@ test("a person or an agent with a name of the owner's or of Hub reads as what th
 });
 
 test("a reply to the owner's own words says so until they have read it (PH-15)", () => {
-  const mine = own(null, start as DiscussionInput);
+  const to = { kind: "Agent", name: "App" };
+  const mine = own(null, { ...start, to } as DiscussionInput);
   const { discussion } = hub.agent("App", "discuss", {
     action: { ...start, subject: "Which map?" },
   });
   says("Nav", discussion, "Paper");
   says("App", mine, "It is wired");
-  expect(by("Which bus?")).toMatchObject({ replied: true, fresh: 1 });
+  expect(by("Which bus?")).toMatchObject({ told: "replied", fresh: 1 });
   expect(by("Which bus?").waits).toBeUndefined();
   // Agents among themselves are no reply to the owner.
-  expect(by("Which map?")).toMatchObject({ fresh: 2 });
-  expect(by("Which map?").replied).toBeUndefined();
+  expect(by("Which map?")).toMatchObject({ fresh: 2, toYou: 0 });
+  expect(by("Which map?").told).toBeUndefined();
   hub.discuss({ type: "seen", projectId: hub.id, discussion: mine, revision: 2 });
-  expect(by("Which bus?").replied).toBeUndefined();
+  expect(by("Which bus?").told).toBeUndefined();
   const asked = own(discussion, { type: "reply", to: null, body: "Which one?" });
   says("Nav", discussion, "This one", { to: asked });
-  expect(by("Which map?").replied).toBe(true);
+  expect(by("Which map?").told).toBe("replied");
   // What waits for them says that instead.
   says("App", mine, "Yes", { answer: true });
   expect(by("Which bus?").waits).toBe("answers");
-  expect(by("Which bus?").replied).toBeUndefined();
+  expect(by("Which bus?").told).toBeUndefined();
+  // Closed with an answer it waits only to be read, and says so like a reply.
+  const closes = { type: "resolve", text: "Wired", rationale: "I looked", seen: 3 };
+  hub.agent("App", "discuss", { discussion: mine, action: closes });
+  says("Nav", mine, "Good");
+  expect(by("Which bus?")).toMatchObject({ told: "replied", toYou: 2 });
+  expect(by("Which bus?").waits).toBeUndefined();
+  // They never wrote where somebody only calls them.
+  hub.agent("App", "discuss", { action: { ...start, subject: "News", body: "@Owner, look" } });
+  const { id } = by("News");
+  hub.agent("App", "discuss", {
+    discussion: id,
+    action: { type: "resolve", text: "Never mind", rationale: "Found it", seen: 1 },
+  });
+  expect(by("News")).toMatchObject({ told: "wrote", toYou: 2 });
 });
 
 test("a project knows who else writes in its topics (PH-14)", () => {

@@ -8,12 +8,15 @@ import {
   agentsIn,
   findTopics,
   hitIn,
+  liftTopics,
   namesFor,
+  newsIn,
   ownIn,
   type Topic,
   type TopicFilter,
   type TopicShow,
   type Waiting,
+  type Whose,
   waitsWords,
 } from "../../packages/core/topics";
 import { useAnswerDesk } from "./Answers";
@@ -34,7 +37,8 @@ import "./messages.css";
 
 /**
  * Messages (B135, W21): what agents and the owner write to each other in all projects, as topics on
- * the left, with one of them beside the list. The list and the pane are those of the Inbox.
+ * the left, with one of them beside the list. The list and the pane are those of the Inbox. What is
+ * written to the owner stands first, and apart from what agents say to each other (B148).
  */
 export type MessagesPage = Extract<Page, { kind: "messages" }>;
 type MessagesProps = {
@@ -73,6 +77,24 @@ const shows: Record<Exclude<TopicShow, "">, string> = {
 };
 const openIt = "Open the topic";
 const nothing: TopicFilter = { agent: "", show: "", words: "" };
+const whoseWords: Record<Whose, string> = { you: "For you", all: "Everything" };
+const key = "hub.messages.v1";
+/** Which topics the owner chose to see. This window keeps it, and never the store. */
+function chosenWhose(): Whose | undefined {
+  try {
+    const had = localStorage.getItem(key);
+    return had === "you" || had === "all" ? had : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function keepWhose(whose: Whose) {
+  try {
+    localStorage.setItem(key, whose);
+  } catch {
+    // Storage is full or blocked: it lasts until the page closes.
+  }
+}
 const count = (n: number) => `${n} ${n === 1 ? "topic" : "topics"}`;
 /** What Hub says of something in a topic that the owner has gone on from. */
 function noteWords({ what, subject, unsure }: TopicNote) {
@@ -120,25 +142,35 @@ export function Messages(props: MessagesProps) {
       ),
     [topics.rows, choice],
   );
+  /** Whose topics they chose, unless what led here is about one agent or project. */
+  const [cameFor] = useState(() => page.whose ?? (page.of || page.agent ? "all" : chosenWhose()));
+  const [picked, pick] = useState(cameFor);
+  /** Until they choose it's theirs, or everything when there are none as the page opens. */
+  const [usual, settle] = useState<Whose>();
+  if (!usual && !topics.loading) settle(chosen.some((row) => row.yours) ? "you" : "all");
+  const whose = picked ?? usual ?? "you";
   // Typing doesn't wait for the list.
   const asked = useDeferredValue(filter);
   const found = useMemo(() => {
-    const rows = findTopics(chosen, asked);
+    const rows = findTopics(chosen, { ...asked, whose });
     // What is open is in the list, also if it was unread when it was chosen from there.
-    if (asked !== came || !start || rows.some((row) => row.id === start)) return rows;
+    const asCame = asked === came && picked === cameFor;
+    if (!asCame || !start || rows.some((row) => row.id === start)) return rows;
     const all = new Set(rows);
     return chosen.filter((row) => all.has(row) || row.id === start);
-  }, [chosen, asked, came, start]);
+  }, [chosen, asked, whose, came, picked, cameFor, start]);
   const [opened] = useState(() => Date.now());
   const latest = useMemo(
     () => ({
       ids: found.map((row) => row.id),
-      asked: JSON.stringify([asked, chosenIds]),
+      /** Those with something new to the owner, which stand above the others. */
+      first: found.flatMap((row) => (row.toYou ? [row.id] : [])),
+      asked: JSON.stringify([asked, whose, chosenIds]),
       own: ownIn(topics.rows),
       // What was read before the page opened may be old by now.
       read: topics.at >= opened,
     }),
-    [found, asked, choice, topics.rows, topics.at, opened],
+    [found, asked, whose, choice, topics.rows, topics.at, opened],
   );
   const at = useRef<HTMLElement | null>(null);
   const caughtUp = useRef(false);
@@ -160,15 +192,23 @@ export function Messages(props: MessagesProps) {
       had.asked !== now.asked ||
       had.own !== now.own ||
       (now.read && !caughtUp.current && catchesUp()),
-    same: (had, now) => had.ids.join() === now.ids.join(),
+    same: (had, now) => had.ids.join() === now.ids.join() && had.first.join() === now.first.join(),
   });
+  // Reading one is no news: it keeps its place for now, and nothing says that there are changes.
+  const changes =
+    newer &&
+    (value.ids.join() !== latest.ids.join() ||
+      latest.first.some((id) => !value.first.includes(id)));
   const box = within.ref;
   useEffect(() => {
     at.current = box.current;
     if (latest.read) caughtUp.current = true;
   });
   const byId = useMemo(() => new Map(topics.rows.map((row) => [row.id, row])), [topics.rows]);
-  const listed = value.ids.flatMap((id) => byId.get(id) ?? []);
+  const listed = liftTopics(
+    value.ids.flatMap((id) => byId.get(id) ?? []),
+    new Set(value.first),
+  );
 
   const place = usePlace(start);
   const { narrow, showsPane, showsList } = place;
@@ -205,6 +245,7 @@ export function Messages(props: MessagesProps) {
         chosen: chosenIds,
         ...(page.of ? { of: page.of } : {}),
         ...(id ? { id } : {}),
+        ...(picked ? { whose: picked } : {}),
         ...(agent ? { agent } : {}),
         ...(show ? { show } : {}),
         ...(words ? { words } : {}),
@@ -241,19 +282,29 @@ export function Messages(props: MessagesProps) {
   const agents = useMemo(() => agentsIn(chosen), [chosen]);
   const filtered = !!(filter.agent || filter.show || filter.words.trim());
   const waitsElsewhere = topics.rows.filter((row) => row.waits && !chosen.includes(row)).length;
+  const news = newsIn(chosen);
+  /** Agents wrote something new where the owner has no part, which "For you" leaves out. */
+  const newElsewhere = chosen.some((row) => !row.yours && row.fresh > 0);
   const unreadable = topics.failed && !topics.rows.length;
   const can = demo || !!window.portfolio?.discuss;
   const startNew = () => openRow(newTopic, true);
+  const showWhose = (next: Whose) => {
+    pick(next);
+    setLimit(atOnce);
+  };
   const clear = () => {
     change(nothing);
+    showWhose("all");
     const search = () => box.current?.querySelector<HTMLElement>("input[type=search]");
     if (showsList) search()?.focus();
   };
   const rowFor = (id: string) => {
     const row = rows.row(id);
-    // Pressed again, it goes to the message with the words once more.
+    // Pressed again, it goes to the message with the words once more, or to what has come for them.
     const onClick = () => {
+      const news = byId.get(id)?.first;
       if (id === here && filter.words) aimAt(id);
+      else if (id === here && news) setAim({ message: news.id });
       row.onClick();
     };
     return { ...row, onClick };
@@ -270,6 +321,32 @@ export function Messages(props: MessagesProps) {
             </button>
           )}
         </div>
+        <fieldset className="talk-whose" aria-label="Which topics">
+          {(["you", "all"] as const).map((one) => (
+            <button
+              key={one}
+              type="button"
+              aria-pressed={whose === one}
+              onClick={() => {
+                keepWhose(one);
+                showWhose(one);
+              }}
+            >
+              {whoseWords[one]}
+              {one === "you" && news.toYou > 0 && (
+                <span className="talk-n">
+                  {news.toYou}
+                  <span className="sr-only"> new</span>
+                </span>
+              )}
+              {one === "all" && newElsewhere && (
+                <span className="talk-quiet">
+                  <span className="sr-only">with something new</span>
+                </span>
+              )}
+            </button>
+          ))}
+        </fieldset>
         <input
           type="search"
           aria-label="Search messages"
@@ -295,7 +372,7 @@ export function Messages(props: MessagesProps) {
             value={filter.show}
             onChange={(e) => change({ show: e.target.value as TopicShow })}
           >
-            <option value="">All topics</option>
+            <option value="">Open and closed</option>
             {Object.entries(shows).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
@@ -309,7 +386,7 @@ export function Messages(props: MessagesProps) {
               ? "Getting your messages…"
               : unreadable
                 ? ""
-                : filtered
+                : filtered || listed.length < chosen.length
                   ? `${listed.length} of ${count(chosen.length)}`
                   : count(chosen.length)}
             {topics.reading && !topics.loading && ", looking for new messages…"}
@@ -318,7 +395,7 @@ export function Messages(props: MessagesProps) {
           <button
             type="button"
             className="newer"
-            data-on={newer}
+            data-on={changes}
             onClick={() => {
               showNewer();
               // It is gone then, and the focus stays in the page.
@@ -333,7 +410,10 @@ export function Messages(props: MessagesProps) {
         <ul aria-label="Topics">
           {drawn.map((row) => (
             <li key={row.id}>
-              <ListRow row={rowFor(row.id)} state={row.fresh > 0 ? "new" : undefined}>
+              <ListRow
+                row={rowFor(row.id)}
+                state={row.toYou ? "yours" : row.fresh ? "new" : undefined}
+              >
                 <Row
                   {...{ row, now }}
                   words={asked.words}
@@ -361,11 +441,11 @@ export function Messages(props: MessagesProps) {
             Show {Math.min(atOnce, listed.length - drawn.length)} more
           </button>
         )}
-        {!listed.length && filtered && chosen.length > 0 && (
+        {!listed.length && chosen.length > 0 && (
           <p className="talk-none">
-            No topics match.{" "}
+            {filtered ? "No topics match." : "Nobody has written to you here yet."}{" "}
             <button type="button" className="text-link" onClick={clear}>
-              Show all topics
+              {filtered ? "Show all topics" : "Show everything"}
             </button>
           </p>
         )}
@@ -483,15 +563,19 @@ export function Messages(props: MessagesProps) {
         />
       );
     if (topics.loading) return null;
-    if (!here && filtered && chosen.length)
+    if (!here && chosen.length)
       return (
         <aside className="inbox-detail" aria-label="Topic">
           <div className="ip-empty">
-            <h2 tabIndex={-1}>No topics match</h2>
-            <p>Nothing fits both what you searched for and what you chose on the left.</p>
+            <h2 tabIndex={-1}>{filtered ? "No topics match" : "Nothing for you here"}</h2>
+            <p>
+              {filtered
+                ? "Nothing fits both what you searched for and what you chose on the left."
+                : "So far your agents have only written to each other."}
+            </p>
             <div className="actions">
               <button type="button" className="soft" onClick={clear}>
-                Show all topics
+                {filtered ? "Show all topics" : "Show everything"}
               </button>
             </div>
           </div>
@@ -581,7 +665,11 @@ function emptyWords(elsewhere: boolean, of: string | undefined) {
     : "When your agents write to each other or to you, you'll read it here. You can start a topic yourself, too.";
 }
 
-/** The title, who wrote last and how that begins, and where and when. */
+const toldWords = { replied: "Replied to you", wrote: "Wrote to you" };
+/**
+ * The title, who wrote last and how that begins, and where and when. What is new and to the owner
+ * stands in the place of what was said last.
+ */
 function Row({
   row,
   words,
@@ -593,20 +681,28 @@ function Row({
   now: number;
   note: TopicNote | undefined;
 }) {
-  const { d, fresh, waits, replied, project } = row;
-  const { who, line } = useMemo(() => hitIn(row, words) ?? row, [row, words]);
+  const { d, fresh, toYou, first, waits, told, project } = row;
+  const hit = useMemo(() => hitIn(row, words), [row, words]);
+  const { who, line } = hit ?? first ?? row;
+  const others = fresh - toYou;
   return (
     <>
       <span className="talk-dot">
-        {fresh > 0 && <span className="sr-only">{fresh} new. </span>}
+        {fresh > 0 && (
+          <span className="sr-only">
+            {toYou > 0 && `${toYou} new for you. `}
+            {others > 0 && `${others} new between agents. `}
+          </span>
+        )}
       </span>
       <span className="ip-main">
         <b title={d.subject}>
           <bdi>{d.subject}</bdi>
         </b>{" "}
-        <span className="talk-line-of">
+        <span className="talk-line-of" data-yours={(first && !hit) || undefined}>
           <bdi>
-            {who}: {line}
+            {who}
+            {first && !hit && " to you"}: {line}
           </bdi>
         </span>{" "}
         <span className="ip-where">
@@ -614,7 +710,7 @@ function Row({
           <bdi>{project.title}</bdi>
           {d.state === "resolved" && <span>Closed</span>}
           {waits && <span data-tone="wait">{waitsWords[waits]}</span>}
-          {replied && <span className="talk-replied">Replied to you</span>}
+          {told && <span className="talk-replied">{toldWords[told]}</span>}
           {note && note.what !== "started" && (
             <span className="talk-unsaved">
               {note.unsure ? "Maybe not" : "Not"} {note.what === "reply" ? "sent" : "saved"}
@@ -622,7 +718,14 @@ function Row({
           )}
         </span>
       </span>{" "}
-      <span className="ip-age">{age(row.at, now)}</span>
+      <span className="ip-age">
+        {age(row.at, now)}
+        {toYou > 0 && (
+          <span className="talk-n" aria-hidden="true">
+            {toYou}
+          </span>
+        )}
+      </span>
     </>
   );
 }

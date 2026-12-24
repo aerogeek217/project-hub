@@ -1563,9 +1563,11 @@ export function dispatch(
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
       const about = talk(db, p, reader, open, place);
-      const said = about
-        .notices()
-        .filter((n) => (!mine || n.mine) && (!waiting || n.state === "waiting"));
+      // One row for each discussion, however much there is in it (B148).
+      const said = about.feed(
+        about.notices().filter((n) => (!mine || n.mine) && (!waiting || n.state === "waiting")),
+      );
+      const saidNow = said.slice(0, noticePage);
       return {
         ok: true,
         requestId,
@@ -1580,7 +1582,10 @@ export function dispatch(
           .map(({ a, all }) => alertRow(p, a, items, all, delivery)),
         moreAlerts: alerts.length > alertPage,
         // Entries of discussions, which have no place in history either (PH-15).
-        discussions: about.rows(said.slice(0, noticePage)),
+        discussions: about.rows(
+          saidNow.map(({ first }) => first),
+          new Map(saidNow.map(({ first, counts }) => [first.discussion.id, counts])),
+        ),
         moreDiscussions: said.length > noticePage,
         events: page.map((e) => feedRow(p, e, items, numbers, by(e), delivery)),
         // Everything up to here is read: the last event of a full page, else now.

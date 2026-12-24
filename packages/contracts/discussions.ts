@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   acknowledge,
+  discussionLimits,
   link,
   madeId,
   open,
@@ -103,12 +104,20 @@ export const discussionCommand = z
 export const discussionRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("read"), projectId: z.string().min(1) }),
   z.strictObject({ type: z.literal("write"), command: discussionCommand }),
-  /** The owner has the discussion open, up to this revision (PH-15). */
+  /**
+   * The owner has read these messages and outcomes in a discussion as it was at this revision, or
+   * without `entries` all of them up to there (PH-15, B148).
+   */
   z.strictObject({
     type: z.literal("seen"),
     projectId: z.string().min(1),
     discussion: id,
     revision: z.int().positive(),
+    entries: id
+      .array()
+      .min(1)
+      .max(discussionLimits.messages + discussionLimits.resolutions)
+      .optional(),
   }),
   z.strictObject({
     type: z.literal("watch"),
@@ -146,9 +155,10 @@ export const discussionsWaiting = z
     projectId: z.string(),
     event: z.string(),
     discussion: id,
+    /** The message it is about, or the outcome of what the owner asked (B148). */
     message: id,
     subject: z.string(),
-    /** What was asked, as one line. */
+    /** What was asked or answered, as one line. */
     line: z.string(),
     who: z.string(),
     since: z.iso.datetime(),

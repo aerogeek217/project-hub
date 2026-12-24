@@ -22,6 +22,7 @@ main{grid-column:2;min-width:0;width:100%;max-width:1320px;margin:0 auto;padding
 .menu .menu-note{margin:0;font-size:12px;font-weight:500;opacity:1;color:#b9d6ca}
 .menu .menu-note[data-tone=wait]{min-width:20px;padding:1px 6px;border-radius:10px;text-align:center;font-weight:700;background:#f2b544;color:#2b1b00}
 .menu .menu-note.short{display:none}
+.menu-dot{flex:none;width:7px;height:7px;margin-right:6px;border-radius:50%;background:#8fb5a6}
 .menu-end{display:grid;gap:4px;margin-top:auto}
 .menu-where{margin:6px 0 0;padding:0 10px;font-size:12px;color:#a9c4b9}
 
@@ -90,6 +91,7 @@ main{padding:12px 12px 32px}
 .menu .menu-note.text{display:none}
 .menu .menu-note.short{display:block;position:absolute;top:1px;left:calc(50% + 8px);padding:0 4px;border-radius:8px;background:#12332b;font-size:10.5px;line-height:15px}
 .menu .menu-note.short[data-tone=wait]{min-width:16px;background:#f2b544}
+.menu-dot{position:absolute;top:5px;left:calc(50% + 11px);margin:0}
 .menu-more .popup{top:calc(100% + 4px);bottom:auto;right:0;left:auto}
 .topbar{flex-wrap:wrap;gap:8px;height:var(--bar);padding:8px 12px;align-content:flex-start}
 .choice:not(.only){display:contents}

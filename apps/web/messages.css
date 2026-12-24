@@ -8,11 +8,22 @@
 .talk-count{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:20px;font-size:13px;color:#55625c}
 .messages .talk-count .text-link{font-size:13px}
 .talk-count .newer{flex:none;margin:-4px 0}
+/* Which topics show: the owner's, or all of them. */
+.talk-whose{display:grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:9px;background:#eaeeeb}
+.ip .talk-whose{padding:3px}
+.ip .talk-whose button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:34px;padding:0 10px;border:0;border-radius:7px;background:none;font-size:14px;font-weight:500;color:#40534e}
+.ip .talk-whose button[aria-pressed=true]{background:white;box-shadow:0 1px 3px #10252133;font-weight:600;color:#16211d}
+/* How many are new and to the owner. A dot alone is for what agents wrote to each other. */
+.talk-n{min-width:20px;padding:0 6px;border-radius:10px;background:#1b6b55;text-align:center;font-size:12px;font-weight:700;line-height:20px;color:white}
+.talk-quiet{width:7px;height:7px;border-radius:50%;background:#7f9a8e}
 .talk-dot{flex:none;width:8px;height:8px;margin-top:6px;border-radius:50%}
-[data-state=new]>.talk-dot{background:#1b6b55}
+[data-state=yours]>.talk-dot{background:#1b6b55}
+[data-state=new]>.talk-dot{border:2px solid #7f9a8e}
 .messages .ip-row .ip-main b{-webkit-line-clamp:2;font-weight:500}
-.messages .ip-row[data-state=new] .ip-main b{font-weight:700}
+.messages .ip-row[data-state=yours] .ip-main b{font-weight:700}
+.messages .ip-row .ip-age{display:grid;gap:4px;justify-items:end}
 .talk-line-of{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px;color:#55625c}
+.talk-line-of[data-yours]{font-weight:500;color:#16211d}
 .messages .ip-where{flex-wrap:wrap;gap:0 10px}
 .messages .ip-where bdi{flex:0 1 auto}
 .messages .ip-where .project-dot{margin-right:-4px}
@@ -34,8 +45,8 @@
 .talk-facts .project-dot{flex:none;width:8px;height:8px;margin-right:2px;border-radius:2px}
 .talk-facts>span:not(.project-dot){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .talk-facts>.talk-where{flex-shrink:4}
-.talk-people{position:relative;grid-column:1;min-width:0}
-.ip .talk-people>.text-link{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;line-height:20px;color:#55625c}
+.talk-people{position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;grid-column:1;min-width:0}
+.ip .talk-people>.text-link{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;line-height:20px;color:#55625c}
 .ip .talk .talk-people>.popup{left:0;right:auto;min-width:200px;max-width:min(360px,80vw);max-height:50dvh;padding:10px 14px;overflow:auto;font-size:14px;line-height:1.7;overflow-wrap:anywhere}
 .talk-people small{color:#55625c}
 .talk-more{position:relative;grid-area:1/2/span 3}
@@ -58,6 +69,7 @@
 .talk-by{min-height:20px;overflow-wrap:anywhere}
 .talk-by small{font-size:13px;color:#55625c}
 .talk-by em{margin-left:8px;padding:1px 7px;border-radius:6px;background:#dcebe4;font-size:12px;font-style:normal;font-weight:600;color:#14513f}
+.talk-by .talk-yours{background:#14513f;color:white}
 .talk-text{padding-top:2px;font-size:15px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .talk-said>div>small,.talk-event small{font-size:13px;color:#55625c}
 .ip .talk-to{display:block;max-width:100%;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;color:#55625c}
@@ -74,6 +86,13 @@
 .talk-line{padding:0 0 0 46px;font-size:13px;color:#55625c}
 .talk-line::after{content:"";display:block;margin-top:6px;border-top:1px dashed #b9c6bf}
 .talk-event{padding-left:46px;color:#40534e;overflow-wrap:anywhere}
+/* Many messages between agents, as one line. */
+.ip .talk-fold>button{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:6px 12px 6px 10px;border:1px solid #dde3de;border-radius:8px;background:#f6f8f6;text-align:left;font-size:13px;font-weight:500;line-height:1.4;color:#40534e}
+.ip .talk-fold>button:hover{background:#edf1ee;color:#16211d}
+.talk-fold svg{flex:none}
+.talk-fold [aria-expanded=true] svg{transform:rotate(90deg)}
+.talk-fold span{min-width:0;overflow-wrap:anywhere}
+.talk-fold em{flex:none;margin-left:auto;font-style:normal;font-weight:600;color:#14513f}
 .talk-outcome{display:grid;gap:4px;margin-left:46px;padding:12px 16px;border-radius:10px;background:#eaf3ee}
 .talk-outcome[data-ended=true]{background:#f1f4f2}
 /* The answer of a closed topic, over what led to it. A long one scrolls by itself. */
@@ -88,8 +107,11 @@
 .ip .talk-foot>div{display:grid;gap:8px;max-width:696px}
 .talk-note{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px;font-size:13px;color:#55625c}
 .talk-note :is([role=alert],b){font-weight:600;color:#16211d}
-.ip .talk-below{display:inline-flex;flex:none;align-items:center;gap:5px;min-height:28px;padding:0 12px;border:0;border-radius:14px;background:#14513f;font-size:13px;font-weight:600;color:white}
-.ip .talk-below[data-on=false]{visibility:hidden}
+.ip .talk-hint{display:inline-flex;flex:none;align-items:center;gap:5px;min-height:28px;padding:0 12px;border:1px solid #9db8ab;border-radius:14px;background:#eef6f1;font-size:13px;font-weight:600;white-space:nowrap;color:#14513f}
+.ip .talk-hint[data-yours]{border-color:#14513f;background:#14513f;color:white}
+.ip .talk-hint[data-on=false]{visibility:hidden}
+/* As high as the line it's in, which it makes no higher. */
+.talk-people>.talk-hint{margin:-4px 0}
 .talk-since{padding:8px 12px;border-radius:8px;background:#f1f4f2}
 .ip .talk .discussion-form{display:grid;gap:10px;max-width:none;margin:0;padding:0}
 .ip .talk .discussion-form>[role=alert]{font-weight:600;color:#7a2e1c}

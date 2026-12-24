@@ -28,7 +28,10 @@ type Kind =
   | "mention"
   /** A reply given as the answer to the reader's question, for the reader to settle. */
   | "answer"
-  /** News: another reply to the reader, an outcome, a reopening, a message in a followed discussion. */
+  /**
+   * News: another reply to the reader, an outcome, a reopening, a message in a followed discussion.
+   * An outcome of what the owner asked waits until they have read it.
+   */
   | "reply"
   | "outcome"
   | "reopened"
@@ -145,6 +148,7 @@ function noticesIn(
   const seen = (m: Message) =>
     m.acknowledged.some(isMe) || d.messages.some((x) => x.to === m.id && isMe(x.by));
 
+  const news: { kind: "reply" | "message"; m: Message }[] = [];
   let questioned = false;
   if (d.kind !== "update" && d.state === "open" && !d.answered) {
     const forMe = isTo(d.to);
@@ -161,7 +165,7 @@ function noticesIn(
     }
   }
   for (const m of d.messages) {
-    if (wrote(m.by) || seen(m)) continue;
+    if (wrote(m.by)) continue;
     // An outcome ends what was said before it.
     if (d.resolutions.some((r) => r.revision > m.revision)) continue;
     const { by, at } = m;
@@ -169,23 +173,32 @@ function noticesIn(
     const parent = d.messages.find((x) => x.id === m.to);
     if (mentions(m.body, known).has(myName)) {
       // The opening of a question is that question, until it is answered.
-      if (m !== opening || (!questioned && !d.answered))
+      if (!seen(m) && (m !== opening || (!questioned && !d.answered)))
         add("mention", m.id, { ...about, state: "waiting", to: meAs(reader) });
     } else if (muted || isMe(m.by) || m === opening) {
       // Nothing more here for the reader.
-    } else if (m.answer && asked)
-      add("answer", m.id, { ...about, state: "waiting", to: meAs(reader) });
-    else if (knew(m.id)) {
-      // The reader has gone on from here.
-    } else if (asked || isMe(parent?.by ?? null)) add("reply", m.id, about);
-    else if (m.revision > followed) add("message", m.id, about);
+    } else if (m.answer && asked) {
+      if (!seen(m)) add("answer", m.id, { ...about, state: "waiting", to: meAs(reader) });
+    } else if (asked || isMe(parent?.by ?? null)) news.push({ kind: "reply", m });
+    else if (m.revision > followed) news.push({ kind: "message", m });
   }
+  // A row in an agent's feed stands for all the news in a discussion and names the last (B148). So
+  // once it has dealt with one, or gone on from it, that goes for what came before it too.
+  const over = ({ kind, m }: (typeof news)[number]) =>
+    knew(m.id) || dealt.has(`${kind}@${m.id}`) || m.acknowledged.some(isMe);
+  const past = reader.kind === "Agent" ? (news.filter(over).at(-1)?.m.revision ?? 0) : 0;
+  for (const { kind, m } of news)
+    if (m.revision > past && !knew(m.id) && !seen(m))
+      add(kind, m.id, { message: m, by: m.by, at: m.at });
   const last = d.resolutions.at(-1);
   if (last && !muted && tookPart) {
     const { ended } = last;
     if (!ended) {
+      // What the owner asked waits for them to read what came of it, and only for that (B148).
+      const toRead = reader.kind === "Owner" && asked && !given.has(last.id);
+      const state = toRead ? "waiting" : "info";
       if (!isMe(last.by) && !knew(last.id))
-        add("outcome", last.id, { resolution: last, by: last.by, at: last.at });
+        add("outcome", last.id, { resolution: last, by: last.by, at: last.at, state });
     } else if (!questioned && !isMe(ended.by) && wroteLast < ended.revision)
       add("reopened", last.id, { resolution: last, by: ended.by, at: ended.at });
   }
@@ -205,10 +218,13 @@ function noticesIn(
 const meAs = (r: Reader): NonNullable<Discussion["to"]> =>
   r.kind === "Owner" ? { kind: r.kind } : { kind: r.kind, name: r.name };
 const dealtBy = (k: Dealt) => readerKey({ kind: "Agent", name: k.agent, project: k.project });
-/** What waits on the reader, then news, then what waits on others. Oldest first in each. */
+/**
+ * What waits on the reader, then news, then what waits on others. Oldest first in each, and at the
+ * same moment in the order of the discussion, which sorting keeps.
+ */
 const rank = (n: Notice) => (!n.mine ? 2 : n.state === "waiting" ? 0 : 1);
 export const inOrder = (a: Notice, b: Notice) =>
-  rank(a) - rank(b) || a.at.localeCompare(b.at) || a.event.localeCompare(b.event);
+  rank(a) - rank(b) || a.at.localeCompare(b.at) || a.discussion.id.localeCompare(b.discussion.id);
 
 /**
  * What is for a reader in all of a project's discussions: first what waits on
