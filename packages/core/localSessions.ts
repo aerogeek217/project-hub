@@ -262,20 +262,20 @@ export function localSource(id: string, state: LocalSourceState, folder: string)
     local: true,
     detail:
       state === "ok"
-        ? `Reads ${folder}`
+        ? `Hub reads ${folder}.`
         : state === "not found"
-          ? `${folder} is not there.`
-          : `${folder} could not be read.`,
+          ? `There's no ${folder} on this computer.`
+          : `Hub couldn't read ${folder}.`,
     reportsWaits: claude,
     capabilities: claude
       ? {
           status: { level: "yes" },
           needsYou: { level: "yes" },
-          quietFor: { level: "no", reason: "The registry records status changes, not activity" },
+          quietFor: { level: "no", reason: "Claude Code only writes down when its status changes" },
         }
       : {
           status: { level: "yes" },
-          needsYou: { level: "no", reason: "Codex does not record approval waits" },
+          needsYou: { level: "no", reason: "Codex doesn't write down when it waits for you" },
           quietFor: { level: "yes" },
         },
   };

@@ -14,7 +14,7 @@ import type { InboxRequest, InboxResult } from "../../packages/contracts/inbox";
 import type { WorkInput } from "../../packages/contracts/work";
 import { type Check, spotChecks } from "../../packages/core/checks";
 import { type Choice, chosenOnly, leftOutWords } from "../../packages/core/choice";
-import { changesRequested } from "../../packages/core/control";
+import { changesRequested, refusalText } from "../../packages/core/control";
 import {
   after,
   type InboxInput,
@@ -76,6 +76,7 @@ import {
 import { OwnerOpened } from "./Pulls";
 import { alone, CopyText, EndedPane, Section } from "./Requests";
 import { useSendAny } from "./Requirements";
+import { messages } from "./refusals";
 import { Said } from "./Said";
 import { LeftOutLine } from "./TopBar";
 import {
@@ -136,30 +137,20 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
 };
 
 const said = {
-  approved: "Approved. The agent's request goes ahead.",
-  cancelled: "Cancelled at the confirmation. The request is still waiting.",
-  denied: "Denied. The agent was told.",
-  gone: "This request is no longer waiting.",
+  approved: "You allowed it. The agent goes ahead now.",
+  cancelled: "You didn't confirm it, so nothing happened. The request is still waiting for you.",
+  denied: "You said no, and the agent knows.",
+  gone: "This request isn't waiting for you any more.",
 } as const;
 const noted = {
-  accepted: "Accepted. The note is recorded and its file moved to done/.",
-  dismissed: "Dismissed. Its file was moved to done/ and nothing was recorded.",
-  gone: "This note changed or is no longer in the folder. Hub reads it again shortly.",
-  failed: "Could not record the note. It is still waiting.",
+  accepted: "You accepted the note. Its file is in the folder “done” now.",
+  dismissed: "You dismissed the note. Its file is in the folder “done” now.",
+  gone: "Somebody changed or moved this note just now. Hub looks at it again in a moment.",
+  failed: "Hub couldn't save this note. It's still here, so try again.",
 } as const;
-const workErrors: Record<string, string> = {
-  claimed: "An agent holds this item. Open it to release the claim, or wait for its lease to end.",
-  conflict: "This project changed. It has been reloaded. Try again.",
-  invalid: "This item can no longer be changed that way.",
-  held: "This item is on hold. Open it to lift the hold first.",
-  reserved: "Another item holds the files this one writes. Open it to see which.",
-  unscoped: "This project needs to know what the work writes. Open the item and fill in Writes.",
-  forbidden: "Hub wouldn't accept this change. Nothing was saved.",
-  limited: "Too many requests are open in this project. Nothing was saved.",
-  mismatch: "The retest names another candidate now. Open the item to see it.",
-  started: "This check has started. Record a new retest for another candidate.",
-};
-const unreached = "Could not reach Hub. Try again.";
+/** It is read again before this is said, so there is nothing to reload. */
+const conflicted = "Somebody changed this project just now, so nothing was saved. Try again.";
+const unreached = "Hub didn't answer. Try again in a moment.";
 
 /** The check a row asks for. A spot check is one of one piece of work. */
 function checkOf({ opens }: InboxRow): Check | undefined {
@@ -565,16 +556,22 @@ export function InboxPage({
         say(done);
         return true;
       }
-      say(workErrors[result.reason] ?? "Could not save. Check available storage.");
-      if (result.reason === "conflict") refresh(await load());
+      if (result.reason === "conflict") {
+        refresh(await load());
+        say(conflicted);
+      } else
+        say(
+          ("id" in action && action.id && refusalText(p, action.id, result.reason)) ||
+            messages[result.reason],
+        );
     } catch {
-      say("Could not save. Reload to check the catalog.");
+      say(messages.storage);
     }
     return false;
   }
   const settleCall = (one: string, request: Extract<InboxRequest, { id: string }>) =>
     act(async () => {
-      if (request.type === "approve") say("Waiting for the confirmation…");
+      if (request.type === "approve") say("Answer in the window that Hub has just opened.");
       const result = await inbox.send(request);
       say(result?.outcome ? said[result.outcome] : unreached);
       if (result?.outcome && result.outcome !== "cancelled") finish(one);
@@ -597,7 +594,7 @@ export function InboxPage({
     const today = localDay(new Date());
     const from =
       p.revisitDate && p.revisitDate > today ? new Date(`${p.revisitDate}T12:00:00`) : new Date();
-    const words = `Snoozed ${p.title} for 7 days.`;
+    const words = `Hub asks you about ${quoted(p.title)} again in 7 days.`;
     void settleWork(one, p, { type: "snooze", date: localDay(from, 7) }, words);
   };
 
@@ -713,7 +710,7 @@ export function InboxPage({
     if (question) return askedWords(question, now);
     if (own?.opens.pane === "agents") {
       const { project, item, request, reviewer } = own.opens.row;
-      if (!request || !forCoordinator(request)) return `In review by ${reviewer}`;
+      if (!request || !forCoordinator(request)) return `${reviewer} is checking this`;
       return waitLine(project, item, own.opens.why);
     }
     const entry =
@@ -729,8 +726,8 @@ export function InboxPage({
       return readAgainWords;
     return {
       owner: undefined,
-      coordinator: "Waits for a coordinator",
-      nobody: "Nobody has sorted this",
+      coordinator: "Waiting for your coordinator",
+      nobody: "Not sorted yet",
     }[entry.waits];
   };
 
@@ -1068,7 +1065,7 @@ export function InboxPage({
             busy={busy}
             // Only the stage moves, so nothing of the item has to be resent (B73).
             close={() =>
-              void settleWork(here, p, { type: "close", id: item.id }, `Marked ${what} done.`)
+              void settleWork(here, p, { type: "close", id: item.id }, `You approved ${what}.`)
             }
             // Back to Doing with the reason, for its worker to claim (B73).
             back={(why) =>
@@ -1076,7 +1073,7 @@ export function InboxPage({
                 here,
                 p,
                 { type: "return", id: item.id, note: `${changesRequested} ${why}` },
-                `Asked for changes on ${what}.`,
+                `You sent back ${what}.`,
               )
             }
           />
@@ -1165,7 +1162,8 @@ export function InboxPage({
       <div className="ip-after">
         {inbox.error && (
           <p role="alert">
-            Hub couldn't read what agents want approved. It keeps those until they run out.
+            Hub couldn't load what agents want your permission for. They stay open until their time
+            runs out, so try again in a moment.
           </p>
         )}
         <AfterLine
@@ -1199,7 +1197,7 @@ function Empty({
       // The desktop smoke test waits for this marker on a new, empty catalog.
       <div className="ip-empty" data-empty="local">
         <h2>No projects yet</h2>
-        <p>A project needs only a title. What your agents ask you then shows up here.</p>
+        <p>A title is all a project needs. What your agents ask you will show up here.</p>
         <div className="actions">
           <button type="button" className="primary" onClick={newProject}>
             New project
@@ -1210,10 +1208,10 @@ function Empty({
   return (
     <div className="ip-empty">
       <CircleCheck size={56} strokeWidth={1.6} aria-hidden="true" />
-      <h2>{outside ? "Nothing here with these filters" : "You have answered everything"}</h2>
+      <h2>{outside ? "Nothing here with these filters" : "You've answered everything"}</h2>
       <p>
         {outside
-          ? `${outside} ${outside === 1 ? "waits" : "wait"} for you outside them.`
+          ? `${outside} ${outside === 1 ? "other is" : "others are"} waiting for you.`
           : "No agent is waiting for you."}
       </p>
       <div className="actions">
@@ -1324,7 +1322,6 @@ function Head({
   else if (project && opens?.pane === "proposal")
     links.push({ label: key ?? "Open", to: { requirement: opens.row.view.record.id } });
   else if (itemId) links.push({ label: key ?? "Open", to: { item: itemId } });
-  const keys = "j and k move, a goes to the answer, d says no, Enter reads, x ticks, e snoozes";
   // On a group's entry the author is known, and an unverified one is no name.
   const from = who && (opens?.pane === "note" ? who : `from ${who === "You" ? "you" : who}`);
   return (
@@ -1345,11 +1342,11 @@ function Head({
           <bdi>{row?.project ?? "No project"}</bdi>
           {from && (
             <>
-              {" · "}
+              {", "}
               <bdi>{from}</bdi>
             </>
           )}
-          {row?.since != null && <span className="ip-when"> · {ago(age(row.since, now))}</span>}
+          {row?.since != null && <span className="ip-when">, {ago(age(row.since, now))}</span>}
         </span>
       </p>
       <span className="ip-place">{place}</span>
@@ -1357,7 +1354,7 @@ function Head({
         type="button"
         className="soft"
         aria-label="Previous"
-        title={`Previous (k). ${keys}.`}
+        title="Previous (K)"
         disabled={!prev}
         onClick={prev}
       >
@@ -1367,7 +1364,7 @@ function Head({
         type="button"
         className="soft"
         aria-label="Next"
-        title={`Next (j). ${keys}.`}
+        title="Next (J)"
         disabled={!next}
         onClick={next}
       >
@@ -1449,13 +1446,13 @@ function Gone({
   }
   return (
     <>
-      <h2 tabIndex={-1}>{row ? <Said text={row.title} /> : "This is no longer here"}</h2>
+      <h2 tabIndex={-1}>{row ? <Said text={row.title} /> : "This isn't here any more"}</h2>
       <p>
         {row?.opens.pane === "approve"
-          ? "This request is no longer waiting. It ran out, or it was answered elsewhere."
+          ? "This request isn't waiting any more. Its time ran out, or you answered it somewhere else."
           : row?.opens.pane === "session"
-            ? "This session goes on, so it no longer waits for you."
-            : "This no longer waits for you."}
+            ? "The session continues, so it isn't waiting for you any more."
+            : "This isn't waiting for you any more."}
       </p>
       <YourNote text={note || typedText(replyTo(here.split(":").slice(2).join(":")))} />
     </>

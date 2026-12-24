@@ -41,6 +41,8 @@ export type Facts = {
   children: Map<string, Item[]>;
   heard: Map<string, Heard>;
   closed: Map<string, Closed>;
+  /** What an agent was the last to put in Review, whether it asked for a check or not (B133). */
+  sent: Set<string>;
   /**
    * When each item was created and by whom: the creator it names, or the agent
    * that wrote it; and the agent Hub recorded for the create, if any.
@@ -87,6 +89,7 @@ export const facts = perProject((p): Facts => {
   const byAgent = new Map<string, Heard>();
   const byAnyone = new Map<string, Heard>();
   const closed = new Map<string, Closed>();
+  const sent = new Set<string>();
   const created: Facts["created"] = new Map();
   const stage = new Map<string, Item["stage"]>();
   for (const entry of p.history) {
@@ -122,6 +125,10 @@ export const facts = perProject((p): Facts => {
     if (close?.spot && w.resolve?.some((r) => r.id === close.spot && r.outcome === "passed")) {
       const { unchecked: _since, spot: _answered, ...rest } = close;
       closed.set(id, { ...rest, checked: true });
+    }
+    if (w.item.stage === "Review" && stage.get(id) !== "Review") {
+      if (entry.actor === "Agent") sent.add(id);
+      else sent.delete(id);
     }
     stage.set(id, w.item.stage);
   }
@@ -162,6 +169,7 @@ export const facts = perProject((p): Facts => {
     children,
     heard,
     closed,
+    sent,
     created,
     held,
     top,
@@ -221,7 +229,7 @@ export function rollupOf(p: Project, item: Item): Rollup {
 /** A roll-up in words, "2 of 5 agent tasks done, 1 blocked"; null with no agent tasks (B59). */
 export function rollupWords(r: Rollup) {
   if (!r.total) return null;
-  return `${r.done} of ${r.total} agent tasks done${r.blocked ? `, ${r.blocked} blocked` : ""}`;
+  return `Agents' own issues: ${r.done} of ${r.total} done${r.blocked ? `, ${r.blocked} blocked` : ""}`;
 }
 /** Count tasks as a roll-up; `items` is every item, so a hidden prerequisite still blocks. */
 export function rollUp(tasks: Item[], items: Map<string, Item>): Rollup {

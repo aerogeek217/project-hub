@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Action, PlanningEntry, Proposal, Turn } from "../../packages/contracts/planning";
 import { topics } from "../../packages/contracts/planning";
+import { moment } from "../../packages/core/dates";
 import { becameWords, type Planned } from "../../packages/core/ideaPage";
 import {
   conversation,
@@ -38,22 +39,23 @@ const drafts = new Map<string, Draft>();
 /** A message as it was written, with who wrote it. `n` is its place in the conversation. */
 function Message({ entry: { action: a, at, by }, n }: { entry: PlanningEntry; n: number }) {
   if (a.type !== "idea" && a.type !== "turn") return null;
+  const what = a.type === "idea" ? "The idea" : a.kind;
+  const who = wroteWords(by);
+  const from = who === "You" ? "you" : who;
   return (
     <article>
       <small>
         <Parts
           parts={[
-            `Turn ${n}`,
-            a.type === "idea" ? "Opening" : a.kind,
-            wroteWords(by),
-            new Date(at).toLocaleString(),
+            <Named key="who" text={`${n}. ${what}${from ? ` from ${from}` : ""}`} name={who} />,
+            moment(at),
           ]}
         />
       </small>
       <p>{a.text}</p>
       {a.type === "turn" && a.source && (
         <small>
-          Source · <bdi>{a.source}</bdi>
+          Source: <bdi>{a.source}</bdi>
         </small>
       )}
     </article>
@@ -191,7 +193,7 @@ export function LooseIdea(props: Props) {
               if (made) setDraft(undefined);
               if (made?.projectId)
                 await openMade(made.projectId).catch(() =>
-                  setError("The project was made, but Hub can't open it. Load the page again."),
+                  setError("Hub made the project, but can't open it. Load the page again."),
                 );
             }}
           />
@@ -210,7 +212,7 @@ export function LooseIdea(props: Props) {
         </p>
       )}
       {error && <p role="alert">{error}</p>}
-      <section className="idea-view" aria-label="What should become of it">
+      <section className="idea-view" aria-label="What would you like to do with this?">
         {first && (
           <p className="dim">
             {who && (
@@ -249,12 +251,12 @@ export function LooseIdea(props: Props) {
         )}
         {!ended && (
           <>
-            <h3>What should become of it?</h3>
+            <h3>What would you like to do with this?</h3>
             <div className="idea-choice">
               <b>A project of its own</b>
               <p>
-                It gets its own page, epics and issues. You read what it starts with before it's
-                made.
+                It gets its own page, epics and issues. You see what it starts with before Hub makes
+                it.
               </p>
               <button
                 type="button"
@@ -300,7 +302,7 @@ export function LooseIdea(props: Props) {
         >
           <summary>
             Conversation
-            <span> · {thread.length === 1 ? "1 message" : `${thread.length} messages`}</span>
+            <span> ({thread.length === 1 ? "1 message" : `${thread.length} messages`})</span>
           </summary>
           <div className="fold-body">
             {alternatives.length >= 2 && (
@@ -351,7 +353,7 @@ export function LooseIdea(props: Props) {
               >
                 <div className="pair">
                   <label>
-                    Turn type
+                    Kind of message
                     <select value={kind} onChange={(e) => setKind(e.target.value as Turn["kind"])}>
                       {topics.map((t) => (
                         <option key={t}>{t}</option>
@@ -359,7 +361,7 @@ export function LooseIdea(props: Props) {
                     </select>
                   </label>
                   <label>
-                    Source or reference
+                    Where it's from
                     <input
                       required={kind === "Research"}
                       value={source}

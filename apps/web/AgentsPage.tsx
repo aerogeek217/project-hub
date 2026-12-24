@@ -149,7 +149,7 @@ export function AgentsPage(props: AgentsPageProps) {
           rows.rest();
         }}
       >
-        Changed since. Show
+        Show new changes
       </button>
     </span>
   );
@@ -181,7 +181,7 @@ export function AgentsPage(props: AgentsPageProps) {
         {groups.map((group) => (
           <div key={group.id}>
             <h2 id={`agents-${group.id}`}>
-              {group.name} · {group.rows.length}
+              {group.name} ({group.rows.length})
             </h2>
             <ul aria-labelledby={`agents-${group.id}`}>
               {group.rows.map((one) => (
@@ -237,7 +237,9 @@ export function AgentsPage(props: AgentsPageProps) {
       )}
       <div className="ip-after">
         {access?.error && (
-          <p role="alert">Hub isn't answering this window. What you see may be old.</p>
+          <p role="alert">
+            Hub isn't answering right now, so what you see here may be out of date.
+          </p>
         )}
         <AfterLine after={said ? { text: said } : undefined} undo={undefined} link={() => {}} />
       </div>
@@ -264,7 +266,7 @@ function Agent({ row, now }: { row: AgentRow; now: number }) {
           </b>{" "}
           {mark && <small>{mark} </small>}
           <span data-tone={state === "waits" ? "wait" : undefined}>{says}</span>
-          {noAccess && <small> no access</small>}
+          {noAccess && <small> no access to its work</small>}
         </span>{" "}
         {work ? (
           <span className="ip-where agents-what">

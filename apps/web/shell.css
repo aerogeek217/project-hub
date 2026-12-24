@@ -11,7 +11,7 @@
 .crumbs .back{display:inline-grid;place-items:center;border-radius:50%;padding:6px;background:#eef3f0}
 .crumbs .prefix{margin-left:2px;flex:none;font-size:11.5px;font-weight:650;color:#53635e;border:1px solid #d9e0dc;border-radius:5px;padding:1px 6px}
 .project-bar .crumbs{padding:6px 0 2px}
-.issues.page .studio-head .crumbs h1,.agent-panel .crumbs h1{font-size:20px}
+.agent-panel .crumbs h1{font-size:20px}
 .agent-panel.page{max-width:760px;margin:auto}
 dialog.palette{width:min(620px,94vw);margin-top:12vh;padding:0}
 .palette-input{display:flex;align-items:center;gap:8px;border:0;border-bottom:1px solid #e1e8e4;border-radius:0;padding:12px 14px}
@@ -25,11 +25,9 @@ dialog.palette{width:min(620px,94vw);margin-top:12vh;padding:0}
 @media(max-width:650px){.crumbs .prefix{display:none}}
 dialog.palette .palette-input{width:100%;background:none}
 dialog.palette .palette-input input{outline:none;padding:4px 0}
-.portfolio{padding:0}
 /* Show agent work (B59): one switch, styled the same on every page that lists work. */
 label.agent-switch{display:inline-flex;flex:none;align-items:center;gap:6px;width:auto;margin:0;border:0;padding:0;background:none;font-size:13px;font-weight:500;color:#33433f;white-space:nowrap}
 label.agent-switch input{width:auto;margin:0;padding:0;border:0;accent-color:#155747}
 label.agent-switch:focus-within{outline:2px solid #329681;outline-offset:2px;border-radius:4px}
-.agent-mark{color:#36577a}
 /* All work across projects is a page, not a dialog: at narrow widths it takes the page's width, not 96vw. */
 @media(max-width:650px){main>.page.studio{width:auto}}

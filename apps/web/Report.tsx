@@ -28,8 +28,11 @@ import {
   type ReportKind,
   type ReportText,
   type SavedReport,
+  type Start,
   saveLabel,
   smallerWords,
+  startShown,
+  startWith,
   takesFiles,
   toFit,
   tooLong,
@@ -39,7 +42,7 @@ import type { Sends } from "../../packages/core/sends";
 import type { Places } from "../../packages/core/triagePage";
 import { useAnswerDesk } from "./Answers";
 import { askPicture, demo, load } from "./catalog";
-import { firstClick } from "./Focus";
+import { firstClick } from "./press";
 import { onlySpace } from "./Requests";
 import { Named, Said } from "./Said";
 
@@ -507,14 +510,14 @@ function Beginning({
   form: ReportForm<File>;
   entries: readonly PlanningEntry[];
 }) {
-  const { category = "", question = "", template } = form.text;
-  const all = [
-    ...starters.map((one) => ({ ...one, template: undefined })),
+  const { category = "", question = "" } = form.text;
+  const starts: Start[] = [
+    ...starters,
     ...entries.flatMap(({ requestId, action: a }) =>
       a.type === "idea"
         ? [
             {
-              name: `Reuse · ${a.title}`,
+              name: `Reuse “${a.title}”`,
               category: a.category,
               question: a.prompt,
               template: requestId,
@@ -523,24 +526,19 @@ function Beginning({
         : [],
     ),
   ];
-  const at = all.findIndex((one) =>
-    template
-      ? one.template === template
-      : one.category === (category || plainCategory) && one.question === question,
-  );
   return (
     <details className="report-more">
       <summary>Category and opening question</summary>
       <label>
         Start from
         <select
-          value={Math.max(at, 0)}
+          value={startShown(form.text, starts)}
           onChange={(e) => {
-            const { name: _name, ...picked } = all[e.target.selectedIndex] ?? {};
-            form.write(picked);
+            const start = starts[e.target.selectedIndex];
+            if (start) form.write(startWith(start, form.text, starts));
           }}
         >
-          {all.map((one, i) => (
+          {starts.map((one, i) => (
             <option key={one.template ?? one.name} value={i}>
               {one.name}
             </option>

@@ -15,7 +15,7 @@ type Choice = (typeof choices)[number][0];
 const why: Record<Outcome["result"], string> = {
   saved: "saved",
   unchanged: "nothing to change",
-  limit: "it has 32 labels, and that is the most it can have",
+  limit: "it has 32 of them already, and that's the most it can have",
   conflict: "somebody else changed it. Try again",
   failed: "Hub couldn't save it. Try again",
 };

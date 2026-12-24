@@ -2,6 +2,7 @@ import { Ellipsis } from "lucide-react";
 import { Fragment, memo, type ReactNode, useContext, useId, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Voice } from "../../packages/contracts/discussions";
+import { moment } from "../../packages/core/dates";
 import type { MessageDelivery } from "../../packages/core/discussionInbox";
 import {
   type Discussion,
@@ -14,7 +15,7 @@ import { issuesIn, nameIn, type Said } from "../../packages/core/topics";
 import { KeyText } from "./KeyText";
 import { Config, Mark } from "./Settings";
 import { outcomeName, readerWords, type Title } from "./TopicForms";
-import { agoFrom, moment } from "./time";
+import { agoFrom } from "./time";
 import { usePopup } from "./usePopup";
 
 /* What was said and done in a topic, each as a row of it (B135). */
@@ -172,7 +173,7 @@ function Who({ by, title, amid }: { by: Voice; title: Title; amid?: true }) {
   );
 }
 const When = ({ at, now, number }: { at: string; now: number; number?: number }) => (
-  <time dateTime={at} title={number ? `Message ${number} · ${moment(at)}` : moment(at)}>
+  <time dateTime={at} title={number ? `Message ${number}, ${moment(at)}` : moment(at)}>
     {agoFrom(Date.parse(at), now)}
   </time>
 );
@@ -197,7 +198,7 @@ function farWords(m: Message, d: Discussion, reach: Acts["reach"]) {
   if (!own && !waits) return "";
   const got = reach(m);
   const away = waits || d.state !== "resolved" ? awayWords(got) : [];
-  return [...(own ? readWords(got) : []), ...away].join(" · ");
+  return [...(own ? readWords(got) : []), ...away].join(". ");
 }
 const MessageRow = memo(function MessageRow({
   one: { message: m, to, reads, by },
@@ -244,14 +245,15 @@ const MessageRow = memo(function MessageRow({
             </b>{" "}
             <small>
               <When at={m.at} now={now} number={m.number} />
-              {[model, far].map(
-                (words) =>
-                  words && (
-                    <span key={words}>
-                      {" · "}
-                      <bdi>{words}</bdi>
-                    </span>
-                  ),
+              {model && (
+                <>
+                  , <bdi>{model}</bdi>
+                </>
+              )}
+              {far && (
+                <>
+                  . <bdi>{far}</bdi>
+                </>
               )}
             </small>
             {fresh && <em>New</em>}
@@ -292,7 +294,7 @@ const MessageRow = memo(function MessageRow({
               {open && (
                 <>
                   <p>
-                    Message {m.number} · {moment(m.at)}
+                    Message {m.number}, {moment(m.at)}
                     {got &&
                       [...readWords(got), ...awayWords(got)].map((words) => (
                         <span key={words}>{words}</span>
@@ -342,12 +344,10 @@ function Outcome({
           {changed ? "Changed" : "Closed"} by <Who by={by} title={title} amid />
           {model && (
             <>
-              {" · "}
-              <bdi>{model}</bdi>
+              , <bdi>{model}</bdi>
             </>
           )}
-          {" · "}
-          <When at={at} now={now} />
+          , <When at={at} now={now} />
         </small>
         {fresh && <em>New</em>}
       </p>
@@ -415,7 +415,7 @@ export function Standing({
             : name}
         </b>{" "}
         <small>
-          Closed by <Who by={outcome.by} title={title} amid /> · <When at={outcome.at} now={now} />
+          Closed by <Who by={outcome.by} title={title} amid />, <When at={outcome.at} now={now} />
         </small>
       </p>
       <Text text={outcome.text} {...text} />
@@ -435,7 +435,7 @@ export function Standing({
                 onClick={() => openItem(p, item.id)}
               >
                 {key}
-                <span className="sr-only"> · {item.title}</span>
+                <span className="sr-only"> {item.title}</span>
               </button>
             </Fragment>
           ))}
@@ -506,10 +506,11 @@ function Deed({
               data-nav={`topic-issue:${item.id}`}
               onClick={() => openItem(p, item.id)}
             >
-              {keys?.get(item.id)} · <bdi>{item.title}</bdi>
-            </button>{" "}
+              {keys?.get(item.id)} <bdi>{item.title}</bdi>
+            </button>
+            ,{" "}
             <small>
-              <Mark rows={stages} id={item.stageId ?? item.stage} /> ·
+              <Mark rows={stages} id={item.stageId ?? item.stage} />,
             </small>
           </>
         );

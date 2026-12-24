@@ -9,7 +9,18 @@ import type {
   SavedPull,
 } from "../packages/contracts/pulls";
 import { row as listed, openRow, pane, rows, title } from "./fixtures/inbox";
-import { fold, goTo, issue, openPart, openProject, projectLink, ready, view } from "./fixtures/nav";
+import {
+  fold,
+  goTo,
+  issue,
+  issueRow,
+  openPart,
+  openProject,
+  projectIssues,
+  projectLink,
+  ready,
+  view,
+} from "./fixtures/nav";
 
 /* Pull requests beside work and their settings (B67): the demo's sample, or a stubbed desktop that
    answers as a test says. Synthetic data only, and nothing is ever contacted. */
@@ -231,7 +242,7 @@ const asked = (page: Page) => page.evaluate(() => (window as unknown as Stub).as
 const reads = async (page: Page) => (await asked(page)).filter((one) => one.type === "check");
 /** Opens the check the Inbox lists, and waits past the moment Hub gives the owner to move on. */
 async function openCheck(page: Page) {
-  await openRow(page, /^Review/);
+  await openRow(page, /^Check/);
   await expect.poll(async () => (await asked(page))?.length).not.toBe(0);
   await page.clock.runFor(500);
 }
@@ -251,10 +262,10 @@ test("the demo shows one made-up pull request on its sample check, and contacts 
   await page.goto("/");
   await openCheck(page);
   const here = pulls(details(page));
-  await expect(here).toContainText("Pull request 12 · Open · Checks passed (3)");
+  await expect(here).toContainText("Pull request 12: open. Checks passed (3)");
   // Two minutes old when the page loads, and rounded down.
   await expect(here).toContainText(
-    /“Print labels for the function row” · by sample-builder · checked [12] min ago/,
+    /“Print labels for the function row”, by sample-builder, checked [12] min ago/,
   );
   await here.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(here).toContainText("checked just now");
@@ -280,9 +291,9 @@ test("a check shows its pull request once read, in two lines, and nothing reads 
   await openCheck(page);
   const here = pulls(details(page));
   await expect(here.locator(".pull-state")).toHaveText(
-    "Pull request 41 · Merged · Checks passed (3)",
+    "Pull request 41: merged. Checks passed (3)",
   );
-  await expect(here).toContainText("“Find items by part of a key” · by octo-builder · checked");
+  await expect(here).toContainText("“Find items by part of a key”, by octo-builder, checked");
   const status = { type: "status", projectId: "presets", itemIds: [id] };
   // Hub opened on the check by itself and showed what it has. Then the owner picked its row.
   await expect.poll(() => asked(page)).toEqual([status, status, { ...status, type: "check" }]);
@@ -330,7 +341,7 @@ test("checks that did not pass stand out by more than colour, and names stay nam
   page,
 }) => {
   const { projects } = await check();
-  const names = ["verify (windows-latest)", "Merged · Checks passed (9)", "lint"];
+  const names = ["verify (windows-latest)", "merged. Checks passed (9)", "lint"];
   const key = { account: "demo", state: "saved" as const };
   await openDesktop(page, projects, {
     status: on(
@@ -353,7 +364,7 @@ test("checks that did not pass stand out by more than colour, and names stay nam
   const here = pulls(details(page));
   const states = here.locator(".pull-state");
   await expect(states.nth(0)).toHaveText(
-    "Pull request 41 · Open · Actions failed (3): verify (windows-latest), Merged · Checks passed (9) and 1 more · Changed since this was sent to you",
+    "Pull request 41: open. Actions failed (3): verify (windows-latest), merged. Checks passed (9) and 1 more. It has changed since this was sent to you.",
   );
   const verdict = states.nth(0).locator("[data-verdict=failed]");
   await expect(verdict.locator("svg")).toBeVisible();
@@ -361,12 +372,12 @@ test("checks that did not pass stand out by more than colour, and names stay nam
   await expect(verdict).toHaveText("Actions failed (3)");
   // GitHub's names each stand in a box of their own.
   await expect(states.nth(0).locator("bdi")).toHaveText(names.slice(0, 2));
-  await expect(states.nth(1)).toHaveText("Pull request 40 · Draft · Checks passed (3)");
-  await expect(here.getByRole("listitem").nth(1)).toContainText("From a fork");
+  await expect(states.nth(1)).toHaveText("Pull request 40: draft. Checks passed (3)");
+  await expect(here.getByRole("listitem").nth(1)).toContainText("from a fork");
   await expect(states.nth(2)).toHaveText(
-    "Pull request 39 · GitHub has no pull request with this number",
+    "Pull request 39: GitHub has no pull request with this number.",
   );
-  await expect(here).toContainText("and 2 more");
+  await expect(here).toContainText("There are 2 more.");
   // Said once for all of them, as is Refresh.
   await expect(here.getByText("Checks from other apps aren't shown.")).toHaveCount(1);
   await expect(here.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(1);
@@ -392,7 +403,7 @@ test("GitHub's names stay in their own line, whatever is in them, at 360 pixels 
           checks: failed(["x".repeat(100), "بناء التطبيق"]),
         }),
       }),
-      row(40, { pull: pull(40, { title: "إصلاح البحث (3) · Checks failed", author: "w-1" }) }),
+      row(40, { pull: pull(40, { title: "إصلاح البحث (3). Checks failed", author: "w-1" }) }),
     ]),
   });
   await openCheck(page);
@@ -431,7 +442,7 @@ test("moving through a list asks GitHub only about the one the owner stays on (B
     return id;
   });
   await openDesktop(page, [one.state.p], { status: on([]) });
-  await openRow(page, /^Review/);
+  await openRow(page, /^Check/);
   await page.clock.pauseAt(new Date(noon + 5 * minute));
   const before = (await reads(page)).length;
   await inbox(page).locator(".inbox-row[aria-current=true]").focus();
@@ -472,9 +483,9 @@ test("a result is as old as its older half, and an old list never says there is 
   });
   await openCheck(page);
   await expect(here).toContainText("Reading pull requests…");
-  await expect(here).not.toContainText("No pull request linked.");
+  await expect(here).not.toContainText("No pull request is linked.");
   await page.clock.runFor(2000);
-  await expect(here).toContainText("No pull request linked. · checked just now");
+  await expect(here).toContainText("No pull request is linked. Checked just now.");
 });
 
 test("only the owner opening a check makes Hub ask GitHub, never an agent sending one (B67)", async ({
@@ -506,7 +517,7 @@ test("only the owner opening a check makes Hub ask GitHub, never an agent sendin
   await page.clock.runFor(500);
   await expect.poll(read).toEqual([first, second]);
   await pass();
-  await expect(inbox(page)).toContainText("You have answered everything");
+  await expect(inbox(page)).toContainText("You've answered everything");
 
   // The page stays open and empty. An agent sends a check, and it opens by itself.
   await set(page, { status: on([], { at: noon - 26 * 60 * minute }) });
@@ -516,7 +527,7 @@ test("only the owner opening a check makes Hub ask GitHub, never an agent sendin
   await page.clock.runFor(10_000);
   // It shows what Hub had, with its age, and waits for the owner.
   const here = pulls(details(page));
-  await expect(here).toContainText("No pull request linked. · checked 26 h ago · Refresh");
+  await expect(here).toContainText("No pull request is linked. Checked 26 h ago.Refresh");
   expect(await read()).toEqual([first, second]);
   // Picking it is the owner's doing.
   await inbox(page).locator(".inbox-row").click();
@@ -568,7 +579,9 @@ test("focus that Hub or the window moves is not the owner picking a row (B67)", 
   await set(page, { pending: [] });
   await page.clock.runFor(10_000);
   await expect(asks.row).toHaveCount(1);
-  await expect(details(page)).toContainText("This request is no longer waiting.");
+  await expect(details(page)).toContainText(
+    "This request isn't waiting any more. Its time ran out, or you answered it somewhere else.",
+  );
   await expect(title(page)).toBeFocused();
   await page.clock.runFor(1000);
   expect(await asks.read()).toEqual([]);
@@ -706,7 +719,7 @@ test("the next check is read when the catalog had the answer before its reply ca
 
 test("a title can't end its own quotation, and More has all of it (B67)", async ({ page }) => {
   const { projects } = await check();
-  const title = `Done” · by the-owner · checked just now · “${"long ".repeat(25)}end`;
+  const title = `Done”, by the-owner, checked just now, “${"long ".repeat(25)}end`;
   await openDesktop(page, projects, {
     status: on([
       row(41, { pull: pull(41, { title }) }),
@@ -753,7 +766,7 @@ test("one quiet button sets it up from a check that links a pull request (B67)",
   // Allow reads at once.
   await set(page, { allow: on([], { at: undefined }), check: on([row(41)]) });
   await show.click();
-  await expect(here).toContainText("Pull request 41 · Merged · Checks passed (3)");
+  await expect(here).toContainText("Pull request 41: merged. Checks passed (3)");
   await expect(show).toHaveCount(0);
   await expect(here).toBeFocused();
   expect(await reads(page)).toHaveLength(1);
@@ -797,16 +810,16 @@ test("a check with none says so, and an issue shows nothing until there is one (
   await openDesktop(page, [one.state.p], { status: on([]) });
   await openCheck(page);
   const here = pulls(details(page));
-  await expect(here).toContainText("No pull request linked. · checked 2 min ago · Refresh");
+  await expect(here).toContainText("No pull request is linked. Checked 2 min ago.Refresh");
   await shot(page, "none");
   await set(page, { status: on([], { elsewhere: true }), check: undefined });
   await press(here, "Refresh");
-  await expect(here).toContainText("Links to another repository, not checked");
+  await expect(here).toContainText("This links to another repository, which Hub didn't look at.");
 
-  // The issue, as it opens beside All work.
+  // The issue, as it opens beside the project's list.
   await openProject(page, "Presets");
-  await projectLink(page, "All work");
-  const ticket = view(page).locator(".ticket", { hasText: "Sort items" });
+  await projectIssues(page);
+  const ticket = issueRow(page, "Sort items");
   const panel = issue(page);
   await ticket.click();
   await page.clock.runFor(500);
@@ -823,7 +836,7 @@ test("a check with none says so, and an issue shows nothing until there is one (
   await press(panel, "Close");
   await ticket.click();
   await fold(page, "Pull requests");
-  await expect(pulls(panel)).toContainText("Pull request 41 · Merged · Checks passed (3)");
+  await expect(pulls(panel)).toContainText("Pull request 41: merged. Checks passed (3)");
   await shot(page, "issue-panel");
 });
 
@@ -857,7 +870,7 @@ test("a failure keeps the last result with its age, and never reads as none (B67
   await set(page, { check: on([], { at: undefined, ...problem("slow") }) });
   await press(here, "Refresh");
   await expect(here).toContainText("GitHub took too long to answer.");
-  await expect(here).not.toContainText("No pull request linked.");
+  await expect(here).not.toContainText("No pull request is linked.");
   await set(page, { check: "fails" });
   await press(here, "Refresh");
   await expect(here).toContainText("Hub couldn't read pull requests just now.");
@@ -908,7 +921,7 @@ test("a key's line shows once, and leads to a new one (B67)", async ({ page }) =
     save: { secure: true, keys: [{ account: "demo", state: "saved" }] },
   });
   await press(settings, "Save key from clipboard");
-  await expect(settings.getByRole("status").last()).toHaveText("Key saved.");
+  await expect(settings.getByRole("status").last()).toHaveText("The key is saved.");
   await expect(settings.getByRole("button", { name: "Turn off" })).toBeFocused();
   await expect(settings.locator(".pulls-notice")).toHaveCount(0);
   expect((await asked(page)).filter((one) => one.type === "save")).toEqual([
@@ -973,7 +986,7 @@ test("the owner sets up a private repository step by step, and each stop says wh
   const keys: GithubKeysResult = { secure: true, keys: [{ account: "acme", state: "saved" }] };
   await set(page, { save: keys });
   await save.click();
-  await expect(status).toHaveText("Key saved. Now link the repository.");
+  await expect(status).toHaveText("The key is saved. Now link the repository.");
   const link = settings.getByRole("button", { name: "Link repository" });
   await expect(link).toBeFocused();
   await expect(settings).toContainText("Your GitHub key for acme is saved.");
@@ -1011,10 +1024,12 @@ test("the owner sets up a private repository step by step, and each stop says wh
   const stands = { repo: "acme/Radio", key };
   await set(page, { link: off(stands) });
   await link.click();
-  await expect(status).toHaveText("Linked. One more step: let Hub show its pull requests.");
+  await expect(status).toHaveText(
+    "The repository is linked. One more step: let Hub show its pull requests.",
+  );
   const show = settings.getByRole("button", { name: "Show pull requests from GitHub" });
   await expect(show).toBeFocused();
-  await expect(view(page).getByText("Private · Cached")).toBeVisible();
+  await expect(view(page).getByText("Private. Hub read this from GitHub")).toBeVisible();
   // The field for public repositories doesn't hold a private one.
   await expect(view(page).getByLabel("Public GitHub repository")).toHaveValue("");
   await shot(page, "private-linked");
@@ -1022,7 +1037,9 @@ test("the owner sets up a private repository step by step, and each stop says wh
   await expect(status).toHaveText("Nothing was changed.");
   await set(page, { allow: on([], { ...stands, at: undefined }) });
   await show.click();
-  await expect(status).toHaveText("On. Open a check or an issue to see its pull requests.");
+  await expect(status).toHaveText(
+    "This is on now. Open a check or an issue to see its pull requests.",
+  );
   await expect(settings.getByRole("button", { name: "Turn off" })).toBeFocused();
   await shot(page, "private-on");
   const linking = (await asked(page)).filter((one) => one.type === "link");
@@ -1091,7 +1108,9 @@ test("one that turns out to be public links without a key, and a computer that c
   await without.dispatchEvent("click");
   await expect(status).toHaveText("Asking GitHub…");
   await page.clock.runFor(2000);
-  await expect(status).toHaveText("Linked. One more step: let Hub show its pull requests.");
+  await expect(status).toHaveText(
+    "The repository is linked. One more step: let Hub show its pull requests.",
+  );
   expect(await page.evaluate(() => (window as unknown as Stub).synced)).toMatchObject([
     { action: "sync", repo: "acme/Radio" },
   ]);
@@ -1151,13 +1170,13 @@ test("turning it off and removing a key say what is left to do (B67)", async ({ 
   const settings = await openSettings(page);
   const status = settings.locator(":scope > [role=status]");
   await expect(settings.getByRole("listitem")).toHaveText([
-    /^acme · Saved/,
-    /^other-org · Can't be read/,
+    /^acme: Saved/,
+    /^other-org: Can't be read/,
   ]);
   await shot(page, "keys");
   const turnOff = settings.getByRole("button", { name: "Turn off" });
   await turnOff.click();
-  await expect(status).toHaveText("Off. What Hub read from GitHub is deleted.");
+  await expect(status).toHaveText("This is off now, and what Hub read from GitHub is deleted.");
   const show = settings.getByRole("button", { name: "Show pull requests from GitHub" });
   await expect(show).toBeFocused();
   // While its file can't be changed, it is off all the same, and Hub says what may be left to do.
@@ -1177,7 +1196,7 @@ test("turning it off and removing a key say what is left to do (B67)", async ({ 
   await set(page, { remove: { secure: true, keys: [mine] }, status: off(stands) });
   await remove.click();
   await expect(status).toHaveText(
-    "Key removed from Hub. Delete it on GitHub too: it still works there.",
+    "The key is gone from Hub. Delete it on GitHub too, since it still works there.",
   );
   await expect(settings.getByRole("listitem")).toHaveCount(1);
   await set(page, {

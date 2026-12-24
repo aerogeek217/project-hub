@@ -9,41 +9,42 @@ import {
   type Handoff,
   type Outcome,
 } from "../../packages/core/closing";
+import { dayOf, zoneName } from "../../packages/core/dates";
 import { coordinatorWait } from "../../packages/core/focus";
 import { planWaits } from "../../packages/core/levels";
-import { concernWords, doneByWords, forCoordinator } from "../../packages/core/requests";
+import { agentName, concernWords, doneByWords, forCoordinator } from "../../packages/core/requests";
 import { sessionBoard, startWords } from "../../packages/core/sessionBoard";
 import { workspace } from "../../packages/core/work";
 import { localTime } from "../../packages/core/workSession";
 import { load, submitWork } from "./catalog";
 import { type Refused, useKept } from "./DiscussionForm";
 import { Said } from "./Said";
-import { type Control, clock, OpenSession, StartForm, type Sync } from "./SessionBoard";
+import { atClock, type Control, clock, OpenSession, StartForm, type Sync } from "./SessionBoard";
 import { Config } from "./Settings";
 import "./session.css";
 
 /** What came of an item, in the order the owner reads it: what is open first. */
 const groups: [Outcome, string][] = [
-  ["unconfirmed", "Not confirmed as stopped"],
-  ["delivered", "Delivered, not checked yet"],
-  ["returned", "Sent back for corrections"],
-  ["released", "Released before it was done"],
+  ["unconfirmed", "Maybe still running"],
+  ["delivered", "Finished, not checked yet"],
+  ["returned", "Sent back"],
+  ["released", "Given back before it was finished"],
   ["handedOff", "Handed over"],
-  ["stopped", "Taken out of work by an edit"],
+  ["stopped", "Stopped by a change to the issue"],
   ["notStarted", "Not started"],
   ["closed", "Closed by an agent, not checked by you"],
-  ["accepted", "Accepted"],
+  ["accepted", "Done"],
 ];
 const short: Record<Outcome, string> = {
-  unconfirmed: "not confirmed",
-  delivered: "delivered",
+  unconfirmed: "may still be running",
+  delivered: "finished but not checked yet",
   returned: "sent back",
-  released: "released",
+  released: "given back",
   handedOff: "handed over",
-  stopped: "taken out",
+  stopped: "stopped by a change",
   notStarted: "not started",
   closed: "closed by an agent",
-  accepted: "accepted",
+  accepted: "done",
 };
 /** The project's work session, on its page: the open one, or what came of the last (PH-5, PH-9). */
 export function SessionPanel({
@@ -143,7 +144,6 @@ export function SessionPanel({
   const { counts, session, ended } = handoff;
   const parts = groups.flatMap(([o]) => (counts[o] ? [`${counts[o]} ${short[o]}`] : []));
   const owed = handoff.rows.filter((r) => r.owed).length;
-  if (owed) parts.push(`${owed} ${owed === 1 ? "report" : "reports"} never came`);
   return (
     <section ref={panel} className="project-session" aria-labelledby="project-session">
       <div className="section-head">
@@ -151,7 +151,9 @@ export function SessionPanel({
           Last work session
         </h2>
         <small>
-          Ended {clock(ended, session.timeZone)} · {parts.join(" · ") || "no work recorded"}
+          Ended {clock(ended, session.timeZone)}.{" "}
+          {parts.length ? parts.join(", ") : "Nobody worked on an issue"}.
+          {owed > 0 && ` ${owed} ${owed === 1 ? "report" : "reports"} never came.`}
         </small>
         <button
           type="button"
@@ -160,7 +162,7 @@ export function SessionPanel({
           aria-controls="closing-handoff"
           onClick={() => setShown(!shown)}
         >
-          {shown ? "Hide closing handoff" : "Show closing handoff"}
+          {shown ? "Hide summary" : "Show summary"}
         </button>
         {start}
       </div>
@@ -259,16 +261,18 @@ export function useSession({
 }
 const done: Record<Control, string> = {
   start: "The work session has started.",
-  pause: "The work session is paused. Its time goes on.",
-  resume: "The work session goes on.",
+  pause: "The work session is paused, but the clock keeps running.",
+  resume: "The work session continues.",
   extend: "The work session is extended.",
   finish: "The work session is finished.",
 };
 const refusals: Partial<Record<string, string>> & { storage: string } = {
-  conflict: "The project keeps changing. Look at the session as it is now, then try again.",
+  conflict:
+    "Nothing was changed, because the project keeps changing. Look at the session as it is now, then try again.",
   invalid:
-    "Hub can't take this text. It may hold hidden characters that came along when it was copied. Type it in, then try again.",
-  storage: "Could not confirm this. Look at the session as it is now before you try again.",
+    "Hub can't save this text. It may have hidden characters that came along when you copied it. Type it yourself, then try again.",
+  storage:
+    "Hub couldn't confirm that this was saved. Look at the session as it is now before you try again.",
 };
 
 function HandoffView({
@@ -293,6 +297,7 @@ function HandoffView({
   };
   const zone = session.timeZone;
   const day = localTime(session.start, zone).date;
+  const date = dayOf(session.start, { now, timeZone: zone });
   const late = rows.reduce((n, r) => n + r.late.length, 0);
   const link = (item: Item) => (
     <button
@@ -307,13 +312,13 @@ function HandoffView({
   return (
     <div className="handoff">
       <p>
-        {day}, {clock(session.start, zone, day)} to {clock(ended, zone, day)} (
-        {localTime(ended, zone).zone})
+        {date}, {clock(session.start, zone, day)} to {clock(ended, zone, day)},{" "}
+        {zoneName(localTime(ended, zone).zone)}
         {handoff.phase === "finished" && ended !== session.end
-          ? `. You finished it before its deadline at ${clock(session.end, zone, day)}.`
+          ? `. You finished it before its end ${atClock(session.end, zone, day)}.`
           : "."}
       </p>
-      <h3>Objectives</h3>
+      <h3>Goals</h3>
       <ul>
         {session.objectives.map((o) => (
           <li key={o}>{o}</li>
@@ -321,8 +326,8 @@ function HandoffView({
       </ul>
       {late > 0 && updated && (
         <p role="note">
-          Updated since it ended: {late} later {late === 1 ? "entry" : "entries"}, the last{" "}
-          {clock(updated.at, zone, day)} by {updated.by}.
+          {late === 1 ? "1 thing" : `${late} things`} changed after the session ended, the last{" "}
+          {atClock(updated.at, zone, day)} by {nameOf(updated.by)}.
         </p>
       )}
       {groups.map(([outcome, words]) => {
@@ -334,7 +339,7 @@ function HandoffView({
               {some.map((r) => (
                 <li key={r.item.id}>
                   {link(r.item)}
-                  <Facts row={r} time={(at) => clock(at, zone, day)} />
+                  <Facts row={r} at={(at) => atClock(at, zone, day)} />
                 </li>
               ))}
             </ul>
@@ -342,8 +347,8 @@ function HandoffView({
         ) : null;
       })}
       {triage.length > 0 && (
-        <section aria-label="Findings to triage">
-          <h3>Findings to triage</h3>
+        <section aria-label="New bugs and ideas">
+          <h3>New bugs and ideas</h3>
           <ul className="handoff-rows">
             {triage.map((i) => (
               <li key={i.id}>{link(i)}</li>
@@ -351,8 +356,8 @@ function HandoffView({
           </ul>
         </section>
       )}
-      <section aria-label="Where to go on">
-        <h3>Where to go on</h3>
+      <section aria-label="What's left to do">
+        <h3>What's left to do</h3>
         {next.length ? (
           <ul className="handoff-rows">
             {next.map((i) => (
@@ -367,14 +372,20 @@ function HandoffView({
         )}
       </section>
       <p className="quiet">
-        Hub doesn't record whether delivered work was merged, released or installed.
+        Hub doesn't know whether finished work was merged, released or installed.
       </p>
     </div>
   );
 }
 
+/** Whose entry it is: your own, Hub's or an agent's, by the name in its access. */
+const nameOf = (by: string, first = false) => {
+  if (by === "Owner") return first ? "You" : "you";
+  const agent = /^(.*) \(agent(?:, [^)]*)?\)$/s.exec(by)?.[1];
+  return agent === undefined ? by : agentName(agent);
+};
 /** What an item's row says below its title. Each line is there only when it applies. */
-function Facts({ row, time }: { row: Closing; time: (at: string) => string }) {
+function Facts({ row, at }: { row: Closing; at: (at: string) => string }) {
   const { delivered: d, accepted, worker, owed, note, waits, movedOn, assignment } = row;
   const mine = waits.filter((r) => !r.for);
   return (
@@ -382,24 +393,23 @@ function Facts({ row, time }: { row: Closing; time: (at: string) => string }) {
       {assignment && <small>Asked for: {assignment.objective}</small>}
       {worker && row.outcome === "unconfirmed" && (
         <small className="handoff-open">
-          Last heard from {worker.worker?.name ?? "its worker"} {time(worker.last.at)}
-          {owed && `, a report was due ${time(owed)}`}. It may still be running.
+          Hub last heard from {worker.worker?.name ?? "its agent"} {at(worker.last.at)}
+          {owed && `, and a report that was due ${at(owed)} never came`}. It may still be running.
         </small>
       )}
       {d && (
         <small>
-          Delivered {time(d.at)} by {d.by}
+          {nameOf(d.by, true)} finished this {at(d.at)}
           {d.candidate && (
             <>
-              {" "}
-              · <code>{d.candidate}</code>
+              , version <code>{d.candidate}</code>
             </>
           )}
         </small>
       )}
       {d?.evidence && <small>Evidence: {d.evidence}</small>}
       {d?.checks && <small>Checks: {d.checks}</small>}
-      {d?.remaining && <small>Remaining: {d.remaining}</small>}
+      {d?.remaining && <small>Still to do: {d.remaining}</small>}
       {d && d.concerns.length > 0 && (
         <small className="handoff-open">
           Reported: {d.concerns.map((c) => concernWords[c]).join(", ")}
@@ -407,21 +417,25 @@ function Facts({ row, time }: { row: Closing; time: (at: string) => string }) {
       )}
       {accepted && (
         <small>
-          {row.outcome === "closed" ? "Closed" : "Accepted"} {time(accepted.at)} by {accepted.by}
-          {row.doneBy && <Said text={doneByWords(row.doneBy)} />}
+          {nameOf(accepted.by, true)} closed this {at(accepted.at)}
+          {row.doneBy && <Said text={doneByWords(row.doneBy, nameOf(accepted.by))} />}
         </small>
       )}
-      {worker?.ended?.to && <small>Given to {worker.ended.to}</small>}
+      {worker?.ended?.to && <small>Handed over to {worker.ended.to}</small>}
       {note && <small>“{note}”</small>}
-      {row.recheck.length > 0 && <small>Tested another candidate than was delivered</small>}
+      {row.recheck.length > 0 && (
+        <small>The version that was tested isn't the one that was finished</small>
+      )}
       {mine.length > 0 && (
         <small data-tone="wait">
-          {mine.some((r) => r.kind === "decide") ? "Waits for your answer" : "Waits for your check"}
+          {mine.some((r) => r.kind === "decide")
+            ? "Waiting for your answer"
+            : "Waiting for your check"}
         </small>
       )}
       {/* Nobody has checked it yet, and that isn't the owner's to do (B63). */}
       {waits.some(forCoordinator) && <small>{coordinatorWait}</small>}
-      {movedOn && <small>Taken up again {time(movedOn.at)}</small>}
+      {movedOn && <small>Work on this started again {at(movedOn.at)}</small>}
     </>
   );
 }

@@ -8,12 +8,13 @@ import {
   fold,
   goTo,
   issue,
+  issueRow,
   type MenuPage,
   menu,
   moreButton,
   needYou,
   openProject,
-  projectLink,
+  projectIssues,
   projects,
   ready,
   settingsButton,
@@ -54,14 +55,14 @@ test("the menu and the top bar stay beside every page, which has one heading and
     "Projects",
     "Messages",
   ]);
-  await expect(menu(page)).toContainText("Demo workspace");
+  await expect(menu(page)).toContainText("Demo");
   await expectNeedYou(page, 2);
   for (const name of pages) {
     await goTo(page, name);
     await expect(menu(page).locator("[aria-current]")).toHaveCount(1);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
-    await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Back\b/ })).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
     expect((await menu(page).boundingBox())?.width).toBe(208);
     await page.mouse.wheel(0, 3000);
@@ -82,7 +83,7 @@ test("a page opens at its top, and comes back as the owner left it (W21)", async
   expect(await scrolled(page)).toBe(0);
   // Issues keeps what was typed there, and Projects where it was scrolled to.
   await goTo(page, "Issues");
-  await view(page).getByRole("searchbox", { name: "Search issues" }).fill("rotary");
+  await view(page).getByRole("searchbox", { name: "Find in issues" }).fill("rotary");
   await expect(view(page).locator("tbody tr")).toHaveCount(1);
   await goTo(page, "Projects");
   expect(await scrolled(page)).toBe(0);
@@ -104,9 +105,9 @@ test("a page opens at its top, and comes back as the owner left it (W21)", async
   await expect.poll(() => scrolled(page)).toBe(60);
   const card = projects(page).locator(".project-card").nth(1).getByRole("button").first();
   await card.click();
-  await expect(view(page).getByRole("button", { name: "Back" })).toBeVisible();
+  await expect(view(page).getByRole("button", { name: "Back", exact: true })).toBeVisible();
   expect(await scrolled(page)).toBe(0);
-  await view(page).getByRole("button", { name: "Back" }).click();
+  await view(page).getByRole("button", { name: "Back", exact: true }).click();
   await expect.poll(() => scrolled(page)).toBe(60);
   await expect(card).toBeFocused();
 });
@@ -131,7 +132,7 @@ test("Hub opens at the top also when its data comes late, and after a reload far
     portfolio.list = () => new Promise((done) => setTimeout(() => list().then(done), 700));
   });
   await page.reload();
-  await expect(page.getByText("Loading projects…")).toBeVisible();
+  await expect(page.getByText("Loading your projects…")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Inbox", level: 1 })).toBeInViewport();
   expect(await scrolled(page)).toBe(0);
   await goTo(page, "Projects");
@@ -148,18 +149,20 @@ test("one project or several can be chosen, and each page says what it leaves ou
   await expect(leftOut(page)).toHaveCount(0);
   await choose(page, "Pocket Synth");
   await expect(chips(page).getByRole("listitem")).toHaveText(["Pocket Synth"]);
-  await expect(view(page)).toContainText("2 wait for you outside them.");
+  await expect(view(page)).toContainText("2 others are waiting for you.");
   await expect(listed(page)).toHaveCount(0);
-  await expect(waits(page)).toHaveText("0 of 2 wait for you");
+  await expect(waits(page)).toHaveText("0 of 2 waiting for you");
   // The menu counts everything that needs the owner, whatever is chosen.
   await expectNeedYou(page, 2);
   await goTo(page, "Agents");
-  await expect(leftOut(page)).toContainText("1 more in another project, which waits for you");
+  await expect(leftOut(page)).toContainText("1 more in another project, which is waiting for you");
   await goTo(page, "Issues");
   await expect(leftOut(page)).toContainText("2 more in other projects");
   await expect(view(page).locator("tbody tr")).toHaveCount(0);
   await goTo(page, "Projects");
-  await expect(leftOut(page)).toContainText("5 other projects aren't shown. 2 things there wait");
+  await expect(leftOut(page)).toContainText(
+    "5 other projects aren't shown. 2 things there are waiting for you.",
+  );
   await expect(projects(page).locator(".project-card")).toHaveCount(1);
   await goTo(page, "Messages");
   await expect(leftOut(page)).toContainText("Nothing more in other projects");
@@ -322,9 +325,11 @@ test("a narrow window has the menu as one row, and every page fits at 360 pixels
   }
   await moreButton(page).click();
   await fits(page, 360);
-  await expect(menu(page).getByRole("button", { name: "Revisit queue" })).toBeInViewport({
-    ratio: 1,
-  });
+  await expect(menu(page).getByRole("button", { name: "Projects to come back to" })).toBeInViewport(
+    {
+      ratio: 1,
+    },
+  );
 });
 
 test("what an agent writes shows on Issues while it is open, and typed text there survives it (W21)", async ({
@@ -341,9 +346,11 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await goTo(page, "Issues");
   const rows = view(page).locator("tbody tr");
   await expect(rows).toHaveCount(1);
-  await view(page).getByRole("searchbox", { name: "Search issues" }).fill("e");
+  await view(page).getByRole("searchbox", { name: "Find in issues" }).fill("e");
   hub.report("Softer attack");
-  await expect(rows.filter({ hasText: "Softer attack" })).toBeVisible({ timeout: 15_000 });
+  // While the owner is in the page no row comes by itself. They ask for it, and keep what they typed.
+  await view(page).getByRole("button", { name: "Show new changes" }).click({ timeout: 15_000 });
+  await expect(rows.filter({ hasText: "Softer attack" })).toBeVisible();
   await expect(view(page).getByRole("searchbox")).toHaveValue("e");
   await expectNeedYou(page, 1);
 
@@ -356,7 +363,7 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await page.waitForTimeout(6_000);
   await expect(title).toHaveValue("Filter sweep, slower");
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1));
-  await issue(page).getByRole("button", { name: "Save item" }).click();
+  await issue(page).getByRole("button", { name: "Save" }).click();
   await expect(issue(page).getByRole("alert")).toContainText("changed");
   await expect(title).toHaveValue("Filter sweep, slower");
   await issue(page).locator("footer").getByRole("button", { name: "Cancel" }).click();
@@ -364,7 +371,7 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await expectNeedYou(page, 2);
 
   // A note typed beside an item stays through a write as well, and is still there for the owner to send.
-  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Activity note" });
+  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Note" });
   await note.fill("Try 5 ms");
   hub.report("Warmer reverb");
   await page.waitForTimeout(6_000);
@@ -374,14 +381,17 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   hub.close();
 });
 
-test("a project's Work page keeps up while it is open (W21)", async ({ page }) => {
+test("a project's issues keep up while they are open (W21)", async ({ page }) => {
   const hub = await openHub(page, { before: (hub) => void hub.issue("Filter sweep") });
   await ready(page);
   await openProject(page, "Radio");
-  await projectLink(page, "All work");
-  await expect(view(page).locator(".ticket")).toHaveCount(1);
+  await projectIssues(page);
+  await expect(issueRow(page, /./)).toHaveCount(1);
+  // Nobody reads it: the pointer is at the top and nothing in the page has the focus.
+  await topBar(page).hover();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   hub.report("Softer attack");
-  await expect(view(page).locator(".ticket", { hasText: "Softer attack" })).toBeVisible({
+  await expect(issueRow(page, "Softer attack")).toBeVisible({
     timeout: 15_000,
   });
   hub.close();

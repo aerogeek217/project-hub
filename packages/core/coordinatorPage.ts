@@ -69,15 +69,15 @@ export function leftWords(rows: LeftWaiting[]) {
   const [first] = rows;
   if (!first) return undefined;
   const one = rows.length === 1;
-  const pieces = one ? "1 finished piece" : `${rows.length} finished pieces`;
-  const wait = `${pieces} ${one ? "waits" : "wait"} for a coordinator`;
+  const issues = one ? "1 finished issue" : `${rows.length} finished issues`;
+  const wait = `${issues} ${one ? "is" : "are"} waiting for a coordinator`;
   if (rows.some(({ why }) => why !== first.why))
     return `${wait}. You may want to look at ${one ? "it" : "them"}.`;
   return {
-    yours: `A coordinator still has ${pieces} that ${one ? "is" : "are"} yours to check.`,
-    held: `${pieces} ${one ? "is" : "are"} on hold, so no coordinator can check ${one ? "it" : "them"}.`,
-    nobody: `${wait}, and no agent that could check ${one ? "it" : "them"} is connected.`,
-    late: `${pieces} ${one ? "has" : "have"} waited more than a day for a coordinator.`,
+    yours: `${issues} ${one ? "is" : "are"} yours to check now, and no longer for a coordinator.`,
+    held: `${issues} ${one ? "is" : "are"} on hold, so no coordinator can check ${one ? "it" : "them"}.`,
+    nobody: `${wait}, but none is connected.`,
+    late: `${issues} ${one ? "has" : "have"} been waiting for a coordinator for over a day.`,
   }[first.why];
 }
 /**
@@ -93,5 +93,5 @@ export function handedWords(p: Project, r: Request) {
   if (!was || !by) return undefined;
   return was.resolution?.outcome === "approved"
     ? `${by} looked at this and left it to you.`
-    : `${by} did this and left it to you, with no other agent having looked at it.`;
+    : `${by} did this and left the check to you. No other agent has looked at it.`;
 }

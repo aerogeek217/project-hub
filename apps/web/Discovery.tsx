@@ -12,6 +12,7 @@ import type {
 } from "../../packages/contracts/discovery";
 import { display } from "../../packages/contracts/preferences";
 import { details } from "../../packages/core";
+import { atTime } from "../../packages/core/dates";
 import { cached, classify } from "../../packages/core/discovery";
 import { setupWords } from "../../packages/core/githubKey";
 import { repositoryNamed } from "../../packages/core/pulls";
@@ -22,20 +23,35 @@ import { PullSettings, useGitHub } from "./PullSettings";
 import { Config } from "./Settings";
 
 const messages = {
-  disabled: "Enable this feature in Settings → AI providers.",
-  quota: "Daily limit reached. Try again tomorrow (UTC).",
-  provider: "Provider rejected the request. Check the key, model access and balance.",
-  credential: "Copy a matching API key or a fine-grained GitHub token first.",
-  cancelled: "Cancelled. Nothing changed.",
-  denied: "Access denied or repository unavailable. Only public repositories are supported.",
-  limited: "GitHub rate limit reached. Try again later.",
-  offline: "GitHub unavailable. Check your connection and try again.",
-  unsafe: "Unable to verify or save the selection. Check the source and reload.",
-  changed: "The selection expired or changed. Reload or scan again.",
-  invalid: "Check the supplied values.",
+  disabled: "Switch this on first, in Settings under AI providers.",
+  quota: "You've reached the limit for today. The next day starts at midnight UTC.",
+  provider:
+    "The AI provider refused this. Check your key, whether it can use this model, and your balance there.",
+  credential: "Copy the API key or a fine-grained GitHub token first, then try again.",
+  cancelled: "Nothing was changed.",
+  denied: "GitHub won't show this repository. Only public ones work here.",
+  limited: "Hub has asked GitHub too often. Try again later.",
+  offline: "Hub can't reach GitHub. Check your connection, then try again.",
+  unsafe: "Hub couldn't check or save this. Check the folder or file, then open this page again.",
+  changed: "This has changed in the meantime. Look through the folder or open the project again.",
+  invalid: "Hub can't use this. Check what you entered.",
 };
+/** How a folder with Git stands. */
+const stateWords: Record<Status["state"], string> = {
+  Clean: "with no changes",
+  Changes: "with changes that aren't committed",
+  Unknown: "but Hub can't tell whether anything changed",
+};
+/** Whether it has what GitHub has, before "when Hub looked". */
+const resultWords = {
+  "Up to date": "The same as on GitHub",
+  "Out of sync": "Not the same as on GitHub",
+  Unavailable: "GitHub didn't show this branch",
+} as const;
 function failure(result: DiscoveryResult) {
-  return result.kind === "error" ? messages[result.reason] : "Unexpected response.";
+  return result.kind === "error"
+    ? messages[result.reason]
+    : "That didn't work, and Hub can't tell why. Try again.";
 }
 export function DiscoveryView({
   close,
@@ -76,12 +92,12 @@ export function DiscoveryView({
         cmd.action === "arrange"
           ? ""
           : cmd.action === "resetBoundaries"
-            ? "Root decisions reset."
+            ? "Hub has forgotten what it remembered here."
             : cmd.action === "boundary" && cmd.remember
               ? cmd.role === "Auto"
-                ? "Folder reset."
-                : "Decision saved on this device."
-              : "Review updated. Import still requires approval.",
+                ? "Hub has forgotten what it remembered about this folder."
+                : "Hub will remember this on this computer."
+              : "The list is updated. Nothing is added until you say so.",
       );
       return result.report;
     } finally {
@@ -108,7 +124,9 @@ export function DiscoveryView({
     );
     if (result.kind === "scan") setReport(result.report);
     else if (result.kind === "watch")
-      setMessage(result.path ? "Watched folder unavailable." : "Choose a folder to watch first.");
+      setMessage(
+        result.path ? "Hub can't open the watched folder." : "Choose a folder to watch first.",
+      );
     else setMessage(failure(result));
     setBusy(false);
   }
@@ -116,21 +134,15 @@ export function DiscoveryView({
     <dialog
       className="wide work studio discovery"
       ref={ref}
-      aria-label="Project discovery"
+      aria-label="Find projects on this computer"
       onClose={close}
       onCancel={(e) => {
         if (busy) e.preventDefault();
       }}
     >
       <div className="row studio-head">
-        <h2>Project discovery</h2>
-        <button
-          type="button"
-          disabled={busy}
-          className="soft"
-          aria-label="Close discovery"
-          onClick={close}
-        >
+        <h2>Find projects on this computer</h2>
+        <button type="button" disabled={busy} className="soft" aria-label="Close" onClick={close}>
           <X size={18} />
         </button>
       </div>
@@ -139,17 +151,17 @@ export function DiscoveryView({
           <small title={report?.directories?.[0]?.location.path}>
             {report?.directories?.[0]?.location.path ??
               (demo
-                ? "Synthetic folders only. Your files stay private."
-                : "Choose a trusted local folder. Scans names up to ten levels deep and skips links.")}
-            {report?.skipped ? ` · ${report.skipped} skipped during scan` : ""}
+                ? "These folders are made up. Hub doesn't look at your own files here."
+                : "Choose a folder you trust on this computer. Hub reads the names of what's in it, up to ten levels deep, and follows no links.")}
+            {report?.skipped ? `. Hub skipped ${report.skipped}.` : ""}
           </small>
           <div className="actions">
             <button className="soft" type="button" onClick={() => scan()}>
-              <FolderSearch size={15} /> {demo ? "Scan sample folders" : "Choose folder to scan"}
+              <FolderSearch size={15} /> {demo ? "Look through sample folders" : "Choose a folder"}
             </button>
             {watched && (
               <button type="button" onClick={() => scan("watched")}>
-                Rescan watched folder
+                Look through the watched folder again
               </button>
             )}
           </div>
@@ -161,7 +173,8 @@ export function DiscoveryView({
           <>
             {report.limited && (
               <p className="warning">
-                Scan limit reached. Review checked projects, then rescan or choose a smaller branch.
+                This folder has more in it than Hub can look through at once. Add the projects you
+                want from here, then choose a smaller folder.
               </p>
             )}
             <Collection
@@ -175,7 +188,7 @@ export function DiscoveryView({
                 projects.forEach(add);
                 imported(ids);
               }}
-              ai={(run) => <ProviderChoice run={run} label="Organize selection" />}
+              ai={(run) => <ProviderChoice run={run} label="Sort what you selected" />}
               busy={setBusy}
               message={setMessage}
               review={(values, assign, checked, done) =>
@@ -193,14 +206,14 @@ export function DiscoveryView({
                       add(p);
                       imported(new Set([selected.location.id]));
                       setSelected(undefined);
-                      setMessage(`Imported ${p.title}. The original files stay in place.`);
+                      setMessage(`${p.title} is in Hub now. Its files stay where they are.`);
                     }}
                   />
                 ) : (
                   <p>
                     {report.items.length
-                      ? "Select a match to review the folder and cover options."
-                      : "No remaining matches. Already linked folders are excluded."}
+                      ? "Choose a project to see its folder and the pictures in it."
+                      : "There's nothing left to add. Folders that are in Hub already aren't listed."}
                   </p>
                 )
               }
@@ -208,10 +221,10 @@ export function DiscoveryView({
           </>
         ) : (
           <div className="blank">
-            <h2>Find projects to bring into your portfolio</h2>
+            <h2>Bring your projects into Hub</h2>
             <p>
-              Review each match before creating a project. Scanning never runs scripts or changes
-              source files.
+              Hub looks for folders that seem to be projects, and you choose which ones to add. It
+              never runs or changes anything in them.
             </p>
           </div>
         )}
@@ -254,7 +267,9 @@ function Review({
       if (result.kind !== "image") return message(failure(result));
       setCover(await prepareCover(new File([new Uint8Array(result.bytes)], image.name)));
     } catch {
-      message("Invalid or oversized image. The current cover is unchanged.");
+      message(
+        "Hub can't use this picture. It may be damaged or too large. The cover stays as it was.",
+      );
     } finally {
       busy(false);
     }
@@ -277,7 +292,7 @@ function Review({
       }}
     >
       <div>
-        <small>{item.location.kind === "git" ? "Git working tree" : "Folder"}</small>
+        <small>{item.location.kind === "git" ? "Git repository" : "Folder"}</small>
         <p>{item.location.path}</p>
       </div>
       <label>
@@ -290,7 +305,7 @@ function Review({
           type="button"
           onClick={() => suggest(display(prefs.categories, classify(item.signals)))}
         >
-          Suggest category offline
+          Suggest a category
         </button>
         {suggestion && (
           <button type="button" onClick={() => assign({ ...values, categories: suggestion })}>
@@ -299,9 +314,9 @@ function Review({
         )}
       </div>
       <small>
-        Local classifier uses only {item.signals.join(", ")} markers. Suggestions are optional.
+        Hub works this out on your computer, only from what it found: {item.signals.join(", ")}.
       </small>
-      <h3>Cover options</h3>
+      <h3>Cover</h3>
       {cover && (
         <>
           <Artwork draft={cover} title={title} />
@@ -313,19 +328,19 @@ function Review({
       <div className="actions">
         {item.images.map((i) => (
           <button type="button" key={i.id} onClick={() => preview(i)}>
-            {i.kind === "Render" ? "Approve render" : "Preview"} · {i.name}
+            {i.kind === "Render" ? "Show the rendering" : "Show"} {i.name}
           </button>
         ))}
       </div>
       <small>
         {item.images.length
-          ? "Ranked local images. Preview one to use it as the cover."
-          : "No supported images found."}{" "}
-        You can replace the cover later in Edit project.
+          ? "These pictures are in the folder. Show one to use it as the cover."
+          : "Hub found no pictures it can use in the folder."}{" "}
+        You can change the cover later under Edit project.
       </small>
       <footer>
         <button className="primary" type="submit" disabled={!checked}>
-          Import selected project
+          Add this project
         </button>
       </footer>
     </form>
@@ -359,7 +374,7 @@ export function Repository({
   /** Hub never reads a private repository without its key, so say where that is done. */
   const why = (result: DiscoveryResult) =>
     github && result.kind === "error" && result.reason === "denied"
-      ? "GitHub won't show this repository. If it is private, use a key: see Pull requests below."
+      ? "GitHub won't show this repository. If it's private, use a key: see Pull requests below."
       : failure(result);
   async function request(cmd: Discovery) {
     setBusy(true);
@@ -375,19 +390,21 @@ export function Repository({
     setBusy(true);
     setError("");
     const now = await github?.link(name);
-    setError(now ? (now.stopped ? setupWords(now.stopped) : "") : "Hub couldn't finish that.");
+    setError(
+      now ? (now.stopped ? setupWords(now.stopped) : "") : "Hub couldn't finish that. Try again.",
+    );
     setBusy(false);
   }
   const unlink = saved && (
     <button type="button" onClick={() => request({ ...target, action: "unlink" })}>
-      Unlink GitHub
+      Remove this link
     </button>
   );
   return (
     <details className="locations launches" open={opened !== undefined}>
       <summary data-initial-focus={opened === "open" || undefined}>Git and GitHub</summary>
       <fieldset disabled={busy} className="workspace-body">
-        {demo && <p>Simulated results only. No network access.</p>}
+        {demo && <p>These results are simulated. Nothing goes over the network.</p>}
         {project.locations
           .filter((l) => l.kind === "git")
           .map((l) => {
@@ -399,14 +416,15 @@ export function Repository({
                   type="button"
                   onClick={() => request({ ...target, action: "status", locationId: l.id })}
                 >
-                  Check local status
+                  Check for changes
                 </button>
                 {state && (
                   <p>
-                    {state.branch} · {state.state}
+                    {state.branch}, {stateWords[state.state]}
                     <br />
-                    Remote · {state.tracking?.name ?? "Unknown"} {state.tracking?.repo}{" "}
-                    {state.tracking?.branch}
+                    {state.tracking
+                      ? `It follows ${[state.tracking.name, state.tracking.repo, state.tracking.branch].filter(Boolean).join(" ")}.`
+                      : "Hub doesn't know which branch it follows."}
                     {state.tracking?.repo && state.tracking.branch && state.tracking.tip && (
                       <span>
                         <button
@@ -415,7 +433,7 @@ export function Repository({
                             request({ ...target, action: "compare", locationId: l.id })
                           }
                         >
-                          Compare GitHub branch
+                          Compare with GitHub
                         </button>
                         {!demo && (
                           <button
@@ -429,7 +447,7 @@ export function Repository({
                               })
                             }
                           >
-                            Compare with clipboard token
+                            Compare with the token I copied
                           </button>
                         )}
                       </span>
@@ -437,8 +455,8 @@ export function Repository({
                     {state.tracking?.result && (
                       <b>
                         {" "}
-                        {state.tracking.result}{" "}
-                        {state.tracking.at && new Date(state.tracking.at).toLocaleString()}
+                        {resultWords[state.tracking.result]}
+                        {state.tracking.at && ` when Hub looked ${atTime(state.tracking.at)}`}.
                       </b>
                     )}
                   </p>
@@ -446,22 +464,23 @@ export function Repository({
               </div>
             );
           })}
-        <p>Local comparison includes ignored files. Unsupported repositories show Unknown.</p>
+        <p>Files that Git ignores count as changes here.</p>
         {saved && (
           <article>
             <b>{saved.repo}</b>
             <p>
-              Default branch · {saved.branch}
+              Default branch: {saved.branch}
               <br />
-              {saved.stars} stars · {saved.issues} open issues and PRs
+              {saved.stars} {saved.stars === 1 ? "star" : "stars"}, {saved.issues} open{" "}
+              {saved.issues === 1 ? "issue or pull request" : "issues and pull requests"}
             </p>
             <small>
-              {hidden && "Private · "}Cached · {new Date(saved.at).toLocaleString()}
+              {hidden && "Private. "}Hub read this from GitHub {atTime(saved.at)}.
             </small>
             {hidden && (
               <div className="actions">
                 <button type="button" onClick={() => void refreshPrivate(hidden)}>
-                  Refresh GitHub
+                  Read it again
                 </button>
                 {unlink}
               </div>
@@ -489,7 +508,7 @@ export function Repository({
           <small>Only the repository name is sent to GitHub, and you confirm it each time.</small>
           <div className="actions">
             <button type="submit">
-              {saved?.repo === shown ? "Refresh GitHub" : "Link GitHub"}
+              {saved?.repo === shown ? "Read it again" : "Link this repository"}
             </button>
             {!hidden && unlink}
           </div>
@@ -538,13 +557,13 @@ function ProviderChoice({
     return null;
   return (
     <details>
-      <summary>Optional AI · {label}</summary>
+      <summary>{label} with AI</summary>
       <p>
-        {info.settings[provider].model} ·{" "}
+        This uses {info.settings[provider].model}{" "}
         {info.stored[provider]
-          ? "Uses your saved key."
-          : "Copy a matching API key first. Hub clears recognized keys, but clipboard history may retain a copy."}{" "}
-        Confirmation sends the reviewed input and may incur charges.
+          ? "with your saved key."
+          : "with a key you copy first. Hub clears a key it knows from the clipboard, but the clipboard's history may keep a copy."}{" "}
+        Hub shows you what it sends before it sends anything. {provider} may charge you for it.
       </p>
       <select
         aria-label="Provider"
@@ -593,8 +612,8 @@ export function CoverDesigner({
       <summary>Design a cover</summary>
       <fieldset className="workspace-body" disabled={busy}>
         <p>
-          Share only the project title to suggest a palette and pattern. Hub draws the preview
-          locally.
+          An AI model suggests colors and a pattern from the project's title, and Hub draws the
+          cover. Nothing but the title is sent.
         </p>
         <ProviderChoice
           label="Preview cover"
@@ -636,7 +655,7 @@ export function CoverDesigner({
               if (!blob) throw Error();
               set(await prepareCover(new File([blob], "pattern.png")));
             } catch {
-              say("Preview unavailable.");
+              say("Hub couldn't draw a cover. Try again.");
             } finally {
               start(false);
             }
@@ -663,18 +682,18 @@ export function CoverDesigner({
                   if (!result.ok) throw Error();
                   update(result.project);
                   set(undefined);
-                  say("Cover saved.");
+                  say("The cover is saved.");
                 } catch {
-                  say("Unable to save. Reload the project.");
+                  say("The cover wasn't saved. Open the project again, then try once more.");
                 } finally {
                   start(false);
                 }
               }}
             >
-              Replace cover
+              Use this cover
             </button>
             <button type="button" onClick={() => set(undefined)}>
-              Discard preview
+              Discard
             </button>
           </>
         )}

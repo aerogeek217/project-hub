@@ -101,7 +101,7 @@ export function Menu({
           </div>
         </>
       )}
-      <p className="menu-where">{demo ? "Demo workspace" : "Local workspace"}</p>
+      {demo && <p className="menu-where">Demo</p>}
     </nav>
   );
 }

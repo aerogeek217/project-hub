@@ -583,6 +583,8 @@ export type Target = { label: string } & (
   | { doc: string }
   | { item: string }
   | { request: string }
+  /** The check that some work in Review waits for, by the work (B133). */
+  | { check: string }
   | { requirement: string }
   | { entry: string }
   /** The form for a requirement that is made from something in triage (B64). */
@@ -602,7 +604,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function answerWords(e: Entry, p: Project | undefined): Words {
   const items = p ? workspace(p).items : undefined;
   const keys = p ? itemKeys(p) : undefined;
-  const key = p ? answered(p, e) : "This item";
+  const key = p ? answered(p, e) : "This issue";
   const r = p && requests(p).get(e.request);
   const a = e.action;
   if (e.state === "sending") return { text: "Saving your answer…", retry: false };
@@ -614,27 +616,27 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
       answered: plan
         ? planSaid(plan.p, plan.r, a.choice)
         : chosen
-          ? `Answered ${quoted(chosen)}.`
-          : "Answered.",
-      dismissed: "Question dismissed.",
-      passed: `${key} ${took(r) ? "accepted" : "approved"}.`,
+          ? `You chose ${quoted(chosen)}.`
+          : "You answered the question.",
+      dismissed: "You dismissed the question.",
+      passed: `You approved ${key}.`,
       failed: onlyBug(a)
         ? `${p ? are(needsOf(p, a, false), "isn't", "aren't") : "This isn't"} met.`
-        : `${key} ${took(r) ? "returned" : "sent back"}.`,
+        : `You sent back ${key}.`,
     }[e.given];
-    return { text: `${said} Saving in ${undoMs / 1000} seconds.`, retry: false };
+    return { text: `${said} Hub saves this in ${undoMs / 1000} seconds.`, retry: false };
   }
   if (e.state === "saved") {
     if (a.type === "answer") {
       if (e.given === "dismissed")
         return {
-          text: `Question dismissed. ${r?.by.agent ?? "The agent"} will see it.`,
+          text: `You dismissed the question. ${r?.by.agent ?? "The agent"} will see that.`,
           retry: false,
         };
       if (plan) return { text: planSaved(plan.p, plan.r, a.choice), retry: false };
       return {
-        text: "Answer saved. The decision is in Docs.",
-        ...(a.decision ? { open: { doc: a.decision.id, label: "Open it" } } : {}),
+        text: "Your answer is saved. You can read it again in Docs.",
+        ...(a.decision ? { open: { doc: a.decision.id, label: "Read it" } } : {}),
         retry: false,
       };
     }
@@ -643,16 +645,13 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
       const to = items?.get(e.on)?.worker?.name;
       const bug = a.bug && keys?.get(a.bug.id);
       return {
-        text: `${key} is back ${to ? `with ${to}` : "in Doing"}${bug ? `, with bug ${bug}` : ""}.`,
+        text: `${key} ${backWith(to)}${bug ? `, with bug ${bug}` : ""}.`,
         ...(a.bug ? { open: { item: a.bug.id, label: "Open the bug" } } : {}),
         retry: false,
       };
     }
     // Work an agent closed was closed already, and the owner has looked at it now (B63).
-    const how =
-      r && isSpot(r)
-        ? "approved. It stays closed."
-        : `${took(r) ? "accepted" : "approved"} and closed.`;
+    const how = r && isSpot(r) ? "is approved. It stays closed." : "is approved and closed.";
     // Closed by itself, the last piece leaves its requirement for the owner to check (B63).
     const last = p && r && !isSpot(r) ? acceptedLast(p, e.on) : undefined;
     return {
@@ -664,7 +663,7 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
   const { text, ...rest } = refusedWords(e, p, r, key);
   // The pane shows another answer now, so this one is not offered again.
   return e.edited && rest.retry
-    ? { ...rest, text: `${text} It has changed since, so answer again.`, retry: false }
+    ? { ...rest, text: `${text} You changed your answer since, so send it again.`, retry: false }
     : { text, ...rest };
 }
 /** What a Pass did besides: follow-ups it added, and bugs it closed or found closed. */
@@ -690,6 +689,9 @@ function needsOf(p: Project, a: Whole, met: boolean) {
       return view ? needName(p, view) : "This requirement";
     });
 }
+/** Work that was sent back, after its name. */
+const backWith = (to: string | undefined) =>
+  to ? `is back with ${to}` : "is back to be worked on";
 /** What an answer is about: its item, or its requirements, of those only the ones that failed when any did. */
 const answered = (p: Project, e: Entry) =>
   e.action.type === "verify" ? listed(needsOf(p, e.action, e.given === "passed")) : nameOf(p, e.on);
@@ -707,9 +709,7 @@ function wholeWords(a: Whole, e: Entry, p: Project | undefined): Words {
   const shut = closed.length ? [`${are(closed, "is", "are")} closed.`] : [];
   if (e.given === "passed")
     return {
-      text: [`${are(needsOf(p, a, true), "is", "are")} verified.`, ...shut, ...besides(e)].join(
-        " ",
-      ),
+      text: [`${are(needsOf(p, a, true), "is", "are")} met.`, ...shut, ...besides(e)].join(" "),
       retry: false,
     };
   const back = work(true);
@@ -717,8 +717,8 @@ function wholeWords(a: Whole, e: Entry, p: Project | undefined): Words {
   const bug = a.bug && nameOf(p, a.bug.id);
   const returned = are(
     back.map((id) => nameOf(p, id)),
-    `is back ${to ? `with ${to}` : "in Doing"}`,
-    "are back in Doing",
+    backWith(to),
+    "are back to be worked on",
   );
   // One that is met with open work left, such as a piece it shares that goes back, is asked again with that.
   const met = a.requirements.filter((one) => one.met).map(({ id }) => id);
@@ -732,10 +732,10 @@ function wholeWords(a: Whole, e: Entry, p: Project | undefined): Words {
       ...(back.length
         ? [`${returned}${bug ? `, with bug ${bug}` : ""}.`]
         : bug
-          ? [`${bug} is filed for it.`]
+          ? [`Hub made bug ${bug} for it.`]
           : []),
       ...shut,
-      ...(verified.length ? [`${are(verified, "is", "are")} verified.`] : []),
+      ...(verified.length ? [`${are(verified, "is", "are")} met.`] : []),
       ...staysWords(p, met),
       ...besides(e),
     ].join(" "),
@@ -801,21 +801,20 @@ function refusedWords(
   if (reason === "ended" && p && r) return endedWords(e, p, r);
   if (reason === "ended" || reason === "gone")
     return {
-      text: "This request is no longer in the catalog, so your answer wasn't saved.",
+      text: "What you answered isn't in Hub any more, so your answer wasn't saved.",
       retry: false,
     };
   if (reason === "held") {
     const item = p && workspace(p).items.get(e.on);
-    const done = took(r) ? "accepted" : "approved";
     if (item?.heldFor)
       return {
-        text: `${key} waits for your decision, so it can't be ${done}. Answer the question first.`,
+        text: `Your answer wasn't saved, because ${key} waits for your answer to a question. Answer that first.`,
         open: { request: item.heldFor, label: "Open the question" },
         retry: true,
       };
     if (item?.hold)
       return {
-        text: `${key} is on hold, so it can't be ${done}. Lift the hold first.`,
+        text: `Your answer wasn't saved, because ${key} is on hold. Take it off hold first.`,
         open: { item: e.on, label: "Open" },
         retry: true,
       };
@@ -823,20 +822,30 @@ function refusedWords(
     const bugs = a.type === "close" || a.type === "verify" ? (a.closes ?? []) : [];
     if (p && bugs.some((id) => workspace(p).items.get(id)?.hold))
       return {
-        text: "A bug to close with it is on hold. Nothing was saved. Open it and answer again.",
+        text: "Your answer wasn't saved, because a bug you'd close with it is on hold. Open it and answer again.",
         ...anew,
       };
-    return { text: "The hold is lifted, and your answer is still here.", ...again };
-  }
-  if (reason === "conflict")
-    return { text: `${key} keeps changing. Your answer is still here.`, ...again };
-  if (reason === "storage") return { text: "Couldn't confirm your answer was saved.", ...again };
-  if (reason === "limited")
     return {
-      text: "Too many requests are open in this project. Nothing was saved.",
+      text: "It isn't on hold any more, and your answer is still here. Send it again.",
       ...again,
     };
-  const said = `Hub wouldn't accept this answer. Nothing was saved.${why ? ` ${why}` : ""}`;
+  }
+  if (reason === "conflict")
+    return {
+      text: `Your answer wasn't saved, because ${key} keeps changing. It's still here, so try again.`,
+      ...again,
+    };
+  if (reason === "storage")
+    return {
+      text: "Hub can't tell whether your answer was saved. It's still here, so try again.",
+      ...again,
+    };
+  if (reason === "limited")
+    return {
+      text: "Your answer wasn't saved, because too much is waiting for you in this project already. Answer some of the rest first.",
+      ...again,
+    };
+  const said = `Hub couldn't save this answer.${why ? ` ${why}` : ""}`;
   return stuck ? { text: `${said} Open it and answer again.`, ...anew } : { text: said, ...again };
 }
 
@@ -867,12 +876,8 @@ export function answerAbout(e: Entry, p: Project | undefined): { key?: string; s
         ? `${a.choice === planChoice.go ? "Approve the plan" : "Send back the plan"}${to}`
         : `${quoted(answer ?? "", 40)}${to && ` to${to}`}`,
     dismissed: `Dismiss${to}`,
-    passed: took(r)
-      ? "Accept as Done"
-      : ups
-        ? `Approve with ${count(ups, "follow-up", "follow-ups")}`
-        : "Approve",
-    failed: took(r) ? "Return for corrections" : onlyBug(a) ? "Not met" : "Send back",
+    passed: ups ? `Approve with ${count(ups, "follow-up", "follow-ups")}` : "Approve",
+    failed: onlyBug(a) ? "Not met" : "Send back",
   }[e.given];
   return { ...(p ? { key: answered(p, e) } : {}), said };
 }

@@ -9,6 +9,7 @@ import {
   decisions,
   discovery,
   type Report,
+  type Role,
   report,
   status,
   type WatchRoot,
@@ -71,9 +72,17 @@ export function inspectTask(workerData: Task) {
     });
   });
 }
+/** What Hub does with a folder it was told about, after "The next time Hub looks here," */
+const roleWords: Record<Role, string> = {
+  Auto: "it works out by itself what this folder is",
+  Container: "it takes this as a folder with projects in it",
+  Project: "it takes this folder as a project",
+  Ignore: "it leaves this folder out",
+};
 interface Prompts {
   choose(): Promise<string | undefined>;
-  confirm(message: string, detail: string): Promise<boolean>;
+  /** `yes` is what the button says that agrees. */
+  confirm(message: string, detail: string, yes?: string): Promise<boolean>;
   authorize(): void;
 }
 export function readWatches(watchFile?: string): WatchRoot[] {
@@ -114,7 +123,7 @@ export function discoverySession(
         display(prefs.categories, id),
       ),
       ...(row.tags ?? []).map((id) => `#${display(prefs.tags, id)}`),
-    ].join(" · ");
+    ].join(", ");
   }
   const rulesFile = options && join(options.profile, "folder-roles-v1.json");
   function readRules(): Decisions {
@@ -192,14 +201,18 @@ export function discoverySession(
           if (!rulesFile) return changed;
           if (
             !(await p.confirm(
-              reset ? "Reset folder decisions for this branch?" : "Remember this folder decision?",
+              reset
+                ? "Forget what Hub remembers about this folder?"
+                : "Remember what this folder is?",
               [
                 location.path,
+                "",
                 reset
-                  ? "Clear choices for this folder and its descendants."
-                  : `${cmd.role} for future watched scans.`,
-                "Only local settings change. No folders are modified.",
+                  ? "Hub also forgets what it remembers about the folders in it."
+                  : `The next time Hub looks here, ${roleWords[cmd.role]}.`,
+                "This changes nothing in your folders.",
               ].join("\n"),
+              reset ? "Forget" : "Remember",
             ))
           )
             return cancel;
@@ -241,7 +254,8 @@ export function discoverySession(
               !watchFile ||
               !(await p.confirm(
                 "Watch this folder while Hub is open?",
-                `${root}\nScan locally up to ten levels deep every five minutes. No automatic imports or network requests.`,
+                `${root}\n\nHub looks through it every five minutes, up to ten levels deep. It adds no project by itself and sends nothing over the network.`,
+                "Watch",
               ))
             )
               return cancel;
@@ -267,12 +281,16 @@ export function discoverySession(
             if (
               enabled &&
               !(await p.confirm(
-                "Update automatic scanning?",
+                "Look through this folder by itself?",
                 [
                   root,
-                  `Every ${minutes} minutes`,
-                  `Skip folders named ${exclusions.join(", ") || "none"}`,
+                  "",
+                  `Hub looks through it every ${minutes} minutes while it's open.`,
+                  exclusions.length
+                    ? `It skips every folder with one of these names: ${exclusions.join(", ")}.`
+                    : "It skips no folder.",
                 ].join("\n"),
+                "Allow",
               ))
             )
               return cancel;
@@ -351,8 +369,9 @@ export function discoverySession(
             image.kind === "Render" &&
             (!cmd.approveRender ||
               !(await p.confirm(
-                "Preview an existing render?",
-                `${join(item.location.path, image.name)}\nRead this image only. No modeling software will run.`,
+                "Show this rendering?",
+                `${join(item.location.path, image.name)}\n\nHub only reads this picture. It starts no other program.`,
+                "Show",
               )))
           )
             return cancel;
@@ -364,15 +383,17 @@ export function discoverySession(
         }
         if (
           !(await p.confirm(
-            "Import one project?",
+            `Add ${titled(cmd.selection.title)} to Hub?`,
             [
               item.location.path,
-              cmd.selection.title,
               describe(cmd.selection),
-              cmd.selection.cover ? "Save the selected cover." : "No cover.",
+              cmd.selection.cover
+                ? "It gets the cover you chose. Its files stay where they are."
+                : "It gets no cover. Its files stay where they are.",
             ]
               .filter(Boolean)
-              .join("\n"),
+              .join("\n\n"),
+            "Add",
           ))
         )
           return cancel;
@@ -410,14 +431,15 @@ export function discoverySession(
         const prefs = store.preferences();
         if (
           !(await p.confirm(
-            `Import ${rows.length} projects without covers?`,
-            rows
-              .slice(0, 12)
-              .map((r) => `${titled(r.title)} · ${describe(r, prefs)}\n${r.location.path}`)
-              .join("\n\n") +
-              (rows.length > 12
-                ? `\n… plus ${rows.length - 12} more from the reviewed selection.`
-                : ""),
+            `Add ${rows.length === 1 ? "this project" : `these ${rows.length} projects`} to Hub?`,
+            [
+              ...rows
+                .slice(0, 12)
+                .map((r) => `${titled(r.title)}: ${describe(r, prefs)}\n${r.location.path}`),
+              ...(rows.length > 12 ? [`And ${rows.length - 12} more that you selected.`] : []),
+              "They get no covers, and all files stay where they are.",
+            ].join("\n\n"),
+            "Add",
           ))
         )
           return cancel;
@@ -439,8 +461,9 @@ export function discoverySession(
         if (!location) return changed;
         if (
           !(await p.confirm(
-            "Inspect local Git status?",
-            `${location.path}\nRead Git metadata and compare local file contents offline. No Git commands will run.`,
+            "Check this Git repository for changes?",
+            `${location.path}\n\nHub reads what Git has saved about it and compares your files with that. It runs no Git command and doesn't use the network.`,
+            "Check",
           ))
         )
           return cancel;
@@ -452,9 +475,17 @@ export function discoverySession(
           if (
             !(await p.confirm(
               cmd.token
-                ? "Compare with a fine-grained GitHub token?"
-                : "Compare public GitHub branch?",
-              `${t.repo} · ${t.branch}\nSend repository and branch to api.github.com. ${cmd.token ? "Read and clear a github_pat_ token from the clipboard for this request. Use read-only Contents access. Clipboard history may retain it." : ""} No Git commands or uploads.`,
+                ? "Compare with GitHub, using the token you copied?"
+                : "Compare with GitHub?",
+              [
+                `Hub asks api.github.com about the branch ${t.branch} of ${t.repo}, so GitHub gets those two names. It uploads no files and runs no Git command.`,
+                ...(cmd.token
+                  ? [
+                      "Hub takes a token that starts with github_pat_ from the clipboard, uses it for this request only and clears the clipboard. A token that may only read contents is enough. The clipboard's history may keep a copy.",
+                    ]
+                  : []),
+              ].join("\n\n"),
+              "Compare",
             ))
           )
             return cancel;
@@ -473,10 +504,11 @@ export function discoverySession(
       const sync = cmd.action === "sync";
       if (
         !(await p.confirm(
-          sync ? "Contact GitHub and link this public repository?" : "Unlink GitHub?",
+          sync ? `Read ${cmd.repo} from GitHub?` : "Remove the link to this GitHub repository?",
           sync
-            ? `GET https://api.github.com/repos/${cmd.repo}\nOnly the repository name is sent. Save public statistics in project history for ${titled(project.title)}. No credentials or local files are sent.`
-            : `${titled(project.title)}\nPast snapshots remain in history.`,
+            ? `Hub asks https://api.github.com/repos/${cmd.repo} and sends nothing but that name: no key and no files. It links the repository to ${titled(project.title)} and keeps the public numbers it gets in the project's history.`
+            : `${titled(project.title)}\n\nWhat Hub has read from GitHub stays in the project's history.`,
+          sync ? "Read" : "Remove link",
         ))
       )
         return cancel;

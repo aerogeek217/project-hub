@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, test, vi } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
-import { summary } from "../apps/web/Knowledge";
+import { entryLine } from "../apps/web/Knowledge";
 import type { Project } from "../packages/contracts";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
@@ -98,7 +98,7 @@ test("a catalog that has both opens, takes new work and keeps every row of them 
   try {
     const p = db.get(c.id) as Project;
     expect(p).toEqual(c.all);
-    expect(p.history.filter((e) => e.launch).map(summary)).toEqual(lines);
+    expect(p.history.filter((e) => e.launch).map((e) => entryLine(e, new Map()))).toEqual(lines);
     db.work(
       {
         ...{ projectId: c.id, requestId: uuid(), expectedRevision: p.revision },
@@ -200,7 +200,7 @@ test("a demo that has both opens, and a write leaves them there (B137)", async (
   const demo = await import("../apps/web/catalog");
   const [shown] = await demo.load();
   if (!shown) throw Error("No project");
-  expect(shown.history.filter((e) => e.launch).map(summary)).toEqual(lines);
+  expect(shown.history.filter((e) => e.launch).map((e) => entryLine(e, new Map()))).toEqual(lines);
   expect(await demo.submitWork(shown, issue("Sand the boards"))).toMatchObject({ ok: true });
   const after = JSON.parse(kept.get(key) ?? "");
   expect(after.operations).toEqual(operations);

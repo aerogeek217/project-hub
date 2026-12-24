@@ -11,6 +11,7 @@ import { ownerRows } from "../packages/core/attention";
 import { contextPages } from "../packages/core/context";
 import { fieldsOf, readyToDispatch } from "../packages/core/control";
 import { focus } from "../packages/core/focus";
+import { openCount } from "../packages/core/issuesPage";
 import { agentCounts, landed, moving, needsYou, projectLines } from "../packages/core/now";
 import {
   agentMark,
@@ -21,7 +22,7 @@ import {
   stageText,
 } from "../packages/core/project";
 import { facts, isTop, rollupOf, rollupWords, shownUnder, tasksOf } from "../packages/core/rollup";
-import { openWork, paletteSearch } from "../packages/core/shell";
+import { paletteSearch } from "../packages/core/shell";
 import { portfolioRow } from "../packages/core/table";
 import { agentTasks, isAgentTask } from "../packages/core/tiers";
 import { applyWork, blockedBy, workspace } from "../packages/core/work";
@@ -286,7 +287,7 @@ test("the owner's views count and list the owner's work and roll agent tasks up 
   expect(lines.map((l) => [l.done, l.total, l.needs, l.agents.working])).toEqual([[0, 3, 1, 1]]);
   expect(lines[0]?.next).toMatchObject({ kind: "item", text: "Log readings" });
 
-  // The project page's In work: the issue, never a task, with its tasks for Show agent work.
+  // The project page's In work: the issue, never a task, with its tasks for Show agents' own issues.
   const work = inWork(p, data.areas, ms(0));
   expect(work.map((r) => [r.item.title, r.who, r.done, r.rollup])).toEqual([
     ["Tune resonance", "Builder", 1, rollup],
@@ -304,7 +305,7 @@ test("the owner's views count and list the owner's work and roll agent tasks up 
   expect([row.open, row.waiting, row.agents]).toEqual([4, 0, 1]);
   expect(row.blocked.map((x) => x.title)).toEqual(["Pick knobs"]);
   expect(row.next).toMatchObject({ text: "Log readings" });
-  expect(openWork(p)).toBe(4);
+  expect(openCount(p)).toBe(4);
 });
 
 test("an agent's review closes only the tasks an agent made (B59)", () => {
@@ -339,15 +340,15 @@ test("an agent task in Review says In review, never amber (B59)", () => {
   expect(stageText(check, f.items, undefined, true)).toBe("In review");
   // The owner's own work in Review still waits on the owner.
   expect(chipState(check, f.items)).toBe("waiting");
-  expect(stageText(check, f.items)).toBe("Waiting on you");
+  expect(stageText(check, f.items)).toBe("Waiting for you");
   // A blocked task says so, and a task in work or done says what any work says.
   const waits = { ...check, dependencies: [ids.knobs] };
   expect(stageText(waits, f.items, undefined, true)).toBe("Blocked");
-  expect(stageText(b.item(ids.measure), f.items, undefined, true)).toBe("In work");
+  expect(stageText(b.item(ids.measure), f.items, undefined, true)).toBe("Being worked on");
   expect(stageText(b.item(ids.sketch), f.items, undefined, true)).toBe("Done");
 });
 
-test("an agent task in an agent's review stays hidden until Show agent work is on (B58, B59)", () => {
+test("an agent task in an agent's review stays hidden until Show agents' own issues is on (B58, B59)", () => {
   const { b, ids } = synth();
   // Builder hands its task in Review to Coordinator, another agent, to review.
   b.edit(ids.check, { reviewer: agent("Coordinator") }, { ...builder, min: -1 });
@@ -396,10 +397,10 @@ test("an agent task in an agent's review never reads as a lapsed claim (B58, B59
     expect(agentCounts(rows).lapsed).toBe(0);
     const work = inWork(p, focus(p, rank, at(now)).areas, ms(now));
     expect(work.map((r) => [r.item.title, r.who, r.text, r.wait])).toEqual([
-      ["Tune resonance", "Sam", "In work", false],
+      ["Tune resonance", "Sam", "Being worked on", false],
     ]);
   }
-  // With Show agent work on, it says who reviews it.
+  // With Show agents' own issues on, it says who reviews it.
   expect(stageText(b.item(task), facts(p).items, undefined, true)).toBe("In review by Coordinator");
 });
 
@@ -478,8 +479,8 @@ test("Agents rolls an agent's own tasks up to the owner's work above them (B59)"
   expect(said).toEqual([
     "“Halfway”",
     "“Split into tasks”",
-    "Handed a task to Sam: “Needs an iron”",
-    "Took it",
+    "Handed one of its own issues to Sam: “Needs an iron”",
+    "Started on it",
   ]);
   // A lapsed claim on a task shows the issue as one that stopped, once.
   const later = crewRow([b.p], "Builder", ms(120));
@@ -528,7 +529,7 @@ test("views mark agent tasks, word roll-ups and list the owner's own subtasks (B
     "Log readings",
     "Graph",
   ]);
-  expect(agentMark(b.p, b.item(ids.measure))).toBe("Agent task · Builder");
+  expect(agentMark(b.p, b.item(ids.measure))).toBe("Builder's own issue");
   expect(agentMark(b.p, b.item(ids.log))).toBeNull();
   expect(agentMark(b.p, b.item(ids.tune))).toBeNull();
   // The mark names the agent Hub recorded, not the creator a task names for itself.
@@ -536,10 +537,10 @@ test("views mark agent tasks, word roll-ups and list the owner's own subtasks (B
     { kind: "Subtask", title: "Forged", parent: ids.tune },
     { ...builder, creator: agent("Owner's helper") },
   );
-  expect(agentMark(b.p, b.item(forged))).toBe("Agent task · Builder");
-  expect(rollupWords(rollupOf(b.p, b.item(ids.tune)))).toBe("1 of 7 agent tasks done");
+  expect(agentMark(b.p, b.item(forged))).toBe("Builder's own issue");
+  expect(rollupWords(rollupOf(b.p, b.item(ids.tune)))).toBe("Agents' own issues: 1 of 7 done");
   expect(rollupWords({ done: 2, inWork: 1, blocked: 1, toDo: 1, total: 5 })).toBe(
-    "2 of 5 agent tasks done, 1 blocked",
+    "Agents' own issues: 2 of 5 done, 1 blocked",
   );
   expect(rollupWords(rollupOf(b.p, b.item(ids.docs)))).toBeNull();
 });

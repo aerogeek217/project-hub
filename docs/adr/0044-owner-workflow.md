@@ -61,7 +61,7 @@ The two tiers.
 - **What an agent's step is.** A subtask an agent made, under an issue or subtask, that is no suggestion. Hub goes by who wrote its create entry, so an agent can't pass its step off as the owner's work. Being under a step makes nothing a step: what the owner adds there stays theirs. A step the owner moves under an area becomes the owner's. This is worked out from the history and never stored. Issues agents filed before B59 stay the owner's.
 - **An agent's `issue` goes to triage.** Refusing it would lose findings from agents with an old guide, and filing it under the work they hold would be a guess.
 - **`review` closes a step at once.** Nobody waits for it, and its evidence stays as the note.
-- **Show agent work** is one switch for the whole app and is off at every start. Now, Needs you, Next up, dispatch and the context folder never list steps, whatever it says.
+- **Show agents' own issues** is one switch for the whole app and is off at every start. Now, Needs you, the backlog, dispatch and the context folder never list steps, whatever it says.
 - **Take over** claims the owner's work and not the steps under it. The agent keeps the steps it has claimed and can add no more.
 - **Creating issues with full access stays allowed** outside Hands-on. Refusing it everywhere can't go together with a project without a level working as before.
 

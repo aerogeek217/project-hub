@@ -46,7 +46,6 @@ import {
   decidedWords,
   heldWords,
   stuckWords,
-  triageEntryWords,
 } from "../packages/core/triagePage";
 import { triageSays } from "../packages/core/triageSays";
 import { workspace } from "../packages/core/work";
@@ -65,6 +64,7 @@ import {
   owner,
   refusal,
 } from "./fixtures/requirements";
+import { said } from "./fixtures/said";
 import { descriptions } from "./fixtures/toolTexts";
 
 /*
@@ -1016,13 +1016,13 @@ test("the owner makes an idea of planned work at every level, and only they plan
         answer: { outcome: "park", by: { actor: "Owner" }, note: "Not this year" },
       });
       expect(trailOf(p, id)?.away, what).toBeUndefined();
-      expect(awayWords(item())).toBe("Parked");
+      expect(awayWords(item())).toBe("Kept for later");
       expect(decidedWords(p, id), what).toMatchObject({
-        words: "You parked this.",
+        words: "You kept this for later.",
         note: "Not this year",
       });
       expect(answeredWords(p, item()), what).toBe(
-        "The owner has already parked this, so there is nothing left to decide.",
+        "The owner has already kept this for later, so there's nothing left to decide.",
       );
       expect(decidedByAgents(p, 0), what).toEqual([]);
       expect(decidedRows([p], now), what).toEqual([]);
@@ -1049,7 +1049,7 @@ test("the owner makes an idea of planned work at every level, and only they plan
       expect(trailOf(b.state.p, id)?.answer, what).toEqual(trailOf(p, id)?.answer);
       expect(back().why, what).toBe(triageWords.wasPlanned);
       const last = b.state.p.history.at(-1) as Project["history"][number];
-      expect(triageEntryWords(last, String)).toBe("Put back as an idea");
+      expect(said(last)).toBe("You made this an idea again");
       b.act({ type: "accept", id });
       expect(item(), what).toMatchObject({ suggestion: "accepted", lane: "Next" });
       expect(outOfPlan(b.state.p, item())).toBe(false);
@@ -1265,8 +1265,12 @@ test("what rests on it says so, and counts it no more", () => {
   expect(b.request(asked).resolution).toMatchObject({ outcome: "ended" });
   expect(b.view(need)).toMatchObject({ work: [], others: [id] });
   expect(stranded(b.item(id), items(b)).map((i) => i.id)).toEqual([waits]);
-  expect(stuckWords(p, b.item(id))[0]).toMatch(/^PS-2 waits for this, so it can only go on/);
-  expect(heldWords(p, b.item(part))).toMatch(/is parked, so no agent can work on this until you/);
+  expect(stuckWords(p, b.item(id))[0]).toMatch(
+    /^PS-2 waits for this\. Nobody can work on it until /,
+  );
+  expect(heldWords(p, b.item(part))).toMatch(
+    /is kept for later\. No agent can work on this until you/,
+  );
   // Planned again, all of it counts again.
   b.act({ type: "accept", id });
   expect(b.view(need)).toMatchObject({ work: [id], others: [] });
@@ -1283,8 +1287,8 @@ const sent = (b: Bench, id: string, as: As = asBuilder) =>
 
 test("a plan for a part ends once nobody works on what it is in, and says why", () => {
   const starts: Record<string, [(b: Bench, id: string) => unknown, string]> = {
-    parked: [(b, id) => park(b, id), "You parked PS-1"],
-    "put away": [(b, id) => b.act({ type: "dismiss", id }), "You put PS-1 away"],
+    parked: [(b, id) => park(b, id), "You kept PS-1 for later"],
+    "put away": [(b, id) => b.act({ type: "dismiss", id }), "You dropped PS-1"],
     "moved under something parked": [
       (b, id) => {
         const idea = b.act(issue("A new case", {}, { suggest: "park" }));
@@ -1442,7 +1446,7 @@ test("a parked bug isn't closed with a check, and an agent isn't asked to fix it
   };
   expect(found()).toEqual({ open: [hum, hiss], stays: [] });
   park(b, hiss);
-  expect(found()).toEqual({ open: [hum], stays: [[hiss, "Parked, stays open"]] });
+  expect(found()).toEqual({ open: [hum], stays: [[hiss, "kept for later, stays open"]] });
   // Nor does an agent that reads the work find it among the bugs to fix there.
   const store = await openCatalog(":memory:");
   try {

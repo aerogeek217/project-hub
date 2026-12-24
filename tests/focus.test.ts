@@ -168,10 +168,10 @@ test("Review waits on the person named or you, and an agent's review waits on no
   const item = (id?: string) => items.get(id as string) as never;
   // No reviewer waits on you, so nothing is lost; a person named waits on that person.
   expect(waiting(item(reviews.none))).toBe(true);
-  expect(reviewText(item(reviews.none))).toBe("Waiting on you");
+  expect(reviewText(item(reviews.none))).toBe("Waiting for you");
   expect(reviewerName(item(reviews.none))).toBe("you");
   expect(waiting(item(ids.tune))).toBe(true);
-  expect(reviewText(item(ids.tune))).toBe("Waiting on Alex");
+  expect(reviewText(item(ids.tune))).toBe("Waiting for Alex");
   // An agent reviewer, such as a coordinator, is in review and waits on nobody.
   expect(waiting(item(reviews.agent))).toBe(false);
   expect(inAgentReview(item(reviews.agent))).toBe(true);

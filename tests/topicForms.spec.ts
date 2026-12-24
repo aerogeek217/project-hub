@@ -145,7 +145,7 @@ test("an issue is made once, another is linked, and both lead back to the topic 
   await expect(make.getByLabel("Title")).toHaveValue(question);
   await make.getByLabel("Title").fill("Publish airspeed");
   await make.getByRole("button", { name: "Make issue" }).dblclick();
-  await expect(t).toContainText("You made an issue from this topic: RA-2 · Publish airspeed");
+  await expect(t).toContainText("You made an issue from this topic: RA-2 Publish airspeed");
   await expect(make).toHaveCount(0);
   const work = () => JSON.stringify(hub.list().projects[0]);
   expect(work().match(/"title":"Publish airspeed"/g)).toHaveLength(1);
@@ -156,18 +156,18 @@ test("an issue is made once, another is linked, and both lead back to the topic 
   const link = t.getByRole("form", { name: "Link an issue" });
   await expect(link.getByLabel("Issue").locator("option")).toHaveText([
     "Choose an issue",
-    "RA-1 · Draw the needle",
+    "RA-1 Draw the needle",
   ]);
   await link.getByLabel("Issue").selectOption({ index: 1 });
   await link.getByRole("button", { name: "Link", exact: true }).click();
-  await expect(t).toContainText("You linked RA-1 · Draw the needle");
+  await expect(t).toContainText("You linked RA-1 Draw the needle");
   expect(work()).toBe(before);
 
   // The issue lies over the topic, and leads back to it, from any page.
   await t.getByRole("button", { name: /Publish airspeed/ }).click();
   await fold(page, "Messages");
   const about = issue(page).getByRole("list", { name: "Topics about this" });
-  await expect(about).toContainText("This was made from it · Nobody has answered yet");
+  await expect(about).toContainText("This was made from it. Nobody has answered yet");
   await about.getByRole("button", { name: question }).click();
   await expect(issue(page)).toHaveCount(0);
   await goTo(page, "Issues");

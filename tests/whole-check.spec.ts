@@ -37,7 +37,7 @@ const what = "What went wrong (optional)";
 const moved = (page: Page) => pane(page).locator(".whole-moved");
 /** The part at the top that the owner asked for with Show what changed. */
 const changed = (page: Page) =>
-  pane(page).getByRole("region", { name: "Changed since you read it" });
+  pane(page).getByRole("region", { name: "What changed since you read this" });
 /** The second click of a double-click. */
 const again = (one: Locator) => one.dispatchEvent("click", { detail: 2 });
 const shot = (page: Page, name: string, fullPage = true) =>
@@ -131,7 +131,7 @@ async function meanwhile(page: Page, write: () => void) {
 }
 /** Lets an answer's five seconds pass. */
 async function wait(page: Page) {
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5000);
 }
 
@@ -146,12 +146,12 @@ test("the owner passes a requirement made of three pieces with one answer (B62)"
   await expect(rows(page)).toHaveCount(1);
   await expect(title(page)).toHaveText("Stay in tune for an hour");
   await expect(button(pane(page), "SY-R1")).toBeVisible();
-  await expect(pane(page)).toContainText("Synth · from Builder and Third");
+  await expect(pane(page)).toContainText("Synth, from Builder and Third");
   await expect(pane(page)).toContainText("It holds its pitch from a cold start");
   // Each criterion with what the agents say of it, as their word. Nothing is ticked for the owner.
   await expect(pane(page).locator(".whole-criteria > li")).toHaveText([
-    /A cold start settles within two minutes.*Builder says it's met · SY-1.*Settled after 80 seconds/s,
-    /An hour later it is within three cents.*Third says it's met · SY-2.*Two cents after an hour/s,
+    /A cold start settles within two minutes.*Builder says it's met \(SY-1\).*Settled after 80 seconds/s,
+    /An hour later it is within three cents.*Third says it's met \(SY-2\).*Two cents after an hour/s,
     /Battery and mains sound the same.*Third didn't test this/s,
   ]);
   await expect(pane(page).getByRole("checkbox")).toHaveCount(3);
@@ -162,13 +162,13 @@ test("the owner passes a requirement made of three pieces with one answer (B62)"
   // Each piece folds with its own words, credited to whoever sent it.
   await expect(pane(page)).not.toContainText("Leave it on for an hour");
   await piece(page, "SY-2").locator("summary").first().click();
-  await expect(piece(page, "SY-2")).toContainText("Warm up in the box · Third");
+  await expect(piece(page, "SY-2")).toContainText("Warm up in the box, from Third");
   await expect(piece(page, "SY-2")).toContainText("The heater holds 40 degrees.");
   await expect(piece(page, "SY-2")).toContainText("Leave it on for an hour and play an A.");
   await shot(page, "three-open");
 
   await press(pane(page), "Approve");
-  await expect(bar(page)).toContainText("SY-R1 approved. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("You approved SY-R1. Hub saves this in 5 seconds.");
   await expect(waits(page)).toHaveText("Empty");
   await press(bar(page), "Undo");
   await expect(button(pane(page), "Approve")).toBeEnabled();
@@ -179,8 +179,8 @@ test("the owner passes a requirement made of three pieces with one answer (B62)"
 
   await press(pane(page), "Approve");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-R1 is verified. SY-1, SY-2 and SY-3 are closed.");
-  await expect(inbox(page)).toContainText("You have answered everything");
+  await expect(bar(page)).toContainText("SY-R1 is met. SY-1, SY-2 and SY-3 are closed.");
+  await expect(inbox(page)).toContainText("You've answered everything");
   expect(d.sent).toEqual([
     {
       type: "verify",
@@ -192,7 +192,7 @@ test("the owner passes a requirement made of three pieces with one answer (B62)"
   // The desktop wrote it a minute later than it is here, so let that pass.
   await page.clock.runFor(90_000);
   await openProject(page);
-  await expect(await openPart(page, "Requirements")).toContainText("1 of 1 verified");
+  await expect(await openPart(page, "Requirements")).toContainText("1 of 1 met");
   // They checked all of it, so Agents has nothing to look at.
   await overview(page);
   await expect(lineOf(page, "Closed without your check")).toHaveCount(0);
@@ -235,7 +235,7 @@ test("after one requirement the next comes up with its own check (B62)", async (
   await expect(rows(page)).toBeFocused();
   await press(pane(page), "Approve");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-R2 is verified.");
+  await expect(bar(page)).toContainText("SY-R2 is met.");
   expect(d.sent.map((one) => one.type)).toEqual(["verify", "verify"]);
 });
 
@@ -262,7 +262,7 @@ test("the owner says what isn't met, and only the piece it is about goes back (B
   await expect(back("SY-2")).toBeChecked();
   await expect(back("SY-3")).not.toBeChecked();
   await expect(pane(page)).toContainText(
-    "Sends SY-2 back to Third and files a bug. SY-1 and SY-3 are accepted.",
+    "SY-2 goes back to Third, and Hub adds a bug for it. SY-1 and SY-3 are approved.",
   );
   await expect(pane(page).getByLabel("Bug title")).toHaveValue(
     "Not met: An hour later it is within three cents",
@@ -274,17 +274,17 @@ test("the owner says what isn't met, and only the piece it is about goes back (B
   await expect(back("SY-3")).not.toBeChecked();
   await page.keyboard.press("Space");
   await expect(back("SY-3")).toBeChecked();
-  await expect(pane(page)).toContainText("Sends SY-2 and SY-3 back and files a bug.");
+  await expect(pane(page)).toContainText("SY-2 and SY-3 go back, and Hub adds a bug for them.");
   await pane(page).getByLabel(what).fill("It was flat after an hour");
   await expect(pane(page).getByLabel("Bug title")).toHaveValue("It was flat after an hour");
   expect(await strays(inbox(page))).toEqual([]);
   await shot(page, "fail");
 
   await press(pane(page), "Send back");
-  await expect(bar(page)).toContainText("SY-R1 sent back. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("You sent back SY-R1. Hub saves this in 5 seconds.");
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText(
-    "SY-R1 isn't met. SY-2 and SY-3 are back in Doing, with bug SY-4. SY-1 is closed.",
+    "SY-R1 isn't met. SY-2 and SY-3 are back to be worked on, with bug SY-4. SY-1 is closed.",
   );
   expect(d.sent).toEqual([
     {
@@ -336,7 +336,9 @@ test("text that changes while the owner reads is said, shown on request, and los
   await expect(title(page)).toHaveText("Stay in tune for two hours");
   await expect(pane(page)).toContainText("Third says the earlier text is met");
   // The differences stand once. The sentence about the work stays without a list of its own.
-  await expect(pane(page)).toContainText("You changed this after SY-1, SY-2 and SY-3 were sent");
+  await expect(pane(page)).toContainText(
+    "You changed this after SY-1, SY-2 and SY-3 were finished",
+  );
   await expect(pane(page).getByText("What you changed", { exact: true })).toHaveCount(0);
   await expect(unmet(page, "Battery and mains sound the same")).toBeChecked();
   await expect(note).toHaveValue("Mains hums");
@@ -358,7 +360,7 @@ test("an answer to text that moved is refused, says why, and is ready to give ag
   await expect(ups).toBeFocused();
   await ups.fill("Print the tuning card");
   await press(pane(page), "Approve and add follow-up");
-  await expect(bar(page)).toContainText("SY-R1 approved. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("You approved SY-R1. Hub saves this in 5 seconds.");
   // Written in another window, which this one hasn't heard of.
   d.rewrite(tune, { criteria: [{ n: 1 }, { n: 2 }] });
   await page.clock.runFor(5000);
@@ -373,7 +375,7 @@ test("an answer to text that moved is refused, says why, and is ready to give ag
   await expect(ups).toHaveValue("Print the tuning card");
   await press(pane(page), "Approve and add follow-up");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  await expect(bar(page)).toContainText("SY-R1 is met.");
   await expect(bar(page)).toContainText("1 follow-up added.");
 });
 
@@ -386,12 +388,14 @@ test("a lost reply says so, and the answer is made once (B62)", async ({ page })
   d.refuse.push({ ok: false, reason: "storage" });
   await press(pane(page), "Approve");
   await wait(page);
-  await expect(bar(page)).toContainText("Couldn't confirm your answer was saved.");
+  await expect(bar(page)).toContainText(
+    "Hub can't tell whether your answer was saved. It's still here, so try again.",
+  );
   await expect(button(pane(page), "Approve")).toBeEnabled();
   // Written this time, but the answer to it is lost: Hub looks before it says anything.
   d.lost = 1;
   await press(bar(page), "Try again");
-  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  await expect(bar(page)).toContainText("SY-R1 is met.");
   expect(d.sent).toHaveLength(1);
 });
 
@@ -425,10 +429,10 @@ test("an agent's late link holds back the whole, and each piece can still be che
   await shot(page, "held-back");
   await press(pane(page), "Check only SY-2");
   await expect(title(page)).toHaveText("Warm up in the box");
-  await expect(pane(page)).toContainText("Part of SY-R1, 3 of 4 pieces done.");
+  await expect(pane(page)).toContainText("Part of SY-R1, 3 of 4 issues built.");
   await press(pane(page), "Approve");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-2 approved and closed.");
+  await expect(bar(page)).toContainText("SY-2 is approved and closed.");
   expect(d.sent.map((one) => one.type)).toEqual(["close"]);
 });
 
@@ -441,7 +445,7 @@ test("a piece the owner is on stays when the last ones arrive, with a way to the
   d.send(shield, "Builder", -20, { changed: "The case is lined." });
   await open(page, d);
   await openRow(page, "Shield it");
-  await expect(pane(page)).toContainText("Part of SY-R1, 1 of 2 pieces done.");
+  await expect(pane(page)).toContainText("Part of SY-R1, 1 of 2 issues built.");
   await press(pane(page), "Send back…");
   const note = pane(page).getByLabel("What went wrong");
   await note.fill("It hums");
@@ -451,9 +455,9 @@ test("a piece the owner is on stays when the last ones arrive, with a way to the
   await expect(title(page)).toHaveText("Shield it");
   await expect(note).toBeFocused();
   await expect(note).toHaveValue("It hums");
-  await expect(pane(page)).toContainText("Part of SY-R1, 2 of 2 pieces done.");
+  await expect(pane(page)).toContainText("Part of SY-R1, 2 of 2 issues built.");
   await shot(page, "piece-of-whole");
-  await press(pane(page), "Check it whole");
+  await press(pane(page), "Check all of it");
   await expect(title(page)).toHaveText("Quiet when idle");
   // With one criterion, that is what fails. What they wrote came along.
   await press(pane(page), "Send back…");
@@ -495,7 +499,7 @@ test("a new round while the owner is on the last one is said, and only their not
   await unmet(page, "A week switched off").check();
   await pane(page).getByLabel(what).fill("Dead in three days");
   await meanwhile(page, () => d.send(sleep, "Builder", 1, { changed: "It sleeps deeper." }));
-  await expect(pane(page)).toContainText("Builder sent SY-2 for review again. Your note is kept.");
+  await expect(pane(page)).toContainText("Builder finished SY-2 again. Your note is kept.");
   await expect(title(page)).toBeFocused();
   await press(pane(page), "Open the new check");
   await expect(pane(page)).toContainText("It sleeps deeper.");
@@ -523,7 +527,7 @@ test("a new round that came while the owner was elsewhere takes no old tick (B62
   await expect(title(page)).toHaveText("Stay in tune for an hour");
   await meanwhile(page, () => d.send(sleep, "Builder", 1, { changed: "It sleeps deeper." }));
   await openRow(page, "Last a day on one charge");
-  await expect(changed(page)).toContainText("Builder sent SY-5 for review again.");
+  await expect(changed(page)).toContainText("Builder finished SY-5 again.");
   await expect(changed(page)).toContainText("What you ticked is cleared");
   await expect(unmet(page, "A week switched off")).not.toBeChecked();
   await expect(button(pane(page), "Approve")).toBeEnabled();
@@ -545,7 +549,7 @@ test("what the owner ticked goes along when the first requirement leaves the che
   await expect(moved(page)).toHaveText("Coordinator linked SY-2 to SY-R1, and it isn't done yet.");
   // An agent's link keeps nobody from a Fail, and the page says what that leaves.
   await expect(button(pane(page), "Send back")).toBeEnabled();
-  await expect(pane(page)).toContainText("Sends SY-1 back to Builder and files a bug.");
+  await expect(pane(page)).toContainText("SY-1 goes back to Builder, and Hub adds a bug for it.");
   await press(pane(page), "Show what changed");
   await expect(title(page)).toHaveText("Quiet when idle");
   await expect(pane(page).getByLabel("What went wrong")).toHaveValue("It hums");
@@ -575,24 +579,24 @@ test("a check that splits keeps each half's ticks, and says where the note went 
   const note = pane(page).getByLabel("What went wrong");
   await note.fill("Flat, and it hums");
   await meanwhile(page, () => d.unlink(trim, quiet));
-  await expect(moved(page)).toHaveText("SY-1 no longer counts for SY-R2.");
+  await expect(moved(page)).toHaveText("SY-1 isn't part of SY-R2 any more.");
   await press(pane(page), "Show what changed");
-  await expect(changed(page)).toContainText("Some of what you ticked went with SY-R2.");
+  await expect(changed(page)).toContainText("Some of what you ticked is with SY-R2 now.");
   await expect(unmet(page, "All day")).toBeChecked();
   await expect(note).toHaveValue("Flat, and it hums");
   await openRow(page, "Quiet when idle");
-  await expect(changed(page)).toContainText("What you wrote went with SY-R1.");
+  await expect(changed(page)).toContainText("What you wrote is with SY-R1 now.");
   await expect(unmet(page, "No hum")).toBeChecked();
   await expect(note).toHaveValue("");
   expect(await strays(pane(page))).toEqual([]);
   // Words of its own take the place of the line, which stays where it is until they are done here.
   await note.fill("It hums");
-  await expect(changed(page)).toContainText("What you wrote went with SY-R1.");
+  await expect(changed(page)).toContainText("What you wrote is with SY-R1 now.");
   await openRow(page, "Stay in tune");
   await expect(note).toHaveValue("Flat, and it hums");
   await openRow(page, "Quiet when idle");
   await expect(note).toHaveValue("It hums");
-  await expect(pane(page)).not.toContainText("went with");
+  await expect(pane(page)).not.toContainText(/(ticked|wrote) is with/);
   await expect(unmet(page, "No hum")).toBeChecked();
 });
 
@@ -616,8 +620,8 @@ test("an answer taken back after its check split leaves each half its tick (B62)
   await note.fill("Flat, and it hums");
   // The five seconds go by only as the test says.
   await page.clock.pauseAt(new Date(at.getTime() + 60_000));
-  await press(pane(page), "File a bug");
-  await expect(bar(page)).toContainText("SY-R1 and SY-R2 aren't met. Saving in 5 seconds.");
+  await press(pane(page), "Add a bug");
+  await expect(bar(page)).toContainText("SY-R1 and SY-R2 aren't met. Hub saves this in 5 seconds.");
   d.unlink(trim, quiet);
   await page.evaluate(() => (window as unknown as { changed: () => void }).changed());
   await page.clock.runFor(4500);
@@ -625,12 +629,12 @@ test("an answer taken back after its check split leaves each half its tick (B62)
   await expect(row(page, "Stay in tune")).toHaveCount(0);
   await press(bar(page), "Undo");
   await expect(title(page)).toHaveText("Stay in tune");
-  await expect(changed(page)).toContainText("Some of what you ticked went with SY-R2.");
+  await expect(changed(page)).toContainText("Some of what you ticked is with SY-R2 now.");
   await expect(unmet(page, "All day")).toBeChecked();
   await note.fill("Flat, and it hums a lot");
   await openRow(page, "Quiet when idle");
   await expect(unmet(page, "No hum")).toBeChecked();
-  await expect(changed(page)).toContainText("What you wrote went with SY-R1.");
+  await expect(changed(page)).toContainText("What you wrote is with SY-R1 now.");
   await openRow(page, "Stay in tune");
   await expect(unmet(page, "All day")).toBeChecked();
   await expect(note).toHaveValue("Flat, and it hums a lot");
@@ -655,19 +659,21 @@ test("an answer that isn't saved after its check split says at once what went wh
   await unmet(page, "No hum").check();
   await pane(page).getByLabel("What went wrong").fill("Flat, and it hums");
   await page.clock.pauseAt(new Date(at.getTime() + 60_000));
-  await press(pane(page), "File a bug");
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await press(pane(page), "Add a bug");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   d.unlink(trim, quiet);
   await page.evaluate(() => (window as unknown as { changed: () => void }).changed());
   await page.clock.runFor(4500);
   await expect(row(page, "Stay in tune")).toHaveCount(0);
   d.refuse.push({ ok: false, reason: "storage" });
   await page.clock.runFor(1000);
-  await expect(bar(page)).toContainText("Couldn't confirm your answer was saved.");
+  await expect(bar(page)).toContainText(
+    "Hub can't tell whether your answer was saved. It's still here, so try again.",
+  );
   // It is theirs to say again, so nothing waits for the first letter typed here.
   await openRow(page, "Stay in tune");
   await expect(unmet(page, "No hum")).toHaveCount(0);
-  await expect(changed(page)).toContainText("Some of what you ticked went with SY-R2.");
+  await expect(changed(page)).toContainText("Some of what you ticked is with SY-R2 now.");
   await expect(unmet(page, "All day")).toBeChecked();
   await openRow(page, "Quiet when idle");
   await expect(unmet(page, "No hum")).toBeChecked();
@@ -694,7 +700,7 @@ test("nothing fails that the owner didn't say, when what they ticked leaves the 
   await shot(page, "cleared");
   await press(pane(page), "Approve");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  await expect(bar(page)).toContainText("SY-R1 is met.");
   expect(d.sent).toMatchObject([{ type: "verify", requirements: [{ id: tune, met: true }] }]);
 });
 
@@ -705,13 +711,13 @@ test("a whole answered right after one of its pieces waits for that, and says so
   const { checks } = d.three();
   await open(page, d);
   await page.keyboard.press("Control+k");
-  await page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox").fill("sy-1");
+  await page.getByRole("dialog", { name: "Search" }).getByRole("combobox").fill("sy-1");
   await page.keyboard.press("Enter");
-  await fold(page, "Requests and checks");
+  await fold(page, "Questions and checks");
   const inspector = issue(page);
   await press(inspector, "Approve");
-  await expect(bar(page)).toContainText("SY-1 approved. Saving in 5 seconds.");
-  await press(inspector, "Check it whole");
+  await expect(bar(page)).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
+  await press(inspector, "Check all of it");
   await expect(title(page)).toHaveText("Stay in tune for an hour");
   await press(pane(page), "Approve");
   await expect(pane(page).getByRole("alert")).toHaveText(
@@ -726,7 +732,7 @@ test("a whole answered right after one of its pieces waits for that, and says so
   await expect(changed(page)).toContainText("SY-1 was already checked.");
   await press(pane(page), "Approve");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  await expect(bar(page)).toContainText("SY-R1 is met.");
   expect(d.sent).toMatchObject([{ type: "close" }, { type: "verify", requests: checks.slice(1) }]);
 });
 
@@ -737,16 +743,16 @@ test("what goes out with a piece isn't in its whole, until the owner takes it ba
   d.three();
   await open(page, d);
   await page.keyboard.press("Control+k");
-  await page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox").fill("sy-1");
+  await page.getByRole("dialog", { name: "Search" }).getByRole("combobox").fill("sy-1");
   await page.keyboard.press("Enter");
-  await fold(page, "Requests and checks");
+  await fold(page, "Questions and checks");
   const inspector = issue(page);
   const ups = (scope: Locator) => scope.getByRole("textbox", { name: "Follow-ups, one per line" });
   await press(inspector, "Approve with follow-ups…");
   await ups(inspector).fill("Sand the edge");
   await press(inspector, "Approve and add follow-up");
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
-  await press(inspector, "Check it whole");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
+  await press(inspector, "Check all of it");
   await press(pane(page), "Approve with follow-ups…");
   await expect(ups(pane(page))).toHaveValue("");
   // Taken back, it is theirs again, on the page they are on.
@@ -766,7 +772,7 @@ test("work that no longer counts for the requirement is said before the answer (
   await open(page, d);
   await openRow(page, "Stay in tune for an hour");
   await meanwhile(page, () => d.unlink(log, tune));
-  await expect(moved(page)).toHaveText("SY-3 no longer counts for SY-R1.");
+  await expect(moved(page)).toHaveText("SY-3 isn't part of SY-R1 any more.");
   await expect(button(pane(page), "Approve")).toBeDisabled();
   await expect(button(pane(page), "Send back…")).toBeDisabled();
   await expect(button(pane(page), "Check only SY-3")).toBeVisible();
@@ -775,7 +781,7 @@ test("work that no longer counts for the requirement is said before the answer (
   await expect(piece(page, "SY-3")).toHaveCount(0);
   await press(pane(page), "Approve");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  await expect(bar(page)).toContainText("SY-R1 is met.");
   expect(d.sent).toMatchObject([{ requests: checks.slice(0, 2) }]);
 });
 
@@ -795,7 +801,7 @@ test("a bug that is reopened under the owner's eyes leaves a way on (B62)", asyn
   await expect(pane(page).locator(".whole-moved")).toHaveCount(0);
   await press(pane(page), "Approve");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  await expect(bar(page)).toContainText("SY-R1 is met.");
   expect(d.sent).toMatchObject([{ type: "verify", closes: [bug] }]);
 });
 
@@ -812,18 +818,18 @@ test("a bug the requirement doesn't wait for is said as well when it is opened a
   await open(page, d);
   await openRow(page, "Stay in tune");
   const bugs = pane(page).getByRole("group", { name: "Bugs from your last check" });
-  await expect(bugs).toContainText("SY-2 It drifts · Fixed");
+  await expect(bugs).toContainText("SY-2 It drifts: fixed");
   await meanwhile(page, () => d.move(bug, "Doing", 1));
   // It stays as they read it, and a Pass waits until they have seen what it closes now.
   await expect(moved(page)).toHaveText("SY-2 is open again.");
-  await expect(bugs).toContainText("SY-2 It drifts · Fixed");
+  await expect(bugs).toContainText("SY-2 It drifts: fixed");
   await expect(button(pane(page), "Approve")).toBeDisabled();
   await press(pane(page), "Show what changed");
   await expect(changed(page)).toContainText("SY-2 is open again.");
   await expect(bugs.getByRole("checkbox", { name: /^Close SY-2 too/ })).toBeChecked();
   await press(pane(page), "Approve");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  await expect(bar(page)).toContainText("SY-R1 is met.");
   expect(d.sent).toMatchObject([{ type: "verify", closes: [bug] }]);
 });
 
@@ -842,12 +848,12 @@ test("a correction and a proposed change are said, and stop nothing (B62)", asyn
     /Title.*Before.*Stay in tune for an hour.*Now.*Stays in tune for an hour/s,
   );
   await meanwhile(page, () => d.propose({ title: "Stay in tune all day" }, "Asked for", tune, 2));
-  await expect(moved(page)).toHaveText("Builder proposes a change to SY-R1.");
+  await expect(moved(page)).toHaveText("Builder suggested a change to SY-R1.");
   await expect(button(pane(page), "Approve")).toBeEnabled();
   await press(pane(page), "Show what changed");
   const proposal = pane(page).locator(".whole-proposal");
   await expect(proposal).toContainText(
-    "Builder proposes a change to this. You check it as it reads here.",
+    "Builder suggested a change to this. What you check is the text you see here.",
   );
   expect(await strays(pane(page))).toEqual([]);
   await shot(page, "proposal");
@@ -962,7 +968,7 @@ test("a problem reported on a piece is read before the Pass that would close it 
   await openRow(page, "Stay in tune for an hour");
   // While the Pass waits its five seconds.
   await press(pane(page), "Approve");
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   d.trouble(warm, "Third");
   await wait(page);
   await expect(bar(page)).toContainText(
@@ -970,19 +976,23 @@ test("a problem reported on a piece is read before the Pass that would close it 
   );
   await expect(button(bar(page), "Try again")).toHaveCount(0);
   await press(bar(page), "Read it again");
-  const told = "SY-2: An agent task under it reported failed tests.";
+  const told = "SY-2: An agent's own issue under it reported failed tests.";
   await expect(pane(page)).toContainText(told);
-  await expect(pane(page)).toContainText("Changed since you read it");
+  await expect(pane(page)).toContainText("What changed since you read this");
   // And while they have it open.
   await meanwhile(page, () => d.trouble(trim, "Builder", 3));
-  await expect(moved(page)).toContainText("SY-1: An agent task under it reported failed tests.");
+  await expect(moved(page)).toContainText(
+    "SY-1: An agent's own issue under it reported failed tests.",
+  );
   await expect(pane(page).locator(".req-concerns")).toHaveText(told);
   await expect(button(pane(page), "Approve")).toHaveAttribute("aria-disabled", "true");
   await press(pane(page), "Show what changed");
-  await expect(changed(page)).toContainText("SY-1: An agent task under it reported failed tests.");
+  await expect(changed(page)).toContainText(
+    "SY-1: An agent's own issue under it reported failed tests.",
+  );
   await press(pane(page), "Approve");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  await expect(bar(page)).toContainText("SY-R1 is met.");
   // The first one got there too late, and was turned down.
   expect(d.sent.at(-1)).toMatchObject({ type: "verify", requirements: [{ id: tune, met: true }] });
   expect(d.sent).toHaveLength(2);
@@ -1000,14 +1010,14 @@ test("a problem reported on work is read before its Pass, on its own page and on
   const ups = pane(page).getByLabel("Follow-ups, one per line");
   await ups.fill("Sand the edge");
   await press(pane(page), "Approve and add follow-up");
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   d.trouble(jack, "Third");
   await wait(page);
   await expect(bar(page)).toContainText(
     "Third reported a problem with SY-1 in the meantime, so your answer wasn't saved. What you wrote is kept.",
   );
   await press(bar(page), "Read it again");
-  await expect(changed(page)).toContainText("An agent task under it reported failed tests.");
+  await expect(changed(page)).toContainText("An agent's own issue under it reported failed tests.");
   await expect(ups).toHaveValue("Sand the edge");
   await shot(page, "problem");
   // Another one arrives under their hands. What they read stays, and so does the focus.
@@ -1015,34 +1025,36 @@ test("a problem reported on work is read before its Pass, on its own page and on
   await expect(add).toHaveAttribute("aria-disabled", "false");
   await add.focus();
   await meanwhile(page, () => d.trouble(jack, "Builder", 3));
-  const news = "Agent tasks under it reported failed tests.";
+  const news = "Agents' own issues under it reported failed tests.";
   await expect(add).toBeFocused();
   await expect(add).toHaveAccessibleDescription(news);
-  await expect(changed(page)).toContainText("An agent task under it reported failed tests.");
+  await expect(changed(page)).toContainText("An agent's own issue under it reported failed tests.");
   await shot(page, "problem-comes");
   await page.keyboard.press("Enter");
-  await expect(bar(page)).not.toContainText("Saving in 5 seconds.");
+  await expect(bar(page)).not.toContainText("Hub saves this in 5 seconds.");
   await press(pane(page), "Show what changed");
   await expect(changed(page)).toContainText(news);
   await expect(
-    changed(page).getByRole("heading", { name: "Changed since you read it" }),
+    changed(page).getByRole("heading", { name: "What changed since you read this" }),
   ).toBeFocused();
   await expect(button(pane(page), "Show what changed")).toHaveCount(0);
 
   // An item's page doesn't look for news by itself, and the answer finds out all the same.
   await press(pane(page), "SY-1");
-  await fold(page, "Requests and checks");
-  const item = page.getByRole("region", { name: "Requests on this item" });
+  await fold(page, "Questions and checks");
+  const item = page.getByRole("region", { name: "Questions and checks" });
   await expect(item).toContainText(news);
   d.trouble(jack, "Fourth", 6);
   await press(item, "Approve and add follow-up");
   await wait(page);
   await expect(bar(page)).toContainText("Fourth reported a problem with SY-1 in the meantime");
   await press(item, "Show what changed");
-  await expect(item.getByRole("heading", { name: "Changed since you read it" })).toBeFocused();
+  await expect(
+    item.getByRole("heading", { name: "What changed since you read this" }),
+  ).toBeFocused();
   await press(item, "Approve and add follow-up");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-1 approved and closed. 1 follow-up added.");
+  await expect(bar(page)).toContainText("SY-1 is approved and closed. 1 follow-up added.");
   expect(d.sent.at(-1)).toMatchObject({ type: "close", id: jack, request });
 });
 
@@ -1064,11 +1076,11 @@ test("the second click of a double-click answers nothing and takes nothing back 
   await again(button(pane(page), "Approve"));
   await expect(bar(page)).toHaveCount(0);
   await button(pane(page), "Approve").dblclick();
-  await expect(bar(page)).toContainText("SY-R3 approved. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("You approved SY-R3. Hub saves this in 5 seconds.");
   await again(button(bar(page), "Undo"));
-  await expect(bar(page)).toContainText("SY-R3 approved.");
+  await expect(bar(page)).toContainText("You approved SY-R3.");
   await page.clock.runFor(5000);
-  await expect(bar(page)).toContainText("SY-R3 is verified.");
+  await expect(bar(page)).toContainText("SY-R3 is met.");
   expect(d.sent).toHaveLength(1);
 });
 
@@ -1086,23 +1098,23 @@ test("requirements that share work are checked together, each by itself (B62)", 
   d.send(shield, "Third", -20);
   await open(page, d);
   await openRow(page, "Stay in tune and 1 more");
-  await expect(title(page)).toHaveText("2 requirements that share their work");
+  await expect(title(page)).toHaveText("2 requirements you can check together");
   for (const key of ["SY-R1", "H33"]) await expect(button(pane(page), key)).toBeVisible();
   await expect(pane(page).getByRole("region", { name: "SY-R1 Stay in tune" })).toBeVisible();
   // What the same work counts toward and this doesn't ask about is said.
-  await expect(pane(page)).toContainText("Part of SY-R3, 1 of 2 pieces done.");
+  await expect(pane(page)).toContainText("Part of SY-R3, 1 of 2 issues built.");
   // One without criteria has a box of its own, and then a note says what is wrong.
   await unmet(page, "Quiet when idle").check();
   await expect(pane(page)).toContainText("Say what went wrong first.");
   await expect(button(pane(page), "Send back")).toBeDisabled();
   await pane(page).getByLabel("What went wrong").fill("It hums");
   await goesBack(page).getByRole("checkbox", { name: "SY-2" }).check();
-  await expect(pane(page)).toContainText("Sends SY-2 back to Third and files a bug.");
+  await expect(pane(page)).toContainText("SY-2 goes back to Third, and Hub adds a bug for it.");
   await shot(page, "two-requirements");
   await press(pane(page), "Send back");
   await wait(page);
   await expect(bar(page)).toContainText("H33 isn't met.");
-  await expect(bar(page)).toContainText("SY-R1 is verified.");
+  await expect(bar(page)).toContainText("SY-R1 is met.");
 });
 
 test("what one check has no room for is said, and has its own way (B62)", async ({ page }) => {
@@ -1117,18 +1129,18 @@ test("what one check has no room for is said, and has its own way (B62)", async 
   await openRow(page, "Pack part 1");
   // The pane says why each piece is asked about by itself.
   await expect(pane(page)).toContainText(
-    "Part of SY-R1, 11 of 11 pieces done. It doesn't fit in one check, so each piece has its own.",
+    "Part of SY-R1, 11 of 11 issues built. That's too much for one check, so each issue has its own.",
   );
   await expect(button(pane(page), "Approve")).toBeEnabled();
   await rows(page).last().click();
-  await expect(title(page)).toHaveText("4 requirements that share their work");
+  await expect(title(page)).toHaveText("4 requirements you can check together");
   await expect(pane(page)).toContainText(
     "Also part of SY-R6. One check covers up to 4 requirements, so check SY-R6 on its page after this.",
   );
   await shot(page, "no-room");
   await press(pane(page), "Approve");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-R2, SY-R3, SY-R4 and SY-R5 are verified.");
+  await expect(bar(page)).toContainText("SY-R2, SY-R3, SY-R4 and SY-R5 are met.");
 });
 
 test("a whole check works by keyboard at 360 pixels, with the focus always in sight (B62)", async ({
@@ -1332,7 +1344,7 @@ for (const [width, height] of [
     await shot(page, `forty-${width}`, false);
     // With the form open there is more to say, and the buttons still stay where they are.
     await unmet(page, "An hour later it is within three cents").check();
-    await expect(pane(page)).toContainText("Sends SY-2 back to Third and files a bug.");
+    await expect(pane(page)).toContainText("SY-2 goes back to Third, and Hub adds a bug for it.");
     await clear(page);
     expect(await tall()).toBeLessThanOrEqual(0.5);
     for (const name of ["Send back", "Cancel"])
@@ -1353,7 +1365,7 @@ test("the note stays in sight when an earlier answer turns out not to be saved (
   await openRow(page, "Stay in tune for an hour");
   d.refuse.push({ ok: false, reason: "storage" });
   await press(pane(page), "Approve");
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await openRow(page, "Last a day on one charge");
   await unmet(page, "A week switched off").check();
   const note = pane(page).getByLabel(what);
@@ -1361,7 +1373,9 @@ test("the note stays in sight when an earlier answer turns out not to be saved (
   await page.keyboard.type("Dead in three days");
   await clear(page);
   await page.clock.runFor(5000);
-  await expect(bar(page)).toContainText("Couldn't confirm your answer was saved.");
+  await expect(bar(page)).toContainText(
+    "Hub can't tell whether your answer was saved. It's still here, so try again.",
+  );
   await expect(note).toBeFocused();
   await clear(page);
   await expect(note).toHaveValue("Dead in three days");
@@ -1429,9 +1443,9 @@ test("the Inbox shows checks and proposals, and Agents what came of them (B62)",
   await open(page, d);
   await expectNeedYou(page, 3);
   await expect(rows(page)).toHaveText([
-    /Review.*Stay in tune for an hour.*Synth/s,
+    /Check.*Stay in tune for an hour.*Synth/s,
     /Decide.*New requirement: Start below freezing.*Synth/s,
-    /Review.*Sleep when idle.*Synth/s,
+    /Check.*Sleep when idle.*Synth/s,
   ]);
   expect(await strays(view(page))).toEqual([]);
   // A proposal is read and answered here, with the agent's reason as it wrote it.
@@ -1442,8 +1456,8 @@ test("the Inbox shows checks and proposals, and Agents what came of them (B62)",
 
   await openProject(page);
   const wants = await openPart(page, "Requirements");
-  await button(wants, "Show 1 finished or set aside").click();
-  await expect(wants).toContainText(/SY-R2.*Quiet when idle.*Verified/s);
+  await button(wants, "Show 1 finished, dropped or kept for later").click();
+  await expect(wants).toContainText(/SY-R2.*Quiet when idle.*Met/s);
   await goTo(page, "Agents");
   await openAgent(page, "Builder");
   expect(await strays(view(page))).toEqual([]);
@@ -1461,14 +1475,14 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   d.need("Quiet when idle", { ref: "H33" });
   const extra = d.issue("Calibrate it");
   await open(page, d);
-  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const palette = page.getByRole("dialog", { name: "Search" });
   const find = async (query: string) => {
     await page.keyboard.press("Control+k");
     await palette.getByRole("combobox").fill(query);
   };
   await find("h33");
   await expect(palette.getByRole("option").first()).toHaveText(
-    /H33 Quiet when idle\s*Requirement · Synth · Accepted/,
+    /H33 Quiet when idle\s*Requirement in Synth: Not started yet/,
   );
   await palette.getByRole("combobox").fill("stay tune");
   await page.keyboard.press("Enter");
@@ -1477,28 +1491,28 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   // An item says which it is for, and leads there. Its own check has a way to the whole.
   await find("sy-1");
   await page.keyboard.press("Enter");
-  await fold(page, "Requests and checks");
+  await fold(page, "Questions and checks");
   await fold(page, "Details");
   const inspector = issue(page);
   await expect(inspector).toContainText("For SY-R1 Stay in tune for an hour");
-  await expect(inspector).toContainText("Part of SY-R1, 3 of 3 pieces done.");
+  await expect(inspector).toContainText("Part of SY-R1, 3 of 3 issues built.");
   // While the whole can be checked, that is the main button.
   const green = "rgb(21, 87, 71)";
-  await expect(button(inspector, "Check it whole")).toHaveCSS("background-color", green);
+  await expect(button(inspector, "Check all of it")).toHaveCSS("background-color", green);
   await expect(button(inspector, "Approve")).not.toHaveCSS("background-color", green);
   await shot(page, "issue-panel");
-  await press(inspector, "Check it whole");
+  await press(inspector, "Check all of it");
   await expect(title(page)).toHaveText("Stay in tune for an hour");
   await page.keyboard.press("Escape");
-  await expect(button(inspector, "Check it whole")).toBeFocused();
+  await expect(button(inspector, "Check all of it")).toBeFocused();
   // With more work to come it can't, and the piece's own Pass is the main one again.
   await goTo(page, "Inbox");
   await meanwhile(page, () => d.link(extra, tune, "Coordinator", 1));
   await find("sy-1");
   await page.keyboard.press("Enter");
-  await fold(page, "Requests and checks");
+  await fold(page, "Questions and checks");
   await expect(button(inspector, "Open SY-R1")).toBeVisible();
-  await expect(button(inspector, "Check it whole")).toHaveCount(0);
+  await expect(button(inspector, "Check all of it")).toHaveCount(0);
   await expect(button(inspector, "Approve")).toHaveCSS("background-color", green);
 
   // A new item can be for one from the start.
@@ -1507,7 +1521,7 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   await form.getByLabel("Title", { exact: true }).fill("Print the tuning card");
   await moreFields(page);
   await form.getByRole("checkbox", { name: "SY-R1 Stay in tune for an hour" }).check();
-  await press(form, "Save item");
+  await press(form, "Save");
   await expect(form).toHaveCount(0);
   expect(d.sent.at(-1)).toMatchObject({ type: "create", cites: [tune] });
   expect(trim).toBeTruthy();
@@ -1523,7 +1537,7 @@ test("a new item finds the requirement it is for among many (B62)", async ({ pag
   const form = issue(page).locator(".work-form");
   await form.getByLabel("Title", { exact: true }).fill("Print the tuning card");
   await moreFields(page);
-  const list = form.getByRole("group", { name: "Requirements it is for" });
+  const list = form.getByRole("group", { name: "Requirements this is for" });
   await expect(list.getByRole("checkbox")).toHaveCount(13);
   const find = list.getByRole("searchbox", { name: "Find a requirement" });
   await find.fill("tune h33");
@@ -1536,10 +1550,10 @@ test("a new item finds the requirement it is for among many (B62)", async ({ pag
   await expect(form).toBeVisible();
   await list.getByRole("checkbox", { name: "SY-R12 Promise 12" }).check();
   await find.fill("nothing like it");
-  await expect(list).toContainText("No requirement says that.");
+  await expect(list).toContainText("No requirement matches.");
   await expect(list.getByRole("checkbox")).toHaveCount(2);
   await shot(page, "find-requirement");
-  await press(form, "Save item");
+  await press(form, "Save");
   await expect(form).toHaveCount(0);
   expect(d.sent).toMatchObject([{ type: "create", cites: [needs[11], tune] }]);
 });
@@ -1558,6 +1572,6 @@ test("work for no requirement is checked as before (B62)", async ({ page }) => {
   await expect(pane(page)).not.toContainText("Part of");
   await press(pane(page), "Approve");
   await wait(page);
-  await expect(bar(page)).toContainText("SY-1 approved and closed.");
+  await expect(bar(page)).toContainText("SY-1 is approved and closed.");
   expect(d.sent.map((one) => one.type)).toEqual(["close"]);
 });

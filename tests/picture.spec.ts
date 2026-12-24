@@ -1,7 +1,16 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { IdeaDesk } from "./fixtures/idea-desk";
-import { desk, hears, open, openPicture } from "./fixtures/idea-page";
-import { choose, issue, issuesView, openProject, projectLink, topBar, view } from "./fixtures/nav";
+import { desk, drawn, hears, leave, open, openPicture, sideways } from "./fixtures/idea-page";
+import {
+  choose,
+  issue,
+  issueRow,
+  issuesView,
+  openProject,
+  projectIssues,
+  topBar,
+  view,
+} from "./fixtures/nav";
 
 /* The big picture of the chosen projects on Issues (W21, W23, H37, H38, B132): epics in columns,
    ideas below, and what belongs to no epic. A stubbed desktop answers by the store's rules.
@@ -20,14 +29,8 @@ const idea = (page: Page, title: string) =>
   ideas(page).locator(".idea-card", {
     has: page.getByRole("button", { name: title, exact: true }),
   });
-const what = (page: Page) => issue(page).getByRole("region", { name: "What should become of it" });
-/** The pointer leaves the page's own part, so that everything goes where it belongs. */
-const leave = async (page: Page) => {
-  await page.mouse.move(4, 4);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-};
-const sideways = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+const what = (page: Page) =>
+  issue(page).getByRole("region", { name: "What would you like to do with this?" });
 const kept = (d: IdeaDesk, title: string) => {
   const id = d.idea(title, "", { agent: "" });
   d.decide(id, { outcome: "park" }, -10, "");
@@ -68,8 +71,8 @@ test("the big picture has a card for each epic, in its column, with what stands 
   await expect(head).toContainText("4 epics, 1 idea");
   // With several projects each card says which one it is in.
   await expect(cards(page, "Now")).toHaveText(["Hear stations at night", "Play a tune"]);
-  await expect(card(page, "Hear stations at night")).toContainText("RA-1 · Radio");
-  await expect(card(page, "Play a tune")).toContainText("SY-1 · Synth");
+  await expect(card(page, "Hear stations at night")).toContainText("RA-1, Radio");
+  await expect(card(page, "Play a tune")).toContainText("SY-1, Synth");
 
   await choose(page, "Synth");
   await expect(head).toContainText("The goal: A synth that fits in a coat pocket");
@@ -78,7 +81,7 @@ test("the big picture has a card for each epic, in its column, with what stands 
   await expect(cards(page, "Next")).toHaveText(["Follow a clock"]);
   await expect(cards(page, "Later")).toHaveText(["Print the case"]);
   const play = card(page, "Play a tune");
-  for (const words of ["1 of 2 done", "Requirement, 0 of 4 met", "1 waits for you"])
+  for (const words of ["1 of 2 done", "0 of 4 criteria met", "1 waiting for you"])
     await expect(play).toContainText(words);
   await expect(play).toContainText("SY-1");
   await expect(play).not.toContainText("Synth");
@@ -91,7 +94,7 @@ test("the big picture has a card for each epic, in its column, with what stands 
   await sign.click();
   await expect(sign).toHaveAttribute("aria-expanded", "true");
   await expect(play.locator(".epic-rows li")).toHaveText([
-    /SY-4 Tune the filter.*Waiting on you/,
+    /SY-4 Tune the filter.*Waiting for you/,
     /SY-5 Draw the panel.*Done/,
   ]);
   await expect(issue(page)).toHaveCount(0);
@@ -106,7 +109,7 @@ test("the big picture has a card for each epic, in its column, with what stands 
 
   // What belongs to no epic is one folded line at the end.
   const loose = view(page).locator(".big-picture details").last();
-  await expect(loose.locator("summary")).toHaveText("1 issue belongs to no epic");
+  await expect(loose.locator("summary")).toHaveText("1 issue doesn't belong to an epic");
   await expect(loose.getByRole("button")).toHaveCount(0);
   await loose.locator("summary").click();
   await expect(loose.getByRole("listitem")).toHaveText([/SY-\d+ Order the case.*To do/]);
@@ -188,7 +191,7 @@ test("a card goes to another column by its menu, at once and with Undo (W21, B13
   await expect(bar(page)).toContainText("Moved SY-1 to Later.");
   expect(d.item(play).lane).toBe("Later");
   // What stands on it goes along.
-  await expect(card(page, "Play a tune")).toContainText("Requirement, 0 of 4 met");
+  await expect(card(page, "Play a tune")).toContainText("0 of 4 criteria met");
   await button(bar(page), "Undo").click();
   await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
   await expect(bar(page)).toContainText("Moved SY-1 back to Now.");
@@ -240,8 +243,8 @@ test("the panel lies over the big picture alone, and beside every list (W21, B13
   await expect(issue(page)).not.toHaveAttribute("data-beside", "true");
   // The project's own list has room for it, also after the big picture was looked at.
   await openProject(page);
-  await projectLink(page, "All work");
-  await view(page).getByRole("button", { name: "Follow a clock" }).first().click();
+  await projectIssues(page, true);
+  await issueRow(page, "Follow a clock").click();
   await expect(issue(page)).toHaveAttribute("data-beside", "true");
 });
 
@@ -320,15 +323,6 @@ test("an idea becomes an epic where it is dropped, or an issue in the epic under
   await expect(idea(page, "Plant shelf")).not.toHaveAttribute("draggable", "true");
 });
 
-/** Where everything on the page stands, and what it says. */
-const drawn = (page: Page) =>
-  view(page).evaluate((on) => {
-    const all = on.querySelectorAll<HTMLElement>("h1,h2,h3,p,li,summary,button,article,section");
-    return [...all].map((e) => {
-      const { x, y, width, height } = e.getBoundingClientRect();
-      return [x, y, width, height, e.textContent].join(" ");
-    });
-  });
 /** An agent moves, finishes, adds and files. All of it would show. */
 function busy(d: IdeaDesk, box: string, minutes = 2) {
   const fields = { kind: "Epic", title: "Print the case", lane: "Now" };
@@ -339,7 +333,7 @@ function busy(d: IdeaDesk, box: string, minutes = 2) {
   d.decide(fan, { leave: true, note: "It hums" }, minutes + 1);
   d.act({ type: "create", fields: { kind: "Issue", title: "Loose end" } } as never, 3, "Scout");
 }
-const newer = (page: Page) => button(view(page), "Changed since. Show");
+const newer = (page: Page) => button(view(page), "Show new changes");
 
 test("nothing at all moves while the owner is in the page, and it is all there once they leave (W21, B132)", async ({
   page,
@@ -351,7 +345,7 @@ test("nothing at all moves while the owner is in the page, and it is all there o
   await open(page, d);
   await openPicture(page);
   await button(card(page, "Play a tune"), "2 issues in Play a tune").click();
-  await view(page).locator("summary", { hasText: "belongs to no epic" }).click();
+  await view(page).locator("summary", { hasText: "belong to an epic" }).click();
   await button(card(page, "Follow a clock"), "Follow a clock").click();
   await expect(issue(page).getByRole("heading", { name: "Follow a clock" })).toBeFocused();
   // Back in the page, with the panel open.
@@ -372,11 +366,41 @@ test("nothing at all moves while the owner is in the page, and it is all there o
   await expect(cards(page, "Now")).toHaveText(["Play a tune", "Print the case", "Louder"]);
   await expect(card(page, "Follow a clock or a phone")).toBeVisible();
   await expect(ideas(page).locator(".idea-card .pick")).toHaveText(["A quieter fan", "Tape echo"]);
-  await expect(view(page).locator("summary", { hasText: "belong to no epic" })).toHaveText(
-    "2 issues belong to no epic",
+  await expect(view(page).locator("summary", { hasText: "belong to an epic" })).toHaveText(
+    "2 issues don't belong to an epic",
   );
   await expect(view(page).locator(".issues-head")).toContainText("4 epics, 2 ideas");
   await expect(newer(page)).toBeHidden();
+});
+
+test("the page stays where it is when something above it gets the focus (W21, B125, B132)", async ({
+  page,
+}) => {
+  const d = await desk();
+  for (let i = 1; i <= 30; i++) epic(d, `Epic ${i}`, "Now");
+  await open(page, d);
+  await openPicture(page);
+  const from = 1200;
+  const y = () => page.evaluate(() => Math.round(window.scrollY));
+  const focus = async (what: Locator) => {
+    await page.evaluate((to) => window.scrollTo(0, to), from);
+    await what.evaluate((el: HTMLElement) => el.focus());
+    await expect(what).toBeFocused();
+    return y();
+  };
+  const above = [
+    button(view(page).locator(".issues-head"), "Big picture"),
+    topBar(page).getByRole("button", { name: "All projects" }),
+    topBar(page).getByRole("button", { name: "New issue" }),
+  ];
+  for (const one of above) expect(await focus(one)).toBe(from);
+  // What is in the page itself still comes out from below the head.
+  const card = button(view(page), "Epic 2");
+  await page.evaluate((to) => window.scrollTo(0, to), from);
+  await card.evaluate((el: HTMLElement) => el.focus());
+  const head = await view(page).locator(".issues-head").boundingBox();
+  const box = await card.boundingBox();
+  expect(box?.y).toBeGreaterThanOrEqual((head?.y ?? 0) + (head?.height ?? 0));
 });
 
 test("a small button shows what has changed, and moves nothing itself (W21, B132)", async ({
@@ -522,24 +546,24 @@ test("the panel says where an idea came from, and each thing it can become can b
   await open(page, d);
   await openPicture(page);
   await expect(idea(page, "A second voice")).toContainText("from Builder");
-  await expect(idea(page, "A second voice")).toContainText("Waits for you");
+  await expect(idea(page, "A second voice")).toContainText("Waiting for you");
   await button(ideas(page), "A second voice").click();
   const panel = issue(page);
   await expect(what(page)).toContainText("From Builder, 30 min ago.");
   await expect(what(page)).toContainText(
-    "Coordinator passed it on: worth keeping, but see <b>SY-2</b>",
+    "Coordinator left this to you: worth keeping, but see <b>SY-2</b>",
   );
   // An agent's own words are only text, but a key in them leads there.
   await expect(what(page).locator("b", { hasText: "SY-2" })).toHaveCount(0);
   await expect(button(what(page), "SY-2")).toBeVisible();
   // What it asks is right here, so nothing sends the owner to the Inbox for it.
-  await expect(panel).not.toContainText("It waits for your answer");
+  await expect(panel).not.toContainText("Waiting for your answer");
 
   // What the coordinator said stays when somebody advises after it.
   d.decide(voice, { outcome: "park", note: "I'd wait a year" }, 1, "Builder");
   await hears(page);
-  await expect(what(page)).toContainText("Coordinator passed it on: worth keeping");
-  await expect(what(page)).toContainText("Builder would park this.");
+  await expect(what(page)).toContainText("Coordinator left this to you: worth keeping");
+  await expect(what(page)).toContainText("Builder would keep this for later.");
   await expect(what(page)).toContainText("I'd wait a year");
 
   await button(what(page), "An epic under Later").click();
@@ -551,7 +575,7 @@ test("the panel says where an idea came from, and each thing it can become can b
   await expect(what(page)).toBeVisible();
 
   const form = what(page).locator("form");
-  await form.getByLabel("Epic").selectOption({ label: "SY-1 · Play a tune" });
+  await form.getByLabel("Epic").selectOption({ label: "SY-1: Play a tune" });
   await expect(form).toContainText("It's planned under Next then.");
   await expect(form).toContainText("It counts toward SY-R1 then.");
   await button(form, "Add it").click();
@@ -562,7 +586,7 @@ test("the panel says where an idea came from, and each thing it can become can b
   await expect(card(page, "Play a tune")).toContainText("1 of 2 done");
 
   // In no epic it is under nothing, wherever it was, and Undo puts it back there.
-  await form.getByLabel("Epic").selectOption({ label: "SY-1 · Play a tune" });
+  await form.getByLabel("Epic").selectOption({ label: "SY-1: Play a tune" });
   d.change(voice, { parent: play }, 1);
   await hears(page);
   await form.getByLabel("Epic").selectOption({ label: "No epic" });
@@ -574,14 +598,16 @@ test("the panel says where an idea came from, and each thing it can become can b
   expect(d.item(voice)).toMatchObject({ parent: play, suggestion: "open" });
 
   await button(what(page), "Keep it as an idea").click();
-  await expect(idea(page, "A second voice")).not.toContainText("Waits for you");
+  await expect(idea(page, "A second voice")).not.toContainText("Waiting for you");
   await expect(bar(page)).toContainText(/Kept SY-\d+ as an idea\./);
   await button(bar(page), "Undo").last().click();
-  await expect(idea(page, "A second voice")).toContainText("Waits for you");
+  await expect(idea(page, "A second voice")).toContainText("Waiting for you");
 
   await button(what(page), "Drop it").click();
   await expect(idea(page, "A second voice")).toHaveCount(0);
-  await expect(bar(page)).toContainText(/Dropped SY-\d+\. You'll find it in All work\./);
+  await expect(bar(page)).toContainText(
+    /Dropped SY-\d+\. You can still find it in Issues by its number\./,
+  );
   await button(bar(page), "Undo").last().click();
   await expect(idea(page, "A second voice")).toBeVisible();
 });
@@ -598,7 +624,7 @@ test("what a coordinator still sorts is one line, and what nobody sorted is coun
   await open(page, d);
   await openPicture(page);
   const line = ideas(page).getByRole("checkbox", {
-    name: "Show 2 from agents that a coordinator still sorts",
+    name: "Show 2 from agents that your coordinator hasn't sorted yet",
   });
   await expect(ideas(page).getByRole("heading")).toHaveText("Ideas 1");
   await expect(ideas(page).locator(".idea-card")).toHaveCount(1);
@@ -606,11 +632,11 @@ test("what a coordinator still sorts is one line, and what nobody sorted is coun
   await expect(ideas(page).getByRole("heading")).toHaveText("Ideas 3");
   await expect(view(page).locator(".issues-head")).toContainText("0 epics, 3 ideas");
   await expect(idea(page, "Third voice")).toContainText(
-    "from Builder, a coordinator still sorts it",
+    "from Builder, your coordinator hasn't sorted it yet",
   );
   await button(ideas(page), "Third voice").click();
   await expect(what(page)).toContainText(
-    "This waits for a coordinator. You can answer it yourself",
+    "This is waiting for your coordinator. You can also decide yourself.",
   );
   // It stays open for the next visit.
   await page.keyboard.press("Escape");
@@ -629,7 +655,7 @@ test("an idea needs one line, and goes where the owner says (H37, B132)", async 
   await expect(where.locator("option")).toHaveText(["No project yet", "Synth", "Radio"]);
   await field.fill("Plant shelf");
   await page.keyboard.press("Enter");
-  await expect(idea(page, "Plant shelf")).toContainText("No project yet · from you");
+  await expect(idea(page, "Plant shelf")).toContainText("No project yet, from you");
   await expect(field).toHaveValue("");
   await expect(field).toBeFocused();
   await expect(bar(page)).toContainText("Added “Plant shelf” to Ideas.");
@@ -639,7 +665,7 @@ test("an idea needs one line, and goes where the owner says (H37, B132)", async 
   await field.fill("Fold flat");
   await where.selectOption("Synth");
   await button(ideas(page), "Add").click();
-  await expect(idea(page, "Fold flat")).toContainText(/SY-\d+ · Synth · from you/);
+  await expect(idea(page, "Fold flat")).toContainText(/SY-\d+, Synth, from you/);
   await button(bar(page), "Undo").last().click();
   await expect(idea(page, "Fold flat")).toHaveCount(0);
 
@@ -663,7 +689,7 @@ test("an idea needs one line, and goes where the owner says (H37, B132)", async 
   await choose(page, "Radio");
   await expect(where).toHaveCount(0);
   await button(ideas(page), "Add").click();
-  await expect(idea(page, "Glow in the dark")).toContainText("RA-1 · from you");
+  await expect(idea(page, "Glow in the dark")).toContainText("RA-1, from you");
   // One that isn't saved stays in the field, with the reason.
   d.other.down = 9;
   await field.fill("Louder");
@@ -687,7 +713,7 @@ test("the choice of projects filters it, and says what it leaves out (W21, B132)
   const left = view(page).locator(".left-out");
   // What waits for the owner is never left out without a word.
   await expect(left).toContainText(
-    "5 more in other projects and 1 without a project, and 2 of them wait for you",
+    "5 more in other projects and 1 without a project, and 2 of them are waiting for you",
   );
   await expect(view(page).locator(".issues-head")).toContainText("This project has no goal yet.");
   await expect(cards(page, "Now")).toHaveText(["Hear stations at night"]);

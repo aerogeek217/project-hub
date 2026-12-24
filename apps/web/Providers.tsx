@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import type { AIState, Discovery, Provider } from "../../packages/contracts/discovery";
 import { discover } from "./catalog";
 
+/** Millionths of a dollar as "0.00" or "0.0123": no more digits than it needs. */
+const dollars = (micros: number) =>
+  (micros / 1000000).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+
 export function Providers() {
   const [state, set] = useState<AIState>();
   const [busy, wait] = useState(false);
@@ -17,24 +21,24 @@ export function Providers() {
       if (cmd.action !== "ai")
         say(
           cmd.action === "testAI"
-            ? "Model connection verified."
+            ? "The connection works, and your key can use this model."
             : cmd.action === "removeKey"
-              ? "Key removed."
+              ? "The key is removed."
               : cmd.action === "storeKey"
-                ? "Key saved for this user account."
-                : "Provider settings saved.",
+                ? "The key is saved."
+                : "The settings are saved.",
         );
     } else if (result.kind === "error") {
       say(
         result.reason === "cancelled"
-          ? "Cancelled."
+          ? "Nothing was changed."
           : result.reason === "credential"
-            ? "Check the provider and key format. Copy a matching API key and retry."
+            ? "There's no key for this provider on the clipboard. Copy the key, then try again."
             : result.reason === "provider"
-              ? "Connection failed. Check the saved model and API key."
+              ? "The connection doesn't work. Check the model and your API key."
               : result.reason === "invalid"
-                ? "Check model IDs, prices and limits."
-                : "Settings or connection unavailable. Check storage and network access.",
+                ? "Check the model names, the prices and the limits."
+                : "That didn't work. Check your connection and that there's enough free disk space, then try again.",
       );
     }
     wait(false);
@@ -48,8 +52,8 @@ export function Providers() {
     <fieldset className="workspace-body reading providers" disabled={busy}>
       <h3>AI providers</h3>
       <p>
-        Optional housekeeping only. Every generation requires confirmation. Local classification
-        works offline.
+        An AI model can help you sort projects and draw covers. Hub asks you each time before it
+        sends anything. You don't need this for your agents.
       </p>
       <form
         key={JSON.stringify(s)}
@@ -85,25 +89,25 @@ export function Providers() {
             <label key={k} className="gate">
               <input name={k} type="checkbox" defaultChecked={s[k]} />
               {k === "enabled"
-                ? "Enable AI"
+                ? "Use AI"
                 : k === "categories"
-                  ? "Category suggestions"
+                  ? "Suggest categories"
                   : k === "tags"
-                    ? "Organization tags"
-                    : "Cover previews"}
+                    ? "Suggest tags"
+                    : "Suggest covers"}
             </label>
           ))}
         </div>
         <div className="rates">
           <label>
-            Default provider
+            Provider to start with
             <select name="preferred" defaultValue={s.preferred}>
               <option>OpenAI</option>
               <option value="Claude">Anthropic Claude</option>
             </select>
           </label>
           <label>
-            Daily attempts
+            Requests a day
             <input
               name="attempts"
               type="number"
@@ -114,7 +118,7 @@ export function Providers() {
             />
           </label>
           <label>
-            Daily limit (US cents)
+            US cents a day
             <input
               name="cents"
               type="number"
@@ -126,33 +130,36 @@ export function Providers() {
           </label>
         </div>
         <div className="reply">
-          <b>Today · UTC</b>
+          <b>Today, since midnight UTC</b>
           <p>
-            {usage.count} attempts · {usage.input} input and {usage.output} output tokens
+            {usage.count} {usage.count === 1 ? "request" : "requests"}, with {usage.input} tokens
+            sent and {usage.output} received
           </p>
           <small>
-            Estimated USD {(usage.micros / 1000000).toFixed(6)} including {usage.unconfirmed}{" "}
-            unconfirmed requests.
+            That's about {dollars(usage.micros)} US dollars
+            {usage.unconfirmed > 0 &&
+              `, with ${usage.unconfirmed} ${usage.unconfirmed === 1 ? "request" : "requests"} that Hub got no answer to`}
+            .
           </small>
         </div>
         <small>
-          Enter current USD prices per million tokens. These are editable estimates. Set a billing
-          limit with the provider as well.
+          Enter what the provider charges now, in US dollars for a million tokens. Hub only uses
+          this to estimate the cost, so set a limit with the provider as well.
         </small>
         {(["OpenAI", "Claude"] as const).map((provider) => (
           <article key={provider}>
             <div className="row">
               <b>{provider === "Claude" ? "Anthropic Claude" : "OpenAI"}</b>
-              <small>{stored[provider] ? "Key saved" : "No saved key"}</small>
+              <small>{stored[provider] ? "Your key is saved" : "No key saved"}</small>
             </div>
             <div className="rates">
               <label>
-                Model ID
+                Model
                 <input name={provider} maxLength={100} required defaultValue={s[provider].model} />
               </label>
               {(["input", "output"] as const).map((k) => (
                 <label key={k}>
-                  {k === "input" ? "Input price" : "Output price"}
+                  {k === "input" ? "Price for tokens sent" : "Price for tokens received"}
                   <input
                     type="number"
                     min={0.001}
@@ -171,7 +178,9 @@ export function Providers() {
                 disabled={!secure || dirty}
                 onClick={() => run({ action: "storeKey", provider })}
               >
-                {stored[provider] ? "Replace" : "Save"} key from clipboard
+                {stored[provider]
+                  ? "Replace the key with the one I copied"
+                  : "Save the key I copied"}
               </button>
               {stored[provider] && (
                 <button
@@ -194,17 +203,19 @@ export function Providers() {
         ))}
         <small>
           {secure
-            ? "Keys are encrypted for this user account."
-            : "Secure storage unavailable. Only one-time clipboard use is supported."}{" "}
-          Without a saved key, copy a key for each request. Turn off clipboard history and sync
-          before copying. Tests check model access without sending project data.
+            ? "Hub keeps your keys encrypted for your user account."
+            : "This computer can't keep a key safe, so Hub won't save one."}{" "}
+          Without a saved key, you copy the key for each request. Turn off the clipboard's history
+          and sync before you copy one. Testing the connection sends nothing about your projects.
         </small>
         <footer>
           <small role="status">
-            {busy ? "Working…" : message || (dirty ? "Save changes before managing keys." : "")}
+            {busy
+              ? "Working…"
+              : message || (dirty ? "Save the settings before you change a key." : "")}
           </small>
           <button className="primary" type="submit">
-            Save provider settings
+            Save settings
           </button>
         </footer>
       </form>

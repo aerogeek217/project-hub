@@ -353,7 +353,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
             <b>
               {about.key && (
                 <>
-                  <Said text={about.key} /> ·{" "}
+                  <Said text={about.key} />:{" "}
                 </>
               )}
               <Said text={about.said} />

@@ -59,46 +59,21 @@
 .work-detail h4{margin:6px 0 0;font-size:12px;font-weight:620;color:#53635e}
 .work-detail .soft{align-self:flex-start}
 .work-stage{margin:0;font-size:13px}
-.work-detail .description{font-size:13.5px}
 .work-detail .item-row{cursor:default}
 
-/* In work: who holds each piece, its tasks, when it was last heard from and its state. */
 .project-page label.check{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#33433f}
 .project-page label.check input{width:auto;margin:0;accent-color:#155747}
 .project-page label.check:focus-within{outline:2px solid #329681;outline-offset:2px;border-radius:4px}
-.inwork-rows{list-style:none;margin:0;padding:0;border:1px solid #e4e9e5;border-radius:10px}
-.inwork-rows>li+li{border-top:1px solid #eef1ee}
-.inwork-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(90px,auto);gap:6px 14px;align-items:center;padding:9px 12px}
-.inwork-main{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
-.inwork-main .text-link{font-size:13.5px;overflow-wrap:anywhere}
-.inwork-main small,.inwork-who small{display:block;font-size:12px}
-.inwork-who{font-size:13px;min-width:0;overflow-wrap:anywhere}
-.inwork-tasks{display:flex;flex-direction:column;gap:3px;min-width:0}
-.inwork-tasks small,.inwork-heard{font-size:12px}
-.taskbar{display:block;height:6px;max-width:120px;border-radius:3px;background:#e3e9e6;overflow:hidden}
-.taskbar span{display:block;height:100%;background:#1d8a5f}
-.inwork-state{font-size:13px;justify-self:end;text-align:right}
-.agent-tasks{list-style:none;margin:0;padding:0 12px 10px 30px;display:flex;flex-direction:column;gap:4px;font-size:13px}
-.agent-tasks li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding-left:10px;border-left:2px solid #dfe8f7}
-.agent-task{min-width:0;overflow-wrap:anywhere}
-.agent-tasks small{font-size:12px}
 
-/* Up next. */
-.project-next h2{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
-
-.project-history article{padding:8px 0;border-bottom:1px solid #eef1ee}
+.project-history article{margin:0;padding:10px 0;border-bottom:1px solid #eef1ee;border-radius:0;background:none}
 .project-history article p{margin:2px 0;font-size:13px;line-height:1.5}
 .project-history h2{font-size:16px}
 
-@media(max-width:1100px){.map{grid-template-columns:minmax(0,1fr)}.map-detail{position:static}.inwork-row{grid-template-columns:repeat(3,minmax(0,1fr)) auto}.inwork-main{grid-column:1/-1}}
+@media(max-width:1100px){.map{grid-template-columns:minmax(0,1fr)}.map-detail{position:static}}
 @media(max-width:650px){
 .project-details{padding:12px 12px 20px}
 .project-links{padding:8px 12px}
 .map-row{grid-template-columns:minmax(0,1fr)}
-.inwork-row{grid-template-columns:minmax(0,1fr) auto}
-.inwork-who{grid-row:2;grid-column:1}
-.inwork-state{grid-row:2;grid-column:2}
-.inwork-tasks,.inwork-heard{grid-column:1/-1}
 }
 /* Its fold has the name and the line already. */
-.project-forms .locations{margin:0;padding:0;border:0}
+.project-forms>details .locations{margin:0;padding:0;border:0}

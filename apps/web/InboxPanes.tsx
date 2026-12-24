@@ -24,6 +24,7 @@ import {
   sentBy,
 } from "../../packages/core/checks";
 import type { LeftWhy } from "../../packages/core/coordinatorPage";
+import { dayOf } from "../../packages/core/dates";
 import {
   type Discussion,
   type Message,
@@ -31,8 +32,8 @@ import {
   seenFrom,
   sharedWith,
 } from "../../packages/core/discussions";
-import { coordinatorWait, holdWords } from "../../packages/core/focus";
-import type { SessionRow } from "../../packages/core/harness";
+import { holdWords } from "../../packages/core/focus";
+import { type SessionRow, wantsWords } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { heldLine, waitWords } from "../../packages/core/levelPage";
 import { planChanges } from "../../packages/core/planChanges";
@@ -91,6 +92,7 @@ import { Said } from "./Said";
 import { SentBack } from "./SentBack";
 import { Config } from "./Settings";
 import { agoFrom } from "./time";
+import { Checked } from "./Waiting";
 
 /**
  * What is open on the Inbox (B126, W22), one pane for each kind of thing that can wait: its title,
@@ -112,7 +114,7 @@ const Name = ({ text }: { text: string }) => (
 export type AskProps = {
   asked: Asked | undefined;
   now: number;
-  /** Opens a discussion on its own page. */
+  /** Opens a topic on its own page. */
   openDiscussion: (projectId: string, discussion: string, message?: string) => void;
 };
 /** What the owner asked the agent already, above everything else. */
@@ -239,9 +241,14 @@ export function DecideOpen({
           <PlainText text={d.fallback} />
         </Section>
         <p>
-          <Said text={`It is about ${key ? `${key} ` : ""}${quoted(item.title)}.`} />
+          <Said text={`About ${key ? `${key}, ` : ""}${quoted(item.title)}`} />
         </p>
-        {choices && <p>If none of these fits, dismiss the question with a note.</p>}
+        {choices && (
+          <p>
+            None of these? Press Dismiss and tell <bdi>{r.by.agent ?? "the agent"}</bdi> what you'd
+            like instead.
+          </p>
+        )}
       </More>
       {under ? (
         <InBar>{saving}</InBar>
@@ -362,7 +369,7 @@ export function PlanOpen({
       )}
       <AskedLine {...ask} />
       {(plan.also || !!changes?.around.length) && (
-        <ul className="ip-lines" aria-label="What else a go-ahead is for">
+        <ul className="ip-lines" aria-label="What else you approve with this">
           {changes?.around.map((words) => (
             <li key={words} data-told>
               <Said text={words} />
@@ -432,7 +439,7 @@ export function PlanOpen({
         {plan.wrote && (
           <Section title={<Said text={plan.wrote.said} />}>
             {drawsNothing(item.description) ? (
-              <p>It has no description, only the title.</p>
+              <p>{nameOf(project, item.id)} has only a title, no description.</p>
             ) : plan.wrote.own ? (
               <OwnText text={item.description} />
             ) : (
@@ -447,7 +454,7 @@ export function PlanOpen({
         )}
         {servedBy(project, item).map((view) => (
           <p key={view.record.id}>
-            For{" "}
+            Needed for{" "}
             {to(`${requirementKey(project, view)} ${quoted(view.record.title)}`, {
               requirement: view.record.id,
             })}
@@ -578,9 +585,9 @@ export function VerifyOpen({
             <PartOfLines project={project} check={alone(r)} />
             {closed && (
               <p className="ip-dim">
-                <bdi>{r.by.agent ?? "An agent"}</bdi> closed this without your check.{" "}
-                {closed.doneBy && <Said text={`${helperLine(closed.doneBy)} `} />}Hub picked it for
-                you to look at. If you leave it, it stays closed.
+                <bdi>{r.by.agent ?? "An agent"}</bdi> closed this without asking you.{" "}
+                {closed.doneBy && <Said text={`${helperLine(closed.doneBy, r.by.agent)} `} />}Have a
+                look if you like. If you do nothing, {nameOf(project, item.id)} stays closed.
               </p>
             )}
             <AlsoShown
@@ -627,8 +634,8 @@ export function AgentsOpen({
       ) : (
         <>
           <p className="ip-dim">
-            <bdi>{reviewer}</bdi> is reviewing this. If they never get to it, open it and accept or
-            return it yourself.
+            <bdi>{reviewer}</bdi> is checking this. If that takes too long, open it and approve it
+            or send it back yourself.
           </p>
           {request && (
             <CheckShown
@@ -666,12 +673,12 @@ function WaitOpen({
   now: number;
 }) {
   const { review } = useContext(Config);
+  const there = useContext(Checked);
   const { concerns, news } = useConcerns(project, r);
   return (
     <>
       <p className="ip-dim">
-        {coordinatorWait}. {waitWords(project, item, review, why)} You can{" "}
-        {item.hold ? "" : "accept it or "}return it yourself at any time.
+        <Said text={waitWords(project, item, review, why, there)} />
       </p>
       <CheckShown
         project={project}
@@ -770,10 +777,10 @@ export function ProposalOpen({
     setBusy(false);
     if (!sent.ok) {
       if (here.current) return setError(sent.text);
-      return tellFailed(answers, sent.project, view, sent, `${key} · ${record.title}`);
+      return tellFailed(answers, sent.project, view, sent, `${key}, ${record.title}`);
     }
     setError("");
-    if (outcome === "drop") return done(`${key} dropped.`);
+    if (outcome === "drop") return done(`You dropped ${key}.`);
     if (outcome === "keep") return done(`${key} stays as it is.`);
     const { text, wait } = acceptedWords(sent.project, record.id, isNew ? "accepted" : "changed");
     done(text, wait);
@@ -815,10 +822,10 @@ export function ProposalOpen({
           )}
         </section>
       ) : nothing ? (
-        <p>{key} already reads this way, so there is nothing to accept.</p>
+        <p>{key} already says this.</p>
       ) : (
         <div className="ip-wording">
-          <Differences list={changes} sides={["Now", "Proposed"]} />
+          <Differences list={changes} sides={["Now", "Suggested"]} />
         </div>
       )}
       {asks && (
@@ -837,7 +844,7 @@ export function ProposalOpen({
           {epic && (
             <>
               {" "}
-              Area: <bdi>{epic}</bdi>.
+              Epic: <bdi>{epic}</bdi>.
             </>
           )}
         </p>
@@ -957,7 +964,7 @@ export const noteOf = (row: string) => `refuse:${row}`;
 /** And their reply to what waits in a discussion. */
 export const replyTo = (event: string) => `message:${event}:reply`;
 
-/** A held call of an agent. The confirmation of the desktop decides, and shows the same. */
+/** Something an agent may only do once the owner allows it. The window of the desktop decides, and shows the same. */
 export function ApproveOpen({
   request: r,
   now,
@@ -982,18 +989,18 @@ export function ApproveOpen({
       </Title>
       <Facts
         rows={[
-          ["Action", r.action],
-          ["Runs out", left < 1 ? "in less than a minute" : `in ${left} min`],
+          [
+            "Runs out",
+            left < 1 ? "in less than a minute" : `in ${left} ${left === 1 ? "minute" : "minutes"}`,
+          ],
         ]}
       />
       <section className="ip-wording" aria-labelledby={id}>
-        <h3 id={id}>What the confirmation will show</h3>
+        <h3 id={id}>What it would do</h3>
         <pre className="ip-pre">{r.detail || "No details."}</pre>
       </section>
       <More>
-        <p>
-          Approve opens a confirmation of your system. Nothing happens unless you confirm it there.
-        </p>
+        <p>Hub asks you again in a separate window. Nothing runs until you say yes there.</p>
       </More>
       <InBar>
         {denying ? (
@@ -1014,7 +1021,7 @@ export function ApproveOpen({
               disabled={busy || r.confirming}
               onClick={firstClick(approve)}
             >
-              Approve…
+              Allow…
             </button>
             <button
               ref={opener}
@@ -1041,13 +1048,11 @@ export function SessionOpen({
   row: SessionRow;
   openSessions: () => void;
 }) {
-  const where = [
-    harness,
+  const place = [
     s.surface && `in ${surfaceLabel[s.surface]}`,
     s.machine && `on ${s.machine}`,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  ].filter(Boolean);
+  const where = [harness, place.join(" ")].filter(Boolean).join(", ");
   return (
     <>
       <Title>
@@ -1056,14 +1061,19 @@ export function SessionOpen({
       {s.waitingText ? (
         <Lead text={s.waitingText} />
       ) : (
-        <p>It waits for you{s.waitingReason ? `: ${s.waitingReason}` : ""}.</p>
+        <p>
+          <bdi>{s.name}</bdi> is waiting for {wantsWords(s.waitingReason)}.
+        </p>
       )}
       <p>
-        Answer it in <bdi>{where}</bdi>. This goes from the list once the session goes on.
+        Answer in <bdi>{where}</bdi>. Once the session continues, you won't see it here any more.
       </p>
       <Facts
         rows={[
-          ["Waits for", s.waitingText && s.waitingReason],
+          [
+            "Waiting for",
+            s.waitingText && s.waitingReason !== "other" && wantsWords(s.waitingReason),
+          ],
           ["Folder", s.cwd],
           ["Branch", s.branch],
         ]}
@@ -1071,7 +1081,7 @@ export function SessionOpen({
       <InBar>
         <div className="actions">
           <button type="button" className="soft" data-answer onClick={openSessions}>
-            Open Sessions
+            See all sessions
           </button>
         </div>
       </InBar>
@@ -1145,7 +1155,7 @@ export function MessageOpen({
   const said = (m: Message) => (
     <li key={m.id} data-own={m.by.kind === "Owner" || undefined}>
       <small>
-        <bdi>{m.by.kind === "Owner" ? "You" : m.by.name}</bdi> · {agoFrom(Date.parse(m.at), now)}
+        <bdi>{m.by.kind === "Owner" ? "You" : m.by.name}</bdi>, {agoFrom(Date.parse(m.at), now)}
       </small>
       <PlainText text={m.body} />
     </li>
@@ -1179,8 +1189,8 @@ export function MessageOpen({
           <PlainText text={waiting.line} />
           <p className="ip-dim" role="status">
             {thread === null
-              ? "Hub couldn't read the whole discussion. Open it to try again."
-              : "Reading the discussion…"}
+              ? "Hub couldn't load the whole topic. Open it to try again."
+              : "Loading the messages…"}
           </p>
         </>
       )}
@@ -1200,7 +1210,9 @@ export function MessageOpen({
       <InBar>
         {!thread || wide ? (
           <div className="req-form">
-            {wide && <p className="hint">Other projects can read this one, so reply there.</p>}
+            {wide && (
+              <p className="hint">Other projects can read this topic too, so open it to reply.</p>
+            )}
             <div className="actions">{button}</div>
           </div>
         ) : (
@@ -1217,8 +1229,9 @@ export function MessageOpen({
                   ...(asks && answers ? { answer: true } : {}),
                 });
                 if (refused) return refused;
-                if (asks && !answers) stays(`Replied to ${who}. The question still waits for you.`);
-                else done(`Replied to ${who}.`);
+                if (asks && !answers)
+                  stays(`You replied to ${who}. The question is still waiting for your answer.`);
+                else done(`You replied to ${who}.`);
                 return undefined;
               }}
             >
@@ -1241,7 +1254,7 @@ export function MessageOpen({
                     checked={answers}
                     onChange={(e) => setAnswers(e.target.checked)}
                   />
-                  This answers it
+                  This answers the question
                 </label>
               )}
             </WriteForm>
@@ -1257,7 +1270,7 @@ export function MessageOpen({
                         (refused) =>
                           refused
                             ? setError(refused.why)
-                            : done(`Marked as seen: ${waiting.subject}`),
+                            : done(`You've seen ${quoted(waiting.subject)}.`),
                       ),
                   )}
                 >
@@ -1290,20 +1303,14 @@ export function NoteOpen({
       <Title>
         Note: <Name text={note.file} />
       </Title>
-      <p className="ip-dim">
-        Anyone who can write to the folder could have left it, so Hub doesn't know who wrote it.
-      </p>
-      {note.text ? <PlainText text={note.text} /> : <p>It is empty.</p>}
+      <p className="ip-dim">Hub doesn't know who wrote this note.</p>
+      {note.text ? <PlainText text={note.text} /> : <p>This note is empty.</p>}
       <More>
-        <Facts
-          rows={[
-            ["About", note.key ?? "Nothing it names. Accept adds a new issue for it."],
-            ["Size", `${note.size.toLocaleString()} bytes`],
-          ]}
-        />
         <p>
-          Accept records it as a {note.key ? "comment on the issue" : "new issue"}. Both move the
-          file to done/.
+          {note.key
+            ? `Accept adds this note to ${note.key}.`
+            : "Accept makes a new issue from this note."}{" "}
+          Either way, the file moves to the folder “done”.
         </p>
       </More>
       <InBar>
@@ -1356,7 +1363,7 @@ export function ReviewOpen({
         {refusing ? (
           <Refuse
             id={r.id}
-            label="What needs to change"
+            label="What has to change"
             button="Send back"
             required
             busy={busy}
@@ -1372,7 +1379,7 @@ export function ReviewOpen({
               disabled={busy}
               onClick={firstClick(close)}
             >
-              Mark done
+              Approve
             </button>
             <button
               ref={opener}
@@ -1382,7 +1389,7 @@ export function ReviewOpen({
               disabled={busy}
               onClick={onePress(() => setRefusing(true))}
             >
-              Request changes…
+              Send back…
             </button>
           </div>
         )}
@@ -1409,13 +1416,6 @@ export function HandoffOpen({ row: r, open }: { row: OwnerRow; open: () => void 
     </>
   );
 }
-/** A date the owner set, at noon so no time zone moves it to another day. */
-const dayOf = (date: string) =>
-  new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
 /** A project whose date to look at it again has come. */
 export function RevisitOpen({
   project: p,
@@ -1432,14 +1432,18 @@ export function RevisitOpen({
   return (
     <>
       <Title>
-        Revisit <bdi>{p.title}</bdi>
+        Look at <bdi>{p.title}</bdi> again
       </Title>
-      <p>You asked to see this project again on {p.revisitDate && dayOf(p.revisitDate)}.</p>
+      {/* At noon, so no time zone moves it to another day. */}
+      <p>
+        You wanted to come back to this project on{" "}
+        {p.revisitDate && dayOf(`${p.revisitDate}T12:00:00`)}.
+      </p>
       <Facts
         rows={[
           ["Status", display(prefs.statuses, p.status)],
-          ["Next action", p.nextAction && <Markdown inline text={p.nextAction} />],
-          ["Resume when", p.resumeConditions],
+          ["Next step", p.nextAction && <Markdown inline text={p.nextAction} />],
+          ["Go on when", p.resumeConditions],
         ]}
       />
       <InBar>
@@ -1454,7 +1458,7 @@ export function RevisitOpen({
             disabled={busy}
             onClick={firstClick(snooze)}
           >
-            Snooze 7 days
+            Ask me again in 7 days
           </button>
         </div>
       </InBar>

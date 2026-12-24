@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { IdeaDesk } from "./idea-desk";
-import { goTo, issuesView, ready } from "./nav";
+import { goTo, issuesView, ready, view } from "./nav";
 
 /** When every desk below was last written to. */
 export const at = new Date(2026, 11, 23, 12);
@@ -64,3 +64,23 @@ export async function hears(page: Page) {
   await page.evaluate(() => (window as unknown as { changed: () => void }).changed());
   await page.clock.runFor(4_000);
 }
+
+/** The pointer leaves the page's own part, so that everything goes where it belongs. */
+export async function leave(page: Page) {
+  await page.mouse.move(4, 4);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
+/** How far the page goes past the window at its side. */
+export const sideways = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+/** Where everything on the page stands, and what it says. */
+export const drawn = (page: Page) =>
+  view(page).evaluate((on) => {
+    const all = on.querySelectorAll<HTMLElement>(
+      "h1,h2,h3,p,li,summary,button,article,section,tr,th,td",
+    );
+    return [...all].map((e) => {
+      const { x, y, width, height } = e.getBoundingClientRect();
+      return [x, y, width, height, e.textContent].join(" ");
+    });
+  });

@@ -67,9 +67,9 @@ const lookoutSession = z.object({
  * capability key. A key the source omits or garbles reads as not reported.
  */
 export const harnessCapabilities = [
-  { id: "status", key: "status", label: "Working and idle" },
-  { id: "needsYou", key: "needs-you", label: "Needs you" },
-  { id: "quietFor", key: "quiet-for", label: "Quiet for" },
+  { id: "status", key: "status", label: "Whether it's working" },
+  { id: "needsYou", key: "needs-you", label: "When it waits for you" },
+  { id: "quietFor", key: "quiet-for", label: "How long it's been quiet" },
 ] as const;
 export type HarnessCapability = (typeof harnessCapabilities)[number]["id"];
 const lookoutCapability = z

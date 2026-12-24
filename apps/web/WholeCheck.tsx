@@ -357,14 +357,14 @@ export function WholeCheck({
               {first && requirements.length === 1 ? (
                 <bdi>{first.record.title}</bdi>
               ) : (
-                `${requirements.length} requirements that share their work`
+                `${requirements.length} requirements you can check together`
               )}
             </h2>
           )}
           {(since.length > 0 || gone.length > 0) && (
-            <section className="whole-changed" aria-label="Changed since you read it">
+            <section className="whole-changed" aria-label="What changed since you read this">
               <h3 tabIndex={-1} data-place="moved">
-                Changed since you read it
+                What changed since you read this
               </h3>
               <Changes list={since} />
               {gone.map((line) => (
@@ -508,7 +508,7 @@ export function WholeCheck({
                 )}
                 {alone.length > aloneShown ? (
                   <details>
-                    <summary>Check one of these {alone.length} pieces by itself</summary>
+                    <summary>Check one of these {alone.length} issues by itself</summary>
                     {single}
                   </details>
                 ) : (
@@ -546,7 +546,7 @@ export function WholeCheck({
                     aria-describedby={`${id}-does${stop === "any" ? ` ${id}-moved` : ""}`}
                     onClick={once}
                   >
-                    {goes.size || (page && !fail) ? "Send back" : "File a bug"}
+                    {goes.size || (page && !fail) ? "Send back" : "Add a bug"}
                   </button>
                   <button type="button" onClick={onePress(cancel)}>
                     Cancel
@@ -635,7 +635,7 @@ function PieceName({ project, request: r }: { project: Project; request: Request
           <span className="key">{key}</span>{" "}
         </>
       )}
-      <bdi>{item?.title}</bdi> · <bdi>{sentBy(project, r) ?? "An agent"}</bdi>
+      <bdi>{item?.title}</bdi>, from <bdi>{sentBy(project, r) ?? "An agent"}</bdi>
     </span>
   );
 }
@@ -722,8 +722,8 @@ function Need({
       {page && record.statement && <PlainText text={record.statement} />}
       {page && record.pending && (
         <p className="whole-proposal">
-          <bdi>{view.proposal?.by ?? record.pending.by}</bdi> proposes a change to this. You check
-          it as it reads here.{" "}
+          <bdi>{view.proposal?.by ?? record.pending.by}</bdi> suggested a change to this. What you
+          check is the text you see here.{" "}
           <button
             type="button"
             className="text-link"
@@ -784,7 +784,7 @@ function Earlier({ project, check }: { project: Project; check: Check }) {
   const unseen = slots ? before.filter(({ unchecked }) => unchecked) : [];
   const list = (
     <div className="whole-done">
-      <b>{page ? "Done earlier" : "The work, all done"}</b>
+      <b>{page ? "Done earlier" : "All its issues are done"}</b>
       <ul>
         {before.slice(0, doneShown).map(({ item, unchecked }) => (
           <li key={item.id}>
@@ -859,7 +859,7 @@ function Pieces({ project, check, now }: { project: Project; check: Check; now: 
   const { requests, requirements } = check;
   const [only, ...more] = requests;
   return (
-    <section className="whole-pieces" aria-label="The work">
+    <section className="whole-pieces" aria-label="The finished issues">
       {only && !more.length ? (
         <>
           <p className="whole-piece-name">
@@ -869,7 +869,7 @@ function Pieces({ project, check, now }: { project: Project; check: Check; now: 
         </>
       ) : (
         <>
-          <h3>{requests.length} pieces of work</h3>
+          <h3>{requests.length} finished issues</h3>
           {requests.map((r) => {
             const on =
               requirements.length > 1

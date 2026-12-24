@@ -1,34 +1,18 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { LaunchEvent } from "../../packages/contracts/launches";
-import { helperLimit } from "../../packages/contracts/requests";
 import { type DocumentEntry, type Item, topics } from "../../packages/contracts/work";
-import type { SessionEvent } from "../../packages/contracts/workSession";
-import { author } from "../../packages/core";
-import { entryWords } from "../../packages/core/checks";
-import { quoted } from "../../packages/core/requests";
+import { whoDid, workSaid } from "../../packages/core/activity";
+import { moment } from "../../packages/core/dates";
 import { madeFrom } from "../../packages/core/requirementPage";
 import { requirementKey } from "../../packages/core/requirements";
-import { triageEntryWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
-import { localTime } from "../../packages/core/workSession";
 import { Markdown } from "./Markdown";
 import { useRefreshHold } from "./refreshHold";
+import { Said } from "./Said";
 import type { Send } from "./WorkForm";
 
 type Entry = Project["history"][number];
-const acts = {
-  start: "started",
-  pause: "paused",
-  resume: "resumed",
-  extend: "extended",
-  finish: "finished",
-} as const;
-/** The deadline in the session's own zone, as the owner set it (PH-2). */
-function sessionLine({ act, session }: SessionEvent) {
-  const { date, time, zone } = localTime(session.end, session.timeZone);
-  return `Work session ${acts[act]} · until ${date} ${time} ${zone}`;
-}
 /** What a named launch left in the history: a check that files were there. Hub has none now (ADR 0067). */
 function launchLine(e: LaunchEvent) {
   if (e.action === "remove") return `Removed the file check “${e.name}”`;
@@ -41,48 +25,24 @@ function launchLine(e: LaunchEvent) {
   if (e.exit === 1) return `Ran the file check “${e.name}” and didn't find every file`;
   return `Started the file check “${e.name}”, but it didn't finish`;
 }
-export function summary(e: Entry) {
-  const w = e.work;
-  if (!w) return e.launch ? launchLine(e.launch) : e.location ? "Linked location" : e.after.title;
-  if (w.type === "document") return `${w.document.kind} · ${w.document.title}`;
-  if (w.type === "snooze") return `Revisit · ${w.date}`;
-  if (w.type === "order") return `Next up reordered · ${w.ids.length}`;
-  if (w.type === "scope")
-    return w.required ? "Work must declare what it writes" : "Work may start without a scope";
-  if (w.type === "session") return sessionLine(w);
-  if (w.type === "retest" && w.retest)
-    return `retest · ${w.item.title} · ${w.retest.from ?? "none"} → ${w.retest.to ?? "none"}`;
-  if (w.type === "assign" && w.item.assignment)
-    return `${entryWords(w)} · ${w.item.title} · ${w.item.assignee?.name ?? "anyone"}, ${w.item.assignment.minutes} minutes`;
-  if (w.type === "requirement") return `${entryWords(w)} · ${w.requirement.title}`;
-  if (w.type === "level") return entryWords(w);
-  const helped = w.doneBy
-    ? ` · ${e.agent ?? "The agent"} says ${quoted(w.doneBy, helperLimit)} did the work`
-    : "";
-  return `${entryWords(w)}${w.unchecked ? ", not checked by you" : ""} · ${w.item.title}${helped}`;
-}
-/** The same with the titles at hand, so that a level names its area (B63) and triage other work (B64). */
+/** What a change did, in a sentence, with the titles at hand (B63, B64). */
 export function entryLine(e: Entry, items: ReadonlyMap<string, Item>) {
-  const { work } = e;
-  if (work?.type === "level") return entryWords(work, items);
-  const triage = triageEntryWords(e, (id) => quoted(items.get(id)?.title ?? "other work"));
-  if (!triage || !work || !("item" in work)) return summary(e);
-  const helped = work.doneBy
-    ? ` · ${e.agent ?? "The agent"} says ${quoted(work.doneBy, helperLimit)} reported it`
-    : "";
-  return `${triage} · ${work.item.title}${helped}`;
+  if (e.work) return workSaid(e, items) ?? "";
+  return e.launch
+    ? launchLine(e.launch)
+    : e.location
+      ? `${whoDid(e)} changed a folder or repository of this project`
+      : `${whoDid(e)} changed the details of this project`;
 }
 function Source({ entry, items }: { entry?: Entry; items: ReadonlyMap<string, Item> }) {
-  if (!entry) return <p>Source unavailable</p>;
+  if (!entry) return <p>Hub doesn't know which change this is about.</p>;
   const w = entry.work;
   return (
     <details>
       <summary>
-        Source · v{entry.revision} · {entryLine(entry, items)}
+        About a change: <Said text={entryLine(entry, items)} />
       </summary>
-      <small>
-        {author(entry)} · {new Date(entry.at).toLocaleString()}
-      </small>
+      <small>{moment(entry.at)}</small>
       <p>
         {w?.type === "document"
           ? w.document.body
@@ -101,10 +61,6 @@ function Source({ entry, items }: { entry?: Entry; items: ReadonlyMap<string, It
                     .join("\n")
                 : entry.after.brief}
       </p>
-      <details>
-        <summary>Revision data</summary>
-        <pre>{JSON.stringify(entry, null, 2)}</pre>
-      </details>
     </details>
   );
 }
@@ -170,11 +126,11 @@ export function Knowledge({
       >
         <h2>{before ? "Edit document" : "New document"}</h2>
         <label>
-          Document title
+          Title
           <input name="title" required maxLength={160} defaultValue={before?.title} />
         </label>
         <label>
-          Document type
+          Type
           <select name="kind" defaultValue={before?.kind}>
             {topics.map((t) => (
               <option key={t}>{t}</option>
@@ -182,15 +138,15 @@ export function Knowledge({
           </select>
         </label>
         <label>
-          Document body
+          Text
           <textarea name="body" rows={8} required maxLength={16000} defaultValue={before?.body} />
         </label>
         <label>
-          Source revision
+          The change it's about
           <select name="source" required defaultValue={before?.revision}>
             {history.map((e) => (
               <option value={e.revision} key={e.revision}>
-                v{e.revision} · {entryLine(e, items)}
+                {entryLine(e, items)}, {moment(e.at)}
               </option>
             ))}
           </select>
@@ -200,7 +156,7 @@ export function Knowledge({
             Cancel
           </button>
           <button type="submit" className="primary">
-            Save document
+            Save
           </button>
         </footer>
       </form>
@@ -209,7 +165,7 @@ export function Knowledge({
     <>
       <div className="row">
         <label className="knowledge-search">
-          Search knowledge
+          Search docs
           <input
             type="search"
             value={query}
@@ -232,24 +188,20 @@ export function Knowledge({
                 aria-pressed={doc.id === d.id}
                 onClick={() => select(d.id)}
               >
-                <small>
-                  {d.kind} · v{d.revision}
-                </small>
+                <small>{d.kind}</small>
                 <b>{d.title}</b>
               </button>
             ))}
           </div>
           <aside key={doc.revision} className="inspector">
             <div className="row">
-              <small>
-                {doc.kind} · v{doc.revision}
-              </small>
+              <small>{doc.kind}</small>
               <button
                 type="button"
                 className="soft"
                 onClick={() => setMode({ doc, opened: project.revision })}
               >
-                Edit document
+                Edit
               </button>
             </div>
             <h2>{doc.title}</h2>
@@ -279,24 +231,24 @@ export function Knowledge({
             )}
             <Markdown text={doc.body} />
             <Source entry={history.find((e) => e.revision === doc.source)} items={items} />
-            <h3>Document activity</h3>
+            <h3>Who changed it</h3>
             {history
               .filter((e) => e.work?.type === "document" && e.work.document.id === doc.id)
               .map((e) => (
                 <p key={e.revision}>
-                  v{e.revision} · {author(e)} · {new Date(e.at).toLocaleString()}
+                  <bdi>{whoDid(e)}</bdi>, {moment(e.at)}
                 </p>
               ))}
             <details>
               <summary>Earlier versions</summary>
               {history.map(
-                ({ work: w, revision }) =>
+                ({ work: w, revision, at }) =>
                   w?.type === "document" &&
                   w.document.id === doc.id &&
                   revision !== doc.revision && (
                     <article key={revision}>
                       <b>
-                        v{revision} · {w.document.title}
+                        {w.document.title}, {moment(at)}
                       </b>
                       <Markdown text={w.document.body} />
                       <Source
@@ -312,8 +264,8 @@ export function Knowledge({
       ) : (
         <p className="blank">
           {query
-            ? "No matching documents."
-            : "Capture a decision, requirement, design or research note and link it to a project revision."}
+            ? "No document matches."
+            : "Write down a decision, a design or anything else worth keeping."}
         </p>
       )}
     </>

@@ -57,18 +57,24 @@ export const stillOf = <T>(had: T, now: T, reads: boolean, { own, same }: StillB
  * What they did themselves shows at once, and so does everything once they leave or ask for it.
  *
  * `value` is what to draw. `newer` says that there is something else by now, and `show` shows it.
- * `within` goes on the element that is the page. `busy` holds it whatever else is so, as while
- * they drag something. A write goes by the newest state, never by `value`.
+ * `within` goes on the element that is the page, and `also` names what counts as a part of it, such
+ * as the panel beside a list. `busy` holds it whatever else is so, as while they drag something, and
+ * `reads` says whether they are there. A write goes by the newest state, never by `value`.
  */
-export function useStill<T>(now: T, { busy = false, ...by }: StillBy<T> & { busy?: boolean }) {
+export function useStill<T>(
+  now: T,
+  { busy = false, also, ...by }: StillBy<T> & { busy?: boolean; also?: string },
+) {
   const box: RefObject<HTMLElement | null> = useRef(null);
   const awake = useRef<Awake>(undefined);
   const had = useRef(now);
   const [, look] = useReducer((n: number) => n + 1, 0);
-  const within = () =>
-    !!box.current?.matches(":hover") ||
-    (document.hasFocus() && !!box.current?.contains(document.activeElement));
-  const value = stillOf(had.current, now, busy || (!!awake.current?.now && within()), by);
+  const isIn = (part: Element | null) =>
+    !!part &&
+    (part.matches(":hover") || (document.hasFocus() && part.contains(document.activeElement)));
+  const within = () => isIn(box.current) || (!!also && isIn(document.querySelector(also)));
+  const reads = busy || (!!awake.current?.now && within());
+  const value = stillOf(had.current, now, reads, by);
   useEffect(() => {
     had.current = value;
   });
@@ -90,6 +96,7 @@ export function useStill<T>(now: T, { busy = false, ...by }: StillBy<T> & { busy
   return {
     value,
     newer: value !== now,
+    reads,
     show: () => {
       had.current = now;
       look();

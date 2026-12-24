@@ -14,6 +14,7 @@ import {
   type LevelsSaved,
   levelMeans,
   levelRefusal,
+  levelSays,
   lostWords,
   mixedLine,
   movedWords,
@@ -32,7 +33,7 @@ import { useSend } from "./Requirements";
 import { Checked } from "./Waiting";
 
 /**
- * How much the owner checks (B63, ADR 0044): the button on a project's page with its
+ * How much the owner checks (B63, ADR 0044): the button in a project's Details with its
  * dialog, and the page in Settings. The words and the saving are in core's levelPage.ts.
  */
 
@@ -40,10 +41,12 @@ import { Checked } from "./Waiting";
 export const unsavedLevels =
   "You haven't saved what you chose. Save it, or press Cancel to leave things as they were.";
 
-type Choice<T> = { value: T; name: string; means: string };
+/** `called` is the name of a level, small beside what it is. */
+type Choice<T> = { value: T; name: string; called?: string; means: string };
 const levels = reviewLevels.map((value) => ({
   value,
-  name: levelNames[value],
+  name: levelSays[value],
+  called: levelNames[value],
   means: levelMeans[value],
 }));
 /** Levels to choose from, each a radio button that goes by its name and is described by what it means. */
@@ -75,7 +78,10 @@ function Choices<T extends string | null>({
               onChange={() => choose(c.value)}
             />
             <span>
-              <b id={at}>{c.name}</b> <span id={`${at}-means`}>{c.means}</span>
+              <b id={at}>
+                {c.name} {c.called && <small>{c.called}</small>}
+              </b>{" "}
+              <span id={`${at}-means`}>{c.means}</span>
             </span>
           </label>
         );
@@ -253,7 +259,7 @@ function LevelsDialog({
         {areas.length > 0 && (
           <details open={listed}>
             <summary>
-              Areas
+              Epics
               {own > 0 && `, ${own} with ${own === 1 ? "its own setting" : "their own settings"}`}
             </summary>
             {areas.map((area) => {
@@ -272,7 +278,7 @@ function LevelsDialog({
                     </option>
                     {(area.gone ? (had ? [had] : []) : reviewLevels).map((level) => (
                       <option key={level} value={level}>
-                        {levelNames[level]}
+                        {levelSays[level]} ({levelNames[level]})
                       </option>
                     ))}
                   </select>
@@ -304,7 +310,7 @@ function LevelsDialog({
                 start();
               }}
             >
-              Go on with my choices
+              Keep my choices
             </button>
           </div>
         )}
@@ -359,8 +365,8 @@ export function LevelSettings({
       <p>{alwaysYours}</p>
       <h4>Projects with their own setting</h4>
       <p>
-        {own.length ? "You change these" : "None yet. You give one its own"} on the project's page,
-        with the button that starts with “Your checks”.
+        {own.length ? "You can change these" : "None yet. You can choose it"} in the project's
+        Details, with the button that says how much you check.
       </p>
       {own.length > 0 && (
         <ul>

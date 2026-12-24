@@ -3,7 +3,7 @@ import type { Item, Participant } from "../contracts/work";
 import type { SessionHold } from "./harness";
 import { listed, waitsForCoordinator } from "./requests";
 import { agentTasks, ownerOf, takenIn, waitsInTriage } from "./tiers";
-import { blockedBy, nextUpOrder, returned, workspace } from "./work";
+import { blockedBy, nextUpOrder, orderKept, returned, workspace } from "./work";
 
 export { nextUpOrder };
 
@@ -12,13 +12,6 @@ export const otherArea = "other";
 export const nextUpLimit = 5;
 
 export type Bucket = "ideas" | "planned" | "inWork" | "done";
-/** Plan columns, left to right (ADR 0027). */
-export const buckets: { id: Bucket; label: string }[] = [
-  { id: "ideas", label: "Ideas" },
-  { id: "planned", label: "Planned" },
-  { id: "inWork", label: "In work" },
-  { id: "done", label: "Done" },
-];
 export type Holder = {
   item: Item;
   who: Participant | null;
@@ -41,8 +34,6 @@ export type Area = {
 export type Focus = {
   areas: Area[];
   nextUp: Item[];
-  /** How much is planned for later, which Up next never shows (B65). */
-  later: number;
   ideas: Item[];
   done: number;
   total: number;
@@ -89,7 +80,7 @@ export function awaitingDecision(item: Item) {
   return item.stage !== "Done" && !!item.hold && !!item.heldFor;
 }
 /** How work held by a question reads. The question itself is a request of its own. */
-export const decisionWords = "Waiting on you · decision";
+export const decisionWords = "Waiting for your answer";
 
 /**
  * The owner's "not yet" on open work (B70, ADR 0046). It reads On hold
@@ -113,7 +104,7 @@ export function nextHold(next: { held?: boolean; waits?: boolean }) {
   return next.waits ? { text: decisionWords, wait: true } : { text: holdWords, wait: false };
 }
 /** A review sent back for corrections, until someone claims it (B73). */
-export const returnedWords = "Returned for corrections";
+export const returnedWords = "Sent back";
 
 /**
  * In an agent's review, by one it names or by any coordinator: a Review is open on it or,
@@ -151,7 +142,7 @@ export function reviewText(item: Item) {
   if (waitsForCoordinator(item)) return coordinatorWait;
   return inAgentReview(item)
     ? `In review by ${listed(reviewersOf(item))}`
-    : `Waiting on ${reviewerName(item)}`;
+    : `Waiting for ${reviewerName(item)}`;
 }
 
 /** Topmost epic ancestor, or the item itself when it is a top-level epic. */
@@ -226,7 +217,7 @@ function holder(
 }
 
 /**
- * Read projection behind the project page and Plan. Pure: derives everything from the
+ * Read projection behind the project page. Pure: derives everything from the
  * project's work events, adds no fields and writes nothing. Counts, areas, Next up
  * and ideas hold the owner's work only; agent tasks never appear (B59).
  * `rank` orders priority IDs, lower first, and receives the project's
@@ -291,7 +282,6 @@ export function focus(
   return {
     areas: list,
     nextUp,
-    later: work.filter((i) => bucket(i) === "planned" && i.lane === "Later").length,
     ideas: work.filter((i) => bucket(i) === "ideas" && !waitsInTriage(i)),
     done: work.filter((i) => i.stage === "Done").length,
     total: work.length,
@@ -313,7 +303,7 @@ export function nextUpCompare(
 ) {
   const priority = (i: Item) => rank(i.priority ?? p.priority);
   const lane = (i: Item) => (i.lane === "Now" ? 0 : 1);
-  const explicit = new Map(nextUpOrder(p).map((id, i) => [id, i]));
+  const explicit = new Map(orderKept(p).map((id, i) => [id, i]));
   const placed = (i: Item) => explicit.get(i.id) ?? Number.POSITIVE_INFINITY;
   return (a: Item, b: Item) =>
     placed(a) - placed(b) ||
@@ -321,16 +311,6 @@ export function nextUpCompare(
     priority(a) - priority(b) ||
     (a.due ?? "9999-12-31").localeCompare(b.due ?? "9999-12-31") ||
     (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0);
-}
-
-/** Move one Next up item by `step` places and return the order to record. */
-export function reorder(ids: string[], id: string, step: number) {
-  const from = ids.indexOf(id);
-  const to = Math.max(0, Math.min(ids.length - 1, from + step));
-  if (from < 0 || from === to) return ids;
-  const next = ids.slice();
-  next.splice(to, 0, ...next.splice(from, 1));
-  return next;
 }
 
 /** An idea of the owner's, parked from the start: it is under Ideas and planned nowhere (B64). */

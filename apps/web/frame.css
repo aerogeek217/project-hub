@@ -2,6 +2,9 @@
    --menu is the menu's width and --top what stays in sight above a page, for what sticks below it. */
 :root{--menu:208px;--menu-row:0px;--bar:60px;--top:calc(var(--menu-row) + var(--bar))}
 html{scroll-padding-top:calc(var(--top) + 12px)}
+/* What stands above the page stays there while it scrolls, in that very room. With the focus in it
+   the room is none, or the page would move to make it (B125, B132). */
+html:has(:is(.topbar,.issues-head) :focus){scroll-padding-top:0}
 #root{display:grid;grid-template-columns:var(--menu) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);min-height:100vh}
 body{background:#f5f7f5}
 main{grid-column:2;min-width:0;width:100%;max-width:1320px;margin:0 auto;padding:18px 20px 48px}

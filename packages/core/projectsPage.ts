@@ -3,6 +3,7 @@ import type { Availability } from "../contracts/locations";
 import type { PlanningEntry } from "../contracts/planning";
 import { type Definition, display } from "../contracts/preferences";
 import { type Choice, chosenOnly } from "./choice";
+import { openCount } from "./issuesPage";
 import { type MovingRow, type NeedRow, needsByProject } from "./now";
 import {
   type Card,
@@ -14,7 +15,6 @@ import {
   pictureOf,
 } from "./picture";
 import { listed } from "./requests";
-import { openWork } from "./shell";
 import { lastTouched } from "./tiers";
 import type { TriageRow } from "./triagePage";
 
@@ -127,12 +127,12 @@ function cardsOf(rows: readonly Project[], picture: Picture, from: ShelfFrom): P
       ahead: aheadWords(own, ideas.get(id) ?? 0, from.lanes),
       waits: waits.get(id) ?? 0,
       agents: from.agents.get(id) ?? 0,
-      open: openWork(project),
+      open: openCount(project),
     };
   });
 }
 
-/** "2 other projects aren't shown. 3 things in them wait for you." */
+/** "2 other projects aren't shown. 3 things there are waiting for you." */
 function leftWords(out: readonly Project[], ideas: number, needs: readonly NeedRow[]) {
   if (!out.length && !ideas) return "These are all your projects.";
   const parts = [
@@ -153,7 +153,7 @@ export const waitsThere = (cards: readonly ProjectCard[]) => {
   return n ? thereWaits(n) : undefined;
 };
 const thereWaits = (n: number) =>
-  `${many(n, "thing")} there ${n === 1 ? "waits" : "wait"} for you.`;
+  `${many(n, "thing")} there ${n === 1 ? "is" : "are"} waiting for you.`;
 
 export function shelfOf(from: ShelfFrom): Shelf {
   const { choice, found, needs, triage, lanes } = from;

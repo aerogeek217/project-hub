@@ -326,10 +326,10 @@ test("a number in a message leads to that message (PH-12)", async ({ page }) => 
   await expect(last.locator(".talk-text")).toHaveText(text);
   await expect(last.locator(".talk-text").getByRole("button")).toHaveText(["#28", /RA-1/]);
   // Each has its number where one looks for it, and nowhere else.
-  await expect(last.locator("time")).toHaveAttribute("title", /^Message 29 · /);
+  await expect(last.locator("time")).toHaveAttribute("title", /^Message 29, /);
   await last.hover();
   await last.getByRole("button", { name: "More for this message" }).click();
-  await expect(last.locator(".popup")).toContainText("Message 29 · ");
+  await expect(last.locator(".popup")).toContainText("Message 29, ");
   await page.keyboard.press("Escape");
   await last.getByRole("button", { name: "#28" }).press("Enter");
   await expect(said(page, 28)).toBeFocused();
@@ -391,7 +391,7 @@ test("the answer of a closed topic is at its top, with where it came from (PH-12
   await expect(block).toContainText("Closed by App");
   await expect(block).toContainText("Issues: RA-1");
   await expect(block.locator(".talk-issues")).toHaveText(
-    "Issues: RA-1 · Draw the bus, RA-2 · Order cable, RA-3 · Test the bus and 2 more",
+    "Issues: RA-1 Draw the bus, RA-2 Order cable, RA-3 Test the bus and 2 more",
   );
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });

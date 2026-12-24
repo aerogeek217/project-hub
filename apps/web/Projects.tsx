@@ -28,9 +28,9 @@ import {
 import { ChangeSeveral } from "./ChangeSeveral";
 import { submit } from "./catalog";
 import { Config, Mark, Options } from "./Settings";
-import { useHealth } from "./Table";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { age } from "./time";
+import { useHealth } from "./useHealth";
 import { usePopup } from "./usePopup";
 import { useStill } from "./useStill";
 import "./projects.css";
@@ -429,7 +429,7 @@ export function Projects(props: Props) {
 }
 
 const counts = {
-  inbox: ["waits for you", "wait for you"],
+  inbox: ["waiting for you", "waiting for you"],
   agents: ["agent", "agents"],
   issues: ["open", "open"],
 } as const;
@@ -501,7 +501,9 @@ function OneCard({
             onChange={select}
           />
         )}
-        <p data-short={!!gone || undefined}>{goal ? <bdi>{goal}</bdi> : "No summary yet."}</p>
+        <p data-short={!!gone || undefined}>
+          {goal ? <bdi>{goal}</bdi> : "Nothing here yet about where it stands."}
+        </p>
         {gone && (
           // It takes the second line of the summary, so the cards below stay where they are.
           <button type="button" className="text-link project-gone" onClick={details}>

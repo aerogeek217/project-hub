@@ -173,7 +173,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - An agent's request that needs a native confirmation waits in the owner's inbox, in memory, for up to ten minutes. The confirmation opens only when the owner approves it there. Denying it or letting it expire tells the agent. Revoking the grant or closing Hub ends it without acting (ADR 0032).
 - **Pause all agents** answers reads only and ends waiting requests until the owner resumes. It lives in memory, and leases run on (ADR 0033).
 - Dispatching only records who should do the work. It never starts, stops or messages a session. Agents fetch work with `queue`, which only reads.
-- The history names the agent for writes through the issue tools and the `desktop` methods `work` and `save` (ADR 0041). The name belongs to the grant and doesn't say which program is behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. Agents › Live activity shows every call.
+- The history names the agent for writes through the issue tools and the `desktop` methods `work` and `save` (ADR 0041). The name belongs to the grant and doesn't say which program is behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. **Settings → Agent access** lists every call under **What agents asked Hub for**.
 - Issue keys are names and not secrets. A grant for one project finds only that project's keys, and another project's key fails like an unknown one ([ADR 0029](docs/adr/0029-issue-keys.md)).
 
 **Remembered apps** (ADR 0038, H32). The owner can let a named desktop app keep full access across restarts until they revoke it.
@@ -195,7 +195,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - An agent's step and the work above it, up to its issue, share a reservation of files unless a different session holds a live claim on the other one. Nobody claims an agent's step while another session has a live claim on the work above it. Once those claims have ended, a new session can take up the issue and its steps.
 - A hold refuses new claims beneath it, except by the session that holds the held item. A live claim at or below the held item goes on: its holder can report, review, release, and add or close steps beneath it. A held step can't be claimed or closed, and its issue's holder can't get round that by adding a step under it.
 - The owner is above both rules. A claim through the owner's own window shares the files and isn't refused for an agent's claim above a step, so **Take over** works. It never ends a live claim on the item itself and never lifts a hold. No agent's grant or session can use that path.
-- Lists, dispatch and the agents' tools go by the rules for agents. The issue panel and All work show what the owner's own claim would meet.
+- Lists, dispatch and the agents' tools go by the rules for agents. The issue panel shows what the owner's own claim would meet.
 
 ## Work sessions, time and the feed
 
@@ -324,7 +324,7 @@ Hub decides this inside the write, for the agent tools, `desktop` and a retry al
 
 - Work that finishes a user and a technical requirement at once goes to the owner too.
 - So does the last open piece of new work on a verified requirement, a bug included. The owner checks that piece alone, and the requirement stays Verified.
-- The last piece of a technical one follows the rules under Requests. The requirement then reads Delivered, never Verified.
+- The last piece of a technical one follows the rules under Requests. The requirement is then Delivered, which the page shows as "Built, not checked by you", and never Verified, which it shows as "Met".
 - Open work that only an agent linked or reopened doesn't count as a piece still to come. A link becomes the owner's when they add it too, accept the finding or start work on it. It stays the agent's when a coordinator accepts the finding.
 
 **The owner's check of a whole requirement** is one write, `verify`. Only that, or **I've checked it** in the project's Details, makes one Verified. It passes the checks it names and closes the bugs it names. When a requirement isn't met it sends back the pieces the owner picked, accepts the others and can file one bug. Another requirement in the same check that is met but has open work stays unchecked and comes back later. So an agent's link can hold up a Pass and never a Fail. Hub refuses the whole write when:
@@ -514,7 +514,7 @@ Where any part of a project is Delegated, an agent's close of one of the owner's
 
 ### Triage
 
-What agents report and suggest waits in triage until it is accepted (H37, H18, B64, [ADR 0063](docs/adr/0063-triage.md)). A **report** says that something is wrong or needs doing. An **idea** is something the product could do. An **entry** is either of them while it waits. A bug the owner reports waits there too, unless they mark it as a priority: then it is planned at once and stands first in Up next. Proposed requirements and dropped handoff notes aren't entries. They keep their own rules, and only the owner answers them. What waits in triage or is parked counts as planned and as open work nowhere, and can always be found.
+What agents report and suggest waits in triage until it is accepted (H37, H18, B64, [ADR 0063](docs/adr/0063-triage.md)). A **report** says that something is wrong or needs doing. An **idea** is something the product could do. An **entry** is either of them while it waits. A bug the owner reports waits there too, unless they mark it as a priority: then it is planned at once and stands first in Up next. Proposed requirements and dropped handoff notes aren't entries. They keep their own rules, and only the owner answers them. What waits in triage or is parked counts as planned nowhere, and can always be found. Only the list of issues and its count on the project page have bugs that wait there, marked as not sorted yet.
 
 **The answers.** *Accept* makes an entry planned work. *Merge* says that other work, or another entry, already covers it: the entry is put away, and its text shows with that other one. *Park* keeps it as an idea for later. *Drop* puts it away. *Put back* returns it to triage. When the owner had kept it as an idea before that answer, it is that idea again, where it was, and never waits in triage on the way (see Ideas). It does neither once somebody has started the work. Each answer is one more entry in the history, and nothing is deleted.
 

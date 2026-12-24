@@ -62,9 +62,9 @@ test("a spot check is said to have left its list only once it has", () => {
   const { b, spot } = picked();
   const at = now.getTime();
   const said = (ms?: number) => wentWords(b.state.p, b.request(spot), false, ms).text;
-  const rest = "You can still check it on the work itself.";
-  expect(said(at + 60_000)).toBe(`PS-1 isn't listed here. ${rest}`);
-  expect(said(at + 14 * day - 1)).toBe(`PS-1 isn't listed here. ${rest}`);
+  const rest = "You can still check it on its own page.";
+  expect(said(at + 60_000)).toBe(`PS-1 isn't in this list any more. ${rest}`);
+  expect(said(at + 14 * day - 1)).toBe(`PS-1 isn't in this list any more. ${rest}`);
   expect(said(at + 14 * day)).toBe(`PS-1 left this list after 14 days. ${rest}`);
 });
 
@@ -85,7 +85,7 @@ test("what became of a check leads to the spot check that came after it", () => 
   b.move(id, { stage: "Doing" }, third);
   expect(went(first)).toEqual({ text: "Third reopened PS-1 first." });
   const again = b.deliver(id);
-  expect(went(first)).toEqual({ text: "Builder sent PS-1 for review again.", next: again });
+  expect(went(first)).toEqual({ text: "Builder finished PS-1 again.", next: again });
   const second = close(b, id);
   expect(second).not.toBe(first);
   expect(went(first)).toEqual({ text: "Coordinator closed PS-1 again.", next: second });
@@ -130,7 +130,7 @@ test("an answer to a spot check that comes to nothing says why, and leads back t
   await outbox.flush();
   expect(said()).toEqual([
     {
-      text: "Couldn't confirm your answer was saved.",
+      text: "Hub can't tell whether your answer was saved. It's still here, so try again.",
       open: { request: spot, label: "Open" },
       retry: true,
     },

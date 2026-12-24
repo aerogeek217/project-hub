@@ -67,7 +67,7 @@ export function ItemTopics({
                   ? ["This was made from it"]
                   : []),
                 ...(standsWords(d) ? [standsWords(d)] : []),
-              ].join(" · ")}
+              ].join(". ")}
             </small>
           </li>
         ))}

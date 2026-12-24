@@ -12,6 +12,7 @@ import {
   answerEntry,
   backEntry,
   changedWords,
+  droppedWords,
   nameOf,
   newerWords,
   readOfEntry,
@@ -66,7 +67,7 @@ function madeText(p: Project, id: string, to: Becomes, laneName: (lane: string) 
   const name = nameOf(p, id);
   if (to.to === "epic") return `${name} is now an epic under ${laneName(to.lane)}.`;
   if (to.to === "idea") return `Kept ${name} as an idea.`;
-  if (to.to === "drop") return `Dropped ${name}. You'll find it in All work.`;
+  if (to.to === "drop") return droppedWords(name);
   const epic = to.epic && itemOf(p, to.epic);
   return epic
     ? `${name} is now an issue in ${quoted(epic.title, titleShown)}.`
@@ -152,7 +153,7 @@ export async function unbecome(
   } else if (answerOn(now) !== before.answer || !isIdea(itemOf(now, id)))
     return { ok: false, project: now, text: newerWords(nameOf(now, id)) };
   const item = itemOf(now, id);
-  const again = `${nameOf(now, id)} is ${item && waitsInTriage(item) ? "back in triage" : "an idea again"}.`;
+  const again = `${nameOf(now, id)} is ${item && waitsInTriage(item) ? "waiting for you again" : "an idea again"}.`;
   const view = linked === undefined ? undefined : requirements(now).get(linked);
   if (!linked || !item?.cites?.includes(linked))
     return { ok: true, project: now, text: [again, stuck].filter(Boolean).join(" ") };

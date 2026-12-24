@@ -177,6 +177,10 @@ export function duration(ms: number) {
 }
 
 export type Presence = { text: string; needsYou: boolean };
+/** What a session of a program waits for: "your permission", or only "you" where it doesn't say. */
+export const wantsWords = (reason: HarnessSession["waitingReason"]) =>
+  reason === "permission" ? "your permission" : reason === "question" ? "your answer" : "you";
+
 /**
  * How a session reads. Needs you only when the source reports it; for a
  * source that cannot report every wait, quiet time instead of a guessed wait.
@@ -188,7 +192,7 @@ export function presence(
 ): Presence {
   if (s.status === "needs-you")
     return {
-      text: s.waitingReason ? `Needs you · ${s.waitingReason}` : "Needs you",
+      text: `Waiting for ${wantsWords(s.waitingReason)}`,
       needsYou: true,
     };
   const since = s.statusSince ?? s.startedAt;
@@ -197,10 +201,12 @@ export function presence(
     s.status as "working"
   ];
   if (!source?.reportsWaits && (s.status === "working" || s.status === "idle") && last !== null)
-    return { text: `${label} · quiet ${duration(now - last)}`, needsYou: false };
+    return { text: `${label}, quiet for ${duration(now - last)}`, needsYou: false };
   if (!label) return { text: "Status unknown", needsYou: false };
+  const ago = since === null ? "" : duration(now - since);
+  const over = s.status === "finished" || s.status === "failed";
   return {
-    text: since !== null ? `${label} · ${duration(now - since)}` : label,
+    text: since === null ? label : over ? `${label} ${ago} ago` : `${label} for ${ago}`,
     needsYou: false,
   };
 }
@@ -276,24 +282,6 @@ export function sessionViews(
     );
 }
 
-export type HolderLane = "sessions" | "agents" | "people" | "open";
-export const holderLanes: { id: HolderLane; label: string }[] = [
-  { id: "people", label: "People" },
-  { id: "agents", label: "Agents" },
-  { id: "sessions", label: "Harness sessions" },
-  { id: "open", label: "Unassigned" },
-];
-/** Board rows by who holds an item: a linked session first, then worker or assignee. */
-export function holderLane(
-  item: { id: string; worker: { kind: string } | null; assignee: { kind: string } | null },
-  withSessions: Set<string>,
-): HolderLane {
-  if (withSessions.has(item.id)) return "sessions";
-  const who = item.worker ?? item.assignee;
-  if (!who) return "open";
-  return who.kind === "Agent" ? "agents" : "people";
-}
-
 /** A working session from a source that cannot report waits counts as quiet after this. */
 export const quietAfterMs = 10 * 60_000;
 /** One row of the Sessions page (ADR 0030): every session, linked or not. */
@@ -345,7 +333,7 @@ export function sessionBoard(rows: SessionRow[], now: number) {
 export const sessionGroupings = ["project", "harness", "machine", "status"] as const;
 export type SessionGrouping = (typeof sessionGroupings)[number];
 const statusWords: Record<HarnessSession["status"], string> = {
-  "needs-you": "Needs you",
+  "needs-you": "Waiting for you",
   working: "Working",
   idle: "Idle",
   finished: "Finished",

@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useState } from "react";
+import { createContext, useContext } from "react";
 import type { Project } from "../../packages/contracts";
 import { type Definition, display } from "../../packages/contracts/preferences";
 import {
@@ -6,14 +6,12 @@ import {
   type Before,
   become,
   becomesWrong,
-  type Made,
   moveTo,
   unbecome,
 } from "../../packages/core/becomes";
 import { type Doing, pictureId } from "../../packages/core/picture";
 import type { Sends } from "../../packages/core/sends";
-import { nameOf } from "../../packages/core/triagePage";
-import type { Told } from "./Answers";
+import { lineOf, type SavingDesk, useSaving } from "./useSaving";
 
 /** What the owner makes of an idea and where they put an epic, from the page and from the panel (B132). */
 export type Becoming = {
@@ -47,83 +45,37 @@ export function useBecoming({
   say,
   waitFor,
   lanes,
-}: {
-  project: (id: string) => Project | undefined;
+}: SavingDesk & {
   sendsFor: (p: Project) => Sends;
-  say: (told: Told) => void;
-  waitFor: (save: Promise<boolean>) => void;
   lanes: Definition[];
 }): Becoming {
-  const [doing, setDoing] = useState<ReadonlyMap<string, Doing>>(new Map());
-  const under = useRef(new Set<string>());
+  const { doing, run, undoing } = useSaving<Doing>({ project, say, waitFor });
   const laneName = (id: string) => display(lanes, id);
-  /** One at a time for each, so that a second press doesn't answer what the first one changes. */
-  async function run<T extends Made>(
-    p: Project,
-    id: string,
-    what: Doing | undefined,
-    go: () => Promise<T>,
-  ) {
-    const key = pictureId(p, id);
-    if (under.current.has(key)) return undefined;
-    under.current.add(key);
-    if (what) setDoing((had) => new Map(had).set(key, what));
-    const going = go();
-    waitFor(going.then(({ ok }) => ok));
-    try {
-      return await going;
-    } finally {
-      under.current.delete(key);
-      setDoing((had) => new Map([...had].filter(([one]) => one !== key)));
-    }
-  }
-  const line = (p: Project, id: string) => ({
-    id,
-    projectId: p.id,
-    open: { item: id, label: `Open ${nameOf(p, id)}` },
-  });
-  /** Undo in the bar. What didn't get through can be taken back again, from where it stopped. */
-  function undoing<T>(
-    p: Project,
-    id: string,
-    from: T,
-    back: (now: Project, from: T) => Promise<Made & { rest?: T }>,
-  ) {
-    return async () => {
-      const now = project(p.id) ?? p;
-      say({ ...line(now, id), text: `Taking back ${nameOf(now, id)}…`, busy: true });
-      const going = back(now, from);
-      waitFor(going.then(({ ok }) => ok));
-      const { project: then, text, rest } = await going;
-      const again = rest === undefined ? undefined : undoing(then, id, rest, back);
-      say({ ...line(then, id), text, ...(again ? { undo: () => void again() } : {}) });
-    };
-  }
   const takeBack = (p: Project, before: Before) =>
     undoing(p, before.id, before, (now, from) => unbecome(sendsFor(now), now, from));
   return {
     doing,
-    refuse: (p, id, text) => say({ ...line(p, id), text }),
+    refuse: (p, id, text) => say({ ...lineOf(p, id), text }),
     async become(p, id, to, seen = p) {
       const wrong = becomesWrong(p, id, to, new Date());
       if (wrong) {
-        say({ ...line(p, id), text: wrong });
+        say({ ...lineOf(p, id), text: wrong });
         return false;
       }
-      const made = await run(p, id, doingOf(to), () =>
+      const made = await run(pictureId(p, id), doingOf(to), () =>
         become(sendsFor(p), p, id, to, laneName, seen),
       );
       if (!made) return false;
       const undo = made.ok && made.before ? takeBack(made.project, made.before) : undefined;
       say({
-        ...line(made.project, id),
+        ...lineOf(made.project, id),
         text: made.text,
         ...(undo ? { undo: () => void undo() } : {}),
       });
       return made.ok;
     },
     async move(p, id, lane, seen = p) {
-      const sent = await run(p, id, { to: "epic", lane }, () =>
+      const sent = await run(pictureId(p, id), { to: "epic", lane }, () =>
         moveTo(sendsFor(p), p, id, lane, laneName, { seen }),
       );
       if (!sent) return false;
@@ -135,7 +87,7 @@ export function useBecoming({
             )
           : undefined;
       say({
-        ...line(sent.project, id),
+        ...lineOf(sent.project, id),
         text: sent.text,
         ...(undo ? { undo: () => void undo() } : {}),
       });

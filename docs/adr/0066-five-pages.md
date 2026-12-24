@@ -1,6 +1,6 @@
 # 0066 · Five pages, one frame
 
-Accepted for B125 to B136 (W21 to W24), with H23, H27, H33, H36, H40 and I01. Replaces the header and the first screen of ADR 0044 (B58) and what was left of the sidebar and breadcrumb of ADR 0031. Amends ADR 0064 on what agents' ideas do.
+Accepted for B125 to B136 (W21 to W24), with H23, H27, H33, H36, H40 and I01. Replaces the header and the first screen of ADR 0044 (B58) and all of ADR 0031 but the change to several projects. Amends ADR 0064 on what agents' ideas do.
 
 **Problem.** The owner called the interface a hot mess: too much text on one screen, links that jump around the page, hard to navigate while keeping an overview, no way to filter what is shown, and too hard to find an issue. Every wish got a page or a section of its own, and each opened in place of the one before.
 

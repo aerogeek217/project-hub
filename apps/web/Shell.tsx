@@ -23,8 +23,8 @@ import { isAgentTask } from "../../packages/core/tiers";
 import { awayWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 
-/** The pages that belong to a project's Details (B134). `work` and `plan` go once Issues has them (B133). */
-export type ProjectView = "docs" | "history" | "release" | "work" | "plan";
+/** The pages that belong to a project's Details (B134). */
+export type ProjectView = "docs" | "history" | "release";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =
@@ -36,8 +36,6 @@ export type Page =
       id: string;
       /** A page that belongs to them; none is Details itself. */
       view?: ProjectView;
-      /** All work opens by lane, where what is planned for later has its own (B65). */
-      lanes?: true;
       /** The requirement that is open there (B62). */
       requirement?: string;
       /**
@@ -104,6 +102,8 @@ export type Beside = {
   item?: string;
   /** The form for all of its fields. */
   editing?: true;
+  /** The fold of it that opens and takes the focus, by its name (B133). */
+  fold?: string;
   /** In place of both: an idea that belongs to no project, by its entry in the journal (B132). */
   idea?: string;
 };
@@ -412,7 +412,7 @@ export function Crumbs({
 }
 
 /**
- * The one Show agent work switch (B59, ADR 0044): off at every launch, kept
+ * The one switch for the issues agents make for themselves (B59, ADR 0044): off at every launch, kept
  * while the app is open, and the same on every page that lists work.
  */
 export function AgentWorkSwitch({
@@ -425,7 +425,7 @@ export function AgentWorkSwitch({
   return (
     <label className="check agent-switch">
       <input type="checkbox" checked={shown} onChange={(e) => show(e.target.checked)} />
-      Show agent work
+      Show agents' own issues
     </label>
   );
 }
@@ -472,7 +472,7 @@ export function Palette({
   commands: PaletteCommand[];
   /** What it asks when it lists only `commands` to choose one of, such as a project (B64). */
   ask?: string;
-  /** Title search finds agent tasks only with Show agent work on; an exact key always does. */
+  /** Title search finds agents' own issues only with their switch on; an exact key always does. */
   agentWork: boolean;
   close: () => void;
   openProject: (p: Project) => void;
@@ -533,7 +533,7 @@ export function Palette({
           ? {
               id: `p${i}`,
               label: h.project.title,
-              hint: h.project.key ? `Project · ${h.project.key}` : "Project",
+              hint: h.project.key ? `Project, ${h.project.key}` : "Project",
               kind: "project" as const,
               run: () => openProject(h.project),
             }
@@ -542,7 +542,7 @@ export function Palette({
               label: `${h.key} ${h.item.title}`,
               hint: [h.project.title, agentMark(h.project, h.item), paletteStage(h.project, h.item)]
                 .filter(Boolean)
-                .join(" · "),
+                .join(", "),
               kind: "project" as const,
               run: () => openItem(h.project, h.item.id),
             },
@@ -552,7 +552,7 @@ export function Palette({
     const needRow = (h: RequirementHit): Row => ({
       id: `r${h.id}`,
       label: `${h.key} ${h.title}`,
-      hint: `Requirement · ${h.project.title} · ${h.text}`,
+      hint: `Requirement in ${h.project.title}: ${h.text}`,
       kind: "requirement",
       run: () => openRequirement?.(h.project, h.id),
     });
@@ -565,7 +565,7 @@ export function Palette({
               {
                 id: `d${i}`,
                 label: h.title,
-                hint: ["Doc", p.title, h.heading].filter(Boolean).join(" · "),
+                hint: [`Document in ${p.title}`, h.heading].filter(Boolean).join(": "),
                 kind: "doc" as const,
                 run: () => openDoc?.(p, h.id),
               },
@@ -577,7 +577,7 @@ export function Palette({
       ? noteSearch(projects, query, docRowsShown).map((n, i) => ({
           id: `n${i}`,
           label: n.title,
-          hint: `Note · ${n.project.title}`,
+          hint: `Note in ${n.project.title}`,
           kind: "note" as const,
           run: () => openNote(n.project, n.id),
         }))
@@ -629,7 +629,7 @@ export function Palette({
     <dialog
       ref={ref}
       className="palette"
-      aria-label={ask ?? "Command palette"}
+      aria-label={ask ?? "Search"}
       // Escape and a click outside fire cancel at once; close them the same way as a choice.
       onCancel={dismiss}
       onClose={close}
@@ -642,8 +642,8 @@ export function Palette({
           aria-controls={`${id}-list`}
           aria-activedescendant={rows[current] ? `${id}-${rows[current].id}` : undefined}
           aria-autocomplete="list"
-          aria-label={ask ?? "Search projects, items, docs and commands"}
-          placeholder={ask ?? "Search projects, items by key, number or title, docs or commands…"}
+          aria-label={ask ?? "Search projects, issues, documents and commands"}
+          placeholder={ask ?? "Search by name or number, or type what you want to do"}
           maxLength={240}
           value={query}
           onChange={(e) => {
@@ -690,10 +690,10 @@ export function Palette({
             <small>{row.hint}</small>
           </button>
         ))}
-        {!rows.length && !searching && <small className="empty-row">No matches</small>}
+        {!rows.length && !searching && <small className="empty-row">Nothing found.</small>}
         {searching && (
           <small className="empty-row" role="status">
-            Searching docs…
+            Searching documents…
           </small>
         )}
       </div>

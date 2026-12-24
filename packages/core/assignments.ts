@@ -230,10 +230,27 @@ function lastHold(p: Project, { id }: Item) {
   if (!holds.has(id)) holds.set(id, stints(p, id, inTheEnd).at(-1));
   return holds.get(id);
 }
+/** Who had some work in hand last, also once they have sent it off. */
+export const workedLast = (p: Project, item: Item) => lastHold(p, item)?.worker ?? undefined;
 const theirs = (hold: Stint, { worker }: Item) =>
   hold.worker?.kind === worker?.kind && hold.worker?.name === worker?.name;
-/** When a claim runs out, how long its worker had it, and in which session. */
-export type RanOut = { at: number; from: number; session: string | null };
+/**
+ * When a claim runs out, how long its worker had it, in which session, and when its worker was last
+ * `heard` from on that work, which is what the owner wants to know of one that stopped.
+ */
+export type RanOut = { at: number; from: number; heard: number; session: string | null };
+/**
+ * When an agent last wrote anything on some work or on a step of it, also after its claim ran out.
+ * 0 when it never did.
+ */
+export function heardOn(p: Project, id: string, agent: string, session: string | null) {
+  const entries = entriesOf(p).get(id) ?? [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const { at, ...by } = entries[i] as ItemEntry;
+    if (by.agent === agent && (by.session ?? null) === session) return Date.parse(at);
+  }
+  return 0;
+}
 /**
  * When the claim on work in Doing runs out with nobody saying why, or when it did. It goes by how
  * the last hold ends and not by what the work says of its claim, since the next write by anybody
@@ -244,7 +261,10 @@ export function runsOut(p: Project, item: Item): RanOut | undefined {
   if (item.stage !== "Doing" || !item.worker) return undefined;
   const hold = lastHold(p, item);
   if (hold?.ended?.how !== "lapsed" || !theirs(hold, item)) return undefined;
-  return { at: Date.parse(hold.ended.at), from: Date.parse(hold.from), session: hold.session };
+  const { session, last, from, ended } = hold;
+  const wrote = item.worker.kind === "Agent" ? heardOn(p, item.id, item.worker.name, session) : 0;
+  const heard = Math.max(Date.parse(last.at), wrote);
+  return { at: Date.parse(ended.at), from: Date.parse(from), heard, session };
 }
 /** The same once it has. */
 export function ranOut(p: Project, item: Item, now: number) {

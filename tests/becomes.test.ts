@@ -110,7 +110,7 @@ for (const [name, make] of Object.entries(kinds)) {
           epic: `${named} is now an epic under Later.`,
           issue: `${named} is now an issue in “Sound”.`,
           alone: `${named} is now an issue.`,
-          drop: `Dropped ${named}. You'll find it in All work.`,
+          drop: `Dropped ${named}. You can still find it in Issues by its number.`,
         }[to],
       );
       const is = d.item(id);
@@ -123,12 +123,12 @@ for (const [name, make] of Object.entries(kinds)) {
       if (to === "alone")
         expect(is).toMatchObject({ kind: "Issue", parent: null, suggestion: "accepted" });
       if (to === "drop") expect(is.suggestion).toBe("dismissed");
-      // One write, so there is nothing in between: what was kept never waits in triage again.
+      // One write, so there is nothing in between: what was kept never waits for an answer again.
       const from = d.p.history.length;
       const back = await unbecome(sends, d.p, made.before);
       expect(back).toMatchObject({
         ok: true,
-        text: `${named} is ${had.suggestion === "open" ? "back in triage" : "an idea again"}.`,
+        text: `${named} is ${had.suggestion === "open" ? "waiting for you again" : "an idea again"}.`,
       });
       expect(back.rest).toBeUndefined();
       expect(d.p.history).toHaveLength(from + 1);
@@ -192,7 +192,7 @@ test("Undo that somebody's work stops leaves all of it as it was (B132)", async 
   const no = await unbecome(sends, d.p, made.before);
   expect(no).toMatchObject({
     ok: false,
-    text: "Somebody has started this, so it can't be an idea.",
+    text: "Somebody has started this, so it can't become an idea.",
   });
   // Pressed again it would say the same.
   expect(no.rest).toBeUndefined();
@@ -206,7 +206,7 @@ test("Undo that somebody's work stops leaves all of it as it was (B132)", async 
   d.decide(other, { outcome: "accept", under: sound }, 3, "");
   expect(await unbecome(writer(d), d.p, half.rest)).toMatchObject({
     ok: false,
-    text: "SY-3 has a newer answer by now, so it stays as it is.",
+    text: "SY-3 has been decided again since, so it stays as it is.",
   });
   expect(d.item(other).cites).toEqual([tune]);
 });
@@ -232,7 +232,7 @@ test("Undo says what can't go on under an idea (B132)", async () => {
   d.issue("Buy the paint", { parent: id });
   expect(await unbecome(writer(d), d.p, made.before)).toMatchObject({
     ok: true,
-    text: "SY-1 is an idea again. SY-2 is under SY-1, so it can only go on if you accept SY-1 or move it elsewhere.",
+    text: "SY-1 is an idea again. SY-2 is under SY-1. Nobody can work on it until you accept SY-1 or move it somewhere else.",
   });
 });
 
@@ -291,7 +291,7 @@ test("a kept idea the owner merged or accepted goes back to being one, long afte
     d.decide(id, back, 0, "");
     expect(stand(d.item(id))).toEqual(stand(had));
     // From there it can go where it came from.
-    expect(backWords(d.p, d.item(id))).toBe("Put back in triage");
+    expect(backWords(d.p, d.item(id))).toBe("Put back");
     d.decide(id, back, 1, "");
     expect(d.item(id).suggestion).toBe("open");
   }
@@ -304,7 +304,7 @@ test("a kept idea the owner merged or accepted goes back to being one, long afte
   );
 });
 
-test("an idea that waits is kept, and Undo puts it back in triage (B132)", async () => {
+test("an idea that waits is kept, and Undo lets it wait for an answer again (B132)", async () => {
   const d = new IdeaDesk(now);
   const id = d.idea("Glow in the dark");
   const sends = writer(d);
@@ -371,7 +371,7 @@ test("Undo takes back one answer and no later one, and nothing somebody has begu
   const no = await unbecome(sends, d.p, made.before);
   expect(no).toMatchObject({
     ok: false,
-    text: "Somebody has started work under this, so it can't be an idea.",
+    text: "Somebody has started on an issue under this, so it can't become an idea.",
   });
   expect(d.item(id).kind).toBe("Epic");
   const other = mine(d, "Hum quietly");
@@ -382,7 +382,7 @@ test("Undo takes back one answer and no later one, and nothing somebody has begu
   await become(sends, d.p, other, { to: "epic", lane: "Now" }, lane);
   expect(await unbecome(sends, d.p, first.before)).toMatchObject({
     ok: false,
-    text: expect.stringContaining("has a newer answer by now"),
+    text: expect.stringContaining("has been decided again since"),
   });
 });
 

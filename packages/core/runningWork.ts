@@ -47,19 +47,22 @@ export function runningNow(
   const running = state.runs?.filter((r) => r.ended === undefined).length ?? 0;
   return {
     coordinator: full.length
-      ? { ok: true, says: `Connected with full access now: ${list(full)}.` }
-      : { ok: false, says: "No agent with full access is connected now." },
+      ? { ok: true, says: `${list(full)} ${full.length === 1 ? "has" : "have"} full access now.` }
+      : { ok: false, says: "No agent has full access now." },
     names:
       names.length > 1
         ? { ok: true, says: `You have ${names.length} names: ${list(names)}.` }
         : { ok: false, says: `You have ${names.length === 1 ? "one name" : "no names"} so far.` },
     levels: handed.length
-      ? { ok: true, says: `Delegated now: ${list(handed.map((p) => p.title))}.` }
+      ? {
+          ok: true,
+          says: `${list(handed.map((p) => p.title))} ${handed.length === 1 ? "is" : "are"} on Delegated now.`,
+        }
       : { ok: false, says: "No project is on Delegated now." },
     runs: last
       ? {
           ok: true,
-          says: `${last.by} last reported ${ago(last.seen)}. ${running === 1 ? "1 run goes on" : `${running} runs go on`}.`,
+          says: `${last.by} last reported ${ago(last.seen)}. ${running === 0 ? "No agent is" : running === 1 ? "1 agent is" : `${running} agents are`} running now.`,
         }
       : { ok: false, says: "No runner has reported yet." },
   };

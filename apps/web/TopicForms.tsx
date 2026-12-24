@@ -249,9 +249,9 @@ export function LinkForm({
   const others = [...items.values()].filter((i) => !linked(i.id));
   const of = useChoice(
     `${draft}:item:${project?.id}`,
-    others.map((i) => ({ id: i.id, name: `${keys.get(i.id)} · ${i.title}` })),
+    others.map((i) => ({ id: i.id, name: `${keys.get(i.id)} ${i.title}` })),
   );
-  const [key = ""] = of.gone?.name.split(" · ") ?? [];
+  const [key = ""] = of.gone?.name.split(" ") ?? [];
   const mine = d.items.some((one) => one.id === of.id && one.by.kind === "Owner");
   const why = !of.gone || mine ? "" : `${key} is linked already. Choose another issue.`;
   return (

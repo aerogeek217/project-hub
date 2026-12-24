@@ -1,11 +1,11 @@
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { PlanningEntry } from "../../packages/contracts/planning";
-import { display, historical } from "../../packages/contracts/preferences";
-import { author } from "../../packages/core";
+import { display, historical, type Preferences } from "../../packages/contracts/preferences";
+import { dayOf, moment } from "../../packages/core/dates";
+import { openCount } from "../../packages/core/issuesPage";
 import { itemKeys } from "../../packages/core/keys";
 import { mapsRequirements, requirementCounts } from "../../packages/core/requirementPage";
-import { openWork } from "../../packages/core/shell";
 import { issueStandard } from "../../packages/core/standard";
 import { workspace } from "../../packages/core/work";
 import { projectSessions, sessionClock } from "../../packages/core/workSession";
@@ -16,29 +16,35 @@ import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
 import { Fold, FoldsOf } from "./Fold";
 import { SessionsPanel } from "./Harness";
-import { entryLine, summary } from "./Knowledge";
+import { entryLine } from "./Knowledge";
 import { ChecksButton } from "./Levels";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
-import { AllWork, Plan, WorkLists } from "./Project";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { MapCounts } from "./Requirements";
 import { type ProjectPageState, RequirementsPart } from "./RequirementsPart";
 import { HoldRefresh } from "./refreshHold";
+import { Said } from "./Said";
 import { SessionPanel } from "./Session";
 import type { Sync } from "./SessionBoard";
 import { Config, Mark } from "./Settings";
 import { type Crumb, Crumbs, type Navigation, type ProjectView } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
-import { moment } from "./time";
 import { useFocus } from "./useFocus";
 
 const historyShown = 50;
+/** The names of the fields of a project where its form has more than one word for them. */
+const fieldNames = {
+  key: "Letters in front of the number",
+  brief: "Where the project stands",
+  resume: "When to continue",
+  revisit: "Come back to it on",
+};
 
 /**
- * What is known about a project and isn't work (W21, B134): its summary, its places on disk, what
- * the owner wants of it and checks, and its records. Its work is in Issues. Everything but the
- * summary is folded, and docs, release notes and history are pages of their own.
+ * What is known about a project and isn't work (W21, B134): where it stands, its folders, what
+ * the owner wants of it and checks, and its records. Its work is in Issues. Everything but
+ * where it stands is folded, and docs, release notes and history are pages of their own.
  */
 export function ProjectDetails({
   project,
@@ -49,14 +55,13 @@ export function ProjectDetails({
   openWaits,
   now,
   sync,
-  agentWork,
-  showAgentWork,
   agents,
   promotion,
   openIdea,
   openWorkflow,
   openItem,
   openPicture,
+  openIssues,
   openMessages,
   openProposal,
   edit,
@@ -74,8 +79,6 @@ export function ProjectDetails({
   now: number;
   /** When Hub last answered this window, in the app (PH-5). */
   sync?: Sync | undefined;
-  agentWork: boolean;
-  showAgentWork: (shown: boolean) => void;
   agents: () => void;
   promotion?: PlanningEntry | undefined;
   /** The idea a project was made from, and its workflow. */
@@ -83,8 +86,9 @@ export function ProjectDetails({
   openWorkflow: (id: string) => void;
   /** Opens an issue beside the page (B127). */
   openItem: (item: string) => void;
-  /** The big picture and Messages, with only this project chosen. */
+  /** The big picture, the list of issues and Messages, with only this project chosen. */
   openPicture: () => void;
+  openIssues: () => void;
   openMessages: () => void;
   /** The Inbox, on what an agent proposes for a requirement. */
   openProposal: (requirement: string) => void;
@@ -98,7 +102,7 @@ export function ProjectDetails({
     () => ({
       docs:
         docsBridge() && project.locations.length ? "" : ` (${workspace(project).documents.size})`,
-      work: openWork(project),
+      issues: openCount(project),
       // Release notes are made of requirements, so there are none without (B68).
       notes: mapsRequirements(project),
     }),
@@ -144,19 +148,6 @@ export function ProjectDetails({
     ),
     history: () => <History project={project} />,
     release: () => <ReleaseNotes key={project.id} project={project} />,
-    // Until the lists of work are only in Issues (B133).
-    work: () => (
-      <AllWork
-        project={project}
-        page={page}
-        nav={nav}
-        agentWork={agentWork}
-        showAgentWork={showAgentWork}
-        openItem={openItem}
-        update={update}
-      />
-    ),
-    plan: () => <Plan project={project} openItem={openItem} openPicture={openPicture} />,
   };
   return (
     <section className="project-page page" aria-label={project.title}>
@@ -179,9 +170,8 @@ export function ProjectDetails({
           {counts.notes && link("Release notes", () => show("release"), "release")}
           {link("History", () => show("history"), "history")}
           {link("Big picture", openPicture)}
+          {link(`Issues (${counts.issues} open)`, openIssues)}
           {link("Messages", openMessages)}
-          {link(`All work (${counts.work} open)`, () => show("work"), "work")}
-          {link("Plan", () => show("plan"), "plan")}
         </ul>
       </nav>
       {view ? (
@@ -203,19 +193,6 @@ export function ProjectDetails({
           openPicture={openPicture}
           openProposal={openProposal}
           update={update}
-          work={
-            <WorkLists
-              project={project}
-              now={now}
-              agentWork={agentWork}
-              showAgentWork={showAgentWork}
-              openItem={openItem}
-              openLater={() =>
-                nav.go({ kind: "project", id: project.id, view: "work", lanes: true })
-              }
-              update={update}
-            />
-          }
         />
       )}
     </section>
@@ -238,7 +215,6 @@ function Details({
   openPicture,
   openProposal,
   update,
-  work,
 }: {
   project: Project;
   page: ProjectPageState;
@@ -256,7 +232,6 @@ function Details({
   openPicture: () => void;
   openProposal: (requirement: string) => void;
   update: (p: Project) => void;
-  work: ReactNode;
 }) {
   const data = useFocus(project);
   const keys = useMemo(() => itemKeys(project), [project]);
@@ -317,7 +292,7 @@ function Details({
           </Fold>
           <Forms>
             <Fold
-              name="Places on disk"
+              name="Folders and repositories"
               note={folders ? `${folders} ${folders === 1 ? "folder" : "folders"}` : "none yet"}
             >
               <Locations project={project} update={update} />
@@ -333,7 +308,7 @@ function Details({
             <Draft key={project.revision} project={project} update={update} />
           </Forms>
           <Fold name="For agents">
-            <h3>Agent issue standard</h3>
+            <h3>What agents are told about writing issues</h3>
             <ol>
               {issueStandard.split("\n").map((line) => (
                 <li key={line}>{line}</li>
@@ -341,12 +316,10 @@ function Details({
             </ol>
             {!demo && (
               <button type="button" className="text-link" onClick={agents}>
-                CLI and MCP access
+                Agent access
               </button>
             )}
           </Fold>
-          {/* Until the lists of work are only in Issues (B133). */}
-          <Fold name="In work and up next">{work}</Fold>
         </div>
       </div>
     </FoldsOf.Provider>
@@ -368,8 +341,8 @@ function About({
   const prefs = useContext(Config);
   const facts: [string, ReactNode][] = [
     ["Next action", project.nextAction && <Markdown inline text={project.nextAction} />],
-    ["Resume when", project.resumeConditions],
-    ["Come back on", project.revisitDate],
+    [fieldNames.resume, project.resumeConditions],
+    [fieldNames.revisit, project.revisitDate && dayOf(`${project.revisitDate}T00:00:00`)],
     ["Priority", <Mark key="priority" rows={prefs.priorities} id={project.priority} />],
     ["Categories", project.categories.length > 0 && marks(prefs.categories, project.categories)],
     ["Tags", project.tags.length > 0 && marks(prefs.tags, project.tags)],
@@ -380,7 +353,9 @@ function About({
         {project.brief ? (
           <Markdown className="brief" text={project.brief} />
         ) : (
-          <p className="quiet">No summary yet. Edit the project to add one.</p>
+          <p className="quiet">
+            Nothing here yet about where the project stands. You can add that with Edit project.
+          </p>
         )}
         <dl>
           {facts
@@ -456,6 +431,28 @@ function Forms({ children }: { children: ReactNode }) {
   );
 }
 
+/** What an entry changed in the project's own fields, each by the name it has in Edit project. */
+function changedFields({ before, after }: Project["history"][number], prefs: Preferences) {
+  const names = (group: "categories" | "tags", ids: readonly string[]) =>
+    ids.map((id) => display(prefs[group], id)).join(", ");
+  const fields = (f: typeof after): Record<string, string> => ({
+    Title: f.title,
+    [fieldNames.key]: f.key ?? "",
+    Status: historical(prefs, "statuses", f.status),
+    Priority: historical(prefs, "priorities", f.priority),
+    [fieldNames.brief]: f.brief,
+    "Next action": f.nextAction,
+    [fieldNames.resume]: f.resumeConditions,
+    [fieldNames.revisit]: f.revisitDate ? dayOf(`${f.revisitDate}T00:00:00`) : "",
+    Categories: names("categories", f.categories),
+    Tags: names("tags", f.tags),
+  });
+  const had = before && fields(before);
+  return Object.entries(fields(after)).flatMap(([name, now]) => {
+    const was = had?.[name] ?? "";
+    return now === was ? [] : [{ name, now, was }];
+  });
+}
 /** Every change to the project, newest first. */
 function History({ project }: { project: Project }) {
   const prefs = useContext(Config);
@@ -465,44 +462,42 @@ function History({ project }: { project: Project }) {
   return (
     <section className="project-history" aria-labelledby="project-history">
       <h2 id="project-history">Change history ({project.history.length})</h2>
-      {entries.slice(0, limit).map((item) => (
-        <article key={item.revision}>
-          <small>
-            {author(item)} · {new Date(item.at).toLocaleString()} · v{item.revision}
-          </small>
-          {item.github !== undefined && (
-            <p>{item.github ? `GitHub · ${item.github.repo}` : "GitHub unlinked"}</p>
-          )}
-          {item.work && <p>{entryLine(item, items)}</p>}
-          {item.after.key && item.before?.key !== item.after.key && (
-            <p>Key prefix · {[item.before?.key, item.after.key].filter(Boolean).join(" → ")}</p>
-          )}
-          {item.launch && <p>{summary(item)}</p>}
-          {item.location && (
+      {entries.slice(0, limit).map((entry) => {
+        const { github, location } = entry;
+        const paths = [location?.before?.path, location?.after?.path].filter((path) => !!path);
+        return (
+          <article key={entry.revision}>
+            <small>{moment(entry.at)}</small>
             <p>
-              {item.location.before ? (item.location.after ? "Relinked" : "Detached") : "Attached"}{" "}
-              ·{" "}
-              {[item.location.before?.path, item.location.after?.path].filter(Boolean).join(" → ")}
+              <Said text={entryLine(entry, items)} />
             </p>
-          )}
-          <p>
-            {item.after.title} · {historical(prefs, "statuses", item.after.status)} ·{" "}
-            {historical(prefs, "priorities", item.after.priority)}
-          </p>
-          <p>
-            {[
-              item.after.brief,
-              item.after.nextAction,
-              item.after.resumeConditions,
-              item.after.revisitDate,
-              ...item.after.categories.map((x) => display(prefs.categories, x)),
-              ...item.after.tags.map((x) => display(prefs.tags, x)),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </article>
-      ))}
+            {github !== undefined && (
+              <p>{github ? `Linked to ${github.repo} on GitHub` : "No longer linked to GitHub"}</p>
+            )}
+            {location && (
+              <p>
+                {location.before
+                  ? location.after
+                    ? "Linked to another place: "
+                    : "No longer linked: "
+                  : "Linked: "}
+                <bdi>{paths.join(" → ")}</bdi>
+              </p>
+            )}
+            {changedFields(entry, prefs).map(({ name, now, was }) => (
+              <p key={name}>
+                {name}: <bdi>{now || "nothing any more"}</bdi>
+                {now && was && short(was) && (
+                  <>
+                    {" "}
+                    (<bdi>{was}</bdi> before)
+                  </>
+                )}
+              </p>
+            ))}
+          </article>
+        );
+      })}
       {entries.length > limit && (
         <button type="button" className="more" onClick={() => setLimit(limit + historyShown)}>
           Show more ({entries.length - limit} older)
@@ -511,3 +506,4 @@ function History({ project }: { project: Project }) {
     </section>
   );
 }
+const short = (text: string) => text.length <= 60 && !text.includes("\n");

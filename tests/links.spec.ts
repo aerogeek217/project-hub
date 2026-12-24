@@ -53,7 +53,7 @@ test("a link that comes before the catalog is read opens once it is, and only th
     portfolio.list = () => new Promise((done) => setTimeout(() => list().then(done), 700));
   });
   await page.reload();
-  await expect(page.getByText("Loading projects…")).toBeVisible();
+  await expect(page.getByText("Loading your projects…")).toBeVisible();
   await link(page, "RA-1");
   await link(page, "RA-2");
   await expect(item(page, "Draw the panel")).toBeVisible();
@@ -105,7 +105,7 @@ test("a link waits for a dialog, says so there, and opens when it closes (W24)",
   await expect(line(page)).toHaveCount(0);
   // The owner can also let it go.
   await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const palette = page.getByRole("dialog", { name: "Search" });
   await link(page, "RA-1");
   await palette.getByRole("button", { name: "Close this message" }).click();
   await expect(line(page)).toHaveCount(0);
@@ -137,7 +137,7 @@ test("a link never takes what the owner is writing (W24)", async ({ page }) => {
   await expect(said(page)).toHaveText(waits);
   await page.waitForTimeout(700);
   await expect(title).toHaveValue("Draw the front panel");
-  await issue(page).getByRole("button", { name: "Save item" }).click();
+  await issue(page).getByRole("button", { name: "Save" }).click();
   await expect(item(page, "Tune the filter")).toBeVisible();
   await expect(line(page)).toHaveCount(0);
   // Saved, and the page still has what was typed there.
@@ -152,7 +152,7 @@ test("a link never takes what the owner is writing (W24)", async ({ page }) => {
   await expect(said(page)).toHaveText(waits);
   await line(page).getByRole("button", { name: "Close this message" }).click();
   await expect(line(page)).toHaveCount(0);
-  await issue(page).getByRole("button", { name: "Save item" }).click();
+  await issue(page).getByRole("button", { name: "Save" }).click();
   await expect(item(page, "Order the case")).toBeVisible();
   await page.waitForTimeout(500);
   await expect(item(page, "Order the case")).toBeVisible();

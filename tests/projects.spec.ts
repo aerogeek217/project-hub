@@ -5,9 +5,13 @@ import {
   choose,
   goTo,
   issue,
+  issueRow,
+  issuesView,
   openPart,
   openProject,
+  projectCard,
   projectLink,
+  projectLinks,
   projects,
   topBar,
   view,
@@ -72,15 +76,15 @@ test("a card says what a project is for, what is in Now and what comes after, an
     /Now:\s*Play a tune\s*1 of 2 done\s*2 next, 1 later, 1 idea/,
   );
   await expect(own.locator(".project-counts button")).toHaveText([
-    /1\s*waits for you/,
+    /1\s*waiting for you/,
     /1\s*agent$/,
     /1\s*open/,
   ]);
   const other = card(page, "Radio");
-  await expect(other).toContainText("No summary yet.");
+  await expect(other).toContainText("Nothing here yet about where it stands.");
   await expect(other.locator(".project-now")).toContainText("Nothing planned for now");
   await expect(other.locator(".project-counts button")).toHaveText([
-    /0\s*wait for you/,
+    /0\s*waiting for you/,
     /0\s*agents/,
     /0\s*open/,
   ]);
@@ -118,7 +122,7 @@ test("a card leads to one project alone, and Back brings back what was chosen (W
   await card(page, "Synth").locator(".project-now").click();
   await expect(button(view(page), "Big picture")).toHaveAttribute("aria-pressed", "true");
   await back();
-  await button(card(page, "Synth"), "1 waits for you").click();
+  await button(card(page, "Synth"), "1 waiting for you").click();
   await expect(heading("Inbox")).toBeVisible();
   await expect(chosen(page)).toContainText("Synth");
   await back();
@@ -134,6 +138,38 @@ test("a card leads to one project alone, and Back brings back what was chosen (W
   await expect(chosen(page)).toContainText("Projects");
 });
 
+test("the count of open issues leads to just as many, whatever was filtered in Issues before (B133, B134)", async ({
+  page,
+}) => {
+  const d = await desk();
+  synth(d);
+  d.issue("Order the knobs");
+  d.issue("Print a label", { stage: "Done" });
+  await open(page, d);
+  await goTo(page, "Issues");
+  await issuesView(page, "List");
+  const filter = (name: string) => view(page).getByRole("combobox", { name, exact: true });
+  const find = view(page).getByRole("searchbox");
+  await filter("Status").selectOption({ label: "Done" });
+  await find.fill("label");
+  await expect(issueRow(page, /./)).toHaveText([/Print a label/]);
+
+  // From its card.
+  await projectCard(page, "Synth");
+  await button(card(page, "Synth"), "2 open").click();
+  await expect(find).toHaveValue("");
+  await expect(issueRow(page, /./)).toHaveCount(2);
+  await expect(issueRow(page, "Tune the filter")).toBeVisible();
+  await expect(issueRow(page, "Order the knobs")).toBeVisible();
+
+  // And from its Details.
+  await filter("Status").selectOption({ label: "Done" });
+  await openProject(page);
+  await projectLinks(page).getByRole("link", { name: "Issues (2 open)", exact: true }).click();
+  await expect(issueRow(page, /./)).toHaveCount(2);
+  await expect(chosen(page)).toContainText("Synth");
+});
+
 test("only the chosen projects have a card, and what is left out is said (W21, B134)", async ({
   page,
 }) => {
@@ -146,7 +182,7 @@ test("only the chosen projects have a card, and what is left out is said (W21, B
   await choose(page, "Radio");
   await expect(names(page)).toHaveText(["Radio"]);
   await expect(projects(page)).toContainText(
-    "1 other project and 1 idea without a project aren't shown. 1 thing there waits for you.",
+    "1 other project and 1 idea without a project aren't shown. 1 thing there is waiting for you.",
   );
   await expect(free(page)).toHaveCount(0);
   await button(projects(page), "Show all projects").click();
@@ -188,7 +224,7 @@ test("a card is always as it is now, and none moves while the owner is there (W2
   for (const title of ["The knob sticks", "It hums"]) d.bug(title, "", { in: d.other });
   await hears(page);
   await expect(card(page, "Radio").locator(".project-counts button").first()).toHaveText(
-    /2\s*wait for you/,
+    /2\s*waiting for you/,
   );
   await expect(names(page)).toHaveText(["Synth", "Radio"]);
   await expect(button(card(page, "Synth"), "Synth")).toBeFocused();
@@ -305,7 +341,7 @@ for (const [width, height, columns] of [
     await page.keyboard.press("Escape");
     await openProject(page);
     expect(await sideways(page)).toBe(0);
-    for (const part of ["Requirements", "Work sessions", "Places on disk"] as const)
+    for (const part of ["Requirements", "Work sessions", "Folders and repositories"] as const)
       await openPart(page, part);
     expect(await sideways(page)).toBe(0);
   });
@@ -396,7 +432,9 @@ test("one change goes to several projects, each saved on its own (B33, B134)", a
   await projects(page).getByRole("searchbox").fill("");
   await form.getByRole("combobox", { name: "New value" }).selectOption("Paused");
   await button(form, "Change 3 projects").click();
-  await expect(form.getByRole("status")).toHaveText("Saved 2 of 3, 1 changed elsewhere.");
+  await expect(form.getByRole("status")).toHaveText(
+    "Saved 2 of 3. Somebody changed 1 in the meantime.",
+  );
   await expect(form.getByRole("list", { name: "Not saved" })).toHaveText(
     "Organ: somebody else changed it. Try again.",
   );
@@ -457,18 +495,18 @@ test("Details has what is known of a project and isn't work, folded, and Back le
   const about = view(page).getByRole("region", { name: "About this project" });
   for (const words of ["It runs on one cell.", "Order the knobs", "The parts are here"])
     await expect(about).toContainText(words);
-  for (const words of ["2027-01-15", "High", "Studio"]) await expect(about).toContainText(words);
+  for (const words of ["January 15, 2027", "High", "Studio"])
+    await expect(about).toContainText(words);
   await expect(view(page).locator(".project-details details[open]")).toHaveCount(0);
   await expect(view(page).locator(".project-details .folds details > summary")).toHaveText([
-    /^Requirements · none yet/,
-    /^Work sessions · none yet/,
-    /^Places on disk · none yet/,
+    /^Requirements \(none yet\)/,
+    /^Work sessions \(none yet\)/,
+    /^Folders and repositories \(none yet\)/,
     "Git and GitHub",
-    "Application shortcuts",
+    "Program shortcuts",
     "Design a cover",
-    /^Draft a brief or next action/,
+    /^Draft where the project stands/,
     "For agents",
-    "In work and up next",
   ]);
   await projectLink(page, "History");
   await expect(view(page)).toContainText("Tune the filter");
@@ -507,5 +545,5 @@ test("what the owner writes in Details stays while an agent writes to the projec
   await hears(page);
   await expect(title).toHaveValue("Stay in tune");
   await projectLink(page, "History");
-  await expect(view(page)).toContainText("v12");
+  await expect(view(page)).toContainText("Change history (12)");
 });

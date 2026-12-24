@@ -511,7 +511,7 @@ export function TopicPane({
           </span>
           {stands && (
             <>
-              {" · "}
+              {". "}
               <span
                 data-tone={
                   d.to?.kind === "Owner" && d.state === "open" && !d.answered ? "wait" : undefined

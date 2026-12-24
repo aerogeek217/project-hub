@@ -18,7 +18,7 @@ import { type Project, project } from "../packages/contracts";
 import { keepProblem, pictureProblem } from "../packages/contracts/pictures";
 import { type Image, image as imageShape, type Kept } from "../packages/contracts/requests";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
-import { checkText, entryWords, sentBy } from "../packages/core/checks";
+import { checkText, sentBy } from "../packages/core/checks";
 import { removesAt } from "../packages/core/evaluation";
 import {
   firstGroups,
@@ -57,6 +57,7 @@ import { artifactLimit, NotKept, writeKept } from "../packages/sqlite/pictures";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { noDefault } from "./fixtures/levels";
 import { png } from "./fixtures/pictures";
+import { said } from "./fixtures/said";
 
 /* B61: synthetic projects, pictures drawn here, and temporary folders only. */
 const roots: string[] = [];
@@ -891,7 +892,7 @@ test("only the owner keeps a picture, once, and only one its request names (B61)
   expect(workspace(state.p).items.get(id)).toEqual({ ...item, revision: at + 1 });
   const entry = state.p.history.at(-1);
   expect(entry).toMatchObject({ actor: "Owner", work: { type: "keep", kept } });
-  expect(entry?.work && entryWords(entry.work)).toBe("Picture kept");
+  expect(entry && said(entry)).toBe("You kept a picture of this");
   expect(keptOf(state.p, verify, kept)).toEqual(kept);
   expect(keptOf(state.p, verify, { folder: "DE", name: "DE-1-b.png" })).toBeUndefined();
   expect(refusal(() => keep(id))).toEqual({ reason: "invalid" });

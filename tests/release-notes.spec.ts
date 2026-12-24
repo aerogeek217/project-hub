@@ -124,11 +124,11 @@ test("the owner drafts, edits and copies the notes (B68)", async ({ page, contex
   await expect(text(page)).toHaveValue(draft);
   await expect(text(page)).toHaveAccessibleDescription(two);
   await expect(notes(page)).toContainText(
-    "All the work on SY-R4 is done, but you haven't checked it as it is now, so it's left out.",
+    "Everything for SY-R4 is built, but you haven't checked it as it is now, so it's left out.",
   );
   await shot(page, "draft");
 
-  await expect(technical(page)).toHaveAccessibleName("Also technical requirements (1)");
+  await expect(technical(page)).toHaveAccessibleName("Also the technical requirements (1)");
   await technical(page).click();
   await expect(technical(page)).toBeChecked();
   await expect(range(page)).toContainText("made from 3 requirements");
@@ -217,13 +217,13 @@ test("what the owner typed is still there after another page, and a new day does
   await expect(text(page)).toHaveValue(mine);
   await expect(range(page)).toContainText("A new draft would have 1 requirement");
   await expect(notes(page)).toContainText(
-    "SY-R2 no longer counts as verified, so a new draft would leave it out. Your text may still have it.",
+    "SY-R2 doesn't count as met any more, so a new draft would leave it out. Your text may still have it.",
   );
 
   await button(page, "Replace my text with a new draft").click();
   // The text is theirs no more, so it says what became of this one.
   await expect(notes(page)).toContainText(
-    "SY-R2 is left out, because it no longer counts as verified.",
+    "SY-R2 is left out, because it doesn't count as met any more.",
   );
   await expect(text(page)).toHaveValue("## Sound\n\n- Stay in tune for an hour");
   await expect(text(page)).toBeFocused();
@@ -285,7 +285,7 @@ test("an answer saved while the notes are open changes the draft, never what was
   await panel.getByRole("button", { name: "I've checked it", exact: true }).click();
   await panel.getByRole("button", { name: "Approve", exact: true }).click();
   const bar = page.getByRole("complementary", { name: "Your answers" });
-  await expect(bar).toContainText("Saving in 5 seconds.");
+  await expect(bar).toContainText("Hub saves this in 5 seconds.");
   await openNotes(page);
   await expect(text(page)).toHaveValue(draft);
   const mine = `${draft}\n\nThank you for waiting.`;
@@ -372,7 +372,7 @@ test("the page says why a range has no draft (B68)", async ({ page }) => {
   await open(page, d);
   await day(page).fill("2026-12-06");
   await expect(range(page)).toHaveText(
-    "The only verified requirement you've checked since December 6, 2026 is technical. Tick the box above for a draft of it.",
+    "The only requirement you've checked and found met since December 6, 2026 is technical. Tick the box above for a draft of it.",
   );
   await expect(text(page)).toHaveCount(0);
   await expect(notes(page).getByRole("button")).toHaveCount(0);
@@ -381,7 +381,7 @@ test("the page says why a range has no draft (B68)", async ({ page }) => {
   await expect(text(page)).toHaveValue("## Sound\n\n- Keep the audio code apart");
   // The box to tick stays while it is ticked, or nobody could take the tick out again.
   await day(page).fill("2026-12-07");
-  await expect(technical(page)).toHaveAccessibleName("Also technical requirements (0)");
+  await expect(technical(page)).toHaveAccessibleName("Also the technical requirements (0)");
   await technical(page).click();
   await expect(technical(page)).toHaveCount(0);
   await expect(day(page)).toBeFocused();
@@ -397,10 +397,10 @@ test("the page says why a range has no draft (B68)", async ({ page }) => {
   await openNotes(page);
   await day(page).fill("2026-12-04");
   await expect(range(page)).toHaveText(
-    "Nothing you've checked since December 4, 2026 counts as verified now. The last check that still counts was on December 3, 2026.",
+    "Nothing you've checked since December 4, 2026 counts as met now. The last check that still counts was on December 3, 2026.",
   );
   await expect(notes(page)).toContainText(
-    "SY-R2 and SY-R3 are left out, because they no longer count as verified.",
+    "SY-R2 and SY-R3 are left out, because they don't count as met any more.",
   );
   await shot(page, "left-out");
 });
@@ -410,7 +410,9 @@ test("a project without requirements has no link to release notes (B68)", async 
   d.issue("Tune the filter");
   await start(page, [d]);
   await openProject(page, "Synth");
-  await expect(projectLinks(page).getByRole("link", { name: "Plan", exact: true })).toBeVisible();
+  await expect(
+    projectLinks(page).getByRole("link", { name: "History", exact: true }),
+  ).toBeVisible();
   await expect(projectLinks(page).getByRole("link", { name: "Release notes" })).toHaveCount(0);
 });
 

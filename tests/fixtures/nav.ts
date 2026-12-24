@@ -19,8 +19,7 @@ export async function goTo(page: Page, name: MenuPage) {
 export const ready = (page: Page) =>
   expect(page.getByRole("heading", { name: "Inbox", exact: true, level: 1 })).toBeVisible();
 /** What the menu says about the Inbox when so many things need the owner. */
-export const needYou = (n: number) =>
-  n ? `Inbox, ${n} ${n === 1 ? "needs" : "need"} you` : "Inbox";
+export const needYou = (n: number) => (n ? `Inbox, ${n} waiting for you` : "Inbox");
 export const expectNeedYou = (page: Page, n: number) =>
   expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n));
 
@@ -31,8 +30,8 @@ export async function choose(page: Page, ...names: string[]) {
   for (const name of names) await topBar(page).getByRole("checkbox", { name, exact: true }).click();
   await button.click();
 }
-/** One of the views of Issues (W21, B132). */
-export async function issuesView(page: Page, name: "Big picture" | "List") {
+/** One of the views of Issues (W21, B132, B133). */
+export async function issuesView(page: Page, name: "Big picture" | "List" | "Board" | "Backlog") {
   const button = view(page)
     .getByRole("navigation", { name: "Views of issues" })
     .getByRole("button", { name, exact: true });
@@ -40,7 +39,7 @@ export async function issuesView(page: Page, name: "Big picture" | "List") {
   await expect(button).toHaveAttribute("aria-pressed", "true");
 }
 
-type MoreItem = "Workflows" | "Revisit queue" | "Running work with agents";
+type MoreItem = "Workflows" | "Projects to come back to" | "Running work with agents";
 export const moreButton = (page: Page) =>
   menu(page).getByRole("button", { name: "More", exact: true });
 export async function more(page: Page, name: MoreItem) {
@@ -73,14 +72,7 @@ export async function openProject(page: Page, name = "Synth") {
 export const projectLinks = (page: Page) =>
   view(page).getByRole("navigation", { name: "More about this project" });
 type ProjectLink =
-  | "Details"
-  | "Docs"
-  | "All work"
-  | "Big picture"
-  | "Messages"
-  | "History"
-  | "Plan"
-  | "Release notes";
+  "Details" | "Docs" | "Issues" | "Big picture" | "Messages" | "History" | "Release notes";
 /** Opens a page of the open project. */
 export async function projectLink(page: Page, name: ProjectLink) {
   await projectLinks(page)
@@ -90,21 +82,39 @@ export async function projectLink(page: Page, name: ProjectLink) {
 type DetailsPart =
   | "Requirements"
   | "Work sessions"
-  | "Places on disk"
+  | "Folders and repositories"
   | "Git and GitHub"
-  | "Application shortcuts"
+  | "Program shortcuts"
   | "Design a cover"
-  | "Draft a brief or next action"
-  | "For agents"
-  | "In work and up next";
+  | "Draft where the project stands or what's next"
+  | "For agents";
 /** A part of a project's Details, which starts closed. Opens it. */
 export async function openPart(page: Page, name: DetailsPart) {
-  const summary = page.locator(":scope > summary", { hasText: new RegExp(`^${name}( · |$)`) });
+  const summary = page.locator(":scope > summary", { hasText: new RegExp(`^${name}( \\(|$)`) });
   const part = view(page).locator(".project-details .folds details", { has: summary });
   if (!(await part.evaluate((d) => (d as HTMLDetailsElement).open)))
     await part.locator("summary").first().click();
   return part;
 }
+
+/**
+ * The issues of the open project as a list, by the link on its page (B133). With `all` it has what
+ * is done, kept for later or dropped as well.
+ */
+export async function projectIssues(page: Page, all = false) {
+  await projectLink(page, "Issues");
+  await issuesView(page, "List");
+  if (all) await everyIssue(page);
+}
+/** Takes every filter off the list, those that are there at first included. */
+export async function everyIssue(page: Page) {
+  const filter = (name: string) => view(page).getByRole("combobox", { name, exact: true });
+  await filter("Type").selectOption({ label: "Everything" });
+  await filter("Status").selectOption({ label: "Every status" });
+}
+/** An issue in the list, on the board or in the backlog, by some of its words. */
+export const issueRow = (page: Page, words: string | RegExp) =>
+  view(page).locator("[data-row]").filter({ hasText: words });
 
 /** The panel with one issue, or with the form for a new one, beside any page (B127). */
 export const issue = (page: Page) => page.locator(".issue-panel");
@@ -126,21 +136,23 @@ export async function newTask(page: Page, project?: string) {
   await expect(issue(page).getByLabel("Title", { exact: true })).toBeFocused();
 }
 type FoldName =
-  | "Agents' own steps"
-  | "Requests and checks"
-  | "Merged into it"
-  | "What it waits for"
+  | "Agents' own issues"
+  | "Questions and checks"
+  | "Merged into this"
+  | "What this waits for"
   | "Sessions"
-  | "Files and reservations"
+  | "Files it changes"
+  | "Files and version"
+  | "Version"
   | "Pull requests"
   | "Messages"
-  | "Claim and hold"
+  | "Who's working on this"
   | "Conversation"
   | "Activity"
   | "Details";
 /** A part of the open issue that starts closed. Opens it. */
 export async function fold(page: Page, name: FoldName) {
-  const summary = page.locator(":scope > summary", { hasText: new RegExp(`^${name}( · |$)`) });
+  const summary = page.locator(":scope > summary", { hasText: new RegExp(`^${name}( \\(|$)`) });
   const part = issue(page).locator("details.fold", { has: summary });
   if (!(await part.evaluate((d) => (d as HTMLDetailsElement).open)))
     await part.locator("summary").first().click();
@@ -166,14 +178,14 @@ export async function unfold(page: Page) {
 /** Runs a command of the palette by its name. */
 export async function command(page: Page, name: string) {
   await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const palette = page.getByRole("dialog", { name: "Search" });
   await palette.getByRole("combobox").fill(name);
   await palette.getByRole("option", { name: new RegExp(`^${name}`) }).click();
 }
 /** Opens one of the pages about agents from Settings. */
 export async function agentsPage(
   page: Page,
-  name: "Agent access" | "Agent sessions" | "Session sources",
+  name: "Agent access" | "Claude Code and Codex sessions" | "Where sessions come from",
 ) {
   await settingsButton(page).click();
   await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name }).click();

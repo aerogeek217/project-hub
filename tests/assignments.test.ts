@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
-import { summary } from "../apps/web/Knowledge";
 import type { Project } from "../packages/contracts";
+import { workSaid } from "../packages/core/activity";
 import { historySince } from "../packages/core/clients";
 import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
@@ -303,10 +303,13 @@ test("the owner's history names who an assignment is for and its minutes (PH-3)"
   const { store, p, get, write, issue, start, assign } = await bench();
   const id = issue("Check");
   assign(id, start(240));
-  const line = () => summary(get(p).history.at(-1) as Project["history"][number]);
-  expect(line()).toBe("Assignment · Check · Builder, 120 minutes");
+  const line = () => {
+    const now = get(p);
+    return workSaid(now.history.at(-1) as Project["history"][number], workspace(now).items);
+  };
+  expect(line()).toBe("Lead gave “Check” out in a work session, to Builder for 120 minutes");
   write(p, { type: "assign", id, to: null, was: 120, terms: null });
-  expect(line()).toBe("Assignment removed · Check");
+  expect(line()).toBe("You took “Check” out of the work session");
   store.close();
 });
 

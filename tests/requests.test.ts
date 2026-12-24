@@ -17,13 +17,7 @@ import { ZodError } from "zod";
 import { event, type Project, project } from "../packages/contracts";
 import { inert, prose, raise } from "../packages/contracts/requests";
 import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
-import {
-  concernSentence,
-  cutText,
-  entryWords,
-  foundBugs,
-  settledWords,
-} from "../packages/core/checks";
+import { concernSentence, cutText, foundBugs, settledWords } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
 import { brief, Conflict, clip } from "../packages/core/index";
 import { itemNumbers } from "../packages/core/keys";
@@ -43,6 +37,7 @@ import { exportCatalog } from "../packages/sqlite/export";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { noDefault } from "./fixtures/levels";
 import { bench as triageBench, asCoordinator as withFullAccess } from "./fixtures/requirements";
+import { said } from "./fixtures/said";
 
 const now = new Date(2026, 11, 21, 12);
 const builder = { kind: "Agent", name: "Builder" } as const;
@@ -2824,7 +2819,7 @@ test("the bugs a check shows are those fixed since it last failed and those a Pa
     id: crash,
     fields: { kind: "Subtask", title: "Crash", parent: id, dependencies: [slow] },
   });
-  const stays = ["Slow start · On hold, stays open", "Crash · Blocked, stays open"];
+  const stays = ["Slow start · on hold, stays open", "Crash · blocked, stays open"];
   expect(bugs()).toEqual({ fixed: [], open: ["Wrong label"], stays });
   // One moved under other work is still a bug this check knows of, though a Pass can't close it.
   const other = act(issue("Provider list"));
@@ -2836,7 +2831,7 @@ test("the bugs a check shows are those fixed since it last failed and those a Pa
   expect(bugs()).toEqual({
     fixed: [],
     open: [],
-    stays: ["Wrong label · Moved, stays open", ...stays],
+    stays: ["Wrong label · moved, stays open", ...stays],
   });
   // One the owner put away is no work any more, so a Pass leaves it as it is.
   act({ type: "unhold", id: slow });
@@ -2844,7 +2839,7 @@ test("the bugs a check shows are those fixed since it last failed and those a Pa
   expect(bugs()).toEqual({
     fixed: [],
     open: [],
-    stays: ["Wrong label · Moved, stays open", "Slow start · Put away, stays that way", stays[1]],
+    stays: ["Wrong label · moved, stays open", "Slow start · dropped, stays that way", stays[1]],
   });
   const asked = openOn(state.p, id)[0]?.id;
   const pass = () => act({ type: "close", id, request: asked, closes: [slow] });
@@ -2943,37 +2938,39 @@ test("an agent can't close work nobody has worked on (B60)", () => {
 });
 
 test("a request and its entries read in the owner's words (B60)", () => {
-  const { state, act, request, last, deliver } = bench();
+  const { state, act, request, deliver } = bench();
   const words = (id: string) => {
     const r = request(id);
     if (!r) throw Error("missing");
     return settledWords(r);
   };
-  const entry = () => {
-    const work = last()?.work;
-    if (!work) throw Error("missing");
-    return entryWords(work);
-  };
+  const entry = () => said(state.p);
   const id = act(issue("Garage selection"));
   const ask = (more: object = {}) =>
     act({ type: "ask", id, kind: "decide", decide: question("Which first?", more) }, asBuilder);
   const picked = ask();
-  expect([words(picked), entry()]).toEqual(["waiting on you", "Question"]);
+  expect([words(picked), entry()]).toEqual(["waiting for you", "Builder asked you about this"]);
   const answer = { type: "answer", id, outcome: "answered" } as const;
   act({ ...answer, request: picked, choice: 1, decision: { id: crypto.randomUUID() } });
-  expect([words(picked), entry()]).toEqual(["you chose “Fastest”", "Answer"]);
+  expect([words(picked), entry()]).toEqual([
+    "you chose “Fastest”",
+    "You answered the question about this",
+  ]);
   const open = ask({ options: [], recommend: undefined });
   act({ ...answer, request: open, note: "Neither", decision: { id: crypto.randomUUID() } });
   expect(words(open)).toBe("you answered it");
   const dropped = ask();
   act({ type: "answer", id, request: dropped, outcome: "dismissed" });
-  expect([words(dropped), entry()]).toEqual(["you dismissed it", "Question dismissed"]);
+  expect([words(dropped), entry()]).toEqual([
+    "you dismissed it",
+    "You dismissed the question about this",
+  ]);
   act({ type: "ownerCheck", id, on: true });
-  expect(entry()).toBe("You'll check this yourself");
+  expect(entry()).toBe("You want to check this yourself");
   act({ type: "ownerCheck", id, on: false });
-  expect(entry()).toBe("Your check mark was cleared");
+  expect(entry()).toBe("You don't need to check this yourself any more");
   act({ type: "comment", id, note: "Hello" });
-  expect(entry()).toBe("comment");
+  expect(entry()).toBe("You commented on this");
 
   // Checks: failed, replaced, passed on, sent back, taken back and closed.
   const failed = deliver(id);
@@ -2981,7 +2978,7 @@ test("a request and its entries read in the owner's words (B60)", () => {
   const replaced = deliver(id);
   act({ type: "claim", id, worker: builder }, asBuilder);
   expect(words(failed)).toBe("you sent it back");
-  expect(words(replaced)).toBe("the work left Review");
+  expect(words(replaced)).toBe("it was taken back");
   const one = act({ type: "review", id, note: "Ready" }, asBuilder);
   const two = act({ type: "review", id, note: "Ready, really", release: true }, asBuilder);
   expect(words(one)).toBe("replaced by a newer check");
@@ -3003,19 +3000,22 @@ test("a request and its entries read in the owner's words (B60)", () => {
     { type: "answer", id: reviewed, request: second, outcome: "approved" },
     asCoordinator,
   );
-  expect([words(second), entry()]).toEqual(["approved by Coordinator", "Review approved"]);
+  expect([words(second), entry()]).toEqual([
+    "approved by Coordinator",
+    "Coordinator checked this and found it right",
+  ]);
   act(
     { type: "ask", id: act(issue("Moved", { stage: "Review" })), kind: "review", for: "Tester" },
     asCoordinator,
   );
-  expect(entry()).toBe("Review request");
+  expect(entry()).toBe("Coordinator asked for a check of this");
   act({ type: "close", id: reviewed });
-  expect(words(verify)).toBe("you closed the work");
+  expect(words(verify)).toBe("you closed it");
   // An agent's close says it was not checked, also when it settled that agent's own Review.
   const small = act(issue("Label", { reviewer: { kind: "Agent", name: "Coordinator" } }));
   const own = deliver(small);
   act({ type: "close", id: small, request: own }, asCoordinator);
-  expect(words(own)).toBe("Closed by Coordinator, not checked by you");
+  expect(words(own)).toBe("closed by Coordinator, not checked by you");
   expect(state.p.history.at(-1)?.agent).toBe("Coordinator");
 });
 
@@ -3040,10 +3040,10 @@ test("a check says which concerns were reported, and by whom (B60)", () => {
   step("Migrate", ["skipped-tests"]);
   const review = (more: object = {}) =>
     act({ type: "review", id, note: "Ready", ...more }, asBuilder);
-  expect(said(review())).toBe("An agent task under it reported skipped tests.");
+  expect(said(review())).toBe("An agent's own issue under it reported skipped tests.");
   step("Measure", ["overrun"]);
   expect(said(review({ concerns: ["security"] }))).toBe(
-    "Builder reported a security-sensitive change, and agent tasks under it reported skipped tests and a large overrun.",
+    "Builder reported a security-sensitive change, and agents' own issues under it reported skipped tests and a large overrun.",
   );
 });
 

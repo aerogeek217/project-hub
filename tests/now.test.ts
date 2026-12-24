@@ -243,7 +243,7 @@ test("work an agent put back is unclaimed, and no claim that ran out (B58, H27)"
   expect(b.item(id).stage).toBe("Doing");
   expect(moving([b.p], ms(6))).toEqual([]);
   const [row] = inWork(b.p, [], ms(6));
-  expect(row).toMatchObject({ who: null, agent: false, text: "In work" });
+  expect(row).toMatchObject({ who: null, agent: false, text: "Being worked on" });
   // Given to somebody it is theirs, though nobody has claimed it.
   const fields = { ...fieldsOf(b.item(id)), worker: agent("Tester"), assignee: agent("Tester") };
   b.run({ type: "edit", id, fields }, { min: 7 });
@@ -488,10 +488,10 @@ test("project page: areas show open top-level work as chips, waiting first, with
   expect(areaRows(focus(b.p, rank, at(0)).areas, workspace(b.p).items)).toHaveLength(2);
   b.run({ type: "triage", id: loose, outcome: "park" });
   expect(areaRows(focus(b.p, rank, at(0)).areas, workspace(b.p).items)).toHaveLength(1);
-  expect(stageText(b.item(review), items)).toBe("Waiting on you");
-  expect(stageText(b.item(named), items)).toBe("Waiting on Alex");
+  expect(stageText(b.item(review), items)).toBe("Waiting for you");
+  expect(stageText(b.item(named), items)).toBe("Waiting for Alex");
   expect(stageText(b.item(blocked), items)).toBe("Blocked");
-  expect(stageText(b.item(doing), items)).toBe("In work");
+  expect(stageText(b.item(doing), items)).toBe("Being worked on");
   expect(stageText(b.item(loose), items)).toBe("To do");
   // Waiting outranks blocked, and Done is said as Done.
   expect(chipState({ ...b.item(blocked), stage: "Review" }, items)).toBe("waiting");
@@ -527,16 +527,16 @@ test("project page: in work lists agent, session and owner work with tasks, wait
       name: "Sweep agent",
       itemId: linked,
       needsYou: true,
-      text: "Needs you · permission",
+      text: "Waiting for your permission",
     },
     { id: "h2", name: "Loose", needsYou: false, text: "Working" },
   ];
   const rows = inWork(b.p, data.areas, ms(2), holds);
   expect(rows.map((r) => [r.key, r.item.title, r.area, r.who, r.agent, r.text, r.wait])).toEqual([
-    ["SY-7", "Wire jack", "Other", "Sweep agent", true, "Needs you · permission", true],
-    ["SY-6", "Filter sweep", "Other", null, false, "Waiting on you", true],
+    ["SY-7", "Wire jack", "Other", "Sweep agent", true, "Waiting for your permission", true],
+    ["SY-6", "Filter sweep", "Other", null, false, "Waiting for you", true],
     ["SY-2", "Tune resonance", "Sound", "Builder", true, "Working", false],
-    ["SY-5", "Paint case", "Sound", "Sam", false, "In work", false],
+    ["SY-5", "Paint case", "Sound", "Sam", false, "Being worked on", false],
   ]);
   const tuneRow = rows.find((r) => r.item.id === tune);
   expect(tuneRow?.session).toBe("s1");
@@ -554,7 +554,7 @@ test("project page: in work lists agent, session and owner work with tasks, wait
   const asking = [{ id: "h3", name: "Tuner", itemId: measure, needsYou: true, text: "Needs you" }];
   const again = inWork(b.p, data.areas, ms(2), asking);
   expect(again.find((r) => r.item.id === tune)).toMatchObject({
-    text: "Needs you · Tuner",
+    text: "Tuner: Needs you",
     wait: true,
     who: "Builder",
   });
@@ -613,7 +613,7 @@ test("a chip says what In work says of the same work, as the rows of agents have
       name: "Sweep agent",
       itemId: sweep,
       needsYou: true,
-      text: "Needs you · permission",
+      text: "Waiting for your permission",
     },
     { id: "h2", name: "Wirer", itemId: wire, needsYou: false, text: "Working · 5 min" },
     { id: "h3", name: "Knobber", itemId: knobs, needsYou: false, text: "Idle · 1 h" },
@@ -625,7 +625,7 @@ test("a chip says what In work says of the same work, as the rows of agents have
   const [area] = areaRows(data.areas, items, held);
   expect(area?.chips.map((c) => [c.item.title, c.state, stageText(c.item, items, c.held)])).toEqual(
     [
-      ["Filter sweep", "waiting", "Needs you · permission"],
+      ["Filter sweep", "waiting", "Waiting for your permission"],
       ["Tune resonance", "inWork", "Working"],
       ["Wire jack", "inWork", "Working · 5 min"],
       ["Pick knobs", "blocked", "Blocked"],
@@ -633,7 +633,7 @@ test("a chip says what In work says of the same work, as the rows of agents have
     ],
   );
   expect(rows.map((r) => [r.item.title, r.text, r.wait])).toEqual([
-    ["Filter sweep", "Needs you · permission", true],
+    ["Filter sweep", "Waiting for your permission", true],
     ["Tune resonance", "Working", false],
     ["Wire jack", "Working · 5 min", false],
     ["Pick knobs", "Idle · 1 h", false],
@@ -644,7 +644,7 @@ test("a chip says what In work says of the same work, as the rows of agents have
   // The rows of agents take the session's wait too, so all of them agree.
   const now = moving([b.p], ms(1), new Map([[b.p.id, holds]]));
   expect(now.map((r) => [r.item.title, r.agent, r.state, r.text])).toEqual([
-    ["Filter sweep", "Sweep agent", "waiting", "Needs you · permission"],
+    ["Filter sweep", "Sweep agent", "waiting", "Waiting for your permission"],
     ["Tune resonance", "Builder", "working", undefined],
   ]);
   expect(moving([b.p], ms(1)).map((r) => r.item.title)).toEqual(["Tune resonance"]);
@@ -696,8 +696,8 @@ test("an agent's review stays out of Needs you and shows quietly in In work (B58
 
   // The agent's reviews are rows in words, never waiting, and never lapse.
   expect(rows.map((r) => [r.item.title, r.agent, r.state, r.text])).toEqual([
-    ["Pick knobs", "Builder", "waiting", "Waiting on Alex"],
-    ["Wire jack", "Builder", "waiting", "Waiting on you"],
+    ["Pick knobs", "Builder", "waiting", "Waiting for Alex"],
+    ["Wire jack", "Builder", "waiting", "Waiting for you"],
     ["Paint case", "Coordinator", "review", "In review by Coordinator"],
     ["Filter sweep", "Builder", "review", "In review by Coordinator"],
   ]);
@@ -717,8 +717,8 @@ test("an agent's review stays out of Needs you and shows quietly in In work (B58
   const data = focus(b.p, rank, at(0));
   const work = inWork(b.p, data.areas, ms(0));
   expect(work.map((r) => [r.item.title, r.who, r.text, r.wait])).toEqual([
-    ["Pick knobs", "Builder", "Waiting on Alex", true],
-    ["Wire jack", "Builder", "Waiting on you", true],
+    ["Pick knobs", "Builder", "Waiting for Alex", true],
+    ["Wire jack", "Builder", "Waiting for you", true],
     ["Paint case", "Coordinator", "In review by Coordinator", false],
     ["Filter sweep", "Builder", "In review by Coordinator", false],
   ]);
@@ -731,8 +731,8 @@ test("an agent's review stays out of Needs you and shows quietly in In work (B58
       stageText(c.item, items, c.held),
     ]),
   ).toEqual([
-    ["Wire jack", "waiting", "Waiting on you"],
-    ["Pick knobs", "waiting", "Waiting on Alex"],
+    ["Wire jack", "waiting", "Waiting for you"],
+    ["Pick knobs", "waiting", "Waiting for Alex"],
     ["Filter sweep", "inWork", "In review by Coordinator"],
   ]);
   expect(chipState(b.item(sweep), items)).toBe("inWork");
@@ -768,23 +768,23 @@ test("owner work waiting on a person under an agent's review still waits (B58)",
   ]);
   // The subtask's wait wins over the issue's review, in its words, in every view.
   expect(moving(projects, ms(0)).map((r) => [r.item.title, r.state, r.text])).toEqual([
-    ["Filter sweep", "waiting", "Waiting on you"],
+    ["Filter sweep", "waiting", "Waiting for you"],
   ]);
   const data = focus(b.p, rank, at(0));
   const work = inWork(b.p, data.areas, ms(0));
   expect(work.map((r) => [r.item.title, r.text, r.wait])).toEqual([
-    ["Filter sweep", "Waiting on you", true],
+    ["Filter sweep", "Waiting for you", true],
   ]);
   const { items } = workspace(b.p);
   const held = new Map(work.map((r) => [r.item.id, { wait: r.wait, text: r.text }]));
   expect(areaRows(data.areas, items, held)[0]?.chips.map((c) => [c.state, c.held?.text])).toEqual([
-    ["waiting", "Waiting on you"],
+    ["waiting", "Waiting for you"],
   ]);
   expect(data.areas[0]?.current).toMatchObject({ item: { id: sub }, waiting: true });
   // A person named on the subtask is who it waits on.
   b.edit(sub, { reviewer: person("Alex") }, { ...builder, min: -1 });
   expect(moving([b.p], ms(0)).map((r) => [r.state, r.text])).toEqual([
-    ["waiting", "Waiting on Alex"],
+    ["waiting", "Waiting for Alex"],
   ]);
 });
 
@@ -899,7 +899,7 @@ test("held work reads On hold, never waiting or moving, and a returned review is
   expect(work.map((r) => [r.item.title, r.text, r.wait])).toEqual([
     ["Filter sweep", "On hold", false],
     ["Pick knobs", "On hold", false],
-    ["Wire jack", "Returned for corrections", false],
+    ["Wire jack", "Sent back", false],
   ]);
   const { items } = workspace(b.p);
   const held = new Map(work.map((r) => [r.item.id, { wait: r.wait, text: r.text }]));
@@ -910,7 +910,7 @@ test("held work reads On hold, never waiting or moving, and a returned review is
       stageText(c.item, items, c.held),
     ]),
   ).toEqual([
-    ["Wire jack", "inWork", "Returned for corrections"],
+    ["Wire jack", "inWork", "Sent back"],
     ["Filter sweep", "held", "On hold"],
     ["Pick knobs", "held", "On hold"],
     ["Paint case", "held", "On hold"],
@@ -930,7 +930,7 @@ test("held work reads On hold, never waiting or moving, and a returned review is
 
 const builder = { client: "g1/s1", by: "Builder" };
 const coordinator = { client: "g2/s2", by: "Coordinator" };
-const waitsOnDecision = "Waiting on you · decision";
+const waitsOnDecision = "Waiting for your answer";
 const ask = (id: string, question: string, more: object = {}) =>
   ({
     type: "ask",
@@ -1064,12 +1064,12 @@ test("a Verify waits on you even when the item names an agent reviewer (B60)", (
   expect(inAgentReview(b.item(sweep))).toBe(false);
   expect(portfolioRow(b.p, { now: at(0), rank })).toMatchObject({ waiting: 1 });
   expect(moving([b.p], ms(0)).map((r) => [r.state, r.text])).toEqual([
-    ["waiting", "Waiting on you"],
+    ["waiting", "Waiting for you"],
   ]);
   const data = focus(b.p, rank, at(0));
   expect(data.waiting).toBe(1);
   expect(inWork(b.p, data.areas, ms(0)).map((r) => [r.text, r.wait])).toEqual([
-    ["Waiting on you", true],
+    ["Waiting for you", true],
   ]);
   // The check waits for you. The agent that sent the work doesn't.
   expect(crewRow([b.p], "Builder", ms(0))?.state).toBe("idle");
@@ -1108,7 +1108,7 @@ test("agent reviews stay out of every owner count (B60)", () => {
   expect(moving([b.p], ms(0)).map((r) => [r.agent, r.text])).toEqual([["Checker", words]]);
 });
 
-test("a decision hold reads Waiting on you, an owner's hold reads On hold (B60)", () => {
+test("a decision hold reads Waiting for you, an owner's hold reads On hold (B60)", () => {
   const b = new Build("Synth");
   const sound = b.add({ kind: "Epic", title: "Sound" });
   const sweep = b.add({ title: "Filter sweep", parent: sound }, { min: -90 });

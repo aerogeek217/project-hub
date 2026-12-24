@@ -111,7 +111,10 @@ test("an agent answers what is in triage with triage alone, and brings back only
       for (const id of [parked, dropped, merged])
         expect(says("accept", id)).toEqual(no(triageWords.back));
       expect(says("dismiss", parked)).toEqual(
-        no("The owner has already parked this, so there is nothing left to decide.", "invalid"),
+        no(
+          "The owner has already kept this for later, so there's nothing left to decide.",
+          "invalid",
+        ),
       );
       for (const id of [dropped, merged])
         expect(says("dismiss", id)).toEqual({ reason: "invalid" });
@@ -611,7 +614,8 @@ test("the owner accepts nothing where nobody would work on it, by Accept either"
   const outer = bug(b, "The sound is off");
   const inner = report(b, "Hum", { parent: outer });
   const accept = () => b.act({ type: "accept", id: inner });
-  const why = "PS-1 above this is still in triage. Accept that first, or put this somewhere else.";
+  const why =
+    "PS-1, which this is under, hasn't been accepted yet. Accept that first, or put this somewhere else.";
   expect(refusal(accept)).toEqual(no(why, "invalid"));
   // Moved somewhere else, or once that is accepted, it goes through.
   b.act({ type: "accept", id: outer });
@@ -1136,7 +1140,7 @@ test("a plan and a go-ahead end when the work goes back to triage", () => {
     );
     if (answered)
       expect(planSettled(b.state.p, b.request(plan))).toBe(
-        "You approved this plan, but you've put PS-1 back in triage since.",
+        "You approved this plan, but you've put PS-1 back with the new ones since.",
       );
   }
 });

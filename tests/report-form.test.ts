@@ -15,6 +15,8 @@ import {
   reported,
   savedAs,
   smallerWords,
+  startShown,
+  startWith,
   takesFiles,
   titleOf,
   toFit,
@@ -126,6 +128,54 @@ test("the first line is the title, and nothing the owner typed is lost (B64)", (
   });
 });
 
+test("a start replaces only an opening question that came with a start (PH-48)", () => {
+  const starts = [
+    { name: "Freeform", category: "General", question: "" },
+    { name: "Workshop", category: "Workshop", question: "Which wood?" },
+    { name: "Reuse · Shelf", category: "Home", question: "How much light?", template: "shelf" },
+  ] as const;
+  const [freeform, workshop, shelf] = starts;
+  const choose = (start: (typeof starts)[number], more: Partial<ReportText>) => {
+    const next = { ...text(more), ...startWith(start, text(more), starts) };
+    return [next.category, next.question, next.template, startShown(next, starts)];
+  };
+  // Nothing typed, only spaces, or what another start brought.
+  for (const question of [undefined, "", " \n", "Which wood?", " How much light? "])
+    expect(choose(workshop, question === undefined ? {} : { question })).toEqual([
+      "Workshop",
+      "Which wood?",
+      undefined,
+      1,
+    ]);
+  expect(choose(freeform, { category: "Workshop", question: "Which wood?" })).toEqual([
+    "General",
+    "",
+    undefined,
+    0,
+  ]);
+  // The owner's own words, also when they began as a start's.
+  for (const question of ["How heavy?", "Which wood is cheap?"]) {
+    expect(choose(workshop, { question })).toEqual(["Workshop", question, undefined, 1]);
+    expect(choose(shelf, { question })).toEqual(["Home", question, "shelf", 2]);
+    // The earlier idea is let go with the choice, and the words stay.
+    expect(choose(freeform, { category: "Home", template: "shelf", question })).toEqual([
+      "General",
+      question,
+      undefined,
+      0,
+    ]);
+  }
+  // With the box empty again no start is shown as chosen, so the same one can be.
+  for (const more of [{ category: "Workshop" }, { category: "Home", template: "shelf" }])
+    expect(startShown(text({ ...more, question: "" }), starts)).toBe(0);
+  // An earlier idea that had no question is still shown as chosen.
+  const bare = { name: "Reuse · Lamp", category: "Home", question: "", template: "lamp" };
+  expect(startShown(text({ category: "Home", template: "lamp" }), [...starts, bare])).toBe(3);
+  // A category of the owner's own belongs to no start, and never to an earlier idea they didn't choose.
+  expect(startShown(text({ category: "Garden", question: "How heavy?" }), starts)).toBe(0);
+  expect(startShown(text({ category: "Home", question: "How heavy?" }), starts)).toBe(0);
+});
+
 test("the parts of a bug stand under their headings, and what is left empty has none (B64)", () => {
   expect(reported("bug", text({ what: "The app closes" }))).toEqual({
     title: "The app closes",
@@ -162,7 +212,7 @@ test("the line under the box says what then happens, at every level and whoever 
       expect(row).toMatchObject({ item: { id } });
       expect(said, `${level} ${coordinator}`).toBe(
         row?.kind === "entry" && row.waits === "coordinator"
-          ? "It waits for an agent that finds the work it belongs to."
+          ? "Your coordinator decides where it goes."
           : "You decide where it goes.",
       );
       says.add(said);
@@ -186,14 +236,14 @@ test("a priority is planned at once and first in Up next, and an idea is parked 
   const places = { standard: undefined, there: another };
   bug.form.write({ what: "The lamp hums", first: true });
   expect(goesTo(bug.d.p, "bug", true, places)).toBe(
-    "It's accepted at once and stands first in Up next.",
+    "It goes to the top of the backlog right away.",
   );
   const first = await bug.save();
   if (!first) throw Error("Not saved");
   const next = focus(first.project, () => 0, at).nextUp.map((i) => i.title);
   expect(next).toEqual(["The lamp hums", "Quiet the supply"]);
   expect(triageRows([first.project], places)).toEqual([]);
-  expect(savedAs(first.project, first.id, "bug")).toBe("Added SY-2 to Up next.");
+  expect(savedAs(first.project, first.id, "bug")).toBe("Added SY-2 to the backlog.");
 
   const idea = page("idea", bug.d);
   idea.form.write({ what: "Dark colours", more: "For the night." });
@@ -240,7 +290,7 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
     [urgent, "SY-2"],
     [idea, "SY-3"],
   ] as const) {
-    const dropped = { text: `Dropped ${name}. You'll find it in All work.` };
+    const dropped = { text: `Dropped ${name}. You can still find it in Issues by its number.` };
     expect(await undo(id)).toEqual(dropped);
     expect(d.item(id).suggestion).toBe("dismissed");
     // Dropped already, which is all the owner wanted.
@@ -256,7 +306,9 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
   d.down = 0;
   // Saved, though nobody says so: what is there now does.
   d.lost = 2;
-  expect((await undo(quiet)).text).toBe("Dropped SY-4. You'll find it in All work.");
+  expect((await undo(quiet)).text).toBe(
+    "Dropped SY-4. You can still find it in Issues by its number.",
+  );
   // A refusal that says why is no answer that got lost.
   const other = add("Buzz");
   const { desk } = sends as unknown as { desk: { submit: () => Promise<unknown> } };
@@ -304,7 +356,7 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
     for (const title of ["Scale", "Label", "Case", "Box"]) d.issue(title, { dependencies: [id] });
   });
   await hangs("work on it has started", (d, id) => d.claim(id, 3));
-  await hangs("it's done by now", (d, id) => d.change(id, { stage: "Done" }, 3));
+  await hangs("it's done already", (d, id) => d.change(id, { stage: "Done" }, 3));
 
   // What was put away is nothing it would take along.
   const { d, add, undo } = reporter();

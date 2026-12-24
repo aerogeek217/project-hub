@@ -9,10 +9,13 @@ import { useChatLinks } from "./ChatLinks";
 import { type AgentView, agentViews, ClientAccess, useActivity } from "./ClientAccess";
 import { DiscoveryView } from "./Discovery";
 import { docsBridge, searchDocs } from "./Docs";
+import { checksFold } from "./Fold";
 import { Harness, useHarnessSource, useHoldsByProject } from "./Harness";
 import { InboxPage } from "./InboxPage";
+import { useIssueMoves } from "./IssueMoves";
 import { IssuePanel, Main } from "./IssuePanel";
 import { Issues, useIssues } from "./Issues";
+import { type IssuesView, issueViews } from "./IssuesHead";
 import { useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inboxData";
 import { useKeys } from "./KeyText";
 import { LooseIdea } from "./LooseIdea";
@@ -40,7 +43,6 @@ import {
   type ProjectView,
   useNavigation,
 } from "./Shell";
-import { useRank } from "./Table";
 import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
 import { useCrew } from "./useCrew";
 import { useNow } from "./useNow";
@@ -58,7 +60,6 @@ import "./shell.css";
 import "./frame.css";
 import "./panel.css";
 import "./picture.css";
-import "./table.css";
 import "./inbox.css";
 import "./project.css";
 import "./pictures.css";
@@ -83,6 +84,8 @@ import {
   nothingMore,
 } from "../../packages/core/choice";
 import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
+import { checkRow } from "../../packages/core/issuesBoard";
+import { noFilters } from "../../packages/core/issuesPage";
 import { knownKeys } from "../../packages/core/keyText";
 import { amount } from "../../packages/core/now";
 import {
@@ -97,6 +100,7 @@ import {
 import { freshTopics } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
 import { nameOf, triageId } from "../../packages/core/triagePage";
+import { workspace } from "../../packages/core/work";
 import { demo, load, loadPlanning, storePlan } from "./catalog";
 import { Editor } from "./Editor";
 
@@ -144,6 +148,12 @@ function Providers({
   );
 }
 
+/** What else finds a view of Issues. */
+const alsoCalled = {
+  picture: "ideas epics roadmap goals plan",
+  board: "status to do doing review done",
+  backlog: "up next order priority",
+};
 function App() {
   const [projects, setProjects] = useState<Project[]>();
   /** The catalog as this window last saw it, there at once for an answer being sent (B60). */
@@ -271,7 +281,11 @@ function App() {
     };
   }, [changes, blocked, adopt]);
   const input = useRef<HTMLInputElement>(null);
-  const rank = useRank(prefs);
+  // The ranking the backlog uses, from the order of the priorities in Settings.
+  const rank = useMemo(() => {
+    const order = prefs.priorities.map((r) => r.id);
+    return (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+  }, [prefs.priorities]);
   const holds = useHoldsByProject(harness);
   // What needs the owner and who does what, once for the menu and the pages.
   const discussions = useDiscussionsWaiting(projects, changes);
@@ -357,11 +371,16 @@ function App() {
       choose((had) => (had.size === 1 && had.has(of) ? picked : had)),
     );
   };
-  /** The big picture of one project, which is where its name leads (B134). */
-  const openProject = (p: Pick<Project, "id">) => {
-    issues.show("picture");
-    only(p.id, { kind: "issues" });
+  /** Issues in one of its views, of one project or of what is chosen. */
+  const openIssues = (view: IssuesView, of?: string) => {
+    // The link to the list says how many aren't done, so nothing else narrows it down.
+    if (view === "list") issues.filter(noFilters);
+    issues.show(view);
+    if (of) only(of, { kind: "issues" });
+    else nav.go({ kind: "issues" });
   };
+  /** The big picture of one project, which is where its name leads (B134). */
+  const openProject = (p: Pick<Project, "id">) => openIssues("picture", p.id);
   const showInbox = (id: string | undefined) => {
     if (page.kind === "inbox") nav.replace({ kind: "inbox", id, again: Date.now() });
     else nav.go({ kind: "inbox", id });
@@ -373,6 +392,15 @@ function App() {
     showInbox(id);
   };
   const openRequest = (p: Project, request: string) => openInbox(rowOf(p, request), p.id);
+  /** The check that some work waits for: in the Inbox, or in its panel where it isn't there. */
+  function openCheck(p: Project, id: string) {
+    const item = workspace(p).items.get(id);
+    const row = item && checkRow(p, item);
+    const need = nowData.needs.find((one) => one.projectId === p.id && one.itemId === id);
+    if (row) return openInbox(row, p.id);
+    if (need) return openInbox(need.id, need.projectId);
+    nav.show({ project: p.id, item: id, fold: checksFold });
+  }
   /** The project an idea became, which this window doesn't have yet. */
   async function openMade(id: string) {
     const rows = await load();
@@ -400,6 +428,7 @@ function App() {
       } else if ("requirement" in target) openRequirement(p, target.requirement);
       else if ("entry" in target) openInbox(triageId(p, target.entry), p.id);
       else if ("topic" in target) openTopic(p.id, target.topic);
+      else if ("check" in target) openCheck(p, target.check);
       else if ("requirementFrom" in target)
         nav.go({ kind: "project", id: p.id, write: { entry: target.requirementFrom } });
       else openRequest(p, target.request);
@@ -484,6 +513,14 @@ function App() {
     waitFor: answers.waitFor,
     lanes: prefs.lanes,
   });
+  const moves = useIssueMoves({
+    project: (id) => latest.current.find((p) => p.id === id),
+    sendsFor,
+    say: answers.say,
+    waitFor: answers.waitFor,
+    prefs,
+    openCheck,
+  });
   const reportOn = projects?.find((p) => p.id === reporting?.project);
   // Docs search covers the projects indexed this session and the open one, never every project.
   const openProjectId = page.kind === "project" ? page.id : undefined;
@@ -534,7 +571,9 @@ function App() {
   }
   const more: MoreItem[] = [
     ...(entries ? [{ label: "Workflows", run: () => showPlanning({}) }] : []),
-    ...(projects?.length ? [{ label: "Revisit queue", run: () => showQueue(true) }] : []),
+    ...(projects?.length
+      ? [{ label: "Projects to come back to", run: () => showQueue(true) }]
+      : []),
     ...(bridge
       ? [
           {
@@ -549,9 +588,9 @@ function App() {
   const agentsNote: MenuNote | undefined = !bridge
     ? undefined
     : activity.error
-      ? { text: "Unavailable", short: "?", says: "status unavailable" }
+      ? { text: "Unknown", short: "?", says: "Hub can't tell how they're doing" }
       : activity.state.paused
-        ? { text: "Paused", short: "Paused", says: "paused" }
+        ? { text: "Paused", short: "II", says: "paused" }
         : menuWords(everyone, activity.state.events);
   const notes = {
     // Of every project, whatever is chosen.
@@ -559,7 +598,7 @@ function App() {
       ? {
           text: `${waits}`,
           short: `${waits}`,
-          says: `${waits} ${waits === 1 ? "needs" : "need"} you`,
+          says: `${waits} waiting for you`,
           waits: true,
         }
       : undefined,
@@ -576,19 +615,19 @@ function App() {
         // The names these pages had before still find them.
         {
           label: "Inbox",
-          also: "now home needs you requests triage",
+          also: "now home needs you waiting requests triage",
           run: () => openMenu("inbox"),
         },
         { label: "Projects", also: "portfolio", run: () => openMenu("portfolio") },
         { label: "Issues", also: "all work", run: () => openMenu("issues") },
-        {
-          label: "Big picture",
-          also: "ideas epics roadmap goals",
+        ...(["picture", "board", "backlog"] as const).map((view) => ({
+          label: issueViews[view],
+          also: alsoCalled[view],
           run: () => {
-            issues.show("picture");
+            issues.show(view);
             openMenu("issues");
           },
-        },
+        })),
         { label: "Messages", also: "discussions", run: () => openMenu("messages") },
         { label: "Agents", also: "moving control room", run: () => openMenu("agents") },
         ...(!bridge
@@ -600,12 +639,25 @@ function App() {
               },
             ]),
         {
-          label: agentWork ? "Hide agent work" : "Show agent work",
+          label: agentWork ? "Hide agents' own issues" : "Show agents' own issues",
+          also: "agent work tasks steps",
           run: () => showAgentWork(!agentWork),
         },
-        { label: "Discover projects", run: () => showDiscovery(true) },
+        {
+          label: "Find projects on this computer",
+          also: "discover import",
+          run: () => showDiscovery(true),
+        },
         ...(entries ? [{ label: "Workflows", run: () => showPlanning({}) }] : []),
-        ...(projects.length ? [{ label: "Revisit queue", run: () => showQueue(true) }] : []),
+        ...(projects.length
+          ? [
+              {
+                label: "Projects to come back to",
+                also: "revisit queue",
+                run: () => showQueue(true),
+              },
+            ]
+          : []),
         { label: "Settings", run: () => showSettings(true) },
         // Near the end, so that what people already type still finds the same command first.
         ...(bridge
@@ -661,11 +713,12 @@ function App() {
         )}
         {failed && (!projects || page.kind === "inbox") && (
           <p role="alert">
-            Could not open the local catalog. Check the database version and permissions.
+            Hub couldn't open your projects. Quit Hub and start it again. If that doesn't help,
+            check that you have the latest version and some free disk space.
           </p>
         )}
         {!projects ? (
-          !failed && <p>Loading projects…</p>
+          !failed && <p>Loading your projects…</p>
         ) : page.kind === "project" ? (
           current ? (
             <Changes.Provider value={changes}>
@@ -689,14 +742,13 @@ function App() {
                       }
                     : undefined
                 }
-                agentWork={agentWork}
-                showAgentWork={showAgentWork}
                 agents={() => nav.go({ kind: "agents", projectId: current.id, view: "access" })}
                 promotion={entries?.find((e) => e.projectId === current.id)}
                 openIdea={openIdea}
                 openWorkflow={(id) => showPlanning({ id })}
                 openItem={(item) => openItem(current, item)}
-                openPicture={() => openProject(current)}
+                openPicture={() => openIssues("picture", current.id)}
+                openIssues={() => openIssues("list", current.id)}
                 openMessages={() => only(current.id, { kind: "messages" })}
                 openWaits={() => only(current.id, { kind: "inbox" })}
                 openProposal={(id) => openInbox(triageId(current, id), current.id)}
@@ -707,7 +759,7 @@ function App() {
           ) : (
             <section className="page" aria-label="Project not found">
               <Crumbs path={projectPath} current="Project not found" back={nav.back} />
-              <p>This project is no longer in the catalog.</p>
+              <p>This project isn't in Hub any more.</p>
             </section>
           )
         ) : page.kind === "issues" ? (
@@ -717,11 +769,14 @@ function App() {
             showAll={showAll}
             projects={projects}
             refresh={adopt}
-            open={openProject}
             beside={nav.beside.at(-1)}
             openItem={openItem}
             agentWork={agentWork}
             showAgentWork={showAgentWork}
+            moves={moves}
+            update={put}
+            holds={holds}
+            now={tick}
             picture={{
               entries,
               needs: nowData.needs,
@@ -867,9 +922,8 @@ function App() {
             showAll={showAll}
             input={input}
             open={(p, to) => {
-              if (to === "picture") return openProject(p);
-              if (to === "issues") issues.show("list");
-              only(p.id, { kind: to });
+              if (to === "inbox" || to === "agents") return only(p.id, { kind: to });
+              openIssues(to === "issues" ? "list" : to, p.id);
             }}
             details={openDetails}
             openIdea={openIdea}
@@ -890,7 +944,8 @@ function App() {
           openNeed={(row) => openInbox(row.id, row.projectId)}
           openProject={openProject}
           openTopic={openTopic}
-          over={page.kind === "issues" && issues.view === "picture"}
+          over={page.kind === "issues" && (issues.view === "picture" || issues.view === "board")}
+          covers={issues.view === "picture" ? "list" : issues.view}
           idea={(id) =>
             entries?.some((e) => e.requestId === id && e.action.type === "idea") && (
               <LooseIdea

@@ -191,14 +191,14 @@ export function rangeWords(notes: ReleaseNotes, since: string, day: Day, mine?: 
       : [`This draft was made from ${counted(count)} ${from}.`]
     : technical
       ? [
-          `The only verified ${one ? "requirement" : "requirements"} ${from} ${one ? "is" : "are"} technical.`,
+          `The only ${one ? "requirement" : "requirements"} you've checked and found met since ${day(since)} ${one ? "is" : "are"} technical.`,
           `Tick the box above for a draft of ${one ? "it" : "them"}.`,
         ]
       : checked
-        ? [`Nothing ${from} counts as verified now.`, last]
+        ? [`Nothing ${from} counts as met now.`, last]
         : [
             `You haven't checked any requirements since ${day(since)}.`,
-            last ?? "A requirement comes in here once you've checked that it's met.",
+            last ?? "You'll see a requirement here once you've checked that it's met.",
           ];
   return [...says, old && !blank && "Your text is still from an earlier draft."]
     .filter(Boolean)
@@ -234,16 +234,16 @@ export function besideWords(notes: ReleaseNotes, since: string, day: Day, mine?:
     ...line(
       leftOut.map(({ name }) => name),
       mine
-        ? `${left} no longer counts as verified, so a new draft would leave it out.${still("it")}`
-        : `${left} is left out, because it no longer counts as verified.`,
+        ? `${left} doesn't count as met any more, so a new draft would leave it out.${still("it")}`
+        : `${left} is left out, because it doesn't count as met any more.`,
       mine
-        ? `${left} no longer count as verified, so a new draft would leave them out.${still("them")}`
-        : `${left} are left out, because they no longer count as verified.`,
+        ? `${left} don't count as met any more, so a new draft would leave them out.${still("them")}`
+        : `${left} are left out, because they don't count as met any more.`,
     ),
     ...line(
       unchecked,
-      `All the work on ${open} is done, but you haven't checked it as it is now, so ${mine ? "a new draft would leave it out" : "it's left out"}.`,
-      `All the work on ${open} is done, but you haven't checked them as they are now, so ${mine ? "a new draft would leave them out" : "they're left out"}.`,
+      `Everything for ${open} is built, but you haven't checked it as it is now, so ${mine ? "a new draft would leave it out" : "it's left out"}.`,
+      `Everything for ${open} is built, but you haven't checked them as they are now, so ${mine ? "a new draft would leave them out" : "they're left out"}.`,
     ),
     ...line(before, `${named(before)} was ${again} it.`, `${named(before)} were ${again} them.`),
     ...(firstWritten && notes.count
