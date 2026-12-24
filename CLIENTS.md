@@ -77,6 +77,7 @@ The app then connects whenever Hub is open, until you take the access away. It r
 - It asks the owner before it uses a tool. The rule `mcp(project-hub/*)` allows all of Hub's. In `agy`, `/permissions` manages those rules.
 - It gives up on a call after three minutes, and something that waits for the owner can take ten. Its setup has `--answer-within 150`, so the client answers `waiting` after 150 seconds, and Hub goes on asking. Send exactly the same call again to hear what came of it. The owner is asked once.
 - It names the conversation with each call, and the client takes that for the session. So several conversations on one connection hold their own claims.
+- Its sessions show in Hub through its hooks, which are apart from this setup. The [guide](GUIDE.md#agent-sessions) has the steps.
 - It reads a project's `AGENTS.md`, and skills in `.agents/skills/<name>/SKILL.md` or `~/.gemini/config/skills/`.
 
 ### A name for one folder or one run

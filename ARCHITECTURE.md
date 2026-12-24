@@ -42,7 +42,7 @@ See [finding a project](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-re
 
 [ADR 0026](docs/adr/0026-agent-sessions.md) extends the local channel with named, opt-in owner sessions. Electron main owns the grant registry, agent-specific scan state, shared command handlers and the bounded activity list. Neither renderer nor client can approve its own grant.
 
-[ADR 0035](docs/adr/0035-built-in-session-reader.md) adds a built-in harness reader. packages/core maps Claude Code and Codex session files to the ADR 0028 projection; packages/platform reads the files with bounded, link-refusing reads; Electron main polls it beside Agent Lookout and merges the two. The renderer still sees only the validated snapshot.
+[ADR 0035](docs/adr/0035-built-in-session-reader.md) adds a built-in harness reader. packages/core maps Claude Code and Codex session files to the ADR 0028 projection; packages/platform reads the files with bounded, link-refusing reads; Electron main polls it beside Agent Lookout and merges the two. The renderer still sees only the validated snapshot. For Antigravity ([ADR 0073](docs/adr/0073-antigravity.md)) the bundled `hook.cjs` writes small records into the profile from its documented hooks, and the same poll reads them.
 
 [ADR 0036](docs/adr/0036-answer-permission-requests.md) lets Claude Code's PermissionRequest hook reach Hub. The bundled `hook.cjs` runs under Hub's own runtime and talks to a signed channel in packages/platform. Electron main holds each request in the inbox gate of ADR 0032 and re-reads the registry entry of ADR 0035 before answering. The renderer only lists and decides held requests.
 
