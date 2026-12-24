@@ -434,7 +434,7 @@ test("the issue's panel, a project's Details and Agents say it in the same words
     ["Builder", "A plan from Builder to approve. Nothing is built yet."],
   ] as const) {
     await view(page).locator(".ip-list .inbox-row", { hasText: name }).click();
-    await expect(pane(page).locator(".agents-facts")).toContainText(`Waiting for${is}`);
+    await expect(pane(page).locator(".agents-head p")).toContainText(`${is} Waiting for you`);
   }
   await shot(page, "agents");
 });

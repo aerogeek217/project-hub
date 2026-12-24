@@ -480,14 +480,12 @@ function Content({
           />
         ) : (
           <FoldsOf.Provider value={`issue:${p.id}:${item.id}`}>
-            {asks ? (
-              <AsksLine asks={asks} item={item.id} />
-            ) : (
-              is && <WhatItIs is={is} id={panelId} />
-            )}
+            {!asks && is && <WhatItIs is={is} id={panelId} />}
             <h2 tabIndex={-1} aria-describedby={asks || is ? panelId : undefined}>
               <bdi>{item.title}</bdi>
             </h2>
+            {/* Drawn above the title, where the focus starts, so Tab goes from there to the answer. */}
+            {asks && <AsksLine asks={asks} item={item.id} />}
             <IssueView
               project={p}
               item={item}
@@ -510,8 +508,8 @@ function Content({
 /** That the issue waits for the owner, said once: what it is, and the way to where they answer it. */
 const AsksLine = ({ asks: { is, more, go, open }, item }: { asks: Asks; item: string }) => (
   <div className="panel-asks" data-tone="wait">
-    <div id={panelId}>
-      <WhatItIs is={is} />
+    <div>
+      <WhatItIs is={is} id={panelId} />
       {more && (
         <p>
           <Said text={more} />

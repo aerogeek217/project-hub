@@ -281,7 +281,7 @@ test("what waits for the owner says so in the panel and leads to its row (B127)"
     "On hold until you answer “What should the encoder control first?”",
   ]);
   await expect(issue(page).locator("h2").first()).toHaveAccessibleDescription(
-    /^A question from Builder\. On hold until/,
+    "A question from Builder.",
   );
   await fold(page, "Questions and checks");
   await expect(issue(page)).not.toContainText(/waiting for you/i);

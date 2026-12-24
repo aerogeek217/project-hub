@@ -676,8 +676,10 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
     await fold(page, "Activity");
   };
   await label();
-  await expect(onItem(page)).toContainText(/Check.*Builder, 45 min ago, waiting for you/s);
-  await expect(onItem(page).getByText("waiting for you")).toHaveCSS("color", amber);
+  await expect(onItem(page)).toContainText(/Check.*Builder, 45 min ago/s);
+  // That it waits for the owner stands above the title, once.
+  await expect(issue(page).locator(".panel-asks")).toContainText(/^Finished work from Builder/);
+  await expect(issue(page)).not.toContainText(/waiting for you/i);
   // Only a verdict settles an open check: nothing here closes or returns the work past it.
   await expect(issue(page).getByRole("button", { name: "Approve", exact: true })).toHaveCount(1);
   await expect(issue(page).getByRole("button", { name: "Send back", exact: true })).toHaveCount(0);

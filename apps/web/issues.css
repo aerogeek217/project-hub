@@ -241,6 +241,8 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-one button span{display:inline;margin-left:4px;color:#55625c}
 .issue-board{display:block;padding:12px 12px 32px}
 .issue-column:not([data-alone]){display:none}
+/* The chosen status above says it already. */
+.issue-column h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .issue-backlog :is(ol,details:not(.groomed) ul)>li{flex-wrap:wrap;gap:4px 10px;padding:8px 12px}
 .issue-backlog ol>li>div{flex:1 1 calc(100% - 150px)}
 .issue-backlog h2,.issue-backlog section>:is(p,.groomed,[role=alert]),.issue-backlog section>details:not(.groomed)>summary{padding-inline:12px}
