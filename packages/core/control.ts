@@ -12,14 +12,16 @@ import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
-import { heldByEpic } from "./later";
+import { heldByEpic, type Inactive } from "./later";
 import { levelOf, planOn, type Standard, toldOf, whoAt } from "./levels";
-import { barsOn, byPriority, plannedWork } from "./next";
+import { hubNames, type Names } from "./names";
+import { barsOn, byPriority, plannedWork, type Rank } from "./next";
 import { hasReply, textAsks } from "./ownerAsks";
 import type { PlanState } from "./plans";
 import {
   forCoordinator,
   heldQuestion,
+  listed,
   mayReview,
   quoted,
   type Request,
@@ -53,14 +55,17 @@ export type Ready = { project: Project; item: Item; key?: string };
  * Items the owner can give an agent now: planned work that nothing keeps from starting (B114).
  * What is assigned to a person may still be given to an agent, and a plan comes after that, so
  * neither counts here. Agent tasks are never dispatched (B59). Projects follow their priority;
- * items keep Next up order within each project.
+ * items keep Next up order within each project. A project that agents leave alone isn't here
+ * (B154), and `restingWork` says so.
  */
 export function readyToDispatch(
-  projects: Project[],
-  rank: (priority: string) => number,
+  projects: readonly Project[],
+  rank: Rank,
   now = Date.now(),
+  inactive?: Inactive,
 ): Ready[] {
   return byPriority(projects, rank).flatMap((p) => {
+    if (inactive?.has(p.status)) return [];
     const keys = itemKeys(p);
     return plannedWork(p, rank)
       .filter(
@@ -73,6 +78,28 @@ export function readyToDispatch(
   });
 }
 
+const restingMost = 3;
+/** Which projects aren't in that list although something in them could start, and why. */
+export function restingWork(
+  projects: readonly Project[],
+  rank: Rank,
+  now: number,
+  inactive: Inactive,
+): string | undefined {
+  const left = projects.filter(
+    (p) => inactive.has(p.status) && readyToDispatch([p], rank, now).length,
+  );
+  const [only] = left;
+  if (!only) return undefined;
+  if (left.length === 1)
+    return `Agents leave ${only.title} alone while it's ${inactive.get(only.status)}, so nothing from it is here.`;
+  const more = left.length - restingMost;
+  return `Agents leave these projects alone, so nothing from them is here: ${listed([
+    ...left.slice(0, restingMost).map((p) => `${p.title} (${inactive.get(p.status)})`),
+    ...(more > 0 ? [`${more} more`] : []),
+  ])}.`;
+}
+
 /**
  * The owner's words for a refused claim or start, naming the items involved:
  * who works on it now, the question that holds the work, its own or the work above
@@ -82,7 +109,13 @@ export function readyToDispatch(
  * item's own ordinary hold and other reasons, which keep their usual message
  * (B60, B70, B72).
  */
-export function refusalText(p: Project, id: string, reason: string, now = Date.now()) {
+export function refusalText(
+  p: Project,
+  id: string,
+  reason: string,
+  names: Names = hubNames,
+  now = Date.now(),
+) {
   const { items } = workspace(p);
   const item = items.get(id);
   if (!item) return undefined;
@@ -118,7 +151,7 @@ export function refusalText(p: Project, id: string, reason: string, now = Date.n
     const [first] = reservedBy(item, items, sharing(p, now, true));
     const other = first && items.get(first.id);
     if (!first || !other) return undefined;
-    return `Nothing was saved, because ${name(other)} is being worked on and changes ${quoted(first.resource)}, which ${name(item)} changes too. Finish ${name(other)} first, move it back to To do, or open it and let others change its files.`;
+    return `Nothing was saved, because ${name(other)} is being worked on and changes ${quoted(first.resource)}, which ${name(item)} changes too. Finish ${name(other)} first, move it back to ${names["To do"]}, or open it and let others change its files.`;
   }
   if (reason === "over" || reason === "sessionPaused") {
     // Read when the refusal is shown, so a session changed meanwhile has no words here.
@@ -171,6 +204,8 @@ export type QueueRow = {
   coordinator?: string;
   /** Whether the owner has approved a plan for it, where they do that before work starts (B63). */
   plan?: PlanState;
+  /** Its epic, by key, while the owner has that under Later and nobody starts on this (B153). */
+  later?: string;
   blocked: number;
   /** The owner's reason when the item is on hold (B70), and the question that holds it (B60). */
   hold?: string;
@@ -439,7 +474,8 @@ export function queueFor(
       if (item.suggestion === "dismissed" && !review) continue;
       // Another agent gave it this, but the owner has its epic under Later (B153).
       const only = !back && !answered && !review && !decide;
-      if (only && heldByEpic(p, item, items, { now, agent })) continue;
+      const later = heldByEpic(p, item, items, { now, agent });
+      if (only && later) continue;
       const plan = planOn(p, item, items, standard);
       const triage: QueueRow["triage"] = write
         ? (decide ?? entryOf(p, item, items, standard, reader))
@@ -455,6 +491,7 @@ export function queueFor(
         ...(item.kind === "Epic" ? { lane: item.lane } : {}),
         ...toldOf(p, item, items, standard),
         ...(plan ? { plan: plan.state } : {}),
+        ...(later && item.kind !== "Epic" ? { later: keys.get(later.id) ?? later.id } : {}),
         blocked: blockedBy(item, items).length,
         ...(item.hold ? { hold: item.hold } : {}),
         ...(question ? { request: requestRef(question) } : {}),

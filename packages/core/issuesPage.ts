@@ -21,6 +21,7 @@ import {
 } from "./picture";
 import { listed, quoted } from "./requests";
 import { facts } from "./rollup";
+import { asking } from "./settle";
 import { lastTouched, ownerOf, perProject } from "./tiers";
 import { awayWords } from "./triagePage";
 import { ownName } from "./typeName";
@@ -526,6 +527,9 @@ export function noteOf(row: IssueRow): { text: string; wait?: true } | undefined
   if (!open || away) return undefined;
   if (awaitingDecision(item)) return { text: "Waiting for your answer", wait: true };
   if (onHold(item)) return { text: "On hold" };
+  const asks = asking(project, item)?.is;
+  if (asks === "plan") return { text: "Waiting for you to read a plan", wait: true };
+  if (asks === "question") return { text: "Waiting for your answer", wait: true };
   if (waiting(item) && !under) return { text: "Waiting for you", wait: true };
   const blocked = waitsForText(blockersOf(row).map((id) => facts(project).keys.get(id) ?? id));
   if (blocked) return { text: blocked };

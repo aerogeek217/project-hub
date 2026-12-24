@@ -652,7 +652,7 @@ test("a step's concern that the owner wouldn't see is refused, and filing it wor
     remaining: "None",
   };
   for (const which of ["scoped", "full"] as const)
-    for (const how of ["is already Done", "was put away"]) {
+    for (const how of ["is already done", "was put away"]) {
       const c = await catalog();
       const { send, ...grants } = readers(c);
       const reader = grants[which];
@@ -672,7 +672,7 @@ test("a step's concern that the owner wouldn't see is refused, and filing it wor
         const claimed = send(reader, "claim", { id: task, expectedRevision: expectedRevision() });
         expect(claimed.ok).toBe(true);
         // The owner is done with it while the agent is at work (B64).
-        if (how === "is already Done") c.move(inner, { stage: "Done" });
+        if (how === "is already done") c.move(inner, { stage: "Done" });
         else c.act({ type: "dismiss", id: inner });
         const review = (concerns: string[]) =>
           send(reader, "review", {
@@ -773,7 +773,7 @@ test("a connector from before the levels learns the rule from the reply", async 
       ok: false,
       outdated: true,
       reason: "forbidden",
-      why: "The owner checks everything here themselves, so no agent closes it. It is already in Review for them.",
+      why: "The owner checks everything here themselves, so no agent closes it. It is already in review for them.",
     });
     // Its decide has no plan, so it hears what it can do instead.
     const fresh = c.act(issue("Cut the case"));

@@ -12,7 +12,13 @@ import {
   type DroppedNote,
 } from "../../packages/contracts/context";
 import type { WorkInput } from "../../packages/contracts/work";
-import { contextPages, noteTarget, noteWork, syncedService } from "../../packages/core/context";
+import {
+  type ContextLists,
+  contextPages,
+  noteTarget,
+  noteWork,
+  syncedService,
+} from "../../packages/core/context";
 import { folderKey } from "../../packages/core/keys";
 import { localDay } from "../../packages/core/work";
 import {
@@ -46,8 +52,8 @@ export type ContextOptions = {
   /** The default folder's name in the home folder; a named profile gets its own (ADR 0045). */
   name?: string;
   projects(): Project[];
-  /** Priority IDs, highest first, for the Next up order. */
-  priorities?(): string[];
+  /** The owner's own lists: the order, the names and what agents leave alone go by them (B154). */
+  lists?(): ContextLists;
   /** Changes whenever any project changes; cheap to compute. */
   fingerprint(): string;
   /** The system folder picker. */
@@ -195,7 +201,7 @@ export function contextFolder(o: ContextOptions) {
       const pages = contextPages(o.projects(), {
         now: at,
         excluded: new Set(settings.excluded),
-        ...(o.priorities ? { priorities: o.priorities() } : {}),
+        lists: o.lists?.(),
       });
       const result = await writeContext(settings.folder, pages, before);
       manifest = { folder: settings.folder, files: result.manifest };

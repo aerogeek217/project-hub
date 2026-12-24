@@ -693,6 +693,34 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
   expect(hub.synth.p.revision).toBe(revision);
 });
 
+test("Give out work leaves out what agents leave alone, and says so (B154, W21)", async ({
+  page,
+}) => {
+  const line = "Agents leave Pocket Synth alone while it's Paused, so nothing from it is here.";
+  const next = part(page, "Comes next");
+  const give = pane(page).getByRole("button", { name: "Give out work…" });
+  let there = "";
+  await openAgents(page, {
+    before: ({ synth, orbit }) => {
+      synth.p = { ...synth.p, status: "Paused" };
+      there = orbit.issue("Print the poster");
+    },
+  });
+  await give.click();
+  const box = pane(page).locator(".agents-give");
+  await expect(box.getByRole("listitem")).toHaveText([/Print the poster/]);
+  await expect(box.getByText(line)).toBeVisible();
+  expect(await fits(page)).toEqual([]);
+  // Once it's given there is nothing else to give, and the line still says why.
+  await box.getByRole("combobox").selectOption("Tester");
+  await box.getByRole("button", { name: /^Give/ }).click();
+  await expect(box.getByText("Given to Tester")).toBeVisible();
+  await expect(box.locator(`[data-given="${there}"]`)).toBeFocused();
+  await give.click();
+  await expect(give).toHaveCount(0);
+  await expect(next.getByText(line)).toBeVisible();
+});
+
 test("a second press gives nothing else, whatever agents took in the meantime (B35, W21)", async ({
   page,
 }) => {

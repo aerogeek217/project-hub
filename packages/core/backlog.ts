@@ -1,5 +1,5 @@
 import type { Project } from "../contracts";
-import { type Definition, display } from "../contracts/preferences";
+import type { Definition } from "../contracts/preferences";
 import { orderMost, type ReviewSetting } from "../contracts/work";
 import type { Made } from "./becomes";
 import type { Choice } from "./choice";
@@ -16,6 +16,7 @@ import {
   waitsForText,
 } from "./issuesPage";
 import { planWaits } from "./levels";
+import { hubNames, type Names } from "./names";
 import {
   type Bar,
   barsOn,
@@ -118,9 +119,9 @@ export function backlogOf(input: BacklogInput): Backlog {
     const empty = !ids.length && !later.length;
     if (empty && epic !== "any") return [];
     if (empty && chosen.length > 1 && !groomedRows(project, now).length) return [];
-    const still = inactive.has(project.status)
-      ? `Agents don't take anything from here while the project is ${display([...statuses], project.status).toLowerCase()}.`
-      : undefined;
+    const rests = inactive.get(project.status);
+    const still =
+      rests && `Agents don't take anything from here while the project is ${rests.toLowerCase()}.`;
     return [
       {
         ...{ project, drawn: project, count: ids.length },
@@ -256,10 +257,10 @@ export async function placeIssue(
 }
 
 /** What the owner is told once, since the update put more in the backlog than they had there. */
-export const orderChanged = (n: number) =>
+export const orderChanged = (n: number, { Later }: Names = hubNames) =>
   `The backlog goes by priority now, and ${
-    n === 1 ? "the issue you had under Later is" : `the ${n} issues you had under Later are`
+    n === 1 ? `the issue you had under ${Later} is` : `the ${n} issues you had under ${Later} are`
   } in it too. To keep one for later, open it and make it an idea under Details.`;
 /** The line that folds away what waits, and the epic each of it waits for. */
-export const laterWords = (n: number) =>
-  n === 1 ? "1 waits for an epic under Later" : `${n} wait for epics under Later`;
+export const laterWords = (n: number, { Later }: Names = hubNames) =>
+  n === 1 ? `1 waits for an epic under ${Later}` : `${n} wait for epics under ${Later}`;

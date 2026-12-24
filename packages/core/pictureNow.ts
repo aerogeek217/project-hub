@@ -101,7 +101,7 @@ export function pictureNow(
     if (!cards.has(was.id))
       return put(row, issueRows(now.project).get(now.item.id)?.away ?? "Not an epic any more");
     if (is.column === was.column) return row;
-    if (is.column === doneHere) return put(row, "Done now");
+    if (is.column === doneHere) return put(row, `${lane(doneHere)} now`);
     const under = `under ${lane(is.column)}`;
     return put(row, was.column === doneHere ? `Open again, ${under}` : `U${under.slice(1)} now`);
   };

@@ -68,7 +68,7 @@ const taken: Partial<Record<Group, Taken[]>> = {
   ],
   lanes: [
     { names: ["now"], of: "Now", is: "the epics you want worked on first" },
-    { names: ["next"], of: "Next", is: "what comes after Now" },
+    { names: ["next"], of: "Next", is: "the epics that come after those" },
     { names: ["later"], of: "Later", is: "epics that can wait" },
     { names: ["done"], is: "epics that are closed" },
     { names: ["idea", "ideas"], is: "ideas that you haven't decided on" },

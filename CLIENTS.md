@@ -143,7 +143,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 25 | Nothing new. `operate` and `launch` are gone from `desktop` |
 | 26 | `coordinator` in `list`, `inspect`, `queue` and the reply to `review`, and `package` in `workSession` |
 | 27 | A discussion opens with its last messages and has `earlier`, and the feed has one row for each, with `count` and `unread`. `answered` also has what the owner said about finished work |
-| 28 | Who checks finished work: `whoChecks` in the replies, `groom` sets the `reviewer`, and `standard` takes `topic: "coordinating"` (ADR 0068). An epic under Later: nobody is offered its issues or may start on them, and `later` in `next`, `list` and `inspect` says so. `next` goes by priority, and only an epic has a `lane` (ADR 0077). `rules` gives the owner's rules and documents, `suggest` suggests a change to them, and a reply has `rules` when there is something new to read there (ADR 0080) |
+| 28 | Who checks finished work: `whoChecks` in the replies, `groom` sets the `reviewer`, and `standard` takes `topic: "coordinating"` (ADR 0068). An epic under Later: nobody is offered its issues or may start on them, and `later` in `next`, `queue`, `list` and `inspect` says so. `next` goes by priority, and only an epic has a `lane` (ADR 0077). `rules` gives the owner's rules and documents, `suggest` suggests a change to them, and a reply has `rules` when there is something new to read there (ADR 0080) |
 
 ## Tools
 
@@ -287,7 +287,7 @@ Search all pages of `list` first, and read an issue's scope before you claim it.
 | `over`, `sessionPaused` | Its time is over or paused (`timeGate`) |
 | `forbidden` | It is in triage or was put away, or needs a plan first |
 
-All of these are checked on every claim, also for work already in Doing. Replies to writes give `stage` and `claimedUntil`.
+All of these are checked on every claim, also for work already in Doing. Replies to writes give `stage` and `claimedUntil`. A `stage` or a `lane` is always what the tools take. Where the owner calls it something else, texts such as `why` and `levelSays` have both, as in “Someday (Later)”.
 
 - **Prerequisites (ADR 0046, 0049).** One is met when it is Done. A **retest** starts while that prerequisite is in Review, on the exact `candidate` its review named: one line of up to 200 characters, such as a full commit ID or a digest. A review without one lets no retest start, and `blockedBy` gives what was `delivered`, or `null`. When another candidate is delivered later, the retest carries `recheck`, also when it is Done, and needs a fresh check.
 - **A hold** refuses new claims on the item and beneath it, starting it by an edit, and Done. Whoever holds a live claim goes on: they can note, deliver, hand off, release, and add and close tasks beneath. A prerequisite on hold in Review lets no retest start.
@@ -501,9 +501,9 @@ ADR 0065 and ADR 0077, B114 to B117 and B153.
 ] }
 ```
 
-A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has finished the project, or agents leave projects with its status alone, as with Paused), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your own name. `scopeRequired` means that a claim has to list `resources`. Work in triage and ideas aren't in the list. `epic` and `lane` are there for an issue in an epic: which one, and where the owner has that.
+A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has finished the project, or agents leave projects with its status alone, as with Paused, and `by` has the owner's name for that status), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your own name. What the owner themselves gave you by name is never `inactive` for you. `scopeRequired` means that a claim has to list `resources`. Work in triage and ideas aren't in the list. `epic` and `lane` are there for an issue in an epic: which one, and where the owner has that.
 
-**An epic under Later.** Its issues and their subtasks aren't in the list either, and `later` says how many there are. A claim there is `forbidden`, with the epic in `why`, and so is any other write that would begin one. In `list` and `inspect` they have `later`, the key of that epic. What was begun before goes on. The owner lets you in by giving you an issue by name, or by putting it in a work session. An issue in no epic isn't touched by this.
+**An epic under Later.** Its issues and their subtasks aren't in the list either, and `later` says how many there are. A claim there is `forbidden`, with the epic in `why`, and so is any other write that would begin one. In `queue`, `list` and `inspect` they have `later`, the key of that epic. That holds with an approved plan too: the yes counts, and `levelSays` says when you can claim the work. What was begun before goes on. The owner lets you in by giving you an issue by name, or by putting it in a work session. An issue in no epic isn't touched by this.
 
 Look at `queue` first, and start nothing while `paused` is true.
 
@@ -580,7 +580,7 @@ The owner sees each change with its reason in the project's backlog, under Issue
 | `reassess` | It is time to look at the assignment again | `reassess@` and that time |
 | `ready` | Something held the work back, and now it can start. `because` names what freed it | `ready@` and that revision |
 
-Each has `id`, `key`, `title`, `stage`, `at` and `to`, and the first two `last`, the last report. The name stays the same at every read, so announce it once. New time, a new report or a new blocker makes a new alert. Work that was ready when it was filed gives none, nor does a yes to its own plan, which is in the events.
+Each has `id`, `key`, `title`, `stage`, `at` and `to`, and the first two `last`, the last report. The name stays the same at every read, so announce it once. New time, a new report or a new blocker makes a new alert. Work that was ready when it was filed gives none, nor does a yes to its own plan, which is in the events. What waits for an epic under Later gives none either, nor does work in a project that agents leave alone, unless the owner gave it to an agent by name.
 
 **Discussions** come with every reply too, up to 25 with `moreDiscussions` (see Discussions).
 

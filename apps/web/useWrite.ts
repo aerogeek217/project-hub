@@ -10,7 +10,7 @@ import {
 } from "../../packages/core/onNewest";
 import { useSendAny } from "./Requirements";
 import { refusedWith } from "./refusals";
-import { Config } from "./Settings";
+import { Config, useNames } from "./Settings";
 
 /** `opened` is what a form said as the owner began to change it, where that is older. */
 export type Write = (
@@ -25,6 +25,7 @@ export type Write = (
  */
 export function useWrite(projects: readonly Project[], update: (p: Project) => void): Write {
   const words = useContext(Config);
+  const names = useNames();
   const latest = useRef(projects);
   latest.current = projects;
   const sends = useSendAny(projects, update);
@@ -36,7 +37,7 @@ export function useWrite(projects: readonly Project[], update: (p: Project) => v
     if (sent.ok || !reason || reason === "conflict" || reason === "storage") return sent;
     // A question, a hold or a reservation names the item in the way (B70, B72).
     const id = "id" in action ? action.id : undefined;
-    const named = id && refusalText(sent.project, id, reason);
+    const named = id && refusalText(sent.project, id, reason, names);
     return { ...sent, text: named || refusedWith(action, { reason, why }) };
   };
 }

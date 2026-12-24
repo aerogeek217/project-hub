@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import { folded, type Item, type ReviewSetting, type WorkEvent } from "../contracts/work";
 import { assignmentClock, type Stint, timeGate } from "./assignments";
 import { feedEvents } from "./feed";
-import { epicOf, heldByEpic } from "./later";
+import { epicOf, heldByEpic, type Inactive, restsWith } from "./later";
 import { planOn, type Standard } from "./levels";
 import { agentTasks, perProject, takenIn } from "./tiers";
 import { blockedBy, reserved, workAbove, workspace } from "./work";
@@ -215,6 +215,7 @@ export function alertsOf(
   now: Date,
   standard: ReviewSetting | undefined,
   lead = usualLead,
+  inactive?: Inactive,
 ): Alert[] {
   const at = now.getTime();
   const near = (time: string) => at >= Date.parse(time) - lead * minute;
@@ -235,9 +236,9 @@ export function alertsOf(
     const { id } = item;
     const gate = timeGate(p, item, now);
     // What the owner gave somebody by name was told to them as that.
-    const later = heldByEpic(p, item, items, { now: at });
-    const since =
-      gate || later ? undefined : freeSince(p, item, items, { review: standard, now: at });
+    const waits =
+      gate || heldByEpic(p, item, items, { now: at }) || restsWith(p, item, items, { inactive });
+    const since = waits ? undefined : freeSince(p, item, items, { review: standard, now: at });
     // An entry that waits on the same item in the feed tells it already.
     if (since && !(since.id === id && bars(p).told.has(since.event))) {
       const { at, event, type } = since;

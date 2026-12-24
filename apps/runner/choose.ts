@@ -80,6 +80,7 @@ function rowBarred(row: QueueRow, now: number) {
   if (row.hold) return "it is on hold";
   if (row.blocked) return "it waits for other work";
   if (row.timeGate) return "its time is over or paused";
+  if (row.later) return "it belongs to an epic whose turn hasn't come";
   if (row.plan && row.plan !== "approved") return barWords.plan;
   if (live(row.claimedUntil, now)) return "someone is working on it";
   return undefined;
@@ -172,7 +173,7 @@ export function mayStart(role: Candidate["role"], look: Look | undefined, why: W
   if (look.taken) return "drop";
   // What was handed to somebody isn't ready for anybody else. `next` knows its own name.
   if (look.handedTo && why !== "next") return "drop";
-  if (look.hold || look.blockedBy || look.reservedBy || look.timeGate) return "wait";
+  if (look.hold || look.blockedBy || look.reservedBy || look.timeGate || look.later) return "wait";
   return look.plan && look.plan !== "approved" ? "wait" : "go";
 }
 

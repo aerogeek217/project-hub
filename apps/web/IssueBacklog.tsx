@@ -20,7 +20,7 @@ import { DueNote, EpicName, Note, type Opens, PickIssue } from "./IssueList";
 import type { IssueMoves } from "./IssueMoves";
 import { IssueSign } from "./IssueSign";
 import { tell, wasTold } from "./once";
-import { Config } from "./Settings";
+import { Config, useNames } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { useFollow } from "./useFollow";
 
@@ -54,12 +54,13 @@ export function IssueBacklog({
   several,
   ...props
 }: Props & { backlog: Backlog; several: boolean }) {
+  const names = useNames();
   const [told, setTold] = useState(() => wasTold(orderKey));
   return (
     <div className="issue-backlog">
       {!told && backlog.fromLater > 0 && (
         <p className="issue-told">
-          {orderChanged(backlog.fromLater)}{" "}
+          {orderChanged(backlog.fromLater, names)}{" "}
           <button
             type="button"
             className="text-link"
@@ -137,6 +138,7 @@ function Group({
   ...opens
 }: Props & { group: BacklogGroup; several: boolean }) {
   const { priorities, review } = useContext(Config);
+  const names = useNames();
   const follow = useFollow(box);
   /** Where what is dragged would land: before this one, or after the last of them. */
   const [over, setOver] = useState<{ before: string | undefined }>();
@@ -284,7 +286,7 @@ function Group({
       )}
       {later.length > 0 && (
         <details>
-          <summary>{laterWords(later.length)}</summary>
+          <summary>{laterWords(later.length, names)}</summary>
           <ul>
             {later.map((row) => (
               <li

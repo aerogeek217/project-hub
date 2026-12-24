@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { itemKeys } from "./keys";
+import { hubNames, type Names } from "./names";
 import { quoted } from "./requests";
 import { requirements } from "./requirements";
 import { perProject, takenIn } from "./tiers";
@@ -55,6 +56,43 @@ const given = perProject((p): ReadonlyMap<string, string> => {
   return out;
 });
 
+/** Some work, and all that it is part of. */
+function* upFrom(item: Item, items: Items) {
+  const seen = new Set<string>();
+  for (let at: Item | undefined = item; at && !seen.has(at.id); ) {
+    yield at;
+    seen.add(at.id);
+    at = at.parent ? items.get(at.parent) : undefined;
+  }
+}
+/**
+ * Whether the owner gave this agent the work, or what it is part of, by name. Without `agent` it
+ * is whether they gave it to any.
+ */
+function byName(p: Project, item: Item, items: Items, agent: string | undefined) {
+  return [...upFrom(item, items)].some(({ id }) => {
+    const to = given(p).get(id);
+    return to !== undefined && (agent === undefined || to === agent);
+  });
+}
+
+/** The statuses of projects that agents leave alone, by ID, each with the owner's name for it. */
+export type Inactive = ReadonlyMap<string, string>;
+/**
+ * The name of the status that keeps Hub from offering some work, or undefined (B154, ADR 0078).
+ * What the owner gave this agent by name they want all the same. Every place that offers work asks
+ * here, and a claim doesn't.
+ */
+export function restsWith(
+  p: Project,
+  item: Item,
+  items: Items,
+  { inactive, agent }: { inactive?: Inactive | undefined; agent?: string | undefined },
+): string | undefined {
+  const name = inactive?.get(p.status);
+  return name === undefined || byName(p, item, items, agent) ? undefined : name;
+}
+
 /**
  * The epic under Later that keeps agents from starting on some work, or undefined. What somebody
  * has begun goes on, with all that is under it. And what the owner gave this agent by name, or put
@@ -69,24 +107,49 @@ export function heldByEpic(
 ): Item | undefined {
   const epic = epicOf(p, item, items);
   if (epic?.lane !== "Later" || epic.stage === "Done") return undefined;
+  if (byName(p, item, items, agent)) return undefined;
   const picked = openPackage(p, now)?.items;
-  const seen = new Set<string>();
-  for (let at: Item | undefined = item; at && !seen.has(at.id); ) {
+  for (const at of upFrom(item, items)) {
     if (at.kind !== "Epic" && (at.stage === "Doing" || at.stage === "Review")) return undefined;
-    const to = given(p).get(at.id);
-    if (to !== undefined && (agent === undefined || to === agent)) return undefined;
     if (picked?.includes(at.id)) return undefined;
-    seen.add(at.id);
-    at = at.parent ? items.get(at.parent) : undefined;
   }
   return epic;
 }
 
+/**
+ * What the owner reads on the page of an epic under Later (B152): whether agents leave all of it
+ * alone, or still go on with something there. What the owner works on themselves is no agent's.
+ */
+export function alongWords(
+  p: Project,
+  epic: Item,
+  items: Items,
+  { now, names = hubNames }: { now: number; names?: Names },
+) {
+  const begun = (i: Item) => i.kind !== "Epic" && (i.stage === "Doing" || i.stage === "Review");
+  const goesOn = [...items.values()].filter(
+    (i) =>
+      i.kind !== "Epic" &&
+      i.stage !== "Done" &&
+      takenIn(i) &&
+      epicOf(p, i, items)?.id === epic.id &&
+      !heldByEpic(p, i, items, { now }),
+  );
+  const started = goesOn.some((i) => begun(i) && i.worker?.kind !== "Human");
+  const given = goesOn.some((i) => ![...upFrom(i, items)].some(begun));
+  const still = `while the epic is under ${names.Later}.`;
+  if (started && given)
+    return `Agents finish what has been started here and work on what you've given them. They start nothing else ${still}`;
+  if (started) return `Agents finish what has been started here, and start nothing else ${still}`;
+  if (given) return `Agents work on what you've given them here, and on nothing else ${still}`;
+  return `Agents leave these issues alone ${still}`;
+}
+
 /** Why an agent doesn't start on that, so that whoever reads it knows what the owner can do. */
-export function heldByEpicWords(p: Project, item: Item, epic: Item) {
+export function heldByEpicWords(p: Project, item: Item, epic: Item, names: Names = hubNames) {
   const keys = itemKeys(p);
   const name = (i: Item) => keys.get(i.id) ?? i.id.slice(0, 8);
-  return `${name(item)} belongs to the epic ${quoted(epic.title, 80)} (${name(epic)}), and the owner has that under Later. Leave it until they move the epic to Now or Next, or give this issue to you by name.`;
+  return `${name(item)} belongs to the epic ${quoted(epic.title, 80)} (${name(epic)}), and the owner has that under ${names.Later}. Leave it until they move the epic to ${names.Now} or ${names.Next}, or give this issue to you by name.`;
 }
 /**
  * What an agent's write would begin although it waits for an epic under Later, or undefined. Like

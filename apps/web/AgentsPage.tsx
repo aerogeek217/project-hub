@@ -16,6 +16,7 @@ import { type Choice, nothingMore } from "../../packages/core/choice";
 import type { CrewInput } from "../../packages/core/crew";
 import type { SessionRow } from "../../packages/core/harness";
 import { inboxRows } from "../../packages/core/inboxPage";
+import { inactiveStatuses } from "../../packages/core/next";
 import { whatItIs } from "../../packages/core/whatNext";
 import { AgentPane, GonePane, SessionPane } from "./AgentPane";
 import { foldKeys, Overview } from "./AgentsOverview";
@@ -86,7 +87,7 @@ const overviewShows = {
 export function AgentsPage(props: AgentsPageProps) {
   const { crumbs, projects, choice, showAll, access, crew, pending, sessions, now } = props;
   const { priorities, rank, keep } = props;
-  const { review } = useContext(Config);
+  const { review, statuses } = useContext(Config);
   const there = useContext(Connected);
   const [order, setOrder] = useKept<AgentOrder>("agents:order", "stuck");
   const place = usePlace(props.id, overview);
@@ -111,8 +112,12 @@ export function AgentsPage(props: AgentsPageProps) {
   );
   const paused = !!access?.state.paused;
   const latest = useMemo(
-    () => agentsFrom({ view, crew, chosen, choice, order, access: grants, rank, paused, now }),
-    [view, crew, chosen, choice, order, grants, rank, paused, now],
+    () =>
+      agentsFrom({
+        ...{ view, crew, chosen, choice, order, access: grants, rank, paused, now },
+        inactive: inactiveStatuses(statuses),
+      }),
+    [view, crew, chosen, choice, order, grants, rank, paused, now, statuses],
   );
   const shows = {
     list: showsList,

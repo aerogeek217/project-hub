@@ -835,7 +835,7 @@ test("what an agent left to the owner no agent closes, and it says who did", () 
         () => close(b, id, as, { doneBy: "Builder" }),
       ]) {
         const { reason, why: said } = refusal(write);
-        if (reason === "forbidden") expect(said).toBe(`${why} It is already in Review for them.`);
+        if (reason === "forbidden") expect(said).toBe(`${why} It is already in review for them.`);
         // `doneBy` has no place on work another session did, whoever closes it.
         else expect({ reason, why: said }).toEqual({ reason: "invalid", why: helperWords.known });
       }
@@ -903,7 +903,7 @@ test("what an agent left to the owner no agent closes, and it says who did", () 
   // Checking more themselves takes nothing back from them (B155).
   b.act(level("checkpoints"));
   expect(refusal(() => close(b, over, lead)).why).toBe(
-    "The owner has taken this over to check, so no agent closes it. It is already in Review for them.",
+    "The owner has taken this over to check, so no agent closes it. It is already in review for them.",
   );
   expect([b.item(id).stage, b.item(over).stage]).toEqual(["Done", "Review"]);
 });

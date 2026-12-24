@@ -32,7 +32,7 @@ const endingWords = {
   superseded: "a later review replaced it",
   closed: "the work was closed",
   returned: "the work was sent back",
-  moved: "the work left Review",
+  moved: "the work left review",
 } as const;
 /**
  * One request in plain words: its kind, the item it is on, who raised it, the

@@ -32,7 +32,7 @@ export class AssignmentError extends Error {
 /** Why an assignment was refused, in plain words. */
 export const assignmentWords: Record<Refusal, string> = {
   invalid:
-    "That assignment doesn't fit. It needs an accepted issue or subtask in To do or Doing that isn't an agent's own task, a follow-up that is another such item, and a checkpoint no longer than the time allowed.",
+    "That assignment doesn't fit. It needs an accepted issue or subtask that isn't in review or done yet, nor an agent's own task, a follow-up that is another such item, and a checkpoint no longer than the time allowed.",
   over: "That work session isn't open. Assign work in the session that list gives as workSession.",
   mismatch: "The time allowed has changed since you read it. Read the item again first.",
   started:

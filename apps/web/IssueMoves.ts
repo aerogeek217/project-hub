@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Definition, Preferences } from "../../packages/contracts/preferences";
-import { orderMost } from "../../packages/contracts/work";
+import { type Item, orderMost } from "../../packages/contracts/work";
 import { backlogIds, placed, placeIssue } from "../../packages/core/backlog";
-import { moveIssue, reopenAsks, waitsForCheck } from "../../packages/core/issuesBoard";
+import { moveIssue, reopenAsks } from "../../packages/core/issuesBoard";
 import { pictureId } from "../../packages/core/picture";
 import type { Sends } from "../../packages/core/sends";
+import { asksFirst } from "../../packages/core/settle";
 import { workspace } from "../../packages/core/work";
 import { lineOf, type SavingDesk, useSaving } from "./useSaving";
 
@@ -17,7 +18,7 @@ export type IssueMoves = {
   placing: ReadonlyMap<string, readonly string[]>;
   /** What a move in the backlog did, for who can't see it. */
   said: string;
-  /** To another status, as the panel does it. What waits for a check opens that. */
+  /** To another status, as the panel does it. What waits for a check or for the owner opens that. */
   move: (p: Project, id: string, to: Definition, from: string) => Promise<void>;
   /** What the owner has to say yes to before something that is done goes back to work. */
   asks: { text: string; answer: (sure: boolean) => void } | undefined;
@@ -28,13 +29,13 @@ export type IssueMoves = {
 export function useIssueMoves({
   sendsFor,
   prefs,
-  openCheck,
+  openAsk,
   ...desk
 }: SavingDesk & {
   sendsFor: (p: Project) => Sends;
-  prefs: Pick<Preferences, "stages" | "priorities">;
-  /** Opens the check that some work waits for. */
-  openCheck: (p: Project, id: string) => void;
+  prefs: Pick<Preferences, "stages" | "priorities" | "review">;
+  /** Opens the check, the question or the plan that some work waits with. */
+  openAsk: (p: Project, id: string) => void;
 }): IssueMoves {
   const { say, waitFor } = desk;
   const { doing, run, undoing } = useSaving<string>(desk);
@@ -62,7 +63,7 @@ export function useIssueMoves({
     asks,
     async move(p, id, to, from) {
       const item = workspace(p).items.get(id);
-      if (item && to.semantic !== "Review" && waitsForCheck(p, item)) return openCheck(p, id);
+      if (item && asksFirst(p, item, to.semantic as Item["stage"])) return openAsk(p, id);
       const go = (sure: string | undefined) => {
         const now = desk.project(p.id) ?? p;
         return run(pictureId(p, id), to.id, () =>
@@ -79,7 +80,7 @@ export function useIssueMoves({
       }
       if (!sent) return;
       // It was sent off while the owner moved it.
-      if (sent.check) return openCheck(sent.project, id);
+      if (sent.check) return openAsk(sent.project, id);
       const back = prefs.stages.find((one) => one.id === sent.undo);
       const undo =
         back &&
@@ -87,7 +88,7 @@ export function useIssueMoves({
           moveIssue(sendsFor(now), now, id, was, prefs, { from: to.id, back: true }),
         );
       say({
-        ...lineOf(sent.project, id),
+        ...lineOf(sent.project, id, sent.at),
         text: sent.text,
         ...(undo ? { undo: () => void undo() } : {}),
       });

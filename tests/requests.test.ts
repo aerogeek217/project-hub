@@ -792,7 +792,7 @@ test("a coordinator closes a small item on its judgment and with a note, recorde
   const done = { kind: "Issue", title: "Fix the colour", stage: "Done" } as const;
   expect(refusal(() => act({ type: "edit", id: bare, fields: done }, asCoordinator))).toEqual({
     reason: "forbidden",
-    why: "Close this with close and a note, once it is in Review.",
+    why: "Close this with close and a note, once it is in review.",
   });
   expect(state.p).toBe(at);
 });
@@ -1993,7 +1993,7 @@ test("a Pass that closes a bug ends the bug's own check, and no reviewer approve
   expect(openOn(state.p, second).map((r) => r.id)).toEqual([review]);
   expect(refusal(approve)).toEqual({
     reason: "invalid",
-    why: "This work is no longer in Review, so its review can't be approved.",
+    why: "This work is no longer in review, so its review can't be approved.",
   });
 });
 
@@ -2366,7 +2366,7 @@ test("an approval hands the owner only what this round's review delivered (B60)"
 test("an agent can't file the owner's work already in Review or Done, nor close work it filed (B60)", () => {
   const { act, item, last, deliver } = bench();
   const why =
-    "An agent can't file the owner's work in Review or Done. File it to do, then claim it and send it to review.";
+    "An agent can't file the owner's work already in review or done. File it to do, then claim it and send it to review.";
   const epic = act({ type: "create", fields: { kind: "Epic", title: "Fleet" } });
   for (const stage of ["Review", "Done"] as const) {
     expect(refusal(() => act(issue("Shipped already", { stage }), asCoordinator))).toEqual({
@@ -2529,7 +2529,7 @@ test("the owner's mark keeps an item theirs, and no agent moves the owner's work
     act({ type: "edit", id: task, fields: step("Sketch", { parent: epic, stage }) }, asBuilder);
   const finished = {
     reason: "forbidden",
-    why: "This move would make an agent's task the owner's work already in Review or Done, which skips the owner's check. Move it only while it is To do or Doing.",
+    why: "This move would make an agent's task the owner's work already in review or done, which skips the owner's check. Move it only before that.",
   };
   expect(refusal(() => lift("Done"))).toEqual(finished);
   act({ type: "review", id: task, note: "Done" }, asBuilder);

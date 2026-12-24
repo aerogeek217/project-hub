@@ -20,6 +20,7 @@ import {
 import type { Project } from "../../packages/contracts";
 import type { DocHit } from "../../packages/contracts/docs";
 import type { Item } from "../../packages/contracts/work";
+import { namesOf } from "../../packages/core/names";
 import type { IdeaAt } from "../../packages/core/oldIdeas";
 import { whenName, whenOf } from "../../packages/core/picture";
 import { agentMark, stageText } from "../../packages/core/project";
@@ -514,7 +515,7 @@ function paletteStage(p: Project, item: Item, places: Parameters<typeof whenName
   if (away) return away;
   if (item.kind === "Epic") return `Epic, ${whenName(whenOf(item, places.lanes), places)}`;
   if (item.kind !== "Issue" && item.kind !== "Subtask") return item.kind;
-  return stageText(item, workspace(p).items, undefined, isAgentTask(p, item));
+  return stageText(item, workspace(p).items, undefined, isAgentTask(p, item), namesOf(places));
 }
 
 /** The pause after typing before docs are searched. */

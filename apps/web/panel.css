@@ -54,6 +54,7 @@ body:has(.answer) .panel-news{bottom:0}
 .panel-facts :is(select,input){min-height:38px}
 .fact-pair{display:flex;align-items:center;gap:4px 12px;min-width:0;flex-wrap:wrap}
 .fact-pair select{flex:1}
+.panel-facts .panel-first{grid-column:2;margin:0;font-size:13.5px}
 .panel-facts .who-else{grid-column:1/-1;padding:12px 14px;border:1px solid #cbd4ce;border-radius:10px}
 .panel-body .panel-card{display:grid;gap:2px;margin:0;padding:12px 14px;border:1px solid #cbd4ce;border-radius:10px}
 .panel-body .panel-card label{font-size:14px}

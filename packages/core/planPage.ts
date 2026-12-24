@@ -1,7 +1,9 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { itemKeys } from "./keys";
+import { heldByEpic } from "./later";
 import { checkComes, levelFor, planOn, type Standard } from "./levels";
+import { hubNames, type Names } from "./names";
 import { aside, changed, goAheadIn, isPlan, marks, planChoice, takesPlans } from "./plans";
 import { type Author, drawsNothing, listed, quoted, type Request, requests } from "./requests";
 import { isAgentTask, setAside, takenIn, waitsInTriage } from "./tiers";
@@ -49,6 +51,12 @@ export function planCovers(p: Project, r: Request): Item[] {
     const { state, on } = goAheadIn(then, item, items);
     return state === "approved" && on === r.on;
   });
+}
+/** The epic under Later that the work of a plan waits for, whatever the owner says to the plan. */
+function laterFor(p: Project, r: Request, now: number) {
+  const { items } = workspace(p);
+  const item = items.get(r.on);
+  return item && heldByEpic(p, item, items, { now, agent: r.by.agent });
 }
 /** What has to happen besides a go-ahead before anyone can start: "you've taken it off hold". */
 function stillBars(p: Project, r: Request): string[] {
@@ -168,6 +176,7 @@ export function planPane(p: Project, r: Request, standard: Standard): PlanPane |
   const work = nameOf(p, r.on);
   const covers = planCovers(p, r);
   const more = covers.length - namedMost;
+  const later = laterFor(p, r, standard.now);
   const asks = levelFor(p, item, items, standard) === "hands-on";
   // Only a bug that their own check found closes there without another one.
   const seen = !(item.found && checkComes(p, item, items, standard));
@@ -185,17 +194,17 @@ export function planPane(p: Project, r: Request, standard: Standard): PlanPane |
             ...covers.slice(0, namedMost).map((one) => fullName(p, one)),
             ...(more > 0 ? [`${more} more`] : []),
           ])}.`,
-          also: `Approving it also lets ${sender(r)} start on ${
+          also: `Approving it also ${later ? "covers" : `lets ${sender(r)} start on`} ${
             more > 0
               ? `${covers.length} issues under it`
               : listed(covers.map((one) => nameOf(p, one.id)))
           }.`,
         }
       : {}),
-    starts: asks && !stillBars(p, r).length,
+    starts: asks && !later && !stillBars(p, r).length,
     // Where they check less now nobody waits for them, so nothing may say so.
     next: asks
-      ? `If you approve, ${canStart(p, r, r.by.agent ?? "an agent")}${seen ? " You check the result before it's done." : ""}`
+      ? `If you approve, ${canStart(p, r, r.by.agent ?? "an agent", standard)}${seen ? " You check the result before it's done." : ""}`
       : "You check less here now, so an agent may start without your answer.",
     afterNo: asks
       ? `No agent starts on ${work} until you've approved a new plan.`
@@ -268,14 +277,36 @@ export const planSaid = (p: Project, r: Request, choice: number | undefined) =>
   choice === planChoice.go
     ? `You approved the plan for ${nameOf(p, r.on)}.`
     : `You sent back the plan for ${nameOf(p, r.on)}.`;
-/** What a go-ahead lets the agent do, and what has to happen first besides that. */
-function canStart(p: Project, r: Request, agent: string) {
-  const bars = stillBars(p, r);
-  return `${agent} can start on ${nameOf(p, r.on)}${bars.length ? ` once ${listed(bars)}` : ""}.`;
+/**
+ * What a go-ahead lets the agent do, and what has to happen first besides that. Under Later that is
+ * the turn of its epic, or the owner giving the work to the agent by name (B153).
+ */
+function canStart(
+  p: Project,
+  r: Request,
+  agent: string,
+  { now, names = hubNames }: Omit<Standard, "review">,
+) {
+  const work = nameOf(p, r.on);
+  const first = listed(stillBars(p, r));
+  const epic = laterFor(p, r, now);
+  const later =
+    epic &&
+    `the epic ${quoted(epic.title, 60)} is under ${names.Now} or ${names.Next}${first ? "" : ","} or you give ${work} to ${agent} by name`;
+  const once = [first, later].filter(Boolean).join(", and ");
+  return `${agent} can start on ${work}${once ? ` once ${once}` : ""}.`;
 }
 /** The line in the bar once an answer to a plan is saved. It holds at every level. */
-export const planSaved = (p: Project, r: Request, choice: number | undefined) =>
-  choice === planChoice.go ? canStart(p, r, sender(r)) : `${sender(r)} gets your note.`;
+export const planSaved = (
+  p: Project,
+  r: Request,
+  choice: number | undefined,
+  names?: Names,
+  now = Date.now(),
+) =>
+  choice === planChoice.go
+    ? canStart(p, r, sender(r), { now, ...(names ? { names } : {}) })
+    : `${sender(r)} gets your note.`;
 
 /** What became of a plan, as one sentence. Undefined while it waits, and for any other request. */
 export function planSettled(p: Project, r: Request): string | undefined {
@@ -319,7 +350,8 @@ export function startLine(
   if (!now) return undefined;
   const above = now.on === item.id ? undefined : nameOf(p, now.on);
   const to = above ? { to: { label: `Open ${above}`, item: now.on } } : {};
-  const unless = "unless you move it to Doing yourself";
+  const { Doing } = standard.names ?? hubNames;
+  const unless = `unless you move it to ${Doing} yourself`;
   switch (now.state) {
     case "waiting": {
       const plan = [...requests(p).values()].find(

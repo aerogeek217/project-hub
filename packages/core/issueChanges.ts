@@ -2,16 +2,17 @@ import type { Project } from "../contracts";
 import { display, type Preferences } from "../contracts/preferences";
 import type { Item, Participant, WorkInput } from "../contracts/work";
 import { fieldsOf, refusalText } from "./control";
-import { awaitingDecision } from "./focus";
-import { claimed, givenTo, holderOf, owner, personId } from "./issuePanel";
-import { moveIssue, waitsForCheck } from "./issuesBoard";
+import { counted } from "./focus";
+import { claimed, givenTo, holderOf, personId } from "./issuePanel";
+import { moveIssue, newPlan } from "./issuesBoard";
 import { whoWords } from "./issuesPage";
+import { namesOf, type Names as OwnNames } from "./names";
 import { askFor, epicIn } from "./picture";
-import { isPlan } from "./plans";
-import { isCheck, listed, openOn, quoted } from "./requests";
+import { listed, quoted } from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends, Sent } from "./sends";
+import { asksFirst, endsGoAhead, heldBy, stepWhy, unsettledSteps } from "./settle";
 import { takenIn, waitsInTriage } from "./tiers";
 import { ownerTriage, stranded } from "./triage";
 import { answerEntry, backEntry, nameOf, readOfEntry, titleShown } from "./triagePage";
@@ -36,25 +37,13 @@ export type Change =
   | { to: "drop" };
 export type ChangeContext = {
   now: number;
-  prefs: Pick<Preferences, "stages" | "priorities">;
+  prefs: Pick<Preferences, "stages" | "priorities"> & Partial<Pick<Preferences, "review">>;
+};
+/** What it takes to say whether a change fits. Without the statuses only Hub's own are known. */
+export type Fitting = Pick<ChangeContext, "now"> & {
+  prefs?: Pick<Preferences, "stages"> | undefined;
 };
 
-/** Who works on it now, but for the owner. While they do, what it says is theirs. */
-export function heldBy(item: Item, now: number) {
-  if (!claimed(item, now)) return undefined;
-  const who = holderOf(item);
-  return who && personId(who) === personId(owner) ? undefined : (who?.name ?? "somebody");
-}
-/** What it waits for the owner or for a check with, as the end of a sentence about it. */
-export function asksWords(p: Project, item: Item): string | undefined {
-  if (awaitingDecision(item)) return "waits for your answer";
-  const open = openOn(p, item);
-  if (open.some(isPlan)) return "has a plan for you to read";
-  if (open.some(({ kind }) => kind === "decide")) return "waits for your answer";
-  if (!waitsForCheck(p, item)) return undefined;
-  const check = open.find(isCheck);
-  return check?.for ? "waits for a check" : "waits for your check";
-}
 const statusOf = (item: Item) => item.stageId ?? item.stage;
 const parked = (item: Item) => item.suggestion === "parked";
 /** Whether it is so already, so that there is nothing to save. */
@@ -81,17 +70,29 @@ export function isThere(item: Item, change: Change, now: number): boolean {
       return item.suggestion === "dismissed";
   }
 }
+/** What Hub's own status one of the owner's stands for. */
+const semanticOf = (id: string, { prefs }: Fitting) =>
+  (prefs?.stages.find((one) => one.id === id)?.semantic ?? id) as Item["stage"];
 /**
  * Why something can't be changed like this, as the end of a sentence that starts with its key, such
  * as "is with Builder". Undefined when it can. What is so already can always.
  */
-export function whyNot(
+export const whyNot = (p: Project, item: Item, change: Change, context: Fitting) =>
+  stopsAt(p, item, change, context)?.why;
+/** The same with the step in it that has to be settled first, where it is one of those. */
+function stopsAt(p: Project, item: Item, change: Change, context: Fitting): Stop | undefined {
+  const own = ownStop(p, item, change, context);
+  return typeof own === "string" ? { why: own } : own;
+}
+type Stop = Omit<Left, "id">;
+function ownStop(
   p: Project,
   item: Item,
   change: Change,
-  { now }: Pick<ChangeContext, "now">,
-): string | undefined {
+  context: Fitting,
+): string | Stop | undefined {
   const { to } = change;
+  const { now } = context;
   // One that counts here for its requirement isn't out of the epic by having no epic of its own.
   const kept = to === "epic" && change.epic === null && item.parent === null && keptIn(p, item);
   if (kept) return kept;
@@ -105,11 +106,19 @@ export function whyNot(
       ? "is kept for later"
       : undefined;
   if (item.stage === "Done" && takenIn(item)) return "is done";
-  const asks = asksWords(p, item);
+  const asks = asksFirst(p, item, undefined)?.why;
+  /** What is under it goes on when it is done or put away, so that comes first. */
+  const step = (): Stop | undefined => {
+    const [first] = unsettledSteps(p, item, now);
+    return first && { why: stepWhy(p, first), at: first.id };
+  };
   switch (to) {
     case "priority":
       return unplanned;
-    case "status":
+    case "status": {
+      const is = semanticOf(change.id, context);
+      return unplanned ?? asksFirst(p, item, is)?.why ?? (is === "Done" ? step() : undefined);
+    }
     case "who":
       return unplanned ?? asks;
     case "hold":
@@ -119,11 +128,33 @@ export function whyNot(
     case "epic":
       return notToEpic(p, item, change.epic);
     case "park":
-      return asks ?? notParked(p, item, now);
+      return asks ?? step() ?? notParked(p, item, now);
     case "drop":
-      if (!takenIn(item)) return asks;
-      return asks ?? (item.stage === "To do" ? undefined : started(item));
+      if (takenIn(item) && item.stage !== "To do") return asks ?? started(item);
+      return asks ?? holdsOpen(p, item) ?? step();
   }
+}
+/** Another epic or a milestone, which isn't put away over what is open in it. */
+function holdsOpen(p: Project, item: Item) {
+  if (item.kind !== "Epic" && item.kind !== "Milestone") return undefined;
+  const n = openIn(p, item);
+  return n ? `has ${n === 1 ? "an open issue" : `${n} open issues`} in it` : undefined;
+}
+/** How many issues are open in one of those, also in another one that is part of it. */
+export function openIn(p: Project, item: Item) {
+  const { children } = facts(p);
+  const seen = new Set<string>();
+  const count = (id: string): number => {
+    let n = 0;
+    for (const one of children.get(id) ?? []) {
+      if (seen.has(one.id)) continue;
+      seen.add(one.id);
+      if (!counted(one)) n += count(one.id);
+      else if (takenIn(one) && one.stage !== "Done") n++;
+    }
+    return n;
+  };
+  return count(item.id);
 }
 const started = (item: Item) =>
   item.stage === "Review" ? "is in review" : "has been started already";
@@ -151,24 +182,21 @@ export const itWords = (why: string) =>
   `${why.startsWith("is ") ? `It's ${why.slice(3)}` : `It ${why}`}.`;
 
 /** What of the ticked ones a change fits, and why it doesn't the others. */
-export function fitsOf(
-  p: Project,
-  ids: readonly string[],
-  change: Change,
-  context: Pick<ChangeContext, "now">,
-) {
+export function fitsOf(p: Project, ids: readonly string[], change: Change, context: Fitting) {
   const { items } = facts(p);
   const fits: string[] = [];
   const left: Left[] = [];
   for (const id of ids) {
     const item = items.get(id);
-    const why = item ? whyNot(p, item, change, context) : "isn't in Hub any more";
-    if (why) left.push({ id, why });
+    const stop = item ? stopsAt(p, item, change, context) : gone;
+    if (stop) left.push({ id, ...stop });
     else fits.push(id);
   }
   return { fits, left };
 }
-export type Left = { id: string; why: string };
+const gone: Stop = { why: "isn't in Hub any more" };
+/** One that stays as it is, and why. `at` is the step in it that has to be settled first. */
+export type Left = { id: string; why: string; at?: string };
 /** How many of those that weren't changed are named. */
 const leftShown = 3;
 /** "SY-4 is with Builder, SY-6 waits for your check." */
@@ -200,11 +228,19 @@ function several(why: string, n: number) {
 /** What was changed, for taking back this and no later change of somebody else's. */
 export type Changed = { id: string; change: Change; was: Item; answer?: number | undefined };
 type One =
-  | { ok: true; project: Project; changed?: Changed; after?: string }
+  | {
+      ok: true;
+      project: Project;
+      changed?: Changed;
+      after?: string;
+      /** Agents need a new plan for it if it ever comes back, so there is no Undo for it. */
+      ends?: true;
+    }
   | {
       ok: false;
       project: Project;
       why: string;
+      at?: string;
       /** Hub doesn't get anything saved now, so there is no use in going on. */
       stop?: true;
     };
@@ -224,10 +260,10 @@ function writeOf(item: Item, change: Change, now: number): WorkInput | undefined
   if (change.to === "park") return { type: "triage", id, outcome: "park" };
   return change.to === "drop" ? { type: "dismiss", id } : undefined;
 }
-const refused = (sent: Extract<Sent, { ok: false }>, id: string): One => ({
+const refused = (sent: Extract<Sent, { ok: false }>, id: string, names: OwnNames): One => ({
   ok: false,
   project: sent.project,
-  why: endWords((sent.reason && refusalText(sent.project, id, sent.reason)) || sent.text),
+  why: endWords((sent.reason && refusalText(sent.project, id, sent.reason, names)) || sent.text),
   ...(sent.reason === "storage" ? { stop: true as const } : {}),
 });
 /** What Hub says of a refusal is a sentence of its own, so it stands after a colon. */
@@ -238,24 +274,28 @@ async function changeOne(
   project: Project,
   id: string,
   change: Change,
-  { now, prefs }: ChangeContext,
+  context: ChangeContext,
 ): Promise<One> {
+  const { now, prefs } = context;
   const item = itemIn(project, id);
-  const no = (p: Project): string | undefined => {
+  const no = (p: Project): Stop | undefined => {
     const is = itemIn(p, id);
-    return is ? whyNot(p, is, change, { now }) : "isn't in Hub any more";
+    return is ? stopsAt(p, is, change, context) : gone;
   };
-  const why = no(project);
-  if (!item || why) return { ok: false, project, why: why ?? "isn't in Hub any more" };
+  const stop = no(project);
+  if (!item || stop) return { ok: false, project, ...(stop ?? gone) };
   if (isThere(item, change, now)) return { ok: true, project };
   if (change.to === "status") {
     const to = prefs.stages.find((one) => one.id === change.id);
     if (!to) return { ok: false, project, why: "wasn't changed: that status is gone" };
-    const moved = await moveIssue(sends, project, id, to, prefs, { from: statusOf(item) });
-    const { ok, project: then } = moved;
-    if (ok)
-      return { ok, project: then, ...(moved.undo ? { changed: { id, change, was: item } } : {}) };
-    return { ok, project: then, why: no(then) ?? endWords(moved.text) };
+    const moved = await moveIssue(sends, project, id, to, prefs, { from: statusOf(item), now });
+    const { ok, project: then, ends } = moved;
+    if (!ok) return { ok, project: then, ...(no(then) ?? { why: endWords(moved.text) }) };
+    return {
+      ...{ ok, project: then },
+      ...(moved.undo ? { changed: { id, change, was: item } } : {}),
+      ...(ends ? { ends } : {}),
+    };
   }
   // What nobody had planned is answered as in the Inbox, and goes back there with Undo.
   if (!takenIn(item) && (change.to === "park" || change.to === "drop")) {
@@ -268,40 +308,58 @@ async function changeOne(
   }
   const waits = change.to === "drop" ? stranded(item, facts(project).items) : [];
   let was = item;
-  let stays: string | undefined;
+  let stays: Stop | undefined;
+  let ends = false;
   const sent = await sends.send(
     (p) => {
       const is = itemIn(p, id);
       stays = no(p);
       if (!is || stays || isThere(is, change, now)) return undefined;
       was = is;
+      const away = change.to === "drop" || change.to === "park";
+      ends = away && endsGoAhead(p, is, { review: prefs.review, now });
       const action = writeOf(is, change, now);
       return action && { action };
     },
     (p) => !no(p),
   );
-  if (stays) return { ok: false, project: sent.project, why: stays };
+  if (stays) return { ok: false, project: sent.project, ...stays };
   if (!sent.ok) {
     const then = no(sent.project);
-    return then ? { ok: false, project: sent.project, why: then } : refused(sent, id);
+    return then ? { ok: false, project: sent.project, ...then } : refused(sent, id, namesOf(prefs));
   }
   const p = sent.project;
   const after = waits.length
     ? `${listed(waits.map((one) => nameOf(p, one.id)))} ${waits.length === 1 ? "waits" : "wait"} for ${nameOf(p, id)}, and can't go on now.`
     : undefined;
-  return { ok: true, project: p, changed: { id, change, was }, ...(after ? { after } : {}) };
+  return {
+    ...{ ok: true, project: p },
+    ...(ends ? { ends: true } : { changed: { id, change, was } }),
+    ...(after ? { after } : {}),
+  };
 }
 
+/** What several are: issues, unless there are epics or milestones among them. */
+export function kindsOf(p: Project, ids: readonly string[]) {
+  const has = new Set(ids.map((id) => itemIn(p, id)?.kind));
+  const only = [
+    ...(has.has("Issue") || has.has("Subtask") ? ["issues"] : []),
+    ...(has.has("Epic") ? ["epics"] : []),
+    ...(has.has("Milestone") ? ["milestones"] : []),
+  ];
+  return only.length ? listed(only) : "issues";
+}
 /** What was done, about one of them by its key or about several by how many. */
 function didWords(p: Project, change: Change, ids: readonly string[], of: number, names: Names) {
   const [one] = ids;
   const all = ids.length === of;
+  const kinds = kindsOf(p, ids);
   const what =
     ids.length === 1 && of === 1 && one
       ? nameOf(p, one)
       : all
-        ? `${of} issues`
-        : `${ids.length} of ${of} issues`;
+        ? `${of} ${kinds}`
+        : `${ids.length} of ${of} ${kinds}`;
   const is = ids.length === 1 ? "is" : "are";
   switch (change.to) {
     case "status":
@@ -342,7 +400,12 @@ export type Many = {
   left: Left[];
   /** Hub stopped before it was through, and these stay as they were. */
   rest: string[];
+  /** What it did to others, a sentence each. */
+  after: string[];
+  fixed: Fixed;
 };
+/** Those that no Undo leaves as they were, and which of them agents need a new plan for. */
+type Fixed = { stay: readonly string[]; plans: readonly string[] };
 /**
  * Makes one change to one issue after another. One that it doesn't fit, or that is refused, stays as
  * it is and is named. When nothing gets saved any more it stops, and says where.
@@ -360,16 +423,21 @@ export async function changeMany(
   const changed: Changed[] = [];
   const left: Left[] = [];
   const after: string[] = [];
+  const stay: string[] = [];
+  const plans: string[] = [];
   let rest: string[] = [];
   for (const [at, id] of ids.entries()) {
+    const item = itemIn(p, id);
     const one = await changeOne(sends, p, id, change, context);
     p = one.project;
     if (one.ok) {
       done.push(id);
       if (one.changed) changed.push(one.changed);
+      else if (one.ends) plans.push(id);
+      else if (item && !isThere(item, change, context.now)) stay.push(id);
       if (one.after) after.push(one.after);
     } else {
-      left.push({ id, why: one.why });
+      left.push({ id, why: one.why, ...(one.at ? { at: one.at } : {}) });
       if (one.stop) {
         rest = ids.slice(at + 1);
         break;
@@ -377,13 +445,26 @@ export async function changeMany(
     }
     step(at + 1);
   }
+  const fixed = { stay, plans };
   const text = [
     ...(done.length ? [didWords(p, change, done, ids.length, context.prefs)] : []),
     ...(left.length ? [leftWords(p, left)] : []),
     ...(rest.length ? [stoppedWords(p, rest)] : []),
     ...after.slice(0, 1),
+    ...undoWords(p, fixed, changed.length > 0),
   ].join(" ");
-  return { project: p, ok: !left.length, text, changed, left, rest };
+  return { project: p, ok: !left.length, text, changed, left, rest, after, fixed };
+}
+/** What Undo doesn't put back as it was, and why. `undo` is whether there is one at all. */
+export function undoWords(p: Project, { stay, plans }: Fixed, undo: boolean) {
+  const it = plans.length === 1 ? "it" : "them";
+  if (!undo) return plans.length ? [`There's no Undo, since ${newPlan(it)}.`] : [];
+  const leaves = (ids: readonly string[]) =>
+    `Undo leaves ${listed(ids.map((id) => nameOf(p, id)))} as ${ids.length === 1 ? "it is" : "they are"}`;
+  return [
+    ...(plans.length ? [`${leaves(plans)}, since ${newPlan(it)}.`] : []),
+    ...(stay.length ? [`${leaves(stay)}.`] : []),
+  ];
 }
 const stoppedWords = (p: Project, rest: readonly string[]) =>
   `Hub stopped there, so ${rest.length === 1 ? nameOf(p, rest[0] ?? "") : `the ${rest.length} after it`} ${rest.length === 1 ? "stays" : "stay"} as before.`;
@@ -444,7 +525,7 @@ async function undoOne(
   const fail = (one: Sent): Undone => {
     if (one.ok || !same(one.project)) return newer(one.project);
     const { project: then, reason, text } = one;
-    const why = (reason && refusalText(then, id, reason)) || text;
+    const why = (reason && refusalText(then, id, reason, namesOf(prefs))) || text;
     const stop = reason === "storage" ? { stop: true as const } : {};
     return { ok: false, project: then, why: endWords(why), ...stop };
   };
@@ -476,7 +557,7 @@ export async function undoMany(
     }
   }
   const [only] = back;
-  const what = back.length === 1 && only ? nameOf(p, only) : `${back.length} issues`;
+  const what = back.length === 1 && only ? nameOf(p, only) : `${back.length} ${kindsOf(p, back)}`;
   const text = [
     ...(back.length ? [`${what} ${back.length === 1 ? "is" : "are"} as before.`] : []),
     ...(left.length ? [leftWords(p, left)] : []),

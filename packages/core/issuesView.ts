@@ -17,6 +17,7 @@ import {
   stageOf,
 } from "./issuesPage";
 import { heldByEpic } from "./later";
+import { namesOf } from "./names";
 import { pictureId } from "./picture";
 import { ownerNoted, ownerWrote, sameChoice } from "./pictureView";
 import { facts } from "./rollup";
@@ -113,10 +114,12 @@ export const issuesAtOnce = (had: IssuesFrom, now: IssuesFrom) =>
 const movedTo = (row: Listed, stages: readonly Definition[]) =>
   row.away ?? `Moved to ${display([...stages], stageOf(row, stages))}`;
 /** The same for one that isn't in the backlog any more. */
-const leftFor = (row: Listed, stages: readonly Definition[], now: number) => {
-  if (row.away || row.item.stage !== "To do") return movedTo(row, stages);
+const leftFor = (row: Listed, { prefs, now }: Pick<IssuesFrom, "prefs" | "now">) => {
+  if (row.away || row.item.stage !== "To do") return movedTo(row, prefs.stages);
   const { project: p, item } = row;
-  return heldByEpic(p, item, facts(p).items, { now }) ? "Its epic is under Later now" : undefined;
+  return heldByEpic(p, item, facts(p).items, { now })
+    ? `Its epic is under ${namesOf(prefs).Later} now`
+    : undefined;
 };
 const says = (row: Listed, moved: string | undefined): Listed =>
   moved && !row.gone ? { ...row, moved } : row;
@@ -187,7 +190,7 @@ export function liveView(
         now: group.ids.filter((id) => next.has(id)),
         rows: group.rows.map((had) => {
           const row = asNow(had, newest);
-          return says(row, next.has(row.item.id) ? undefined : leftFor(row, stages, from.now));
+          return says(row, next.has(row.item.id) ? undefined : leftFor(row, from));
         }),
         later: group.later.map((had) => {
           const still = later.get(had.item.id);
@@ -195,7 +198,7 @@ export function liveView(
           const row = asNow(had, newest);
           const there = next.has(row.item.id);
           return {
-            ...says(row, there ? "In the backlog now" : leftFor(row, stages, from.now)),
+            ...says(row, there ? "In the backlog now" : leftFor(row, from)),
             epic: had.epic,
           };
         }),

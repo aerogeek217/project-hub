@@ -775,7 +775,7 @@ test("a bug with a check of its own is settled there, ticked or not (B62)", () =
 test("no agent closes the last piece of a user requirement (B62)", () => {
   const { b, tune, oscillator, warmUp, checks, state } = delivered();
   const piece = "This may be the last piece of PS-R1, so the owner checks it.";
-  const why = `${piece} It is already in Review for them.`;
+  const why = `${piece} It is already in review for them.`;
   // Not yet the last: a coordinator closes the first on its own judgment, as B60 has it.
   b.act(
     { type: "close", id: oscillator, request: checks[0], note: "Read the change" },
@@ -840,7 +840,7 @@ test("new work on a requirement the owner has verified still ends with the owner
   const forbidden = (write: () => unknown) =>
     expect(refusal(write)).toEqual({
       reason: "forbidden",
-      why: "This may be the last piece of PS-R1, so the owner checks it. It is already in Review for them.",
+      why: "This may be the last piece of PS-R1, so the owner checks it. It is already in review for them.",
     });
   // While other work is open, a coordinator closes one on its own judgment.
   const [first, last] = [
@@ -916,7 +916,7 @@ test("work that finishes both kinds goes to the owner (B62)", () => {
     ),
   ).toEqual({
     reason: "forbidden",
-    why: "This may be the last piece of PS-R2, so the owner checks it. It is already in Review for them.",
+    why: "This may be the last piece of PS-R2, so the owner checks it. It is already in review for them.",
   });
   // Its check answers both, or either.
   expect(checksOf(b.state.p)).toMatchObject([{ requirements: [{ number: 1 }, { number: 2 }] }]);
@@ -970,7 +970,7 @@ test("an agent's late link never leaves the owner without an answer (B62)", () =
       b.act({ type: "close", id: work, request, note: "Read the change" }, asCoordinator),
     ).why,
   ).toBe(
-    "This may be the last piece of PS-R1, so the owner checks it. It is already in Review for them.",
+    "This may be the last piece of PS-R1, so the owner checks it. It is already in review for them.",
   );
   expect(refusal(() => b.verify([tune], [request])).why).toBe(
     "PS-R1 still has open work: PS-2. It can't be checked as met yet.",

@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { decide, Resolution } from "../contracts/requests";
 import type { Item } from "../contracts/work";
 import { itemKeys } from "./keys";
+import { hubNames, type Names } from "./names";
 import { listed, type Request } from "./requests";
 import { perProject, takenIn } from "./tiers";
 
@@ -212,8 +213,8 @@ export const goAhead = (p: Project, item: Item, items: ReadonlyMap<string, Item>
 const send = "with decide and plan: true, and claim it once they say go ahead.";
 /** What is refused about a plan, or without one, in plain words. An item goes by its key. */
 export const planWords = {
-  needed: (key: string) =>
-    `The owner approves plans here first. Send yours for ${key} ${send} If they've already told you to start, ask them to move it to Doing. If your decide has no plan, restart your Hub connector.`,
+  needed: (key: string, { Doing }: Names = hubNames) =>
+    `The owner approves plans here first. Send yours for ${key} ${send} If they've already told you to start, ask them to move it to ${Doing}. If your decide has no plan, restart your Hub connector.`,
   lapsed: (key: string, on = key) =>
     on === key
       ? `The owner said go ahead for ${key}, but it has been changed, moved or finished since. Send a new plan ${send}`
@@ -223,13 +224,13 @@ export const planWords = {
     `A plan for ${on} waits for the owner. Claim ${on === key ? "it" : key} once they say go ahead${then ? `, and ${then}` : ""}.`,
   turnedDown: (on: string) =>
     `The owner turned down the last plan for ${on}. Read why with requests, then send a new one.`,
-  done: (key: string) =>
-    `${key} is Done, and the owner approves plans here before work starts again. Move it back to To do, then send a plan ${send}`,
-  movedIn: (key: string) =>
-    `The owner approves plans there before work starts. Leave ${key} where it is, or move it there as To do and then send a plan with decide and plan: true.`,
+  done: (key: string, names: Names = hubNames) =>
+    `${key} is done, and the owner approves plans here before work starts again. Move it back to ${names["To do"]}, then send a plan ${send}`,
+  movedIn: (key: string, names: Names = hubNames) =>
+    `The owner approves plans there before work starts. Leave ${key} where it is, or move it there as ${names["To do"]} and then send a plan with decide and plan: true.`,
   /** The same for work that can't have a plan yet, in the owner's triage or put away. */
-  findingIn: (key: string) =>
-    `The owner approves plans there before work starts, and they haven't taken in ${key} yet. Leave it where it is, or move it there as To do for them to take in.`,
+  findingIn: (key: string, names: Names = hubNames) =>
+    `The owner approves plans there before work starts, and they haven't taken in ${key} yet. Leave it where it is, or move it there as ${names["To do"]} for them to take in.`,
   putAwayIn: (key: string) =>
     `The owner approves plans there before work starts, and ${key} was put away. Leave it where it is. If it should be done there, send it to their triage with issue, and say why.`,
   apart: (key: string) =>
@@ -237,7 +238,7 @@ export const planWords = {
   /** An agent's own step, which goes by the work it is for. */
   step: (why: string) => `A step of yours starts once the work above it may. ${why}`,
   blocked: (key: string, first: string[]) =>
-    `${key} waits for ${listed(first)}, so nobody starts on it before ${first.length > 1 ? "those are" : "that is"} Done.`,
+    `${key} waits for ${listed(first)}, so nobody starts on it before ${first.length > 1 ? "those are" : "that is"} done.`,
   held: "It is on hold too, so that has to be lifted first.",
   answers:
     "Hub writes the answers to a plan. Put the plan in question and why, with plan: true, and leave out options, recommend, default and blocks.",
@@ -249,7 +250,8 @@ export const planWords = {
     `${key} is already started, so it needs no plan. Claim it${then ? ` ${then}` : ""}, or ask a question with options.`,
   /** The same once its time is over or paused, with what still works then. */
   stopped: (key: string, why: string) => `${key} is already started, so it needs no plan. ${why}`,
-  finished: (key: string) => `${key} is Done. Move it back to To do before you send a plan for it.`,
+  finished: (key: string, names: Names = hubNames) =>
+    `${key} is done. Move it back to ${names["To do"]} before you send a plan for it.`,
   bug: (key: string, then?: string) =>
     `${key} is a bug the owner asked you to fix, so it needs no plan. Claim it${then ? ` ${then}` : ""}.`,
   approved: (key: string, on = key, then?: string) =>
@@ -260,9 +262,14 @@ export const planWords = {
 
 /**
  * Why work can't be started, by how it stands with the go-ahead, or undefined when it can. `then`
- * is what else a claim would wait for.
+ * is what else a claim would wait for, and `names` what the reader calls the statuses.
  */
-export function notYet(p: Project, item: Item, { state, on, lapsed }: GoAhead, then?: string) {
+export function notYet(
+  p: Project,
+  item: Item,
+  { state, on, lapsed }: GoAhead,
+  { then, names }: { then?: string | undefined; names?: Names | undefined } = {},
+) {
   const keys = itemKeys(p);
   const [key, at] = [keys.get(item.id) ?? item.id.slice(0, 8), keys.get(on) ?? on.slice(0, 8)];
   switch (state) {
@@ -273,6 +280,6 @@ export function notYet(p: Project, item: Item, { state, on, lapsed }: GoAhead, t
     case "turned-down":
       return planWords.turnedDown(at);
     case "needed":
-      return lapsed ? planWords.lapsed(key, at) : planWords.needed(key);
+      return lapsed ? planWords.lapsed(key, at) : planWords.needed(key, names);
   }
 }

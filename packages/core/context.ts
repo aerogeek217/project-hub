@@ -1,9 +1,13 @@
 import type { Project } from "../contracts";
+import { defaults, display, type Preferences } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
 import { ownerRows } from "./attention";
-import { focus } from "./focus";
+import { nextUpLimit } from "./focus";
 import { organization, ownerSees, rules, tools } from "./guide";
 import { folderKey, itemByNumber, itemKeys, prefixesOf } from "./keys";
+import { restsWith } from "./later";
+import { toolNames } from "./names";
+import { inactiveStatuses, plannedWork } from "./next";
 import { needWords } from "./now";
 import { decidedIn, heldQuestion, requests, waitsForCoordinator } from "./requests";
 import { type RequirementStatus, requirementKey, requirements } from "./requirements";
@@ -154,20 +158,31 @@ function requirementLines(p: Project) {
   ].join("\n");
 }
 
+export type ContextLists = Pick<Preferences, "stages" | "priorities" | "statuses">;
 /** Every page, by path relative to the folder, in a stable order. */
 export function contextPages(
   projects: Project[],
-  o: { now: Date; excluded?: ReadonlySet<string>; priorities?: readonly string[] },
+  o: {
+    now: Date;
+    excluded?: ReadonlySet<string>;
+    /** The owner's own lists, for the names in them and for what agents leave alone (B154). */
+    lists?: ContextLists | undefined;
+  },
 ): Map<string, string> {
   const shown = projects
     .filter((p) => !o.excluded?.has(p.id))
     .sort((a, b) => a.title.localeCompare(b.title));
   const pages = new Map<string, string>([["README.md", readme]]);
-  const order = o.priorities ?? ["High", "Normal", "Low"];
+  const { stages, priorities, statuses } = o.lists ?? defaults();
+  // Whoever reads this may write with the tools as well.
+  const names = toolNames({ stages });
+  const order = priorities.map(({ id }) => id);
   const rank = (id: string) => {
     const i = order.indexOf(id);
     return i < 0 ? order.length : i;
   };
+  const inactive = inactiveStatuses(statuses);
+  const statusOf = (p: Project) => line(display(statuses, p.status), 80);
   const keysOf = new Map(shown.map((p) => [p.id, itemKeys(p)]));
 
   const inWork: string[] = [];
@@ -179,7 +194,7 @@ export function contextPages(
       if (!open(i) || agent.has(i.id)) continue;
       if (i.stage === "Doing") inWork.push(itemLine(p, i, keys?.get(i.id), line(p.title, 80)));
       else if (i.worker?.kind === "Agent")
-        agents.push(itemLine(p, i, keys?.get(i.id), `${line(p.title, 80)} · ${i.stage}`));
+        agents.push(itemLine(p, i, keys?.get(i.id), `${line(p.title, 80)} · ${names[i.stage]}`));
     }
   }
   const waits = ownerRows(shown, o.now).map((r) => {
@@ -196,15 +211,15 @@ export function contextPages(
       "",
       `# Now · ${localDay(o.now)}`,
       "",
-      section("In work", inWork, "Nothing is in Doing."),
+      section("In work", inWork, "Nobody is working on anything."),
       section("Waiting on the owner", waits, "Nothing waits on the owner."),
-      section("Held by agents, not in Doing", agents, "No agent holds other work."),
+      section("Held by agents, but not in work", agents, "No agent holds other work."),
       section(
         "Projects",
         shown.map((p) => {
           const { verified, total } = factsOf(p).wanted;
           const met = total ? ` · ${verified} of ${total} requirements verified` : "";
-          return `- [${line(p.title)}](projects/${folderKey(p)}/context.md) · ${p.status}${met}`;
+          return `- [${line(p.title)}](projects/${folderKey(p)}/context.md) · ${statusOf(p)}${met}`;
         }),
         "No projects.",
       ),
@@ -244,11 +259,18 @@ export function contextPages(
         return `- ${at.slice(0, 10)} · ${key ? `**${key}** ` : ""}${line(item.title)}${to}: ${line(note)}`;
       });
     const wanted = requirementLines(p);
-    const nextUp = focus(p, rank).nextUp.map((i) => itemLine(p, i, keys?.get(i.id)));
+    // Of a project that rests only what the owner gave an agent by name is offered.
+    const nextUp = plannedWork(p, rank, o.now.getTime())
+      .filter((i) => !restsWith(p, i, items, { inactive }))
+      .slice(0, nextUpLimit)
+      .map((i) => itemLine(p, i, keys?.get(i.id)));
+    const rests = inactive.has(p.status)
+      ? `The owner has this project under ${statusOf(p)}. Leave it alone, unless they ask you for something in it.`
+      : undefined;
     const facts = [
       p.key ? `Key ${p.key}` : "",
-      `Status ${p.status}`,
-      `Priority ${p.priority}`,
+      `Status ${statusOf(p)}`,
+      `Priority ${line(display(priorities, p.priority), 80)}`,
       p.revisitDate ? `Revisit ${p.revisitDate}` : "",
     ].filter(Boolean);
     pages.set(
@@ -271,10 +293,14 @@ export function contextPages(
         ...(p.resumeConditions.trim() ? ["## Resume when", "", block(p.resumeConditions), ""] : []),
         ...(wanted ? ["## Requirements", "", wanted, ""] : []),
         section("Decisions", decisions, "No decisions recorded."),
-        section("Next up", nextUp, "Nothing is planned."),
-        section("Doing", byStage("Doing"), "Nothing in Doing."),
-        section("Review", byStage("Review"), "Nothing in Review."),
-        section("To do", byStage("To do"), "Nothing to do."),
+        section(
+          "Next up",
+          rests && nextUp.length ? [`_${rests}_`, "", ...nextUp] : nextUp,
+          rests ?? "Nothing is planned.",
+        ),
+        section(names.Doing, byStage("Doing"), "Nothing here."),
+        section(names.Review, byStage("Review"), "Nothing here."),
+        section(names["To do"], byStage("To do"), "Nothing here."),
         section("Recent handoffs", handoffs, "No handoffs."),
         "## Working on this project",
         "",

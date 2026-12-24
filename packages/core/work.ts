@@ -64,6 +64,7 @@ import {
   unplanned,
   whoAt,
 } from "./levels";
+import { hubNames } from "./names";
 import { askWrong, namedItself, namingWrong } from "./naming";
 import { isPlan, planChoice, planOver, planWords } from "./plans";
 import {
@@ -564,7 +565,7 @@ export function returned(p: Project) {
 const why = {
   decisionHold: "This work waits for the owner's decision. Only the owner lifts that hold.",
   fileDone:
-    "An agent can't file the owner's work in Review or Done. File it to do, then claim it and send it to review.",
+    "An agent can't file the owner's work already in review or done. File it to do, then claim it and send it to review.",
   fileMarked: "Only the owner marks work to check themselves. File it without ownerCheck.",
   filePictures: "Only the owner adds pictures to a bug. Describe what you saw in words.",
   fileFirst:
@@ -576,14 +577,14 @@ const why = {
   becomesTask:
     "This move would make the owner's work an agent's task, which closes without the owner's check. Add your own step with task instead.",
   finishedTask:
-    "This move would make an agent's task the owner's work already in Review or Done, which skips the owner's check. Move it only while it is To do or Doing.",
+    "This move would make an agent's task the owner's work already in review or done, which skips the owner's check. Move it only before that.",
   dismissMarked: "The owner wants to check this item themselves, so only the owner can dismiss it.",
   reviewAsker: "Another agent than the one that did the work must ask for a review of it.",
   reviewWorker: "Another agent than the one that did the work must review it.",
   reviewSelf: "Name another agent than yourself to review it.",
   reviewsLimited:
     "There are too many open requests here to add a review. Wait until one is settled or ends first.",
-  reviewMoved: "This work is no longer in Review, so its review can't be approved.",
+  reviewMoved: "This work is no longer in review, so its review can't be approved.",
   imagesNowhere:
     "This review closes the work without a check, so nobody would see these images. Send it without them, and name them when you send the work above it to review.",
   requirementWrite:
@@ -1351,7 +1352,11 @@ function update(
   };
   const live = (i: Item) => (i.lease && Date.parse(i.lease.until) > now.getTime() ? i.lease : null);
   /** How much the owner checks an item where it stands, or where this write would put it (B63). */
-  const standard: Standard = { review: judged?.standard, now: now.getTime() };
+  const names = judged?.names;
+  const standard: Standard = {
+    ...{ review: judged?.standard, now: now.getTime() },
+    ...(names ? { names } : {}),
+  };
   const standing = (i: Item) => levelOf(p, i, items, standard);
   const levelAt = (i: Item) => standing(i).level;
   /** Whether an agent writes where the owner checks everything themselves (B63). */
@@ -1715,7 +1720,7 @@ function update(
         // A question raised on an agent's task is on the owner's work above it (B59).
         const on = ownerOf(current, items, agentTasks(p));
         // How it means to do the work, for the owner to approve before anyone starts (B63).
-        const wrong = a.decide.plan && planWrong(p, on, items, standard, a, now);
+        const wrong = a.decide.plan && planWrong(p, on, items, standard, a, now, agent);
         if (wrong) throw refused("invalid", wrong);
         // Nor for a part of what nobody works on, or one that has just ended would be back (B65).
         const at = a.decide.plan && waitsAbove(p, on, items);
@@ -2292,7 +2297,7 @@ function update(
               : above.suggestion === "dismissed"
                 ? "was put away"
                 : above.stage === "Done"
-                  ? "is already Done"
+                  ? "is already done"
                   : undefined;
           const key = itemKeys(p).get(above.id) ?? above.id.slice(0, 8);
           if (how) throw refused("invalid", concernUnseen(key, how, !!current.hold));
@@ -2425,7 +2430,7 @@ function update(
     const early = startBars(p, current, items, standard);
     if (early) throw refused("forbidden", early);
     const closes = closesByReview(p, current, items, standard);
-    throw refused("forbidden", byHandWords(current, { claimed: !!active, closes }));
+    throw refused("forbidden", byHandWords(current, { claimed: !!active, closes }, names));
   }
   // Work that leaves Review without a verdict ends its open checks (B60).
   const settled = new Set(resolve.map((r) => r.id));
@@ -2613,7 +2618,8 @@ export function applyWork(
     const items = { before: workspace(p).items, after: workspace(next).items };
     const { action } = cmd;
     const wrote = "id" in action ? action.id : undefined;
-    const standard = { review: judged.standard, now: now.getTime() };
+    const { names = hubNames } = judged;
+    const standard = { review: judged.standard, now: now.getTime(), names };
     const waiting = action.type === "triage" ? items.before.get(action.id) : undefined;
     const joins =
       action.type === "triage" &&
@@ -2634,7 +2640,7 @@ export function applyWork(
     if (waits) throw refused("forbidden", untakenWords(p, waits));
     // Nor does it start on what the owner has under Later (B153).
     const later = begunUnderLater(p, items, { now: now.getTime(), agent });
-    if (later) throw refused("forbidden", heldByEpicWords(p, later.item, later.epic));
+    if (later) throw refused("forbidden", heldByEpicWords(p, later.item, later.epic, judged.names));
   }
   return next;
 }

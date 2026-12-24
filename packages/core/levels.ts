@@ -12,6 +12,8 @@ import {
 import { gateWords, timeGate } from "./assignments";
 import { blockedBy } from "./blockers";
 import { itemKeys } from "./keys";
+import { heldByEpic, heldByEpicWords } from "./later";
+import { hubNames, type Names } from "./names";
 import {
   type GoAhead,
   goAhead,
@@ -83,7 +85,12 @@ type Action = WorkCommand["action"];
  * and the time in milliseconds, since a work session sets its package's level only until it ends
  * (B138). They come together, so that whoever leaves out the time doesn't compile.
  */
-export type Standard = { review: ReviewSetting | undefined; now: number };
+export type Standard = {
+  review: ReviewSetting | undefined;
+  now: number;
+  /** What whoever reads it calls the columns and the statuses. Left out they have Hub's own names. */
+  names?: Names;
+};
 /** For what says the same at every level and at any time. */
 export const anyStandard: Standard = { review: undefined, now: 0 };
 /**
@@ -114,6 +121,8 @@ export type Judged = {
   full?: boolean;
   /** The IDs of the priorities, highest first, which Up next goes by (B115). */
   priorities?: readonly string[];
+  /** What the owner calls the columns and the statuses, for what a refusal says of them (B154). */
+  names?: Names;
   /** After how many returns by agents the owner looks at work themselves, if they said so (B117). */
   returns?: number;
 };
@@ -155,10 +164,10 @@ export const levelWords = {
   ownersAway: "The owner put this away, so leave it.",
   freeIdea:
     "Only the owner decides what becomes of an idea that belongs to no project. Add what you know to it as a turn.",
-  byHand: "Moved to Review by hand, this would wait for the owner with nothing to check.",
-  closeWithNote: "Close this with close and a note, once it is in Review.",
+  byHand: "Put in review by hand, this would wait for the owner with nothing to check.",
+  closeWithNote: "Close this with close and a note, once it is in review.",
   heldWithNote:
-    "It is on hold. Once the hold is lifted, close it with close and a note, from Review.",
+    "It is on hold. Once the hold is lifted, close it with close and a note, while it is in review.",
   note: "Say in note what you checked and how. It may be all the owner sees.",
   heldNote:
     "It is on hold. Once the hold is lifted, close it with a note that says what you checked and how. It may be all the owner sees.",
@@ -364,6 +373,7 @@ export function closesItself(
 export function byHandWords(
   { stage, hold }: Item,
   { claimed, closes }: { claimed: boolean; closes: boolean },
+  { Doing }: Names = hubNames,
 ) {
   const waits = "It is on hold. Once the hold is lifted,";
   const how = claimed
@@ -373,7 +383,7 @@ export function byHandWords(
     : hold
       ? `${waits} claim it, then send it with review.`
       : stage === "Done"
-        ? "Move it back to Doing and claim it, then send it with review."
+        ? `Move it back to ${Doing} and claim it, then send it with review.`
         : "Claim it, then send it with review.";
   return `${levelWords.byHand} ${how}`;
 }
@@ -451,13 +461,22 @@ const gateAt = (p: Project, item: Item, items: ReadonlyMap<string, Item>, now: D
  * lifted". The first thing a claim would be refused for, or undefined when it can be now. An
  * agent told to claim work it can't have would try again and again.
  */
-function claimAfter(p: Project, item: Item, items: ReadonlyMap<string, Item>, now: Date) {
+function claimAfter(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  now: Date,
+  { agent, names = hubNames }: { agent: string | undefined; names?: Names | undefined },
+) {
   const gate = gateAt(p, item, items, now);
   if (gate?.reason === "sessionPaused") return "once the owner resumes its work session";
   if (gate) return "once the owner or the coordinator has given it more time";
   if (item.hold) return "once its hold is lifted";
+  const epic = heldByEpic(p, item, items, { now: now.getTime(), agent });
+  if (epic)
+    return `once the owner has moved its epic ${itemKeys(p).get(epic.id) ?? epic.id.slice(0, 8)} from ${names.Later} to ${names.Now} or ${names.Next}, or given it to you by name`;
   const first = waitsOn(p, item, items);
-  return first.length ? `once ${listed(first)} ${first.length > 1 ? "are" : "is"} Done` : undefined;
+  return first.length ? `once ${listed(first)} ${first.length > 1 ? "are" : "is"} done` : undefined;
 }
 /**
  * Why an agent's plan for `on` can't be asked, or undefined when it can. Whatever way it comes,
@@ -470,6 +489,7 @@ export function planWrong(
   standard: Standard,
   { decide: d, blocks }: Pick<Extract<Action, { type: "ask" }>, "decide" | "blocks">,
   now: Date,
+  agent: string,
 ) {
   const { options, fallback } = planAsk("", "");
   const { recommend, options: given } = d ?? {};
@@ -480,8 +500,8 @@ export function planWrong(
   if (levelFor(p, on, items, standard) !== "hands-on") return planWords.unasked;
   if (!takenIn(on)) return untakenHere(p, on);
   const key = itemKeys(p).get(on.id) ?? on.id;
-  if (on.stage === "Done") return planWords.finished(key);
-  const then = claimAfter(p, on, items, now);
+  if (on.stage === "Done") return planWords.finished(key, standard.names);
+  const then = claimAfter(p, on, items, now, { agent, names: standard.names });
   if (begun(on)) {
     const gate = gateAt(p, on, items, now);
     return gate ? planWords.stopped(key, gateWords(gate)) : planWords.started(key, then);
@@ -489,7 +509,7 @@ export function planWrong(
   const go = goAhead(p, on, items);
   if (go.bug) return planWords.bug(key, then);
   if (go.state === "approved") return planWords.approved(key, itemKeys(p).get(go.on), then);
-  return go.state === "waiting" ? notYet(p, on, go, then) : undefined;
+  return go.state === "waiting" ? notYet(p, on, go, { then, names: standard.names }) : undefined;
 }
 /**
  * Why an agent's write may not stand, when it leaves any of the owner's issues or subtasks begun
@@ -574,15 +594,18 @@ function untakenHere(p: Project, item: Item) {
 function startWords(p: Project, item: Item, items: ReadonlyMap<string, Item>, standard: Standard) {
   const key = itemKeys(p).get(item.id) ?? item.id.slice(0, 8);
   if (levelOf(p, item, items, standard).level !== "hands-on") {
-    if (takenIn(item)) return planWords.movedIn(key);
-    return planWords[waitsInTriage(item) ? "findingIn" : "putAwayIn"](key);
+    if (takenIn(item)) return planWords.movedIn(key, standard.names);
+    return waitsInTriage(item)
+      ? planWords.findingIn(key, standard.names)
+      : planWords.putAwayIn(key);
   }
   if (!takenIn(item)) return untakenHere(p, item);
   // Approved as it is, it is what the same write changes that ends that.
   const why =
     item.stage === "Done"
-      ? planWords.done(key)
-      : (notYet(p, item, goAhead(p, item, items)) ?? planWords.apart(key));
+      ? planWords.done(key, standard.names)
+      : (notYet(p, item, goAhead(p, item, items), { names: standard.names }) ??
+        planWords.apart(key));
   return item.hold ? `${why} ${planWords.held}` : why;
 }
 
@@ -850,7 +873,7 @@ export const ledWords = {
     "Once another agent sends this to review, you check it and close it. What you send in yourself, only the owner closes, unless a helper of yours did it.",
   /** For an epic or a milestone that isn't ready to be looked at as a whole. */
   whole:
-    "Once everything under this is Done or put away, you check it as a whole and close it, if another agent did any of it. Otherwise only the owner does.",
+    "Once everything under this is done or put away, you check it as a whole and close it, if another agent did any of it. Otherwise only the owner does.",
   /** Goes before any of these where an agent is asked to look first. */
   first: (name: string) => `This names ${name} to look at it first.`,
 } as const;
@@ -879,13 +902,13 @@ export const stepWords = {
     `This is a step of ${key}, and a plan for that waits for the owner, so nobody starts until they say go ahead.`,
   /** With a go-ahead, or needing none, what is left is the work it comes after. */
   approved: (key: string, first: string[]) =>
-    `This is a step of ${key}, which waits for ${listed(first)}, so leave it until ${first.length > 1 ? "those are" : "that is"} Done.`,
+    `This is a step of ${key}, which waits for ${listed(first)}, so leave it until ${first.length > 1 ? "those are" : "that is"} done.`,
   "turned-down": (key: string) =>
     `This is a step of ${key}, and the owner turned down the last plan for that. Read why with requests, then send a new one for ${key} with decide and plan: true.`,
   triage: (key: string) =>
     `This is a step of ${key}, which the owner hasn't taken in, so leave it.`,
   done: (key: string) =>
-    `This is a step of ${key}, which is Done, so leave it unless that is taken up again.`,
+    `This is a step of ${key}, which is done, so leave it unless that is taken up again.`,
 };
 /** What an agent is told of its own step that can't start yet, by the work `on` it is for. */
 function stepSays(p: Project, on: Item, items: ReadonlyMap<string, Item>) {
@@ -922,7 +945,14 @@ export function levelSays(
     there,
   }: { agent: string; client: string; full: boolean; now: number; there?: There | undefined },
 ) {
+  const { names: called } = standard;
+  // Nobody starts on it before its epic's turn, whatever else is said of it (B153).
+  const later =
+    item.stage === "To do" && takesPlans(item) && takenIn(item)
+      ? heldByEpic(p, item, items, { now, agent })
+      : undefined;
   if (agentTasks(p).has(item.id)) {
+    if (later) return heldByEpicWords(p, item, later, called);
     const on = item.stage === "To do" ? stepWaits(p, item, items, standard) : undefined;
     return on && stepSays(p, on, items);
   }
@@ -932,8 +962,10 @@ export function levelSays(
   if (open && item.hold) return agentWords.held;
   // Before who closes it, since it can't be started yet.
   const plan = planOn(p, item, items, standard);
-  const then = plan?.state === "approved" && claimAfter(p, item, items, new Date(now));
+  const reader = { agent, names: called };
+  const then = plan?.state === "approved" && claimAfter(p, item, items, new Date(now), reader);
   if (then) return planLater(then);
+  if (later) return heldByEpicWords(p, item, later, called);
   if (plan) return planSays[plan.state];
   if (level === "hands-on" && open && takesPlans(item) && !takenIn(item)) return agentWords.triage;
   if (open && ownersToClose(p, item)) return agentWords.owners;

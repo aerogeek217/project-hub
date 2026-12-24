@@ -364,13 +364,17 @@ app
     windowSeen = (visible) => harness.windowOpen(visible);
     win.on("closed", () => harness.stop());
     // The shared context folder (ADR 0037): generated pages only, off by default.
+    const lists = () => {
+      const { stages, priorities, statuses } = store.preferences();
+      return { stages, priorities, statuses };
+    };
     const context = contextFolder({
       profile,
       home,
       name: title,
       readOnly: smoke,
       projects: () => list(store).projects,
-      priorities: () => store.preferences().priorities.map((r) => r.id),
+      lists,
       // An accepted handoff note is recorded as the owner, with a revision check (ADR 0037).
       record: (projectId, action) => {
         const p = list(store).projects.find((x) => x.id === projectId);
@@ -390,7 +394,7 @@ app
           store
             .all()
             .map((p) => [(p as { id?: unknown }).id, (p as { revision?: unknown }).revision]),
-          store.preferences().priorities.map((r) => r.id),
+          lists(),
         ]),
       pick: async () => {
         const chosen = await dialog.showOpenDialog(win, {

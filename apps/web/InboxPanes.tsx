@@ -35,6 +35,7 @@ import { type SessionRow, wantsWords } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { heldLine, waitWords } from "../../packages/core/levelPage";
 import { levelOf } from "../../packages/core/levels";
+import { namesOf } from "../../packages/core/names";
 import { agentWrote, changedBy } from "../../packages/core/newer";
 import { replied, replyIn, stillAsked } from "../../packages/core/ownerAsks";
 import { planChanges } from "../../packages/core/planChanges";
@@ -368,7 +369,7 @@ export function PlanOpen({
   ...ask
 }: { project: Project; request: Request; item: Item } & AskProps) {
   const id = useId();
-  const { review } = useContext(Config);
+  const { review, ...lists } = useContext(Config);
   const answers = useAnswerDesk();
   const [draft, update] = useDraft(project, alone(r));
   const { under, give, alert } = useGive(project, alone(r));
@@ -379,7 +380,7 @@ export function PlanOpen({
   const asked = useOwnerAsks(project, [r]);
   const buttons = useRef<HTMLDivElement>(null);
   const live = {
-    plan: planPane(project, r, { review, now: ask.now }),
+    plan: planPane(project, r, { review, now: ask.now, names: namesOf(lists) }),
     changes: planChanges(project, r),
   };
   // The plan itself never changes, but what is approved with it can (B141).

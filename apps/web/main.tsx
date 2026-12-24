@@ -89,8 +89,9 @@ import { rowOf } from "../../packages/core/checks";
 import { chosenOnly, type LeftOut, leftOutWords, nothingMore } from "../../packages/core/choice";
 import { hasPage } from "../../packages/core/epicPage";
 import { longest, PlanIds, putWords, sendPlan } from "../../packages/core/ideaPage";
-import { checkRow } from "../../packages/core/issuesBoard";
+import { askRow } from "../../packages/core/issuesBoard";
 import { knownKeys } from "../../packages/core/keyText";
+import { namesOf } from "../../packages/core/names";
 import { amount } from "../../packages/core/now";
 import { ideaAt, nextIdea } from "../../packages/core/oldIdeas";
 import type { IdeaCard } from "../../packages/core/picture";
@@ -417,10 +418,10 @@ function App() {
     else nav.go({ kind: "inbox", id });
   };
   const openRequest = (p: Project, request: string) => openInbox(rowOf(p, request));
-  /** The check that some work waits for: in the Inbox, or in its panel where it isn't there. */
-  function openCheck(p: Project, id: string) {
+  /** The check, the question or the plan it waits with: in the Inbox, or in its panel if it isn't there. */
+  function openAsk(p: Project, id: string) {
     const item = workspace(p).items.get(id);
-    const row = item && checkRow(p, item);
+    const row = item && askRow(p, item);
     const need = nowData.needs.find((one) => one.projectId === p.id && one.itemId === id);
     if (row) return openInbox(row);
     if (need) return openInbox(need.id);
@@ -437,6 +438,7 @@ function App() {
   }
   // The owner's answers, with five seconds to undo each, on every page (B60).
   const answers = useAnswers({
+    names: () => namesOf(prefs),
     project: (id) => latest.current.find((p) => p.id === id),
     reload: async () => adopt(await load()),
     saved: put,
@@ -453,7 +455,7 @@ function App() {
       } else if ("requirement" in target) openRequirement(p, target.requirement);
       else if ("entry" in target) openInbox(triageId(p, target.entry));
       else if ("topic" in target) openTopic(p.id, target.topic);
-      else if ("check" in target) openCheck(p, target.check);
+      else if ("check" in target) openAsk(p, target.check);
       else if ("requirementFrom" in target)
         nav.go({ kind: "project", id: p.id, write: { entry: target.requirementFrom } });
       else if ("askAbout" in target)
@@ -593,7 +595,7 @@ function App() {
     say: answers.say,
     waitFor: answers.waitFor,
     prefs,
-    openCheck,
+    openAsk,
   });
   const { dialog: epicDialog, ...epics } = useEpics({
     project: (id) => latest.current.find((p) => p.id === id),

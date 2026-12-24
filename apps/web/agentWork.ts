@@ -5,6 +5,7 @@ import { workerName } from "../../packages/core/agentsPage";
 import { dispatchAction, readyToDispatch, refusalText } from "../../packages/core/control";
 import { claimed, owner } from "../../packages/core/issuePanel";
 import { itemKeys } from "../../packages/core/keys";
+import type { Names } from "../../packages/core/names";
 import { agentName, quoted } from "../../packages/core/requests";
 import { tasksOf } from "../../packages/core/rollup";
 import { setAside } from "../../packages/core/tiers";
@@ -12,6 +13,7 @@ import { nameOf } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { useSendAny } from "./Requirements";
 import { messages } from "./refusals";
+import { useNames } from "./Settings";
 
 /* What the owner does with agents' work on Agents (H27): gives it to one, or takes it over. */
 
@@ -28,7 +30,7 @@ const words: Partial<Record<string, string>> = {
  * Their claim would take it whatever it is by then, and bring what was delivered back to Doing.
  * `agent` is the one that stopped on it, and a step of its own that it has in hand counts too.
  */
-export function movedOn(p: Project, seen: Item, agent: string, now = Date.now()) {
+export function movedOn(p: Project, seen: Item, agent: string, names: Names, now = Date.now()) {
   const item = workspace(p).items.get(seen.id);
   const name = itemKeys(p).get(seen.id) ?? quoted(seen.title);
   const nothing = "Nothing was saved.";
@@ -49,7 +51,7 @@ export function movedOn(p: Project, seen: Item, agent: string, now = Date.now())
   }
   if (item.stage === "Review" && seen.stage !== "Review")
     return `${who ?? "Somebody"} has finished ${name} in the meantime, and it's waiting for a check. ${nothing}`;
-  if (item.stage !== seen.stage) return `${name} is in ${item.stage} now. ${nothing}`;
+  if (item.stage !== seen.stage) return `${name} is in ${names[item.stage]} now. ${nothing}`;
   if (worker?.kind !== seen.worker?.kind || worker?.name !== seen.worker?.name)
     return who ? `${name} is with ${who} now. ${nothing}` : `Nobody has ${name} now. ${nothing}`;
   return undefined;
@@ -61,10 +63,11 @@ export function useAgentWork(
   update: (p: Project) => void,
   say: (text: string) => void,
 ) {
+  const names = useNames();
   const sends = useSendAny(projects, update, reasonOf);
   const [busy, setBusy] = useState(false);
   const refused = (p: Project, item: string, reason: string) =>
-    say(refusalText(p, item, reason) ?? words[reason] ?? unsure);
+    say(refusalText(p, item, reason, names) ?? words[reason] ?? unsure);
   async function run<T>(work: () => Promise<T>) {
     setBusy(true);
     try {
@@ -110,11 +113,11 @@ export function useAgentWork(
         const who = agentName(agent);
         let since: string | undefined;
         const sent = await sends(project).send((p) => {
-          since = movedOn(p, item, agent);
+          since = movedOn(p, item, agent, names);
           return since ? undefined : { action: { type: "claim", id, worker: owner } };
         });
         // Somebody can have claimed it at the same moment, and the project says who.
-        since ??= sent.ok ? undefined : movedOn(sent.project, item, agent);
+        since ??= sent.ok ? undefined : movedOn(sent.project, item, agent, names);
         if (since) say(since);
         else if (!sent.ok) refused(sent.project, id, sent.text);
         else

@@ -521,6 +521,57 @@ test("what waits for a check opens it, wherever it is dropped and whatever its p
   });
 });
 
+test("a plan or a question on a card opens instead of the move, and a step an agent has stops it (H33, B133, B152)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const [knob, panel, box] = [
+    d.issue("Smooth the knob"),
+    d.issue("Draw the panel"),
+    d.issue("Print the case"),
+  ];
+  d.ask(panel, "Which font?", -30);
+  const step = d.issue("Sand the case", { kind: "Subtask", parent: box });
+  d.claim(step, -10);
+  d.handsOn();
+  d.plan(knob, "Sand it first", "It's rough.");
+  await open(page, d, { width: 1440, height: 900 });
+  await openIssues(page, "Board");
+  const writes = d.sent.length;
+  await expect(row(page, "Smooth the knob")).toContainText("Waiting for you to read a plan");
+  await expect(row(page, "Draw the panel")).toContainText("Waiting for your answer");
+  await page.screenshot({ path: "test-results/board-plan-waits.png" });
+  // Neither the board nor the panel ends what waits for the owner.
+  for (const [title, asks] of [
+    ["Smooth the knob", "Smooth the knob"],
+    ["Draw the panel", "Which font?"],
+  ] as const) {
+    await row(page, title).dragTo(column(page, "Done"));
+    await expectCheck(page, asks);
+    await openIssues(page, "Board");
+    await button(view(page), title).click();
+    await status(page).selectOption({ label: "Done" });
+    await expectCheck(page, asks);
+    await openIssues(page, "Board");
+  }
+  // The one above a step that an agent has stays, and both say what comes first and lead there.
+  await row(page, "Print the case").dragTo(column(page, "Done"));
+  await expect(bar(page)).toContainText(
+    "SY-3 has SY-4 in it, which is with Builder, so SY-3 stays in To do.",
+  );
+  await button(view(page), "Print the case").click();
+  await status(page).selectOption({ label: "Done" });
+  await expect(issue(page).getByRole("alert")).toHaveText(
+    "SY-4 is with Builder, so this stays open. Open SY-4",
+  );
+  await expect(status(page)).toHaveValue("To do");
+  await page.screenshot({ path: "test-results/panel-step-first.png" });
+  await button(bar(page), "Open SY-4").click();
+  await expect(issue(page).getByRole("heading", { name: "Sand the case" })).toBeVisible();
+  expect(d.sent).toHaveLength(writes);
+  expect([knob, panel, box].map((id) => d.item(id).stage)).toEqual(["To do", "To do", "To do"]);
+});
+
 test("what an agent put in Review by hand opens its check, and what the owner put there moves (H33, B133)", async ({
   page,
 }) => {

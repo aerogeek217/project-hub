@@ -1,5 +1,6 @@
 import { type DragEvent, type ReactNode, type RefObject, useContext, useState } from "react";
 import type { Definition } from "../../packages/contracts/preferences";
+import type { Item } from "../../packages/contracts/work";
 import { toIdeaWrong } from "../../packages/core/becomes";
 import { type IdeaNow, type IdeasIn, ideasId } from "../../packages/core/ideasColumn";
 import {
@@ -8,9 +9,9 @@ import {
   freshWords,
   olderWords,
   opensOn,
-  waitsForCheck,
 } from "../../packages/core/issuesBoard";
 import { type Listed, stageOf, whoWords } from "../../packages/core/issuesPage";
+import { asksFirst } from "../../packages/core/settle";
 import { focusRow } from "./focusRow";
 import { EpicName, IssueNotes, type Opens, PickIssue } from "./IssueList";
 import { IssueSign } from "./IssueSign";
@@ -101,10 +102,10 @@ export function IssueBoard({
   const alone = [column, start, first?.id].find(
     (one) => one === ideasId || board.columns.some(({ id }) => id === one),
   );
-  /** Wherever a card would go that waits for a check, that opens instead. */
-  const checked = !!held && waitsForCheck(held.project, held.item);
   function onColumn({ id }: BoardColumn) {
-    const semantic = stages.find((stage) => stage.id === id)?.semantic;
+    const semantic = stages.find((stage) => stage.id === id)?.semantic as Item["stage"] | undefined;
+    /** Wherever a card would go that waits for a check or for the owner, that opens instead. */
+    const first = held && asksFirst(held.project, held.item, semantic);
     const takes = idea
       ? semantic === "To do" && !idea.gone
       : !!held && !held.gone && (!!held.away || stageOf(held, stages) !== id);
@@ -114,8 +115,8 @@ export function IssueBoard({
         ? undefined
         : idea
           ? "Opens “Work on this?”"
-          : checked && semantic !== "Review"
-            ? "Opens its check"
+          : first
+            ? `Opens its ${first.is}`
             : undefined,
       onDragOver: (e: DragEvent) => {
         if (!takes) return;

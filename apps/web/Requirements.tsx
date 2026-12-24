@@ -72,6 +72,7 @@ import { firstClick } from "./press";
 import { Also, OwnText, onlySpace, PlainText, saving } from "./Requests";
 import { messages } from "./refusals";
 import { Parts, Said } from "./Said";
+import { useNames } from "./Settings";
 import { startOf } from "./Shell";
 import { agoFrom } from "./time";
 import { NextStep, WhatItIs } from "./WhatNext";
@@ -438,7 +439,9 @@ export function RequirementPanel({
   });
   const s = standing(project, view);
   const said = checkWords(project, view, day);
-  const rows = useMemo(() => linkedRows(project, view, held), [project, view, held]);
+  const names = useNames();
+  const rows = useMemo(() => linkedRows(project, view, held, names), [project, view, held, names]);
+
   const epic = record.capability ? facts(project).items.get(record.capability) : undefined;
   const actions = panelActions(project, view);
   const proposed = record.state === "proposed";
@@ -763,6 +766,7 @@ function LinkWork({
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const { items, keys } = facts(project);
+  const names = useNames();
   const finds = linkFinds(project, view, query);
   const text = query.trim();
   const requirement = view.record.id;
@@ -820,7 +824,9 @@ function LinkWork({
               >
                 <small className="key">{keys.get(item.id)}</small>
                 <span>{item.title}</span>
-                <small className="tile-status">{stageText(item, items)}</small>
+                <small className="tile-status">
+                  {stageText(item, items, undefined, false, names)}
+                </small>
               </button>
             </li>
           ))}

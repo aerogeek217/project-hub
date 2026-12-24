@@ -5,10 +5,11 @@ import { ranOut } from "./assignments";
 import { backlogIds, barWords } from "./backlog";
 import type { Made } from "./becomes";
 import { counted, returnedWords } from "./focus";
-import { heldBy, whyNot } from "./issueChanges";
+import { whyNot } from "./issueChanges";
 import { claimed } from "./issuePanel";
 import { blockersOf, type IssueRow, issueRows, type Listed, waitsForText } from "./issuesPage";
 import { itemByNumber, parseKey, prefixesOf } from "./keys";
+import { hubNames, type Names } from "./names";
 import { nextWork, rankBy } from "./next";
 import type { NeedKind, NeedRow } from "./now";
 import { epicIn, issuesOf, linksTo, unplannedOf } from "./picture";
@@ -16,6 +17,7 @@ import { quoted } from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import { facts, tasksOf } from "./rollup";
 import type { Sends } from "./sends";
+import { heldBy } from "./settle";
 import { takenIn, waitsInTriage } from "./tiers";
 import { nameOf, type TriageRow, titleShown, triageId, waitsForOwner } from "./triagePage";
 
@@ -27,13 +29,14 @@ import { nameOf, type TriageRow, titleShown, triageId, waitsForOwner } from "./t
 
 export const epicParts = ["needs", "doing", "next", "later", "done"] as const;
 export type EpicPart = (typeof epicParts)[number];
-export const partNames: Record<EpicPart, string> = {
+/** What the parts of the page are called. The last one is a status, which the owner can rename. */
+export const partNames = ({ Done }: Names = hubNames): Record<EpicPart, string> => ({
   needs: "Needs you",
   doing: "In progress",
   next: "Up next",
   later: "Not planned yet",
-  done: "Done",
-};
+  done: Done,
+});
 /** Something that waits for the owner, by its row in the Inbox. */
 export type Waits = { id: string; kind: NeedKind };
 export type EpicRow = Listed & {
@@ -225,16 +228,17 @@ export const placesOfEpic = ({ parts, others, inside, own }: EpicView, done: boo
     !!own,
   ]);
 /** Where it is by now, for one that still stands where it was. */
-const movedWords: Record<EpicPart, string> = {
+const movedWords = ({ Done }: Names): Record<EpicPart, string> => ({
   needs: "Waiting for you now",
   doing: "In progress now",
   next: "Up next now",
   later: "Not planned any more",
-  done: "Done now",
-};
+  done: `${Done} now`,
+});
 /** Everything where it stood while the owner reads, and each row as it is now (B141). */
-export function epicNow(had: EpicView, now: EpicView, p: Project): EpicView {
+export function epicNow(had: EpicView, now: EpicView, p: Project, names = hubNames): EpicView {
   if (had === now) return now;
+  const moved = movedWords(names);
   const is = new Map(now.parts.flatMap(({ rows }) => rows).map((row) => [row.item.id, row]));
   const rows = issueRows(p);
   return {
@@ -246,7 +250,7 @@ export function epicNow(had: EpicView, now: EpicView, p: Project): EpicView {
       ...part,
       rows: part.rows.map((was): EpicRow => {
         const row = is.get(was.item.id);
-        if (row) return row.part === part.id ? row : { ...row, moved: movedWords[row.part] };
+        if (row) return row.part === part.id ? row : { ...row, moved: moved[row.part] };
         const { waits: _waits, says: _says, unplanned: _un, placed: _placed, ...rest } = was;
         const there = rows.get(was.item.id);
         if (!there) return { ...rest, project: p, steps: [], gone: true };

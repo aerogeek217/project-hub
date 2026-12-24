@@ -15,7 +15,7 @@ import type { Item } from "../../packages/contracts/work";
 import { type Becomes, becomesWrong, callOf, linkWords } from "../../packages/core/becomes";
 import { epicsFor } from "../../packages/core/issuePanel";
 import { itemKeys } from "../../packages/core/keys";
-import { rankBy } from "../../packages/core/next";
+import { inactiveStatuses, rankBy } from "../../packages/core/next";
 import { type LaneHere, lanesHere } from "../../packages/core/picture";
 import { stageText } from "../../packages/core/project";
 import { originOf, trailOf } from "../../packages/core/trail";
@@ -33,7 +33,7 @@ import { useAnswerDesk } from "./Answers";
 import { demo } from "./catalog";
 import { firstClick } from "./press";
 import { Said } from "./Said";
-import { Config, Options } from "./Settings";
+import { Config, Options, useNames } from "./Settings";
 import { usePopup } from "./usePopup";
 import { Line, NextStep } from "./WhatNext";
 
@@ -88,7 +88,8 @@ export function WorkOnThis(props: Props) {
   const { within } = props;
   const id = useId();
   const answers = useAnswerDesk();
-  const { priorities, review } = useContext(Config);
+  const { priorities, review, statuses } = useContext(Config);
+  const names = useNames();
   const { items } = workspace(project);
   const call = advice?.call;
   const own = item.priority ?? project.priority;
@@ -115,7 +116,9 @@ export function WorkOnThis(props: Props) {
   /** Whether what stands there is still what the agent suggests. */
   const same = suggested?.to !== "issue" || (call?.under ?? item.parent ?? "") === under;
   const rank = rankBy(priorities);
-  const says = (one: TriageCall) => entryNext(project, item, one, review, rank, new Date(now));
+  const inactive = inactiveStatuses(statuses);
+  const says = (one: TriageCall) =>
+    entryNext(project, item, one, review, rank, new Date(now), { inactive, names });
   const counts = under && linkWords(project, under);
   const from = trailOf(project, item.id)?.by?.agent;
   const no = suggested && advice && otherAnswer(advice.by, from, !!reason);
@@ -173,7 +176,7 @@ export function WorkOnThis(props: Props) {
           if (!busy) give(to, by !== undefined);
         })}
       >
-        <Said text={callWords(project, item, callOf(project, item.id, to))} />
+        <Said text={callWords(project, item, callOf(project, item.id, to), now)} />
       </button>
     );
     if (by === undefined) return press;
@@ -355,6 +358,7 @@ function MergeBox({
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const { items } = workspace(project);
+  const names = useNames();
   const keys = itemKeys(project);
   const finds = mergeFinds(project, item, query, new Date(now));
   useEffect(() => input.current?.focus(), []);
@@ -396,7 +400,9 @@ function MergeBox({
               >
                 <small className="key">{keys.get(one.id)}</small>
                 <span>{one.title}</span>
-                <small className="tile-status">{awayWords(one) ?? stageText(one, items)}</small>
+                <small className="tile-status">
+                  {awayWords(one) ?? stageText(one, items, undefined, false, names)}
+                </small>
               </button>
             </li>
           ))}

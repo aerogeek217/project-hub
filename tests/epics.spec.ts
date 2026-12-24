@@ -239,6 +239,67 @@ test("closing an epic fits in a window 390 wide (B152)", async ({ page }) => {
   await page.screenshot({ path: "test-results/epic-close-390.png" });
 });
 
+for (const width of [1280, 390])
+  test(`closing an epic names a step an agent has, and an epic in it, in a window ${width} wide (B152)`, async ({
+    page,
+  }) => {
+    const d = await desk();
+    const { play, clock, filter } = synth(d);
+    const step = d.issue("Solder the filter", { kind: "Subtask", parent: filter });
+    const loop = epic(d, "Make a loop", "Later", { parent: play });
+    const bars = d.issue("Record four bars", { parent: loop });
+    d.claim(step, -8);
+    await open(page, d, { width, height: 900 });
+    await openPicture(page);
+    const close = async () => {
+      await button(view(page), "More for Play a tune").click();
+      await button(card(page, "Play a tune"), "Close epic").click();
+    };
+    await close();
+    // The step is in no list of the epic, so it says what it's part of, and leads there.
+    const ask = closing(page, "Play a tune");
+    await expect(ask).toContainText("This has to be settled first.");
+    await expect(ask.getByRole("listitem")).toHaveText([
+      /SY-\d+ Solder the filter.*It's part of SY-5, and is with Builder\./,
+    ]);
+    await page.screenshot({ path: `test-results/epic-close-step-${width}.png` });
+    expect(await ask.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+    await button(ask, /Solder the filter/).click();
+    await expect(issue(page).getByRole("heading", { name: "Solder the filter" })).toBeFocused();
+    expect(d.item(filter).suggestion).toBeUndefined();
+    d.act({ type: "release", id: step }, 1);
+    await page.keyboard.press("Escape");
+    await hears(page);
+
+    // The epic in it is asked about like an issue, and Won't do never takes along what is in it.
+    await close();
+    await expect(ask).toContainText("4 issues and epics are still open.");
+    await expect(ask.getByRole("listitem").last()).toHaveText(
+      /Make a loop.*An epic of its own, with 1 open issue\./,
+    );
+    await ask.getByRole("radio", { name: "Won't do" }).check();
+    await expect(ask.getByRole("status")).toContainText(/has an open issue in it/);
+    await expect(button(ask, "Close epic")).toHaveAttribute("aria-disabled", "true");
+    await ask.getByRole("radio", { name: "Move to another epic" }).check();
+    const other = ask.getByRole("combobox", { name: "The other epic" });
+    await expect(other.locator("option")).toHaveText([
+      ...["Choose one", "Follow a clock", "Print the case"],
+    ]);
+    await other.selectOption("Follow a clock");
+    await page.screenshot({ path: `test-results/epic-close-inner-${width}.png` });
+    expect(await ask.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+    await button(ask, "Close epic").click();
+    await expect(bar(page)).toContainText(
+      "Closed “Play a tune”. The 4 open issues and epics are in “Follow a clock” now.",
+    );
+    expect(d.item(play).stage).toBe("Done");
+    expect(d.item(loop)).toMatchObject({ parent: clock, stage: "To do" });
+    expect(d.item(bars)).toMatchObject({ parent: loop, stage: "To do" });
+    await button(bar(page), "Undo").last().click();
+    await expect(bar(page)).toContainText("SY-1 is open again. 4 issues and epics are as before.");
+    expect(d.item(loop).parent).toBe(play);
+  });
+
 test("everywhere else an epic says when it comes, and it has no place on the board (B152)", async ({
   page,
 }) => {

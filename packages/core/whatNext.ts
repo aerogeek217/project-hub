@@ -11,9 +11,10 @@ import { dayOf } from "./dates";
 import { reviewersOf } from "./focus";
 import type { SessionRow } from "./harness";
 import type { InboxRow, Opens } from "./inboxPage";
-import { heldByEpic } from "./later";
+import { heldByEpic, type Inactive, restsWith } from "./later";
 import { awayWords, yoursWords } from "./levelPage";
 import { claimWaits, heard, levelFor, noAgent, type Standard, whoAt } from "./levels";
+import { hubNames, type Names } from "./names";
 import { placeThen, type Rank } from "./next";
 import { writesTo } from "./planPage";
 import { isPlan, takesPlans } from "./plans";
@@ -541,15 +542,25 @@ export function proposalNext(
 
 /** What an idea is while it is an epic with nothing in it, said before the owner makes it one. */
 export const noIssuesYet = "Nobody works on it until it has issues.";
+/** The statuses of projects that agents leave alone, and what the owner calls the columns. */
+type OwnLists = { inactive?: Inactive; names?: Names };
 /** Who can start on some work once an answer has left it like this. Undefined when Hub can't tell. */
-function whoStarts(p: Project, then: Item, review: ReviewSetting | undefined, now: Date) {
+function whoStarts(
+  p: Project,
+  then: Item,
+  review: ReviewSetting | undefined,
+  now: Date,
+  { inactive, names = hubNames }: OwnLists,
+) {
   const standard = { review, now: now.getTime() };
   const items = new Map(workspace(p).items).set(then.id, then);
   if (!takesPlans(then) || then.stage !== "To do") return undefined;
   if (then.hold) return "Nobody starts on it while it's on hold.";
+  const rests = restsWith(p, then, items, { inactive });
+  if (rests) return `Agents leave this project alone while it's ${rests}.`;
   const later = heldByEpic(p, then, items, { now: now.getTime() });
   if (later)
-    return `${nameOf(p, later.id)} is under Later, so agents leave this alone until you move it to Now or Next.`;
+    return `${nameOf(p, later.id)} is under ${names.Later}, so agents leave this alone until you move it to ${names.Now} or ${names.Next}.`;
   const first = blockedBy(then, items);
   if (first.length)
     return `Nobody starts on it until ${
@@ -571,6 +582,7 @@ export function nth(n: number) {
 /**
  * What an answer to a new bug or an idea does with it. A yes says where it stands in the backlog
  * then, with the priority and the epic the owner chose, and who can start on it (B153).
+ * `own` has what the owner calls things, and which projects agents leave alone (B154).
  */
 export function entryNext(
   p: Project,
@@ -579,6 +591,7 @@ export function entryNext(
   standard: ReviewSetting | undefined,
   rank: Rank,
   now: Date,
+  own: OwnLists = {},
 ): Told {
   const { items } = workspace(p);
   const name = nameOf(p, item.id);
@@ -591,7 +604,7 @@ export function entryNext(
       if (then.kind === "Epic") return told(noIssuesYet);
       const at = placeThen(p, then, rank, now.getTime());
       const place = at === undefined ? "" : `It'll be ${nth(at)} in the backlog.`;
-      const who = whoStarts(p, then, standard, now) ?? "";
+      const who = whoStarts(p, then, standard, now, own) ?? "";
       return told([place, who].filter(Boolean).join(" ") || "It'll be part of the plan as it is.");
     }
     case "merge": {

@@ -425,7 +425,7 @@ test("approved work that is held or waits says when it can be claimed (B63)", as
   plan(b, id);
   answer(b, id);
   const says = () => ask(p, "Builder/builder", "inspect", { id }).levelSays;
-  expect(says()).toBe(planLater("once DE-1 is Done"));
+  expect(says()).toBe(planLater("once DE-1 is done"));
   write(p, { type: "hold", id, reason: "Not yet" });
   expect(plan(b, id, "Again").why).toContain("Claim it once its hold is lifted, or ask");
   write(p, { type: "unhold", id });

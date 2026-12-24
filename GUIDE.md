@@ -149,7 +149,7 @@ What agents report or suggest waits here, and nobody works on it until it's plan
 
 What waits for you is in the Inbox, as **New**. A project with more than three has one row, which unfolds, and each of them counts. Read one, then choose:
 
-- **Add to backlog** when it should be done. Choose its **Priority** first, and an **Epic** if it belongs to one. The line above the buttons says where it'll stand and when agents can start.
+- **Add to backlog** when it should be done. Choose its **Priority** first, and an **Epic** if it belongs to one. With an epic under **Later** the button is **Add to epic**, since the backlog doesn't have those. The line above the buttons says where it'll stand and when agents can start.
 - **Keep for later** to put it under [Ideas](#ideas).
 - **Won't do** when nobody should work on it. You can still find it in Issues by its number.
 
@@ -200,7 +200,7 @@ After you save, **Link an issue** finds work that's already there or adds someth
 
 **List** starts with tasks and bugs that aren't done. Choose a type, a status, a person or an epic above it, or type words from the title or the description. Type a number, such as PS-12 or just 12, to see that issue. If a filter hides what you're looking for, Hub says so, and **Show it** brings it up. Click a heading to sort. **Save this view** keeps your choices under a name.
 
-**Board** has your [ideas](#ideas) first, and then a column for each status. Drag a card to another one, or use the menu on it. Moving a card never approves an agent's work: if that waits for a check, the check opens instead, so you can answer it. If opening something again would undo a check or an approval, Hub asks first. What an agent is working on stays where it is.
+**Board** has your [ideas](#ideas) first, and then a column for each status. Drag a card to another one, or use the menu on it. Moving a card never answers anything for you: if it waits for a check, for your answer or for you to read a plan, the card says so, and that opens instead. If opening something again would undo a check or an approval, Hub asks first. What an agent is working on stays where it is, and an issue isn't done while a step in it is with an agent or waits for you. Hub then says which step, and takes you there.
 
 **Backlog** has what comes next in each project. Agents start with the first one that's ready, so put what matters most at the top: drag it, or use its arrows. Each says why it can't start yet, if something is in the way. To see one epic alone, choose it above, here as in the list and on the board. Hub keeps the order you set for 50 issues in each project.
 
@@ -216,11 +216,11 @@ With the keyboard, **j** and **k** go up and down in the list and the backlog, *
 
 An epic is a bigger goal with its own issues. **Issues → Epics** shows what your projects are heading for. Choose a project at the top to see it alone.
 
-**You decide when an epic comes:** under **Now**, **Next** or **Later**. Its card says how it's going, such as "3 of 9 done, 1 waiting for you". Agents leave the issues of an epic under **Later** alone. If they had already started on something in it, the card says so and offers **Move to Now**.
+**You decide when an epic comes:** under **Now**, **Next** or **Later**. Its card says how it's going, such as "3 of 9 done, 1 waiting for you". Agents leave the issues of an epic under **Later** alone. If they've already started on something in it, they finish that and start nothing else. The card says so and offers **Move to Now**.
 
 **To move an epic,** drag its card to another column, or use **…** on it. **Undo** puts it back.
 
-**To close an epic,** choose **Close epic** under **…**, or drag it to **Done**. If some of its issues are still open, Hub asks what should happen to them: move them to another epic, leave them without an epic, or **Won't do**. What an agent is working on or what waits for you has to be settled first, and Hub takes you there. Done shows what you closed in the last 7 days, and a line below brings up what's older. **To open one again,** drag it out of Done, or use **…**.
+**To close an epic,** choose **Close epic** under **…**, or drag it to **Done**. If some of its issues are still open, or other epics or milestones in it, Hub asks what should happen to them: move them to another epic, leave them without an epic, or **Won't do**. An epic in it keeps its own issues, and never closes along with it. What an agent is working on or what waits for you has to be settled first, also when that's just a step in an issue, and Hub takes you there. Done shows what you closed in the last 7 days, and a line below brings up what's older. **To open one again,** drag it out of Done, or use **…**.
 
 **Nothing moves while you are in it.** What a card or a row says is always up to date, but it stays where it is, also when its status no longer fits there. New ones wait too. Everything goes to its place once you leave the page, or after a minute in which you touch nothing. **Show new changes** at the top does it at once. The list, the board and the backlog do the same.
 
@@ -234,9 +234,9 @@ Click an epic to open its page. You see its issues by what they need: what waits
 
 **To add issues,** choose **Add an issue**, type a title and press Enter. The line stays open for the next one. If the issue is there already, type its number instead, such as SY-30, to move it here. Words from its title find it too: choose it with the arrow keys.
 
-**To change an issue,** choose its status, its priority or who has it right in the row. **…** has the rest: move it to another epic, take it out of this one, put it on hold, keep it for later, or decide you won't do it. If something isn't possible, the menu says why. Every change can be undone in the line at the bottom.
+**To change an issue,** choose its status, its priority or who has it right in the row. **…** has the rest: move it to another epic, take it out of this one, put it on hold, keep it for later, or decide you won't do it. If something isn't possible, the menu says why. You can undo a change in the line at the bottom. Only a plan you've approved is over once its work is done or put away, and Hub says so there.
 
-**To change several at once,** tick them, or press **X** on each. With Shift you take all from the last one to this. The bar at the bottom then changes the status, the priority, who has them or their epic, and **More** has the rest. "Won't do 3 of 4" means that it's possible for three of them. The fourth stays ticked, and Hub says why. One **Undo** takes it all back. What waits for your check or your answer you always decide one by one.
+**To change several at once,** tick them, or press **X** on each. With Shift you take all from the last one to this. The bar at the bottom then changes the status, the priority, who has them or their epic, and **More** has the rest. "Won't do 3 of 4" means that it's possible for three of them. The fourth stays ticked, and Hub says why. One **Undo** takes it all back, apart from such a plan. What waits for your check or your answer you always decide one by one.
 
 **To change what comes next,** drag an issue in **Up next**, or press Alt with the up or down arrow on it. That changes the order of the backlog too.
 
@@ -397,7 +397,7 @@ While you are on the page nothing moves, though what each row says is up to date
 - **Paused** and **On hold** mean that you stopped it. After a pause an agent has half an hour to go on before it says **Stopped reporting**.
 - **no access** means that it has work in a project it can't connect to. Connect it again, or give the work to another agent.
 - **Overview** has the open work session, what comes next and what was finished today for all of them. **Closed without your check** lists what agents closed themselves.
-- **Give out work…** lists what can start now. Pick an agent and choose **Give**. The row then says who has it. The agent finds it when it next asks for work. Hub never starts an agent.
+- **Give out work…** lists what can start now. Pick an agent and choose **Give**. The row then says who has it. The agent finds it when it next asks for work. Hub never starts an agent. Projects that agents leave alone, such as paused ones, aren't in the list, and a line says so.
 - **Pause all agents** stops every agent from changing anything until you choose **Resume agents** or close Hub. They can still read. It is also in the search. You can't pause just one: stop it in its own program.
 
 A program's session that Hub can't match to an agent has a row of its own. You answer it in its own window.
@@ -537,8 +537,8 @@ Hub then looks when you open a check or an issue, or press **Refresh**. **Turn o
 **Settings** has the names, colors and order of your statuses, priorities, categories, tags, kinds of work and stages, and of the columns for epics. **Save settings** changes them everywhere, also in history. Only you can change them. Agents can add categories and tags, and nothing else.
 
 - Tick **Counts as completed** on any status. Agents then leave projects with it alone. Completing a project closes none of its work.
-- Tick **Agents leave these projects alone** on a status such as On hold, and Hub offers agents no work from those projects. An agent you ask yourself can still do it. Paused has the tick already, and a completed status always has it.
-- Hub needs the ones with a lock, so they can't be removed. The line under each says what it does. You can rename them, and they go on working the same. You just can't use a name that Hub uses for something else, such as Bug for a type of your own.
+- Tick **Agents leave these projects alone** on a status such as On hold, and Hub offers agents no work from those projects, and **Give out work…** leaves them out. What you give an agent by name is still ready for that one. Paused has the tick already, and a completed status always has it.
+- Hub needs the ones with a lock, so they can't be removed. The line under each says what it does. You can rename them. Every page then has your name for it, and they go on working the same. You just can't use a name that Hub uses for something else, such as Bug for a type of your own.
 - The highest priority comes first, for agents too.
 - To remove a status or priority, choose what takes its place.
 - For a status of your own, choose what it **Works like**. Inspection could work like Review, for example.

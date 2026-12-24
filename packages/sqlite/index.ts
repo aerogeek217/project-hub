@@ -22,6 +22,7 @@ import { keptOf, picturesOn } from "../core/images";
 import { itemNumbers, namesIn, PrefixTaken, suggestPrefix } from "../core/keys";
 import { ideaWrong, spotEvery } from "../core/levels";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
+import { namesOf, toolNames } from "../core/names";
 import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
 import { usesOf } from "../core/removedUses";
@@ -904,6 +905,7 @@ export async function openCatalog(
             there: agent === undefined ? undefined : there(),
             full,
             priorities: prefs.priorities.map((r) => r.id),
+            names: agent === undefined ? namesOf(prefs) : toolNames(prefs),
             returns: agent === undefined ? undefined : returns(current.id),
           });
           // What a groomed field becomes meets the same definitions as an edit's (B115).

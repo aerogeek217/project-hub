@@ -59,6 +59,7 @@ import { BugPictures } from "./Pictures";
 import { firstClick } from "./press";
 import { OwnText, onePress, PlainText, Section, saving, useOpened } from "./Requests";
 import { Named, Parts, Said } from "./Said";
+import { useNames } from "./Settings";
 import { age, ago } from "./time";
 import { whatId } from "./WhatNext";
 import type { Send } from "./WorkForm";
@@ -257,6 +258,7 @@ export function EntryPane({
   under: boolean;
   answer: (call: TriageCall, still: (p: Project) => boolean) => Promise<EntryAnswered | undefined>;
 }) {
+  const names = useNames();
   const answers = useAnswerDesk();
   const id = useId();
   const [read, setRead] = useState(() => readNow(project, row.item));
@@ -399,7 +401,7 @@ export function EntryPane({
               <li key={one.id}>
                 <span>
                   {one.key && <span className="key">{one.key}</span>} <bdi>{one.title}</bdi>
-                  <small>{alikeWords[one.state]}</small>
+                  <small>{alikeWords(names)[one.state]}</small>
                 </span>
                 {/* The one an agent suggests stands with the answers. */}
                 {one.merges && !under && one.id !== call?.into && (

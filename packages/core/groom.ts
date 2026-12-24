@@ -23,7 +23,7 @@ export const groomWords = {
   elsewhere: "One of the items you named isn't in this project.",
   one: "Pass either place, to move the item in the backlog, or change, to set one field.",
   unplanned:
-    "Only planned work that nobody has started is in the backlog, and nothing in an epic under Later is.",
+    "Only planned work that nobody has started is in the backlog, and nothing in an epic whose turn hasn't come is.",
   beside:
     "The item you named to place it by isn't in the backlog any more. Read next again and name another.",
   lane: "Only an epic has a lane. Set the priority of this, or the lane of the epic it's in.",

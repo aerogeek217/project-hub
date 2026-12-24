@@ -4,7 +4,7 @@ import type { Item } from "../contracts/work";
 import type { Made } from "./becomes";
 import { requestRowId, rowOf } from "./checks";
 import { fieldsOf, refusalText } from "./control";
-import { inAgentReview } from "./focus";
+import { awaitingDecision, inAgentReview } from "./focus";
 import { type IdeasIn, ideasId } from "./ideasColumn";
 import {
   boardType,
@@ -18,13 +18,16 @@ import {
   noteOf,
   stageOf,
 } from "./issuesPage";
+import { namesOf } from "./names";
 import { byPriority, plannedWork, rankBy } from "./next";
 import { doneDays } from "./picture";
+import { isPlan } from "./plans";
 import { stageFields } from "./preferences";
 import { isCheck, listed, openOn, quoted, requests } from "./requests";
 import { requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
+import { asksFirst, endsGoAhead, stepWhy, unsettledSteps } from "./settle";
 import { isAgentTask, takenIn } from "./tiers";
 import { nameOf } from "./triagePage";
 
@@ -136,18 +139,15 @@ export const freshWords = (n: number) =>
   n ? `${n} new ${n === 1 ? "bug isn't" : "bugs aren't"} sorted yet` : "Every new bug is sorted";
 
 /**
- * Whether an agent's finished work waits for a check: one it asked for, whoever that is up to, or
- * else since an agent was the last to put it in Review. No move answers that, and none ends it.
- * Nobody waits on what the owner put there themselves, so that moves like anything else.
+ * The row of the Inbox with the plan, the question or the check that some work waits with. Undefined
+ * for a check that is only in the owner's list, and for one that isn't in the Inbox at all, as that
+ * of an agent's own issue or of one on hold.
  */
-export const waitsForCheck = (p: Project, item: Item) =>
-  item.stage === "Review" &&
-  (openOn(p, item).some(isCheck) || (facts(p).sent.has(item.id) && !isAgentTask(p, item)));
-/**
- * The row of the Inbox with the check that some work waits for. Undefined for what is only in the
- * owner's list, and for what isn't in the Inbox at all, as an agent's own issue or one on hold.
- */
-export function checkRow(p: Project, item: Item) {
+export function askRow(p: Project, item: Item) {
+  const waits = openOn(p, item);
+  const ask = waits.find(isPlan) ?? waits.find(({ kind }) => kind === "decide");
+  if (awaitingDecision(item) && item.heldFor) return requestRowId(p, item.heldFor);
+  if (ask) return rowOf(p, ask.id);
   if (item.hold || isAgentTask(p, item)) return undefined;
   const open = openOn(p, item).filter(isCheck);
   const check = open.find((r) => r.kind === "verify") ?? open[0];
@@ -183,7 +183,7 @@ export function reopenAsks(p: Project, id: string) {
   return lost && `${lost}. Open it again?`;
 }
 
-type Stages = Pick<Preferences, "stages">;
+type Stages = Pick<Preferences, "stages"> & Partial<Pick<Preferences, "review">>;
 const statusOf = (item: Item) => item.stageId ?? item.stage;
 /** Whether the move changed the status and nothing else, so that moving it back leaves it as it was. */
 function onlyStatus(was: Item, now: Item) {
@@ -195,6 +195,8 @@ function onlyStatus(was: Item, now: Item) {
     );
   return rest(was) === rest(now);
 }
+/** Why nothing brings back what the owner said to a plan for some work. */
+export const newPlan = (what: string) => `an agent would have to send you a new plan for ${what}`;
 /** What became of one that left the plan while the owner had it before them. */
 export function leftWords(p: Project, id: string) {
   const item = facts(p).items.get(id);
@@ -211,10 +213,14 @@ export function leftWords(p: Project, id: string) {
 export type Moved = Made & {
   /** The status to put it back to, where that leaves everything as it was. */
   undo?: string;
-  /** It waits for a check, which has to be opened instead. */
+  /** It waits for a check, an answer or the owner's word on a plan, which has to be opened instead. */
   check?: true;
+  /** The step in it that has to be settled first. */
+  at?: string;
   /** What the owner has to say yes to first. */
   asks?: string;
+  /** Agents need a new plan for it if it ever opens again. */
+  ends?: true;
 };
 /**
  * Puts an issue under another status, by the write and the rules of the status in the panel. One
@@ -226,19 +232,27 @@ export async function moveIssue(
   id: string,
   to: Definition,
   prefs: Stages,
-  { from, back = false, sure }: { from: string; back?: boolean; sure?: string | undefined },
+  {
+    from,
+    back = false,
+    sure,
+    now = Date.now(),
+  }: { from: string; back?: boolean; sure?: string | undefined; now?: number },
 ): Promise<Moved> {
   const itemIn = (p: Project) => facts(p).items.get(id);
   const nameAt = (item: Item) =>
     prefs.stages.find((one) => one.id === statusOf(item))?.name ?? item.stage;
-  const checks = (p: Project, item: Item) => to.semantic !== "Review" && waitsForCheck(p, item);
+  const asked = (p: Project, item: Item) => asksFirst(p, item, to.semantic as Item["stage"]);
+  /** What is under it goes on when it is done, so that comes first. */
+  const step = (p: Project, item: Item) =>
+    to.semantic === "Done" ? unsettledSteps(p, item, now)[0] : undefined;
   const asks = (p: Project) => (to.semantic === "Done" ? undefined : reopenAsks(p, id));
   const stands = (p: Project) => {
     const item = itemIn(p);
     if (!item || !takenIn(item)) return false;
     // It is there already, whoever put it there.
     if (statusOf(item) === to.id) return true;
-    return statusOf(item) === from && !checks(p, item) && asks(p) === sure;
+    return statusOf(item) === from && !asked(p, item) && !step(p, item) && asks(p) === sure;
   };
   const refused = (p: Project, text: string, reason?: string): Moved => {
     const item = itemIn(p);
@@ -246,20 +260,29 @@ export async function moveIssue(
     const name = nameOf(p, id);
     const left = leftWords(p, id);
     if (left) return no(left);
-    if (item && checks(p, item))
+    const first = item && asked(p, item);
+    if (first) {
+      const why = first.is === "check" ? "is waiting for a check" : first.why;
       return {
-        ...no(`${name} is waiting for a check, so it stays in ${nameAt(item)}.`),
+        ...no(`${name} ${why}, so it stays in ${nameAt(item)}.`),
         ...(back ? {} : { check: true }),
       };
+    }
     if (item && statusOf(item) !== from)
       return no(`Somebody has moved ${name} to ${nameAt(item)} since, so it stays there.`);
+    const under = item && step(p, item);
+    if (under) {
+      const why = stepWhy(p, under);
+      return { ...no(`${name} ${why}, so ${name} stays in ${nameAt(item)}.`), at: under.id };
+    }
     const question = asks(p);
     if (question && question !== sure) return { ...no(question), asks: question };
-    const why = reason && refusalText(p, id, reason);
+    const why = reason && refusalText(p, id, reason, namesOf(prefs));
     return no(why || text || `${name} has changed, so Hub didn't move it.`);
   };
   if (!stands(project)) return refused(project, "");
   let was: Item | undefined;
+  let ends = false;
   /** What this window has by now can be newer than what the owner looked at. */
   let gone = false;
   const sent = await sends.send((p) => {
@@ -267,18 +290,22 @@ export async function moveIssue(
     gone = !stands(p);
     if (!item || gone || statusOf(item) === to.id) return undefined;
     was = item;
+    ends = !back && to.semantic === "Done" && endsGoAhead(p, item, { review: prefs.review, now });
     const fields = { ...fieldsOf(item), ...stageFields(prefs as Preferences, to.id) };
     return { action: { type: "edit", id, fields } };
   }, stands);
   if (!sent.ok) return refused(sent.project, sent.text, sent.reason);
   if (gone) return refused(sent.project, "");
-  const { project: now } = sent;
-  const item = itemIn(now);
-  const undo = !back && !sure && was && item && statusOf(item) === to.id && onlyStatus(was, item);
+  const { project: then } = sent;
+  const item = itemIn(then);
+  const same = was && item && statusOf(item) === to.id && onlyStatus(was, item);
+  const undo = !back && !sure && !ends && same;
+  const text = `Moved ${nameOf(then, id)} ${back ? "back " : ""}to ${to.name}.`;
   return {
     ok: true,
-    project: now,
-    text: `Moved ${nameOf(now, id)} ${back ? "back " : ""}to ${to.name}.`,
+    project: then,
+    text: ends ? `${text} There's no Undo, since ${newPlan("it")}.` : text,
+    ...(ends ? { ends: true as const } : {}),
     ...(undo ? { undo: from } : {}),
   };
 }
