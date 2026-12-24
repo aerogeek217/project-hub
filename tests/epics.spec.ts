@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { IdeaDesk } from "./fixtures/idea-desk";
 import { desk, hears, open, openPicture, sideways } from "./fixtures/idea-page";
-import { choose, issue, issueRow, issuesView, view } from "./fixtures/nav";
+import { choose, goTo, issue, issueRow, issuesView, view } from "./fixtures/nav";
 
 /* Epics in the owner's window (W21, B152): one set of columns, how one is closed and opened again,
    and the page an epic has. A stubbed desktop answers by the store's rules. Everything is made up. */
@@ -284,6 +284,70 @@ test("everywhere else an epic says when it comes, and it has no place on the boa
 
   // Search says it as well.
   await page.keyboard.press("Control+k");
-  await page.getByRole("dialog", { name: "Search" }).getByRole("combobox").fill("Play a tune");
-  await expect(page.getByRole("option", { name: /Play a tune/ })).toContainText("Epic, Next");
+  const search = page.getByRole("dialog", { name: "Search" });
+  await search.getByRole("combobox").fill("Play a tune");
+  await expect(search.getByRole("option", { name: /Play a tune/ })).toContainText("Epic, Next");
 });
+
+for (const width of [1280, 390])
+  test(`one epic narrows the list, the board and the backlog, in a window ${width} wide (B152)`, async ({
+    page,
+  }) => {
+    const d = await desk();
+    const { play } = synth(d);
+    d.issue("Buy screws");
+    d.issue("A long title that has to share its line with the epic that it belongs to", {
+      parent: play,
+    });
+    await open(page, d, { width, height: 900 });
+    await goTo(page, "Issues");
+    await issuesView(page, "List");
+    await choose(page, "Synth");
+    const narrow = view(page).getByRole("combobox", { name: "Epic" });
+    await expect(narrow.locator("option")).toHaveText([
+      ...["Any epic", "No epic", "Play a tune", "Follow a clock", "Print the case"],
+    ]);
+    // Each row says which epic it is in, and one in none says nothing.
+    const inEpic = (title: string) => issueRow(page, title).locator(".issue-epic");
+    await expect(inEpic("Tune the filter")).toHaveText("Play a tune");
+    await expect(inEpic("Wire the jack")).toHaveText("Follow a clock");
+    await expect(inEpic("Buy screws")).toHaveCount(0);
+    expect(await sideways(page)).toBe(0);
+    await page.screenshot({ path: `test-results/epic-filter-list-${width}.png` });
+    await issuesView(page, "Board");
+    await page.screenshot({ path: `test-results/epic-filter-board-${width}.png` });
+    await issuesView(page, "Backlog");
+    expect(await sideways(page)).toBe(0);
+    await page.screenshot({ path: `test-results/epic-filter-backlog-${width}.png` });
+    await issuesView(page, "List");
+
+    // With one chosen that would say nothing new.
+    await narrow.selectOption("Play a tune");
+    await expect(issueRow(page, "Tune the filter")).toBeVisible();
+    await expect(issueRow(page, "Wire the jack")).toHaveCount(0);
+    await expect(view(page).locator(".issue-epic")).toHaveCount(0);
+    // It holds in every view, and for what is planned next each keeps its number.
+    await issuesView(page, "Board");
+    await expect(narrow).toHaveValue(new RegExp(`${play}$`));
+    await expect(issueRow(page, "Wire the jack")).toHaveCount(0);
+    await issuesView(page, "Backlog");
+    await expect(narrow).toHaveValue(new RegExp(`${play}$`));
+    await expect(issueRow(page, "Wire the jack")).toHaveCount(0);
+    const rows = view(page).locator(".issue-backlog ol>li");
+    const numbers = () => rows.locator(".issue-at").allTextContents();
+    await expect(rows.locator("[data-pick]")).toHaveText([
+      ...["Smooth the knob", "Tune the filter", "Trim the oscillator", /^A long title/],
+    ]);
+    expect(await numbers()).toEqual(["1", "2", "3", "6"]);
+    // One goes right after the next that shows, past those that don't.
+    await button(view(page), "Move Trim the oscillator down").click();
+    await expect(rows.locator("[data-pick]")).toHaveText([
+      ...["Smooth the knob", "Tune the filter", /^A long title/, "Trim the oscillator"],
+    ]);
+    await expect.poll(numbers).toEqual(["1", "2", "5", "6"]);
+    await expect(button(view(page), "Move Trim the oscillator up")).toBeFocused();
+    await narrow.selectOption("No epic");
+    await expect(rows.locator("[data-pick]")).toHaveText(["Buy screws"]);
+    await narrow.selectOption("Print the case");
+    await expect(view(page)).toContainText("Nothing in the backlog fits this filter.");
+  });

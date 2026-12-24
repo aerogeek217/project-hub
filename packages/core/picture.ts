@@ -168,6 +168,23 @@ export const unplannedOf = (p: Project, epic: string): readonly Item[] =>
   shape(p).unplanned.get(epic) ?? [];
 /** The epic an issue counts in, which is the nearest one above it or else that of its requirement. */
 export const epicIn = (p: Project, id: string) => shape(p).epicOf(id);
+/** The same for an epic that is part of another one, which isn't in itself. */
+export function epicAbove(p: Project, id: string) {
+  const { items } = facts(p);
+  const at = epicIn(p, id);
+  if (at !== id) return at;
+  const above = items.get(id)?.parent;
+  return above ? epicIn(p, above) : undefined;
+}
+/** Whether something is in an epic, also in one that is part of it. */
+export function isInEpic(p: Project, id: string, epic: string) {
+  const seen = new Set<string>();
+  for (let at = epicAbove(p, id); at && !seen.has(at); at = epicAbove(p, at)) {
+    if (at === epic) return true;
+    seen.add(at);
+  }
+  return false;
+}
 /** The requirement that keeps an issue in an epic it was taken out of, and that epic. */
 export const askFor = (p: Project, id: string) => shape(p).askOf(id);
 /** The accepted requirements that stand on an epic. */

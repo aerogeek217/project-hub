@@ -1,5 +1,8 @@
+import type { Project } from "../contracts";
 import type { Preferences } from "../contracts/preferences";
 import { type Filters, firstSort, noFilters, type Sort, statusIds, typeIds } from "./issuesPage";
+import { epicsOf, pictureId } from "./picture";
+import { listed } from "./requests";
 
 /*
  * The views of the issues the owner saved under a name (W21, B133): the filters, the order and which
@@ -34,7 +37,7 @@ export function readSaved(stored: string | null): SavedIssues[] {
     const called = text(name, nameMost)?.trim();
     const view = savedTabs.find((id) => id === tab);
     if (!called || !view) return [];
-    const { type, status, who, words } = part(filters);
+    const { type, status, who, epic, words } = part(filters);
     const { by, down } = part(sort);
     const order = sorts.find((id) => id === by);
     return [
@@ -45,6 +48,8 @@ export function readSaved(stored: string | null): SavedIssues[] {
           type: text(type) ?? noFilters.type,
           status: text(status) ?? noFilters.status,
           who: text(who) ?? noFilters.who,
+          // One that was saved before there was this choice has none.
+          epic: text(epic) ?? noFilters.epic,
           words: text(words) ?? noFilters.words,
         },
         sort: order ? { by: order, down: down === true } : firstSort,
@@ -68,12 +73,20 @@ export function openSaved(
     stages,
     lanes,
   }: Pick<Preferences, "kinds" | "stages"> & Partial<Pick<Preferences, "lanes">>,
+  projects: readonly Project[],
 ): { view: SavedIssues; gone?: string } {
   const type = isOneOf(typeIds, filters.type) || kinds.some(({ id }) => id === filters.type);
   const status =
     isOneOf(statusIds, filters.status) ||
     [...stages, ...(lanes ?? [])].some(({ id }) => id === filters.status);
-  const lost = [...(type ? [] : ["type"]), ...(status ? [] : ["status"])];
+  const epic =
+    ["any", "none"].includes(filters.epic) ||
+    projects.some((p) => epicsOf(p).some(({ id }) => pictureId(p, id) === filters.epic));
+  const lost = [
+    ...(type ? [] : ["type"]),
+    ...(status ? [] : ["status"]),
+    ...(epic ? [] : ["epic"]),
+  ];
   return {
     view: {
       ...view,
@@ -81,11 +94,12 @@ export function openSaved(
         ...filters,
         ...(type ? {} : { type: noFilters.type }),
         ...(status ? {} : { status: noFilters.status }),
+        ...(epic ? {} : { epic: noFilters.epic }),
       },
     },
     ...(lost.length
       ? {
-          gone: `The ${lost.join(" and the ")} this view was for ${lost.length > 1 ? "are" : "is"} gone, so it shows more than before.`,
+          gone: `The ${listed(lost.map((one, i) => (i ? `the ${one}` : one)))} this view was for ${lost.length > 1 ? "are" : "is"} gone, so it shows more than before.`,
         }
       : {}),
   };

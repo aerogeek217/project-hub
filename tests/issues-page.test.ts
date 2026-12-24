@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import type { Project, WorkResult } from "../packages/contracts";
 import { defaults } from "../packages/contracts/preferences";
 import {
+  afterThat,
   type BacklogInput,
   backlogIds,
   backlogOf,
@@ -23,6 +24,7 @@ import {
 } from "../packages/core/issuesBoard";
 import {
   countWords,
+  epicChoices,
   type Filters,
   firstSort,
   type IssuesInput,
@@ -30,6 +32,7 @@ import {
   issueList,
   issueRows,
   type Listed,
+  letThrough,
   noFilters,
   noteOf,
   openCount,
@@ -52,6 +55,7 @@ import {
   liveView,
   placesOfIssues,
 } from "../packages/core/issuesView";
+import { pictureId } from "../packages/core/picture";
 import { withLabels } from "../packages/core/preferences";
 import { openSaved, readSaved, type SavedIssues, withSaved } from "../packages/core/savedIssues";
 import { Sends } from "../packages/core/sends";
@@ -303,7 +307,7 @@ test("words say how many more have them, and what shows those (B133)", () => {
     show: {
       list: false,
       steps: false,
-      filters: { type: "work", status: "any", who: "anyone", words: "case" },
+      filters: { type: "work", status: "any", who: "anyone", epic: "any", words: "case" },
     },
   });
   // The idea, what is done and the agent's own.
@@ -1165,6 +1169,69 @@ test("where everything stood, each row, card and count is as it is now (B141, W2
   expect(line.tab === "list" && line.list.asked?.text).toBe("SY-2 fits your filters now.");
 });
 
+test("one epic narrows the list, the board and the backlog, and rows say which they are in (B152)", () => {
+  const d = new IdeaDesk(now);
+  const sound = d.issue("Sound", { kind: "Epic" });
+  const voice = d.issue("Second voice", { kind: "Epic", parent: sound, lane: "Next" });
+  const box = d.issue("Box", { kind: "Epic", lane: "Later" });
+  const over = d.issue("Etch", { kind: "Epic", stage: "Done" });
+  const [filter = "", screws = "", bass = "", lid = ""] = [
+    d.issue("Tune the filter", { parent: sound }),
+    d.issue("Buy screws"),
+    d.issue("Add a bass", { parent: voice }),
+    d.issue("Print the lid", { parent: box }),
+    d.issue("Smooth the knob", { parent: sound }),
+  ];
+  const step = d.issue("Read the pots", { parent: filter, kind: "Subtask" });
+  const at = (id: string) => pictureId(d.p, id);
+  const of = (epic: string, more: Partial<Filters> = {}) =>
+    titles(list(d, { filters: { epic, ...more } }).rows).sort();
+  // What is in an epic inside it is in it too, and so is what belongs to one of its issues.
+  expect(of(at(sound))).toEqual([
+    ...["Add a bass", "Read the pots", "Smooth the knob", "Tune the filter"],
+  ]);
+  expect(of(at(voice))).toEqual(["Add a bass"]);
+  expect(of("none")).toEqual(["Buy screws"]);
+  expect(of(at(sound), { type: "Epic" })).toEqual(["Second voice"]);
+  expect(of(`another-project:${sound}`)).toEqual([]);
+  const rows = issueRows(d.p);
+  expect([step, bass, voice, screws, sound].map((id) => rows.get(id)?.epic?.title)).toEqual([
+    ...["Sound", "Second voice", "Sound", undefined, undefined],
+  ]);
+  // Those that aren't closed can be chosen, by when they come, and the chosen one is always there.
+  const choices = (chosen: string) =>
+    epicChoices([d.p, d.other.p], all, chosen, prefs.lanes).flatMap(({ epics }) =>
+      epics.map(({ title }) => title),
+    );
+  expect(choices("any")).toEqual(["Sound", "Second voice", "Box"]);
+  expect(choices(at(over))).toEqual(["Sound", "Second voice", "Box", "Etch"]);
+  expect(epicChoices([d.p], only(d.other.p), "any", prefs.lanes)).toEqual([]);
+  // One that is named by its number says which epic it is in.
+  const named = rows.get(lid)?.key ?? "";
+  const told = letThrough(ask(d, { filters: { epic: at(sound), words: named } }));
+  expect(told.asked?.text).toBe(`${named} is in “Box”, so the filters leave it out.`);
+  const words = letThrough(ask(d, { filters: { epic: at(sound), words: "print" } }));
+  expect(words.hidden?.show?.filters.epic).toBe("any");
+  expect(isFiltered({ ...noFilters, epic: "none" }, true)).toBe(true);
+  // On the board it is the same, and in the backlog each keeps its number among all of them.
+  const cards = board(d, { filters: { epic: at(sound) } }).columns.flatMap((c) => titles(c.cards));
+  expect(cards.sort()).toEqual(of(at(sound)));
+  const inOrder = (epic: string) => backlog(d, { filters: { epic } }).groups;
+  const [group, ...more] = inOrder(at(sound));
+  expect(more).toEqual([]);
+  const order = backlogIds(d.p, prefs.priorities);
+  expect(group?.ids).toEqual(order.filter((id) => ![screws, lid].includes(id)));
+  expect(group?.ids.map((id) => group.at?.get(id))).toEqual(
+    group?.ids.map((id) => order.indexOf(id) + 1),
+  );
+  expect(inOrder("any")[0]?.at).toBeUndefined();
+  expect(inOrder(at(over))).toEqual([]);
+  // Put after one that shows, it comes right after that, whatever is hidden in between.
+  expect(afterThat(["a", "b", "c", "d"], "a", "c")).toBe("d");
+  expect(afterThat(["a", "b", "c", "d"], "d", "a")).toBe("b");
+  expect(afterThat(["a", "b", "c", "d"], "a", "d")).toBeUndefined();
+});
+
 test("settings that say the same aren't something new (B133)", () => {
   const d = new IdeaDesk(now);
   some(d);
@@ -1181,19 +1248,29 @@ test("a saved view keeps the filters, the order and which view it is (W21, B133)
   const mine: SavedIssues = {
     name: "Bugs of Scout",
     tab: "board",
-    filters: { type: "bug", status: "open", who: "Agent:Scout", words: "" },
+    filters: { type: "bug", status: "open", who: "Agent:Scout", epic: "none", words: "" },
     sort: { by: "title", down: false },
     steps: true,
   };
   const saved = withSaved(withSaved([], mine), { ...mine, name: "All bugs" });
   expect(readSaved(JSON.stringify(saved))).toEqual(saved);
   expect(withSaved(saved, { ...mine, steps: false })).toHaveLength(2);
-  expect(openSaved(mine, prefs)).toEqual({ view: mine });
+  expect(openSaved(mine, prefs, [])).toEqual({ view: mine });
   // One for a type that is gone says so and shows more, never something else.
   const old = { ...mine, filters: { ...mine.filters, type: "gone" } };
-  expect(openSaved(old, prefs)).toEqual({
+  expect(openSaved(old, prefs, [])).toEqual({
     view: { ...mine, filters: { ...mine.filters, type: "work" } },
     gone: "The type this view was for is gone, so it shows more than before.",
+  });
+  // The same goes for one of an epic that isn't there any more, and one that is closed still is.
+  const d = new IdeaDesk(now);
+  const sound = d.issue("Sound", { kind: "Epic", stage: "Done" });
+  const inSound = { ...mine, filters: { ...mine.filters, epic: pictureId(d.p, sound) } };
+  expect(openSaved(inSound, prefs, [d.p])).toEqual({ view: inSound });
+  const lost = { ...inSound, filters: { ...inSound.filters, status: "gone" } };
+  expect(openSaved(lost, prefs, [])).toEqual({
+    view: { ...mine, filters: { ...mine.filters, epic: "any" } },
+    gone: "The status and the epic this view was for are gone, so it shows more than before.",
   });
   // Whatever stands there, it never stops the page.
   for (const bad of [null, "", "{", "7", '[1,null,{"name":""},{"name":"x","tab":"y"}]'])

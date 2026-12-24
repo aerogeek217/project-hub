@@ -18,6 +18,7 @@ export function IssuesHead({
   view,
   show,
   hint,
+  pick,
   filters,
   size = "",
   left,
@@ -28,6 +29,8 @@ export function IssuesHead({
   view: IssuesView;
   show: (view: IssuesView) => void;
   hint?: ReactNode;
+  /** The one choice there is where nothing else narrows it down. */
+  pick?: ReactNode;
   filters?: ReactNode;
   /** How much shows. */
   size?: string;
@@ -82,6 +85,7 @@ export function IssuesHead({
       {(hint || filters || size) && (
         <div className="issues-hint">
           {filters}
+          {pick}
           {hint && <p>{hint}</p>}
           <p className="issues-size">
             <span role="status">{size}</span>

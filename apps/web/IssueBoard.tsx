@@ -10,7 +10,7 @@ import {
 } from "../../packages/core/issuesBoard";
 import { type Listed, stageOf, whoWords } from "../../packages/core/issuesPage";
 import { focusRow } from "./focusRow";
-import { IssueNotes, type Opens, PickIssue } from "./IssueList";
+import { EpicName, IssueNotes, type Opens, PickIssue } from "./IssueList";
 import { IssueSign } from "./IssueSign";
 import { MoreMenu } from "./MoreMenu";
 import { Config } from "./Settings";
@@ -37,6 +37,7 @@ export function IssueBoard({
   toFresh,
   today,
   asks,
+  epic,
   ...opens
 }: {
   board: Board;
@@ -62,6 +63,8 @@ export function IssueBoard({
   today: string;
   /** What agents' sessions ask of the owner, by row. */
   asks: ReadonlyMap<string, string>;
+  /** The epic that everything here is in, as the filters have it. */
+  epic: string;
 } & Opens) {
   const { stages } = useContext(Config);
   const [over, setOver] = useState<string>();
@@ -192,6 +195,7 @@ export function IssueBoard({
                           <ProjectDot id={row.project.id} /> <bdi>{row.project.title}</bdi>
                         </span>
                       )}
+                      <EpicName row={row} of={epic} />
                       {row.who && <bdi className="issue-who">{whoWords(row.who)}</bdi>}
                     </p>
                   </li>

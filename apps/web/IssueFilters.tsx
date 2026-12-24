@@ -2,8 +2,10 @@ import { ChevronDown, X } from "lucide-react";
 import { type FormEvent, useContext, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
+import type { Choice } from "../../packages/core/choice";
 import {
   boardType,
+  epicChoices,
   type Filters,
   isEpicType,
   isFiltered,
@@ -38,6 +40,7 @@ const sorts: { id: `${Sort["by"]}:${boolean}`; name: string }[] = [
 /** What narrows the list and the board down, in one line, and the views the owner saved (W21, B133). */
 export function IssueFilters({
   projects,
+  choice,
   board,
   filters,
   set,
@@ -47,6 +50,7 @@ export function IssueFilters({
   use,
 }: {
   projects: Project[];
+  choice: Choice;
   /** The board has a column for each status, and no ideas. */
   board: boolean;
   filters: Filters;
@@ -140,6 +144,7 @@ export function IssueFilters({
         ))}
         {gone && <option value={gone}>{gone.slice(gone.indexOf(":") + 1)}</option>}
       </select>
+      <EpicFilter {...{ projects, choice, filters, set }} />
       <input
         ref={words}
         type="search"
@@ -181,8 +186,56 @@ export function IssueFilters({
           Clear filters
         </button>
       )}
-      <Saved now={{ tab: board ? "board" : "list", filters, sort, steps }} use={use} />
+      <Saved now={{ tab: board ? "board" : "list", filters, sort, steps }} {...{ projects, use }} />
     </search>
+  );
+}
+/** Which epic the issues are of. It is there once a project has one, and holds for the backlog too. */
+export function EpicFilter({
+  projects,
+  choice,
+  filters,
+  set,
+}: {
+  projects: Project[];
+  choice: Choice;
+  filters: Filters;
+  set: (filters: Filters) => void;
+}) {
+  const { lanes } = useContext(Config);
+  const { epic } = filters;
+  const choices = useMemo(
+    () => epicChoices(projects, choice, epic, lanes),
+    [projects, choice, epic, lanes],
+  );
+  if (!choices.length && epic === "any") return null;
+  const gone =
+    !["any", "none"].includes(epic) &&
+    !choices.some(({ epics }) => epics.some(({ id }) => id === epic));
+  const options = (epics: { id: string; title: string }[]) =>
+    epics.map(({ id, title }) => (
+      <option key={id} value={id}>
+        {title}
+      </option>
+    ));
+  return (
+    <select
+      className="issue-of-epic"
+      aria-label="Epic"
+      value={epic}
+      onChange={(e) => set({ ...filters, epic: e.target.value })}
+    >
+      <option value="any">Any epic</option>
+      <option value="none">No epic</option>
+      {(choice.size || projects.length) > 1
+        ? choices.map(({ project, epics }) => (
+            <optgroup key={project.id} label={project.title}>
+              {options(epics)}
+            </optgroup>
+          ))
+        : options(choices.flatMap(({ epics }) => epics))}
+      {gone && <option value={epic}>An epic that's gone</option>}
+    </select>
   );
 }
 
@@ -195,7 +248,15 @@ function stored() {
   }
 }
 /** The views the owner saved under a name. This window keeps them, and never the store. */
-function Saved({ now, use }: { now: Omit<SavedIssues, "name">; use: (view: SavedIssues) => void }) {
+function Saved({
+  now,
+  projects,
+  use,
+}: {
+  now: Omit<SavedIssues, "name">;
+  projects: Project[];
+  use: (view: SavedIssues) => void;
+}) {
   const prefs = useContext(Config);
   const [views, setViews] = useState(stored);
   const [name, type] = useState("");
@@ -241,7 +302,7 @@ function Saved({ now, use }: { now: Omit<SavedIssues, "name">; use: (view: Saved
                   type="button"
                   onClick={() =>
                     list.pick(() => {
-                      const { view: there, gone = "" } = openSaved(view, prefs);
+                      const { view: there, gone = "" } = openSaved(view, prefs, projects);
                       say(gone);
                       use(there);
                     })

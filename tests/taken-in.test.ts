@@ -514,6 +514,7 @@ test("the list of issues says what is new, kept for later or dropped (B64, B133)
     several: false,
     box: { current: null },
     asks: new Map(),
+    epic: "any",
   };
   const rows = renderToStaticMarkup(createElement(IssueList, props)).split("<tr").slice(2);
   const says = (s: State) => {

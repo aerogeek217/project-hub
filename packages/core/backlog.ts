@@ -8,7 +8,14 @@ import { awaitingDecision, bucket, counted } from "./focus";
 import { groomedRows, orderWith } from "./groom";
 import { owner } from "./issuePanel";
 import { leftWords } from "./issuesBoard";
-import { type IssueRow, issueRows, type Listed, waitsForText } from "./issuesPage";
+import {
+  type Filters,
+  type IssueRow,
+  issueRows,
+  type Listed,
+  ofEpic,
+  waitsForText,
+} from "./issuesPage";
 import { planWaits } from "./levels";
 import { type Bar, barsOn, byPriority, inactiveStatuses, plannedWork, rankBy } from "./next";
 import { listed } from "./requests";
@@ -29,6 +36,8 @@ export type BacklogGroup = {
   /** The first of them, and the IDs of all, in the order agents take them. */
   rows: Listed[];
   ids: readonly string[];
+  /** The number each has in the backlog of the project, while only those of one epic show. */
+  at?: ReadonlyMap<string, number>;
   /**
    * How many there are now, the project as it was when all this was put in its place, and which of
    * those above are still in the backlog, once that isn't all of them.
@@ -46,6 +55,8 @@ export type BacklogInput = {
   choice: Choice;
   priorities: readonly Definition[];
   statuses: readonly Definition[];
+  /** Of the filters of the list only the epic holds here. */
+  filters?: Pick<Filters, "epic">;
   /** What the owner has just moved, by project, while Hub saves it. */
   doing: ReadonlyMap<string, readonly string[]>;
   /** How many rows of a project show, where the owner asked for more. */
@@ -70,15 +81,22 @@ export function backlogIds(
   return [...first, ...ids.filter((id) => !placed.has(id))];
 }
 export function backlogOf(input: BacklogInput): Backlog {
-  const { projects, choice, priorities, statuses, doing, most, now } = input;
+  const { projects, choice, priorities, statuses, filters, doing, most, now } = input;
+  const epic = filters?.epic ?? "any";
+  const fits = (p: Project, id: string) => {
+    const row = epic === "any" ? undefined : issueRows(p).get(id);
+    return !row || ofEpic(row, epic);
+  };
   const rank = rankBy(priorities);
   const chosen = byPriority(projects, rank).filter((p) => !choice.size || choice.has(p.id));
   const inactive = inactiveStatuses(statuses);
   let others = 0;
   if (choice.size)
-    for (const p of projects) if (!choice.has(p.id)) others += plannedWork(p, rank).length;
+    for (const p of projects)
+      if (!choice.has(p.id)) others += plannedWork(p, rank).filter(({ id }) => fits(p, id)).length;
   const groups = chosen.flatMap((project): BacklogGroup[] => {
-    const ids = backlogIds(project, priorities, doing.get(project.id));
+    const order = backlogIds(project, priorities, doing.get(project.id));
+    const ids = order.filter((id) => fits(project, id));
     const { items, agent } = facts(project);
     const later = [...items.values()].filter(
       (i) =>
@@ -87,10 +105,12 @@ export function backlogOf(input: BacklogInput): Backlog {
         !agent.has(i.id) &&
         bucket(i) === "planned" &&
         i.lane !== "Now" &&
-        i.lane !== "Next",
+        i.lane !== "Next" &&
+        fits(project, i.id),
     );
     // One project says that it has nothing, and among several one shows for what an agent changed.
     const empty = !ids.length && !later.length;
+    if (empty && epic !== "any") return [];
     if (empty && chosen.length > 1 && !groomedRows(project, now).length) return [];
     const still = inactive.has(project.status)
       ? `Agents don't take anything from here while the project is ${display([...statuses], project.status).toLowerCase()}.`
@@ -100,6 +120,7 @@ export function backlogOf(input: BacklogInput): Backlog {
         ...{ project, drawn: project, count: ids.length },
         rows: rowsOf(project, ids.slice(0, most(project.id, chosen.length > 1))),
         ids,
+        ...(epic === "any" ? {} : { at: new Map(order.map((id, i) => [id, i + 1])) }),
         later: rowsOf(
           project,
           later.map(({ id }) => id),
@@ -185,6 +206,12 @@ export const placed = (ids: readonly string[], id: string, before: string | unde
   const at = before === undefined ? others.length : others.indexOf(before);
   return at < 0 ? [...ids] : [...others.slice(0, at), id, ...others.slice(at)];
 };
+/** The one that something comes to stand before when it is put right after another. */
+export function afterThat(ids: readonly string[], id: string, after: string) {
+  const others = ids.filter((one) => one !== id);
+  const at = others.indexOf(after);
+  return at < 0 ? undefined : others[at + 1];
+}
 export const farWords = `Hub keeps the order you set for ${orderMost} issues in each project. Move it further up, or give it a higher priority.`;
 /**
  * Puts one of them at another place, counted among all that can be taken next. All else keeps its

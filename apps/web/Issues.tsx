@@ -38,9 +38,9 @@ import {
 } from "../../packages/core/issuesView";
 import { localDay } from "../../packages/core/work";
 import { focusRow } from "./focusRow";
-import { IssueBacklog, nothingNext } from "./IssueBacklog";
+import { IssueBacklog, nothingNext, nothingOfIt } from "./IssueBacklog";
 import { boardStep, IssueBoard } from "./IssueBoard";
-import { IssueFilters } from "./IssueFilters";
+import { EpicFilter, IssueFilters } from "./IssueFilters";
 import { IssueList } from "./IssueList";
 import type { IssueMoves } from "./IssueMoves";
 import { IssuesHead, type IssuesView, issueViews } from "./IssuesHead";
@@ -233,10 +233,12 @@ function Views({
           backlog &&
           `${several ? "In each project, agents" : "Agents"} start with the first one that's ready. Drag an issue to change the order, or use the arrows.`
         }
+        pick={backlog && <EpicFilter {...{ projects, choice, filters }} set={state.filter} />}
         filters={
           !backlog && (
             <IssueFilters
               projects={projects}
+              choice={choice}
               board={!!board}
               filters={filters}
               set={state.filter}
@@ -336,6 +338,7 @@ function Views({
             now={now}
             today={today}
             asks={asks}
+            epic={filters.epic}
             {...opens}
           />
         ) : (
@@ -370,6 +373,7 @@ function Views({
           toFresh={() => toList(freshFilters(filters))}
           today={today}
           asks={asks}
+          epic={filters.epic}
           {...opens}
         />
       )}
@@ -387,10 +391,17 @@ function Views({
             now={now}
             day={today}
             reach={state.reach}
+            epic={filters.epic}
             {...opens}
           />
         ) : (
-          <p className="issue-none">{projects.length ? nothingNext : noneWords(0, false)}</p>
+          <p className="issue-none">
+            {!projects.length
+              ? noneWords(0, false)
+              : filters.epic === "any"
+                ? nothingNext
+                : nothingOfIt}
+          </p>
         ))}
       {moves.asks && (
         <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />
