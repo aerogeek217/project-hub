@@ -176,7 +176,7 @@ export const discussionResult = z.discriminatedUnion("ok", [
       "full",
       "audience",
     ]),
-    /** Why, in plain words. */
+    /** What is wrong with the owner's own text, in plain words. The window says the rest itself. */
     why: z.string().min(1).max(500).optional(),
   }),
 ]);

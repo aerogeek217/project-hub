@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import {
   type DiscussionInput,
@@ -11,6 +11,7 @@ import { type Discussion, type Share, seenFrom, sharedWith } from "../../package
 import { agentName, quoted } from "../../packages/core/requests";
 import { issuesIn, nameIn } from "../../packages/core/topics";
 import { type Refused, text, useKept, WriteForm } from "./DiscussionForm";
+import { useHere } from "./Requirements";
 import { Config, Options } from "./Settings";
 
 /* What the owner can do with a topic besides answering in it, each a form in the bar (B135). */
@@ -45,19 +46,91 @@ type FormProps = {
   draft: string;
   cancel: () => void;
   send: Send;
+  /** Told of a refusal when the owner has gone on from the form. */
+  missed: (refused: Refused) => void;
 };
+
+type Option = { id: string; name: string };
+/**
+ * What the owner chose from a list whose rows can go, such as a project. It never becomes another
+ * one: when it is gone it stays chosen, `gone` says so, and nothing may be sent for it.
+ */
+function useChoice(key: string, options: readonly Option[], first = "") {
+  const [kept, keep] = useKept<Option | undefined>(key, undefined);
+  const id = kept?.id ?? (options.some((one) => one.id === first) ? first : "");
+  const gone = kept && !options.some((one) => one.id === kept.id) ? kept : undefined;
+  return {
+    id,
+    gone,
+    options: gone ? [...options, gone] : options,
+    choose: (next: string) => keep(options.find((one) => one.id === next)),
+    /** Holds what shows now, since what is typed is meant for it. */
+    pin: () => {
+      const now = options.find((one) => one.id === id);
+      if (!kept && now) keep(now);
+    },
+  };
+}
+/** Such a list, with a line for a choice that is gone. */
+function ChoiceField({
+  label,
+  placeholder,
+  of: { id, options, choose },
+  gone,
+}: {
+  label: string;
+  placeholder?: string;
+  of: ReturnType<typeof useChoice>;
+  gone: string;
+}) {
+  const at = useId();
+  return (
+    <div className="talk-choice">
+      <label>
+        {label}
+        <select
+          // It can't be sent, and pressing the button leads here.
+          ref={(select) => select?.setCustomValidity(gone)}
+          required
+          value={id}
+          onChange={(e) => choose(e.target.value)}
+          aria-describedby={gone ? at : undefined}
+        >
+          {placeholder && (
+            <option value="" disabled>
+              {placeholder}
+            </option>
+          )}
+          {options.map((one) => (
+            <option key={one.id} value={one.id}>
+              {one.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {gone && (
+        <p role="alert" id={at}>
+          {gone}
+        </p>
+      )}
+    </div>
+  );
+}
+const projectOptions = (projects: readonly Project[]) =>
+  projects.map(({ id, title }) => ({ id, name: title }));
+const goneProject = (gone: Option | undefined) =>
+  gone ? `${gone.name} can't be chosen any more. Choose another project, so this can be sent.` : "";
 
 /** What closes a topic is called by what it asked for. */
 export const outcomeName = (d: Discussion) => (d.kind === "decision" ? "Decision" : "Answer");
-export function CloseForm({ d, draft, cancel, send }: FormProps) {
+export function CloseForm({ d, draft, cancel, send, missed }: FormProps) {
   const standing = d.resolution;
   const name = outcomeName(d);
   return (
     <WriteForm
       label={standing ? `Change the ${name.toLowerCase()}` : "Close this topic"}
       button={standing ? `Change the ${name.toLowerCase()}` : "Close topic"}
-      draft={draft}
-      cancel={cancel}
+      {...{ draft, cancel, missed }}
       save={(data, requestId) =>
         send(
           (read) => ({
@@ -108,6 +181,7 @@ export function ReopenForm({
   draft,
   cancel,
   send,
+  missed,
   audience,
   readers,
 }: FormProps & {
@@ -119,8 +193,7 @@ export function ReopenForm({
     <WriteForm
       label="Reopen this topic"
       button="Reopen"
-      draft={draft}
-      cancel={cancel}
+      {...{ draft, cancel, missed }}
       save={(data, requestId) =>
         send(
           (read) => ({
@@ -144,76 +217,121 @@ export function ReopenForm({
 
 /** The projects an issue can be from: the topic's own, and those that take part in it. */
 function useFrom(d: Discussion, home: Project, projects: readonly Project[], draft: string) {
-  const [from, setFrom] = useKept(`${draft}:from`, home.id);
   const there = projects.filter(
     (p) => p.id === home.id || sharedWith(d).some((s) => s.project === p.id),
   );
-  const project = there.find((p) => p.id === from) ?? home;
-  const choice = there.length > 1 && (
-    <label>
-      Project
-      <select value={project.id} onChange={(e) => setFrom(e.target.value)}>
-        {there.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.title}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-  return { project, choice, more: project.id === home.id ? {} : { from: project.id } };
+  const of = useChoice(`${draft}:from`, projectOptions(there), home.id);
+  const gone = of.gone
+    ? `${of.gone.name} doesn't take part in this topic any more. Choose another project.`
+    : "";
+  return {
+    project: there.find((p) => p.id === of.id),
+    /** Why nothing can be sent for the project that is chosen. */
+    gone,
+    choice: of.options.length > 1 && <ChoiceField label="Project" of={of} gone={gone} />,
+    more: of.id === home.id ? {} : { from: of.id },
+  };
 }
 type InProjects = { home: Project; projects: readonly Project[] };
 
-export function LinkForm({ d, draft, cancel, send, home, projects }: FormProps & InProjects) {
-  const { project, choice, more } = useFrom(d, home, projects, draft);
-  const { items, keys } = issuesIn(project);
-  const others = [...items.values()].filter((i) => !d.items.some((x) => x.id === i.id));
+export function LinkForm({
+  d,
+  draft,
+  cancel,
+  send,
+  missed,
+  home,
+  projects,
+}: FormProps & InProjects) {
+  const { project, gone, choice, more } = useFrom(d, home, projects, draft);
+  const { items, keys } = project ? issuesIn(project) : noIssues;
+  const linked = (id: string) => d.items.some((one) => one.id === id);
+  const others = [...items.values()].filter((i) => !linked(i.id));
+  const of = useChoice(
+    `${draft}:item:${project?.id}`,
+    others.map((i) => ({ id: i.id, name: `${keys.get(i.id)} · ${i.title}` })),
+  );
+  const [key = ""] = of.gone?.name.split(" · ") ?? [];
+  const mine = d.items.some((one) => one.id === of.id && one.by.kind === "Owner");
+  const why = !of.gone || mine ? "" : `${key} is linked already. Choose another issue.`;
   return (
     <WriteForm
       label="Link an issue"
       button="Link"
-      draft={draft}
-      cancel={cancel}
-      save={(data, requestId) =>
-        send({ type: "link", item: text(data, "item") }, requestId, { item: undefined, ...more })
+      {...{ draft, cancel, missed }}
+      save={async (_, requestId) =>
+        gone || why || send({ type: "link", item: of.id }, requestId, { item: undefined, ...more })
       }
     >
       {choice}
-      <label>
-        Issue
-        <select name="item" required defaultValue="" key={project.id}>
-          <option value="" disabled>
-            {others.length ? "Choose an issue" : "Every issue is linked already"}
-          </option>
-          {others.map((i) => (
-            <option key={i.id} value={i.id}>
-              {keys.get(i.id)} · {i.title}
-            </option>
-          ))}
-        </select>
-      </label>
+      <ChoiceField
+        label="Issue"
+        placeholder={
+          others.length
+            ? "Choose an issue"
+            : items.size
+              ? "Every issue is linked already"
+              : "This project has no issues yet."
+        }
+        of={of}
+        gone={why}
+      />
     </WriteForm>
   );
 }
+const noIssues: Pick<ReturnType<typeof issuesIn>, "items" | "keys"> = {
+  items: new Map(),
+  keys: new Map(),
+};
 
-export function MakeForm({ d, draft, cancel, send, home, projects }: FormProps & InProjects) {
+export function MakeForm({
+  d,
+  draft,
+  cancel,
+  send,
+  missed,
+  home,
+  projects,
+}: FormProps & InProjects) {
   const prefs = useContext(Config);
-  const { project, choice, more } = useFrom(d, home, projects, draft);
-  const standing = d.resolution;
+  const { project, gone, choice, more } = useFrom(d, home, projects, draft);
+  /** The answer it began with, so that an agent who changes that changes nothing here. */
+  const [standing] = useState(d.resolution);
+  // Another project gets only what it may read, whatever was filled in for the topic's own (PH-14).
+  const reads =
+    project?.id === home.id ? d : project && seenFrom(d, { project: project.id, name: null });
+  const answers = !standing || !!reads?.resolutions.some((r) => r.id === standing.id);
+  /** What the owner wrote over it. Written over what a project can't read, it isn't taken there. */
+  const [typed, setTyped] = useKept<Readonly<Record<string, string>>>(
+    `${draft}:text`,
+    nothingTyped,
+  );
+  const field = (name: string, whole: boolean, filled: string) => {
+    const key = whole ? name : `${name}:${project?.id}`;
+    return {
+      value: typed[key] ?? (whole ? filled : ""),
+      onChange: (e: { target: { value: string } }) => setTyped({ ...typed, [key]: e.target.value }),
+    };
+  };
+  const title = field("title", !!reads, d.subject);
+  const description = field(
+    "description",
+    answers,
+    standing ? clip(`${standing.text}\n\nWhy: ${standing.rationale}`, 8000) : "",
+  );
   return (
     <WriteForm
       label="Make an issue from this"
       button="Make issue"
-      draft={draft}
-      cancel={cancel}
-      save={(data, requestId) => {
+      {...{ draft, cancel, missed }}
+      save={async (data, requestId) => {
+        if (gone || !project) return gone;
         const kind = prefs.kinds.find((k) => k.id === data.get("kind"));
         const item = {
           expectedRevision: project.revision,
           fields: {
-            title: text(data, "title"),
-            description: text(data, "description"),
+            title: title.value,
+            description: description.value,
             kind: (kind?.semantic ?? "Issue") as Item["kind"],
             kindId: kind && kind.id !== kind.semantic ? kind.id : undefined,
             lane: text(data, "lane"),
@@ -225,7 +343,7 @@ export function MakeForm({ d, draft, cancel, send, home, projects }: FormProps &
       {choice}
       <label>
         Title
-        <input name="title" required maxLength={160} defaultValue={d.subject} />
+        <input required maxLength={160} {...title} />
       </label>
       <div className="pair">
         <label>
@@ -243,19 +361,19 @@ export function MakeForm({ d, draft, cancel, send, home, projects }: FormProps &
       </div>
       <label>
         Description
-        <textarea
-          name="description"
-          rows={3}
-          maxLength={8000}
-          defaultValue={
-            standing ? clip(`${standing.text}\n\nWhy: ${standing.rationale}`, 8000) : ""
-          }
-        />
+        <textarea rows={3} maxLength={8000} {...description} />
       </label>
+      {project && !(reads && answers) && (
+        <p className="hint">
+          What agents in <bdi>{project.title}</bdi> can't read of this topic isn't filled in.
+        </p>
+      )}
       <p className="hint">It's linked to this topic. Nobody is asked to start on it yet.</p>
     </WriteForm>
   );
 }
+
+const nothingTyped = {};
 
 const everyone = "Every agent there";
 /** Who one sharing is with: "Air data", or "Nav in Air data". */
@@ -289,6 +407,7 @@ export function ShareForm({
   draft,
   cancel,
   send,
+  missed,
   projects,
   title,
   stop,
@@ -300,6 +419,8 @@ export function ShareForm({
 }) {
   const [one, setOne] = useKept(`${draft}:one`, false);
   const [from, setFrom] = useKept(`${draft}:start`, "");
+  const of = useChoice(`${draft}:project`, projectOptions(projects));
+  const gone = goneProject(of.gone);
   const now = sharedWith(d);
   return (
     <>
@@ -320,13 +441,13 @@ export function ShareForm({
       <WriteForm
         label="Share this topic"
         button="Share"
-        draft={draft}
-        cancel={cancel}
-        save={(data, requestId) =>
+        {...{ draft, cancel, missed }}
+        save={async (data, requestId) =>
+          gone ||
           send(
             (read) => ({
               type: "share",
-              guest: { project: text(data, "project"), name: one ? text(data, "name") : null },
+              guest: { project: of.id, name: one ? text(data, "name") : null },
               from: from === "now" ? null : from,
               seen: read.revision,
             }),
@@ -335,19 +456,7 @@ export function ShareForm({
         }
       >
         <div className="pair">
-          <label>
-            Project
-            <select name="project" required defaultValue="">
-              <option value="" disabled>
-                Choose a project
-              </option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ChoiceField label="Project" placeholder="Choose a project" of={of} gone={gone} />
           <label>
             Who there
             <select value={one ? "one" : ""} onChange={(e) => setOne(e.target.value === "one")}>
@@ -388,37 +497,53 @@ export function ShareForm({
   );
 }
 
+type Made = { id: string; subject: string; project: string };
 /** A new topic, in the place of the one that was open. */
 export function NewTopic({
   draft,
   projects,
-  start: first,
+  start,
   agents,
+  reaches,
   write,
   opened,
+  started,
   cancel,
+  missed,
 }: {
   draft: string;
   projects: readonly Project[];
-  /** The project it is for, unless the owner chooses another. */
+  /** The project it is for, until the owner chooses another or begins to write. */
   start: string | undefined;
   /** The agents Hub knows in a project. */
   agents: (project: string) => readonly string[];
+  /** Whether an agent has access to a project now. */
+  reaches: (agent: string, project: string) => boolean;
   write: (project: string, command: Omit<Command, "projectId">) => Promise<Refused | undefined>;
-  opened: (id: string, project: string) => void;
+  opened: (topic: Made) => void;
+  /** The same when the owner has gone on by then. */
+  started: (topic: Made) => void;
   cancel: () => void;
+  /** Told of a refusal when the owner has gone on, with the title they gave it. */
+  missed: (refused: Refused, subject: string, project: string) => void;
 }) {
-  const [chosen, setChosen] = useKept(`${draft}:project`, first ?? "");
   const [only, ...rest] = projects;
-  const project = !rest.length
-    ? (only?.id ?? "")
-    : projects.some((p) => p.id === chosen)
-      ? chosen
-      : "";
-  const there = project ? agents(project) : [];
+  const of = useChoice(
+    `${draft}:project`,
+    projectOptions(projects),
+    rest.length ? start : only?.id,
+  );
+  const gone = goneProject(of.gone);
+  const project = of.id;
   /** Nobody, somebody who is named below, or `@` with an agent of the project. */
-  const [asked, setTo] = useKept(`${draft}:to`, "");
-  const to = asked.startsWith("@") && !there.includes(asked.slice(1)) ? "" : asked;
+  const [to, setTo] = useKept(`${draft}:to`, "");
+  const known = project ? agents(project) : [];
+  // Who was chosen stays, whoever has access by now.
+  const chosen = to.startsWith("@") ? to.slice(1) : undefined;
+  const there = chosen === undefined || known.includes(chosen) ? known : [...known, chosen];
+  const apart = chosen !== undefined && project && !gone && !reaches(chosen, project);
+  const subject = useRef("");
+  const here = useHere();
   return (
     <>
       <h2 tabIndex={-1}>New topic</h2>
@@ -427,7 +552,12 @@ export function NewTopic({
         button="Start topic"
         draft={draft}
         cancel={cancel}
+        // It is meant for the project it was written for, whatever is chosen above later.
+        typed={of.pin}
+        missed={(refused) => missed(refused, subject.current, project)}
         save={async (data, requestId) => {
+          if (gone) return gone;
+          subject.current = text(data, "subject");
           const name = text(data, "name");
           const kind = text(data, "kind");
           const action: DiscussionInput = {
@@ -443,24 +573,14 @@ export function NewTopic({
             audience: "project",
           };
           const refused = await write(project, { requestId, discussion: null, action });
-          if (!refused) opened(requestId, project);
-          return refused;
+          if (refused) return refused;
+          const made = { id: requestId, subject: subject.current, project };
+          (here.current ? opened : started)(made);
+          return undefined;
         }}
       >
-        {rest.length > 0 && (
-          <label>
-            Project
-            <select required value={project} onChange={(e) => setChosen(e.target.value)}>
-              <option value="" disabled>
-                Choose a project
-              </option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title}
-                </option>
-              ))}
-            </select>
-          </label>
+        {of.options.length > 1 && (
+          <ChoiceField label="Project" placeholder="Choose a project" of={of} gone={gone} />
         )}
         <div className="pair">
           <label>
@@ -485,6 +605,13 @@ export function NewTopic({
             </select>
           </label>
         </div>
+        {apart && (
+          <p className="hint" role="status">
+            <bdi>{agentName(chosen)}</bdi> has no access to{" "}
+            <bdi>{projects.find((p) => p.id === project)?.title}</bdi> now. You can still send this,
+            and it'll be there to read once that agent has access.
+          </p>
+        )}
         {(to === "Agent" || to === "Human") && (
           <label>
             {to === "Agent" ? "Agent's name" : "Their name"}

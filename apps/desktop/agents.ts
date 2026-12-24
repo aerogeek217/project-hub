@@ -318,6 +318,7 @@ export class Sessions {
   private running = new Map<Activity, string>();
   private recent: Activity[] = [];
   private changes = 0;
+  private changedIn = new Map<string, number>();
   private paused = false;
   private lastPause?: AgentPause;
   constructor(
@@ -340,6 +341,7 @@ export class Sessions {
       grants: this.infos(),
       events: [...this.running.keys(), ...this.recent],
       changes: this.changes,
+      changedIn: Object.fromEntries(this.changedIn),
       paused: this.paused,
       ...(this.lastPause ? { pause: this.lastPause } : {}),
       ...(this.workflow
@@ -350,6 +352,10 @@ export class Sessions {
           }
         : {}),
     };
+  }
+  /** An agent changed something, in that project as far as it names one. */
+  private changed(project: unknown) {
+    this.changedIn.set(typeof project === "string" ? project : "", ++this.changes);
   }
   /** Whether any agent with full access is connected, so that finished work can wait for one (B63). */
   coordinator() {
@@ -549,7 +555,7 @@ export class Sessions {
         const send = (found?: Pictures) => {
           const reply = dispatch(this.db, grant, issued, found, reach);
           if (!reply.ok) fail(field(reply, "reason"));
-          else if (!reads.has(operation)) this.changes++;
+          else if (!reads.has(operation)) this.changed(projectId);
           if (operation === "standard" && reply.ok && this.links?.() === false)
             Object.assign(reply, { standard: guideWithoutLinks });
           if ((operation === "standard" || operation === "queue") && reply.ok)
@@ -719,7 +725,7 @@ export class Sessions {
         !["planning", "usage", "cover", "checkLocations", "backup", "draft"].includes(method) &&
         !(method === "preferences" && value === undefined)
       )
-        this.changes++;
+        this.changed(target ?? field(field(result, "project"), "id"));
       const cmd = method === "work" ? workCommand.parse(data) : undefined;
       const touched =
         cmd && "id" in cmd.action && typeof cmd.action.id === "string"

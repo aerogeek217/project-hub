@@ -4,6 +4,7 @@ import { bar, pane, row, title, waits } from "./fixtures/inbox";
 import {
   note,
   openTopic,
+  people,
   pick,
   pickFor,
   reply,
@@ -70,9 +71,8 @@ test("the topics of all projects are listed, the last written first, and one is 
   await expect(topicRow(page, /Which map/)).not.toContainText("1 new.");
   await topicRow(page, /Which bus/).click();
   await expect(heading(page)).toHaveText("Which bus?");
-  await expect(topic(page).locator("header")).toContainText(
-    "Radio · App · Nobody has answered yet",
-  );
+  await expect(topic(page).locator("header")).toContainText("Radio · Nobody has answered yet");
+  await expect(people(page)).toHaveText("App");
   await expect(said(page, 1)).toContainText("App just now · Opus 5.6");
   await expect(note(page)).toContainText("Every agent in Radio can read this.");
   await unread(page, 0);
@@ -237,7 +237,7 @@ test("search and the two choices find a topic, and Back brings them back as they
   await topicRow(page, /Which bus/).click();
   await expect(said(page, 2)).toHaveAttribute("data-target", "true");
   await search.fill("nothing like it");
-  await expect(view(page)).toContainText("No topic matches.");
+  await expect(view(page)).toContainText("No topics match.");
   await expect(heading(page)).toHaveText("Which bus?");
   await view(page).getByRole("button", { name: "Show all topics" }).click();
   await expect(search).toBeFocused();

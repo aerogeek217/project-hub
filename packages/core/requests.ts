@@ -721,8 +721,13 @@ export const isOwner = (name: string) => {
   const read = spelled(name);
   return ownerNames.has(read) || read.split(" ").includes("owner");
 };
-/** An agent's name as the owner reads it. One that calls itself what the owner is called says so. */
-export const agentName = (name: string) => (isOwner(name) ? `${name} (agent)` : name);
+const notNames = new Set(["hub", "project hub", "me", "myself", "i"]);
+/** A name that reads as the owner or as Hub itself in what Hub says, whoever goes by it. */
+const misleads = (name: string) => isOwner(name) || notNames.has(spelled(name));
+/** An agent's name as the owner reads it. One that is called what the owner or Hub is says so. */
+export const agentName = (name: string) => (misleads(name) ? `${name} (agent)` : name);
+/** The same for a person an agent or the owner named. */
+export const personName = (name: string) => (misleads(name) ? `${name} (person)` : name);
 const notHelpers = new Set(["i", "self"]);
 /** Words that mean Hub, the owner, an agent that coordinates or the reader, anywhere in a name. */
 const notInNames = new Set(["hub", "owner", "coordinator", "you", "me", "myself"]);

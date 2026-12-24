@@ -1,9 +1,14 @@
 import { Ellipsis } from "lucide-react";
-import { memo, type ReactNode, useContext, useId, useState } from "react";
+import { Fragment, memo, type ReactNode, useContext, useId, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Voice } from "../../packages/contracts/discussions";
 import type { MessageDelivery } from "../../packages/core/discussionInbox";
-import { type Discussion, type Message, messageLinks } from "../../packages/core/discussions";
+import {
+  type Discussion,
+  type Message,
+  messageLinks,
+  type Resolution,
+} from "../../packages/core/discussions";
 import { agentName, quoted } from "../../packages/core/requests";
 import { issuesIn, nameIn, type Said } from "../../packages/core/topics";
 import { KeyText } from "./KeyText";
@@ -17,30 +22,48 @@ import { usePopup } from "./usePopup";
 export const names = (list: readonly string[]) =>
   list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
 
-/** How far a message got. That it was delivered doesn't mean that anyone is there (PH-15). */
-export function reachOf(m: Message, far: readonly MessageDelivery[], title: Title) {
+type To = Exclude<MessageDelivery["to"], { kind: "Owner" }>;
+/**
+ * How far a message got. That it was delivered doesn't mean that anyone is there (PH-15). `silent`
+ * says of one with access whether Hub hasn't heard from it for hours.
+ */
+export function reachOf(
+  m: Message,
+  far: readonly MessageDelivery[],
+  title: Title,
+  silent: (to: To) => boolean = () => false,
+) {
   const who = ({ to }: MessageDelivery) =>
     to.kind === "Owner" ? "" : agentName(to.name) + (to.project ? ` in ${title(to.project)}` : "");
   const of = (state: MessageDelivery["state"]) =>
     far.filter((one) => one.state === state && one.to.kind !== "Owner").map(who);
   const seen = m.acknowledged.map((by) => (by.kind === "Owner" ? "you" : nameIn(by)));
   const read = [...new Set([...seen, ...of("acknowledged")])];
-  return { read, delivered: of("delivered"), waiting: of("queued"), away: of("unavailable") };
+  const waits = (quiet: boolean) =>
+    far
+      .filter(({ to, state }) => state === "queued" && to.kind !== "Owner" && silent(to) === quiet)
+      .map(who);
+  return {
+    ...{ read, delivered: of("delivered"), away: of("unavailable") },
+    ...{ waiting: waits(false), silent: waits(true) },
+  };
 }
 type Reach = ReturnType<typeof reachOf>;
 const readWords = ({ read, delivered }: Reach) => [
   ...(read.length ? [`Read by ${names(read)}`] : []),
   ...(delivered.length ? [`Delivered to ${names(delivered)}`] : []),
 ];
-/** "Systems hasn't seen this yet, and App isn't connected." */
-function awayWords({ waiting, away }: Reach) {
+/** "Systems hasn't seen this yet, and App isn't connected." Only one without access isn't connected. */
+function awayWords({ waiting, silent, away }: Reach) {
+  const say = (who: readonly string[], one: string, more: string) =>
+    who.length ? [`${names(who)} ${who.length > 1 ? more : one}`] : [];
   const parts = [
-    ...(waiting.length
-      ? [`${names(waiting)} ${waiting.length > 1 ? "haven't" : "hasn't"} seen this yet`]
-      : []),
-    ...(away.length ? [`${names(away)} ${away.length > 1 ? "aren't" : "isn't"} connected`] : []),
+    ...say(waiting, "hasn't seen this yet", "haven't seen this yet"),
+    ...say(silent, "will see it when it next asks Hub", "will see it when they next ask Hub"),
+    ...say(away, "isn't connected", "aren't connected"),
   ];
-  return parts.length ? [`${parts.join(", and ")}.`] : [];
+  const last = parts.pop();
+  return last ? [`${parts.length ? `${parts.join(", ")}, and ` : ""}${last}.`] : [];
 }
 
 export type OpenMessage = (topic: string, message: string) => void;
@@ -49,11 +72,51 @@ export type Live = {
   find: (topic: string, message: string) => { d: Discussion; m: Message } | undefined;
   open: OpenMessage;
 };
+/** A message of the topic by its number, as in "see #28". */
+const numbered = /(?<![\w/#&])#(\d{1,4})(?![\w-])/g;
+/** Text in which the numbers of messages that are there lead to them, and issue numbers to issues. */
+function Numbers({ text, d, show }: { text: string; d: Discussion; show: Acts["show"] }) {
+  const parts: ReactNode[] = [];
+  let from = 0;
+  for (const link of text.matchAll(numbered)) {
+    const m = d.messages.find((one) => one.number === Number(link[1]));
+    if (!m) continue;
+    parts.push(
+      <KeyText key={`before:${link.index}`} text={text.slice(from, link.index)} />,
+      <button
+        key={link.index}
+        type="button"
+        className="text-link talk-number"
+        title={
+          m.by.kind === "Owner"
+            ? `Message ${m.number}, from you`
+            : `Message ${m.number}, from ${nameIn(m.by)}`
+        }
+        onClick={() => show(m.id)}
+      >
+        {link[0]}
+      </button>,
+    );
+    from = link.index + link[0].length;
+  }
+  return (
+    <>
+      {parts}
+      <KeyText text={text.slice(from)} />
+    </>
+  );
+}
 /**
- * A message as written. A link to another message opens it, and so does an issue number (B127).
- * Nothing else is live.
+ * A message as written. A link to another message or its number opens it, and an issue number opens
+ * the issue (B127). Nothing else is live.
  */
-function Text({ text, find, open }: Live & { text: string }) {
+function Text({
+  text,
+  find,
+  open,
+  before,
+  ...numbers
+}: Live & { text: string; before?: ReactNode; d: Discussion; show: Acts["show"] }) {
   const parts: ReactNode[] = [];
   let from = 0;
   for (const link of messageLinks(text)) {
@@ -61,7 +124,7 @@ function Text({ text, find, open }: Live & { text: string }) {
     if (!at) continue;
     const whose = at.m.by.kind === "Owner" ? "Your message" : `Message from ${nameIn(at.m.by)}`;
     parts.push(
-      <KeyText key={`before:${link.at}`} text={text.slice(from, link.at)} />,
+      <Numbers key={`before:${link.at}`} text={text.slice(from, link.at)} {...numbers} />,
       <button
         key={link.at}
         type="button"
@@ -76,8 +139,9 @@ function Text({ text, find, open }: Live & { text: string }) {
   }
   return (
     <p className="talk-text">
+      {before}
       {parts}
-      <KeyText text={text.slice(from)} />
+      <Numbers text={text.slice(from)} {...numbers} />
     </p>
   );
 }
@@ -93,10 +157,11 @@ type RowProps<Is extends Said["is"]> = {
   fresh: boolean;
 };
 /** Who wrote something, with the project when that is another one than the topic's. */
-function Who({ by, title }: { by: Voice; title: Title }) {
+/** `amid` is for the middle of a sentence. */
+function Who({ by, title, amid }: { by: Voice; title: Title; amid?: true }) {
   return (
     <>
-      <bdi>{nameIn(by)}</bdi>
+      <bdi>{amid && by.kind === "Owner" ? "you" : nameIn(by)}</bdi>
       {by.kind === "Agent" && by.project && (
         <>
           {" "}
@@ -106,8 +171,8 @@ function Who({ by, title }: { by: Voice; title: Title }) {
     </>
   );
 }
-const When = ({ at, now }: { at: string; now: number }) => (
-  <time dateTime={at} title={moment(at)}>
+const When = ({ at, now, number }: { at: string; now: number; number?: number }) => (
+  <time dateTime={at} title={number ? `Message ${number} · ${moment(at)}` : moment(at)}>
     {agoFrom(Date.parse(at), now)}
   </time>
 );
@@ -178,7 +243,7 @@ const MessageRow = memo(function MessageRow({
               <Who by={by} title={title} />
             </b>{" "}
             <small>
-              <When at={m.at} now={now} />
+              <When at={m.at} now={now} number={m.number} />
               {[model, far].map(
                 (words) =>
                   words && (
@@ -196,7 +261,7 @@ const MessageRow = memo(function MessageRow({
               To {to.by.kind === "Owner" ? "you" : nameIn(to.by)}: <bdi>{quoted(to.body, 80)}</bdi>
             </button>
           )}
-          <Text text={m.body} {...live} />
+          <Text text={m.body} {...{ ...live, d }} show={acts.show} />
           {m.answer && d.kind !== "update" && (
             <small>Meant as the {outcomeName(d).toLowerCase()}</small>
           )}
@@ -227,7 +292,7 @@ const MessageRow = memo(function MessageRow({
               {open && (
                 <>
                   <p>
-                    {moment(m.at)}
+                    Message {m.number} · {moment(m.at)}
                     {got &&
                       [...readWords(got), ...awayWords(got)].map((words) => (
                         <span key={words}>{words}</span>
@@ -259,14 +324,22 @@ function Outcome({
   live,
   model,
   fresh,
+  target,
   show,
-}: RowProps<"closed"> & { show: (id: string) => void }) {
+}: RowProps<"closed"> & { target: boolean; show: Acts["show"] }) {
+  const text = { ...live, d, show };
   return (
-    <li className="talk-outcome" data-entry={id} data-ended={!!outcome.ended} tabIndex={-1}>
+    <li
+      className="talk-outcome"
+      data-entry={id}
+      data-ended={!!outcome.ended}
+      data-target={target || undefined}
+      tabIndex={-1}
+    >
       <p className="talk-by">
         <b>{outcomeName(d)}</b>{" "}
         <small>
-          {changed ? "Changed" : "Closed"} by <Who by={by} title={title} />
+          {changed ? "Changed" : "Closed"} by <Who by={by} title={title} amid />
           {model && (
             <>
               {" · "}
@@ -278,36 +351,129 @@ function Outcome({
         </small>
         {fresh && <em>New</em>}
       </p>
-      <Text text={outcome.text} {...live} />
+      <Text text={outcome.text} {...text} />
       <p className="talk-why">Why</p>
-      <Text text={outcome.rationale} {...live} />
-      {from && (
-        <button type="button" className="text-link talk-to" onClick={() => show(from.id)}>
-          Taken from {from.by.kind === "Owner" ? "your message" : `${nameIn(from.by)}'s message`}:{" "}
-          <bdi>{quoted(from.body, 80)}</bdi>
-        </button>
-      )}
+      <Text text={outcome.rationale} {...text} />
+      {from && <TakenFrom from={from} show={show} />}
     </li>
+  );
+}
+const TakenFrom = ({ from, show }: { from: Message; show: Acts["show"] }) => (
+  <button type="button" className="text-link talk-to" onClick={() => show(from.id)}>
+    Taken from {from.by.kind === "Owner" ? "your message" : `${nameIn(from.by)}'s message`}:{" "}
+    <bdi>{quoted(from.body, 80)}</bdi>
+  </button>
+);
+
+type InProjects = {
+  projects: readonly Project[];
+  home: Project;
+  openItem: (p: Project, item: string) => void;
+};
+/** So many linked issues are named at once. */
+const issuesNamed = 3;
+/**
+ * The answer a closed topic has, over all that led to it: what it is, why, who gave it and which
+ * message it came from, with the issues the topic is linked to.
+ */
+export function Standing({
+  outcome,
+  d,
+  now,
+  title,
+  live,
+  show,
+  projects,
+  home,
+  openItem,
+}: {
+  outcome: Resolution;
+  d: Discussion;
+  now: number;
+  title: Title;
+  live: Live;
+  show: Acts["show"];
+} & InProjects) {
+  const [all, setAll] = useState(false);
+  const name = outcomeName(d);
+  const from = d.messages.find((m) => m.id === outcome.answer);
+  const text = { ...live, d, show };
+  const linked = d.items.flatMap((one) => {
+    const p = projects.find((p) => p.id === (one.project ?? home.id));
+    const { items, keys } = p ? issuesIn(p) : {};
+    const item = items?.get(one.id);
+    return p && item ? [{ p, item, key: keys?.get(item.id) }] : [];
+  });
+  const shown = all || linked.length <= issuesNamed ? linked : linked.slice(0, issuesNamed);
+  const more = linked.length - shown.length;
+  return (
+    <section className="talk-stands" aria-label={name} data-ended={!!outcome.ended}>
+      <p className="talk-by">
+        <b>
+          {outcome.ended
+            ? `The ${name.toLowerCase()} until ${outcome.ended.how === "reopened" ? "this was reopened" : "it was changed"}`
+            : name}
+        </b>{" "}
+        <small>
+          Closed by <Who by={outcome.by} title={title} amid /> · <When at={outcome.at} now={now} />
+        </small>
+      </p>
+      <Text text={outcome.text} {...text} />
+      <Text text={outcome.rationale} before={<b>Why: </b>} {...text} />
+      {from && <TakenFrom from={from} show={show} />}
+      {linked.length > 0 && (
+        <p className="talk-issues">
+          {linked.length === 1 ? "Issue: " : "Issues: "}
+          {shown.map(({ p, item, key }, i) => (
+            <Fragment key={item.id}>
+              {i > 0 && (i === shown.length - 1 && !more ? " and " : ", ")}
+              <button
+                type="button"
+                className="text-link"
+                title={item.title}
+                data-nav={`stands-issue:${item.id}`}
+                onClick={() => openItem(p, item.id)}
+              >
+                {key}
+                <span className="sr-only"> · {item.title}</span>
+              </button>
+            </Fragment>
+          ))}
+          {more > 0 && (
+            <>
+              {" and "}
+              <button type="button" className="text-link" onClick={() => setAll(true)}>
+                {more} more
+              </button>
+            </>
+          )}
+        </p>
+      )}
+    </section>
   );
 }
 
 /** What was done in a topic and isn't something to read: one line. */
 function Deed({
   one,
+  d,
   now,
   title,
   live,
   projects,
   home,
   openItem,
-}: RowProps<Exclude<Said["is"], "message" | "closed">> & {
-  projects: readonly Project[];
-  home: Project;
-  openItem: (p: Project, item: string) => void;
-}) {
+  show,
+}: RowProps<Exclude<Said["is"], "message">> & InProjects & { show: Acts["show"] }) {
   const { stages } = useContext(Config);
   const words = () => {
     switch (one.is) {
+      case "closed": {
+        const name = outcomeName(d).toLowerCase();
+        return one.changed
+          ? `changed the ${name} to the one at the top`
+          : `closed this topic with the ${name} at the top`;
+      }
       case "reopened":
         return "reopened this topic";
       case "shared":
@@ -329,7 +495,8 @@ function Deed({
         const { items, keys } = p ? issuesIn(p) : {};
         const item = items?.get(one.item);
         const made = one.is === "made";
-        if (!p || !item) return `${made ? "made" : "linked"} an issue that isn't in Hub any more`;
+        // It can be gone, or so new that this window doesn't have it yet.
+        if (!p || !item) return `${made ? "made" : "linked"} an issue Hub can't show right now`;
         return (
           <>
             {made ? "made an issue from this topic:" : "linked"}{" "}
@@ -357,7 +524,7 @@ function Deed({
           <When at={one.at} now={now} />
         </small>
       </div>
-      {one.is === "reopened" && <Text text={one.reason} {...live} />}
+      {one.is === "reopened" && <Text text={one.reason} {...{ ...live, d, show }} />}
     </li>
   );
 }
@@ -373,6 +540,7 @@ export const Flow = memo(function Flow({
   modelOf,
   fresh,
   target,
+  above,
   reach,
   acts,
   ...deeds
@@ -388,13 +556,12 @@ export const Flow = memo(function Flow({
   fresh: ReadonlySet<string>;
   /** The message that something led to. */
   target: string | undefined;
+  /** The answer that shows over the messages, so that one line is enough of it here. */
+  above: string | undefined;
   /** As `acts` has it, but another one when something got further. */
   reach: Acts["reach"];
   acts: Acts;
-  projects: readonly Project[];
-  home: Project;
-  openItem: (p: Project, item: string) => void;
-}) {
+} & InProjects) {
   return (
     <ol className="talk-flow" aria-labelledby={labelledBy}>
       {flow.map((one) => {
@@ -414,9 +581,12 @@ export const Flow = memo(function Flow({
             />
           );
         }
-        if (one.is === "closed")
-          return <Outcome key={one.id} {...{ ...props, one, live }} show={acts.show} />;
-        return <Deed key={one.id} {...{ ...props, one, live, ...deeds }} />;
+        const { show } = acts;
+        if (one.is === "closed" && one.id !== above)
+          return (
+            <Outcome key={one.id} {...{ ...props, one, live, show }} target={one.id === target} />
+          );
+        return <Deed key={one.id} {...{ ...props, one, live, show, ...deeds }} />;
       })}
     </ol>
   );

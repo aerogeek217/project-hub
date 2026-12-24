@@ -32,6 +32,7 @@ import {
   nameIn,
   namesFor,
   newIn,
+  peopleIn,
   peopleWords,
   saidIn,
   standsWords,
@@ -52,6 +53,7 @@ import {
   WriteForm,
 } from "./DiscussionForm";
 import { firstClick } from "./press";
+import { useHere } from "./Requirements";
 import { ProjectDot } from "./TopBar";
 import {
   CloseForm,
@@ -67,17 +69,27 @@ import {
   type Title,
   type Write,
 } from "./TopicForms";
-import { type Acts, Flow, type Live, names, type OpenMessage, reachOf } from "./TopicSaid";
+import {
+  type Acts,
+  Flow,
+  type Live,
+  names,
+  type OpenMessage,
+  reachOf,
+  Standing,
+} from "./TopicSaid";
 import { useSame } from "./useCrew";
 import { usePopup } from "./usePopup";
 import { showEntry, useSight } from "./useSight";
-import type { Topics } from "./useTopics";
+import type { TopicNote, Topics } from "./useTopics";
 
 /*
  * One topic of Messages (B135, PH-12 to PH-15): what was said and done in it, oldest first, and the
  * reply at the bottom. Agents' text is shown as it was written, never run.
  */
 
+/** What in a form can be typed in or chosen. */
+const fields = "input,select,textarea";
 /** Where the unsent reply to a topic is kept. */
 const replyIn = (topic: string) => `${topic}:reply`;
 const readNow = (d: Discussion): HasRead => ({
@@ -127,8 +139,8 @@ type TopicPaneProps = {
   projects: readonly Project[];
   /** What agents said of themselves, such as their model (B130). */
   told: readonly Told[];
-  /** Who is connected, and to which project. */
-  grants: readonly { name: string; scope?: { projectId: string } | undefined }[];
+  /** Who has access, and to which project. Hub has `heard` from some of them lately. */
+  grants: readonly Grant[];
   /** What in this topic waits for the owner. */
   waiting: readonly Waiting[];
   aim: Aim | undefined;
@@ -138,7 +150,19 @@ type TopicPaneProps = {
   update: (p: Project) => void;
   openItem: (p: Project, item: string) => void;
   openMessage: OpenMessage;
+  /** What Hub said of this topic when the owner was elsewhere, as this opened. */
+  note: TopicNote | undefined;
+  /** Says what came of something once the owner has gone on from this topic. */
+  tell: (note: TopicNote) => void;
 };
+export type Grant = {
+  name: string;
+  scope?: { projectId: string } | undefined;
+  heard?: readonly string[] | undefined;
+};
+/** The access an agent has to a project now. */
+export const accessOf = (grants: readonly Grant[], name: string, project: string) =>
+  grants.filter((g) => fold(g.name) === fold(name) && (!g.scope || g.scope.projectId === project));
 
 export function TopicPane({
   topic,
@@ -154,8 +178,11 @@ export function TopicPane({
   update,
   openItem,
   openMessage,
+  note,
+  tell,
 }: TopicPaneProps) {
   const { d, project: home } = topic;
+  const here = useHere();
   const base = useId();
   const pane = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -176,7 +203,10 @@ export function TopicPane({
   });
 
   // It opens at the message that was named, else at the first that is new, else at the end.
-  const target = aim && d.messages.some((m) => m.id === aim.message) ? aim : undefined;
+  const target =
+    aim && [...d.messages, ...d.resolutions].some((one) => one.id === aim.message)
+      ? aim
+      : undefined;
   const start = useRef(target?.message ?? firstNew(topic, seen));
   useLayoutEffect(() => {
     showEntry(scroll.current, start.current);
@@ -211,11 +241,23 @@ export function TopicPane({
     setTouched(true);
     setOpened(next && { panel: next, at: d.revision, read: readNow(d) });
   };
+  /** A form that the owner opens takes the focus. One that was open already doesn't. */
+  const into = useRef(false);
+  useEffect(() => {
+    if (!into.current || !panel) return;
+    into.current = false;
+    pane.current?.querySelector<HTMLElement>(`.talk-form :is(${fields})`)?.focus();
+  });
+  const openPanel = (next: Panel) => {
+    into.current = true;
+    setPanel(next);
+  };
   /** The message a reply answers. Null is the topic as a whole. */
   const [toId, setToId] = useKept<string | null>(`${replyIn(d.id)}:to`, null);
   const to = d.messages.find((m) => m.id === toId && m.id !== d.id);
   /** Who could read the reply when it was begun. */
-  const [begun, setBegun] = useKept<HasRead | undefined>(`${replyIn(d.id)}:read`, undefined);
+  const begunAs = `${replyIn(d.id)}:read`;
+  const [begun, setBegun] = useKept<HasRead | undefined>(begunAs, undefined);
   /** What each request was first sent with, so sending it again is the same write. */
   const sent = useRef<{ requestId: string; read: HasRead } | null>(null);
   /** Rises when a refusal showed the owner what is new. */
@@ -229,7 +271,10 @@ export function TopicPane({
     if (caughtUp) catchUp.current?.();
   }, [caughtUp]);
   const busy = useRef(false);
-  const [said, setSaid] = useState<{ text: string; alert?: boolean }>({ text: "" });
+  const [said, setSaid] = useState<{ text: string; alert?: boolean }>(() =>
+    // A form says itself why it was refused. For a button that was pressed it stands here.
+    note?.what === "press" && note.why ? { text: note.why, alert: true } : { text: "" },
+  );
   // Said with each write, so what was meant for one project is not read in another.
   const known = sharedWith(d).length ? { audience: "shared" as const } : {};
   const asks = d.kind !== "update";
@@ -250,6 +295,12 @@ export function TopicPane({
     }
     return { reason: result.reason, why: refusalWords(result.reason, result.why) };
   };
+  /** Says that something wasn't saved, once the owner has gone on from here. */
+  const missed = (what: TopicNote["what"]) => (refused: Refused) =>
+    tell({
+      ...{ id: d.id, subject: d.subject, project: home.id, what, why: refused.why },
+      unsure: refused.reason === "storage",
+    });
   /** Sends what a form says, going by what the owner had read. */
   const submit = async (
     make: Parameters<Send>[0],
@@ -291,15 +342,26 @@ export function TopicPane({
     return undefined;
   };
   /** One click that writes, beside whatever form is open. */
-  const act = async (action: DiscussionInput, done: string) => {
+  const act = async (action: DiscussionInput, done: string, had?: () => Promise<boolean>) => {
     if (busy.current) return;
     busy.current = true;
     const refused = await write({ requestId: crypto.randomUUID(), discussion: d.id, action });
+    const fine = !refused || (refused.reason === "invalid" && (await had?.()));
     busy.current = false;
-    setSaid(refused ? { text: refused.why, alert: true } : { text: done });
+    if (fine) setSaid({ text: done });
+    else if (here.current) setSaid({ text: refused.why, alert: true });
+    else missed("press")(refused);
   };
+  const asIs = useRef(d);
+  asIs.current = d;
   const seenIt = (m: Message) =>
-    void act({ type: "acknowledge", message: m.id }, "Marked as seen.");
+    void act({ type: "acknowledge", message: m.id }, "Marked as seen.", async () => {
+      // They may have done that in the Inbox, and then it is as they want it.
+      const read = await topics.readOne(home.id);
+      return !!read?.discussions
+        .find(([first]) => first?.id === d.id)
+        ?.some((e) => e.type === "acknowledge" && e.message === m.id && e.by.kind === "Owner");
+    });
   const stop = (share: Share) =>
     void act(
       { type: "unshare", share: share.id },
@@ -327,11 +389,15 @@ export function TopicPane({
         receipts: kept.receipts.filter((r) => r.entry === m.id),
         dealt: kept.dealt.filter((k) => k.id === d.id),
       };
-      const here = (name: string, id: string | null) =>
-        grants.some(
-          (g) => fold(g.name) === fold(name) && (!g.scope || g.scope.projectId === (id ?? home.id)),
-        );
-      return reachOf(m, deliveries(d, m, namesFor(home, talk), beside, here), title);
+      const access = (name: string, id: string | null | undefined) =>
+        accessOf(grants, name, id ?? home.id);
+      const reads = (name: string, id: string | null) => access(name, id).length > 0;
+      const far = deliveries(d, m, namesFor(home, talk), beside, reads);
+      // One who is only named can be in any project that takes part.
+      const all = [home.id, ...sharedWith(d).map((s) => s.project)];
+      return reachOf(m, far, title, ({ name, project }) =>
+        (project ? [project] : all).every((id) => access(name, id).every((g) => !g.heard)),
+      );
     },
     [d, talk, home, grants, title],
   );
@@ -383,18 +449,18 @@ export function TopicPane({
             label: standing
               ? `Change the ${name}…`
               : `Close with ${name === "answer" ? "an" : "a"} ${name}…`,
-            run: () => setPanel("close"),
+            run: () => openPanel("close"),
           },
         ]
       : []),
-    ...(standing ? [{ label: "Reopen…", run: () => setPanel("reopen") }] : []),
-    { label: "Link an issue…", run: () => setPanel("link") },
-    { label: "Make an issue from this…", run: () => setPanel("make") },
+    ...(standing ? [{ label: "Reopen…", run: () => openPanel("reopen") }] : []),
+    { label: "Link an issue…", run: () => openPanel("link") },
+    { label: "Make an issue from this…", run: () => openPanel("make") },
     ...(others.length || shares.length
       ? [
           {
             label: shares.length ? "Change who it's shared with…" : "Share with another project…",
-            run: () => setPanel("share"),
+            run: () => openPanel("share"),
           },
         ]
       : []),
@@ -407,7 +473,21 @@ export function TopicPane({
   /** What waits for the owner here and isn't a question: it goes once they have seen it. */
   const named = waiting.find((w) => waitsFor(w) !== "asks");
   const toSee = named && d.messages.find((m) => m.id === named.message);
-  const forms = { d, cancel, send, title, home, projects, draft: `${d.id}:${panel}` };
+  const forms = {
+    ...{ d, cancel, send, title, home, projects, draft: `${d.id}:${panel}` },
+    missed: missed("change"),
+  };
+  /**
+   * The answer over the messages: the one that stood when this opened, or what the owner has made
+   * of it since. What an agent does to it shows there the next time, so that nothing moves.
+   */
+  const [stood] = useState(standing?.id);
+  const theirs = d.resolutions.find((r) => r.id === stood && r.ended?.by.kind !== "Owner");
+  const above = standing?.by.kind === "Owner" ? standing : theirs;
+  const who = usePopup();
+  const people = peopleIn(topic);
+  const stands = standsWords(d);
+  const where = `${home.title}${shares.length ? `, shared with ${names(shares.map((s) => readerWords(s, title)))}` : ""}`;
   return (
     <aside className="inbox-detail talk" aria-label="Topic" data-nav={topic.id} ref={pane}>
       <header className="talk-head">
@@ -421,29 +501,54 @@ export function TopicPane({
         </h2>
         <p className="talk-facts">
           <ProjectDot id={home.id} />{" "}
-          <span>
+          <span className="talk-where" title={shares.length ? where : undefined}>
             <bdi>{home.title}</bdi>
             {shares.length > 0 && (
               <>
                 , shared with <bdi>{names(shares.map((s) => readerWords(s, title)))}</bdi>
               </>
             )}
-            {" · "}
-            <bdi>{peopleWords(topic)}</bdi>
-            {standsWords(d) && (
-              <>
-                {" · "}
-                <span
-                  data-tone={
-                    d.to?.kind === "Owner" && d.state === "open" && !d.answered ? "wait" : undefined
-                  }
-                >
-                  {standsWords(d)}
-                </span>
-              </>
-            )}
           </span>
+          {stands && (
+            <>
+              {" · "}
+              <span
+                data-tone={
+                  d.to?.kind === "Owner" && d.state === "open" && !d.answered ? "wait" : undefined
+                }
+              >
+                {stands}
+              </span>
+            </>
+          )}
         </p>
+        {/* One line for any number of them, so that nothing below moves when one more joins. */}
+        <div className="talk-people" ref={who.box}>
+          <button
+            ref={who.toggle}
+            type="button"
+            className="text-link"
+            title="Who takes part"
+            aria-expanded={who.open}
+            aria-controls={`${base}-people`}
+            onClick={() => who.setOpen(!who.open)}
+          >
+            <bdi>{peopleWords(topic)}</bdi>
+          </button>
+          <ul
+            id={`${base}-people`}
+            className="popup"
+            aria-label="Who takes part"
+            hidden={!who.open}
+          >
+            {people.map(({ name, wrote }) => (
+              <li key={name}>
+                <bdi>{name}</bdi>
+                {!wrote && <small> hasn't written yet</small>}
+              </li>
+            ))}
+          </ul>
+        </div>
         <div className="talk-more" ref={more.box}>
           <button
             ref={more.toggle}
@@ -468,6 +573,9 @@ export function TopicPane({
           </ul>
         </div>
       </header>
+      {above && (
+        <Standing outcome={above} {...{ d, now, title, live, show, projects, home, openItem }} />
+      )}
       <div className="ip-scroll" ref={scroll}>
         <Flow
           labelledBy={`${base}-title`}
@@ -475,6 +583,7 @@ export function TopicPane({
           modelOf={model}
           fresh={fresh.current}
           target={target?.message}
+          above={above?.id}
         />
       </div>
       <div className="ip-foot talk-foot">
@@ -522,10 +631,14 @@ export function TopicPane({
             <ReplyForm
               {...{ d, to, asks, show }}
               field={`${base}-reply`}
-              everyone={() => setToId(null)}
-              typed={() => {
-                if (!begun) setBegun(readNow(d));
+              everyone={() => {
+                setToId(null);
+                document.getElementById(`${base}-reply`)?.focus();
               }}
+              typed={() => {
+                if (!isKept(begunAs)) setBegun(readNow(asIs.current));
+              }}
+              missed={missed("reply")}
               save={async (data, requestId) => {
                 const refused = await submit(
                   {
@@ -538,11 +651,8 @@ export function TopicPane({
                   begun ?? readNow(d),
                   requestId,
                 );
-                if (refused) return refused;
-                setToId(null);
-                setBegun(undefined);
-                setSaid({ text: "" });
-                return undefined;
+                if (!refused) setSaid({ text: "" });
+                return refused;
               }}
             >
               {toSee && (
@@ -566,6 +676,7 @@ function ReplyForm({
   everyone,
   show,
   typed,
+  missed,
   save,
   children,
 }: {
@@ -576,6 +687,7 @@ function ReplyForm({
   everyone: () => void;
   show: (id: string) => void;
   typed: () => void;
+  missed: (refused: Refused) => void;
   save: Parameters<typeof WriteForm>[0]["save"];
   children: ReactNode;
 }) {
@@ -583,7 +695,7 @@ function ReplyForm({
   const forMe = d.to?.kind === "Owner" && d.state === "open" && !d.answered;
   const whom = to && (to.by.kind === "Owner" ? "your own message" : nameIn(to.by));
   return (
-    <WriteForm label="Reply" button="Reply" draft={replyIn(d.id)} typed={typed} save={save}>
+    <WriteForm label="Reply" button="Reply" draft={replyIn(d.id)} {...{ typed, missed, save }}>
       {to && (
         <p className="talk-answers">
           <button type="button" className="text-link" onClick={() => show(to.id)}>

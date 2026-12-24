@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Access, AccessState } from "../../packages/contracts/clients";
 import type { HarnessSession } from "../../packages/contracts/harness";
@@ -25,31 +25,36 @@ export function useActivity(open: boolean) {
   /** Since when a question to Hub is without an answer. A clock that slept says nothing of that. */
   const [asked, setAsked] = useState<number | null>(null);
   const seq = useRef(0);
+  const active = useRef(true);
+  /** Asks Hub now, for whoever can't wait for the next time. */
+  const look = useCallback(async () => {
+    if (!window.portfolio?.access) return undefined;
+    const id = ++seq.current;
+    setAsked((since) => since ?? Date.now());
+    try {
+      const next = await window.portfolio.access({ type: "status" });
+      if (active.current) setAsked(null);
+      if (active.current && id === seq.current && next) {
+        set(next);
+        setAt(Date.now());
+        report(false);
+      }
+      return next;
+    } catch {
+      if (active.current) report(true);
+      return undefined;
+    }
+  }, []);
   useEffect(() => {
     if (!window.portfolio?.access) return;
-    let active = true;
-    const refresh = async () => {
-      const id = ++seq.current;
-      setAsked((since) => since ?? Date.now());
-      try {
-        const next = await window.portfolio?.access({ type: "status" });
-        if (active) setAsked(null);
-        if (active && id === seq.current && next) {
-          set(next);
-          setAt(Date.now());
-          report(false);
-        }
-      } catch {
-        if (active) report(true);
-      }
-    };
-    void refresh();
-    const timer = setInterval(refresh, open ? 1000 : 4000);
+    active.current = true;
+    void look();
+    const timer = setInterval(look, open ? 1000 : 4000);
     return () => {
-      active = false;
+      active.current = false;
       clearInterval(timer);
     };
-  }, [open]);
+  }, [open, look]);
   // Hub answers every few seconds, and most of the time the same are there.
   const heard = at === null ? undefined : JSON.stringify(thereIn(state.grants));
   const there = useMemo(
@@ -65,6 +70,7 @@ export function useActivity(open: boolean) {
     coordinator: at === null ? undefined : state.grants.some((grant) => !grant.scope),
     /** Who with full access Hub has heard from, for what waits to be sorted (B129). */
     there,
+    look,
     update: (next: AccessState) => {
       seq.current++;
       set(next);

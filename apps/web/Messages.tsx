@@ -1,9 +1,9 @@
-import { ArrowLeft, Plus } from "lucide-react";
-import { type ReactNode, useDeferredValue, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Plus, X } from "lucide-react";
+import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import type { Told } from "../../packages/contracts/crew";
 import { type Choice, chosenOnly, leftOutWords, nothingMore } from "../../packages/core/choice";
-import type { CrewInput } from "../../packages/core/crew";
-import { agentName } from "../../packages/core/requests";
+import { agentName, quoted } from "../../packages/core/requests";
 import {
   agentsIn,
   findTopics,
@@ -16,17 +16,20 @@ import {
   type Waiting,
   waitsWords,
 } from "../../packages/core/topics";
+import { useAnswerDesk } from "./Answers";
 import { demo, discuss } from "./catalog";
 import { refusalWords } from "./DiscussionForm";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
+import { useHere } from "./Requirements";
+import { Said } from "./Said";
 import type { Page } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { NewTopic } from "./TopicForms";
-import { type Aim, TopicPane } from "./TopicPane";
+import { type Aim, accessOf, type Grant, TopicPane } from "./TopicPane";
 import { age } from "./time";
 import { useSame } from "./useCrew";
 import { useStill } from "./useStill";
-import type { Topics } from "./useTopics";
+import type { TopicNote, Topics } from "./useTopics";
 import "./messages.css";
 
 /**
@@ -47,7 +50,10 @@ type MessagesProps = {
   topics: Topics;
   /** What waits for the owner, as the Inbox has it. */
   waiting: readonly Waiting[];
-  crew: CrewInput;
+  /** What agents said of themselves, such as their model (B130). */
+  told: readonly Told[];
+  /** Every agent with access, also one that Hub hasn't heard from lately. */
+  grants: readonly Grant[];
   /** The clock the pages share. */
   now: number;
   update: (p: Project) => void;
@@ -67,16 +73,36 @@ const shows: Record<Exclude<TopicShow, "">, string> = {
   open: "Open",
   closed: "Closed",
 };
-const nobody: NonNullable<CrewInput["grants"]> = [];
+const openIt = "Open the topic";
+const nothing: TopicFilter = { agent: "", show: "", words: "" };
 const count = (n: number) => `${n} ${n === 1 ? "topic" : "topics"}`;
+/** What Hub says of something in a topic that the owner has gone on from. */
+function noteWords({ what, subject, unsure }: TopicNote) {
+  const it = quoted(subject, 60);
+  if (what === "started") return `You started ${it}.`;
+  const [of, not] =
+    what === "start"
+      ? [`${it} was started`, `${it} wasn't started`]
+      : what === "reply"
+        ? [`your reply to ${it} was sent`, `Your reply to ${it} wasn't sent`]
+        : [`your change to ${it} was saved`, `Your change to ${it} wasn't saved`];
+  return unsure ? `Hub can't tell whether ${of}.` : `${not}.`;
+}
 
 export function Messages(props: MessagesProps) {
-  const { crumbs, page, projects, choice, showAll, include, topics, waiting, crew, now } = props;
-  const [filter, setFilter] = useState<TopicFilter>({
+  const { crumbs, page, projects, choice, showAll, include, topics, waiting, now } = props;
+  /** What was open when the owner left, unless they have chosen other projects since. */
+  const [start] = useState(() => {
+    const row = topics.rows.find((one) => one.id === page.id);
+    const left = row && choice.size && !row.projects.some((id) => choice.has(id));
+    return left ? undefined : page.id;
+  });
+  const [came] = useState<TopicFilter>({
     agent: page.agent ?? "",
     show: page.show ?? "",
     words: page.words ?? "",
   });
+  const [filter, setFilter] = useState(came);
   const [limit, setLimit] = useState(atOnce);
   const change = (next: Partial<TopicFilter>) => {
     setFilter({ ...filter, ...next });
@@ -93,18 +119,31 @@ export function Messages(props: MessagesProps) {
   );
   // Typing doesn't wait for the list.
   const asked = useDeferredValue(filter);
-  const found = useMemo(() => findTopics(chosen, asked), [chosen, asked]);
+  const found = useMemo(() => {
+    const rows = findTopics(chosen, asked);
+    // What is open is in the list, also if it was unread when it was chosen from there.
+    if (asked !== came || !start || rows.some((row) => row.id === start)) return rows;
+    const all = new Set(rows);
+    return chosen.filter((row) => all.has(row) || row.id === start);
+  }, [chosen, asked, came, start]);
   const [opened] = useState(() => Date.now());
   const latest = useMemo(
     () => ({
       ids: found.map((row) => row.id),
       asked: JSON.stringify([asked, [...choice].sort()]),
       own: ownIn(topics.rows),
-      // What was read before the page opened may be old by now, so the first read shows at once.
-      read: topics.at > opened,
+      // What was read before the page opened may be old by now.
+      read: topics.at >= opened,
     }),
     [found, asked, choice, topics.rows, topics.at, opened],
   );
+  const at = useRef<HTMLElement | null>(null);
+  const caughtUp = useRef(false);
+  /** The first read shows its order at once, unless the owner is in the list by then. */
+  const catchesUp = () => {
+    const rows = at.current?.querySelector(".ip-rows");
+    return !rows?.matches(":hover") && !rows?.contains(document.activeElement);
+  };
   // The order stays while the owner is here. What a row says is live.
   const {
     value,
@@ -114,20 +153,30 @@ export function Messages(props: MessagesProps) {
   } = useStill(latest, {
     // Nor does anything move when the first one comes.
     own: (had, now) =>
-      !had.ids.length || had.asked !== now.asked || had.own !== now.own || had.read !== now.read,
+      !had.ids.length ||
+      had.asked !== now.asked ||
+      had.own !== now.own ||
+      (now.read && !caughtUp.current && catchesUp()),
     same: (had, now) => had.ids.join() === now.ids.join(),
   });
   const box = within.ref;
+  useEffect(() => {
+    at.current = box.current;
+    if (latest.read) caughtUp.current = true;
+  });
   const byId = useMemo(() => new Map(topics.rows.map((row) => [row.id, row])), [topics.rows]);
   const listed = value.ids.flatMap((id) => byId.get(id) ?? []);
-  const drawn = listed.slice(0, limit);
 
-  const place = usePlace(page.id);
+  const place = usePlace(start);
   const { narrow, showsPane, showsList } = place;
   // Beside the list there is always one open: the first, until the owner chooses.
-  const [first] = drawn;
+  const [first] = listed;
   if (!place.here && !narrow && first) place.show(first.id);
   const here = place.here ?? (narrow ? undefined : first?.id);
+  // As many as it takes for the one that is open to be among them.
+  const until = listed.findIndex((row) => row.id === here) + 1;
+  const most = Math.max(limit, Math.ceil(until / atOnce) * atOnce);
+  const drawn = listed.slice(0, most);
   /** The message to show in what is open: what led here, or where the words were found. */
   const [aim, setAim] = useState<Aim | undefined>(
     page.message ? { message: page.message, focus: true } : undefined,
@@ -160,7 +209,26 @@ export function Messages(props: MessagesProps) {
   const topic = here ? byId.get(here) : undefined;
   topics.prefer(topic?.project.id);
   const talk = topic && topics.talks?.get(topic.project.id);
-  const grants = useSame(crew.grants ?? nobody);
+  const grants = useSame(props.grants);
+  const answers = useAnswerDesk();
+  const onPage = useHere();
+  /** Says what came of something the owner has gone on from: here, or in the bar on another page. */
+  const tell = (note: TopicNote) => {
+    const told = !onPage.current;
+    topics.say({ ...note, told });
+    if (!told) return;
+    const { id, project: projectId, what, why = "" } = note;
+    if (what === "started")
+      answers.say({ id, projectId, text: noteWords(note), open: { topic: id, label: openIt } });
+    else answers.tell({ about: noteWords(note), text: why, projectId, item: id, topic: true });
+  };
+  const shown = showsPane ? here : undefined;
+  const noted = topics.notes.find((one) => one.id === shown);
+  // Once they are there again, the form or the topic says it itself.
+  useEffect(() => {
+    if (shown) topics.hush(shown);
+  }, [shown, topics.hush]);
+  const note = topics.notes.filter((one) => !one.told).at(-1);
   const about = useMemo(
     () => waiting.filter((one) => one.discussion === topic?.id),
     [waiting, topic?.id],
@@ -171,6 +239,11 @@ export function Messages(props: MessagesProps) {
   const unreadable = topics.failed && !topics.rows.length;
   const can = demo || !!window.portfolio?.discuss;
   const startNew = () => openRow(newTopic, true);
+  const clear = () => {
+    change(nothing);
+    const search = () => box.current?.querySelector<HTMLElement>("input[type=search]");
+    if (showsList) search()?.focus();
+  };
   const rowFor = (id: string) => {
     const row = rows.row(id);
     // Pressed again, it goes to the message with the words once more.
@@ -234,6 +307,7 @@ export function Messages(props: MessagesProps) {
                 : filtered
                   ? `${listed.length} of ${count(chosen.length)}`
                   : count(chosen.length)}
+            {topics.reading && !topics.loading && ", looking for new messages…"}
           </span>
           {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
           <button
@@ -255,7 +329,11 @@ export function Messages(props: MessagesProps) {
           {drawn.map((row) => (
             <li key={row.id}>
               <ListRow row={rowFor(row.id)} state={row.fresh > 0 ? "new" : undefined}>
-                <Row row={row} words={asked.words} now={now} />
+                <Row
+                  {...{ row, now }}
+                  words={asked.words}
+                  note={topics.notes.find((one) => one.id === row.id)}
+                />
               </ListRow>
             </li>
           ))}
@@ -265,9 +343,9 @@ export function Messages(props: MessagesProps) {
             type="button"
             className="soft talk-rest"
             onClick={() => {
-              setLimit(limit + atOnce);
+              setLimit(most + atOnce);
               // The first of them takes the focus, since the button moves down or goes.
-              const next = listed[limit]?.id;
+              const next = listed[most]?.id;
               requestAnimationFrame(() =>
                 box.current
                   ?.querySelector<HTMLElement>(`.ip-rows [data-nav="${CSS.escape(next ?? "")}"]`)
@@ -280,15 +358,8 @@ export function Messages(props: MessagesProps) {
         )}
         {!listed.length && filtered && chosen.length > 0 && (
           <p className="talk-none">
-            No topic matches.{" "}
-            <button
-              type="button"
-              className="text-link"
-              onClick={() => {
-                change({ agent: "", show: "", words: "" });
-                box.current?.querySelector<HTMLElement>("input[type=search]")?.focus();
-              }}
-            >
+            No topics match.{" "}
+            <button type="button" className="text-link" onClick={clear}>
               Show all topics
             </button>
           </p>
@@ -304,6 +375,35 @@ export function Messages(props: MessagesProps) {
         )}
       </div>
     </div>
+  );
+  /** What came of something in a topic that isn't open, with the way there. */
+  const after = (note: TopicNote) => (
+    <p className="talk-after">
+      <span>
+        <Said text={noteWords(note)} />
+      </span>
+      <button
+        type="button"
+        className="text-link"
+        onClick={() => {
+          if (note.id !== newTopic) include(note.project);
+          openRow(note.id, true);
+        }}
+      >
+        {note.id === newTopic ? "Go back to it" : openIt}
+      </button>
+      <button
+        type="button"
+        className="talk-dots"
+        aria-label="Close this message"
+        onClick={() => {
+          topics.hush(note.id);
+          rows.rest();
+        }}
+      >
+        <X size={15} aria-hidden="true" />
+      </button>
+    </p>
   );
   const goBack = narrow ? back : undefined;
   function pane() {
@@ -321,6 +421,7 @@ export function Messages(props: MessagesProps) {
                 draft="topic:new"
                 projects={projects}
                 start={choice.size === 1 ? [...choice][0] : undefined}
+                reaches={(name, id) => accessOf(grants, name, id).length > 0}
                 agents={(id) => {
                   const p = projects.find((one) => one.id === id);
                   const talk = topics.talks?.get(id);
@@ -338,11 +439,19 @@ export function Messages(props: MessagesProps) {
                     why: refusalWords(result.reason, result.why),
                   };
                 }}
-                opened={(id, project) => {
+                opened={({ id, project }) => {
                   include(project);
-                  setFilter({ agent: "", show: "", words: "" });
+                  setFilter(nothing);
                   openRow(id, true);
                 }}
+                // They have gone on to something else, so it doesn't take them away from that.
+                started={(made) => tell({ ...made, what: "started" })}
+                missed={({ reason, why }, subject, project) =>
+                  tell({
+                    ...{ id: newTopic, subject, project, what: "start", why },
+                    unsure: reason === "storage",
+                  })
+                }
                 cancel={() => {
                   if (narrow) back();
                   else openRow(before.current ?? first?.id ?? "", true);
@@ -357,8 +466,10 @@ export function Messages(props: MessagesProps) {
         <TopicPane
           key={topic.id}
           {...{ topic, talk, topics, projects, grants, now }}
-          told={crew.told}
+          told={props.told}
           waiting={about}
+          note={noted}
+          tell={tell}
           aim={aim}
           back={goBack}
           update={props.update}
@@ -369,6 +480,20 @@ export function Messages(props: MessagesProps) {
         />
       );
     if (topics.loading) return null;
+    if (!here && filtered && chosen.length)
+      return (
+        <aside className="inbox-detail" aria-label="Topic">
+          <div className="ip-empty">
+            <h2 tabIndex={-1}>No topics match</h2>
+            <p>Nothing fits both what you searched for and what you chose on the left.</p>
+            <div className="actions">
+              <button type="button" className="soft" onClick={clear}>
+                Show all topics
+              </button>
+            </div>
+          </div>
+        </aside>
+      );
     return (
       <aside className="inbox-detail" aria-label="Topic">
         <div className="ip-empty">
@@ -422,6 +547,9 @@ export function Messages(props: MessagesProps) {
         </div>
       )}
       <div className="ip-after">
+        {/* It is there from the start, so that what comes in it is read out. */}
+        <div role="status">{note?.what === "started" && after(note)}</div>
+        {note && note.what !== "started" && <div role="alert">{after(note)}</div>}
         {topics.failed && !(unreadable && showsPane) && (
           <p role="alert">
             {unreadable
@@ -451,8 +579,18 @@ function emptyWords(elsewhere: boolean) {
 }
 
 /** The title, who wrote last and how that begins, and where and when. */
-function Row({ row, words, now }: { row: Topic; words: string; now: number }) {
-  const { d, fresh, waits, project } = row;
+function Row({
+  row,
+  words,
+  now,
+  note,
+}: {
+  row: Topic;
+  words: string;
+  now: number;
+  note: TopicNote | undefined;
+}) {
+  const { d, fresh, waits, replied, project } = row;
   const { who, line } = useMemo(() => hitIn(row, words) ?? row, [row, words]);
   return (
     <>
@@ -460,7 +598,7 @@ function Row({ row, words, now }: { row: Topic; words: string; now: number }) {
         {fresh > 0 && <span className="sr-only">{fresh} new. </span>}
       </span>
       <span className="ip-main">
-        <b>
+        <b title={d.subject}>
           <bdi>{d.subject}</bdi>
         </b>{" "}
         <span className="talk-line-of">
@@ -473,6 +611,12 @@ function Row({ row, words, now }: { row: Topic; words: string; now: number }) {
           <bdi>{project.title}</bdi>
           {d.state === "resolved" && <span>Closed</span>}
           {waits && <span data-tone="wait">{waitsWords[waits]}</span>}
+          {replied && <span className="talk-replied">Replied to you</span>}
+          {note && note.what !== "started" && (
+            <span className="talk-unsaved">
+              {note.unsure ? "Maybe not" : "Not"} {note.what === "reply" ? "sent" : "saved"}
+            </span>
+          )}
         </span>
       </span>{" "}
       <span className="ip-age">{age(row.at, now)}</span>

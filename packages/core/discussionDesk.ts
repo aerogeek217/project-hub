@@ -10,7 +10,7 @@ import {
 import { hiddenIn } from "./clients";
 import { namesIn, notices, readerKey } from "./discussionInbox";
 import { type DiscussionShelf, dealtWith, readable } from "./discussionReading";
-import { DiscussionError, discussionWords, whoFrom } from "./discussions";
+import { DiscussionError, whoFrom } from "./discussions";
 import type { Thread } from "./discussionTools";
 import { Conflict, clip } from "./index";
 import { WorkError } from "./work";
@@ -93,11 +93,10 @@ export function discussionDesk(store: DiscussionStore) {
         ...(kept ? { kept } : {}),
       };
     } catch (e) {
-      if (e instanceof DiscussionError)
-        return { ok: false, reason: e.reason, why: discussionWords[e.reason] };
+      // The words agents get for these are for them. The window has its own for the owner.
+      if (e instanceof DiscussionError) return { ok: false, reason: e.reason };
       // A follow-up the rules for work refuse: nothing was written.
-      if (e instanceof WorkError)
-        return { ok: false, reason: "invalid", ...(e.why ? { why: e.why } : {}) };
+      if (e instanceof WorkError) return { ok: false, reason: "invalid" };
       return { ok: false, reason: e instanceof Conflict ? "conflict" : "storage" };
     }
   };

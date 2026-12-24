@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
 import {
+  answer,
   note,
   openTopic,
   pick,
@@ -83,9 +84,13 @@ test("a topic goes from open to answered to closed, and back (PH-12)", async ({ 
   await expect(t.getByRole("heading", { level: 2 })).toBeFocused();
   await expect(t.locator("header")).toContainText("Closed");
   await expect(topicRow(page, /airspeed signal/)).toContainText("Closed");
-  const outcome = t.locator(".talk-outcome");
-  await expect(outcome).toContainText("Closed by You");
-  await expect(outcome).toContainText("Taken from your message: “Yes, 50 Hz.”");
+  await expect(answer(page)).toContainText("Answer Closed by you");
+  await expect(answer(page)).toContainText("Systems, in knots at 50 Hz");
+  await expect(answer(page)).toContainText("Why: It already publishes it");
+  await expect(answer(page)).toContainText("Taken from your message: “Yes, 50 Hz.”");
+  await expect(t.locator(".talk-event").last()).toContainText(
+    "You closed this topic with the answer at the top",
+  );
 
   await pick(page, "Reopen…");
   const reopen = t.getByRole("form", { name: "Reopen this topic" });
@@ -94,8 +99,9 @@ test("a topic goes from open to answered to closed, and back (PH-12)", async ({ 
   await expect(t).toContainText("You reopened this topic");
   await expect(t).toContainText("The rate is wrong");
   await expect(t.locator("header")).not.toContainText("Closed");
-  // What it was closed with stays there to read.
-  await expect(outcome).toContainText("Systems, in knots at 50 Hz");
+  // What it was closed with stays there to read, in its place among the messages.
+  await expect(answer(page)).toHaveCount(0);
+  await expect(t.locator(".talk-outcome")).toContainText("Systems, in knots at 50 Hz");
   hub.close();
 });
 
@@ -122,7 +128,7 @@ test("a topic isn't closed over a message that came while it was written (PH-12)
   await form.getByLabel("Answer", { exact: true }).fill("Calibrated");
   await form.getByRole("button", { name: "Close topic" }).click();
   await expect(form).toHaveCount(0);
-  await expect(t.locator(".talk-outcome")).toContainText("Calibrated");
+  await expect(answer(page)).toContainText("Calibrated");
   hub.close();
 });
 

@@ -17,7 +17,7 @@ import {
   sharedWith,
 } from "./discussions";
 import { itemKeys } from "./keys";
-import { agentName } from "./requests";
+import { agentName, personName } from "./requests";
 import { perProject } from "./tiers";
 import { workspace } from "./work";
 
@@ -95,12 +95,14 @@ export type Topic = Written & {
   /** Messages and outcomes that are new to the owner. A muted topic has none. */
   fresh: number;
   waits?: Waits;
+  /** Somebody replied to the owner's own words, which waits for nothing and is new to them. */
+  replied?: true;
 };
 const lineLimit = 200;
 const mine = (v: Voice) => v.kind === "Owner";
 /** A name in a topic, as the owner reads it. */
-export const nameIn = (v: { kind: string; name?: string }) =>
-  v.kind === "Owner" ? "You" : v.kind === "Agent" ? agentName(v.name ?? "") : (v.name ?? "");
+export const nameIn = ({ kind, name = "" }: { kind: string; name?: string }) =>
+  kind === "Owner" ? "You" : kind === "Agent" ? agentName(name) : personName(name);
 
 /** What follows from a topic alone, worked out once for each as it is. */
 type About = {
@@ -112,6 +114,8 @@ type About = {
   agents: ReadonlySet<string>;
   /** What others said, with what each is called in the entries. */
   others: readonly { id: string; revision: number }[];
+  /** The messages among those that reply to the owner's own words. */
+  toOwner: ReadonlySet<string>;
   /** How often the owner wrote in it, whatever it was. */
   own: number;
   /** The words it can be found by, once somebody looks. */
@@ -138,6 +142,7 @@ function aboutOf({ d, entries }: Written): About {
     ...d.resolutions.map((r) => ({ ...r, text: r.text })),
   ].sort((a, b) => a.revision - b.revision);
   const last = said.at(-1);
+  const own = new Set(d.messages.flatMap((m) => (mine(m.by) ? [m.id] : [])));
   const value: About = {
     last: {
       by: last?.by ?? d.by,
@@ -150,6 +155,7 @@ function aboutOf({ d, entries }: Written): About {
       [...people.values()].flatMap((p) => (p.kind === "Agent" ? [fold(p.name)] : [])),
     ),
     others: said.filter((x) => !mine(x.by)).map(({ id, revision }) => ({ id, revision })),
+    toOwner: new Set(d.messages.flatMap((m) => (!mine(m.by) && own.has(m.to ?? "") ? [m.id] : []))),
     own: entries.filter((e) => mine(e.by)).length,
   };
   about.set(d, value);
@@ -170,13 +176,14 @@ export function topicRows(
   return read
     .flatMap(({ project, talk: { topics, seen, muted } }) =>
       [...topics].map(([id, w]): Topic => {
-        const { last, projects, others } = aboutOf(w);
+        const { last, projects, others, toOwner } = aboutOf(w);
         const why = waits.get(id);
+        const fresh = seen && !muted.has(id) ? others.filter((x) => !seen.has(x.id)) : [];
         return {
           ...{ id, project, projects: [project.id, ...projects], who: nameIn(last.by) },
           ...{ d: w.d, entries: w.entries, line: last.text, at: last.at },
-          fresh: seen && !muted.has(id) ? others.filter((x) => !seen.has(x.id)).length : 0,
-          ...(why ? { waits: why } : {}),
+          fresh: fresh.length,
+          ...(why ? { waits: why } : fresh.some((x) => toOwner.has(x.id)) ? { replied: true } : {}),
         };
       }),
     )
@@ -196,8 +203,7 @@ export function agentsIn(rows: readonly Topic[]): string[] {
 }
 export type TopicShow = "" | "new" | "waits" | "open" | "closed";
 export type TopicFilter = { agent: string; show: TopicShow; words: string };
-const names = (row: Written) =>
-  aboutOf(row).people.map((p) => (p.kind === "Owner" ? "You" : p.name));
+const names = (row: Written) => aboutOf(row).people.map(nameIn);
 /**
  * The rows that match, in the order they are in. Every word has to be somewhere in a topic. A link
  * to a message finds its topic whatever the filters say.
@@ -233,17 +239,21 @@ function holding(words: string) {
   const wanted = fold(words).split(/\s+/).filter(Boolean);
   return wanted.length ? (text: string) => wanted.every((w) => text.includes(w)) : undefined;
 }
-/** The message a found row shows: the one a link names, or the first that has all the words. */
+/**
+ * What a found row shows and a topic opens at: the message a link names, or the first message that
+ * has all the words, or else the answer that has them.
+ */
 export function hitIn({ d }: Written, words: string) {
   const [link] = messageLinks(words);
   const holds = holding(words);
-  const m = link
-    ? d.messages.find((one) => one.id === link.message)
-    : holds && d.messages.find((one) => holds(fold(`${nameIn(one.by)}\n${one.body}`)));
-  // The last one shows anyway, and a topic opens there.
-  if (!m || (!link && m === d.messages.at(-1))) return undefined;
-  const line = m.body.replace(/\s+/g, " ").trim().slice(0, lineLimit);
-  return { id: m.id, who: nameIn(m.by), line };
+  const has = (by: Voice, text: string) => !!holds?.(fold(`${nameIn(by)}\n${text}`));
+  const m = d.messages.find((one) => (link ? one.id === link.message : has(one.by, one.body)));
+  const r =
+    link || m ? undefined : d.resolutions.find((r) => has(r.by, `${r.text}\n${r.rationale}`));
+  const found = m ? { ...m, text: m.body } : r;
+  if (!found) return undefined;
+  const line = found.text.replace(/\s+/g, " ").trim().slice(0, lineLimit);
+  return { id: found.id, who: nameIn(found.by), line };
 }
 /** How much the owner wrote in them, to tell what changed by their own hand. */
 export const ownIn = (rows: readonly Topic[]) =>
@@ -343,13 +353,20 @@ export function readTo(
 
 const list = (parts: readonly string[]) =>
   parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
-/** "Builder, Planner and you": who takes part. */
+/** Who takes part: everyone who wrote, and whom it was put to. */
+export const peopleIn = (w: Written) =>
+  aboutOf(w).people.map((p) => ({ name: nameIn(p), wrote: p.wrote }));
+/** That many are named. The rest are counted, so that it has room on one line. */
+const named = 3;
+/** "Builder, Planner and you", or "App, Systems, Nav and 27 others". */
 export function peopleWords(w: Written) {
   const { people } = aboutOf(w);
   const others = people.filter((p) => p.kind !== "Owner").map(nameIn);
-  const you = people.some((p) => p.kind === "Owner");
   if (!others.length) return "Only you so far";
-  return list([...others, ...(you ? ["you"] : [])]);
+  const shown = others.length > named + 1 ? others.slice(0, named) : others;
+  const left = others.length - shown.length;
+  const you = people.some((p) => p.kind === "Owner");
+  return list([...shown, ...(left ? [`${left} others`] : []), ...(you ? ["you"] : [])]);
 }
 /** What a topic waits for, or that it is closed. News waits for nothing. */
 export function standsWords(d: Discussion) {
@@ -369,6 +386,9 @@ export const issuesIn = perProject((p) => {
   const { items } = workspace(p);
   return { items, keys: itemKeys(p), names: namesIn([], items.values()) };
 });
+/** The other projects that write in a project's topics, since those are shared with them. */
+export const guestsOf = (talk: Talk) =>
+  new Set([...talk.topics.values()].flatMap((w) => [...aboutOf(w).projects]));
 /** The names Hub knows in a project, which a message there can mean. */
 export function namesFor(p: Project, talk: Talk): Set<string> {
   const known = new Set(issuesIn(p).names);

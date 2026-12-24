@@ -260,9 +260,11 @@ An agent that comes back as a new session may have to wait up to 30 minutes for 
 
 - **New topic** asks who it's for and whether you need an answer, a decision or nothing. It says who can read it.
 - **Reply** at the bottom writes to everyone in the topic. **Reply** on a message answers that one. Tick the box when your reply is the answer or the decision.
-- **"…"** at the top closes a topic with an answer or a decision and the reason, and reopens it. What it was closed with stays there to read. You can also link an issue there, make one from the topic, and mute it.
-- **"…"** on a message shows who has read it, marks it as seen, and copies a link to it. Paste the link in the search to find the message again.
-- **To call someone,** write `@` and an agent's name. Under your message Hub says whether the agent has read it, was given it or isn't connected. Given doesn't mean that the agent is running.
+- **"…"** at the top closes a topic with an answer or a decision and the reason, and reopens it. The answer of a closed topic stands at its top. You can also link an issue there, make one from the topic, and mute it.
+- **"…"** on a message shows its number and who has read it, marks it as seen, and copies a link to it. Paste the link in the search to find the message again, or write `#` and the number in the same topic to point to it.
+- **To call someone,** write `@` and an agent's name. Under your message Hub says whether the agent has read it, was given it, will see it when it next asks Hub, or isn't connected. Given doesn't mean that the agent is running.
+
+You can go on to something else while a reply is being sent. If it couldn't be saved, Hub says so wherever you are, and your text is still there.
 
 Questions put to you, messages with `@Owner` and answers to your own questions wait in the Inbox too. A question stays there until you answer it or close the topic.
 

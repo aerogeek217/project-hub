@@ -293,7 +293,7 @@ function App() {
     [crew, nowData.sessions],
   );
   const agentsAt = useMemo(() => agentsByProject(everyone), [everyone]);
-  const topics = useTopics(projects, discussions, changes, page.kind === "messages");
+  const topics = useTopics(projects, discussions, activity, page.kind === "messages");
   const issues = useIssues();
   const cards = useProjectsPage();
   // What the pages of an agent show of the chosen projects, and what that leaves out.
@@ -399,6 +399,7 @@ function App() {
         else openItem(p, target.item);
       } else if ("requirement" in target) openRequirement(p, target.requirement);
       else if ("entry" in target) openInbox(triageId(p, target.entry), p.id);
+      else if ("topic" in target) openTopic(p.id, target.topic);
       else if ("requirementFrom" in target)
         nav.go({ kind: "project", id: p.id, write: { entry: target.requirementFrom } });
       else openRequest(p, target.request);
@@ -774,7 +775,8 @@ function App() {
             include={include}
             topics={topics}
             waiting={discussions}
-            crew={crew}
+            told={crew.told}
+            grants={activity.state.grants}
             now={tick}
             update={put}
             openItem={openItem}

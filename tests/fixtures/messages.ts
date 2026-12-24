@@ -14,6 +14,11 @@ export const said = (page: Page, n: number) =>
   topic(page).getByRole("listitem", { name: `Message ${n}`, exact: true });
 export const reply = (page: Page) => topic(page).getByRole("form", { name: "Reply" });
 export const replyText = (page: Page) => reply(page).getByRole("textbox");
+/** The answer of a closed topic, over its messages. */
+export const answer = (page: Page) =>
+  topic(page).getByRole("region", { name: /^(Answer|Decision)$/ });
+/** Who takes part, in the line under the title. */
+export const people = (page: Page) => topic(page).locator(".talk-people > button");
 /** What is said over the reply: who can read it, or what came of the last press. */
 export const note = (page: Page) => topic(page).locator(".talk-note");
 /** Chooses from the menu of the topic. */

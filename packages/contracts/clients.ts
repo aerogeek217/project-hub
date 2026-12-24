@@ -476,7 +476,13 @@ export type AgentPause = { from: number; to?: number };
 export type AccessState = {
   grants: SessionInfo[];
   events: Activity[];
+  /** How often agents changed something. */
   changes: number;
+  /**
+   * How often they had when they last changed something in each project, by its ID, so that a page
+   * reads only those again. Under "" is the last change that names no project.
+   */
+  changedIn?: Record<string, number>;
   script?: string;
   /** Hub's own executable, which runs the client with ELECTRON_RUN_AS_NODE=1 (ADR 0038). */
   runtime?: string;

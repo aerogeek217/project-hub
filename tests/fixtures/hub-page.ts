@@ -18,10 +18,14 @@ export async function openHub(
   before?.(hub);
   const calls = {
     hubList: () => hub.list(),
-    hubDiscuss: (input: unknown) => {
+    hubDiscuss: async (input: unknown) => {
+      const { type, projectId } = input as { type: string; projectId: string };
+      const ms = hub.slow[type];
+      if (ms) await new Promise((done) => setTimeout(done, ms));
+      if (type === "read") hub.reads.push(projectId);
       if (hub.down) throw Error("Down");
       const result = hub.discuss(input);
-      if (hub.lose && (input as { type: string }).type === "write") {
+      if (hub.lose && type === "write") {
         hub.lose = false;
         throw Error("Lost");
       }
@@ -30,13 +34,13 @@ export async function openHub(
     hubWaiting: () => hub.waiting(),
     hubWork: (input: unknown) => hub.work(input),
     hubAccess: () => ({
-      grants: hub.grants.map(({ name, projectId }) => ({
-        ...{ id: name, name, started: 0, heard: [] },
+      grants: hub.grants.map(({ name, projectId, silent }) => ({
+        ...{ id: name, name, started: 0, ...(silent ? {} : { heard: [] }) },
         ...(projectId ? { scope: { projectId, write: true, expires: Date.now() + 600_000 } } : {}),
       })),
       crew: hub.told,
       events: [],
-      changes: hub.changes(),
+      ...hub.changes(),
     }),
   };
   for (const [name, run] of Object.entries(calls)) await page.exposeFunction(name, run);

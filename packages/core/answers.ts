@@ -589,6 +589,8 @@ export type Target = { label: string } & (
   | { requirementFrom: string }
   /** An idea that belongs to no project (B65). */
   | { idea: string }
+  /** A topic in Messages, or its form for a new one (B135). */
+  | { topic: string }
 );
 export type Words = { text: string; open?: Target; retry: boolean };
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

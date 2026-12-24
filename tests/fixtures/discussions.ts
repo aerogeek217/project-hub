@@ -24,6 +24,9 @@ export async function hub() {
   /** Projects a discussion can be shared with, which most tests do without (PH-14). */
   const others: string[] = [];
   let changes = 0;
+  /** What `changes` was at an agent's last write in each project, as the desktop counts it. */
+  const changedIn: Record<string, number> = {};
+  const gone = new Set<string>();
   const run = discussionDesk(store);
   /** One call by an agent's session. */
   function agent(name: string, operation: string, payload: object, projectId = id) {
@@ -33,7 +36,7 @@ export async function hub() {
       { schemaVersion: 1, requestId: crypto.randomUUID(), operation, payload },
     ) as { ok: boolean; discussion: string; message: { id: string } };
     if (!reply.ok) throw Error(JSON.stringify(reply));
-    changes++;
+    changedIn[projectId] = ++changes;
     return reply;
   }
   return {
@@ -46,8 +49,12 @@ export async function hub() {
     },
     list: () => ({
       version: 2,
-      projects: [id, ...others].map((one) => store.get(one) as Project),
+      projects: [id, ...others]
+        .filter((one) => !gone.has(one))
+        .map((one) => store.get(one) as Project),
     }),
+    /** Projects that aren't in the catalog any more. */
+    gone,
     discuss: (input: unknown) => run(input),
     /** The owner's own write, refused as the desktop refuses it. */
     work(input: unknown) {
@@ -71,15 +78,19 @@ export async function hub() {
       return requestId;
     },
     waiting: () => waitingForOwner(store, store.discussedProjects()),
-    /** Who is connected, and to which project if not to all. */
-    grants: [{ name: "Systems" }] as { name: string; projectId?: string }[],
+    /** Who has access, and to which project if not to all. Hub hasn't heard from a silent one lately. */
+    grants: [{ name: "Systems" }] as { name: string; projectId?: string; silent?: true }[],
     /** What agents said of themselves (B130). */
     told: [] as Told[],
     /** While true, nothing of the discussions can be read or written. */
     down: false,
     /** The next write is kept, and then the window doesn't hear of it. */
     lose: false,
-    changes: () => changes,
+    /** How long each kind of request takes, in milliseconds. */
+    slow: {} as Partial<Record<string, number>>,
+    /** The projects whose discussions the window has read, in order. */
+    reads: [] as string[],
+    changes: () => ({ changes, changedIn: { ...changedIn } }),
     agent,
     /** An idea an agent brings. Nobody has sorted it while no agent with full access is there. */
     idea: (title: string, projectId = id) =>

@@ -18,7 +18,7 @@ Accepted for B83 (PH-13). Agents read a project's discussions with `discussions`
 
 **Order.** Entries get a number in the order they were stored, over the whole catalog. It is what `after` goes by. It is never shown, because it would tell a reader how much is written elsewhere.
 
-**In the app.** The Discussions page reads again when an agent has written, as the rest of the project does. A form that is being filled in keeps its text.
+**In the app.** Messages reads a project's topics again when an agent has written in that project. A form that is being filled in keeps its text.
 
 **Migration.** Schema 31 adds one column and one index to the discussion table and numbers the entries that are there. A backup is taken first. To roll back, restore it with the matching build: what was written since is lost with it. Tools level 15.
 
