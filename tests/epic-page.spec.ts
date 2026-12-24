@@ -343,3 +343,188 @@ test("j, k, Enter and Escape are enough on an epic's page (W6, B152)", async ({ 
   await page.keyboard.press("Escape");
   await expect(button(card(page, "Play a tune"), "Play a tune")).toBeFocused();
 });
+
+/** A choice in a row, by what it changes and of which issue. */
+const choice = (page: Page, name: string) =>
+  view(page).getByRole("combobox", { name, exact: true });
+/** Chooses in a row, as an owner does who has the focus there. */
+async function pick(page: Page, name: string, to: string) {
+  await choice(page, name).focus();
+  await choice(page, name).selectOption(to);
+}
+/** What the "…" of an issue has. */
+async function menuOf(page: Page, name: string) {
+  const more = button(view(page), `More for ${name}`);
+  await more.click();
+  return more.locator("xpath=..").getByRole("list");
+}
+
+test("status, priority and who change right in the row (W21, B152)", async ({ page }) => {
+  const d = await desk();
+  const { knob, jack } = synth(d);
+  await open(page, d);
+  await openTune(page);
+  // The row goes where it belongs, and the focus with it.
+  await pick(page, "Status of SY-5", "Doing");
+  await expect(titles(page, "doing")).toHaveText(["Smooth the knob", "Tune the filter"]);
+  await expect(choice(page, "Status of SY-5")).toBeFocused();
+  await expect(bar(page)).toContainText("Moved SY-5 to Doing.");
+  expect(d.item(knob).stage).toBe("Doing");
+  await button(bar(page), "Undo").last().click();
+  await expect(titles(page, "next").first()).toHaveText("Smooth the knob");
+
+  await pick(page, "Priority of SY-6", "Low");
+  await expect(issueRow(page, "Wire the jack").locator(".epic-priority")).toContainText("Low");
+  await expect(bar(page)).toContainText("Set the priority of SY-6 to Low.");
+  expect(d.item(jack).priority).toBe("Low");
+  const who = choice(page, "Who has SY-6");
+  await expect(who.locator("option")).toHaveText([
+    ...["Nobody", "You", "Builder (agent)", "Someone else…"],
+  ]);
+  await pick(page, "Who has SY-6", "You");
+  await expect(issueRow(page, "Wire the jack").locator(".epic-who")).toContainText("You");
+  await expect(who).toBeFocused();
+  // Somebody Hub doesn't know yet has a form in the panel.
+  await who.selectOption("Someone else…");
+  await issue(page).getByLabel("Name", { exact: true }).fill("Sam");
+  await button(issue(page), "Give it to them").click();
+  await expect(issueRow(page, "Wire the jack").locator(".epic-who")).toContainText("Sam");
+  await page.keyboard.press("Escape");
+
+  // What an agent works on is theirs, and what waits has its one button in place of a status.
+  for (const name of ["Status of SY-4", "Priority of SY-4", "Who has SY-4", "Status of SY-3"])
+    await expect(choice(page, name)).toHaveCount(0);
+  await expect(button(view(page), "Check: SY-3 Trim the oscillator")).toBeVisible();
+  await choice(page, "Priority of SY-3").selectOption("Low");
+  await expect(issueRow(page, "Trim the oscillator").locator(".epic-priority")).toContainText(
+    "Low",
+  );
+  // One that an agent has taken a moment ago isn't taken from them, and the bar says why.
+  d.claim(knob, 0);
+  await choice(page, "Priority of SY-5").selectOption("Low");
+  await expect(bar(page)).toContainText("SY-5 is with Builder.");
+  expect(d.item(knob).priority).toBe("High");
+
+  // What is done goes back to work here too.
+  await part(page, "done").locator("summary").click();
+  await choice(page, "Status of SY-9").selectOption("To do");
+  await expect(titles(page, "next")).toContainText(["Draw the panel"]);
+});
+
+test("the rest is under … in the row, or says there why it can't be done (B152)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { tune, box, filter, knob, jack, pots } = synth(d);
+  await open(page, d);
+  await openTune(page);
+  const knobs = await menuOf(page, "SY-5 Smooth the knob");
+  await expect(knobs.getByRole("button")).toHaveText([
+    "Move down",
+    "Move to another epic…",
+    "Take out of this epic",
+    "Put on hold…",
+    "Keep for later",
+    "Won't do",
+  ]);
+  await page.screenshot({ path: "test-results/epic-row-menu-1280.png" });
+  await button(knobs, "Move to another epic…").click();
+  const ask = page.getByRole("dialog", { name: "Move SY-5 to which epic?" });
+  await expect(ask.getByRole("listitem")).toHaveText(["Print the case Later"]);
+  await page.screenshot({ path: "test-results/epic-move-1280.png" });
+  await ask.getByRole("button", { name: /Print the case/ }).click();
+  await expect(issueRow(page, "Smooth the knob")).toHaveCount(0);
+  await expect(bar(page)).toContainText("Moved SY-5 to “Print the case”.");
+  expect(d.item(knob).parent).toBe(box);
+  // It is gone from here, so the next one has the focus.
+  await expect(titles(page, "next").first()).toBeFocused();
+  await button(bar(page), "Undo").last().click();
+  await expect(titles(page, "next").first()).toHaveText("Smooth the knob");
+  expect(d.item(knob).parent).toBe(tune);
+
+  // Why something is on hold is asked, since agents read it.
+  await button(await menuOf(page, "SY-6 Wire the jack"), "Put on hold…").click();
+  const why = page.getByRole("dialog", { name: "Why put SY-6 on hold?" });
+  await expect(why.getByRole("textbox", { name: "Reason" })).toBeFocused();
+  await button(why, "Put on hold").press("Enter");
+  await expect(why).toBeVisible();
+  await why.getByRole("textbox", { name: "Reason" }).fill("Waiting for parts");
+  await page.keyboard.press("Enter");
+  await expect(issueRow(page, "Wire the jack")).toContainText("On hold: Waiting for parts");
+  await button(await menuOf(page, "SY-6 Wire the jack"), "Take off hold").click();
+  await expect(issueRow(page, "Wire the jack")).not.toContainText("On hold");
+  expect(d.item(jack).hold).toBeFalsy();
+
+  // Kept for later and not done at all are both to be undone.
+  await button(await menuOf(page, "SY-7 Read the pots"), "Keep for later").click();
+  await expect(titles(page, "later")).toContainText(["Read the pots"]);
+  await expect(issueRow(page, "Read the pots")).toContainText("Kept for later");
+  await button(view(page), "Add SY-7 to the backlog").click();
+  await expect(titles(page, "next")).toContainText(["Read the pots"]);
+  await button(await menuOf(page, "SY-7 Read the pots"), "Won't do").click();
+  await expect(issueRow(page, "Read the pots")).toHaveCount(0);
+  await button(bar(page), "Undo").last().click();
+  await expect(titles(page, "next")).toContainText(["Read the pots"]);
+  expect(d.item(pots)).toMatchObject({ suggestion: "accepted", lane: "Next", parent: tune });
+
+  // What an agent has is theirs. That is said once, and pressing does nothing.
+  const held = await menuOf(page, "SY-4 Tune the filter");
+  await expect(held).toContainText("It's with Builder.");
+  await expect(held.getByText("It's with Builder.")).toHaveCount(1);
+  await expect(button(held, "Won't do")).toHaveAttribute("aria-disabled", "true");
+  await button(held, "Won't do").press("Enter");
+  await expect(held).toBeVisible();
+  await page.screenshot({ path: "test-results/epic-row-held-1280.png" });
+  expect(d.item(filter).suggestion).not.toBe("dismissed");
+  await page.keyboard.press("Escape");
+  await expect(button(view(page), "More for SY-4 Tune the filter")).toBeFocused();
+});
+
+test("what nobody has planned goes to the backlog with one button (B152)", async ({ page }) => {
+  const d = await desk();
+  const { squeak, paint } = synth(d);
+  await open(page, d);
+  await openTune(page);
+  await button(view(page), "Add SY-11 to the backlog").click();
+  await expect(titles(page, "next")).toContainText(["The knob squeaks when it's cold"]);
+  await expect(view(page).locator(".epic-line p")).toContainText("2 of 9 done, 1 waiting for you");
+  expect(d.item(squeak).suggestion).toBe("accepted");
+  await button(bar(page), "Undo").last().click();
+  await expect(titles(page, "needs")).toContainText(["The knob squeaks when it's cold"]);
+  // What is planned for later has it under "…", since it has a status and a priority already.
+  await button(await menuOf(page, "SY-8 Paint the case in two colors"), "Add to backlog").click();
+  await expect(titles(page, "next")).toContainText(["Paint the case in two colors"]);
+  expect(d.item(paint).lane).toBe("Next");
+});
+
+test("dragging and Alt with the arrows change the one order of the backlog (B152)", async ({
+  page,
+}) => {
+  const d = await desk();
+  synth(d);
+  await open(page, d);
+  await openTune(page);
+  const next = titles(page, "next");
+  await expect(next).toHaveText(["Smooth the knob", "Wire the jack", "Read the pots"]);
+  await next.first().focus();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(next).toHaveText(["Wire the jack", "Smooth the knob", "Read the pots"]);
+  await expect(next.nth(1)).toBeFocused();
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(next).toHaveText(["Wire the jack", "Read the pots", "Smooth the knob"]);
+  // At the end it stays.
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(next).toHaveText(["Wire the jack", "Read the pots", "Smooth the knob"]);
+  await issueRow(page, "Read the pots").dragTo(issueRow(page, "Wire the jack"), {
+    ...{ sourcePosition: { x: 300, y: 10 }, targetPosition: { x: 300, y: 4 } },
+  });
+  await expect(next).toHaveText(["Read the pots", "Wire the jack", "Smooth the knob"]);
+  // For a finger it is under "…".
+  await button(await menuOf(page, "SY-6 Wire the jack"), "Move up").click();
+  await expect(next).toHaveText(["Wire the jack", "Read the pots", "Smooth the knob"]);
+  await button(view(page).locator(".crumbs"), "Epics").click();
+  await issuesView(page, "Backlog");
+  await expect(view(page).locator(".issue-backlog ol [data-pick]")).toHaveText([
+    ...["Wire the jack", "Read the pots", "Smooth the knob", "Buy screws"],
+  ]);
+});

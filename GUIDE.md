@@ -224,6 +224,10 @@ Click an epic to open its page. You see its issues by what they need: what waits
 
 **To add issues,** choose **Add an issue**, type a title and press Enter. The line stays open for the next one. If the issue is there already, type its number instead, such as SY-30, to move it here. Words from its title find it too: choose it with the arrow keys.
 
+**To change an issue,** choose its status, its priority or who has it right in the row. **…** has the rest: move it to another epic, take it out of this one, put it on hold, keep it for later, or decide you won't do it. If something isn't possible, the menu says why. Every change can be undone in the line at the bottom.
+
+**To change what comes next,** drag an issue in **Up next**, or press Alt with the up or down arrow on it. That changes the order of the backlog too.
+
 **About this epic** at the end has its description, what must be true for it, what happened and all its details. **Edit** is under **…** at the top.
 
 Agents leave the issues of an epic alone while it is under **Later**.

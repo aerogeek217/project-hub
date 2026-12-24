@@ -602,6 +602,19 @@ export function When({ project, item }: Pick<Props, "project" | "item">) {
   );
 }
 
+/** Whom something can be given to, by the names Hub knows from the project. */
+export const People = ({ project }: { project: Project }) => (
+  <>
+    <option value="">Nobody</option>
+    <option value={personId(owner)}>You</option>
+    {people(project).map((one) => (
+      <option key={personId(one)} value={personId(one)}>
+        {one.kind === "Agent" ? `${one.name} (agent)` : one.name}
+      </option>
+    ))}
+  </>
+);
+
 function Who({
   project,
   item,
@@ -655,13 +668,7 @@ function Who({
           );
         }}
       >
-        <option value="">Nobody</option>
-        <option value={personId(owner)}>You</option>
-        {named.map((one) => (
-          <option key={personId(one)} value={personId(one)}>
-            {one.kind === "Agent" ? `${one.name} (agent)` : one.name}
-          </option>
-        ))}
+        <People project={project} />
         <option value={other}>Someone else…</option>
       </select>
       {asking && (

@@ -41,7 +41,13 @@ import {
 import { quoted } from "../../packages/core/requests";
 import { facts } from "../../packages/core/rollup";
 import type { Sends } from "../../packages/core/sends";
-import { nameOf, titleShown } from "../../packages/core/triagePage";
+import {
+  answerEntry,
+  backEntry,
+  nameOf,
+  readOfEntry,
+  titleShown,
+} from "../../packages/core/triagePage";
 import { Named } from "./Said";
 import { SureDialog } from "./SureDialog";
 import { lineOf, type SavingDesk, useSaving } from "./useSaving";
@@ -56,6 +62,8 @@ export type EpicsDesk = {
   reopen: (p: Project, id: string, lane?: string) => Promise<boolean>;
   /** What issues are being changed to, by `pictureId`. */
   changing: ReadonlyMap<string, Change>;
+  /** Adds one that nobody has planned yet to the backlog, as its answer in the Inbox does. */
+  plan: (p: Project, id: string) => Promise<void>;
   /** One change to one issue or to several, with one Undo for all of it. */
   change: (p: Project, ids: readonly string[], change: Change) => Promise<Many | undefined>;
 };
@@ -156,6 +164,27 @@ export function useEpics({
     return made.ok;
   }
 
+  async function plan(was: Project, id: string) {
+    const p = today(was);
+    // What the owner hasn't read is never answered.
+    const read = readOfEntry(p, id);
+    const still = (now: Project) => readOfEntry(now, id) === read;
+    const made = await run(pictureId(p, id), undefined, () =>
+      answerEntry(sendsFor(p), p, id, { outcome: "accept" }, still),
+    );
+    if (!made) return;
+    const undo =
+      made.ok &&
+      undoing(made.project, id, made.answer, (now, answer) =>
+        backEntry(sendsFor(now), now, id, answer),
+      );
+    say({
+      ...lineOf(made.project, id),
+      text: made.text,
+      ...(undo ? { undo: () => void undo() } : {}),
+    });
+  }
+
   async function change(was: Project, ids: readonly string[], to: Change) {
     const p = today(was);
     const keys = ids.map((id) => pictureId(p, id));
@@ -198,7 +227,7 @@ export function useEpics({
 
   const p = closing && project(closing.project);
   return {
-    ...{ doing, changing, reopen, change },
+    ...{ doing, changing, reopen, plan, change },
     close(was, id) {
       const p = today(was);
       const { open, first } = closingOf(p, id, Date.now());

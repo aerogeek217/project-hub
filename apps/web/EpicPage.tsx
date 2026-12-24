@@ -12,6 +12,7 @@ import {
   placesOfEpic,
   type Waits,
 } from "../../packages/core/epicPage";
+import type { Change } from "../../packages/core/issueChanges";
 import type { IssueRow } from "../../packages/core/issuesPage";
 import type { MovingRow, NeedRow } from "../../packages/core/now";
 import {
@@ -34,6 +35,7 @@ import { workspace } from "../../packages/core/work";
 import { AsksLine, useAsks } from "./Asks";
 import { useKept } from "./DiscussionForm";
 import { EpicAdd } from "./EpicAdd";
+import { AskEpic, AskHold, otherEpics } from "./EpicAsk";
 import { EpicLine, WaitsButton } from "./EpicRow";
 import { EpicGoing, useEpicsDesk } from "./Epics";
 import { FoldsOf, useFold } from "./Fold";
@@ -47,6 +49,8 @@ import { Changes } from "./SessionBoard";
 import { Config } from "./Settings";
 import { type Beside, Crumbs } from "./Shell";
 import { SureDialog } from "./SureDialog";
+import { useFollow } from "./useFollow";
+import { useOrder } from "./useOrder";
 import { useRows } from "./useRows";
 import { useStill } from "./useStill";
 import type { Topics } from "./useTopics";
@@ -140,7 +144,7 @@ function Epic({
   const { lanes, stages, priorities, review } = useContext(Config);
   const desk = useEpicsDesk();
   const asksId = useId();
-  const { close } = desk;
+  const { close, change } = desk;
   const placing = moves.placing.get(p.id);
   const latest = useMemo(
     () => ({
@@ -165,7 +169,9 @@ function Epic({
   );
   const folds = `epic:${p.id}:${id}`;
   const [done, showDone] = useKept(`fold:${folds}:Done`, false);
+  const dragged = useState<string>();
   const { value, newer, reads, turn, show, within } = useStill(latest, {
+    busy: dragged[0] !== undefined,
     own: (had, next) =>
       had.placing !== next.placing ||
       had.doing !== next.doing ||
@@ -176,6 +182,19 @@ function Epic({
   });
   const view = useMemo(() => epicNow(value.view, latest.view, p), [value.view, latest.view, p]);
   const box = within.ref;
+  const follow = useFollow(box);
+  const [asking, ask] = useState<{
+    what: "epic" | "hold";
+    key: string;
+    id: string;
+    row: EpicRow;
+  }>();
+  const order = useOrder(
+    p,
+    view.parts.find((one) => one.id === "next")?.rows ?? [],
+    moves,
+    dragged,
+  );
   const head = useHeadHeight();
   useRows(box);
   const [adding, add] = useKept(`${folds}:adding`, false);
@@ -197,15 +216,42 @@ function Epic({
     open: (row: IssueRow) => openItem(p, row.item.id),
   };
   const waitsRow = ({ id: need, kind }: Waits) => ({ kind, open: () => openNeed(need) });
+  const { others, inside, parts } = view;
+  const elsewhere = otherEpics(p, id, lanes).length > 0;
+  /**
+   * Does something with a row. The focus stays in it, wherever it is drawn then, and goes to the
+   * next one when it is on this page no more.
+   */
+  function act(row: EpicRow, to: string[], go: () => Promise<unknown>) {
+    const all = [...(box.current?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
+    const at = all.findIndex((one) => one.dataset.row === row.id);
+    const near = [...all.slice(at + 1), ...all.slice(0, Math.max(at, 0)).reverse()];
+    const ids = near.map((one) => one.dataset.row ?? "");
+    const next = () => {
+      if (document.activeElement !== document.body) return;
+      const picks = ids.map((one) =>
+        box.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(one)}"] .pick`),
+      );
+      const heading = box.current?.querySelector<HTMLElement>("[data-page-focus]");
+      (picks.find((one) => one) ?? heading)?.focus({ preventScroll: true });
+    };
+    void follow(row.id, to, go).then(() => requestAnimationFrame(next));
+  }
+  const makes = (row: EpicRow, to: Change) =>
+    act(row, ["[data-does=more] button", ".pick"], () => change(p, [row.item.id], to));
   const rowOf = (row: EpicRow) => (
     <EpicLine
       key={row.id}
       row={row}
       {...opens}
       {...(row.waits ? { waits: waitsRow(row.waits) } : {})}
+      does={{
+        ...{ now, moves, act, others: elsewhere, ...order.ways(row) },
+        ask: (what, { key, item }) => ask({ what, key, id: item.id, row }),
+      }}
+      drag={order.drag(row)}
     />
   );
-  const { others, inside, parts } = view;
   const part = (one: EpicView["parts"][number]) => {
     const { id: name, rows } = one;
     const more = name === "needs" ? others : [];
@@ -239,10 +285,10 @@ function Epic({
           </h2>
         )}
         {there > 0 && (
-          <ul>
+          <ul {...(name === "next" ? order.list : {})}>
             {rows.map(rowOf)}
             {more.map(({ key, title, ...one }) => (
-              <li key={one.id} className="epic-other" data-keeps>
+              <li key={one.id} className="epic-row epic-other" data-keeps>
                 <span className="key">{key}</span>
                 <span className="epic-title">
                   <bdi>{title}</bdi>
@@ -359,6 +405,23 @@ function Epic({
       {moves.asks && (
         <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />
       )}
+      {asking?.what === "epic" && (
+        <AskEpic
+          {...{ project: p, epic: id, what: asking.key, names: { lanes, stages } }}
+          choose={(epic) => makes(asking.row, { to: "epic", epic })}
+          leave={() => ask(undefined)}
+        />
+      )}
+      {asking?.what === "hold" && (
+        <AskHold
+          what={asking.key}
+          choose={(reason) => makes(asking.row, { to: "hold", reason })}
+          leave={() => ask(undefined)}
+        />
+      )}
+      <span role="status" className="sr-only">
+        {moves.said}
+      </span>
       <KeepsSize box={box} on={reads} turn={turn} />
     </section>
   );
@@ -476,7 +539,7 @@ function Inside({ project, item, open }: { project: Project; item: Item; open: (
       ? whenName(whenOf(item, names.lanes), names)
       : stageText(item, workspace(project).items);
   return (
-    <li data-row={pictureId(project, item.id)} data-keeps>
+    <li className="epic-row" data-row={pictureId(project, item.id)} data-keeps>
       <span className="epic-title">
         <button
           type="button"

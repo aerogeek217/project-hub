@@ -21,6 +21,8 @@ main:has(>.issues-page){max-width:none;padding:0}
 .more-menu>button{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:#55625c}
 .more-menu>button:is(:hover,[aria-expanded=true]){background:#edf1ee;color:#16211d}
 .more-menu .popup{top:100%;right:0;left:auto;min-width:160px}
+.more-menu .popup[data-up]{top:auto;bottom:100%}
+.more-menu .popup small{display:block;max-width:260px;padding:0 10px 8px;font-size:13px;line-height:1.4;color:#55625c}
 
 /* What narrows the list and the board down, in one line, and below it how much that is. What is
    chosen is never cut: what has no room goes to the next line. */

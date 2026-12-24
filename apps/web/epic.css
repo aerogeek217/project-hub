@@ -20,9 +20,9 @@
 .epic-page .issues-head>.dim{margin:0}
 
 /* The columns go by how wide the page is, and not the window, since an issue can stand beside it. */
-.epic-body{--key:calc(var(--long)*9px + 2px);--status:132px;--priority:112px;--who:140px;--more:40px;flex:1;padding-bottom:32px;container-type:inline-size;font-size:14px;color:#16211d}
+.epic-body{--key:calc(var(--long)*9px + 2px);--status:132px;--priority:112px;--who:140px;--more:34px;flex:1;padding-bottom:32px;container-type:inline-size;font-size:14px;color:#16211d}
 .epic-body :is(h2,ul,p){margin:0}
-.epic-body ul{padding:0;list-style:none}
+.epic-body ul:not(.popup){padding:0;list-style:none}
 .epic-part{padding:0}
 .epic-part>:is(h2,summary){padding:18px 20px 8px;font-size:15px;font-weight:700;letter-spacing:0;color:#16211d}
 .epic-part :is(h2,summary)>span{font-weight:400;color:#55625c}
@@ -32,31 +32,53 @@
 .epic-fold>summary{cursor:pointer}
 .epic-fold>summary:hover{color:#14513f}
 .epic-fold>summary:focus-visible{outline:3px solid #329681;outline-offset:-3px}
-.epic-part li{position:relative;display:grid;grid-template-columns:var(--key) minmax(0,1fr) var(--status) var(--priority) var(--who);align-items:center;gap:0 12px;min-height:46px;padding:4px 20px;border-bottom:1px solid #eaeeeb}
-.epic-part li:hover{background:#f7faf8}
-.epic-part li[data-current]{background:#e6efea}
-.epic-part li>.key{color:#46544d;white-space:nowrap}
+.epic-part .epic-row{position:relative;display:grid;grid-template-columns:var(--key) minmax(0,1fr) var(--status) var(--priority) var(--who) var(--more);align-items:center;gap:0 12px;min-height:46px;padding:4px 20px;border-bottom:1px solid #eaeeeb}
+.epic-part .epic-row:hover{background:#f7faf8}
+.epic-part .epic-row[data-current]{background:#e6efea}
+.epic-part .epic-row>.key{color:#46544d;white-space:nowrap}
 .epic-title{display:flex;flex-wrap:wrap;align-items:center;gap:1px 8px;min-width:0}
 .epic-name{display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:100%}
 .epic-name .pick{flex:0 1 auto}
 .epic-title small{flex:1 0 100%;overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap;color:#55625c}
-.epic-part li .pick:after{content:"";position:absolute;inset:0}
-.epic-part li>:is(.epic-status,.epic-priority,.epic-who){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.epic-part .epic-row .pick:after{content:"";position:absolute;inset:0}
+.epic-part .epic-row>:is(.epic-status,.epic-priority,.epic-who){min-width:0;white-space:nowrap}
+.epic-part .epic-row>:is(.epic-status,.epic-priority,.epic-who)>span:not(.epic-pick){display:block;overflow:hidden;text-overflow:ellipsis}
 .epic-priority[data-top]{font-weight:600}
 .epic-who[data-none]{color:#55625c}
+/* What a row changes looks like text with a small mark, and lies above what opens the issue. */
+.epic-pick{position:relative;z-index:1;display:inline-flex;align-items:center;gap:5px;max-width:calc(100% + 8px);min-height:32px;margin-left:-8px;padding:0 8px;border-radius:7px}
+.epic-pick>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.epic-pick svg{flex:none;color:#66736d}
+.epic-pick:hover{background:#e6ece8}
+.epic-pick:focus-within{outline:3px solid #329681;outline-offset:-1px}
+.epic-pick select{position:absolute;inset:0;width:100%;min-width:0;height:100%;margin:0;padding:0;border:0;opacity:0;cursor:pointer;font-size:14px;font-weight:400;color:#16211d}
+.epic-status[data-wide]{grid-column:span 2}
+.epic-more{justify-self:end}
+.epic-more .more-menu{margin:0}
+.epic-more .more-menu .popup{min-width:200px}
+.epic-part .epic-row[draggable=true]{cursor:grab}
+.epic-part .epic-row[data-held]{opacity:.5}
+.epic-part .epic-row[data-over=before]{box-shadow:inset 0 3px #1b6b55}
+.epic-part .epic-row[data-over=after]{box-shadow:inset 0 -3px #1b6b55}
+.epic-ask .epic-others{display:grid;gap:2px;max-height:50vh;margin:12px -8px 0}
+.close-epic.epic-ask .epic-others li{padding:0}
+.epic-others button{display:flex;align-items:baseline;justify-content:space-between;gap:14px;width:100%;min-height:40px;padding:8px;border-radius:8px;font-size:15px;text-align:left;color:#16211d}
+.epic-others button:hover{background:#eef3f0}
+.epic-ask form{margin:0;padding:0}
+.epic-ask input{width:100%;height:40px;margin:14px 0 0;padding:0 12px;border:1px solid #cbd4ce;border-radius:8px;font-size:15px;color:#16211d}
 .epic-go{position:relative;z-index:1;min-height:32px;padding:0 13px}
-.epic-part[data-part=inside] li,.epic-part li.epic-other{grid-template-columns:var(--key) minmax(0,1fr) auto}
-.epic-part[data-part=inside] li{grid-template-columns:minmax(0,1fr) auto}
-.epic-part li.epic-other>.epic-go{justify-self:end}
+.epic-part[data-part=inside] .epic-row,.epic-part .epic-row.epic-other{grid-template-columns:var(--key) minmax(0,1fr) auto}
+.epic-part[data-part=inside] .epic-row{grid-template-columns:minmax(0,1fr) auto}
+.epic-part .epic-row.epic-other>.epic-go{justify-self:end}
 .epic-says{color:#55625c}
-.epic-part li.epic-step{min-height:38px;padding-left:44px}
-.epic-part li.epic-step :is(.pick,.key){font-size:13px;color:#46544d}
+.epic-part .epic-row.epic-step{min-height:38px;padding-left:44px}
+.epic-part .epic-row.epic-step :is(.pick,.key){font-size:13px;color:#46544d}
 /* A row that keeps its height while the owner reads says beside its title what it has no line for (B141). */
-.epic-part li[data-tight] .epic-title{flex-wrap:nowrap;overflow:hidden}
-.epic-part li[data-tight] :is(.epic-name,small){flex:0 1 auto;overflow:hidden}
-.epic-part li[data-tight] .pick{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.epic-part li[data-tight] .epic-name{flex-shrink:2}
-.epic-part li[data-kept]{min-height:0}
+.epic-part .epic-row[data-tight] .epic-title{flex-wrap:nowrap;overflow:hidden}
+.epic-part .epic-row[data-tight] :is(.epic-name,small){flex:0 1 auto;overflow:hidden}
+.epic-part .epic-row[data-tight] .pick{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.epic-part .epic-row[data-tight] .epic-name{flex-shrink:2}
+.epic-part .epic-row[data-kept]{min-height:0}
 
 .epic-add-open{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:0 20px;border-bottom:1px solid #eaeeeb;font-size:14px;font-weight:500;text-align:left;color:#14513f}
 .epic-add-open:hover{background:#f7faf8}
@@ -92,19 +114,20 @@
 .epic-about .folds{margin-top:0}
 
 @container (max-width:759px){
-.epic-part li{--status:104px;--priority:80px;--who:92px;gap:0 10px}
+.epic-part .epic-row{--status:104px;--priority:80px;--who:92px;gap:0 10px}
 }
 @container (max-width:559px){
 .epic-part>:is(h2,summary){padding:16px 12px 6px}
 .epic-fold+.epic-fold>summary{padding-top:2px}
-.epic-part li{display:flex;flex-wrap:wrap;gap:6px 10px;padding:10px 12px}
-.epic-part li>.key{flex:0 0 var(--key)}
-.epic-part li>.epic-title{flex:1 1 calc(100% - var(--key) - 10px)}
-.epic-part li>.epic-status{flex:0 0 auto;min-width:86px}
-.epic-part li>.epic-priority{flex:0 0 auto;min-width:74px}
-.epic-part li>.epic-who{flex:0 1 auto}
-.epic-part li.epic-step{padding-left:32px}
-.epic-part li.epic-other>.epic-go{margin-left:auto}
+.epic-part .epic-row{display:flex;flex-wrap:wrap;gap:6px 10px;padding:10px 12px}
+.epic-part .epic-row>.key{flex:0 0 var(--key)}
+.epic-part .epic-row>.epic-title{flex:1 1 calc(100% - var(--key) - var(--more) - 20px)}
+.epic-part .epic-row>.epic-more{position:absolute;top:5px;right:8px}
+.epic-part .epic-row>.epic-status{flex:0 0 auto;min-width:86px}
+.epic-part .epic-row>.epic-priority{flex:0 0 auto;min-width:74px}
+.epic-part .epic-row>.epic-who{flex:0 1 auto}
+.epic-part .epic-row.epic-step{padding-left:32px}
+.epic-part .epic-row.epic-other>.epic-go{margin-left:auto}
 .epic-add-open{padding:0 12px}
 .epic-page form.epic-add{padding:8px 12px}
 .epic-found,.epic-page .epic-added{padding-left:0}

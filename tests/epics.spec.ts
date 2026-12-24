@@ -253,7 +253,7 @@ test("everywhere else an epic says when it comes, and it has no place on the boa
   const when = view(page).getByRole("combobox", { name: "When", exact: true });
   await expect(when).toHaveValue("Now");
   await expect(when.locator("option")).toHaveText(["Now", "Next", "Later", "Done"]);
-  await expect(view(page).getByRole("combobox", { name: "Status" })).toHaveCount(0);
+  await expect(view(page).getByRole("combobox", { name: "Status", exact: true })).toHaveCount(0);
   await when.selectOption("Next");
   await expect(bar(page)).toContainText("Moved SY-1 to Next.");
   await when.selectOption("Done");
