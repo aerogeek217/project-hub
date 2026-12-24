@@ -174,7 +174,7 @@ test("the owner reads a requirement and goes into its work and back (B62)", asyn
     "Being worked on. User requirement in Sound.",
   );
   await expect(tuned).toContainText("It holds its pitch from a cold start");
-  const work = tuned.getByRole("list", { name: "Issues" }).locator(":scope > li");
+  const work = tuned.getByRole("list", { name: "Linked issues" }).locator(":scope > li");
   await expect(work).toHaveText([
     /SY-3.*Tune the filter/s,
     /SY-4.*Tune the oscillator.*Done/s,
@@ -462,7 +462,7 @@ test("the owner links work to a requirement, or adds what isn't there yet (B62)"
   await page.keyboard.press("Enter");
   await expect(finds.getByRole("button", { name: /Paint the case/ })).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(tuned.getByRole("list", { name: "Issues" })).toContainText("Paint the case");
+  await expect(tuned.getByRole("list", { name: "Linked issues" })).toContainText("Paint the case");
   await expect(link).toBeFocused();
   await expect(link).toHaveValue("");
   await expect(tuned.getByRole("status")).toHaveText("Linked SY-9.");
@@ -470,7 +470,7 @@ test("the owner links work to a requirement, or adds what isn't there yet (B62)"
   await expect(tuned).not.toContainText("Linked by");
   await link.fill("Measure the drift");
   await press(tuned, "Add “Measure the drift” as a new issue");
-  await expect(tuned.getByRole("list", { name: "Issues" })).toContainText("SY-10");
+  await expect(tuned.getByRole("list", { name: "Linked issues" })).toContainText("SY-10");
   expect(d.sent).toEqual([
     { type: "cite", id: paint, add: [tune] },
     {

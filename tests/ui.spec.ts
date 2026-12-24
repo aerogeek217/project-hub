@@ -1895,7 +1895,7 @@ test("owner accepts or drops what agents report and reorders Next up without cha
   await openProject(page, "Pocket Synth");
   await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks"]);
   await expect(d.locator(".review-count")).toHaveText("2 to decide");
-  await expect(d.locator(".suggestions li").first()).toContainText("Reported by Builder");
+  await expect(d.locator(".suggestions li").first()).toContainText("reported by Builder");
   await press("Accept Notch mode");
   await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks", "Notch mode"]);
   await press("Drop Wavefolder");

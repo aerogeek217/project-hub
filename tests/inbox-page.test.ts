@@ -182,7 +182,7 @@ test("every kind has a row with its word, what it opens, where it is and who ask
     ["proposal", "Decide", "New requirement: Play in the rain", "RA-R1", "Radio", "Builder", false],
     ["entry", "New", "Idea: Tape echo", "RA-5", "Radio", "Builder", false],
     ["handoff", "Handoff", "Order the glass", "RA-3", "Radio", "Builder", false],
-    ["note", "New", "Note: solder.md", undefined, "Synth", "Unknown sender", false],
+    ["note", "New", "Note: solder.md", undefined, "Synth", "unknown sender", false],
     ["revisit", "Decide", "Look at Radio again", undefined, "Radio", null, false],
     ["agents", "Check", "Warm up in the box", "SY-4", "Synth", "Builder", true],
     ["spot", "Check", "Label the jack", "SY-1", "Synth", "Coordinator", true],

@@ -627,7 +627,7 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
   const manual = box.getByRole("listitem").filter({ hasText: "Print the manual" });
   await manual.getByRole("button", { name: /^Give/ }).click();
   await expect(did(page)).toContainText(
-    /PS-\d+ is Tester's now\. Tester gets it the next time it asks Hub for work\./,
+    /You gave PS-\d+ to Tester\. Tester gets it the next time it asks Hub for work\./,
   );
   // Its row stays and says so, with the focus on it. Only who has it changed.
   await expect(manual).toContainText("Given to Tester");
@@ -653,7 +653,7 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
   const noise = box.getByRole("listitem").filter({ hasText: "Measure the noise" });
   await noise.getByRole("button", { name: /^Give/ }).click();
   await expect(did(page)).toContainText("PS-2 isn't free any more, so nothing was saved.");
-  await expect(did(page)).not.toContainText("PS-2 is Tester's");
+  await expect(did(page)).not.toContainText("You gave");
   expect(hub.synth.item(hub.ids.noise).worker?.name).toBe("Scout");
   expect(hub.synth.p.revision).toBe(revision);
 });
@@ -1125,7 +1125,7 @@ test("an agent's words and name never stand as if Hub or the owner said them (B1
   const first = box.getByRole("listitem").first();
   await first.getByRole("button", { name: /^Give/ }).click();
   await expect(first).toContainText("Given to You (agent)");
-  await expect(did(page)).toContainText("PS-5 is You (agent)'s now.");
+  await expect(did(page)).toContainText("You gave PS-5 to You (agent).");
   expect(wrote(hub)).toMatchObject([{ fields: { assignee: { kind: "Agent", name: "You" } } }]);
 });
 

@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import type { AIState, Discovery, Provider } from "../../packages/contracts/discovery";
 import { discover } from "./catalog";
 
+/** Millionths of a dollar as "0.00" or "0.0123": no more digits than it needs. */
+const dollars = (micros: number) =>
+  (micros / 1000000).toLocaleString("en", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+
 export function Providers() {
   const [state, set] = useState<AIState>();
   const [busy, wait] = useState(false);
@@ -132,7 +136,7 @@ export function Providers() {
             sent and {usage.output} received
           </p>
           <small>
-            That's about {(usage.micros / 1000000).toFixed(6)} US dollars
+            That's about {dollars(usage.micros)} US dollars
             {usage.unconfirmed > 0 &&
               `, with ${usage.unconfirmed} ${usage.unconfirmed === 1 ? "request" : "requests"} that Hub got no answer to`}
             .

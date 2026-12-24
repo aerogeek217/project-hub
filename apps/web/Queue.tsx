@@ -50,7 +50,7 @@ export function Queue({
       </div>
       <p>
         First the ones that are due, then those without a date where nothing has happened for 30
-        days. Snoozing sets a new date.
+        days.
       </p>
       {error && <p role="alert">{error}</p>}
       {active.length < projects.length && (

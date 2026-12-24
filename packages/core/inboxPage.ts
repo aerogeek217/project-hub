@@ -351,7 +351,7 @@ const waits = {
           project: byId.get(note.projectId)?.title ?? note.project,
           ...(note.itemId ? { itemId: note.itemId } : {}),
           ...(note.key ? { key: note.key } : {}),
-          who: "Unknown sender",
+          who: "unknown sender",
           since: note.receivedAt,
           stops: false,
         },

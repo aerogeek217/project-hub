@@ -540,7 +540,7 @@ export function settledWords(r: Request, p?: Project): string {
   if (!s) return r.for ? "waiting for a coordinator" : "waiting for you";
   const by = s.by.agent ?? "you";
   // An agent's close is never told as a check, whichever request it settled.
-  if (s.unchecked) return uncheckedWords(by, s.doneBy);
+  if (s.unchecked) return uncheckedWords(by, s.doneBy).replace(/^C/, "c");
   switch (s.outcome) {
     case "answered": {
       const { decide } = r.raise;

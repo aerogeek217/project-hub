@@ -250,7 +250,7 @@ export const waitedWords = (rows: readonly EntryRow[]) =>
 export const nameOf = (p: Project, id: string) => {
   const key = itemKeys(p).get(id);
   const title = workspace(p).items.get(id)?.title;
-  return key ?? (title === undefined ? "other work" : quoted(title, titleShown));
+  return key ?? (title === undefined ? "another issue" : quoted(title, titleShown));
 };
 /** Who reported it, for the line below its title. `who` is somebody's own name, so it is told apart. */
 export function fromWords({

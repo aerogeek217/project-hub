@@ -95,6 +95,9 @@ export type After = {
   /** Whether what came of it waits for the owner. */
   wait?: boolean;
 };
+/** Who it's from, after other words on the same line. */
+const inLine = (from: string) => from.charAt(0).toLowerCase() + from.slice(1);
+
 /**
  * Says at its end what an answer did. When another was told since it began, as while several are
  * being saved, that stays in front, so neither loses its words or its Undo.
@@ -702,7 +705,7 @@ export function DecidedFold({
                   parts={[
                     projects.length > 1 && project.title,
                     row.key && <span className="key">{row.key}</span>,
-                    <Named key="from" text={row.from} name={row.who} />,
+                    <Named key="from" text={inLine(row.from)} name={row.who} />,
                     ago(age(Date.parse(row.at), now)),
                   ]}
                 />
@@ -988,7 +991,11 @@ function Entry({
         <Parts
           parts={[
             row.key && <span className="key">{row.key}</span>,
-            <Named key="from" text={fromWords(row)} name={row.mine ? undefined : row.who} />,
+            <Named
+              key="from"
+              text={inLine(fromWords(row))}
+              name={row.mine ? undefined : row.who}
+            />,
             ago(age(Date.parse(row.since), now)),
             serves.length > 0 && `for ${serves.join(", ")}`,
           ]}

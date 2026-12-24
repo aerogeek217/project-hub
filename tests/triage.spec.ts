@@ -554,7 +554,7 @@ test("a project page has the first three, and the Inbox has them all (B64)", asy
   await openProject(page);
   const list = onProject(page).getByRole("list", { name: "New bugs and ideas" });
   await expect(list.getByRole("listitem")).toHaveText([
-    /Hum 5.*Reported by Builder.*Scout would drop this/s,
+    /Hum 5.*reported by Builder.*Scout would drop this/s,
     /Hum 1.*Take 1/s,
     /Hum 2.*Take 2/s,
   ]);
@@ -1209,8 +1209,8 @@ for (const width of [1280, 360])
     await fold.locator("summary").click();
     await expect(fold.getByRole("listitem")).toHaveText([
       /Pop at night.*Coordinator dropped this after it was accepted.*Bring back/s,
-      /It buzzes.*Reported by you.*Coordinator merged this into SY-1.*It is the same coil.*Put back/s,
-      /Hum at 50 Hz.*Reported by Scout.*Coordinator dropped this.*I can't hear it.*Put back/s,
+      /It buzzes.*reported by you.*Coordinator merged this into SY-1.*It is the same coil.*Put back/s,
+      /Hum at 50 Hz.*reported by Scout.*Coordinator dropped this.*I can't hear it.*Put back/s,
     ]);
     await expect(fold.locator("[data-tone=wait]")).toHaveCount(0);
     await fits(page, width);

@@ -463,8 +463,8 @@ function Answering({ answering }: { answering: NonNullable<HarnessState["answeri
         <Help label="About permission requests">
           Once you've installed Hub's plugin, what Claude Code asks you to allow also comes to your
           Inbox. You can answer here or in Claude Code, and the first answer counts. Before Hub
-          allows a command, it shows you the command in a separate window. A request goes after nine
-          minutes at the most. This doesn't work for Codex.
+          allows a command, it shows you the command in a separate window. A request waits for nine
+          minutes at most. This doesn't work for Codex.
         </Help>
       </h3>
       <label className="check">
