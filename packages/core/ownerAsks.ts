@@ -24,64 +24,92 @@ export function askedIn(p: Project, r: Request): string[] {
   const { changed, remaining } = checkText(p, r);
   return questionsIn(changed, remaining);
 }
+/** Those in the text of one check or plan, each with who wrote it: the one who sent it, or a coordinator who passed it on. */
+export function textAsks(p: Project, r: Request): TextAsk[] {
+  const own = askedIn(p, r);
+  const { reviewed } = isPlan(r) ? {} : checkText(p, r);
+  const theirs =
+    reviewed && reviewed.by !== "you"
+      ? questionsIn(reviewed.note).filter((one) => !own.includes(one))
+      : [];
+  return [
+    { request: r.id, who: sentBy(p, r) ?? r.by.agent ?? "The agent", questions: own },
+    { request: r.id, who: reviewed?.by ?? "", questions: theirs },
+  ].filter(({ questions }) => questions.length > 0);
+}
 export type OwnerAsks = {
   /** Those of their own that are still open on the work, the first one asked first. */
   open: Request[];
   inText: TextAsk[];
 };
 /**
- * What the owner has to answer before they approve what these requests ask for. `given` is
- * whether they answered one in this window, which may not be saved yet.
+ * What the owner has to answer before they approve what these requests ask for, or some `work`
+ * that no request asks about. `given` is whether they answered one in this window, which may not
+ * be saved yet.
  */
 export function ownerAsks(
   p: Project,
   about: readonly Request[],
   given: (request: string) => boolean = () => false,
+  work: readonly string[] = [],
 ): OwnerAsks {
-  const work = new Set(about.map((r) => r.on));
-  const open = [...work]
+  const open = [...new Set([...about.map((r) => r.on), ...work])]
     .flatMap((on) => openOn(p, on))
     .filter((r) => r.kind === "decide" && !isPlan(r) && !given(r.id));
-  const inText = about.flatMap((r): TextAsk[] => {
-    const own = askedIn(p, r);
-    const { reviewed } = isPlan(r) ? {} : checkText(p, r);
-    const theirs =
-      reviewed && reviewed.by !== "you"
-        ? questionsIn(reviewed.note).filter((one) => !own.includes(one))
-        : [];
-    return [
-      { request: r.id, who: sentBy(p, r) ?? r.by.agent ?? "The agent", questions: own },
-      { request: r.id, who: reviewed?.by ?? "", questions: theirs },
-    ].filter(({ questions }) => questions.length > 0);
-  });
-  return { open, inText };
+  return { open, inText: about.flatMap((r) => textAsks(p, r)) };
 }
 
-/** What keeps the owner from approving: a question of its own, or one in the text without an answer. */
-export function stillAsked({ open, inText }: OwnerAsks, draft: Draft): "open" | "text" | undefined {
-  if (open.length) return "open";
-  if (inText.length && !draft.noReply && !cleaned(draft.reply ?? "")) return "text";
-  return undefined;
+/** The questions in the text, which a draft keeps beside the answer to them. */
+export const textsAsked = ({ inText }: OwnerAsks) => inText.flatMap(({ questions }) => questions);
+/** Whether what the owner wrote or ticked was for every question that is asked now. */
+export const isFor = (asked: OwnerAsks, { replyTo = [] }: Draft) =>
+  textsAsked(asked).every((one) => replyTo.includes(one));
+/**
+ * What keeps the owner from approving: a question of its own, one in the text without an answer, or
+ * a new one in the text since they wrote theirs.
+ */
+export type Left = "open" | "text" | "new";
+export function stillAsked(asked: OwnerAsks, draft: Draft): Left | undefined {
+  if (asked.open.length) return "open";
+  if (!asked.inText.length) return undefined;
+  const said = !!cleaned(draft.reply ?? "");
+  if (isFor(asked, draft)) return draft.noReply || said ? undefined : "text";
+  return said ? "new" : "text";
 }
 /** That, beside the button that waits for it. */
-export const askedWords = (asked: OwnerAsks, left: "open" | "text") => {
+export const askedWords = (asked: OwnerAsks, left: Left, { replyTo = [] }: Draft = {}) => {
   const [one] = asked.open;
-  const who = left === "open" ? (one?.by.agent ?? "An agent") : (asked.inText[0]?.who ?? "");
+  const fresh = asked.inText.find(({ questions }) => questions.some((q) => !replyTo.includes(q)));
+  const who =
+    left === "open"
+      ? (one?.by.agent ?? "An agent")
+      : ((left === "new" ? fresh : asked.inText[0])?.who ?? "");
   return {
-    text:
-      left === "open"
-        ? `${who} asked you something about this. Answer that first, and then you can approve it.`
-        : `${who} asks you something here. Write an answer first, and then you can approve it.`,
+    text: {
+      open: `${who} asked you something about this. Answer that first, and then you can approve it.`,
+      text: `${who} asks you something here. Write an answer first, and then you can approve it.`,
+      new: `${who} asks something else since you wrote your answer. Look at that first, and then you can approve it.`,
+    }[left],
     names: [who],
   };
 };
 
-/** The owner's answer to a question in the text, or nothing where there is none, or it isn't asked any more. */
-export const replyIn = ({ inText }: OwnerAsks, draft: Draft) =>
-  inText.length && !draft.noReply ? cleaned(draft.reply ?? "") : "";
+/**
+ * The owner's answer to a question in the text, or nothing where there is none, or it isn't asked
+ * any more. One they wrote for other questions says which, for whoever reads it with a no.
+ */
+export function replyIn(asked: OwnerAsks, draft: Draft) {
+  const said = asked.inText.length && !draft.noReply ? cleaned(draft.reply ?? "") : "";
+  const before = (draft.replyTo ?? []).filter((one) => !textsAsked(asked).includes(one));
+  if (!said || !before.length || isFor(asked, draft)) return said;
+  return `${said} (I wrote this about: ${before.join(" ")})`;
+}
 /** What an agent reads: the words of an answer, and what they said to its question. */
+const answerLine = "Answer to your question: ";
 export const withReply = (note: string, reply: string) =>
-  note && reply ? `${note}\n\nAnswer to your question: ${reply}` : note || reply;
+  note && reply ? `${note}\n\n${answerLine}${reply}` : note || reply;
+/** Whether the words of a no have an answer in them as well. */
+export const hasReply = (note: string) => note.includes(`\n\n${answerLine}`);
 /** An answer with the reply in it. A yes has no other words, and a no has them first. */
 export function replied<A extends AnswerInput>(action: A, reply: string): A {
   if (!reply) return action;

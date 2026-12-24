@@ -7,15 +7,24 @@ import {
   workFields,
 } from "../contracts/work";
 import { alike } from "./alike";
+import { sentBy } from "./checks";
 import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
 import { levelOf, planOn, type Standard, toldOf, whoAt } from "./levels";
 import { barsOn, byPriority, plannedWork } from "./next";
-import { askedIn } from "./ownerAsks";
+import { hasReply, textAsks } from "./ownerAsks";
 import type { PlanState } from "./plans";
-import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
+import {
+  forCoordinator,
+  heldQuestion,
+  mayReview,
+  quoted,
+  type Request,
+  requestRef,
+  requests,
+} from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf } from "./tiers";
 import { type There, trailOf } from "./trail";
@@ -229,9 +238,28 @@ const takesUp = new Set(["claim", "progress", "review", "release", "handoff"]);
 /** How long an answer on finished work stays in the queue: nobody takes that up again (B144). */
 const answeredDays = 7;
 /**
+ * What an agent asked with a request that the owner has settled with an answer to it. In a check
+ * more than one can ask, and none of them has to be who the check comes from: a coordinator closed
+ * the work, or passed it on with a question of its own (B144).
+ */
+function asked(p: Project, r: Request, agent: string): string | undefined {
+  const s = r.resolution;
+  if (!s) return undefined;
+  if (r.kind === "decide")
+    return r.by.agent === agent && (s.outcome === "answered" || s.outcome === "dismissed")
+      ? r.raise.decide?.question
+      : undefined;
+  if (s.outcome === "ended" || s.by.agent || !s.note) return undefined;
+  // Work that comes back brings its worker the answer in the same note, as the reason.
+  const back = s.outcome === "failed" || s.outcome === "changes";
+  if (back && (!hasReply(s.note) || sentBy(p, r) === agent)) return undefined;
+  const all = textAsks(p, r).flatMap(({ who, questions }) => (who === agent ? questions : []));
+  return all.length ? all.join(" ") : undefined;
+}
+/**
  * The Decides an agent raised in a project that the owner has answered or
- * dismissed, and what they answered to a question in its review when they
- * approved that (B144), by the item they are on, until an agent of that name works on the
+ * dismissed, and what they answered to a question it wrote in a review or in passing one on
+ * (B144), by the item they are on, until an agent of that name works on the
  * item, or the task it asked from, again, or raises another request there. By
  * name, as `returned` is: the grant that asked may have expired and been
  * renewed by the time the owner answers. A comment takes nothing in (B60), and
@@ -239,16 +267,10 @@ const answeredDays = 7;
  */
 function answeredFor(p: Project, agent: string) {
   const out = new Map<string, Answered[]>();
-  const settled = [...requests(p).values()].filter(
-    (r) =>
-      r.by.agent === agent &&
-      (r.kind === "decide"
-        ? r.resolution?.outcome === "answered" || r.resolution?.outcome === "dismissed"
-        : r.resolution?.outcome === "passed" &&
-          !r.resolution.by.agent &&
-          !!r.resolution.note &&
-          askedIn(p, r).length > 0),
-  );
+  const settled = [...requests(p).values()].flatMap((r) => {
+    const question = asked(p, r, agent);
+    return question === undefined ? [] : [{ r, question }];
+  });
   if (!settled.length) return out;
   const keys = itemKeys(p);
   const wrote = new Map<string, number>();
@@ -257,7 +279,7 @@ function answeredFor(p: Project, agent: string) {
     if (!w || !("item" in w) || entry.agent !== agent) continue;
     if (takesUp.has(w.type) || (w.raise && !w.raise.spot)) wrote.set(w.item.id, entry.revision);
   }
-  for (const r of settled) {
+  for (const { r, question } of settled) {
     const s = r.resolution;
     const d = r.raise.decide;
     if (!s) continue;
@@ -269,7 +291,7 @@ function answeredFor(p: Project, agent: string) {
     const list = out.get(r.on) ?? [];
     list.push({
       request: r.id,
-      question: d?.question ?? askedIn(p, r).join(" "),
+      question,
       outcome: s.outcome === "dismissed" ? "dismissed" : "answered",
       at: s.at,
       ...(r.raise.about ? { about: keys.get(r.raise.about) ?? r.raise.about } : {}),

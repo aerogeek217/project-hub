@@ -127,6 +127,8 @@ One list of everything that waits for the owner in the chosen projects, and besi
 
 - An amber box at the top of a check or a plan shows what the owner was asked. A question sent with `decide` about the same work has **Answer it**, which leads there. One an agent wrote in the text of its review or plan stands there in its words, with **Your answer (needed)** and a tick for **This needs no answer**.
 - Until then the button that approves looks off, also with follow-ups, and a line by it says why, with **Show the question**. A press on it leads there too. **Send back to fix…** is always there, since a no needs no answer.
+- The same holds for work moved to Review by hand, in the Inbox and under **Activity**, and for all the work a requirement rests on. A question that comes in the five seconds before an approval is saved stops it, and the line at the bottom leads there.
+- When the questions change after the owner wrote an answer, their words stay, and a line says so, with **keep it as it is**. A tick for **This needs no answer** goes.
 - What the owner wrote goes to the agent with the yes or the no. Once a question is answered, the check says what they answered.
 - It is the same in the Inbox, on the issue and for a whole requirement. A field that has to be filled in says "(needed)" in its name.
 

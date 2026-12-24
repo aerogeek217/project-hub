@@ -9,6 +9,7 @@ import {
   forCoordinator,
   isSpot,
   listed,
+  openOn,
   optionTitle,
   quoted,
   type Request,
@@ -52,6 +53,8 @@ export type Draft = {
   /** What they answer to a question in the agent's text, or that it needs no answer (B144). */
   reply?: string;
   noReply?: true;
+  /** The questions that was about, as they stood in the text. Others are asked anew. */
+  replyTo?: readonly string[];
   /** Open bugs the owner unticked, which a Pass leaves open. */
   leave?: string[];
   /**
@@ -170,11 +173,14 @@ function givenBy(action: AnswerInput): Given {
 }
 /**
  * Why an answer was not saved. `ended` is a request someone else settled or ended first, and
- * `reported` a problem an agent reported on work it would have closed.
+ * `reported` a problem an agent reported on work it would have closed. `asked` is a question about
+ * that work.
  */
 export type Refusal = {
-  reason: Extract<WorkResult, { ok: false }>["reason"] | "ended" | "gone" | "reported";
+  reason: Extract<WorkResult, { ok: false }>["reason"] | "ended" | "gone" | "reported" | "asked";
   why?: string;
+  /** The question an agent asked, by its request. */
+  question?: string;
 };
 export type Entry = {
   /** The write's ID, the same however often it is sent. */
@@ -215,6 +221,22 @@ const plans = (p: Project, e: Entry) => {
   const r = requests(p).get(e.request);
   return r && isPlan(r) ? [r.on] : [];
 };
+/** The work it says yes to: what a check closes, with all a requirement rests on, or whose plan it is. */
+function approves(p: Project, e: Entry): string[] {
+  const { action: a } = e;
+  if (a.type === "answer") return a.choice === planChoice.go ? plans(p, e) : [];
+  if (e.given !== "passed") return [];
+  const rests =
+    a.type === "verify"
+      ? a.requirements.flatMap(({ id }) => requirements(p).get(id)?.work ?? [])
+      : [];
+  return [...new Set([...checks(p, e), ...rests])];
+}
+/** An agent's question about that work that came after they said yes: they'd approve it unseen (B144). */
+const askedFirst = (p: Project, e: Entry) =>
+  approves(p, e)
+    .flatMap((on) => openOn(p, on))
+    .find((one) => one.kind === "decide" && !isPlan(one));
 
 /**
  * A problem an agent reported on work this answer closes, after the owner gave it, with who it
@@ -549,6 +571,11 @@ export class Outbox {
         this.set(id, "refused", { reason: "reported", why: problem });
         return;
       }
+      const question = askedFirst(p, entry)?.id;
+      if (question) {
+        this.set(id, "refused", { reason: "asked", question });
+        return;
+      }
       entry = lighter(entry, p);
       this.entries = this.entries.map((e) => (e.id === id ? entry : e));
       let result: WorkResult;
@@ -615,6 +642,7 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
   const a = e.action;
   if (e.state === "sending") return { text: "Saving your answer…", retry: false };
   // A dismissed one is told as any question is.
+  const spot = !!r && isSpot(r);
   const plan = p && r && isPlan(r) && a.type === "answer" && e.given === "answered" && { p, r };
   if (e.state === "waiting") {
     const chosen = chosenBy(a, r);
@@ -625,7 +653,7 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
           ? `You chose ${quoted(chosen)}.`
           : "You answered the question.",
       dismissed: "You dismissed the question.",
-      passed: `You approved ${key}.`,
+      passed: spot ? `You said ${key} looks good.` : `You approved ${key}.`,
       failed: onlyBug(a)
         ? `${p ? are(needsOf(p, a, false), "isn't", "aren't") : "This isn't"} met.`
         : `You sent back ${key}.`,
@@ -657,9 +685,9 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
       };
     }
     // Work an agent closed was closed already, and the owner has looked at it now (B63).
-    const how = r && isSpot(r) ? "is approved. It stays closed." : "is approved and closed.";
+    const how = spot ? "looks good to you. It stays closed." : "is approved and closed.";
     // Closed by itself, the last piece leaves its requirement for the owner to check (B63).
-    const last = p && r && !isSpot(r) ? acceptedLast(p, e.on) : undefined;
+    const last = p && r && !spot ? acceptedLast(p, e.on) : undefined;
     return {
       text: [`${key} ${how}`, ...(last?.text ?? []), ...besides(e)].join(" "),
       ...(last ? { open: last.open } : {}),
@@ -791,6 +819,18 @@ function refusedWords(
       open: readAgain(e, p),
       retry: false,
     };
+  const question = p && reason === "asked" && requests(p).get(e.refusal?.question ?? "");
+  if (question) {
+    const about = nameOf(p, question.on);
+    return {
+      text:
+        workspace(p).items.get(question.on)?.heldFor === question.id
+          ? `Your answer wasn't saved, because ${about} waits for your answer to a question. Answer that first.`
+          : `Your answer wasn't saved, because ${question.by.agent ?? "an agent"} asked you something about ${about} in the meantime. Answer that first.`,
+      open: { request: question.id, label: "Open the question" },
+      retry: true,
+    };
+  }
   const moved = p && e.action.type === "verify" ? wholeRefused(e.action, e, p) : undefined;
   if (moved) return moved;
   const [piece] = settles(e);

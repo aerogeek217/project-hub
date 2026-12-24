@@ -18,8 +18,8 @@ export function SuggestTitle({
 }: {
   of: "bug" | "idea";
   text: string;
-  /** The title of the issue or the requirement the text is about. */
-  about?: string | undefined;
+  /** What the text is about, whose title goes along. */
+  about?: { of: "issue" | "requirement"; title: string } | undefined;
   /** The title as it was typed or suggested, or undefined while it comes from the text. */
   value: string | undefined;
   take: (title: string | undefined) => void;
@@ -28,8 +28,9 @@ export function SuggestTitle({
   const { from, here, look } = useAsked("titles");
   const [busy, wait] = useState(false);
   const [said, say] = useState<{ text: string } | { now: string; was: string | undefined }>();
-  const latest = useRef(value);
-  latest.current = value;
+  // The answer takes a while, and the owner can go on typing.
+  const latest = useRef({ value, take });
+  latest.current = { value, take };
   // What went wrong stays readable when the settings that had the button are gone.
   if (!from) return said && "text" in said ? <p role="status">{said.text}</p> : null;
   const words = clip(text.trim(), titleText).trim();
@@ -42,13 +43,13 @@ export function SuggestTitle({
       action: "title",
       of,
       text: words,
-      ...(about?.trim() ? { about: clip(about.trim(), 160).trim() } : {}),
+      ...(about?.title.trim() ? { about: clip(about.title.trim(), 160).trim() } : {}),
     });
     if (!here.current) return;
     wait(false);
     if (result.kind === "title") {
-      if (latest.current === was) {
-        take(result.title);
+      if (latest.current.value === was) {
+        latest.current.take(result.title);
         say({ now: result.title, was });
       } else
         say({ text: `You typed a title meanwhile, so it stays. ${from}'s was “${result.title}”.` });
@@ -80,7 +81,9 @@ export function SuggestTitle({
             ? `Suggested by ${from}.`
             : said && "text" in said
               ? said.text
-              : `Sends this text to ${from}.`}
+              : words
+                ? `Sends this text${about ? ` and the ${about.of}'s title` : ""} to ${from}.`
+                : `Write what it's about first. ${from} suggests a title for that.`}
       </span>
       {taken && (
         <button type="button" className="text-link" onClick={() => take(taken.was)}>

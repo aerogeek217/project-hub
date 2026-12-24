@@ -302,7 +302,7 @@ export type LinkedRow = {
 };
 const played = {
   linked: "Linked",
-  accepted: "Accepted",
+  accepted: "Added to the plan",
   reopened: "Reopened",
   restored: "Brought back",
 };

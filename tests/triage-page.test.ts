@@ -304,7 +304,7 @@ test("what an agent suggests, and the answer that is", () => {
   expect(p).toMatch(/^SY-\d+$/);
   const call = (words: string, call: TriageCall) => ({ words, call });
   expect(says({ outcome: "accept" })).toEqual(
-    call("Scout suggests adding this to the plan.", { outcome: "accept" }),
+    call("Scout suggests adding this to the backlog.", { outcome: "accept" }),
   );
   expect(says({ outcome: "accept", under: sound })).toEqual(
     call(`Scout suggests adding this to ${s}.`, {

@@ -82,7 +82,15 @@ import { AlsoShown, CheckShown, Lead } from "./CheckShown";
 import { useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Markdown } from "./Markdown";
-import { AnswerFirst, AsksFirst, AsksOf, Needed, toQuestion, useOwnerAsks } from "./OwnerAsks";
+import {
+  AnswerFirst,
+  AsksFirst,
+  AsksOf,
+  Needed,
+  OpenAsks,
+  toQuestion,
+  useOwnerAsks,
+} from "./OwnerAsks";
 import { Pictures } from "./Pictures";
 import { useOpenPulls } from "./Pulls";
 import { firstClick } from "./press";
@@ -576,7 +584,7 @@ export function PlanOpen({
           ) : (
             <>
               {left ? (
-                <AnswerFirst asked={asked} left={left} id={`${id}-next`} />
+                <AnswerFirst asked={asked} left={left} draft={draft} id={`${id}-next`} />
               ) : (
                 <NextStep next={{ text: plan.next, names: [plan.who] }} id={`${id}-next`} />
               )}
@@ -1253,6 +1261,8 @@ export function ReviewOpen({
   const changed = changedBy(row.project, row.item?.id, r.project.revision);
   const pulls = useOpenPulls(r.project, item ? [item.id] : []);
   const stands = useStands(r.project);
+  const asked = useOwnerAsks(row.project, [], item ? [item.id] : []);
+  const left = stillAsked(asked, {});
   const [refusing, setRefusing] = useKept(`denying:${r.id}`, false);
   const { opener } = useOpened(refusing);
   return (
@@ -1261,6 +1271,7 @@ export function ReviewOpen({
         <Name text={r.title} />
       </Title>
       {r.line && !r.waits && <Lead text={r.line} />}
+      <OpenAsks project={row.project} asked={asked} />
       <InBar>
         <StopLine
           stop={
@@ -1282,15 +1293,20 @@ export function ReviewOpen({
           />
         ) : (
           <div className="req-form">
-            {item && <NextStep next={checkNext(r.project, item.id, [], pulls, stands)} id={id} />}
+            {left ? (
+              <AnswerFirst asked={asked} left={left} id={id} />
+            ) : (
+              item && <NextStep next={checkNext(r.project, item.id, [], pulls, stands)} id={id} />
+            )}
             <div className="actions">
               <button
                 type="button"
                 className="primary"
-                data-answer
+                data-answer={!left || undefined}
                 disabled={busy}
+                aria-disabled={!!left}
                 aria-describedby={item && id}
-                onClick={firstClick(close)}
+                onClick={firstClick((e) => (left ? toQuestion(e.currentTarget) : close()))}
               >
                 {approveWords()}
               </button>

@@ -34,6 +34,7 @@ import { branchName, itemKeys } from "../../packages/core/keys";
 import { heldLine, itemLine } from "../../packages/core/levelPage";
 import { planOn, type Standard } from "../../packages/core/levels";
 import { agentWrote } from "../../packages/core/newer";
+import { stillAsked } from "../../packages/core/ownerAsks";
 import { startLine } from "../../packages/core/planPage";
 import { stageFields } from "../../packages/core/preferences";
 import { agentMark, servedBy, stageText } from "../../packages/core/project";
@@ -71,6 +72,7 @@ import { SessionDetails, useSessionViews } from "./Harness";
 import { IdeaView } from "./IdeaView";
 import { ItemTopics } from "./ItemTopics";
 import { Markdown } from "./Markdown";
+import { AnswerFirst, OpenAsks, toQuestion, useOwnerAsks } from "./OwnerAsks";
 import { BugPictures } from "./Pictures";
 import { StartLine } from "./Plans";
 import { Pulls, useOpenPulls } from "./Pulls";
@@ -795,9 +797,12 @@ function Activity({ project, item, now, send }: Props) {
   const [note, setNote] = useKept(`${id}:note`, "");
   const [candidate, setCandidate] = useKept(`${id}:candidate`, "");
   const [error, setError] = useState("");
+  const row = useRef<HTMLDivElement>(null);
   const live = claimed(item, now);
   /** An open check is settled with the requests. Here nothing has a verdict yet (B60, B63). */
   const finished = item.stage === "Review" && !openCheck(project, item);
+  const asked = useOwnerAsks(project, [], finished ? [id] : []);
+  const left = stillAsked(asked, {});
   const pulls = useOpenPulls(project, finished ? [id] : []);
   // It has no request to go by, so whatever an agent did since is something to read first.
   const seen = useSeen(undefined, project, id, String(agentWrote(project, id)));
@@ -811,6 +816,7 @@ function Activity({ project, item, now, send }: Props) {
     }
   }
   async function accept() {
+    if (left) return toQuestion(row.current);
     const reason = note.trim();
     if (await send({ type: "close", id, ...(reason ? { note: reason } : {}) })) setNote("");
   }
@@ -827,7 +833,7 @@ function Activity({ project, item, now, send }: Props) {
     }
   }
   const button = (label: string, act: () => void) => (
-    <button type="button" disabled={!note.trim()} onClick={act}>
+    <button type="button" className="soft" disabled={!note.trim()} onClick={act}>
       {label}
     </button>
   );
@@ -853,8 +859,15 @@ function Activity({ project, item, now, send }: Props) {
           />
         </label>
       )}
-      {finished && <NextStep next={checkNext(project, id, [], pulls, stands)} id={`next-${id}`} />}
-      <div className="actions">
+      {left ? (
+        <>
+          <OpenAsks project={project} asked={asked} />
+          <AnswerFirst asked={asked} left={left} id={`next-${id}`} />
+        </>
+      ) : (
+        finished && <NextStep next={checkNext(project, id, [], pulls, stands)} id={`next-${id}`} />
+      )}
+      <div className="actions" ref={row}>
         {button("Comment", () => void record("comment"))}
         {live && button("Report progress", () => void record("progress"))}
         {live && button("Ready to check", () => void record("review"))}
@@ -863,7 +876,9 @@ function Activity({ project, item, now, send }: Props) {
             {button("Send back to fix", () => void record("return"))}
             <button
               type="button"
-              data-answer
+              className="primary"
+              data-answer={!left || undefined}
+              aria-disabled={!!left}
               aria-describedby={`next-${id}`}
               onClick={() => void accept()}
             >

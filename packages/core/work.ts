@@ -893,14 +893,14 @@ function requirementWrite(
       // Any later entry is the owner's own, "only the wording" included, which leaves `wording`
       // where it was.
       if (a.read !== record.revision)
-        throw invalid(`${key} has changed since you read it. Read it again before you accept.`);
+        throw invalid(`${key} has changed since you read it. Read it again before you approve it.`);
       if (isNew) room();
       const taken = changed(withChange(view), a.fields ?? {});
       // The owner has since written the same, or taken out what it was about. An entry that
       // says they accepted a change would tell of one nobody made.
       if (!isNew && factsOf(taken) === factsOf(record))
         throw invalid(
-          `Accepting this changes nothing about ${key} any more. Keep its text as it is instead.`,
+          `Approving this changes nothing about ${key} any more. Keep the old text instead.`,
         );
       // Nobody has checked a new one, so there is no check for `same` to keep.
       return isNew

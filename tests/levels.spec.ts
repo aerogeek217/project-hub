@@ -731,7 +731,7 @@ test("a spot check is passed from Agents (B63, B131)", async ({ page }) => {
   await button(pane(page), "Looks good").click();
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 is approved. It stays closed.");
+  await expect(bar(page)).toContainText("SY-1 looks good to you. It stays closed.");
   expect(d.sent).toEqual([{ type: "close", id: trim.id, request: trim.spot }]);
   await expect(title(page)).toHaveText(/Tune the filter$/);
   // What they checked is no more among what they didn't.
@@ -858,7 +858,7 @@ test("a spot check that is left alone goes by itself, and can still be answered 
   await button(item, "Looks good").click();
   await expect(bar(page)).toContainText("You approved SY-1.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 is approved. It stays closed.");
+  await expect(bar(page)).toContainText("SY-1 looks good to you. It stays closed.");
   await expect(item).toContainText("you approved it");
 });
 
@@ -881,7 +881,7 @@ test("the spot check in front of the owner stays past its two weeks, picked or n
   await button(pane(page), "Looks good").click();
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 is approved. It stays closed.");
+  await expect(bar(page)).toContainText("SY-1 looks good to you. It stays closed.");
   await expect(title(page)).toHaveText(/Tune the filter$/);
   expect(d.sent).toEqual([{ type: "close", id: trim.id, request: trim.spot }]);
   // The last one stays as well, for as long as they are here.
@@ -959,7 +959,7 @@ test("work the owner passed with its whole requirement isn't put before them aga
   await expect(item).toContainText("Worth a look");
   await button(item, "Looks good").click();
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-2 is approved. It stays closed.");
+  await expect(bar(page)).toContainText("SY-2 looks good to you. It stays closed.");
   expect(d.sent.at(-1)).toEqual({ type: "close", id: trim.id, request: trim.spot });
 });
 

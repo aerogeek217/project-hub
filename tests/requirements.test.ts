@@ -1302,7 +1302,7 @@ test("accepting a change undoes nothing the owner changed since (B62)", () => {
   const stale = { proposal: before.proposal?.revision, outcome: "accept" };
   const moved = {
     reason: "invalid",
-    why: "PS-R1 has changed since you read it. Read it again before you accept.",
+    why: "PS-R1 has changed since you read it. Read it again before you approve it.",
   };
   const settle = (more: object) => b.act({ type: "settle", id, ...stale, ...more } as WorkInput);
   expect(refusal(() => settle({ read: before.record.revision }))).toEqual(moved);
@@ -1447,7 +1447,7 @@ test("an accept that would change nothing is refused, and the text can be kept (
   const before = b.state.p;
   const nothing = {
     reason: "invalid",
-    why: "Accepting this changes nothing about PS-R1 any more. Keep its text as it is instead.",
+    why: "Approving this changes nothing about PS-R1 any more. Keep the old text instead.",
   };
   expect(refusal(() => b.settle(id, "accept"))).toEqual(nothing);
   expect(refusal(() => b.settle(id, "accept", { fields: { title: "Stay in tune" } }))).toEqual(

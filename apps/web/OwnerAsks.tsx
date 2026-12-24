@@ -5,9 +5,12 @@ import type { Draft } from "../../packages/core/answers";
 import {
   answeredLines,
   askedWords,
+  isFor,
+  type Left,
   type OwnerAsks,
   ownerAsks,
   stillAsked,
+  textsAsked,
 } from "../../packages/core/ownerAsks";
 import { isSpot, type Request } from "../../packages/core/requests";
 import { useAnswerDesk } from "./Answers";
@@ -21,13 +24,21 @@ import { Named } from "./Said";
  * is answered, Approve does nothing but bring them there.
  */
 
-/** What is asked about some work now, without what the owner just answered in this window. */
-export function useOwnerAsks(project: Project, about: readonly Request[]) {
+/**
+ * What is asked about some work now, without what the owner just answered in this window. `work` is
+ * what they'd approve that no request here is about.
+ */
+export function useOwnerAsks(
+  project: Project,
+  about: readonly Request[],
+  work: readonly string[] = [],
+) {
   const answers = useAnswerDesk();
-  return ownerAsks(project, about, (id) => {
+  const given = (id: string) => {
     const state = answers.of(id)?.state;
     return state === "waiting" || state === "sending" || answers.savedHere(id);
-  });
+  };
+  return ownerAsks(project, about, given, work);
 }
 
 const place = "[data-ask]";
@@ -42,13 +53,15 @@ export function toQuestion(from: Element | null) {
 export function AnswerFirst({
   asked,
   left,
+  draft,
   id,
 }: {
   asked: OwnerAsks;
-  left: "open" | "text";
+  left: Left;
+  draft?: Draft;
   id: string;
 }) {
-  const { text, names } = askedWords(asked, left);
+  const { text, names } = askedWords(asked, left, draft);
   return (
     <p className="req-stopped" id={id}>
       <Named text={text} name={names} />{" "}
@@ -62,20 +75,10 @@ export function AnswerFirst({
 /** The word on a field that has to be filled in before its button does anything. */
 export const Needed = () => <span className="needed">(needed)</span>;
 
-export function AsksFirst({
-  project,
-  asked,
-  draft,
-  update,
-}: {
-  project: Project;
-  asked: OwnerAsks;
-  draft: Draft;
-  update: (patch: Partial<Draft>) => void;
-}) {
+/** The questions that are requests of their own, each with the way to answer it. */
+export function OpenAsks({ project, asked }: { project: Project; asked: OwnerAsks }) {
   const id = useId();
   const answers = useAnswerDesk();
-  const left = stillAsked(asked, draft);
   return (
     <>
       {asked.open.map((r, i) => (
@@ -98,6 +101,28 @@ export function AsksFirst({
           </div>
         </section>
       ))}
+    </>
+  );
+}
+export function AsksFirst({
+  project,
+  asked,
+  draft,
+  update,
+}: {
+  project: Project;
+  asked: OwnerAsks;
+  draft: Draft;
+  update: (patch: Partial<Draft>) => void;
+}) {
+  const id = useId();
+  const left = stillAsked(asked, draft);
+  /** The questions the owner sees as they write or tick something. It is no answer to later ones. */
+  const replyTo = textsAsked(asked);
+  const anew = left === "new";
+  return (
+    <>
+      <OpenAsks project={project} asked={asked} />
       {asked.inText.length > 0 && (
         <section className="asks-first" aria-labelledby={`${id}-text`}>
           {asked.inText.map(({ request, who, questions }, i) => (
@@ -120,17 +145,27 @@ export function AsksFirst({
               rows={2}
               maxLength={textLimits.note}
               data-ask={!asked.open.length || undefined}
-              data-answer={left === "text" || undefined}
+              data-answer={left === "text" || anew || undefined}
+              aria-describedby={anew ? `${id}-new` : undefined}
               value={draft.reply ?? ""}
-              onChange={(e) => update({ reply: e.target.value, noReply: undefined })}
+              onChange={(e) => update({ reply: e.target.value, noReply: undefined, replyTo })}
             />
           </label>
+          {anew && (
+            <p className="hint" id={`${id}-new`}>
+              The questions here have changed since you wrote this. Change your answer, or{" "}
+              <button type="button" className="text-link" onClick={() => update({ replyTo })}>
+                keep it as it is
+              </button>
+              .
+            </p>
+          )}
           <label className="asks-none">
             <input
               type="checkbox"
-              checked={!!draft.noReply}
+              checked={!!draft.noReply && isFor(asked, draft)}
               onKeyDown={onlySpace}
-              onChange={(e) => update({ noReply: e.target.checked || undefined })}
+              onChange={(e) => update({ noReply: e.target.checked || undefined, replyTo })}
             />
             This needs no answer
           </label>

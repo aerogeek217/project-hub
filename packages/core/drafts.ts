@@ -19,6 +19,7 @@ import { workspace } from "./work";
 const blank = (d: Draft) =>
   d.choice === undefined &&
   !d.other &&
+  !d.noReply &&
   !d.leave?.length &&
   !d.unmet?.length &&
   !Object.keys(d.back ?? {}).length &&
@@ -65,7 +66,7 @@ function together(all: readonly Draft[]): Draft {
     ...(wrong ? { wrong } : {}),
     ...(bug ? { bug } : {}),
     ...(followUps ? { followUps } : {}),
-    ...(reply ? { reply } : {}),
+    ...(reply ? { reply, replyTo: list((d) => (d.reply?.trim() ? d.replyTo : [])) } : {}),
     back: Object.assign({}, ...all.map((d) => d.back)),
     ...(read.length
       ? {
@@ -134,6 +135,8 @@ function fitted(p: Project, check: Check, draft: Draft): Draft {
 
 /** The words of a draft that go along from a piece to a whole, or back, by what they are for. */
 const spoken = [["wrong", "bug"], ["followUps"], ["reply"]] as const;
+/** What says which questions an answer was for goes along with it. */
+const besides = ["replyTo", "noReply"] as const;
 const says = (d: Draft, fields: readonly (typeof spoken)[number][number][]) =>
   fields.some((field) => d[field]?.trim());
 const worded = (d: Draft) => says(d, spoken.flat());
@@ -345,7 +348,8 @@ export class Drafts {
       this.kept.delete(id);
       this.taken(id);
       for (const [at, ticks] of parts) {
-        const { wrong: _note, bug: _title, followUps: _ups, reply: _reply, ...wordless } = draft;
+        const wordless = { ...draft };
+        for (const field of [...spoken.flat(), ...besides]) delete wordless[field];
         const one: Draft = {
           ...(at === home ? draft : wordless),
           ...(at !== home && worded(draft) ? { went: { words: home } } : {}),
@@ -401,14 +405,17 @@ export class Drafts {
       if (says(this.kept.get(to) ?? {}, fields)) continue;
       const having = from.filter((id) => id !== to && says(this.kept.get(id) ?? {}, fields));
       const taken = together(having.map((id) => this.kept.get(id) ?? {}));
+      const moved: readonly (keyof Draft)[] = says(taken, ["reply"])
+        ? [...fields, ...besides]
+        : fields;
       const words = Object.fromEntries(
-        fields.flatMap((field) => (taken[field] ? [[field, taken[field]]] : [])),
+        moved.flatMap((field) => (taken[field] ? [[field, taken[field]]] : [])),
       );
       if (!having.length) continue;
       this.keep(to, { ...this.kept.get(to), ...words });
       for (const id of having) {
         const left = { ...this.kept.get(id) };
-        for (const field of fields) delete left[field];
+        for (const field of moved) delete left[field];
         this.keep(id, left);
         this.taken(id);
       }

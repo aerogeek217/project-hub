@@ -247,7 +247,10 @@ test("a spot check waits five seconds, is undone and is answered as any check is
   d.pass(one.spot);
   await vi.advanceTimersByTimeAsync(undoMs);
   expect([d.verdicts(one.spot), d.state(one.spot)]).toEqual([1, "saved"]);
-  expect(d.words(one.spot)).toEqual({ text: "SY-1 is approved. It stays closed.", retry: false });
+  expect(d.words(one.spot)).toEqual({
+    text: "SY-1 looks good to you. It stays closed.",
+    retry: false,
+  });
   d.fail(two.spot);
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.request(two.spot).resolution).toMatchObject({ outcome: "failed" });

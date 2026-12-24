@@ -6,10 +6,11 @@ Accepted for B144 and B149, with W26.
 
 **Decision.**
 
-- **Approve waits for an answer** to every open question to the owner about the same work, on a check, a plan and a whole requirement, wherever they are answered. Sending back doesn't.
-- **Hub looks for questions in what the agent wrote,** in what changed, what is left and a plan, by plain rules: a sentence of three words or more that ends in a question mark, outside quotes, code and addresses, and not answered by the agent in the next words. It takes five at most.
+- **Approve waits for an answer** to every open question to the owner about the same work, on a check, a plan, a whole requirement with all its work, and work moved to Review by hand, wherever they are answered. One that comes in the five seconds before an approval is saved stops that too. Sending back doesn't wait.
+- **Hub looks for questions in what the agent wrote,** in what changed, what is left and a plan, by plain rules: a sentence of three words or more that ends in a question mark, outside quotes, code and addresses, and not followed by the agent's own Yes or No. It takes five at most.
 - **The owner can say that one needs no answer.** The rules will take some for a question that isn't, so one tick has to be enough.
-- **The answer is part of the approval's note,** which has been stored all along, and no new record. Agents read it in `queue` under `answered`, now also on finished work, for a week.
+- **An answer is for the questions it was written for.** When another round or another piece asks something else, the words stay and the owner says whether they still fit. A tick doesn't stay.
+- **The answer is part of the approval's note,** which has been stored all along, and no new record. Everyone who asked reads it in `queue` under `answered`, whoever closed the work or passed it on, now also on finished work, for a week.
 - **Only the window holds back.** The desktop still takes an approval without an answer, since what a sentence means is no rule to refuse a write by.
 - **A button says what comes next** (B149): Approve and close, Approve and start work, Add to backlog. Approve and Accept stood beside each other, and the owner asked whether they were the same. Accept is gone from what the owner reads, and all the names are in `answerNames.ts`. The stored outcomes keep theirs.
 - **A question is dismissed with one press,** with Undo and without a note. Who wants to say more chooses Something else and writes their own answer, which is a decision like any other.

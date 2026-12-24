@@ -294,9 +294,9 @@ export type Advised = {
   /** Why it can't be done any more. */
   gone?: string;
 };
-const doing = (p: Project, { outcome, into, under }: Advice, what: string) =>
+const doing = (p: Project, item: Item, { outcome, into, under }: Advice, what: string) =>
   ({
-    accept: `adding ${what} to ${under ? nameOf(p, under) : "the plan"}`,
+    accept: `adding ${what} to ${placeFor(p, item, under)}`,
     merge: `merging ${what}${into ? ` into ${nameOf(p, into.id)}` : ""}`,
     park: `keeping ${what} for later`,
     drop: `not doing ${what}`,
@@ -306,17 +306,18 @@ const doing = (p: Project, { outcome, into, under }: Advice, what: string) =>
 export const callWords = (p: Project, item: Item, call: TriageCall) => {
   const { outcome, into, under } = call;
   return {
-    accept: `Add to ${under ? nameOf(p, under) : toBacklog(p, item, call) ? "backlog" : "the plan"}`,
+    accept: `Add to ${placeFor(p, item, under).replace("the backlog", "backlog")}`,
     merge: into ? `Merge into ${nameOf(p, into)}` : "Merge",
     park: "Keep for later",
     drop: wontDo,
     back: "Put back",
   }[outcome ?? "back"];
 };
-/** Whether accepting an entry puts it in the backlog, so that a button can say so. */
-function toBacklog(p: Project, item: Item, call: TriageCall) {
-  const then = answered(p, item, { ...call, outcome: "accept" });
-  return then.stage === "To do" && inBacklog(p, then);
+/** Where an entry goes once the owner takes it: under an epic, to the backlog or somewhere else in the plan. */
+function placeFor(p: Project, item: Item, under: string | undefined) {
+  const then = answered(p, item, { outcome: "accept", ...(under ? { under } : {}) });
+  if (then.parent) return nameOf(p, then.parent);
+  return then.stage === "To do" && inBacklog(p, then) ? "the backlog" : "the plan";
 }
 /** The newest advice on an entry, in the owner's words. */
 export function advised(p: Project, item: Item): Advised | undefined {
@@ -324,9 +325,9 @@ export function advised(p: Project, item: Item): Advised | undefined {
   if (!advice) return undefined;
   const { outcome, into, under, note, left, gone } = advice;
   const by = advice.by.agent ?? "An agent";
-  const it = doing(p, advice, "it");
+  const it = doing(p, item, advice, "it");
   const words = !left
-    ? `${by} suggests ${doing(p, advice, "this")}.`
+    ? `${by} suggests ${doing(p, item, advice, "this")}.`
     : `${by} left this to you${it ? ` and suggests ${it}` : ""}.`;
   // Core says why for whoever asks. Its first sentence is what the owner needs of it.
   const why = gone && `That can't be done any more. ${gone.split(/(?<=\.) /)[0]}`;
@@ -942,7 +943,8 @@ function answeredText(p: Project, id: string, { outcome, into, under, kind }: Tr
   if (outcome === "drop") return droppedWords(name);
   if (kind === "Epic")
     return `Added. ${name} is an epic now${under ? `, under ${nameOf(p, under)}` : ""}.`;
-  if (under) return `Added. ${name} is under ${nameOf(p, under)} now.`;
+  const above = under ?? item?.parent;
+  if (above) return `Added. ${name} is under ${nameOf(p, above)} now.`;
   if (item?.stage !== "To do") return `Added ${name} to the plan.`;
   return `Added. ${name} is ${inBacklog(p, item) ? "in the backlog" : "planned now"}.`;
 }

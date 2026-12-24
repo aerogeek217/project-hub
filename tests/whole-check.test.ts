@@ -743,7 +743,7 @@ test("a bug to close with the check is said when it comes, goes or can't be clos
 
 test("a Pass of the whole leaves a bug as it is that was put away or parked (B64)", () => {
   for (const [suggestion, how, stays] of [
-    ["dismissed", "won't be done", "dropped, stays that way"],
+    ["dismissed", "won't be done", "won't be done, stays that way"],
     ["parked", "is kept for later", "kept for later, stays open"],
   ] as const) {
     const { b, tune, work, checks } = three();
@@ -1446,9 +1446,9 @@ test("a refused answer goes from the bar once a later one on the same work is sa
   const alone = b.deliver(other);
   const options = [{ title: "A" }, { title: "B" }];
   const decide = { question: "Which one?", options, fallback: "A" };
-  const [ask, more] = [work[0], other].map((id) =>
-    b.act({ type: "ask", id, kind: "decide", decide } as WorkInput, asBuilder),
-  ) as [string, string];
+  const asks = (id: string) =>
+    b.act({ type: "ask", id, kind: "decide", decide } as WorkInput, asBuilder) as string;
+  const ask = asks(work[0]);
   const decision = { id: crypto.randomUUID() };
   const first = { type: "answer", outcome: "answered", choice: 0, decision };
   const d = desk(b);
@@ -1471,6 +1471,7 @@ test("a refused answer goes from the bar once a later one on the same work is sa
     await out();
   }
   expect(state()).toEqual([checks[0], alone, ask].map((id) => [id, "refused"]));
+  const more = asks(other);
   // The piece goes another round, and the whole fails with what was written for the first one.
   b.deliver(work[0]);
   d.window.seen = b.state.p;

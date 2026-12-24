@@ -5,8 +5,11 @@ const shown = /`[^`]*`|\bhttps?:\/\/\S+/g;
 const closers = String.raw`[)\]*_]*`;
 const ends = new RegExp(String.raw`(?<=[.!?]${closers}["'\u201d\u2019]?)\s+`);
 const asks = new RegExp(String.raw`\?${closers}$`);
-/** A question that the next words answer, such as "Is it faster? Yes, by a fifth." */
-const answers = /^(?:yes|no|nope|because|not)\b/i;
+/**
+ * A question that the next words answer, such as "Is it faster? Yes, by a fifth." Words that only
+ * start so are none, as in "Blue or green? No strong preference."
+ */
+const answers = /^(?:yes|no|nope)(?:[,.;:!]|\s+[\u2013\u2014-]\s|$)/i;
 /** Inside quotes that aren't closed, as in: It asks "Delete it? This can't be undone." */
 const quoting = (text: string) =>
   (text.match(/"/g)?.length ?? 0) % 2 === 1 ||

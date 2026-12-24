@@ -306,7 +306,8 @@ test("a title is suggested for the bug when work goes back (B146)", async ({ pag
   await details(page).getByLabel("What went wrong").fill("It clicks.\nOnly in fast songs.");
   await expect(bug).toHaveValue("It clicks.");
   await button(page, "Suggest a title").click();
-  // It says what the text is about, so the title can too.
+  // It says what the text is about, so the title can too. What they type meanwhile stays.
+  await details(page).getByLabel("What went wrong").fill("It clicks. On the left side.");
   await expect
     .poll(() => ai.asked)
     .toEqual([
@@ -319,13 +320,16 @@ test("a title is suggested for the bug when work goes back (B146)", async ({ pag
     ]);
   ai.answer();
   await expect(bug).toHaveValue("The sweep clicks in fast songs");
+  await expect(details(page).getByLabel("What went wrong")).toHaveValue(
+    "It clicks. On the left side.",
+  );
   await page.screenshot({ path: "test-results/request-title.png" });
   await page.setViewportSize({ width: 360, height: 740 });
   await button(page, "Undo").scrollIntoViewIfNeeded();
   await fits(page, 360);
   await page.screenshot({ path: "test-results/request-title-360.png" });
   await button(page, "Undo").click();
-  await expect(bug).toHaveValue("It clicks.");
+  await expect(bug).toHaveValue("It clicks. On the left side.");
   // When nothing comes back, their own title stays.
   await button(page, "Suggest a title").click();
   await expect.poll(() => ai.asked.length).toBe(2);
@@ -333,7 +337,7 @@ test("a title is suggested for the bug when work goes back (B146)", async ({ pag
   await expect(details(page).locator(".suggest [role=status]")).toHaveText(
     "Claude gave no title that Hub can use. Try again, or write one yourself.",
   );
-  await expect(bug).toHaveValue("It clicks.");
+  await expect(bug).toHaveValue("It clicks. On the left side.");
 });
 
 test("Pass with follow-ups adds them (B60)", async ({ page }) => {

@@ -39,6 +39,7 @@ body:has(.answer) .panel-news{bottom:0}
 .panel-body p{margin:0}
 .panel-body .text-link{display:inline}
 .panel-body .finished{display:contents}
+.finished [aria-disabled=true]{opacity:.55;cursor:default}
 /* What waits for the owner, said once above the title, with the way to their answer (W26). */
 .panel-asks{order:-1;display:flex;align-items:center;gap:12px;padding:10px 10px 10px 14px;border-radius:8px;background:#fbf0dc;color:#7a4600}
 .panel-asks>div{display:grid;flex:1;gap:2px;min-width:0}

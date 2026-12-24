@@ -485,7 +485,9 @@ test("work an agent closed stays closed unless it is sent back (B139)", () => {
   const d = new TriageDesk(at);
   d.delegate();
   const { id, spot } = d.closed("Label the jack", -20);
-  expect(spotNext(d.p, id).text).toBe("SY-1 stays closed, whether you approve it or do nothing.");
+  expect(spotNext(d.p, id).text).toBe(
+    "SY-1 stays closed, whether you say it looks good or do nothing.",
+  );
   const { p } = d;
   expect(stage(d, id)).toBe("Done");
   does(d, { type: "close", id, request: spot });
@@ -502,7 +504,7 @@ test("work an agent closed stays closed unless it is sent back (B139)", () => {
   expect(stage(d, id)).not.toBe("Done");
   const bug = itemOf(d, id);
   expect(spotNext(d.p, id, [bug]).text).toBe(
-    "SY-1 stays closed, whether you approve it or do nothing. If you approve, the bug SY-1 is done too.",
+    "SY-1 stays closed, whether you say it looks good or do nothing. If it looks good, the bug SY-1 is done too.",
   );
 });
 
@@ -703,7 +705,7 @@ test("the other answers to a new bug leave it where they say, and nobody starts 
   });
   expect(found(d, id)).toEqual({
     ...{ list: false, board: undefined, backlog: false, ideas: false },
-    number: "SY-4 was dropped, so the filters leave it out.",
+    number: "SY-4 won't be done, so the filters leave it out.",
   });
   // Into something that waits itself, nobody works on that yet either.
   const more = d.bug("Soft hiss", "", { minutes: -30 });

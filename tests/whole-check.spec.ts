@@ -17,6 +17,7 @@ import {
   ready,
   view,
 } from "./fixtures/nav";
+import { suggests } from "./fixtures/suggests";
 import type { WholeCheckDesk } from "./fixtures/whole-check-desk";
 
 /* Checking a whole requirement, and requirements on the Inbox and elsewhere (B62). A stubbed desktop
@@ -1597,4 +1598,143 @@ test("work for no requirement is checked as before (B62)", async ({ page }) => {
   await wait(page);
   await expect(bar(page)).toContainText("SY-1 is approved and closed.");
   expect(d.sent.map((one) => one.type)).toEqual(["close"]);
+});
+
+/** Work that somebody moved to Review by hand, with an agent's question open on it. */
+function byHand(d: WholeCheckDesk) {
+  const id = d.issue("Print the case");
+  d.claim(id, -60);
+  d.ask(id, "Should it be black?", -59);
+  d.act({ type: "release", id }, -58, "Builder");
+  const fields = { kind: "Issue" as const, title: "Print the case", stage: "Review" as const };
+  d.act({ type: "edit", id, fields } as WorkInput, -20);
+  return id;
+}
+
+test("work that was moved to Review by hand waits for an open question too (B144)", async ({
+  page,
+}) => {
+  const d = await desk();
+  byHand(d);
+  await open(page, d);
+  await openRow(page, /Check.*Print the case/s);
+  const asks = (scope: Locator) =>
+    scope.getByRole("region", { name: "Builder asked you something about this" });
+  await expect(asks(pane(page))).toContainText("Should it be black?");
+  const yes = button(pane(page), "Approve and close");
+  await expect(yes).toHaveAttribute("aria-disabled", "true");
+  await yes.click({ force: true });
+  await expect(button(asks(pane(page)), "Answer it")).toBeFocused();
+  await shot(page, "by-hand-asks");
+
+  // The same on the issue, where Activity has the button.
+  await goTo(page, "Issues");
+  await view(page).getByText("Print the case").first().click();
+  await issue(page).getByText("Activity", { exact: true }).click();
+  const there = button(issue(page), "Approve and close");
+  await expect(there).toHaveAttribute("aria-disabled", "true");
+  await there.click({ force: true });
+  await expect(issue(page).locator("[data-ask]:focus")).toHaveCount(1);
+  await shot(page, "by-hand-issue");
+  await page.clock.runFor(6000);
+  expect(d.sent).toEqual([]);
+});
+
+test("a requirement that was built before isn't met past an open question (B144)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const id = d.piece("Trim it", [d.need("Stay in tune")]);
+  d.claim(id, -60);
+  d.ask(id, "Should it be black?", -59);
+  d.act({ type: "release", id }, -58, "Builder");
+  const fields = { kind: "Issue" as const, title: "Trim it", stage: "Done" as const };
+  d.act({ type: "edit", id, fields } as WorkInput, -20);
+  await open(page, d);
+  await openProject(page);
+  const part = await openPart(page, "Requirements");
+  await part
+    .getByRole("button", { name: /Stay in tune/ })
+    .first()
+    .click();
+  await press(part, "I've checked it");
+  const yes = button(part, "Approve and mark as met");
+  await expect(yes).toHaveAttribute("aria-disabled", "true");
+  await expect(part).toContainText("Builder asked you something about this. Answer that first");
+  await shot(page, "met-asks");
+  await yes.click({ force: true });
+  await page.clock.runFor(6000);
+  expect(d.sent).toEqual([]);
+});
+
+test("an answer counts only for the questions it was written for (B144)", async ({ page }) => {
+  const d = await desk();
+  const need = d.need("Stay in tune");
+  const [trim, warm] = [d.piece("Trim it", [need]), d.piece("Warm it", [need], { stage: "Done" })];
+  d.send(trim, "Builder", -30, { changed: "Trimmed. Does the hum bother you?" });
+  await open(page, d);
+  await openRow(page, "Stay in tune");
+  const yes = button(pane(page), approve);
+  const none = pane(page).getByRole("checkbox", { name: "This needs no answer" });
+  const answer = pane(page).getByRole("textbox", { name: "Your answer (needed)" });
+  await none.check();
+  await expect(yes).toHaveAttribute("aria-disabled", "false");
+  await none.uncheck();
+  await answer.fill("No, go ahead");
+  await expect(yes).toHaveAttribute("aria-disabled", "false");
+
+  // Another piece goes back to work and comes with a question of its own.
+  await meanwhile(page, () => {
+    d.reopen(warm, "Third");
+    const verify = { changed: "Warm now. Can I delete the old logs for good?" };
+    d.act(
+      { type: "review", id: warm, note: "Ready", release: true, verify } as WorkInput,
+      1,
+      "Third",
+    );
+  });
+  await press(pane(page), "Show what changed");
+  await expect(pane(page).locator(".asks-first blockquote")).toHaveCount(2);
+  await expect(yes).toHaveAttribute("aria-disabled", "true");
+  await expect(pane(page)).toContainText("Third asks something else since you wrote your answer.");
+  await expect(answer).toHaveValue("No, go ahead");
+  await expect(answer).toHaveAccessibleDescription(/The questions here have changed/);
+  await shot(page, "asks-anew");
+  // Whether it still fits is theirs to say.
+  await press(pane(page), "keep it as it is");
+  await expect(yes).toHaveAttribute("aria-disabled", "false");
+  await expect(pane(page)).not.toContainText("The questions here have changed");
+});
+
+test("a suggested title leaves alone what the owner typed and ticked meanwhile (B146)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.three();
+  await open(page, d);
+  const ai = await suggests(page, "title", [{ kind: "title", title: "The pitch drifts" }]);
+  await openRow(page, "Stay in tune for an hour");
+  // With nothing typed there is nothing of theirs to send, whatever they ticked.
+  await unmet(page, "A cold start settles within two minutes").check();
+  await expect(pane(page).locator(".suggest [role=status]")).toHaveText(
+    "Write what it's about first. Claude suggests a title for that.",
+  );
+  await button(pane(page), "Suggest a title").click({ force: true });
+  expect(ai.asked).toEqual([]);
+
+  const wrong = pane(page).getByLabel(/^What went wrong/);
+  await wrong.fill("It drifts.");
+  await expect(pane(page).locator(".suggest [role=status]")).toHaveText(
+    "Sends this text and the requirement's title to Claude.",
+  );
+  await press(pane(page), "Suggest a title");
+  await expect.poll(() => ai.asked.length).toBe(1);
+  await wrong.fill("It drifts. After ten minutes it is a semitone off.");
+  await unmet(page, "An hour later it is within three cents").check();
+  ai.answer();
+  await expect(pane(page).getByLabel("Bug title")).toHaveValue("The pitch drifts");
+  await expect(wrong).toHaveValue("It drifts. After ten minutes it is a semitone off.");
+  await expect(pane(page).getByRole("checkbox", { name: /^Not met: /, checked: true })).toHaveCount(
+    2,
+  );
 });

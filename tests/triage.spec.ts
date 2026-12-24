@@ -304,7 +304,7 @@ test("one press does what an agent advised, unless it says something else by the
   await button(pane(page), "Won't do").click({ force: true });
   expect(d.sent).toHaveLength(1);
   await button(pane(page), "Show it").click();
-  await expect(pane(page)).toContainText("Tester suggests adding this to the plan.");
+  await expect(pane(page)).toContainText("Tester suggests adding this to the backlog.");
   await button(pane(page), "Add to backlog").click();
   await expect(after(page)).toContainText("Added. SY-3 is in the backlog.");
 });
@@ -400,7 +400,7 @@ test("in the panel a suggestion has its name and a way to say no (W26, B139)", a
   await page.mouse.up();
   expect(d.sent).toEqual([]);
   await button(what, "Show it").click();
-  await expect(what).toContainText("Tester suggests adding this to the plan.");
+  await expect(what).toContainText("Tester suggests adding this to the backlog.");
   await button(what, "Add to backlog").click();
   await expect.poll(() => d.item(hum).suggestion).toBe("accepted");
 });
@@ -424,7 +424,7 @@ test("who passed it on and why stays in view, whatever is said after that (B129)
   await button(pane(page), "Show it").click();
   await expect(pane(page).locator(".entry-advice")).toHaveText([
     `Coordinator left this to you.${reason}`,
-    /^Builder suggests adding this to the plan\.Everybody wants this/,
+    /^Builder suggests adding this to the backlog\.Everybody wants this/,
   ]);
   await expect(pane(page).getByText("Coordinator left this to you.")).toHaveCount(1);
   await shot(page, "passed-on");

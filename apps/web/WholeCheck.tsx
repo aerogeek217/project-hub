@@ -7,7 +7,7 @@ import {
   fixWords,
   withMoreWords,
 } from "../../packages/core/answerNames";
-import { cleaned, type Draft } from "../../packages/core/answers";
+import type { Draft } from "../../packages/core/answers";
 import {
   type Check,
   concernSentence,
@@ -278,7 +278,12 @@ export function WholeCheck({
   // An agent's write can stop an answer while its button has the focus, and a browser takes the focus
   // from a disabled button. So what stops one is `aria-disabled`, and the press does nothing.
   const { titles, unfit } = followUpsIn(draft);
-  const asked = useOwnerAsks(project, requests);
+  // All it rests on counts here, also what is done already or was never checked by itself.
+  const asked = useOwnerAsks(
+    project,
+    requests,
+    requirements.flatMap((view) => view.work),
+  );
   const left = fails ? undefined : stillAsked(asked, draft);
   const reply = replyIn(asked, draft);
   const waits = !!stop || !!left;
@@ -465,8 +470,8 @@ export function WholeCheck({
               </label>
               <SuggestTitle
                 of="bug"
-                text={cleaned(draft.wrong ?? "") || failTitle(project, current, draft)}
-                about={first?.record.title}
+                text={draft.wrong ?? ""}
+                about={first && { of: "requirement", title: first.record.title }}
                 value={draft.bug}
                 take={(title) => update({ bug: title })}
               />
@@ -570,7 +575,9 @@ export function WholeCheck({
                 )}
               </div>
             )}
-            {left && !stop && <AnswerFirst asked={asked} left={left} id={`${id}-asked`} />}
+            {left && !stop && (
+              <AnswerFirst asked={asked} left={left} draft={draft} id={`${id}-asked`} />
+            )}
             {!fails && !waits && (
               <NextStep
                 next={wholeNext(project, current, closesWith(project, current, draft), pulls)}

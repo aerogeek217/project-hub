@@ -275,8 +275,8 @@ main:has(>.ip){height:auto;min-height:calc(100dvh - var(--top))}
 }
 
 /* What an agent asks before the owner can approve, and what they picked. */
-:is(.ip .inbox-detail,.issue-panel,.issue-page) .asks-first{display:grid;gap:10px;padding:14px 16px;border:1px solid #e0b978;border-left:5px solid #b06a00;border-radius:10px;background:#fff8ec}
-:is(.ip .inbox-detail,.issue-panel,.issue-page) .asks-first h3{margin:0;padding:0;border:0;font-size:15px;font-weight:700;letter-spacing:0;text-transform:none;color:#7a4300}
+:is(.ip .inbox-detail,.issue-panel,.issue-page,.whole) .asks-first{display:grid;gap:10px;padding:14px 16px;border:1px solid #e0b978;border-left:5px solid #b06a00;border-radius:10px;background:#fff8ec}
+:is(.ip .inbox-detail,.issue-panel,.issue-page,.whole) .asks-first h3{margin:0;padding:0;border:0;font-size:15px;font-weight:700;letter-spacing:0;text-transform:none;color:#7a4300}
 .asks-first blockquote{margin:0;font-size:16px;font-weight:600;line-height:1.45;color:#16211d;overflow-wrap:anywhere}
 .asks-first .req-text{font-size:16px;font-weight:600}
 .asks-first .req-field textarea{background:white}

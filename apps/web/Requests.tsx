@@ -183,6 +183,9 @@ export const alone = (r: Request): Check => ({ requests: [r], requirements: [], 
 export function useDraft(p: Project, check: Check) {
   const answers = useAnswerDesk();
   const [draft, set] = useState<Draft>(() => answers.draft(p, check));
+  // What comes late, such as a title that was asked for, adds to what is typed by then.
+  const newest = useRef(draft);
+  newest.current = draft;
   const about = aboutOf(check).request;
   const { follow } = answers;
   // The Inbox and the issue's panel can both have it open. They show the same text.
@@ -190,7 +193,8 @@ export function useDraft(p: Project, check: Check) {
   return [
     draft,
     (patch: Partial<Draft>) => {
-      const next = { ...draft, ...patch };
+      const next = { ...newest.current, ...patch };
+      newest.current = next;
       set(next);
       answers.keep(about, next, set);
     },
@@ -832,7 +836,9 @@ export function VerifyAnswer({
         </p>
       )}
       <NewsLine news={news} id={id} />
-      {left && !news && !failing && <AnswerFirst asked={asked} left={left} id={`${id}-asked`} />}
+      {left && !news && !failing && (
+        <AnswerFirst asked={asked} left={left} draft={draft} id={`${id}-asked`} />
+      )}
       {failing ? (
         <>
           <label className="req-field">
@@ -858,7 +864,7 @@ export function VerifyAnswer({
           <SuggestTitle
             of="bug"
             text={draft.wrong ?? ""}
-            about={item.title}
+            about={{ of: "issue", title: item.title }}
             value={draft.bug}
             take={(title) => update({ bug: title })}
           />
@@ -999,7 +1005,9 @@ export function WaitAnswer({
         </p>
       )}
       <NewsLine news={news} id={id} />
-      {left && !news && !back && <AnswerFirst asked={asked} left={left} id={`${id}-asked`} />}
+      {left && !news && !back && (
+        <AnswerFirst asked={asked} left={left} draft={draft} id={`${id}-asked`} />
+      )}
       {says && !back && (
         <NextStep next={checkNext(project, item.id, [], pulls, stands)} id={says} />
       )}

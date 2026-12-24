@@ -324,7 +324,7 @@ const aside: [string, string, string | RegExp][] = [
   [
     "Tint the case",
     "Already closed by Coordinator. You can look, but you don't have to.",
-    "PS-3 stays closed, whether you approve it or do nothing.",
+    "PS-3 stays closed, whether you say it looks good or do nothing.",
   ],
   [
     "Tune the filter",
@@ -620,7 +620,7 @@ test("what stops an agent comes first, and what is only worth a look is folded a
   await expect(row(page, "Tune the filter")).toBeVisible();
   await openRow(page, "Tint the case");
   await expect(pane(page)).toContainText(
-    "PS-3 stays closed, whether you approve it or do nothing.",
+    "PS-3 stays closed, whether you say it looks good or do nothing.",
   );
   // An idea nobody has put to the owner yet is one quiet line (B129).
   const ideas = view(page).locator(".ip-rows > details").last();

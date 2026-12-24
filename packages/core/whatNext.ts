@@ -378,9 +378,9 @@ export function checkNext(
 /** The same for work an agent closed. Whatever the owner does but send it back, it stays closed. */
 export const spotNext = (p: Project, on: string, bugs: readonly Item[] = []): Told =>
   told(
-    `${nameOf(p, on)} stays closed, whether you approve it or do nothing.${
+    `${nameOf(p, on)} stays closed, whether you say it looks good or do nothing.${
       bugs.length
-        ? ` If you approve, ${bugs.length === 1 ? `the bug ${nameOf(p, bugs[0]?.id ?? "")} is` : `${bugs.length} bugs are`} done too.`
+        ? ` If it looks good, ${bugs.length === 1 ? `the bug ${nameOf(p, bugs[0]?.id ?? "")} is` : `${bugs.length} bugs are`} done too.`
         : ""
     }`,
   );

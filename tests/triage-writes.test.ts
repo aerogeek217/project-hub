@@ -889,7 +889,7 @@ test("links count once a report is accepted, and stay an agent's when an agent a
   // Accepted by a coordinator it counts, and never hides the last piece from the owner.
   triage(b, id, { outcome: "accept" });
   expect([b.view(need).work, b.view(need).byAgent, isLast()]).toEqual([[piece, id], [id], true]);
-  expect(row(id)).toEqual({ did: "Accepted", agent: "Coordinator" });
+  expect(row(id)).toEqual({ did: "Added to the plan", agent: "Coordinator" });
   b.deliver(piece);
   expect(
     refusal(() => b.act({ type: "close", id: piece, note: "Fine" }, asCoordinator)).why,
