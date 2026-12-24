@@ -8,7 +8,7 @@ A **report** says that something is wrong or needs doing. An **idea** is somethi
 
 **Decision**
 
-- **Entries stay items,** as proposed requirements and dropped notes stay what they are. **Triage** on Requests shows them in one list.
+- **Entries stay items,** as proposed requirements and dropped notes stay what they are. The Inbox lists those that wait for the owner.
 - **Four answers and a way back:** accept, merge, park, drop, and put back. An agent can only put an entry back in triage, and never straight into the plan.
 - **Who decides goes by the level.** In Hands-on and Checkpoints the owner does, and agents can advise. In Delegated a coordinator does, and never the agent that reported it. With no agent of full access connected, everything waits for the owner.
 - **An idea worth building goes to the owner at every level,** because it changes what the product does. The owner was told this and can still change it.

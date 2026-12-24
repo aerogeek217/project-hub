@@ -6,11 +6,12 @@ import { dispatch } from "../packages/core/clients";
 import {
   areaOf,
   bucket,
+  counted,
   focus,
+  ideaAction,
   inAgentReview,
   initials,
   otherArea,
-  quickAdd,
   reviewerName,
   reviewText,
   waiting,
@@ -18,6 +19,7 @@ import {
 import { triageRows } from "../packages/core/triagePage";
 import { applyWork, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { goesBy } from "./fixtures/levels";
 
 const now = new Date(2026, 2, 14, 12);
 const rank = (id: string) => ["High", "Normal", "Low"].indexOf(id);
@@ -86,56 +88,35 @@ test("areas come from top-level epics and items join their topmost epic", () => 
   const { items } = workspace(p);
   expect(areaOf(items.get(ids.bom as string) as never, items)).toBe(ids.parts);
   expect(areaOf(items.get(ids.sub as string) as never, items)).toBe(ids.parts);
-  const f = focus(p, rank, now);
-  expect(f.areas.map((a) => a.title)).toEqual(["Filter", "Parts", "Other"]);
-  const filter = f.areas[0];
+  const f = focus(p, rank);
+  expect(f.areas.map((a) => a.title)).toEqual(["Filter", "Parts", "No epic"]);
   // Later is planned, though not for now. Only what is parked is an idea (B65).
-  expect(filter?.counts).toEqual({ ideas: 1, planned: 2, inWork: 1, done: 1 });
-  expect(filter?.current?.item.title).toBe("Tune resonance");
-  expect(filter?.current?.waiting).toBe(true);
-  expect(filter?.current?.who).toEqual({ kind: "Human", name: "Alex" });
-  const parts = f.areas[1];
-  expect(parts?.counts.planned).toBe(2);
-  expect(parts?.blocked).toBe(1);
-  expect(parts?.current).toBeNull();
+  const kinds = (area: string | undefined) => {
+    const inIt = [...items.values()].filter((i) => counted(i) && areaOf(i, items) === area);
+    return inIt.map(bucket).sort();
+  };
+  expect(kinds(ids.filter)).toEqual(["done", "ideas", "inWork", "planned", "planned"]);
+  expect(kinds(ids.parts)).toEqual(["planned", "planned"]);
+  expect(f.areas[0]?.epic?.id).toBe(ids.filter);
+  expect(f.areas[2]?.epic).toBeNull();
   expect(f.areas[2]?.id).toBe(otherArea);
 });
 
 test("next up orders Now before Next, then priority, due date and creation", () => {
   const { p } = build();
-  const f = focus(p, rank, now);
+  const f = focus(p, rank);
   expect(f.nextUp.map((i) => i.title)).toEqual([
     "Order parts",
     "Loose task",
     "Generate BOM",
     "Record demo",
   ]);
-  expect(f.ideas.map((i) => i.title)).toEqual(["Wavefolder"]);
-  expect(f.total).toBe(8);
-  expect(f.done).toBe(1);
-  expect(f.waiting).toBe(1);
 });
 
-test("an empty project has no areas and no Other area", () => {
-  const f = focus(fixture(), rank, now);
+test("an empty project has no areas and none for work without an epic", () => {
+  const f = focus(fixture(), rank);
   expect(f.areas).toEqual([]);
   expect(f.nextUp).toEqual([]);
-  expect(f.total).toBe(0);
-});
-
-test("a claimed item shows its live holder, and a lapsed claim still shows the worker", () => {
-  let { p, ids } = build();
-  p = run(p, {
-    type: "claim",
-    id: ids.bom as string,
-    worker: { kind: "Agent", name: "Builder" },
-  }).p;
-  const parts = focus(p, rank, now).areas[1];
-  expect(parts?.current?.item.title).toBe("Generate BOM");
-  expect(parts?.current?.who?.name).toBe("Builder");
-  expect(parts?.current?.waiting).toBe(false);
-  const later = focus(p, rank, new Date(now.getTime() + 60 * 60 * 1000)).areas[1];
-  expect(later?.current?.who?.name).toBe("Builder");
 });
 
 test("Review waits on the person named or you, and an agent's review waits on nobody (B58)", () => {
@@ -177,25 +158,6 @@ test("Review waits on the person named or you, and an agent's review waits on no
   expect(inAgentReview(item(reviews.agent))).toBe(true);
   expect(reviewText(item(reviews.agent))).toBe("In review by Checker");
   for (const id of [reviews.none, ids.tune, ids.bom]) expect(inAgentReview(item(id))).toBe(false);
-  const f = focus(p, rank, now);
-  expect(f.waiting).toBe(2);
-  const parts = f.areas[1];
-  expect(parts?.current?.waiting).toBe(true);
-  expect(parts?.current?.item.title).toBe("Review by none");
-  // Nobody is named, so no avatar stands in for the owner.
-  expect(parts?.current?.who).toBeNull();
-  // With only the agent's review in work, the area waits on nobody.
-  p = run(p, {
-    type: "edit",
-    id: reviews.none as string,
-    fields: { kind: "Issue", title: "Review by none", parent: ids.parts, stage: "Done" },
-  }).p;
-  const after = focus(p, rank, now);
-  expect(after.waiting).toBe(1);
-  expect(after.areas[1]?.current).toMatchObject({
-    item: { id: reviews.agent },
-    waiting: false,
-  });
 });
 
 test("initials use two words or the first two letters", () => {
@@ -204,29 +166,31 @@ test("initials use two words or the first two letters", () => {
   expect(initials("  gemini cli agent ")).toBe("GC");
 });
 
-test("quick add files ideas and planned work under the open area or Other", () => {
+test("an idea and planned work stand under the epic they were made in, or under none", () => {
   let { p } = build();
-  const filter = focus(p, rank, now).areas[0] ?? null;
-  p = run(p, quickAdd("  Notch mode ", "idea", filter)).p;
-  p = run(p, quickAdd("Wire jack", "planned", filter)).p;
-  p = run(p, quickAdd("Write manual", "planned", null)).p;
-  const f = focus(p, rank, now);
+  const epic = focus(p, rank).areas[0]?.epic?.id ?? null;
+  p = run(p, ideaAction({ title: "Notch mode", parent: epic })).p;
+  p = run(p, {
+    type: "create",
+    fields: { kind: "Issue", title: "Wire jack", parent: epic, lane: "Next" },
+  }).p;
+  p = run(p, { type: "create", fields: { kind: "Issue", title: "Write manual", lane: "Next" } }).p;
+  const f = focus(p, rank);
   const added = (title: string) =>
     [...workspace(p).items.values()].find((i) => i.title === title) as never;
-  expect(f.areas[0]?.items.map((i) => i.title)).toEqual(
-    expect.arrayContaining(["Notch mode", "Wire jack"]),
-  );
+  const { items } = workspace(p);
+  const areaIn = (title: string) => areaOf(added(title), items);
+  expect([areaIn("Notch mode"), areaIn("Wire jack")]).toEqual([epic, epic]);
   expect(bucket(added("Notch mode"))).toBe("ideas");
   expect(bucket(added("Wire jack"))).toBe("planned");
-  expect(f.ideas.map((i) => i.title)).toContain("Notch mode");
   expect(f.areas.at(-1)?.id).toBe(otherArea);
-  expect(f.areas.at(-1)?.items.map((i) => i.title)).toContain("Write manual");
+  expect(areaIn("Write manual")).toBe(otherArea);
   expect(f.nextUp.map((i) => i.title)).toContain("Wire jack");
 });
 
-test("quick add checks the revision and leaves a stale project unchanged", () => {
+test("adding an idea checks the revision and leaves a stale project unchanged", () => {
   const { p } = build();
-  const action = quickAdd("Late idea", "idea", null);
+  const action = ideaAction({ title: "Late idea" });
   const stale = workCommand.parse({
     projectId: p.id,
     requestId: crypto.randomUUID(),
@@ -234,7 +198,7 @@ test("quick add checks the revision and leaves a stale project unchanged", () =>
     action,
   });
   expect(() => applyWork(p, stale, "owner", now)).toThrow(Conflict);
-  expect(focus(p, rank, now).ideas.map((i) => i.title)).not.toContain("Late idea");
+  expect([...workspace(p).items.values()].map((i) => i.title)).not.toContain("Late idea");
 });
 
 test("an agent issue through an existing write grant waits in triage, then counts (B59)", async () => {
@@ -262,9 +226,9 @@ test("an agent issue through an existing write grant waits in triage, then count
     expect(reply).toMatchObject({ ok: true });
     const current = db.get(p.id);
     if (!current) throw Error("missing project");
-    const f = focus(current, rank, now);
+    const f = focus(current, rank);
     expect(f.areas.map((a) => a.id)).toEqual([otherArea]);
-    const waits = triageRows([current], { standard: undefined, there: undefined });
+    const waits = triageRows([current], { standard: goesBy(), there: undefined });
     expect(waits.map((row) => row.title)).toEqual(["Check limits"]);
     expect(f.nextUp).toEqual([]);
     // Once the owner accepts it, it is planned work in Next up.
@@ -277,7 +241,7 @@ test("an agent issue through an existing write grant waits in triage, then count
       },
       "owner",
     );
-    expect(focus(accepted, rank, now).nextUp.map((i) => i.title)).toEqual(["Check limits"]);
+    expect(focus(accepted, rank).nextUp.map((i) => i.title)).toEqual(["Check limits"]);
   } finally {
     db.close();
   }

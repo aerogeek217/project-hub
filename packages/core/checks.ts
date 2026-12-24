@@ -30,6 +30,7 @@ import {
 } from "./requests";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { agentTasks, perProject, setAside } from "./tiers";
+import { reviewSince } from "./waits";
 import { blockedBy, workspace } from "./work";
 
 /**
@@ -391,9 +392,10 @@ export type AgentReviewRow = {
 };
 /**
  * The owner's work that agents are reviewing, oldest first: every open Review,
- * and older reviews whose item names an agent reviewer. It waits on nobody, so
- * nothing counts it, but a reviewer may never come, so the owner can find it and
- * see how long it has waited. Agent tasks are left out, as everywhere (B59).
+ * and older reviews whose item names an agent reviewer. Nothing counts these while
+ * Hub hears from the reviewer, and the owner can find them and see how long each has
+ * waited. Those that are the owner's by now are in `ownersNow` as well (B89). Agent
+ * tasks are left out, as everywhere (B59).
  */
 export function agentReviews(projects: Project[]): AgentReviewRow[] {
   const rows: AgentReviewRow[] = [];
@@ -424,16 +426,7 @@ export function agentReviews(projects: Project[]): AgentReviewRow[] {
       (i) => inAgentReview(i) && !agent.has(i.id) && !asked.has(i.id),
     );
     if (!older.length) continue;
-    // An older review waits since it was last sent, or moved into Review by hand.
-    const sent = new Map<string, string>();
-    const stage = new Map<string, Item["stage"]>();
-    for (const { work, at } of project.history) {
-      if (!work || !("item" in work)) continue;
-      const { id, stage: now } = work.item;
-      if (now === "Review" && (work.type === "review" || stage.get(id) !== "Review"))
-        sent.set(id, at);
-      stage.set(id, now);
-    }
+    const sent = reviewSince(project);
     for (const item of older)
       rows.push({
         ...base(item),

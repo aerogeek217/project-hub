@@ -5,6 +5,7 @@ import {
   type RefObject,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -44,8 +45,8 @@ import {
 } from "../../packages/core/checks";
 import { handedWords } from "../../packages/core/coordinatorPage";
 import { keptWords } from "../../packages/core/drafts";
-import { decisionWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
+import { stoppedBy } from "../../packages/core/newer";
 import { isPlan } from "../../packages/core/plans";
 import {
   doneByWords,
@@ -59,10 +60,10 @@ import {
 } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import { type AlsoRow, alsoOpen } from "../../packages/core/triagePage";
+import { backNext, checkNext, spotNext } from "../../packages/core/whatNext";
 import {
   type Criterion,
   endedCheck,
-  lastPieceWords,
   partsOf,
   reportedIn,
   shares,
@@ -70,11 +71,16 @@ import {
 import { workspace } from "../../packages/core/work";
 import { AnswerForm, InBar, More, useSlots } from "./AnswerForm";
 import { aboutOf, useAnswerDesk } from "./Answers";
+import { NewLine, openedAsNew, StopLine } from "./asRead";
 import { copyText } from "./copy";
 import { KeyText } from "./KeyText";
 import { BugPictures, FoldedPictures } from "./Pictures";
+import { useOpenPulls } from "./Pulls";
 import { Named, Parts, Said } from "./Said";
 import { age, ago } from "./time";
+import { useStands } from "./useNow";
+import { NextStep } from "./WhatNext";
+import { WhereToGet } from "./WhereToGet";
 
 /**
  * The owner's request pages (ADR 0044, B60): a question to answer, delivered
@@ -139,7 +145,7 @@ export function PlanText({ text }: { text: string }) {
   );
 }
 
-/** Where to get a build, as text to copy. Hub never opens or runs it, and never links it. */
+/** Text to select or to copy with a button. It is never a link. */
 export function CopyText({ text, label }: { text: string; label: string }) {
   const [said, say] = useState("");
   return (
@@ -272,14 +278,6 @@ export function useOpened(open: boolean) {
   return { field, opener };
 }
 
-export function Meta({ parts }: { parts: ReactNode[] }) {
-  return (
-    <p className="req-meta">
-      <Parts parts={parts} />
-    </p>
-  );
-}
-
 type Asked = { project: Project; request: Request; item: Item };
 export function Open({ label, open }: { label: ReactNode; open: () => void }) {
   return (
@@ -390,11 +388,15 @@ export function Reported({
  * then its pull requests (`pulls`, B67). Then the rest, folded.
  */
 export function CheckBody({
+  project,
+  request,
   text,
   who,
   pictures,
   pulls,
 }: {
+  project: Project;
+  request: Request;
   text: CheckText;
   who: string;
   pictures?: ReactNode;
@@ -430,7 +432,7 @@ export function CheckBody({
       )}
       {text.build && (
         <Section title="Where to get it">
-          <CopyText text={text.build} label="where to get it" />
+          <WhereToGet project={project} request={request} text={text.build} />
         </Section>
       )}
       {pictures}
@@ -749,7 +751,7 @@ export function VerifyAnswer({
 }: Asked & {
   /** What an agent reported since they read it, which they have to see before a Pass. */
   news: News | undefined;
-  /** Another button is the main one here, so Approve is an ordinary one. */
+  /** Another button is the main one here, or there is only something to look at, so Approve is an ordinary one. */
   aside?: boolean;
 }) {
   const id = useId();
@@ -767,7 +769,18 @@ export function VerifyAnswer({
   const left = new Set(draft.leave);
   const { titles, unfit } = followUpsIn(draft);
   const bug = cleaned(draft.bug ?? "") || bugTitle(draft.wrong ?? "");
-  const worker = item.worker?.name;
+  const closes = bugs.open.filter((b) => !left.has(b.id));
+  const pulls = useOpenPulls(project, [item.id]);
+  const stands = useStands(project);
+  const returned = useMemo(
+    () => failing && backNext(project, item, true, stands),
+    [failing, project, item, stands],
+  );
+  const next = isSpot(r)
+    ? spotNext(project, item.id, closes)
+    : checkNext(project, item.id, closes, pulls, stands);
+  // On hold, or with news to read first, they can't approve it, so what that would do waits too.
+  const says = !item.hold && !news && `${id}-next`;
   const cancel = (
     <button type="button" onClick={onePress(() => update({ form: undefined }))}>
       Cancel
@@ -779,7 +792,7 @@ export function VerifyAnswer({
       passAction(
         r,
         followUps.map((title) => ({ id: crypto.randomUUID(), title })),
-        bugs.open.filter((b) => !left.has(b.id)).map((b) => b.id),
+        closes.map((b) => b.id),
       ),
     );
   return (
@@ -820,21 +833,13 @@ export function VerifyAnswer({
               onChange={(e) => update({ bug: e.target.value })}
             />
           </label>
-          <p className="hint">
-            {key} goes back
-            {worker && (
-              <>
-                {" "}
-                to <bdi>{worker}</bdi>
-              </>
-            )}
-            , and Hub adds a bug for it.
-          </p>
+          {returned && <NextStep next={returned} id={`${id}-back`} />}
           <div className="actions">
             <button
               type="submit"
               className="danger"
               disabled={!cleaned(draft.wrong ?? "")}
+              aria-describedby={`${id}-back`}
               onClick={once}
             >
               Send back
@@ -845,12 +850,14 @@ export function VerifyAnswer({
       ) : adding ? (
         <>
           <FollowUps draft={draft} update={update} field={ups.field} />
+          {says && <NextStep next={next} id={says} />}
           <div className="actions">
             <button
               type="submit"
               className={aside ? "soft" : "primary"}
               disabled={!titles.length || !!unfit || !!item.hold}
-              {...wait}
+              aria-disabled={!!news}
+              aria-describedby={(news && id) || says || undefined}
               onClick={once}
             >
               Approve and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
@@ -859,39 +866,43 @@ export function VerifyAnswer({
           </div>
         </>
       ) : (
-        <div className="actions">
-          <button
-            type="submit"
-            className={aside ? "soft" : "primary"}
-            data-answer
-            disabled={!!item.hold}
-            {...wait}
-            onClick={once}
-          >
-            Approve
-          </button>
-          <button
-            type="button"
-            className="soft"
-            disabled={!!item.hold}
-            {...wait}
-            ref={ups.opener}
-            onClick={onePress(() => {
-              if (!news) update({ form: "followUps" });
-            })}
-          >
-            Approve with follow-ups…
-          </button>
-          <button
-            type="button"
-            className="soft"
-            data-refuse
-            ref={wrong.opener}
-            onClick={onePress(() => update({ form: "fail" }))}
-          >
-            Send back…
-          </button>
-        </div>
+        <>
+          {says && <NextStep next={next} id={says} />}
+          <div className="actions">
+            <button
+              type="submit"
+              className={aside ? "soft" : "primary"}
+              data-answer
+              disabled={!!item.hold}
+              aria-disabled={!!news}
+              aria-describedby={(news && id) || says || undefined}
+              onClick={once}
+            >
+              Approve
+            </button>
+            <button
+              type="button"
+              className="soft"
+              disabled={!!item.hold}
+              {...wait}
+              ref={ups.opener}
+              onClick={onePress(() => {
+                if (!news) update({ form: "followUps" });
+              })}
+            >
+              Approve with follow-ups…
+            </button>
+            <button
+              type="button"
+              className="soft"
+              data-refuse
+              ref={wrong.opener}
+              onClick={onePress(() => update({ form: "fail" }))}
+            >
+              Send back…
+            </button>
+          </div>
+        </>
       )}
       {alert}
     </AnswerForm>
@@ -917,10 +928,15 @@ export function WaitAnswer({
   const back = draft.form === "fail";
   const wrong = useOpened(back);
   const key = itemKeys(project).get(item.id) ?? "this issue";
-  const worker = item.worker?.name;
   const note = cleaned(draft.wrong ?? "");
-  // On hold it can't be approved, so what that would leave waits as well.
-  const last = item.hold ? undefined : lastPieceWords(project, item.id);
+  const pulls = useOpenPulls(project, [item.id]);
+  const stands = useStands(project);
+  const returned = useMemo(
+    () => back && backNext(project, item, false, stands),
+    [back, project, item, stands],
+  );
+  // As in the owner's own check.
+  const says = !item.hold && !news && `${id}-next`;
   if (under) return <InBar>{saving}</InBar>;
   return (
     <AnswerForm
@@ -947,10 +963,8 @@ export function WaitAnswer({
         </p>
       )}
       <NewsLine news={news} id={id} />
-      {last && !back && (
-        <p className="req-spot" id={`${id}-last`}>
-          <Said text={last} />
-        </p>
+      {says && !back && (
+        <NextStep next={checkNext(project, item.id, [], pulls, stands)} id={says} />
       )}
       {back ? (
         <>
@@ -964,18 +978,15 @@ export function WaitAnswer({
               onChange={(e) => update({ wrong: e.target.value })}
             />
           </label>
-          <p className="hint">
-            {key} goes back
-            {worker && (
-              <>
-                {" "}
-                to <bdi>{worker}</bdi>
-              </>
-            )}
-            .
-          </p>
+          {returned && <NextStep next={returned} id={`${id}-back`} />}
           <div className="actions">
-            <button type="submit" className="primary" disabled={!note} onClick={once}>
+            <button
+              type="submit"
+              className="primary"
+              disabled={!note}
+              aria-describedby={`${id}-back`}
+              onClick={once}
+            >
               Send back
             </button>
             <button type="button" onClick={onePress(() => update({ form: undefined }))}>
@@ -991,9 +1002,7 @@ export function WaitAnswer({
             data-answer
             disabled={!!item.hold}
             aria-disabled={!!news}
-            aria-describedby={
-              [news && id, last && `${id}-last`].filter(Boolean).join(" ") || undefined
-            }
+            aria-describedby={(news && id) || says || undefined}
             onClick={once}
           >
             Approve
@@ -1011,6 +1020,42 @@ export function WaitAnswer({
       )}
       {alert}
     </AnswerForm>
+  );
+}
+/** What the owner wrote for a request that ended. It is in the new one too, or it stands here to copy. */
+export function keptOf(
+  answers: ReturnType<typeof useAnswerDesk>,
+  p: Project,
+  r: Request,
+  whole: Check | undefined,
+  next: string | undefined,
+) {
+  const draft = answers.peek(whole ? aboutOf(whole).request : r.id);
+  const ups = !!cleaned(draft?.followUps ?? "");
+  return {
+    kept: keptWords(draft ?? {}),
+    along: !!next && (!!whole || showsIn(p, r, next, ups)),
+  };
+}
+/** The same below a request that ended while the owner read it, and that stays as they read it. */
+export function KeptNote({
+  project,
+  request,
+  check,
+}: {
+  project: Project;
+  request: Request;
+  check: Check | undefined;
+}) {
+  const whole = check?.requirements.length ? check : undefined;
+  const { next } = stoppedBy(project, request, whole);
+  const { kept, along } = keptOf(useAnswerDesk(), project, request, whole, next);
+  // Along with the new one it is there to go on with.
+  if (!kept || along) return null;
+  return (
+    <Section title="Your note">
+      <CopyText text={kept} label="your note" />
+    </Section>
   );
 }
 /**
@@ -1034,11 +1079,7 @@ export function EndedPane({
   const whole = check?.requirements.length ? check : undefined;
   const [view] = whole?.requirements ?? [];
   const { text, next } = whole ? endedCheck(project, whole) : wentWords(project, r, false, now);
-  const draft = answers.peek(whole ? aboutOf(whole).request : r.id);
-  const kept = keptWords(draft ?? {});
-  // It is in the new one too, or it stands here to read and copy.
-  const ups = !!cleaned(draft?.followUps ?? "");
-  const along = !!next && (!!whole || showsIn(project, r, next, ups));
+  const { kept, along } = keptOf(answers, project, r, whole, next);
   const state = answers.of(r.id)?.state;
   // Settled by the owner's own answer, perhaps: the window finds out in a moment.
   const under = state === "waiting" || state === "sending";
@@ -1105,7 +1146,7 @@ function FoldedPlan({ request: { raise, resolution } }: { request: Request }) {
   );
 }
 
-/** A question that holds work: said in amber, asked in the agent's words, with a way to answer. */
+/** The question that holds work, in the agent's words. The way to answer it stands above the title. */
 export function DecisionHold({
   project,
   item,
@@ -1117,23 +1158,12 @@ export function DecisionHold({
   lift: () => void;
   busy?: boolean;
 }) {
-  const answers = useAnswerDesk();
   const question = heldQuestion(project, item);
-  if (!question || !item.heldFor) return null;
-  const request = item.heldFor;
+  if (!question) return null;
   return (
     <div className="decision-hold">
-      <p data-tone="wait">{decisionWords}</p>
       <PlainText text={question} />
       <div className="actions">
-        <button
-          type="button"
-          className="primary"
-          data-nav={`answer:${item.id}`}
-          onClick={() => answers.open(project.id, { request, label: "Answer" })}
-        >
-          Answer
-        </button>
         <button type="button" disabled={busy} onClick={lift}>
           Take off hold
         </button>
@@ -1142,6 +1172,8 @@ export function DecisionHold({
   );
 }
 
+/** The owner answers it right here, on the work. */
+const hasAnswer = (r: Request) => r.kind === "verify" || forCoordinator(r);
 /** As on its own page: why it came to the owner, before the buttons that settle it. */
 function ItemCheck({ project, request: r, item }: Asked) {
   const { concerns, news } = useConcerns(project, r);
@@ -1164,7 +1196,7 @@ function ItemCheck({ project, request: r, item }: Asked) {
         request={r}
         item={item}
         news={news}
-        aside={!spot && !!wholeWith(project, alone(r))}
+        aside={spot || !!wholeWith(project, alone(r))}
       />
     </>
   );
@@ -1180,41 +1212,96 @@ export function ItemRequests({
   project,
   item,
   now,
+  told,
 }: {
   project: Project;
   item: Item;
   now: number;
+  /** That the issue waits for the owner stands above the title, with the way to its page. */
+  told: boolean;
 }) {
   const answers = useAnswerDesk();
   const [all, setAll] = useState(false);
   const here = [...requests(project).values()].filter((r) => r.on === item.id);
-  const open = here.filter((r) => !r.resolution && r.id !== item.heldFor);
+  /** The checks as the owner read them last, each with the project it was open in. */
+  const read = useRef(new Map<string, Asked>());
+  /** Those that an agent ended since and that the owner has put away, and the one they went on to. */
+  const [away, putAway] = useState<ReadonlySet<string>>(new Set());
+  const [shown, show] = useState<string>();
+  /**
+   * Why the buttons of a check stop, while the owner reads one that an agent took back, sent again
+   * or settled (B141). It stays where it is, and a newer one waits until they ask for it.
+   */
+  const stopped = (r: Request) => {
+    const had = read.current.get(r.id);
+    if (!had || !r.resolution?.by.agent || answers.savedHere(r.id) || away.has(r.id))
+      return undefined;
+    const state = answers.of(r.id)?.state;
+    // The row says itself that their answer is on its way, and Undo gives it back.
+    const under = state === "waiting" || state === "sending";
+    return { had, under, ...stoppedBy(project, r) };
+  };
+  const stops = new Map(here.flatMap((r) => [[r.id, stopped(r)] as const]));
+  const waits = new Set([...stops.values()].map((stop) => stop?.next));
+  const open = here.filter(
+    (r) => (r.resolution ? stops.get(r.id) : r.id !== item.heldFor) && !waits.has(r.id),
+  );
   const settled = here
-    .filter((r) => r.resolution)
+    .filter((r) => r.resolution && !stops.get(r.id))
     .sort((a, b) => (b.resolution?.revision ?? 0) - (a.resolution?.revision ?? 0));
+  useEffect(() => {
+    for (const r of open)
+      if (!r.resolution && hasAnswer(r)) read.current.set(r.id, { project, request: r, item });
+  });
+  // The only one for them says no more of that, also not once it is answered or an agent ended it.
+  const [first, more] = open.filter((r) => !r.for && (stops.get(r.id) || !isSpot(r)));
+  const said =
+    first && !more && (told || stops.get(first.id) || answers.of(first.id)) ? first.id : undefined;
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (shown) list.current?.querySelector<HTMLElement>("[data-shown]")?.focus();
+  }, [shown]);
   if (!open.length && !settled.length) return null;
   const row = (r: Request) => {
-    const spot = !r.resolution && isSpot(r);
+    const stop = stops.get(r.id);
+    // One that ended while they read it still says what it said.
+    const says = stop?.had.request ?? r;
+    const spot = !says.resolution && isSpot(says);
     const who = spot
       ? `Closed by ${r.by.agent ?? "an agent"}${doneByWords(r.doneBy, r.by.agent)}`
       : r.kind === "decide"
         ? r.by.agent
         : sentBy(project, r);
-    const when = ago(age(Date.parse(r.resolution?.at ?? r.at), now));
+    const when = ago(age(Date.parse(says.resolution?.at ?? r.at), now));
     return (
-      <li key={r.id}>
+      <li
+        key={r.id}
+        data-stops
+        data-shown={shown === r.id || undefined}
+        tabIndex={shown === r.id ? -1 : undefined}
+      >
+        <NewLine project={project} id={r.id} now={now} />
         <div className="item-request">
           <div>
             <span className="req-kind">{kindName(r)}</span>
             {r.raise.decide && <PlainText text={r.raise.decide.question} />}
             <small>
-              <Parts parts={[who, when]} />,{" "}
-              <span data-tone={!r.resolution && !r.for && !spot ? "wait" : undefined}>
-                <Said text={settledWords(r, project)} />
-              </span>
+              <Parts parts={[who, when]} />
+              {said !== r.id && (
+                <>
+                  ,{" "}
+                  <span
+                    data-tone={
+                      (!r.resolution || stop?.next) && !r.for && !spot ? "wait" : undefined
+                    }
+                  >
+                    <Said text={settledWords(says, stop?.had.project ?? project)} />
+                  </span>
+                </>
+              )}
             </small>
           </div>
-          {!r.resolution && (
+          {!says.resolution && said !== r.id && (
             <button
               type="button"
               className="soft"
@@ -1228,8 +1315,25 @@ export function ItemRequests({
         </div>
         {r.resolution && isPlan(r) && <FoldedPlan request={r} />}
         <FoldedPictures project={project} request={r} />
-        {!r.resolution && (r.kind === "verify" || forCoordinator(r)) && (
-          <ItemCheck project={project} request={r} item={item} />
+        {(!r.resolution || stop) && hasAnswer(r) && (
+          <>
+            <ItemCheck {...(stop?.had ?? { project, request: r, item })} />
+            <StopLine
+              stop={
+                !stop || stop.under
+                  ? undefined
+                  : {
+                      text: <Said text={stop.text} />,
+                      ...(!stop.next && { label: "Close" }),
+                      show: () => {
+                        if (stop.next) openedAsNew(project.id, stop.next);
+                        putAway(new Set(away).add(r.id));
+                        show(stop.next);
+                      },
+                    }
+              }
+            />
+          </>
         )}
       </li>
     );
@@ -1237,7 +1341,7 @@ export function ItemRequests({
   return (
     <section className="item-requests" aria-label="Questions and checks">
       <h3>Questions and checks</h3>
-      <ul>
+      <ul ref={list}>
         {open.map(row)}
         {(all ? settled : settled.slice(0, settledShown)).map(row)}
       </ul>

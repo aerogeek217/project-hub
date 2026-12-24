@@ -1,7 +1,7 @@
 .discovery .studio-head{margin-bottom:10px;padding:10px 0}
 .scan-source{margin-bottom:12px}
 .scan-source small{max-width:68%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.scan-source .actions button,.scan-summary button,.scan-buttons button{display:inline-flex;align-items:center;gap:6px}
+.scan-summary button,.scan-buttons button{display:inline-flex;align-items:center;gap:6px}
 .scan-message:not(:empty){margin:6px 0 12px;padding:9px 12px;background:#f0f7f4;border-radius:7px;color:#235746}
 .collection{display:grid;grid-template-columns:minmax(370px,42%) minmax(0,1fr);gap:20px;min-height:0}
 .collection.final-review{display:block}

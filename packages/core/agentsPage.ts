@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
 import { ownEntries } from "./assignments";
-import { cutText, rowOf } from "./checks";
+import { cutText, rowOf, sinceWords } from "./checks";
 import { type Choice, chosenOnly, type LeftOut, leftOutWords } from "./choice";
 import { changesRequested } from "./control";
 import {
@@ -19,9 +19,9 @@ import {
 import { holdText, reviewText, waiting } from "./focus";
 import type { SessionRow } from "./harness";
 import { itemKeys } from "./keys";
-import { agentsWorking, landed, sessionWork } from "./now";
+import { agentsWorking, sessionWork } from "./now";
 import { agentName, listed, optionTitle, requests, spelled } from "./requests";
-import { tasksOf } from "./rollup";
+import { facts, tasksOf } from "./rollup";
 import { perProject } from "./tiers";
 import { workspace } from "./work";
 
@@ -61,6 +61,8 @@ export type AgentRow = {
   asks?: SessionRow;
   /** It has work, and access to no project that is in. */
   noAccess?: true;
+  /** It isn't in the list any more, and still stands where it was. */
+  gone?: true;
 };
 /** Who may connect, and to which project. Left out where Hub doesn't know. */
 export type AgentAccess = readonly {
@@ -70,7 +72,13 @@ export type AgentAccess = readonly {
 /** Whether an agent that has work in a project has no access to it, so that it can't go on. */
 export const cutOff = (access: AgentAccess | undefined, name: string, projectId: string) =>
   !!access && !access.some((g) => g.name === name && (!g.scope || g.scope.projectId === projectId));
-export type AgentGroup = { id: string; name: string; rows: AgentRow[] };
+export type AgentGroup = {
+  id: string;
+  name: string;
+  rows: AgentRow[];
+  /** How many belong here now, once that can differ from those that stand here. */
+  count?: number;
+};
 export type AgentsView = {
   /** Every row, whatever is chosen, so that one of them can open. */
   all: AgentRow[];
@@ -274,6 +282,20 @@ export function agentsView(
       : "",
   };
 }
+/**
+ * How many agents are at work in each project, by the count the menu has of them all. `rows` are
+ * those of all projects. Who works in another project isn't at work in this one.
+ */
+export function agentsByProject(rows: readonly AgentRow[]): ReadonlyMap<string, number> {
+  const here = new Map<string, AgentRow[]>();
+  for (const row of rows) {
+    const works = row.works.map((w) => w.project.id);
+    // Of a program that is linked to a project alone, that is all Hub knows.
+    const at = works.length || !row.project ? works : [row.project.id];
+    for (const id of new Set(at)) here.set(id, [...(here.get(id) ?? []), row]);
+  }
+  return new Map([...here].map(([id, all]) => [id, agentsWorking(all)]));
+}
 /** "3 more in other projects. 1 of them is waiting for you." */
 function leftWords(left: LeftOut, out: readonly AgentRow[]) {
   const waits = out.filter((row) => row.state === "waits").length;
@@ -348,19 +370,20 @@ export function rowAt(rows: readonly AgentRow[], id: string): AgentRow | undefin
     .filter(({ whole }) => whole?.name === who.name)
     .sort((a, b) => lately(b) - lately(a))[0];
 }
-/** Whether a row has a line for what it is on. */
-export const onLine = ({ works, away }: AgentRow) => works.length > 0 || away;
 /**
- * The same rows where they stood, for while the owner is in the list: each says what is so now,
- * where that takes as much room, and nothing comes or goes.
+ * The same rows where they stood, for while the owner is in the list: each says what is so now, also
+ * that it isn't in the list any more, and nothing comes or goes (B141).
  */
-export function steady(had: readonly AgentGroup[], all: readonly AgentRow[]): AgentGroup[] {
+export function steady(
+  had: readonly AgentGroup[],
+  { groups, all }: Pick<AgentsView, "groups" | "all">,
+): AgentGroup[] {
   return had.map((group) => ({
     ...group,
+    count: groups.find(({ id }) => id === group.id)?.rows.length ?? 0,
     rows: group.rows.map((row) => {
-      const { id, works, away } = row;
-      const now = rowAt(all, id) ?? row;
-      return { ...now, id, ...(onLine(now) === onLine(row) ? {} : { works, away }) };
+      const now = rowAt(all, row.id);
+      return now ? { ...now, id: row.id } : { ...row, works: [], away: false, gone: true };
     }),
   }));
 }
@@ -404,7 +427,15 @@ const sessionPlace = ({ session, link }: SessionRow) => ({
 });
 
 /** A piece of work with the agent that has it, as the owner reads its name. */
-export type AgentWork = CrewWork & { row: string; agent: string; noAccess?: boolean };
+export type AgentWork = CrewWork & {
+  row: string;
+  agent: string;
+  noAccess?: boolean;
+  /** Why it isn't in this list any more, while it still stands where it was. */
+  left?: string;
+  /** Its issue isn't in Hub any more, so there is nothing to open. */
+  gone?: true;
+};
 const once = (list: AgentWork[]) => {
   const seen = new Set<string>();
   return list.filter(({ item }) => !seen.has(item.id) && seen.add(item.id));
@@ -429,11 +460,52 @@ export function finishedToday(rows: readonly AgentRow[]): AgentWork[] {
       .sort((a, b) => b.at - a.at),
   );
 }
-/** Work agents closed this week that the owner hasn't checked, what Hub picked for them first (B63). */
-export const closedUnchecked = (projects: readonly Project[], now: number) =>
-  landed([...projects], now, Number.POSITIVE_INFINITY).rows.filter(
-    (row) => row.item && (row.unchecked || row.spot),
+const weekMs = 7 * 86_400_000;
+/** Work an agent closed before the owner checked it (B60). */
+export type ClosedRow = {
+  project: Project;
+  item: Item;
+  key?: string;
+  at: string;
+  /** The agent that closed it, by its plain name. */
+  unchecked: string;
+  /** The helper that did the work, on the word of the agent that closed it (B63). */
+  doneBy?: string;
+  /** The spot check on that close, by its request, while the owner hasn't answered it (B63). */
+  spot?: string;
+};
+/**
+ * Work agents closed in the last seven days that the owner hasn't checked, subtasks and epics
+ * included, newest first (B60). What Hub picked for them to look at comes before the rest, but for
+ * one they have looked at since with all it is for (B63). A project keeps its own closes newest
+ * first, so one with nothing in the window costs one comparison.
+ */
+export function closedUnchecked(projects: readonly Project[], now: number): ClosedRow[] {
+  const rows: ClosedRow[] = [];
+  for (const project of projects) {
+    const f = facts(project);
+    for (const { item, close, at } of f.unchecked) {
+      if (at < now - weekMs) break;
+      if (at > now || sinceWords(project, close)) continue;
+      const key = f.keys.get(item.id);
+      rows.push({
+        project,
+        item,
+        ...(key ? { key } : {}),
+        at: close.at,
+        unchecked: close.agent ?? "an agent",
+        ...(close.doneBy ? { doneBy: close.doneBy } : {}),
+        ...(close.spot ? { spot: close.spot } : {}),
+      });
+    }
+  }
+  return rows.sort(
+    (a, b) =>
+      Number(!!b.spot) - Number(!!a.spot) ||
+      b.at.localeCompare(a.at) ||
+      a.project.title.localeCompare(b.project.title),
   );
+}
 
 /** What some work in hand stands still on, or who checks it, and whether that is a person. */
 export const standOf = (item: Item) =>
@@ -447,7 +519,8 @@ type Who = { name: string; session?: string | undefined };
  * it, and `quote` is what somebody wrote, which never stands as if Hub said it. `it` is the work.
  */
 export type Report = { id: string; at: string; says?: string; names?: string[]; quote?: string };
-export type LastReport = Report & { project: Project; item: Item; key?: string };
+/** The same of work that stands nowhere else on the page, so its key goes before it. */
+export type LastReport = Report & { key?: string };
 type Words = Pick<Report, "says" | "names" | "quote">;
 type Entry = Project["history"][number];
 const reportMost = 280;
@@ -611,10 +684,8 @@ export function lastOf(projects: readonly Project[], who: Who, most = 5): LastRe
       const words = item && ownWords(entry, undefined, false);
       if (!item || !words) continue;
       const key = keys.get(item.id);
-      rows.push({
-        ...{ id: `${p.id}:${entry.revision}`, at: entry.at, ...words, project: p, item },
-        ...(key ? { key } : {}),
-      });
+      const id = `${p.id}:${entry.revision}`;
+      rows.push({ id, at: entry.at, ...words, ...(key ? { key } : {}) });
     }
     return rows;
   });

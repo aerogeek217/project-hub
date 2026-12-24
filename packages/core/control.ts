@@ -11,7 +11,7 @@ import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
-import { levelFor, levelOf, partDelegated, planOn } from "./levels";
+import { levelOf, planOn, type Standard, toldOf, whoAt } from "./levels";
 import { barsOn, byPriority, plannedWork } from "./next";
 import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
@@ -19,6 +19,7 @@ import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf } from "./tiers";
 import { type There, trailOf } from "./trail";
 import { type Entry, entryOf, mergedKeys, type Standing, saidAll, standingOf } from "./triageSays";
+import { namedOnly } from "./waits";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
 import { projectSessions } from "./workSession";
 
@@ -154,6 +155,8 @@ export type QueueRow = {
   lane: string;
   /** How much the owner checks there (B63). None on an agent's own task. */
   level?: ReviewLevel;
+  /** The one agent that closes what others finish there, where the owner chose one (B138). */
+  coordinator?: string;
   /** Whether the owner has approved a plan for it, where they do that before work starts (B63). */
   plan?: PlanState;
   blocked: number;
@@ -281,21 +284,22 @@ function reviewsFor(
   p: Project,
   agent: string,
   client: string,
-  items: Map<string, Item>,
-  standard: ReviewSetting | undefined,
-  now: number,
+  items: ReadonlyMap<string, Item>,
+  standard: Standard,
+  there: There | undefined,
 ) {
   const out = new Map<string, { at: string; review: NonNullable<QueueRow["review"]> }>();
-  const shared = partDelegated(p, standard);
   for (const r of requests(p).values()) {
     const item = items.get(r.on);
     if (r.resolution || !item || forCoordinator(r)) continue;
-    const { level } = levelOf(p, item, items, standard);
-    if (!mayReview(p, r, item, { agent, client, level, shared })) continue;
+    const who = whoAt(p, item, items, standard, { agent, client });
+    // Where the owner chose who closes work, `waitsFor` has these too, with what to do (B138).
+    if (who.closer !== undefined) continue;
+    if (!mayReview(p, r, item, who)) continue;
     out.set(r.on, { at: r.at, review: { request: r.id, by: deliveredBy(p, item) } });
   }
   for (const item of items.values()) {
-    const waits = waitsFor(p, item, items, standard, { agent, client, now });
+    const waits = waitsFor(p, item, items, standard, { agent, client, now: standard.now, there });
     if (!waits || out.has(item.id)) continue;
     const { at, ...review } = waits;
     out.set(item.id, { at, review });
@@ -307,7 +311,7 @@ function reviewsFor(
  * returned to it, the questions it asked that the owner has settled, and the
  * Reviews that wait for it. Only a grant that can write asks questions, so only
  * one is shown the answers, and only full access can settle a Review (B60).
- * `standard` is the owner's default level, which every caller has to say: left out,
+ * `review` is the owner's default level, which every caller has to say: left out,
  * a row would call Hands-on Checkpoints without a sound (B63). Past the limit what was sent to
  * this agent stays: work it is only here to check is left out first, the newest first. Of that,
  * first what waits in triage for any agent with full access (B64), then finished work that waits
@@ -319,7 +323,7 @@ export function queueFor(
   projects: Project[],
   agent: string,
   client: string,
-  standard: ReviewSetting | undefined,
+  review: ReviewSetting | undefined,
   now = Date.now(),
   {
     write = true,
@@ -327,6 +331,7 @@ export function queueFor(
     there,
   }: { write?: boolean; full?: boolean; there?: There | undefined } = {},
 ) {
+  const standard = { review, now };
   const rows: QueueRow[] = [];
   /** Since when each is here, which puts them in order. */
   const came = new Map<QueueRow, string>();
@@ -357,13 +362,23 @@ export function queueFor(
     // Review that waits for it, until that is settled or ends (B60).
     const answers = write ? answeredFor(p, agent) : new Map<string, Answered[]>();
     for (const [id, list] of answers) if (!since.has(id)) since.set(id, list[0]?.at ?? "");
-    const reviews = full ? reviewsFor(p, agent, client, items, standard, now) : undefined;
+    const reviews = full ? reviewsFor(p, agent, client, items, standard, there) : undefined;
     const toCheck = new Map<string, keyof typeof checks>();
     for (const [id, { at, review }] of reviews ?? []) {
       if (since.has(id)) continue;
       since.set(id, at);
       const asked = requests(p).get(review.request ?? "");
-      toCheck.set(id, !asked ? "owner" : forCoordinator(asked) ? "any" : "mine");
+      // An epic with nothing left to do has no check, and waits for nobody but this agent (B138).
+      // Nor has work that was moved to Review by hand, which isn't with the owner either.
+      const item = items.get(id);
+      const free = item && (item.stage !== "Review" || namedOnly(p, item) !== undefined);
+      // A Review that names another is this agent's only where the owner chose it, or in the place
+      // of one that Hub hasn't heard from, as any other's (B89).
+      const led = item && levelOf(p, item, items, standard).coordinator !== undefined;
+      const other = asked?.for?.kind === "Agent" && asked.for.name !== agent && !led;
+      const any = asked ? forCoordinator(asked) || other : free;
+      const of = any ? "any" : asked ? "mine" : "owner";
+      toCheck.set(id, of);
     }
     // And what waits in triage for an agent with full access, whatever its stage says (B64).
     const reader = { agent, client, full, there };
@@ -389,7 +404,6 @@ export function queueFor(
       if (!item || (item.stage === "Done" && !decide)) continue;
       // Put away, but finished all the same: it waits for a check like any other (B63).
       if (item.suggestion === "dismissed" && !review) continue;
-      const level = levelFor(p, item, items, standard);
       const plan = planOn(p, item, items, standard);
       const triage: QueueRow["triage"] = write
         ? (decide ?? entryOf(p, item, items, standard, reader))
@@ -403,7 +417,7 @@ export function queueFor(
         title: item.title,
         stage: item.stage,
         lane: item.lane,
-        ...(level ? { level } : {}),
+        ...toldOf(p, item, items, standard),
         ...(plan ? { plan: plan.state } : {}),
         blocked: blockedBy(item, items).length,
         ...(item.hold ? { hold: item.hold } : {}),

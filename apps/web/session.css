@@ -1,5 +1,4 @@
-/* The work session on the project page (PH-5, PH-9). Amber only on [data-tone=wait], as in project.css. */
-.project-overview>.project-session{padding:12px 0 16px;border-top:1px solid #eef1ee}
+/* The work session in a project's Details (PH-5, PH-9). Amber only on [data-tone=wait], as in project.css. */
 .project-session .section-head{margin-bottom:0}
 .handoff{margin-top:10px;padding:14px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb;font-size:13.5px}
 .handoff p{margin:0 0 8px}
@@ -13,9 +12,10 @@
 
 /* The open session: one line of controls, what the owner looks up in a grid, then the work. */
 .project-session>.text-link[data-control=start]{padding:0}
-.session-phase{font-weight:650;color:#155747}
-.session-phase[data-phase=paused]{color:#17221f}
+.session-phase{font-weight:650;color:#14513f}
+.session-phase:is([data-phase=paused],[data-phase=over]){color:#17221f}
 .session-controls{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.session-controls [aria-disabled=true]{opacity:.55;cursor:default}
 .session-goals{margin:8px 0;padding-left:18px;font-size:13.5px;max-width:72ch;overflow-wrap:anywhere}
 .session-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px 18px;margin:10px 0;padding:12px 14px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb}
 .session-facts>div{min-width:0}
@@ -38,3 +38,48 @@
 .item-session h4{margin:0 0 2px;font-size:13px;color:#17221f}
 .item-session small{font-size:12.5px;color:#4a5a55;overflow-wrap:anywhere;white-space:pre-line}
 .item-session .session-due{color:#17221f}
+
+/* The start of a session (B138): what to leave to an agent beside what that means, all on one screen. */
+dialog.session-start{width:min(860px,94%);max-height:min(720px,calc(100dvh - 20px));padding:0;font-size:13.5px;line-height:1.45;color:#22332f}
+dialog.session-start[open]{display:flex;flex-direction:column;overflow:hidden}
+.session-start-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid #e1e8e3}
+.session-start .session-start-head h2{min-width:0;margin:0;font-size:18px;line-height:1.3;color:#17221f;overflow-wrap:anywhere}
+dialog.session-start .discussion-form{display:flex;flex-direction:column;gap:0;flex:0 1 auto;min-height:0;max-width:none;margin:0;padding:0;border:0;border-radius:0}
+.session-start-parts{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0 28px;padding:16px 22px}
+.session-start-parts>div{display:grid;gap:14px;align-content:start;min-width:0}
+.session-start :is(label,.session-length label){display:grid;gap:4px;padding:0;border:0;background:none;font-size:13px;font-weight:650;color:#324942}
+.session-start-parts>div>div>select{margin-top:4px}
+.session-start :is(textarea,input){margin:0;font-size:14px;font-weight:400}
+.session-start textarea{resize:vertical;min-height:0}
+.session-start small{display:block;margin-top:4px;font-size:12.5px;font-weight:400;color:#4a5a55}
+.session-start small:empty{display:none}
+.session-start p{margin:0;white-space:normal}
+dialog.session-start h3{margin:0 0 4px;font-size:13px;font-weight:650;color:#324942}
+.session-start section ul{margin:0;padding-left:18px;display:grid;gap:3px}
+.session-length{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px 12px;min-width:0;margin:0;padding:0;border:0}
+.session-length .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0}
+.session-usual{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.session-usual button{padding:4px 10px;font-size:13px}
+.session-usual [aria-pressed=true]{background:#e6f2ec;border-color:#6ba38f;color:#14513f}
+.session-start .session-effect{flex:none;padding:10px 22px 0;border-top:1px solid #e1e8e3}
+.session-start .discussion-form>[role=alert]{flex:none;margin:0;padding:8px 22px 0;font-weight:650;color:#17221f}
+dialog.session-start .discussion-form footer{flex:none;margin:0;padding:12px 22px 14px;border:0}
+.session-pick{position:relative;min-width:0}
+.session-pick>ul{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:4px;max-height:132px;overflow:auto}
+.session-pick li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:4px 4px 4px 10px;border:1px solid #cbddd4;border-radius:8px;background:#f3f8f5}
+.session-pick li>span{min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.session-pick li .soft{display:inline-flex;flex:none;padding:5px;border:0;background:none}
+.session-pick>input{margin-top:4px}
+.session-found{position:absolute;z-index:3;inset:calc(100% + 4px) 0 auto;max-height:300px;overflow:auto;overscroll-behavior:contain;padding:5px;border:1px solid #c3d5cd;border-radius:10px;background:white;box-shadow:0 7px 22px #123b3024}
+.session-found [role=option]{padding:7px 9px;border-radius:6px;cursor:pointer;overflow-wrap:anywhere}
+.session-found :is([role=option]:hover,[aria-selected=true]){background:#e6f2ec;color:#14513f}
+.session-found small{margin-top:1px}
+.session-found p{padding:7px 9px;color:#4a5a55}
+/* Little height, as at 200% zoom: all of it scrolls but the buttons, and why it can't start stands above them. */
+@media(max-height:560px){dialog.session-start[open]{display:block;overflow:auto;scroll-padding-bottom:110px}.session-start-parts{overflow:visible}
+dialog.session-start .discussion-form footer{position:sticky;bottom:0;z-index:4;box-sizing:border-box;min-height:60px;padding-block:10px;border-top:1px solid #e1e8e3;background:white}
+.session-start .discussion-form>[role=alert]{position:sticky;bottom:60px;z-index:4;border-top:1px solid #e1e8e3;background:white}
+dialog.session-start .discussion-form>[role=alert]+footer{border-top:0}}
+@media(max-width:700px){.session-start-parts{grid-template-columns:minmax(0,1fr);gap:14px}.session-start-head,.session-start-parts,.session-start .session-effect,.session-start .discussion-form>[role=alert],dialog.session-start .discussion-form footer{padding-left:16px;padding-right:16px}}
+.session-came{display:grid;gap:10px;margin-top:8px}
+.session-came>p{font-size:14px;color:#22332f}

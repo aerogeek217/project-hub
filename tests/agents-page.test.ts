@@ -3,6 +3,7 @@ import type { WorkInput } from "../packages/contracts/work";
 import {
   type AgentRow,
   type AgentsView,
+  agentsByProject,
   agentsView,
   answerPlace,
   closedUnchecked,
@@ -287,26 +288,27 @@ test("while the owner is in the list its rows stay where they are and say what i
   hub.connect("Newcomer");
   const next = see(hub);
   expect(read(next)[0]).toEqual(["Stuck", "Fixer", "Builder", "Tester", "Scout"]);
-  const kept = steady(had, next.all);
+  const kept = steady(had, next);
   // Nothing comes or goes: a new one waits until they leave.
   expect(read({ groups: kept })).toEqual([
     ["Stuck", "Fixer", "Builder", "Scout"],
     ["Working", "Planner", "Tester", "Lead"],
   ]);
   expect(kept[1]?.rows[1]?.says).toBe("Waiting for you");
-  // One that went stays as it was.
-  const newest = next.groups;
+  // The heads count who is stuck and who is at work now.
+  expect(kept.map(({ name, count }) => [name, count])).toEqual([
+    ["Stuck", 4],
+    ["Working", 2],
+  ]);
+  // One that went stays where it was, and says so.
   hub.leave("Newcomer");
-  expect(read({ groups: steady(newest, see(hub).all) })).toEqual(read(next));
-  expect(
-    steady(
-      had,
-      had.flatMap((group) => group.rows),
-    ),
-  ).toEqual(had);
+  const left = steady(next.groups, see(hub));
+  expect(read({ groups: left })).toEqual(read(next));
+  const gone = left.flatMap(({ rows }) => rows).filter((r) => r.gone);
+  expect(gone.map((r) => r.name)).toEqual(["Newcomer"]);
 });
 
-test("a row in the list keeps its height, also when an agent takes something or lets go of it (W21)", () => {
+test("a row in the list says at once what an agent took or let go of (W21, B141)", () => {
   const hub = agentsHub(at);
   hub.connect("Helper");
   const had = see(hub).groups;
@@ -315,13 +317,11 @@ test("a row in the list keeps its height, also when an agent takes something or 
   pad.act({ type: "review", id: ids.layer, note: "Ready", release: true }, 0, "Planner");
   const next = see(hub);
   const find = (name: string) =>
-    steady(had, next.all)
+    steady(had, next)
       .flatMap((group) => group.rows)
       .find((r) => r.name === name);
-  // It says at once how each stands. What it is on takes a line, so that comes later.
-  expect([find("Helper")?.says, keys(find("Helper")?.works ?? [])]).toEqual(["Working", []]);
-  expect([find("Planner")?.says, keys(find("Planner")?.works ?? [])]).toEqual(["Idle", ["MP-1"]]);
-  expect(keys(row(next, "Helper").works)).toEqual(["PS-2"]);
+  expect([find("Helper")?.says, keys(find("Helper")?.works ?? [])]).toEqual(["Working", ["PS-2"]]);
+  expect([find("Planner")?.says, keys(find("Planner")?.works ?? [])]).toEqual(["Idle", []]);
 });
 
 test("an agent known only by its name goes on as its session once it has one (H27)", () => {
@@ -333,7 +333,7 @@ test("an agent known only by its name goes on as its session once it has one (H2
   const next = see(hub);
   expect(next.all.map((r) => r.id)).not.toContain(id);
   expect(rowAt(next.all, id)).toBe(row(next, "Helper"));
-  expect(read({ groups: steady(had.groups, next.all) }).at(-1)).toEqual(["Idle", "Helper"]);
+  expect(read({ groups: steady(had.groups, next) }).at(-1)).toEqual(["Idle", "Helper"]);
   // A session is only ever itself, and one that is gone is gone.
   expect(rowAt(next.all, JSON.stringify(["Helper", "another"]))).toBeUndefined();
   expect(rowAt(next.all, JSON.stringify(["Nobody"]))).toBeUndefined();
@@ -423,7 +423,7 @@ test("only what an agent closed without the owner's look is closed unchecked (B6
   synth.send(mine, "Builder", -8);
   synth.act({ type: "close", id: mine }, -7);
   const rows = closedUnchecked(projectsOf(hub), now);
-  expect(rows.map((r) => [r.title, r.unchecked])).toEqual([["Fix the label", "Planner"]]);
+  expect(rows.map((r) => [r.item.title, r.unchecked])).toEqual([["Fix the label", "Planner"]]);
   // A week later it is no news any more.
   expect(closedUnchecked(projectsOf(hub), now + 8 * 24 * 60 * minute)).toEqual([]);
 });
@@ -541,4 +541,22 @@ test("an agent's words and names never pass for Hub's or the owner's (B130, H27)
   synth.give(ids.click, "Tester", 0, "You");
   const handed = reportsOn(synth.p, synth.item(ids.click), { name: "Tester" }).map(asRead);
   expect(handed[0]).toBe("You (agent) gave it to Tester");
+});
+
+test("a card counts the agents that are at work in its project, as the page of agents does (B134)", () => {
+  const hub = agentsHub(at);
+  const rows = see(hub).all;
+  const counts = agentsByProject(rows);
+  let seen = 0;
+  for (const { id } of projectsOf(hub)) {
+    const { groups } = see(hub, { chosen: [id] });
+    const working = groups.find((group) => group.id === "working")?.rows ?? [];
+    // One that works in another project now is on the page of this one only as such.
+    const here = working.filter((row) => !row.away);
+    expect(counts.get(id) ?? 0, id).toBe(here.length);
+    seen += here.length;
+  }
+  expect(seen).toBeGreaterThan(0);
+  // One that is stuck isn't at work.
+  expect(seen).toBeLessThan(rows.filter(({ state }) => state !== "idle").length);
 });

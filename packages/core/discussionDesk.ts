@@ -10,7 +10,7 @@ import {
 import { hiddenIn } from "./clients";
 import { namesIn, notices, readerKey } from "./discussionInbox";
 import { type DiscussionShelf, dealtWith, readable } from "./discussionReading";
-import { DiscussionError, discussionWords, voiceName, whoFrom } from "./discussions";
+import { DiscussionError, voiceName, whoFrom } from "./discussions";
 import type { Thread } from "./discussionTools";
 import { Conflict, clip } from "./index";
 import { agentName } from "./requests";
@@ -94,47 +94,75 @@ export function discussionDesk(store: DiscussionStore) {
         ...(kept ? { kept } : {}),
       };
     } catch (e) {
-      if (e instanceof DiscussionError)
-        return { ok: false, reason: e.reason, why: discussionWords[e.reason] };
+      // The words agents get for these are for them. The window has its own for the owner.
+      if (e instanceof DiscussionError) return { ok: false, reason: e.reason };
       // A follow-up the rules for work refuse: nothing was written.
-      if (e instanceof WorkError)
-        return { ok: false, reason: "invalid", ...(e.why ? { why: e.why } : {}) };
+      if (e instanceof WorkError) return { ok: false, reason: "invalid" };
       return { ok: false, reason: e instanceof Conflict ? "conflict" : "storage" };
     }
   };
 }
 
+/** What waits in the discussions of a project, for as long as nothing changes in them. */
+type Waits = { of: string[]; talked: string; rows: (Omit<Row, "who"> & { by: Voice })[] };
+type Row = DiscussionsWaiting[number];
+const known = new WeakMap<DiscussionStore, Map<string, Waits>>();
+function waitsIn(store: DiscussionStore, projectId: string): Waits {
+  // One that is shared is in the Inbox once, in its own project.
+  const threads = readable({ discussions: store.discussions }, projectId, null);
+  // An agent of a project it is shared with can deal with it as well.
+  const guests = threads.flatMap(({ d }) => d.shares.map((s) => s.project));
+  const of = [...new Set([projectId, ...guests])];
+  const talked = store.talked?.(of) ?? "";
+  const kept = keptFor(store, projectId, threads);
+  if (!kept) return { of, talked, rows: [] };
+  const all = threads.map((t) => t.d);
+  const rows = notices(all, owner, namesIn(all), kept)
+    .filter((n) => n.state === "waiting")
+    .map((n) => ({
+      projectId,
+      event: n.event,
+      discussion: n.discussion.id,
+      message: n.message?.id ?? n.discussion.id,
+      subject: n.discussion.subject,
+      line: clip((n.message?.body ?? "").replace(/\s+/g, " "), 200),
+      by: n.by,
+      since: n.at,
+    }));
+  return { of, talked, rows };
+}
 /**
  * What waits on the owner in discussions: questions and decisions put to them,
- * mentions, and answers for them to settle (PH-15). Oldest first.
+ * mentions, and answers for them to settle (PH-15). Oldest first. Only the
+ * discussions of a project where something changed are read again (B141).
  */
 export function waitingForOwner(
   store: DiscussionStore,
   projects: Iterable<string>,
 ): DiscussionsWaiting {
+  const titleOf = (id: string) => {
+    try {
+      return store.get(id)?.title;
+    } catch {
+      // One project that can't be read holds up nothing that waits in the others.
+      return undefined;
+    }
+  };
+  const had = known.get(store) ?? new Map<string, Waits>();
+  known.set(store, had);
   return [...projects]
     .flatMap((projectId) => {
-      // One that is shared is in the Inbox once, in its own project.
-      const threads = readable({ discussions: store.discussions }, projectId, null);
-      const kept = keptFor(store, projectId, threads);
-      if (!kept) return [];
-      const all = threads.map((t) => t.d);
-      return notices(all, owner, namesIn(all), kept)
-        .filter((n) => n.state === "waiting")
-        .map((n) => ({
-          projectId,
-          event: n.event,
-          discussion: n.discussion.id,
-          message: n.message?.id ?? n.discussion.id,
-          subject: n.discussion.subject,
-          line: clip((n.message?.body ?? "").replace(/\s+/g, " "), 200),
-          who: whoFrom(
-            n.by,
-            (id) => store.get(id)?.title,
-            (by) => (by.kind === "Agent" ? agentName(by.name) : voiceName(by)),
-          ),
-          since: n.at,
-        }));
+      const last = had.get(projectId);
+      const same = last && store.talked?.(last.of) === last.talked;
+      const waits = same ? last : waitsIn(store, projectId);
+      had.set(projectId, waits);
+      return waits.rows.map(({ by, since, ...row }) => ({
+        ...row,
+        who: whoFrom(by, titleOf, (by) =>
+          by.kind === "Agent" ? agentName(by.name) : voiceName(by),
+        ),
+        since,
+      }));
     })
     .sort((a, b) => a.since.localeCompare(b.since));
 }

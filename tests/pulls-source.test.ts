@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { z } from "zod";
 import {
   type Confirm,
   fileBytes,
@@ -20,7 +21,7 @@ import {
   pullsSource,
   refreshMs,
 } from "../apps/desktop/pulls";
-import { type PullsFile, pullLimits, type SavedPull } from "../packages/contracts/pulls";
+import { pullLimits, type pullsFile, type SavedPull } from "../packages/contracts/pulls";
 import { mostRequests } from "../packages/platform/pulls";
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
@@ -80,7 +81,7 @@ function desk(projects: Bench[] = [bench()], profile = temp()) {
     });
   const source = start();
   const file = join(profile, pullsFileName);
-  const saved = () => JSON.parse(readFileSync(file, "utf8")) as PullsFile;
+  const saved = () => JSON.parse(readFileSync(file, "utf8")) as z.infer<typeof pullsFile>;
   /** Moves the clock, and GitHub's hour with it. */
   const pass = (ms: number) => {
     clock.now += ms;
@@ -378,7 +379,7 @@ test("a damaged, oversized or unknown file reads as permission off", async () =>
   const { check, status, file, saved, one, projectId } = await allowed();
   await check();
   const good = saved();
-  const entry = good.projects[projectId] as PullsFile["projects"][string];
+  const entry = good.projects[projectId] as z.infer<typeof pullsFile>["projects"][string];
   const holds = (value: unknown) => writeFileSync(file, JSON.stringify(value));
   for (const [why, write] of [
     ["not JSON", () => writeFileSync(file, "{")],

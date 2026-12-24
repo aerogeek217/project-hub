@@ -10,8 +10,9 @@ import {
   type Preferences,
   preferences,
 } from "../../packages/contracts/preferences";
-import { type ReviewLevel, stages } from "../../packages/contracts/work";
+import { type ReviewSetting, stages } from "../../packages/contracts/work";
 import { saveDefault } from "../../packages/core/levelPage";
+import { sameSetting } from "../../packages/core/levels";
 import { references } from "../../packages/core/preferences";
 import { namedTypes, taskType } from "../../packages/core/typeName";
 import { ContextSettings } from "./ContextFolder";
@@ -93,9 +94,9 @@ export function Settings({
   const [p, set] = useState(original);
   // How much the owner checks by default (B63): what they chose from, and what they chose.
   const [had, setHad] = useState(original.review);
-  const [chosen, setChosen] = useState<ReviewLevel>();
-  const level = had?.level ?? "checkpoints";
-  const unsaved = chosen !== undefined && chosen !== level;
+  const [chosen, setChosen] = useState<ReviewSetting>();
+  const standard = had ?? { level: "checkpoints" as const };
+  const unsaved = chosen !== undefined && !sameSetting(chosen, standard);
   const levelsTab = useRef<HTMLButtonElement>(null);
   const [removing, remove] = useState("");
   const [panel, panelSet] = useState("definitions");
@@ -159,7 +160,8 @@ export function Settings({
     let sent: Preferences | undefined;
     try {
       if (unsaved && p === original) {
-        const done = await saveDefault({ read: settings, write: settings }, had, chosen);
+        const desk = { read: settings, write: settings };
+        const done = await saveDefault(desk, had, chosen.level, chosen.coordinator ?? null);
         const { stored } = done;
         // What the page shows is what is stored, also when another window changed it.
         if (stored) saved(stored, await load().catch(() => projects));
@@ -167,7 +169,7 @@ export function Settings({
         if (stored) setHad(stored.review);
         return say(done.text);
       }
-      sent = preferences.parse(unsaved ? { ...p, review: { level: chosen } } : p);
+      sent = preferences.parse(unsaved ? { ...p, review: chosen } : p);
       const updated = await settings(sent);
       saved(updated, await load());
       close();
@@ -347,7 +349,7 @@ export function Settings({
           <LevelSettings
             projects={projects}
             had={had}
-            level={chosen ?? level}
+            review={chosen ?? standard}
             choose={(next) => {
               setChosen(next);
               say("");

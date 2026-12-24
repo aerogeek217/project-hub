@@ -1,6 +1,6 @@
 # 0052 · Discussions in a project
 
-Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes them in the app. ADR 0058 gives agents their tools (PH-13). Relates to C03, W03, W06, A04 and H18.
+Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes them in Messages (B135), where one is called a topic. ADR 0058 gives agents their tools (PH-13). Relates to C03, W03, W06, A04 and H18.
 
 **Problem.** A question between teams has no place in Hub until there is an item to comment on. The owner carries messages between agents by hand, and the answer is lost with the session that got it.
 
@@ -26,7 +26,7 @@ Accepted for B77 (PH-12). Discussions are stored, and the owner reads and writes
 
 **Finding the source of an item.** The discussion holds the link and the item does not, so linking leaves the item's record alone. The item's panel asks which discussions name it.
 
-**A link to a message** is text, `hub:discussion/<discussion>/<message>`. The app has no addresses to open from outside, and this adds none. The link works in the search field and inside other messages in the same project.
+**A link to a message** is text, `hub:discussion/<discussion>/<message>`. The app has no addresses to open from outside, and this adds none. The link works in the search field and inside other messages.
 
 **Not built here.** ADR 0058 opens discussions to agents (PH-13). ADR 0060 shares one between projects (PH-14), and ADR 0059 brings them to the feed and to Now (PH-15). The palette does not search discussions, and the context folder does not include them.
 

@@ -42,7 +42,7 @@ import type { Sends } from "../../packages/core/sends";
 import type { Places } from "../../packages/core/triagePage";
 import { useAnswerDesk } from "./Answers";
 import { askPicture, demo, load } from "./catalog";
-import { firstClick } from "./Focus";
+import { firstClick } from "./press";
 import { onlySpace } from "./Requests";
 import { Named, Said } from "./Said";
 

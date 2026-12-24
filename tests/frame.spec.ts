@@ -8,12 +8,12 @@ import {
   fold,
   goTo,
   issue,
+  issueRow,
   type MenuPage,
   menu,
   moreButton,
-  needYou,
   openProject,
-  projectLink,
+  projectIssues,
   projects,
   ready,
   settingsButton,
@@ -61,7 +61,7 @@ test("the menu and the top bar stay beside every page, which has one heading and
     await expect(menu(page).locator("[aria-current]")).toHaveCount(1);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
     await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
-    await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Back\b/ })).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0);
     expect((await menu(page).boundingBox())?.width).toBe(208);
     await page.mouse.wheel(0, 3000);
@@ -75,41 +75,39 @@ test("the menu and the top bar stay beside every page, which has one heading and
 });
 
 test("a page opens at its top, and comes back as the owner left it (W21)", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.setViewportSize({ width: 960, height: 500 });
   await page.goto("/");
   await ready(page);
   await expect(opened(page)).toBeVisible();
   expect(await scrolled(page)).toBe(0);
   // Issues keeps what was typed there, and Projects where it was scrolled to.
   await goTo(page, "Issues");
-  await view(page).getByRole("searchbox", { name: "Search issues" }).fill("rotary");
+  await view(page).getByRole("searchbox", { name: "Find in issues" }).fill("rotary");
   await expect(view(page).locator("tbody tr")).toHaveCount(1);
   await goTo(page, "Projects");
   expect(await scrolled(page)).toBe(0);
-  await projects(page)
-    .getByRole("button", { name: /^Active/ })
-    .click();
-  await page.mouse.wheel(0, 150);
-  await expect.poll(() => scrolled(page)).toBe(150);
+  await projects(page).getByRole("combobox", { name: "Status" }).selectOption("All");
+  await page.mouse.wheel(0, 100);
+  await expect.poll(() => scrolled(page)).toBe(100);
   await goTo(page, "Issues");
   expect(await scrolled(page)).toBe(0);
   await expect(view(page).getByRole("searchbox")).toHaveValue("rotary");
   await goTo(page, "Projects");
-  await expect.poll(() => scrolled(page)).toBe(150);
-  await expect(projects(page).locator(".card")).toHaveCount(3);
+  await expect.poll(() => scrolled(page)).toBe(100);
+  await expect(projects(page).locator(".project-card")).toHaveCount(6);
   // The entry of the page one is on goes to its top.
   await goTo(page, "Projects");
   await expect.poll(() => scrolled(page)).toBe(0);
   await expect(projects(page).getByRole("heading", { level: 1 })).toBeFocused();
   // A project opens at its top too, and Back returns to the card, where it was.
-  await page.mouse.wheel(0, 150);
-  await expect.poll(() => scrolled(page)).toBe(150);
-  const card = projects(page).locator(".card").nth(1).getByRole("button").first();
+  await page.mouse.wheel(0, 60);
+  await expect.poll(() => scrolled(page)).toBe(60);
+  const card = projects(page).locator(".project-card").nth(3).getByRole("button").first();
   await card.click();
-  await expect(view(page).getByRole("button", { name: "Back" })).toBeVisible();
+  await expect(view(page).getByRole("button", { name: "Back", exact: true })).toBeVisible();
   expect(await scrolled(page)).toBe(0);
-  await view(page).getByRole("button", { name: "Back" }).click();
-  await expect.poll(() => scrolled(page)).toBe(150);
+  await view(page).getByRole("button", { name: "Back", exact: true }).click();
+  await expect.poll(() => scrolled(page)).toBe(60);
   await expect(card).toBeFocused();
 });
 
@@ -120,7 +118,7 @@ test("Hub opens at the top also when its data comes late, and after a reload far
     size: { width: 1280, height: 500 },
     before: (hub) => {
       for (let i = 0; i < 30; i++) hub.issue(`Part ${i}`);
-      for (let i = 0; i < 12; i++) hub.add(`Shelf ${i}`, `S${"ABCDEFGHIJKL"[i]}`);
+      for (let i = 0; i < 24; i++) hub.add(`Shelf ${i}`, `S${"ABCDEFGHIJKLMNOPQRSTUVWX"[i]}`);
     },
   });
   await ready(page);
@@ -137,7 +135,7 @@ test("Hub opens at the top also when its data comes late, and after a reload far
   await expect(page.getByRole("heading", { name: "Inbox", level: 1 })).toBeInViewport();
   expect(await scrolled(page)).toBe(0);
   await goTo(page, "Projects");
-  await expect(projects(page).locator(".card")).toHaveCount(13);
+  await expect(projects(page).locator(".project-card")).toHaveCount(25);
   expect(await scrolled(page)).toBe(0);
 });
 
@@ -161,8 +159,10 @@ test("one project or several can be chosen, and each page says what it leaves ou
   await expect(leftOut(page)).toContainText("2 more in other projects");
   await expect(view(page).locator("tbody tr")).toHaveCount(0);
   await goTo(page, "Projects");
-  await expect(leftOut(page)).toContainText("5 more in other projects");
-  await expect(projects(page).locator(".card")).toHaveCount(1);
+  await expect(leftOut(page)).toContainText(
+    "5 other projects aren't shown. 2 things there are waiting for you.",
+  );
+  await expect(projects(page).locator(".project-card")).toHaveCount(1);
   await goTo(page, "Messages");
   await expect(leftOut(page)).toContainText("Nothing more in other projects");
 
@@ -174,10 +174,22 @@ test("one project or several can be chosen, and each page says what it leaves ou
   // The choice is made in the bar alone.
   await expect(view(page).getByRole("combobox", { name: "Project" })).toHaveCount(0);
   await goTo(page, "Inbox");
+  // The choice makes no difference to a project's own page and its issues, so the bar says which
+  // project they are about in its place, and has it again on the next page.
   await openProject(page, "Macro Pad");
   await expect(leftOut(page)).toHaveCount(0);
+  const only = topBar(page).getByText("Only Macro Pad", { exact: true });
+  const chosen = topBar(page).locator(".choice");
+  await expect(only).toBeVisible();
+  await expect(chosen.getByRole("button")).toHaveCount(0);
+  await projectIssues(page);
+  await expect(only).toBeVisible();
+  await expect(leftOut(page)).toHaveCount(0);
+  await expect(entry(page, "Projects")).toHaveAttribute("aria-current", "true");
+  await goTo(page, "Inbox");
+  await expect(only).toHaveCount(0);
+  await expect(chips(page).getByRole("listitem")).toHaveText(["Pocket Synth", "Macro Pad"]);
   await chips(page).getByRole("button", { name: "Remove Macro Pad" }).click();
-  await expect(view(page)).toHaveAccessibleName("Macro Pad");
   // The chip that went had the focus, so the one that is left takes it.
   await expect(chips(page).getByRole("button", { name: "Remove Pocket Synth" })).toBeFocused();
 
@@ -200,6 +212,32 @@ test("one project or several can be chosen, and each page says what it leaves ou
   await ready(page);
   await expect(choiceButton(page)).toHaveText("All projects");
   await expect(leftOut(page)).toHaveCount(0);
+});
+
+test("what the pages before these kept in the window is left alone and does no harm (B136)", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const old = {
+    "hub.density.v1": "compact",
+    "hub.views.v1": '[{"name":"Mine","filters":{"stage":"To do"}},7]',
+    "hub.operations.v1.demo": "{not json",
+  };
+  await page.addInitScript((kept) => {
+    for (const [key, value] of Object.entries(kept)) localStorage.setItem(key, value);
+  }, old);
+  await page.goto("/");
+  await ready(page);
+  for (const name of pages) {
+    await goTo(page, name);
+    await expect(entry(page, name)).toHaveAttribute("aria-current", "page");
+  }
+  await openProject(page, "Macro Pad");
+  await expect(view(page)).toHaveAccessibleName("Macro Pad");
+  expect(errors).toEqual([]);
+  const now = await page.evaluate(() => ({ ...localStorage }));
+  expect(now).toMatchObject(old);
 });
 
 test("New issue asks Task, Bug or Idea, and starts in the only project chosen or the open one (W21)", async ({
@@ -277,7 +315,7 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
     expect.stringContaining("Find an issue, such as PH-"),
     "New issue",
   ]);
-  await openProject(page, "Macro Pad");
+  await goTo(page, "Projects");
   await choiceButton(page).focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
@@ -286,6 +324,8 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
   await page.keyboard.press("Escape");
   await expect(list(page)).toHaveCount(0);
   await expect(choiceButton(page)).toBeFocused();
+  await topBar(page).getByRole("button", { name: "Remove Pocket Synth" }).click();
+  await openProject(page, "Macro Pad");
   await moreButton(page).focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
@@ -331,50 +371,14 @@ test("a narrow window has the menu as one row, and every page fits at 360 pixels
   );
 });
 
-test("Messages lists discussions of all projects, newest first, and opens them (W21)", async ({
+test("in a low, narrow window nothing stands between the menu and the bar (W21)", async ({
   page,
 }) => {
-  const says = {
-    type: "start",
-    kind: "question",
-    body: "CAN or ARINC?",
-    to: null,
-    audience: "project",
-  };
-  let other = "";
-  const hub = await openHub(page, {
-    before: (hub) => {
-      other = hub.add("Cockpit", "CO");
-      hub.agent("App", "discuss", { action: { ...says, subject: "Which bus?" } });
-    },
-  });
+  await page.setViewportSize({ width: 700, height: 440 });
+  await page.goto("/");
   await ready(page);
-  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 1 new");
-  await goTo(page, "Messages");
-  const rows = view(page).getByRole("list", { name: "Messages" }).getByRole("listitem");
-  await expect(rows).toHaveText([/Which bus\?.*App.*CAN or ARINC\?.*Radio.*1 new/s]);
-  // What comes while the page is open shows at once, on top.
-  await page.waitForTimeout(20);
-  hub.agent(
-    "Nav",
-    "discuss",
-    { action: { ...says, subject: "Which map?", to: { kind: "Owner" } } },
-    other,
-  );
-  await expect(rows).toHaveText([/Which map\?.*Cockpit.*Waits on you.*1 new/s, /Which bus\?/], {
-    timeout: 15_000,
-  });
-  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 2 new");
-  await choose(page, "Radio");
-  await expect(rows).toHaveText([/Which bus\?/]);
-  await expect(leftOut(page)).toContainText("1 more in another project");
-  await rows.first().getByRole("button").first().click();
-  await expect(view(page).getByRole("region", { name: "Which bus?", exact: true })).toBeVisible();
-  await expect(entry(page, "Projects")).toHaveAttribute("aria-current", "true");
-  await view(page).getByRole("button", { name: "Back" }).click();
-  await expect(rows).not.toContainText(["1 new"]);
-  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 1 new");
-  hub.close();
+  const at = await menu(page).boundingBox();
+  expect((await topBar(page).boundingBox())?.y).toBe((at?.y ?? 0) + (at?.height ?? 0));
 });
 
 test("what an agent writes shows on Issues while it is open, and typed text there survives it (W21)", async ({
@@ -391,47 +395,46 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await goTo(page, "Issues");
   const rows = view(page).locator("tbody tr");
   await expect(rows).toHaveCount(1);
-  await view(page).getByRole("searchbox", { name: "Search issues" }).fill("e");
+  await view(page).getByRole("searchbox", { name: "Find in issues" }).fill("e");
   hub.report("Softer attack");
-  await expect(rows.filter({ hasText: "Softer attack" })).toBeVisible({ timeout: 15_000 });
+  // While the owner is in the page no row comes by itself. They ask for it, and keep what they typed.
+  await view(page).getByRole("button", { name: "Show new changes" }).click({ timeout: 15_000 });
+  await expect(rows.filter({ hasText: "Softer attack" })).toBeVisible();
   await expect(view(page).getByRole("searchbox")).toHaveValue("e");
   await expectNeedYou(page, 1);
 
-  // With a form open the page waits: nothing typed is lost, and the save says what happened.
+  // With a form open the page goes on: nothing typed is lost, and it saves on what came (B141).
   await rows.filter({ hasText: "Filter sweep" }).getByRole("button").first().click();
   await issue(page).getByRole("button", { name: "Edit" }).click();
   const title = issue(page).getByLabel("Title", { exact: true });
   await title.fill("Filter sweep, slower");
   hub.report("Longer release");
-  await page.waitForTimeout(6_000);
-  await expect(title).toHaveValue("Filter sweep, slower");
-  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1));
-  await issue(page).getByRole("button", { name: "Save" }).click();
-  await expect(issue(page).getByRole("alert")).toContainText("changed");
-  await expect(title).toHaveValue("Filter sweep, slower");
-  await issue(page).locator("footer").getByRole("button", { name: "Cancel" }).click();
-  // The form is gone, so the page catches up.
   await expectNeedYou(page, 2);
+  await expect(title).toHaveValue("Filter sweep, slower");
+  await issue(page).getByRole("button", { name: "Save" }).click();
+  await expect(title).toHaveCount(0);
+  await expect(rows.filter({ hasText: "Filter sweep, slower" })).toHaveCount(1);
 
   // A note typed beside an item stays through a write as well, and is still there for the owner to send.
   const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Note" });
   await note.fill("Try 5 ms");
   hub.report("Warmer reverb");
-  await page.waitForTimeout(6_000);
-  await expect(note).toHaveValue("Try 5 ms");
-  await note.fill("");
   await expectNeedYou(page, 3);
+  await expect(note).toHaveValue("Try 5 ms");
   hub.close();
 });
 
-test("a project's Work page keeps up while it is open (W21)", async ({ page }) => {
+test("a project's issues keep up while they are open (W21)", async ({ page }) => {
   const hub = await openHub(page, { before: (hub) => void hub.issue("Filter sweep") });
   await ready(page);
   await openProject(page, "Radio");
-  await projectLink(page, "All work");
-  await expect(view(page).locator(".ticket")).toHaveCount(1);
+  await projectIssues(page);
+  await expect(issueRow(page, /./)).toHaveCount(1);
+  // Nobody reads it: the pointer is at the top and nothing in the page has the focus.
+  await topBar(page).hover();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   hub.report("Softer attack");
-  await expect(view(page).locator(".ticket", { hasText: "Softer attack" })).toBeVisible({
+  await expect(issueRow(page, "Softer attack")).toBeVisible({
     timeout: 15_000,
   });
   hub.close();

@@ -9,6 +9,7 @@ import {
 import { Conflict } from "../../packages/core";
 import { previousLocation, propose, sameDirectory } from "../../packages/core/locations";
 import { titled } from "../../packages/core/pulls";
+import { untouched } from "../../packages/core/untouched";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 
 type Store = {
@@ -36,10 +37,16 @@ export async function manageLocation(
 ): Promise<LocationResult> {
   const parsed = locationAction.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "invalid" };
-  const action = parsed.data;
+  const { projectId, expectedRevision } = parsed.data;
+  /** What agents write about the project meanwhile is no reason to refuse this (B141). */
+  const newest = (since: number) => {
+    const now = untouched(store.get(projectId), since, "location");
+    if (!now) throw new Conflict();
+    return now;
+  };
   try {
-    const current = store.get(action.projectId);
-    if (!current) throw new Conflict();
+    const current = newest(expectedRevision);
+    const action = { ...parsed.data, expectedRevision: current.revision };
     const previous = previousLocation(current, action);
     let candidate: Location | null = null;
     if (action.action !== "detach") {
@@ -63,7 +70,9 @@ export async function manageLocation(
       if (state !== "available") return { ok: false, reason: state };
     }
     prompts.authorize?.();
-    return { ok: true, project: store.setLocation(action, candidate) };
+    const { revision } = newest(current.revision);
+    const project = store.setLocation({ ...action, expectedRevision: revision }, candidate);
+    return { ok: true, project };
   } catch (error) {
     if (error instanceof Conflict) return { ok: false, reason: "conflict" };
     if (error instanceof LocationError && error.code !== "available")

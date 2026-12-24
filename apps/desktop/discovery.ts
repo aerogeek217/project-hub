@@ -29,6 +29,7 @@ import {
 } from "../../packages/core/boundaries";
 import { duplicate } from "../../packages/core/locations";
 import { titled } from "../../packages/core/pulls";
+import { untouched } from "../../packages/core/untouched";
 import { readPreview } from "../../packages/platform/discovery";
 import { compareTip, github } from "../../packages/platform/github";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
@@ -452,8 +453,11 @@ export function discoverySession(
         return { kind: "batch", projects };
       }
       if (!("projectId" in cmd)) return changed;
-      const project = store.get(cmd.projectId);
-      if (!project || project.revision !== cmd.revision) return changed;
+      const what = cmd.action === "sync" || cmd.action === "unlink" ? "github" : "location";
+      // What agents write about the project meanwhile is no reason to refuse this (B141).
+      const newest = () => untouched(store.get(cmd.projectId), cmd.revision, what);
+      const project = newest();
+      if (!project) return changed;
       if (cmd.action === "design")
         return await ask(cmd.provider, project.title, options, p, request);
       if (cmd.action === "status" || cmd.action === "compare") {
@@ -513,11 +517,13 @@ export function discoverySession(
       )
         return cancel;
       p.authorize();
-      if (store.get(project.id)?.revision !== cmd.revision) return changed;
+      if (!newest()) return changed;
       const data = sync ? await github(cmd.repo, request) : null;
       if (typeof data === "string") return { kind: "error", reason: data };
       p.authorize();
-      return { kind: "project", project: store.recordRemote(project.id, project.revision, data) };
+      const now = newest();
+      if (!now) return changed;
+      return { kind: "project", project: store.recordRemote(now.id, now.revision, data) };
     } catch (error) {
       return error instanceof Conflict ? changed : { kind: "error", reason: "unsafe" };
     } finally {

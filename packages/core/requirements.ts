@@ -328,7 +328,7 @@ const allDone = ({ work }: RequirementView, done: ReadonlySet<string>) =>
   work.length > 0 && work.every((id) => done.has(id));
 
 /** How far an accepted requirement has come. The first that fits. */
-function progress(view: RequirementView, items: Map<string, Item>): RequirementStatus {
+function progress(view: RequirementView, items: ReadonlyMap<string, Item>): RequirementStatus {
   if (view.checked && !view.reopened.length) return "verified";
   const stages = view.work.map((id) => items.get(id)?.stage);
   if (stages.every((stage) => stage === "To do")) return "accepted";

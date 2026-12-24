@@ -13,7 +13,9 @@ import { goneWords } from "../../packages/core/drafts";
 import { itemKeys } from "../../packages/core/keys";
 import { listed, type Request } from "../../packages/core/requests";
 import { type RequirementView, requirementKey } from "../../packages/core/requirements";
+import { wholeNext } from "../../packages/core/whatNext";
 import {
+  closesWith,
   criterionId,
   failing,
   failTitle,
@@ -51,7 +53,7 @@ import { aboutOf, useAnswerDesk } from "./Answers";
 import { AlsoShown, CheckShown } from "./CheckShown";
 import { useKept } from "./DiscussionForm";
 import { Pictures } from "./Pictures";
-import { Pulls } from "./Pulls";
+import { Pulls, useOpenPulls } from "./Pulls";
 import { afterPress, unscrolled } from "./press";
 import {
   Bugs,
@@ -73,6 +75,7 @@ import {
 } from "./Requests";
 import { Parts, Said } from "./Said";
 import { useNow } from "./useNow";
+import { NextStep, whatId } from "./WhatNext";
 
 /** Work done earlier that a check names before "and 4 more". */
 const doneShown = 6;
@@ -155,7 +158,7 @@ export function useClearOfAnswer(form: RefObject<HTMLElement | null>) {
 /**
  * The owner's check of whole requirements (ADR 0044, B62). `check` is core's,
  * from `checksOf`; with no requests in it, it is **I've checked it** from the
- * project page: all the work is Done and the owner says whether it is met.
+ * project's Details: all the work is Done and the owner says whether it is met.
  * `done` runs once an answer has been given, which waits out its Undo first.
  *
  * It keeps the check it opened with. When the text moves or work comes or goes,
@@ -245,6 +248,10 @@ export function WholeCheck({
   }, [to]);
 
   const { requests, requirements } = current;
+  const pulls = useOpenPulls(
+    project,
+    requests.map((r) => r.on),
+  );
   const [first] = requirements;
   const page = requests.length > 0;
   const fails = failing(current, draft);
@@ -272,8 +279,9 @@ export function WholeCheck({
   const gone = goneWords(project, { cleared, went }, !!(draft.wrong || draft.followUps));
   /** What a button that does nothing now is stopped by, and what speaks against a Pass. */
   const why = (stopped: boolean, pass = false) =>
-    [stopped && `${id}-moved`, pass && doubt && `${id}-doubt`].filter(Boolean).join(" ") ||
-    undefined;
+    [stopped && `${id}-moved`, pass && doubt && `${id}-doubt`, pass && !stopped && `${id}-next`]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   const single = alone.length > 0 && (
     <div className="actions">
@@ -355,12 +363,9 @@ export function WholeCheck({
       above={
         <>
           {page && (
-            <h2 tabIndex={-1}>
-              {first && requirements.length === 1 ? (
-                <bdi>{first.record.title}</bdi>
-              ) : (
-                `${requirements.length} requirements you can check together`
-              )}
+            <h2 tabIndex={-1} aria-describedby={whatId}>
+              <bdi>{first?.record.title}</bdi>
+              {requirements.length > 1 && ` and ${requirements.length - 1} more`}
             </h2>
           )}
           {(since.length > 0 || gone.length > 0) && (
@@ -536,6 +541,12 @@ export function WholeCheck({
                   )
                 )}
               </div>
+            )}
+            {!fails && !stop && (
+              <NextStep
+                next={wholeNext(project, current, closesWith(project, current, draft), pulls)}
+                id={`${id}-next`}
+              />
             )}
             <div className="actions">
               {fails ? (
@@ -947,6 +958,8 @@ function Piece({ project, request: r, now }: { project: Project; request: Reques
     <>
       <Handed project={project} request={r} />
       <CheckBody
+        project={project}
+        request={r}
         text={bodyText(project, r)}
         who={sentBy(project, r) ?? "An agent"}
         pictures={<Pictures project={project} request={r} />}

@@ -1,8 +1,6 @@
 import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { DroppedNote } from "../../packages/contracts/context";
-import { type DiscussionsWaiting, discussionLimits } from "../../packages/contracts/discussions";
-import { surfaceLabel } from "../../packages/contracts/harness";
 import type { PendingRequest } from "../../packages/contracts/inbox";
 import { display } from "../../packages/contracts/preferences";
 import { textLimits } from "../../packages/contracts/requests";
@@ -24,18 +22,12 @@ import {
   sentBy,
 } from "../../packages/core/checks";
 import type { LeftWhy } from "../../packages/core/coordinatorPage";
-import { dayOf } from "../../packages/core/dates";
-import {
-  type Discussion,
-  type Message,
-  readDiscussion,
-  seenFrom,
-  sharedWith,
-} from "../../packages/core/discussions";
 import { holdWords } from "../../packages/core/focus";
 import { type SessionRow, wantsWords } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { heldLine, waitWords } from "../../packages/core/levelPage";
+import { levelOf } from "../../packages/core/levels";
+import { agentWrote, changedBy } from "../../packages/core/newer";
 import { planChanges } from "../../packages/core/planChanges";
 import { planPane } from "../../packages/core/planPage";
 import { servedBy } from "../../packages/core/project";
@@ -56,17 +48,33 @@ import {
 import { requirementKey, withChange } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
 import { nameOf, type ProposalRow } from "../../packages/core/triagePage";
+import type { WaitsOn } from "../../packages/core/waits";
+import {
+  allowNext,
+  backNext,
+  checkNext,
+  decideNext,
+  handoffNext,
+  noteNext,
+  proposalNext,
+  reviewerNext,
+  revisitNext,
+  sessionNext,
+  type Told,
+  wholeSelf,
+} from "../../packages/core/whatNext";
 import { mergedFor } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
 import { AnswerForm, InBar, More } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
 import { type Asked, AskFirst, askedWords, canAsk } from "./AskFirst";
+import { NewMark, StopLine, useAsRead } from "./asRead";
 import { AlsoShown, CheckShown, Lead } from "./CheckShown";
-import { discuss } from "./catalog";
-import { refusals, text, useKept, WriteForm } from "./DiscussionForm";
+import { useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Markdown } from "./Markdown";
 import { Pictures } from "./Pictures";
+import { useOpenPulls } from "./Pulls";
 import { firstClick } from "./press";
 import {
   alone,
@@ -87,12 +95,13 @@ import {
   VerifyAnswer,
   WaitAnswer,
 } from "./Requests";
-import { Differences } from "./Requirements";
-import { Said } from "./Said";
+import { Differences, tellFailed } from "./Requirements";
+import { Named, Said } from "./Said";
 import { SentBack } from "./SentBack";
 import { Config } from "./Settings";
-import { agoFrom } from "./time";
+import { useStands } from "./useNow";
 import { Checked } from "./Waiting";
+import { NextStep, whatId } from "./WhatNext";
 
 /**
  * What is open on the Inbox (B126, W22), one pane for each kind of thing that can wait: its title,
@@ -103,9 +112,13 @@ import { Checked } from "./Waiting";
 /** How much of an option's case shows before Show all. */
 const caseShown = [220, 5] as const;
 
-const Title = ({ children }: { children: ReactNode }) => <h2 tabIndex={-1}>{children}</h2>;
+export const Title = ({ children }: { children: ReactNode }) => (
+  <h2 tabIndex={-1} aria-describedby={whatId}>
+    {children}
+  </h2>
+);
 /** Something someone else named, in its own direction. */
-const Name = ({ text }: { text: string }) => (
+export const Name = ({ text }: { text: string }) => (
   <bdi>
     <KeyText text={text} />
   </bdi>
@@ -283,8 +296,14 @@ export function DecideOpen({
                   onChange={(e) => update({ dismissal: e.target.value })}
                 />
               </label>
+              <NextStep next={decideNext(r, true)} id={`${id}-next`} />
               <div className="actions">
-                <button type="submit" className="primary" onClick={once}>
+                <button
+                  type="submit"
+                  className="primary"
+                  aria-describedby={`${id}-next`}
+                  onClick={once}
+                >
                   Dismiss question
                 </button>
                 <button
@@ -299,8 +318,15 @@ export function DecideOpen({
           ) : (
             <>
               {!choices && reason("Your answer")}
+              <NextStep next={decideNext(r)} id={`${id}-next`} />
               <div className="actions">
-                <button type="submit" className="primary" disabled={!ready} onClick={once}>
+                <button
+                  type="submit"
+                  className="primary"
+                  disabled={!ready}
+                  aria-describedby={`${id}-next`}
+                  onClick={once}
+                >
                   {choices && !ready ? "Choose one" : "Answer"}
                 </button>
                 {button}
@@ -339,9 +365,15 @@ export function PlanOpen({
   const { field, opener } = useOpened(refusing);
   const { asking, close, button } = useAsking(r);
   const [marked, mark] = useKept("inbox:marks", true);
-  const plan = planPane(project, r, review);
+  const live = {
+    plan: planPane(project, r, { review, now: ask.now }),
+    changes: planChanges(project, r),
+  };
+  // The plan itself never changes, but what is approved with it can (B141).
+  const covers = [live.plan?.also, ...(live.changes?.around ?? [])];
+  const asRead = useAsRead(live, JSON.stringify(covers));
+  const { plan, changes } = asRead.value;
   if (!plan) return null;
-  const changes = planChanges(project, r);
   const show = marked && !!changes?.changes;
   const note = cleaned(draft.why ?? "");
   const said = !drawsNothing(note);
@@ -358,7 +390,7 @@ export function PlanOpen({
   return (
     <>
       <Title>
-        Plan for <Name text={item.title} />
+        <Name text={item.title} />
       </Title>
       <Lead text={plan.brief} />
       {show && changes.brief !== undefined && (
@@ -368,6 +400,15 @@ export function PlanOpen({
         </p>
       )}
       <AskedLine {...ask} />
+      <InBar>
+        <StopLine
+          stop={
+            asRead.newer
+              ? { text: "What you approve with this plan has changed.", show: asRead.show }
+              : undefined
+          }
+        />
+      </InBar>
       {(plan.also || !!changes?.around.length) && (
         <ul className="ip-lines" aria-label="What else you approve with this">
           {changes?.around.map((words) => (
@@ -425,9 +466,6 @@ export function PlanOpen({
       </section>
       <Pictures project={project} request={r} />
       <More>
-        <p id={`${id}-until`}>
-          <Said text={refusing ? plan.afterNo : plan.until} />
-        </p>
         {plan.before.map((one) => (
           <div key={one.said}>
             <p>
@@ -503,12 +541,13 @@ export function PlanOpen({
                   You wrote this about the last plan.
                 </p>
               )}
+              <NextStep next={{ text: plan.afterNo, names: [] }} id={`${id}-next`} />
               <div className="actions" key="no">
                 <button
                   type="submit"
                   className="primary"
                   disabled={!said}
-                  aria-describedby={`${id}-until`}
+                  aria-describedby={`${id}-next`}
                   onClick={once}
                 >
                   Send back
@@ -523,27 +562,30 @@ export function PlanOpen({
               </div>
             </>
           ) : (
-            <div className="actions" key="answer">
-              <button
-                type="submit"
-                className="primary"
-                data-answer
-                aria-describedby={`${id}-until ${id}-also`}
-                onClick={once}
-              >
-                Approve the plan
-              </button>
-              <button
-                type="button"
-                className="soft"
-                data-refuse
-                ref={opener}
-                onClick={onePress(() => update({ form: "no" }))}
-              >
-                Send back…
-              </button>
-              {button}
-            </div>
+            <>
+              <NextStep next={{ text: plan.next, names: [plan.who] }} id={`${id}-next`} />
+              <div className="actions" key="answer">
+                <button
+                  type="submit"
+                  className="primary"
+                  data-answer
+                  aria-describedby={`${id}-next ${id}-also`}
+                  onClick={once}
+                >
+                  Approve the plan
+                </button>
+                <button
+                  type="button"
+                  className="soft"
+                  data-refuse
+                  ref={opener}
+                  onClick={onePress(() => update({ form: "no" }))}
+                >
+                  Send back…
+                </button>
+                {button}
+              </div>
+            </>
           )}
           {alert}
         </AnswerForm>
@@ -583,11 +625,9 @@ export function VerifyOpen({
           <>
             {concerns}
             <PartOfLines project={project} check={alone(r)} />
-            {closed && (
+            {closed?.doneBy && (
               <p className="ip-dim">
-                <bdi>{r.by.agent ?? "An agent"}</bdi> closed this without asking you.{" "}
-                {closed.doneBy && <Said text={`${helperLine(closed.doneBy, r.by.agent)} `} />}Have a
-                look if you like. If you do nothing, {nameOf(project, item.id)} stays closed.
+                <Said text={helperLine(closed.doneBy, r.by.agent)} />
               </p>
             )}
             <AlsoShown
@@ -606,37 +646,48 @@ export function VerifyOpen({
         )}
         {closed && <Reported project={project} request={r} who={who} />}
       </More>
-      <VerifyAnswer project={project} request={r} item={item} news={news} />
+      {/* Only to look at, so nothing here stands out as if it had to be approved. */}
+      <VerifyAnswer project={project} request={r} item={item} news={news} aside={!!closed} />
     </>
   );
 }
 
-/** Work an agent reviews, or that waits for any that coordinates, which the owner can settle. */
+/**
+ * Work an agent reviews, or that waits for one that coordinates, which the owner can settle. With
+ * `waits` it is theirs by now, and that says why, or that other work comes first (B138).
+ */
 export function AgentsOpen({
-  row: { project, item, request, reviewer, requester },
+  row,
   why,
+  waits,
   now,
   open,
 }: {
   row: AgentReviewRow;
   why: LeftWhy | undefined;
+  waits: WaitsOn | undefined;
   now: number;
   open: () => void;
 }) {
-  const waits = request && forCoordinator(request);
+  const { review } = useContext(Config);
+  const there = useContext(Checked);
+  const { project, item, request, reviewer, requester } = row;
+  const standard = { review, now };
+  const { coordinator } = levelOf(project, item, workspace(project).items, standard);
+  // Where the owner chose who checks it, the line above the title and the one by the buttons say all.
+  const led = waits || (coordinator !== undefined && !item.hold);
   return (
     <>
       <Title>
         <Name text={item.title} />
       </Title>
-      {waits ? (
-        <WaitOpen {...{ project, item, request, why, now }} />
+      {request && waits?.kind !== "work" && (waits || forCoordinator(request)) ? (
+        <WaitOpen
+          {...{ project, item, request, now }}
+          says={led ? undefined : waitWords(project, item, standard, why, there)}
+        />
       ) : (
         <>
-          <p className="ip-dim">
-            <bdi>{reviewer}</bdi> is checking this. If that takes too long, open it and approve it
-            or send it back yourself.
-          </p>
           {request && (
             <CheckShown
               project={project}
@@ -648,10 +699,19 @@ export function AgentsOpen({
             />
           )}
           <InBar>
-            <div className="actions">
-              <button type="button" className="soft" data-answer onClick={open}>
-                Open <Said text={nameOf(project, item.id)} />
-              </button>
+            <div className="req-form">
+              <NextStep
+                next={
+                  waits
+                    ? wholeSelf(project, item.id, waits.kind === "work")
+                    : reviewerNext(project, item.id, reviewer)
+                }
+              />
+              <div className="actions">
+                <button type="button" className="soft" data-answer onClick={open}>
+                  Open <Said text={nameOf(project, item.id)} />
+                </button>
+              </div>
             </div>
           </InBar>
         </>
@@ -663,23 +723,24 @@ function WaitOpen({
   project,
   request: r,
   item,
-  why,
+  says,
   now,
 }: {
   project: Project;
   request: Request;
   item: Item;
-  why: LeftWhy | undefined;
+  /** Whom it waits for, and what the owner can do, where that isn't said elsewhere. */
+  says: string | undefined;
   now: number;
 }) {
-  const { review } = useContext(Config);
-  const there = useContext(Checked);
   const { concerns, news } = useConcerns(project, r);
   return (
     <>
-      <p className="ip-dim">
-        <Said text={waitWords(project, item, review, why, there)} />
-      </p>
+      {says && (
+        <p className="ip-dim">
+          <Said text={says} />
+        </p>
+      )}
       <CheckShown
         project={project}
         request={r}
@@ -715,7 +776,7 @@ function WaitOpen({
 }
 
 /** Whether the pane still shows, for what comes of an answer once the owner has gone on. */
-function useIsHere() {
+export function useIsHere() {
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -728,25 +789,27 @@ function useIsHere() {
 /** A new requirement or a change to one, read whole: its wording, now and proposed, and why. */
 export function ProposalOpen({
   row,
+  now,
   sends,
   edit,
   done,
 }: {
   row: ProposalRow;
+  now: number;
   sends: Sends;
-  /** To its form, on the project's page. */
+  /** To its form, in the project's Details. */
   edit: () => void;
   /** It was answered. Says what came of it. */
   done: (text: string, wait?: boolean) => void;
 }) {
   const id = useId();
   const { project } = row;
-  // What the owner reads stays. One that an agent changes meanwhile shows once they ask for it.
-  const [view, show] = useState(row.view);
+  const asRead = useAsRead(
+    row.view,
+    JSON.stringify([row.view.record.revision, row.view.proposal?.revision]),
+  );
+  const view = asRead.value;
   const { record, proposal } = view;
-  const moved =
-    row.view.record.revision !== record.revision ||
-    row.view.proposal?.revision !== proposal?.revision;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const answers = useAnswerDesk();
@@ -777,9 +840,7 @@ export function ProposalOpen({
     setBusy(false);
     if (!sent.ok) {
       if (here.current) return setError(sent.text);
-      const about = `${key}, ${record.title}`;
-      const told = { about, text: sent.text, projectId: project.id, item: record.id };
-      return answers.tell(told);
+      return tellFailed(answers, sent.project, view, sent, `${key}, ${record.title}`);
     }
     setError("");
     if (outcome === "drop") return done(`You dropped ${key}.`);
@@ -790,24 +851,9 @@ export function ProposalOpen({
   return (
     <>
       <Title>
-        {isNew ? "New requirement: " : "Change to a requirement: "}
         <Name text={record.title} />
       </Title>
-      {moved && (
-        <p className="ip-alert">
-          This has changed since you opened it.{" "}
-          <button
-            type="button"
-            className="text-link"
-            onClick={() => {
-              show(row.view);
-              setError("");
-            }}
-          >
-            Show it as it is now
-          </button>
-        </p>
-      )}
+      {asRead.again && <NewMark by={proposal.by} at={proposal.at} now={now} />}
       <Lead text={proposal.why} />
       {isNew ? (
         <section className="ip-wording" aria-labelledby={`${id}-wording`}>
@@ -852,8 +898,30 @@ export function ProposalOpen({
         </p>
       </More>
       <InBar>
+        <StopLine
+          stop={
+            asRead.newer
+              ? {
+                  text: (
+                    <Named
+                      text={`${row.view.proposal?.by ?? "An agent"} sent a newer version.`}
+                      name={row.view.proposal?.by}
+                    />
+                  ),
+                  show: () => {
+                    asRead.show();
+                    setError("");
+                  },
+                }
+              : undefined
+          }
+        />
         <div className="req-form">
           {error && <p role="alert">{error}</p>}
+          <NextStep
+            next={proposalNext(project, view, { same: same === proposal.revision, nothing })}
+            id={`${id}-next`}
+          />
           <div className="actions">
             {!nothing && (
               <>
@@ -862,6 +930,7 @@ export function ProposalOpen({
                   className="primary"
                   data-answer
                   aria-disabled={busy}
+                  aria-describedby={`${id}-next`}
                   onClick={firstClick(() => void settle("accept"))}
                 >
                   {isNew ? "Accept" : "Accept change"}
@@ -877,6 +946,7 @@ export function ProposalOpen({
               data-answer={nothing || undefined}
               data-refuse="focus"
               aria-disabled={busy}
+              aria-describedby={nothing ? `${id}-next` : undefined}
               onClick={firstClick(() => void settle(isNew ? "drop" : "keep"))}
             >
               {isNew ? "Drop" : "Keep as it is"}
@@ -911,6 +981,7 @@ function Refuse({
   label,
   button,
   required = false,
+  next,
   busy,
   send,
   close,
@@ -919,10 +990,13 @@ function Refuse({
   label: string;
   button: string;
   required?: boolean;
+  /** What it does. */
+  next: Told | undefined;
   busy: boolean;
   send: (comment: string) => void;
   close: () => void;
 }) {
+  const says = useId();
   const [comment, setComment] = useKept(noteOf(id), "");
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus({ preventScroll: true }), []);
@@ -950,8 +1024,14 @@ function Refuse({
           }}
         />
       </label>
+      {next && <NextStep next={next} id={says} />}
       <div className="actions">
-        <button type="submit" className="danger" disabled={busy || (required && !comment.trim())}>
+        <button
+          type="submit"
+          className="danger"
+          disabled={busy || (required && !comment.trim())}
+          aria-describedby={next && says}
+        >
           {button}
         </button>
         <button type="button" className="soft" onClick={onePress(close)}>
@@ -1001,40 +1081,42 @@ export function ApproveOpen({
         <h3 id={id}>What it would do</h3>
         <pre className="ip-pre">{r.detail || "No details."}</pre>
       </section>
-      <More>
-        <p>Hub asks you again in a separate window. Nothing runs until you say yes there.</p>
-      </More>
       <InBar>
         {denying ? (
           <Refuse
             id={r.id}
             label="Comment for the agent (optional)"
             button="Deny"
+            next={allowNext(r.agent, true)}
             busy={busy}
             send={deny}
             close={() => setDenying(false)}
           />
         ) : (
-          <div className="actions">
-            <button
-              type="button"
-              className="primary"
-              data-answer
-              disabled={busy || r.confirming}
-              onClick={firstClick(approve)}
-            >
-              Allow…
-            </button>
-            <button
-              ref={opener}
-              type="button"
-              className="soft"
-              data-refuse
-              disabled={busy}
-              onClick={onePress(() => setDenying(true))}
-            >
-              Deny…
-            </button>
+          <div className="req-form">
+            <NextStep next={allowNext(r.agent)} id={`${id}-next`} />
+            <div className="actions">
+              <button
+                type="button"
+                className="primary"
+                data-answer
+                disabled={busy || r.confirming}
+                aria-describedby={`${id}-next`}
+                onClick={firstClick(approve)}
+              >
+                Allow…
+              </button>
+              <button
+                ref={opener}
+                type="button"
+                className="soft"
+                data-refuse
+                disabled={busy}
+                onClick={onePress(() => setDenying(true))}
+              >
+                Deny…
+              </button>
+            </div>
           </div>
         )}
       </InBar>
@@ -1043,18 +1125,8 @@ export function ApproveOpen({
 }
 
 /** A session that says it waits. Hub can't answer in it, so this says where to. */
-export function SessionOpen({
-  row: { session: s, harness },
-  openSessions,
-}: {
-  row: SessionRow;
-  openSessions: () => void;
-}) {
-  const place = [
-    s.surface && `in ${surfaceLabel[s.surface]}`,
-    s.machine && `on ${s.machine}`,
-  ].filter(Boolean);
-  const where = [harness, place.join(" ")].filter(Boolean).join(", ");
+export function SessionOpen({ row, openSessions }: { row: SessionRow; openSessions: () => void }) {
+  const { session: s } = row;
   return (
     <>
       <Title>
@@ -1067,9 +1139,6 @@ export function SessionOpen({
           <bdi>{s.name}</bdi> is waiting for {wantsWords(s.waitingReason)}.
         </p>
       )}
-      <p>
-        Answer in <bdi>{where}</bdi>. Once the session continues, you won't see it here any more.
-      </p>
       <Facts
         rows={[
           [
@@ -1081,214 +1150,18 @@ export function SessionOpen({
         ]}
       />
       <InBar>
-        <div className="actions">
-          <button type="button" className="soft" data-answer onClick={openSessions}>
-            See all sessions
-          </button>
+        <div className="req-form">
+          <NextStep next={sessionNext(row)} />
+          <div className="actions">
+            <button type="button" className="soft" data-answer onClick={openSessions}>
+              See all sessions
+            </button>
+          </div>
         </div>
       </InBar>
     </>
   );
 }
-
-type Waiting = DiscussionsWaiting[number];
-/** The discussion a message is in: undefined while it is read, null when it can't be. */
-function useThread({ projectId, discussion, event }: Waiting) {
-  const [thread, setThread] = useState<Discussion | null>();
-  const read = async () => {
-    const result = await discuss({ type: "read", projectId });
-    if (!result.ok) return setThread((had) => had ?? null);
-    const { discussions, shared = [] } = result;
-    // As its own page has it: one of another project shows only what is shared with this one.
-    const own = discussions.find(([first]) => first?.id === discussion);
-    const other = shared.find(({ entries: [first] }) => first?.id === discussion)?.entries;
-    const entries = own ?? other;
-    const seat = { project: own ? null : projectId, name: null };
-    setThread((entries && seenFrom(readDiscussion(entries), seat)) ?? null);
-  };
-  useEffect(() => {
-    let live = true;
-    read().catch(() => live && setThread((had) => had ?? null));
-    return () => {
-      live = false;
-    };
-  }, [projectId, discussion, event]);
-  const revision = thread?.revision;
-  // The owner has seen it once it is on a screen they are at.
-  useEffect(() => {
-    if (!revision || !window.portfolio?.discuss) return;
-    const seen = () => {
-      if (document.visibilityState === "visible" && document.hasFocus())
-        void discuss({ type: "seen", projectId, discussion, revision }).catch(() => {});
-    };
-    seen();
-    window.addEventListener("focus", seen);
-    return () => window.removeEventListener("focus", seen);
-  }, [projectId, discussion, revision]);
-  return [thread, read] as const;
-}
-/** What an agent asked the owner or answered them, with what was said since and a reply. */
-export function MessageOpen({
-  waiting,
-  now,
-  open,
-  done,
-  stays,
-}: {
-  waiting: Waiting;
-  now: number;
-  /** To the discussion on its own page. */
-  open: () => void;
-  /** It was answered. */
-  done: (text: string) => void;
-  /** It was sent and answered nothing, so this stays in the list. */
-  stays: (text: string) => void;
-}) {
-  const answersDesk = useAnswerDesk();
-  const here = useIsHere();
-  const { projectId, discussion: id, message, event, who } = waiting;
-  const [thread, read] = useThread(waiting);
-  const asks = /^(?:question|decision)@/.test(event);
-  const [answers, setAnswers] = useKept(`message:${event}:answers`, true);
-  const [error, setError] = useState("");
-  // A reply that others can read is written where Hub says who they are.
-  const wide = !!thread && (sharedWith(thread).length > 0 || !!thread.guest);
-  const at = thread?.messages.findIndex((m) => m.id === message) ?? -1;
-  const said = (m: Message) => (
-    <li key={m.id} data-own={m.by.kind === "Owner" || undefined}>
-      <small>
-        <bdi>{m.by.kind === "Owner" ? "You" : m.by.name}</bdi>, {agoFrom(Date.parse(m.at), now)}
-      </small>
-      <PlainText text={m.body} />
-    </li>
-  );
-  const write = async (requestId: string, action: Reply) => {
-    const result = await discuss({
-      type: "write",
-      command: { requestId, projectId, discussion: id, action },
-    });
-    void read().catch(() => {});
-    if (result.ok) return undefined;
-    const why = result.why ?? refusals[result.reason] ?? refusals.storage;
-    // The pane is gone with what it would say.
-    if (!here.current) answersDesk.tell({ about: waiting.subject, text: why, projectId });
-    return { reason: result.reason, why };
-  };
-  const messages = thread?.messages ?? [];
-  const earlier = messages.slice(0, Math.max(at, 0));
-  const button = (
-    <button type="button" className="soft" onClick={open}>
-      Open the topic
-    </button>
-  );
-  return (
-    <>
-      <Title>
-        <Name text={waiting.subject} />
-      </Title>
-      {!thread && (
-        <>
-          <PlainText text={waiting.line} />
-          <p className="ip-dim" role="status">
-            {thread === null
-              ? "Hub couldn't load the whole topic. Open it to try again."
-              : "Loading the messages…"}
-          </p>
-        </>
-      )}
-      {earlier.length > 0 && (
-        <details className="ip-earlier">
-          <summary>
-            {earlier.length} earlier {earlier.length === 1 ? "message" : "messages"}
-          </summary>
-          <ol className="ip-messages">{earlier.map(said)}</ol>
-        </details>
-      )}
-      {thread && (
-        <ol className="ip-messages" aria-label="Messages">
-          {messages.slice(Math.max(at, 0)).map(said)}
-        </ol>
-      )}
-      <InBar>
-        {!thread || wide ? (
-          <div className="req-form">
-            {wide && (
-              <p className="hint">Other projects can read this topic too, so open it to reply.</p>
-            )}
-            <div className="actions">{button}</div>
-          </div>
-        ) : (
-          <>
-            <WriteForm
-              label="Reply"
-              button="Reply"
-              draft={replyTo(event)}
-              save={async (data, requestId) => {
-                const refused = await write(requestId, {
-                  type: "reply",
-                  body: text(data, "body"),
-                  to: message === id ? null : message,
-                  ...(asks && answers ? { answer: true } : {}),
-                });
-                if (refused) return refused;
-                if (asks && !answers)
-                  stays(`You replied to ${who}. The question is still waiting for your answer.`);
-                else done(`You replied to ${who}.`);
-                return undefined;
-              }}
-            >
-              <label className="req-field">
-                <span>
-                  Reply to <bdi>{who}</bdi>
-                </span>
-                <textarea
-                  data-answer
-                  name="body"
-                  rows={2}
-                  required
-                  maxLength={discussionLimits.body}
-                />
-              </label>
-              {asks && (
-                <label className="ip-check">
-                  <input
-                    type="checkbox"
-                    checked={answers}
-                    onChange={(e) => setAnswers(e.target.checked)}
-                  />
-                  This answers the question
-                </label>
-              )}
-            </WriteForm>
-            <div className="actions ip-beside">
-              {!asks && (
-                <button
-                  type="button"
-                  className="soft"
-                  data-refuse="focus"
-                  onClick={firstClick(
-                    () =>
-                      void write(crypto.randomUUID(), { type: "acknowledge", message }).then(
-                        (refused) =>
-                          refused
-                            ? setError(refused.why)
-                            : done(`You've seen ${quoted(waiting.subject)}.`),
-                      ),
-                  )}
-                >
-                  Mark as seen
-                </button>
-              )}
-              {button}
-            </div>
-            {error && <p role="alert">{error}</p>}
-          </>
-        )}
-      </InBar>
-    </>
-  );
-}
-type Reply = Extract<Parameters<typeof discuss>[0], { type: "write" }>["command"]["action"];
 
 /** A note that someone left in the folder of notes. */
 export function NoteOpen({
@@ -1300,50 +1173,49 @@ export function NoteOpen({
   busy: boolean;
   answer: (accept: boolean) => void;
 }) {
+  const id = useId();
   return (
     <>
       <Title>
-        Note: <Name text={note.file} />
+        <Name text={note.file} />
       </Title>
-      <p className="ip-dim">Hub doesn't know who wrote this note.</p>
       {note.text ? <PlainText text={note.text} /> : <p>This note is empty.</p>}
       <More>
-        <p>
-          {note.key
-            ? `Accept adds this note to ${note.key}.`
-            : "Accept makes a new issue from this note."}{" "}
-          Either way, the file moves to the folder “done”.
-        </p>
+        <p>Whether you accept it or dismiss it, the file moves to the folder “done”.</p>
       </More>
       <InBar>
-        <div className="actions">
-          <button
-            type="button"
-            className="primary"
-            data-answer
-            disabled={busy}
-            onClick={firstClick(() => answer(true))}
-          >
-            Accept
-          </button>
-          <button
-            type="button"
-            className="soft"
-            data-refuse="focus"
-            disabled={busy}
-            onClick={firstClick(() => answer(false))}
-          >
-            Dismiss
-          </button>
+        <div className="req-form">
+          <NextStep next={noteNext(note)} id={id} />
+          <div className="actions">
+            <button
+              type="button"
+              className="primary"
+              data-answer
+              disabled={busy}
+              aria-describedby={id}
+              onClick={firstClick(() => answer(true))}
+            >
+              Accept
+            </button>
+            <button
+              type="button"
+              className="soft"
+              data-refuse="focus"
+              disabled={busy}
+              onClick={firstClick(() => answer(false))}
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       </InBar>
     </>
   );
 }
 
-/** Work in review from before there were requests. */
+/** Work in review that no check was asked for: moved there by hand, or from before there were any. */
 export function ReviewOpen({
-  row: r,
+  row,
   busy,
   close,
   back,
@@ -1353,6 +1225,15 @@ export function ReviewOpen({
   close: () => void;
   back: (why: string) => void;
 }) {
+  const id = useId();
+  // It has no request to go by, so what an agent wrote or changed since says that there is more.
+  const wrote = agentWrote(row.project, row.item?.id);
+  const asRead = useAsRead(row, JSON.stringify([row.line, row.title, wrote]));
+  const r = asRead.value;
+  const { item } = r;
+  const changed = changedBy(row.project, row.item?.id, r.project.revision);
+  const pulls = useOpenPulls(r.project, item ? [item.id] : []);
+  const stands = useStands(r.project);
   const [refusing, setRefusing] = useKept(`denying:${r.id}`, false);
   const { opener } = useOpened(refusing);
   return (
@@ -1360,39 +1241,51 @@ export function ReviewOpen({
       <Title>
         <Name text={r.title} />
       </Title>
-      {r.line && <Lead text={r.line} />}
+      {r.line && !r.waits && <Lead text={r.line} />}
       <InBar>
+        <StopLine
+          stop={
+            asRead.newer
+              ? { text: <Named text={changed.text} name={changed.by} />, show: asRead.show }
+              : undefined
+          }
+        />
         {refusing ? (
           <Refuse
             id={r.id}
             label="What has to change"
             button="Send back"
             required
+            next={item && backNext(r.project, item, false, stands)}
             busy={busy}
             send={back}
             close={() => setRefusing(false)}
           />
         ) : (
-          <div className="actions">
-            <button
-              type="button"
-              className="primary"
-              data-answer
-              disabled={busy}
-              onClick={firstClick(close)}
-            >
-              Approve
-            </button>
-            <button
-              ref={opener}
-              type="button"
-              className="soft"
-              data-refuse
-              disabled={busy}
-              onClick={onePress(() => setRefusing(true))}
-            >
-              Send back…
-            </button>
+          <div className="req-form">
+            {item && <NextStep next={checkNext(r.project, item.id, [], pulls, stands)} id={id} />}
+            <div className="actions">
+              <button
+                type="button"
+                className="primary"
+                data-answer
+                disabled={busy}
+                aria-describedby={item && id}
+                onClick={firstClick(close)}
+              >
+                Approve
+              </button>
+              <button
+                ref={opener}
+                type="button"
+                className="soft"
+                data-refuse
+                disabled={busy}
+                onClick={onePress(() => setRefusing(true))}
+              >
+                Send back…
+              </button>
+            </div>
           </div>
         )}
       </InBar>
@@ -1407,12 +1300,14 @@ export function HandoffOpen({ row: r, open }: { row: OwnerRow; open: () => void 
         <Name text={r.title} />
       </Title>
       {r.line && <Lead text={r.line} />}
-      <Facts rows={[["Now with", r.item?.worker?.name]]} />
       <InBar>
-        <div className="actions">
-          <button type="button" className="primary" data-answer onClick={open}>
-            Open {r.key ?? "it"}
-          </button>
+        <div className="req-form">
+          {r.item && <NextStep next={handoffNext(r.project, r.item.id)} />}
+          <div className="actions">
+            <button type="button" className="primary" data-answer onClick={open}>
+              Open {r.key ?? "it"}
+            </button>
+          </div>
         </div>
       </InBar>
     </>
@@ -1436,11 +1331,6 @@ export function RevisitOpen({
       <Title>
         Look at <bdi>{p.title}</bdi> again
       </Title>
-      {/* At noon, so no time zone moves it to another day. */}
-      <p>
-        You wanted to come back to this project on{" "}
-        {p.revisitDate && dayOf(`${p.revisitDate}T12:00:00`)}.
-      </p>
       <Facts
         rows={[
           ["Status", display(prefs.statuses, p.status)],
@@ -1449,19 +1339,22 @@ export function RevisitOpen({
         ]}
       />
       <InBar>
-        <div className="actions">
-          <button type="button" className="primary" data-answer onClick={open}>
-            Open the project
-          </button>
-          <button
-            type="button"
-            className="soft"
-            data-refuse="focus"
-            disabled={busy}
-            onClick={firstClick(snooze)}
-          >
-            Ask me again in 7 days
-          </button>
+        <div className="req-form">
+          <NextStep next={revisitNext(p)} />
+          <div className="actions">
+            <button type="button" className="primary" data-answer onClick={open}>
+              Open the project
+            </button>
+            <button
+              type="button"
+              className="soft"
+              data-refuse="focus"
+              disabled={busy}
+              onClick={firstClick(snooze)}
+            >
+              Ask me again in 7 days
+            </button>
+          </div>
         </div>
       </InBar>
     </>

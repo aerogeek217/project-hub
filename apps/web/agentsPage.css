@@ -16,19 +16,15 @@
 .agents-about .agents-model{flex-shrink:0;padding:0 5px;border:1px solid #d5ddd8;border-radius:4px;font-size:12px;line-height:16px}
 .agents-about .agents-model[data-long=true]{flex-shrink:1;min-width:66px}
 .agents-about .agents-model[data-long=true]~bdi{flex-shrink:0;max-width:calc(100% - 72px)}
-/* It has its place while there is nothing new. */
+/* Where a row keeps its height and has work now, that takes the place of who coordinates it (B141). */
+[data-tight]>.inbox-row .agents-about{display:none}
 .agents-newer{flex:none}
-.agents .agents-newer button{min-height:36px;padding:0 10px;border:1px solid #9db8ab;border-radius:8px;background:#eef6f1;font-size:13px;font-weight:500;color:#14513f;white-space:nowrap}
-.agents .agents-newer button:hover{background:#dfeee5}
-.agents-newer button[data-on=false]{visibility:hidden}
 
 /* What is open. */
 .agents .agents-body{gap:26px;max-width:860px;padding:24px 32px 32px}
 .agents .agents-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:0;border:0;background:none}
 .agents-head>div:first-child{display:grid;flex:1 1 220px;gap:4px;min-width:0}
 .agents .inbox-detail .actions{display:flex;flex-wrap:wrap;gap:12px;margin:0;padding:0}
-.agents .agents-head .actions>.primary{min-height:40px;padding:0 18px;border-radius:8px;background:#1b6b55;font-size:14px;font-weight:600;color:white}
-.agents .agents-head .actions>.primary:hover{background:#14513f}
 .agents .soft[aria-pressed=true]{border-color:#1b6b55;background:#e3eee8;color:#14513f}
 .agents-part{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;min-height:24px;margin-bottom:6px}
 .agents .inbox-detail .agents-part h3{font-size:16px;font-weight:700}
@@ -43,6 +39,11 @@
 .agents-key{margin-right:6px;font-weight:600;color:#14513f;text-decoration:underline;text-decoration-color:#8fb5a6;text-underline-offset:3px}
 .agents-work:hover .agents-key{text-decoration-color:currentcolor}
 .agents-by{flex:none;max-width:45%;font-size:13px;color:#55625c;overflow-wrap:anywhere}
+.agents-rows>li[data-tight]{overflow:hidden}
+.agents-rows>[data-tight] :is(.agents-by,p){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agents-rows>[data-tight] .agents-work{display:-webkit-box;overflow:hidden;padding:0;-webkit-box-orient:vertical;-webkit-line-clamp:calc((var(--kept) - 4) / 20 - .49)}
+.agents-rows>.agents-sorted[data-tight] .agents-work{-webkit-line-clamp:1}
+.agents-work[aria-disabled=true]{cursor:default}
 .agents .agents-all{padding:10px 0 0;font-size:13px}
 .agents-none{font-size:14px;color:#55625c}
 .agents .agents-rows>.agents-sorted{display:block;padding-bottom:10px}

@@ -1,10 +1,10 @@
 /* What asks the owner something, on the Inbox and on the work itself: its text, its answer and the bar with
    Undo. The page itself is in inboxPage.css. */
-.inbox-message{display:block;margin:4px 18px 0;min-height:18px;color:#155747}
+.inbox-message{display:block;margin:4px 18px 0;min-height:18px;color:#14513f}
 .inbox-detail dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}
 .inbox-detail dt{color:#63716d}
 .inbox-detail dd{margin:0}
-.inbox-detail .key{font-size:11px;font-weight:650;color:#155747;border:1px solid #cfe0d8;border-radius:4px;padding:0 4px}
+.inbox-detail .key{font-size:11px;font-weight:650;color:#14513f;border:1px solid #cfe0d8;border-radius:4px;padding:0 4px}
 .inbox-detail .hint{font-size:12.5px;color:#63716d}
 .inbox-detail .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 /* Requests (B60): questions and checks. An agent's text sits in .req-said, never in Hub's own style. */
@@ -12,11 +12,17 @@
 .req>*{margin:0;min-width:0}
 .req :is(p,h2,h3){margin:0}
 .req section{padding:0}
-.req .req-kind{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67}
 .req h2{font-size:21px;line-height:1.25;letter-spacing:-.4px;outline:none;color:#17221f}
 .req .key{font-size:12px;vertical-align:2px}
 .req .req-meta,.req .hint{font-size:12.5px;color:#63716d}
 .req .req-stopped{font-size:13.5px;font-weight:600;color:#22332f}
+/* Why the buttons beside it do nothing (B141), and the way to what is there now. */
+.stop-line{flex:1 0 100%;order:-1;min-width:0;margin:0;font-size:13.5px;font-weight:600;color:#22332f;overflow-wrap:anywhere}
+.stop-line:empty{display:none}
+.stop-line .text-link{text-decoration:underline}
+[data-stops]:has(.stop-line:not(:empty)) button[aria-disabled=true]{opacity:.55;cursor:default}
+.new-line{margin:0;font-size:13px;color:#46544d}
+.new-line b{color:#14513f}
 :is(.req,.item-requests) .req-concerns{margin:0;font-weight:600;background:#f3f5f3;border-radius:8px;padding:8px 12px}
 :is(.req,.item-requests) .req-news{display:grid;gap:8px}
 :is(.req,.item-requests) .req-news p{margin:0;font-size:13.5px;font-weight:600;color:#22332f}
@@ -26,30 +32,26 @@
 .req-said{display:block;min-width:0}
 .req-text{display:block;border-left:2px solid #dde6e1;padding-left:10px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;color:#22332f}
 .req-said .text-link{padding:2px 0;font-size:12.5px}
-.req-saving{font-weight:600;color:#155747}
+.req-saving{font-weight:600;color:#14513f}
 form.req-form{padding:0;gap:12px}
 .req-form fieldset{border:0;margin:0;padding:0;min-width:0;display:grid;gap:8px}
 .req-form legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:650;color:#40534e}
-.req-form :is(input[type=radio],input[type=checkbox]){width:auto;margin:3px 0 0;padding:0;border:0;accent-color:#155747}
+.req-form :is(input[type=radio],input[type=checkbox]){width:auto;margin:3px 0 0;padding:0;border:0;accent-color:#1b6b55}
 .req-form .req-field{display:grid;gap:5px;font-size:13px;font-weight:600;color:#324942}
 .req-form .req-field textarea{min-height:64px}
 .req-form .actions,.req>.actions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
-/* One main action to a row, solid; the rest stay quiet, all of one height. */
-:is(.inbox-detail,.item-requests,.decision-hold) .actions>button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 15px;border-radius:9px;font-size:13.5px;font-weight:600}
-:is(.inbox-detail,.item-requests,.decision-hold) .actions>.primary{background:#155747;color:white}
-:is(.inbox-detail,.item-requests,.decision-hold) .actions>.primary:not(:disabled,[aria-disabled=true]):hover{background:#0e4538}
-:is(.inbox-detail,.item-requests,.decision-hold) .actions>.danger{background:#9a3d12;color:white}
-:is(.inbox-detail,.item-requests,.decision-hold) .actions>.danger:not(:disabled,[aria-disabled=true]):hover{background:#7d300d}
 .req-form .req-bugs label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;font-size:13.5px;font-weight:500}
 .req-bugs p{font-size:13.5px;overflow-wrap:anywhere}
 .req-copy{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-.req-copy code{flex:1 1 200px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;background:#f3f5f3;border-radius:7px;padding:6px 9px;user-select:all}
+.req-copy code{flex:1 1 200px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;background:#f3f5f3;border-radius:7px;padding:6px 9px;user-select:text}
+.req-copy .actions{flex:1 1 100%}
+.req-copy .actions button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .copying{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
 .req-more{border-top:1px solid #eef1ee;padding-top:10px}
 .req-more .req-section{margin-top:10px}
 .req-open{justify-self:start;padding:2px 0;font-size:13px}
 @media(max-width:650px){.req h2{font-size:19px}}
-.req .req-spot,.item-requests .req-spot,.req .req-part-of,.item-requests .req-part-of{margin:0;font-size:13.5px;line-height:1.5;color:#22332f}
+.req .req-spot,.item-requests :is(.req-spot,.req-part-of){margin:0;font-size:13.5px;line-height:1.5;color:#22332f}
 .req-part-of .text-link{display:inline;padding:0;font-size:13.5px}
 /* A check of whole requirements (B62). A column, so that the answer can stay in sight at the bottom. */
 form.whole{padding:0;display:flex;flex-direction:column;gap:14px;min-width:0}
@@ -59,11 +61,6 @@ form.whole{padding:0;display:flex;flex-direction:column;gap:14px;min-width:0}
 .whole .req-section h3,.whole .pictures h3{font-size:12.5px;color:#40534e}
 .whole p{white-space:normal;overflow-wrap:anywhere}
 .whole .actions{gap:8px;margin:0}
-.whole .actions>button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 15px;border-radius:9px;font-size:13.5px;font-weight:600}
-.whole .actions>.primary{background:#155747;color:white}
-.whole .actions>.primary:not(:disabled,[aria-disabled=true]):hover{background:#0e4538}
-.whole .actions>.danger{background:#9a3d12;color:white}
-.whole .actions>.danger:not(:disabled,[aria-disabled=true]):hover{background:#7d300d}
 .whole-need{display:grid;gap:10px}
 .whole-need+.whole-need{border-top:1px solid #eef1ee;padding-top:14px}
 /* The requirement is the owner's own text, so it stands plain. The mark on the left is an agent's. */
@@ -163,15 +160,10 @@ html:has(.whole-answer):has(.whole-answer textarea){scroll-padding-bottom:0}
 .item-request .req-kind,.item-requests .req-kind{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67}
 .decision-hold{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb}
 .decision-hold p{margin:0}
-.decision-hold .actions{margin:0}
-.decision-hold [data-tone=wait],.item-requests [data-tone=wait],.hold-mark[data-tone=wait]{color:#7a4600;font-weight:650}
-.ticket .hold-mark{padding:0;background:none;color:inherit}
-.ticket .hold-mark[data-tone=wait]{color:#7a4600}
-.work-request{margin:0;font-size:13px;overflow-wrap:anywhere}
-.work-request q{color:#22332f}
+.decision-hold .actions{margin:0}.decision-hold [data-tone=wait],.item-requests [data-tone=wait]{color:#7a4600;font-weight:650}
 .owner-check{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin:10px 0}
 .owner-check label,.work .owner-check label{display:inline-flex;align-items:center;gap:8px;width:auto;border:0;padding:0;background:none;font-size:13px;font-weight:600;color:#22332f}
-.owner-check input,.work .owner-check input{width:auto;flex:none;margin:0;accent-color:#155747}
+.owner-check input,.work .owner-check input{width:auto;flex:none;margin:0;accent-color:#1b6b55}
 .owner-check small{font-size:12px;font-weight:400}
 /* The owner's answers: one bar at the bottom of every page. The page keeps room to scroll past it. */
 .answers{position:fixed;left:calc(50% + var(--menu)/2);bottom:14px;transform:translateX(-50%);z-index:30;width:min(560px,calc(100vw - var(--menu) - 24px))}
@@ -187,29 +179,30 @@ html:has(.whole-answer):has(.whole-answer textarea){scroll-padding-bottom:0}
 .answer .answer-close{display:grid;padding:5px}
 .answers [role=alert]{color:inherit}
 .answer[data-state=refused]{background:white;color:#7a2a18;border:1px solid #d9a99c}
-.answer[data-state=refused] button{color:#155747}
-.answer[data-state=refused] button:hover{color:#0e4538;text-decoration:underline}
+.answer[data-state=refused] button{color:#14513f}
+.answer[data-state=refused] button:hover{color:#14513f;text-decoration:underline}
 /* --answers is the bar's height, from AnswerBar: what has focus never hides behind it either. */
 body:has(.answer) main{padding-bottom:calc(var(--answers,92px) + 28px)}
 html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 /* Triage (B64). What an answer did, with its Undo, stands above the list, on the project's page as well. */
-.triage-after{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;margin:4px 18px 0;font-size:13px;color:#155747}
+.triage-after{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;margin:4px 18px 0;font-size:13px;color:#14513f}
 .triage-after .inbox-message{margin:0}
 .triage-after .text-link{padding:2px 0;font-size:13px}
 .triage-after p{flex-basis:100%;margin:2px 0 0;color:#22332f}
-.project-triage .triage-after{margin:0}
-.project-triage .triage-after:has(small:not(:empty)){margin-bottom:10px}
-.project-triage .inbox-message{min-height:0}
 .req-spot .text-link,.triage-after p .text-link{display:inline;padding:0;font-size:inherit}
+/* What the owner is looking at, above its title, and what their answer does, beside it (B139). */
+.what-it-is{margin:0;font-size:14px;font-weight:600;line-height:1.45;color:#46544d;overflow-wrap:anywhere}
+.next-step{margin:0;font-size:14px;line-height:1.45;color:#16211d;overflow-wrap:anywhere}
+/* The answer an agent suggests, with who does. */
+.entry-suggested{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;overflow-wrap:anywhere}
+.entry-suggested em{padding:2px 8px;border-radius:6px;background:#dcebe4;font-size:12px;font-style:normal;color:#14513f}
+.entry-why{margin:0;font-size:13px;color:#46544d;overflow-wrap:anywhere}
 .entry-advice{display:grid;gap:10px;padding:12px 14px;border:1px solid #dce5e0;border-radius:10px;background:#fbfcfb}
 .entry-advice .actions{margin:0}
 .entry-near{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .entry-near li{display:grid;gap:4px;justify-items:start;font-size:13.5px;overflow-wrap:anywhere}
 .entry-near small{margin-left:8px;font-size:12px;color:#63716d}
 .entry-near .text-link{padding:2px 0;font-size:13px}
-.entry .req-form{display:grid;gap:12px}
-.entry .req-form>*{margin:0}
-.entry .entry-refused{font-weight:600}
 .entry-becomes,.entry-reason{justify-self:start;padding:2px 0;font-size:13px}
 /* What was merged into some work, where that is read or checked. Its first line is a sentence. */
 .req-section.req-also{gap:6px;padding:0}
@@ -218,9 +211,8 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 /* Several at once: a box beside each row, and what to do with those above the list. */
 .many{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-width:0;min-height:36px;margin:10px 18px 0;padding:0;border:0;font-size:13px}
 .many label{display:inline-flex;align-items:center;gap:8px;width:auto;margin:0;padding:0;border:0;background:none;font-size:13px;font-weight:600;color:#40534e}
-:is(.many,.inbox-tick) input{width:16px;height:16px;margin:0;padding:0;accent-color:#155747}
+:is(.many,.inbox-tick) input{width:16px;height:16px;margin:0;padding:0;accent-color:#1b6b55}
 .many .actions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
-.many .actions>button{min-height:40px;padding:0 14px;border-radius:9px;font-size:13.5px;font-weight:600}
 .many [aria-disabled=true]{opacity:.55;cursor:default}
 .many .hint{flex-basis:100%;display:grid;gap:4px;font-size:13px;color:#22332f}
 .many .hint p{margin:0;white-space:normal}
@@ -234,7 +226,6 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .decided small{font-size:12px;color:#63716d}
 .decided .text-link{padding:2px 0;font-size:13px}
 .decided .entry-title{padding:0;text-align:left;font-size:13.5px;font-weight:600}
-.project-triage .decided{margin-top:10px}
 @media(max-width:650px){.triage-after,.many{margin-inline:12px}.req-form .entry-answers,.many .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.many .actions{flex-basis:100%}}
 /* A link from a chat that waits, or that names nothing (B128). In a dialog it is at the top, away from what saves or closes it. */
 .link-line{display:flex;align-items:center;gap:6px 12px;padding:9px 14px;border-radius:11px;background:#17332d;color:white;font-size:14px;line-height:1.4}

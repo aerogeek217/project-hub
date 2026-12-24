@@ -15,10 +15,6 @@ import { changedWords, nameOf } from "./triagePage";
  * is sent. The list itself is in ideas.ts, and what can become of an idea in planning.ts.
  */
 
-/** The line about ideas that are answered in the Inbox. Undefined when there are none. */
-export const waitWords = (n: number) =>
-  n ? `${n} ${n === 1 ? "idea is" : "ideas are"} waiting in the Inbox` : undefined;
-
 /** What became of an idea that was in no project. */
 export type Became = {
   /** For its row in the list. */
@@ -76,7 +72,7 @@ export function sortedWords(projects: readonly Project[], later: number, lane = 
  * started before a write can't take that away again. The same as `freshest` for projects.
  */
 export const longest = (read: PlanningEntry[], had: PlanningEntry[] | undefined) =>
-  had && had.length > read.length ? had : read;
+  had && had.length >= read.length ? had : read;
 
 /** What a page writes to the journal of ideas with. */
 export type PlanDesk = {

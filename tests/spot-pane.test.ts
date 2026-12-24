@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
 import type { WorkInput } from "../packages/contracts/work";
+import { closedUnchecked } from "../packages/core/agentsPage";
 import { answerWords, Outbox } from "../packages/core/answers";
-import { type Check, checksOf, spotChecks, wentWords } from "../packages/core/checks";
+import { type Check, checksOf, sinceWords, spotChecks, wentWords } from "../packages/core/checks";
 import { Drafts } from "../packages/core/drafts";
 import { picturesGo, pictureWords } from "../packages/core/images";
-import { landed } from "../packages/core/now";
 import { openOn, spotOn } from "../packages/core/requests";
+import { facts } from "../packages/core/rollup";
 import { criteriaOf, doneBefore, reportedIn } from "../packages/core/wholeCheck";
 import {
   type As,
@@ -208,12 +209,13 @@ test("work the owner has checked whole since is over with as a spot check (B63)"
   const { b, id, spot, tune, rest } = half();
   const at = now.getTime() + 60_000;
   const list = (open?: string) => spotChecks([b.state.p], at, open).map((r) => r.request.id);
-  const row = () => landed([b.state.p], at).rows.find((one) => one.item?.id === id);
+  const row = () => closedUnchecked([b.state.p], at).find((one) => one.item.id === id);
+  const said = () => sinceWords(b.state.p, facts(b.state.p).closed.get(id) ?? {});
   const request = b.deliver(rest);
   const [whole] = checksOf(b.state.p).filter((one) => one.requirements.length);
   const before = () =>
     whole && doneBefore(b.state.p, whole).find(({ item }) => item.id === id)?.unchecked;
-  expect([list(), row()?.spot, row()?.since]).toEqual([[spot], spot, undefined]);
+  expect([list(), row()?.spot, said()]).toEqual([[spot], spot, undefined]);
   expect(before()).toBe("Closed by Coordinator, not checked by you");
   // Not met, they have found something wrong with it, and it isn't over.
   const bug = { id: crypto.randomUUID(), title: "It drifts" };
@@ -221,8 +223,7 @@ test("work the owner has checked whole since is over with as a spot check (B63)"
   expect(list()).toEqual([spot]);
   b.verify([tune], [b.deliver(rest)], { closes: [bug.id] });
   expect(list()).toEqual([]);
-  expect(row()).toMatchObject({ since });
-  expect([row()?.unchecked, row()?.spot]).toEqual([undefined, undefined]);
+  expect([row(), said()]).toEqual([undefined, since]);
   expect(before()).toBe(since);
   // With it open they keep it, and on the work it can be answered for good.
   expect(list(`${b.state.p.id}:${spot}`)).toEqual([spot]);
@@ -230,9 +231,10 @@ test("work the owner has checked whole since is over with as a spot check (B63)"
   // More work for the requirement, or other text, doesn't take back that they looked.
   b.act(issue("Shield", {}, { cites: [tune] }));
   b.change(tune, { title: "Stay in tune all day" });
-  expect([list(), row()?.since]).toEqual([[], since]);
+  expect([list(), said()]).toEqual([[], since]);
   b.act({ type: "close", id, request: spot });
-  expect([row()?.checked, row()?.since]).toEqual(["Coordinator", undefined]);
+  expect(facts(b.state.p).closed.get(id)).toMatchObject({ agent: "Coordinator", checked: true });
+  expect([row(), said()]).toEqual([undefined, undefined]);
 });
 
 test("only a check of all it is for, with this work in it, counts as a look (B63)", () => {
@@ -323,19 +325,17 @@ test("a spot check shows what its worker said of the criteria, and nobody else's
   expect(reports?.map((r) => r.key)).toEqual(["PS-1", "PS-2", "PS-3"]);
 });
 
-test("Landed says of a picked close whose it was, and whether the owner looked", () => {
+test("a picked close is listed with whose it was until the owner has looked", () => {
   const { b, id, spot } = picked();
-  const row = () => landed([b.state.p], now.getTime() + 60_000).rows[0];
-  expect(row()).toMatchObject({ unchecked: "Coordinator", spot });
-  expect(row()?.checked).toBeUndefined();
+  const rows = (of: Bench) => closedUnchecked([of.state.p], now.getTime() + 60_000);
+  expect(rows(b)).toMatchObject([{ unchecked: "Coordinator", spot }]);
   b.act({ type: "close", id, request: spot });
-  expect(row()).toMatchObject({ checked: "Coordinator" });
-  expect([row()?.unchecked, row()?.spot]).toEqual([undefined, undefined]);
-  // Failed, it hasn't landed at all.
+  expect(rows(b)).toEqual([]);
+  // Failed, it isn't done at all.
   const other = picked();
   const bug = { id: crypto.randomUUID(), title: "It drifts" };
   other.b.act({ type: "return", id: other.id, request: other.spot, note: "It drifts", bug });
-  expect(landed([other.b.state.p], now.getTime() + 60_000).rows).toEqual([]);
+  expect(rows(other.b)).toEqual([]);
   expect(openOn(other.b.state.p, other.id)).toEqual([]);
   expect(builder.name).toBe(other.b.item(other.id).worker?.name);
   expect(() => shown(other.b, other.id)).toThrow("Not picked");

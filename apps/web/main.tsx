@@ -9,42 +9,50 @@ import { useChatLinks } from "./ChatLinks";
 import { type AgentView, agentViews, ClientAccess, useActivity } from "./ClientAccess";
 import { DiscoveryView } from "./Discovery";
 import { docsBridge, searchDocs } from "./Docs";
+import { checksFold } from "./Fold";
 import { Harness, useHarnessSource, useHoldsByProject } from "./Harness";
 import { InboxPage } from "./InboxPage";
+import { useIssueMoves } from "./IssueMoves";
 import { IssuePanel, Main } from "./IssuePanel";
-import { Issues, useIssues } from "./Issues";
+import { Issues } from "./Issues";
+import { type IssuesView, issueViews } from "./IssuesHead";
 import { useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inboxData";
 import { useKeys } from "./KeyText";
+import { useKeepUp } from "./keepUp";
 import { LooseIdea } from "./LooseIdea";
+import { MayBeOld } from "./MayBeOld";
 import { Menu, type MenuNote, type MoreItem } from "./Menu";
-import { Messages, useMessages } from "./Messages";
+import { Messages } from "./Messages";
 import { MoveDialog } from "./Moves";
 import { PictureHost } from "./Pictures";
-import { Portfolio, usePortfolio } from "./Portfolio";
-import { ProjectPage } from "./Project";
+import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
+import { Projects, useProjectsPage } from "./Projects";
 import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { setPaused } from "./pause";
 import { Queue } from "./Queue";
 import { ReportDialog } from "./Report";
 import { formPlace, useSendAny } from "./Requirements";
-import { RefreshHold, useRefreshHolds } from "./refreshHold";
 import { Changes } from "./SessionBoard";
 import { Config, Settings, settings } from "./Settings";
 import {
   type Crumb,
   Crumbs,
   type MenuPage,
+  onlyOn,
   type Page,
   Palette,
   type PaletteCommand,
   type ProjectView,
+  projectOf,
   useNavigation,
 } from "./Shell";
-import { useRank } from "./Table";
 import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
+import { useChoice } from "./useChoice";
 import { useCrew } from "./useCrew";
-import { useNow } from "./useNow";
-import { Checked, Connected } from "./Waiting";
+import { useIssues } from "./useIssues";
+import { useMoments, useNow } from "./useNow";
+import { useTopics } from "./useTopics";
+import { Checked, Connected, Leads } from "./Waiting";
 import { Watch } from "./Watches";
 import { Workflows } from "./Workflows";
 import "@fontsource-variable/inter/index.css";
@@ -57,14 +65,11 @@ import "./shell.css";
 import "./frame.css";
 import "./panel.css";
 import "./picture.css";
-import "./table.css";
-import "./cards.css";
 import "./inbox.css";
 import "./project.css";
 import "./pictures.css";
 import "./pulls.css";
 import "./docs.css";
-import "./discussions.css";
 import "./requirements.css";
 import "./levels.css";
 import "./release.css";
@@ -73,19 +78,13 @@ import "./inboxPage.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
-import { agentsView, menuWords } from "../../packages/core/agentsPage";
+import { agentsByProject, agentsView, menuWords } from "../../packages/core/agentsPage";
 import { freshest } from "../../packages/core/answers";
 import { rowOf } from "../../packages/core/checks";
-import {
-  type Choice,
-  chosenOnly,
-  type LeftOut,
-  leftOutWords,
-  nothingMore,
-} from "../../packages/core/choice";
+import { chosenOnly, type LeftOut, leftOutWords, nothingMore } from "../../packages/core/choice";
 import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
+import { checkRow } from "../../packages/core/issuesBoard";
 import { knownKeys } from "../../packages/core/keyText";
-import { freshMessages } from "../../packages/core/messages";
 import { amount } from "../../packages/core/now";
 import {
   type ReportKind,
@@ -96,9 +95,11 @@ import {
   undoFree,
   undoReport,
 } from "../../packages/core/report";
+import { freshTopics } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
-import { nameOf, triageId, waitsForOwner } from "../../packages/core/triagePage";
-import { demo, load, loadPlanning, storePlan } from "./catalog";
+import { nameOf, triageId } from "../../packages/core/triagePage";
+import { workspace } from "../../packages/core/work";
+import { demo, load, loadPlanning, storePlan, unreadProjects } from "./catalog";
 import { Editor } from "./Editor";
 
 /** Catalog definitions, harness sessions, the owner's answers and the way to GitHub's settings. */
@@ -110,7 +111,7 @@ function Providers({
   github,
   coordinator,
   there,
-  hold,
+  leads,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
@@ -120,8 +121,7 @@ function Providers({
   github: OpenGitHub;
   coordinator: boolean | undefined;
   there: There | undefined;
-  /** How a form asks the refresh to wait. */
-  hold: () => () => void;
+  leads: readonly string[] | undefined;
   children: React.ReactNode;
 }) {
   return (
@@ -131,11 +131,11 @@ function Providers({
           <GitHubPlace.Provider value={github}>
             <Checked.Provider value={coordinator}>
               <Connected.Provider value={there}>
-                <RefreshHold.Provider value={hold}>
+                <Leads.Provider value={leads}>
                   <PictureHost>
                     <BecomingOf value={becoming}>{children}</BecomingOf>
                   </PictureHost>
-                </RefreshHold.Provider>
+                </Leads.Provider>
               </Connected.Provider>
             </Checked.Provider>
           </GitHubPlace.Provider>
@@ -145,6 +145,12 @@ function Providers({
   );
 }
 
+/** What else finds a view of Issues. */
+const alsoCalled = {
+  picture: "ideas epics roadmap goals plan",
+  board: "status to do doing review done",
+  backlog: "up next order priority",
+};
 function App() {
   const [projects, setProjects] = useState<Project[]>();
   /** The catalog as this window last saw it, there at once for an answer being sent (B60). */
@@ -194,17 +200,16 @@ function App() {
   const [planning, showPlanning] = useState<{ id?: string }>();
   const [discovering, showDiscovery] = useState<boolean | string>(false);
   const [queue, showQueue] = useState(false);
-  const [failed, setFailed] = useState(false);
-  /** The projects the owner chose in the top bar: none at every launch, which means all (W21). */
-  const [picked, choose] = useState<Choice>(new Set<string>());
-  const choice = useMemo(
-    () => new Set((projects ?? []).filter((p) => picked.has(p.id)).map((p) => p.id)),
-    [projects, picked],
-  );
-  /** Shows a project the owner makes, or goes to the rows of, although others were chosen. */
-  const include = (id: string) =>
-    choose((had) => (had.size && !had.has(id) ? new Set([...had, id]) : had));
-  const showAll = () => choose(new Set());
+  const { choice, choose, only, showAll } = useChoice(projects);
+  /** The project whose page is open, or whose Details led here, whatever is chosen (B134). */
+  const about = projects?.find((p) => p.id === projectOf(page));
+  const alone = useMemo(() => about && new Set([about.id]), [about?.id]);
+  /** The projects a page shows, and from one that is about a single project the way to them all. */
+  const shows = alone ?? choice;
+  const showEvery = () => {
+    showAll();
+    if (about) nav.replace({ kind: page.kind } as Page);
+  };
   const [suggestMove, suggest] = useState<Project>();
   const [editing, setEditing] = useState<false | "new" | "current">(false);
   /** The form for a bug or an idea, and the project it is for (B64). */
@@ -219,63 +224,44 @@ function App() {
   const [agentWork, showAgentWork] = useState(false);
   /** Create project… from an unlinked harness session: its name, then a manual link. */
   const [fromSession, setFromSession] = useState<HarnessSession>();
-  const activity = useActivity(page.kind === "agents");
+  const activity = useActivity();
   const harness = useHarnessSource(projects);
   const inbox = useInbox();
   const ownerRows = useOwnerRows(projects);
   /** One clock for the menu and the pages, so their counts agree. */
   const tick = useNow();
+  useMoments(projects, tick);
   const bridge = !demo && !!window.portfolio?.access;
   const settingsButton = useRef<HTMLButtonElement>(null);
   const current =
     page.kind === "project" ? projects?.find((item) => item.id === page.id) : undefined;
-  useEffect(() => {
-    Promise.all([load(), loadPlanning(), settings()])
-      .then(([projects, records, stored]) => {
-        setConfig(stored);
-        setProjects(projects);
-        showEntries(records);
-        setFailed(false);
-      })
-      .catch(() => setFailed(true));
-  }, []);
   const changes = activity.state.changes;
-  const synced = useRef(0);
-  /** Asked for by a form that is typed in or open for editing. Nothing else on a page holds it. */
-  const { held, take } = useRefreshHolds();
-  const blocked = !!(
-    held ||
-    editing ||
-    preferences ||
-    discovering ||
-    planning ||
-    queue ||
-    suggestMove
-  );
-  useEffect(() => {
-    if (blocked || changes === synced.current) return;
-    let live = true;
-    Promise.all([load(), loadPlanning(), settings()])
-      .then(([rows, records, stored]) => {
-        if (!live) return;
-        setConfig(stored);
-        adopt(rows);
+  const keep = useKeepUp(
+    async (heard) => {
+      const before = new Set(latest.current.map((p) => p.id));
+      const [rows, records, stored] = await Promise.all([load(heard), loadPlanning(), settings()]);
+      return () => {
+        // One the owner made while this was read is none that is gone.
+        const made = latest.current.filter(
+          (p) => !before.has(p.id) && !rows.some((row) => row.id === p.id),
+        );
+        setConfig((had) => (JSON.stringify(had) === JSON.stringify(stored) ? had : stored));
+        adopt([...rows, ...made]);
         showEntries(records);
-        setFailed(false);
-        synced.current = changes;
-      })
-      .catch(() => {
-        if (live) setFailed(true);
-      });
-    return () => {
-      live = false;
-    };
-  }, [changes, blocked, adopt]);
+      };
+    },
+    { ...activity, saved: activity.state.saved ?? changes },
+    unreadProjects,
+  );
   const input = useRef<HTMLInputElement>(null);
-  const rank = useRank(prefs);
+  // The ranking the backlog uses, from the order of the priorities in Settings.
+  const rank = useMemo(() => {
+    const order = prefs.priorities.map((r) => r.id);
+    return (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+  }, [prefs.priorities]);
   const holds = useHoldsByProject(harness);
   // What needs the owner and who does what, once for the menu and the pages.
-  const discussions = useDiscussionsWaiting(projects, changes);
+  const discussions = useDiscussionsWaiting(projects, activity.state);
   const nowData = useNowData({
     projects,
     inbox,
@@ -290,20 +276,15 @@ function App() {
   });
   const crew = useCrew(projects, activity.state, inbox.pending, tick);
   const everyone = useMemo(
-    () => (bridge ? agentsView(crew, nowData.sessions ?? [], new Set()).all : []),
-    [crew, nowData.sessions, bridge],
+    () => agentsView(crew, nowData.sessions ?? [], new Set()).all,
+    [crew, nowData.sessions],
   );
-  const messages = useMessages(projects, changes, page.kind === "messages");
-  const issues = useIssues();
-  const portfolio = usePortfolio({
-    projects,
-    prefs,
-    holds,
-    needs: nowData.needs,
-    clock: harness.now,
-    choice,
-  });
-  // What Agents and Messages show of the chosen projects, and what that leaves out.
+  const agentsAt = useMemo(() => agentsByProject(everyone), [everyone]);
+  const topics = useTopics(projects, discussions, activity, page.kind === "messages");
+  const issuesOf = useIssues();
+  const issues = issuesOf(about?.id);
+  const cards = useProjectsPage();
+  // What the pages of an agent show of the chosen projects, and what that leaves out.
   const chosen = useMemo(
     () => (projects ?? []).filter((p) => !choice.size || choice.has(p.id)),
     [projects, choice],
@@ -313,18 +294,20 @@ function App() {
     choice,
     (s) => harness.links.get(s.id)?.projectId,
   );
-  const said = chosenOnly(
-    messages.rows,
-    choice,
-    (row) => row.projects.find((id) => choice.has(id)) ?? row.project.id,
+  /** The Details of a project, or a page that belongs to them (B134). */
+  const openDetails = useCallback(
+    (p: Project, view?: ProjectView) => nav.go({ kind: "project", id: p.id, view }),
+    [nav.go],
   );
-  /** A project's page. An issue opens in the panel instead, beside whatever page is open (B127). */
-  function open(p: Project, view?: ProjectView, item?: string) {
-    if (item) nav.show({ project: p.id, item });
-    else nav.go({ kind: "project", id: p.id, view });
+  /** An issue opens in the panel, beside whatever page is open (B127). */
+  const openItem = useCallback(
+    (p: Project, item: string) => nav.show({ project: p.id, item }),
+    [nav.go],
+  );
+  /** A topic in Messages, whatever is chosen there, at one message of it when that is named. */
+  function openTopic(_project: string, id: string, message?: string) {
+    nav.go({ kind: "messages", id, ...(message ? { message } : {}) });
   }
-  const openProject = useCallback((p: Project) => open(p), [nav.go]);
-  const openItem = useCallback((p: Project, item: string) => open(p, "work", item), [nav.go]);
   const keysOf = useKeys(projects, openItem);
   // The palette opens a doc or a note on the project's Docs page, as one Back step (B66).
   const openDoc = useCallback(
@@ -335,14 +318,15 @@ function App() {
     (p: Project, note: string) => nav.go({ kind: "project", id: p.id, view: "docs", note }),
     [nav.go],
   );
-  // A requirement opens in its panel on the project's page (B62).
+  // A requirement opens in the Details of its project (B62), or its form does.
   const openRequirement = useCallback(
-    (p: Project, requirement: string) => nav.go({ kind: "project", id: p.id, requirement }),
+    (p: Project, requirement: string, write?: { change?: true }) =>
+      nav.go({ kind: "project", id: p.id, requirement, ...(write ? { write } : {}) }),
     [nav.go],
   );
   // What a check's pull requests still need is set up in the project's Details (B67).
   const openGitHub = useCallback<OpenGitHub>(
-    (id, github) => nav.go({ kind: "project", id, view: "details", github }),
+    (id, github) => nav.go({ kind: "project", id, github }),
     [nav.go],
   );
   const openMenu = (to: MenuPage) => nav.open(to);
@@ -350,39 +334,47 @@ function App() {
   const openAgentView = (view: AgentView) => nav.go({ kind: "agents", view });
   /** An idea that belongs to no project, in the panel as an issue (B132). */
   const openIdea = (idea: string) => nav.show({ project: "", idea });
-  /** The big picture of one project, or of what is chosen. */
-  const openPicture = (of?: string) => {
-    if (of) choose(new Set([of]));
-    issues.show("picture");
-    nav.go({ kind: "issues" });
+  /** The page of a project: its big picture, or the list of its open issues (B134). */
+  const openIssues = ({ id }: Pick<Project, "id">, view: IssuesView, counted = false) => {
+    const own = issuesOf(id);
+    own.lead(view, counted ? id : undefined);
+    nav.go({ kind: "issues", of: id }, null, undefined, own.back);
   };
-  const showInbox = (id: string | undefined) => {
+  const openProject = (p: Pick<Project, "id">) => openIssues(p, "picture");
+  /** What a card counts, with its project chosen alone. Back brings back what was there before. */
+  const openCount = (p: Project, to: "inbox" | "agents" | "issues") => {
+    const chosenBefore = only(p.id);
+    const every = issuesOf();
+    if (to === "issues") every.lead("list", p.id);
+    nav.go({ kind: to }, null, undefined, () => {
+      chosenBefore();
+      if (to === "issues") every.back();
+    });
+  };
+  /** The Inbox on one row, whatever kind it is and whatever is chosen. */
+  const openInbox = (id: string) => {
     if (page.kind === "inbox") nav.replace({ kind: "inbox", id, again: Date.now() });
     else nav.go({ kind: "inbox", id });
   };
-  /** The Inbox on one row, whatever kind it is. One of no project shows only among all of them. */
-  const openInbox = (id: string, of: string | null) => {
-    if (of) include(of);
-    else showAll();
-    showInbox(id);
-  };
-  const openRequest = (p: Project, request: string) => openInbox(rowOf(p, request), p.id);
+  const openRequest = (p: Project, request: string) => openInbox(rowOf(p, request));
+  /** The check that some work waits for: in the Inbox, or in its panel where it isn't there. */
+  function openCheck(p: Project, id: string) {
+    const item = workspace(p).items.get(id);
+    const row = item && checkRow(p, item);
+    const need = nowData.needs.find((one) => one.projectId === p.id && one.itemId === id);
+    if (row) return openInbox(row);
+    if (need) return openInbox(need.id);
+    nav.show({ project: p.id, item: id, fold: checksFold });
+  }
   /** The project an idea became, which this window doesn't have yet. */
   async function openMade(id: string) {
     const rows = await load();
     const p = rows.find((item) => item.id === id);
     if (!p) throw Error();
     adopt(rows);
-    include(id);
-    portfolio.reset();
-    open(p);
+    cards.made(p, choice);
+    openProject(p);
   }
-  /** The Inbox with one project alone, or all of them, on the first of its reports and ideas (B64). */
-  const openTriage = (of?: string) => {
-    const rows = nowData.triage.filter((r) => r.kind === "entry" && (!of || r.project.id === of));
-    choose(new Set(of ? [of] : []));
-    showInbox((rows.find(waitsForOwner) ?? rows[0])?.id);
-  };
   // The owner's answers, with five seconds to undo each, on every page (B60).
   const answers = useAnswers({
     project: (id) => latest.current.find((p) => p.id === id),
@@ -399,7 +391,9 @@ function App() {
         if (form) nav.go({ kind: "project", id: p.id, ...form });
         else openItem(p, target.item);
       } else if ("requirement" in target) openRequirement(p, target.requirement);
-      else if ("entry" in target) openInbox(triageId(p, target.entry), p.id);
+      else if ("entry" in target) openInbox(triageId(p, target.entry));
+      else if ("topic" in target) openTopic(p.id, target.topic);
+      else if ("check" in target) openCheck(p, target.check);
       else if ("requirementFrom" in target)
         nav.go({ kind: "project", id: p.id, write: { entry: target.requirementFrom } });
       else openRequest(p, target.request);
@@ -430,7 +424,7 @@ function App() {
    * which, and an idea belongs to no project until they choose one in the form.
    */
   function startReport(kind: IssueKind) {
-    const p = current ?? (chosen.length === 1 ? chosen[0] : undefined);
+    const p = current ?? about ?? (chosen.length === 1 ? chosen[0] : undefined);
     if (!p && kind !== "idea") ask(kind);
     else if (kind !== "task") report({ project: p?.id, kind });
     else if (p) nav.show({ project: p.id });
@@ -473,8 +467,6 @@ function App() {
   }
   const chatLink = useChatLinks({
     ready: !!projects,
-    held,
-    known: (key) => !!keysOf.known(key),
     openKey,
   });
   const becoming = useBecoming({
@@ -484,9 +476,17 @@ function App() {
     waitFor: answers.waitFor,
     lanes: prefs.lanes,
   });
+  const moves = useIssueMoves({
+    project: (id) => latest.current.find((p) => p.id === id),
+    sendsFor,
+    say: answers.say,
+    waitFor: answers.waitFor,
+    prefs,
+    openCheck,
+  });
   const reportOn = projects?.find((p) => p.id === reporting?.project);
   // Docs search covers the projects indexed this session and the open one, never every project.
-  const openProjectId = page.kind === "project" ? page.id : undefined;
+  const openProjectId = current?.id ?? about?.id;
   const findDocs = useMemo(
     () => (docsBridge() ? (query: string) => searchDocs(query, openProjectId) : undefined),
     [openProjectId],
@@ -521,9 +521,19 @@ function App() {
   }, []);
   const crumb = (label: string, to: MenuPage): Crumb => ({ label, onClick: () => nav.open(to) });
   const projectPath = [crumb("Projects", "portfolio")];
-  /** A page of the menu is its name (W21), with a way back when something on another page led to it. */
+  const goBack = nav.canGoBack ? { back: nav.back } : {};
+  /**
+   * A page of the menu is its name (W21), with a way back when something on another page led to it.
+   * One that is about a project alone stands under that.
+   */
   const plain = (name: string) => (
-    <Crumbs path={[]} current={name} {...(nav.canGoBack ? { back: nav.back } : {})} />
+    <Crumbs
+      path={
+        about ? [...projectPath, { label: about.title, onClick: () => openDetails(about) }] : []
+      }
+      current={name}
+      {...goBack}
+    />
   );
   const leftOut = (left: LeftOut) =>
     choice.size > 0 && <LeftOutLine words={leftOutWords(left) || nothingMore} all={showAll} />;
@@ -547,7 +557,7 @@ function App() {
       : []),
   ];
   const waits = amount(nowData.needs);
-  const fresh = freshMessages(messages.rows);
+  const fresh = freshTopics(topics.rows);
   const agentsNote: MenuNote | undefined = !bridge
     ? undefined
     : activity.error
@@ -583,14 +593,14 @@ function App() {
         },
         { label: "Projects", also: "portfolio", run: () => openMenu("portfolio") },
         { label: "Issues", also: "all work", run: () => openMenu("issues") },
-        {
-          label: "Big picture",
-          also: "ideas epics roadmap goals",
+        ...(["picture", "board", "backlog"] as const).map((view) => ({
+          label: issueViews[view],
+          also: alsoCalled[view],
           run: () => {
-            issues.show("picture");
+            issuesOf().show(view);
             openMenu("issues");
           },
-        },
+        })),
         { label: "Messages", also: "discussions", run: () => openMenu("messages") },
         { label: "Agents", also: "moving control room", run: () => openMenu("agents") },
         ...(!bridge
@@ -643,7 +653,7 @@ function App() {
       github={openGitHub}
       coordinator={activity.coordinator}
       there={activity.there}
-      hold={take}
+      leads={activity.leads}
     >
       <Menu
         loaded={!!projects}
@@ -660,6 +670,7 @@ function App() {
           projects={projects}
           choice={choice}
           choose={choose}
+          only={projects.find((p) => p.id === onlyOn(page))}
           search={() => showPalette(true)}
           create={startReport}
           creates={creates}
@@ -667,6 +678,7 @@ function App() {
       ) : (
         <header className="topbar" />
       )}
+      <MayBeOld {...keep} />
       <Main keys={keysOf} covered={nav.beside.length > 0}>
         {/* Watched folders poll on every page, and show on Projects. */}
         {!demo && !discovering && !preferences && (
@@ -674,60 +686,51 @@ function App() {
             <Watch open={showDiscovery} />
           </div>
         )}
-        {failed && (!projects || page.kind === "inbox") && (
+        {!projects && keep.failed && (
           <p role="alert">
             Hub couldn't open your projects. Quit Hub and start it again. If that doesn't help,
             check that you have the latest version and some free disk space.
           </p>
         )}
         {!projects ? (
-          !failed && <p>Loading your projects…</p>
+          !keep.failed && <p>Loading your projects…</p>
         ) : page.kind === "project" ? (
           current ? (
             <Changes.Provider value={changes}>
-              <ProjectPage
+              <ProjectDetails
                 key={page.id}
+                project={current}
                 page={page}
                 nav={nav}
                 path={projectPath}
-                needs={nowData.needs}
-                triage={nowData.triage}
-                left={nowData.left}
-                late={nowData.late}
+                waits={amount(nowData.needs.filter((r) => r.projectId === current.id))}
                 now={tick}
-                openNeed={(row) => openInbox(row.id, row.projectId)}
-                openLeft={({ project, request }) => openRequest(project, request.id)}
-                openTriage={(row) => (row ? openInbox(row.id, current.id) : openTriage(current.id))}
-                openItem={(item) => openItem(current, item)}
-                openNeeds={() => {
-                  include(current.id);
-                  nav.go({ kind: "inbox" });
-                }}
-                projects={projects}
                 sync={
-                  // Asked every four seconds, so half a minute without an answer is not chance.
+                  // Asked every second, so half a minute without an answer is not chance.
                   bridge
                     ? {
                         at: activity.at,
                         stale:
-                          failed ||
+                          !!keep.old ||
                           activity.error ||
                           (!!activity.asked && tick - activity.asked > 30_000),
                       }
                     : undefined
                 }
-                agentWork={agentWork}
-                showAgentWork={showAgentWork}
                 agents={() => nav.go({ kind: "agents", projectId: current.id, view: "access" })}
                 promotion={entries?.find((e) => e.projectId === current.id)}
                 openIdea={openIdea}
                 openWorkflow={(id) => showPlanning({ id })}
-                openPicture={() => openPicture(current.id)}
-                project={current}
-                update={put}
+                openItem={(item) => openItem(current, item)}
+                openPicture={() => openProject(current)}
+                openIssues={() => openIssues(current, "list", true)}
+                openMessages={() => nav.go({ kind: "messages", of: current.id })}
+                openWaits={() => nav.go({ kind: "inbox", of: current.id })}
+                needs={nowData.needs}
+                openNeed={(id) => openInbox(id)}
+                openProposal={(id) => openInbox(triageId(current, id))}
                 edit={() => setEditing("current")}
-                report={startReport}
-                access={activity.state}
+                update={put}
               />
             </Changes.Provider>
           ) : (
@@ -738,16 +741,19 @@ function App() {
           )
         ) : page.kind === "issues" ? (
           <Issues
+            key={about?.id ?? ""}
             state={issues}
-            choice={choice}
-            showAll={showAll}
+            choice={shows}
+            showAll={about ? undefined : showAll}
             projects={projects}
-            refresh={adopt}
-            open={openProject}
             beside={nav.beside.at(-1)}
             openItem={openItem}
             agentWork={agentWork}
             showAgentWork={showAgentWork}
+            moves={moves}
+            update={put}
+            holds={holds}
+            now={tick}
             picture={{
               entries,
               needs: nowData.needs,
@@ -760,7 +766,23 @@ function App() {
               added: (project, id) => reported({ project, id }, "idea"),
               addedFree: keptFree,
             }}
-            crumbs={plain("Issues")}
+            crumbs={
+              about ? (
+                <Crumbs path={projectPath} current={about.title} {...goBack}>
+                  <button
+                    type="button"
+                    className="text-link"
+                    aria-label={`Details of ${about.title}`}
+                    data-nav={`details:${about.id}`}
+                    onClick={() => openDetails(about)}
+                  >
+                    Details
+                  </button>
+                </Crumbs>
+              ) : (
+                plain("Issues")
+              )
+            }
           />
         ) : page.kind === "inbox" ? (
           <InboxPage
@@ -772,42 +794,49 @@ function App() {
             drops={inbox.drops}
             sessions={nowData.sessions}
             discussions={discussions}
+            topics={topics}
             left={nowData.left}
+            owners={nowData.owners}
             standard={prefs.review}
             inbox={inbox}
-            choice={choice}
-            showAll={showAll}
+            choice={shows}
+            showAll={showEvery}
             refresh={adopt}
             update={put}
-            open={(p, item) => open(p, item ? "work" : undefined, item)}
+            open={(p, item) => (item ? openItem(p, item) : openDetails(p))}
             openRequirement={openRequirement}
-            openDiscussion={(id, discussion, message) =>
-              nav.go({ kind: "project", id, view: "discussions", discussion, message })
-            }
+            openDiscussion={openTopic}
             openSessions={() => openAgentView("sessions")}
+            needs={nowData.needs}
+            openWorkSessions={(p) => {
+              unfoldSessions(p.id);
+              openDetails(p);
+            }}
             openAgents={() => openMenu("agents")}
             newProject={() => setEditing("new")}
-            keep={(id) => nav.keep({ kind: "inbox", id })}
+            keep={(id) => nav.keep({ ...page, id, again: undefined, start: undefined })}
             start={!!page.start}
             id={page.id}
             again={page.again}
           />
         ) : page.kind === "messages" ? (
-          <>
-            {leftOut(said.left)}
-            <Messages
-              rows={said.rows}
-              waiting={new Set(discussions.map((d) => d.discussion))}
-              loading={messages.loading}
-              failed={messages.failed}
-              again={() => void messages.refresh()}
-              now={tick}
-              crumbs={plain("Messages")}
-              open={({ id, project }) =>
-                nav.go({ kind: "project", id: project.id, view: "discussions", discussion: id })
-              }
-            />
-          </>
+          <Messages
+            key={JSON.stringify(page)}
+            crumbs={plain("Messages")}
+            page={page}
+            projects={projects}
+            choice={shows}
+            showAll={showEvery}
+            topics={topics}
+            waiting={discussions}
+            told={crew.told}
+            grants={activity.state.grants}
+            now={tick}
+            update={put}
+            openItem={openItem}
+            go={nav.go}
+            keep={nav.keep}
+          />
         ) : page.kind === "agents" && !(bridge && page.view) ? (
           <AgentsPage
             crumbs={plain("Agents")}
@@ -827,7 +856,7 @@ function App() {
             open={openItem}
             openRequest={openRequest}
             openInbox={openInbox}
-            openMessages={() => nav.go({ kind: "messages" })}
+            openMessages={(agent) => nav.go({ kind: "messages", agent })}
             openSettings={openAgentView}
             keep={(id) => nav.keep({ kind: "agents", id })}
             id={page.id}
@@ -867,7 +896,8 @@ function App() {
                 go={(view) => nav.go({ ...page, view })}
                 openLinked={(link) => {
                   const p = projects.find((item) => item.id === link.projectId);
-                  if (p) open(p, link.itemId ? "work" : undefined, link.itemId);
+                  if (p && link.itemId) openItem(p, link.itemId);
+                  else if (p) openDetails(p);
                 }}
                 createProject={(session) => {
                   setFromSession(session);
@@ -877,25 +907,26 @@ function App() {
             </Harness.Provider>
           </>
         ) : (
-          <>
-            {leftOut({ others: portfolio.left, none: 0 })}
-            <Portfolio
-              state={portfolio}
-              projects={projects}
-              failed={failed}
-              plans={!!entries}
-              crumbs={plain("Projects")}
-              input={input}
-              open={openProject}
-              put={put}
-              suggest={suggest}
-              newProject={() => setEditing("new")}
-              discover={() => showDiscovery(true)}
-              picture={() => openPicture()}
-              workflows={() => showPlanning({})}
-              revisits={() => showQueue(true)}
-            />
-          </>
+          <Projects
+            state={cards}
+            projects={projects}
+            choice={choice}
+            entries={entries}
+            needs={nowData.needs}
+            triage={nowData.triage}
+            agents={agentsAt}
+            now={tick}
+            crumbs={plain("Projects")}
+            showAll={showAll}
+            input={input}
+            open={openProject}
+            count={openCount}
+            details={openDetails}
+            openIdea={openIdea}
+            newProject={() => setEditing("new")}
+            find={() => showDiscovery(true)}
+            put={put}
+          />
         )}
       </Main>
       {projects && (
@@ -904,11 +935,15 @@ function App() {
           nav={nav}
           keys={keysOf}
           changes={changes}
+          topics={topics}
           put={put}
           needs={nowData.needs}
-          openNeed={(row) => openInbox(row.id, row.projectId)}
+          openNeed={(row) => openInbox(row.id)}
           openProject={openProject}
-          over={page.kind === "issues" && issues.view === "picture"}
+          openDetails={openDetails}
+          openTopic={openTopic}
+          over={page.kind === "issues" && (issues.view === "picture" || issues.view === "board")}
+          covers={issues.view === "picture" ? "list" : issues.view}
           idea={(id) =>
             entries?.some((e) => e.requestId === id && e.action.type === "idea") && (
               <LooseIdea
@@ -935,6 +970,7 @@ function App() {
           agentWork={agentWork}
           close={() => showPalette(false)}
           openProject={openProject}
+          openDetails={openDetails}
           openItem={openItem}
           searchDocs={findDocs}
           openDoc={openDoc}
@@ -969,7 +1005,7 @@ function App() {
           projects={projects}
           saved={(p, updated) => {
             adopt(updated);
-            portfolio.reset();
+            cards.reset();
             setConfig(p);
           }}
           close={() => showSettings(false)}
@@ -986,9 +1022,9 @@ function App() {
           watched={typeof discovering === "string" ? discovering : undefined}
           close={() => showDiscovery(false)}
           add={(project) => {
-            portfolio.reset();
-            include(project.id);
-            setProjects((old) => [project, ...(old ?? [])]);
+            cards.made(project, choice);
+            // It can be here already, from a read since it was saved.
+            setProjects((old) => [project, ...(old ?? []).filter((p) => p.id !== project.id)]);
           }}
         />
       )}
@@ -1007,7 +1043,10 @@ function App() {
           projects={projects}
           entries={entries ?? []}
           // The demo has no agents, and never hears who is there.
-          places={{ standard: prefs.review, there: demo ? [] : activity.there }}
+          places={{
+            standard: { review: prefs.review, now: tick },
+            there: demo ? [] : activity.there,
+          }}
           sendsFor={sendsFor}
           plan={plan}
           close={() => report(undefined)}
@@ -1024,7 +1063,7 @@ function App() {
           projects={projects}
           open={(p) => {
             showQueue(false);
-            open(p);
+            openDetails(p);
           }}
           close={() => showQueue(false)}
           refresh={adopt}
@@ -1054,8 +1093,7 @@ function App() {
             setProjects((old) =>
               freshest([p, ...(old ?? []).filter((item) => item.id !== p.id)], old),
             );
-            portfolio.reset();
-            include(p.id);
+            if (editing === "new") cards.made(p, choice);
             setEditing(false);
           }}
         />

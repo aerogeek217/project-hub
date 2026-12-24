@@ -1,7 +1,15 @@
 import { expect, test } from "vitest";
 import type { AccessState } from "../packages/contracts/clients";
+import { defaults } from "../packages/contracts/preferences";
+import type { Item } from "../packages/contracts/work";
 import { type AgentAccess, agentsView } from "../packages/core/agentsPage";
-import { type AgentsShown, agentsFrom, seenOf, showsAtOnce } from "../packages/core/agentsStill";
+import {
+  type AgentsShown,
+  aboutNow,
+  agentsFrom,
+  seenOf,
+  showsAtOnce,
+} from "../packages/core/agentsStill";
 import type { CrewInput } from "../packages/core/crew";
 import { type AgentsHub, agentsHub } from "./fixtures/agents-hub";
 
@@ -62,6 +70,34 @@ test("only what moves something in what shows is new", () => {
   expect([differs(overview()), differs(overview({ giving: true }))]).toEqual([false, true]);
   hub.synth.give(hub.ids.click, "Tester", 0, "Planner");
   expect(differs(overview())).toBe(true);
+});
+
+test("every row keeps its place, and says what has become of it (B141, W21)", () => {
+  const hub = agentsHub(at);
+  const { stages } = defaults();
+  const sun = hub.orbit.issue("Light the sun");
+  const check = hub.orbit.send(sun, "Tester", -4);
+  const had = from(hub).about();
+  const now = () => {
+    const is = from(hub);
+    return aboutNow(had, { ...is, stages, projects: is.chosen });
+  };
+  const says = ({ item, left }: { item?: Item; left?: string }) => [item?.title, left];
+  const [first, ...rest] = had.next;
+  expect(first && says(first)).toEqual(["The page opens at the bottom", undefined]);
+  expect(had.finished.map(says)[0]).toEqual(["Light the sun", undefined]);
+  hub.notes.takes(first?.item.id ?? "", "Fixer", 0);
+  hub.synth.act({ type: "create", fields: { kind: "Issue", title: "Something else" } }, 0);
+  hub.orbit.act({ type: "return", id: sun, request: check, note: "Too dim" }, 0);
+  expect(now().next.map(says)).toEqual([
+    ["The page opens at the bottom", "Fixer has started on it"],
+    ...rest.map(says),
+  ]);
+  expect(now().finished.map(says)[0]).toEqual(["Light the sun", "Moved to Doing"]);
+  // A project that is gone takes its issues with it.
+  const is = from(hub);
+  const none = aboutNow(had, { ...is, stages, projects: [] });
+  expect(none.next[0]).toMatchObject({ gone: true, left: "This issue isn't in Hub any more" });
 });
 
 test("a line that opens in place counts only while it is open, but always when it comes", () => {

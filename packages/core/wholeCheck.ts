@@ -498,17 +498,9 @@ export function checksLeft(p: Project, item: string): RequirementView[] {
       view.work.every((id) => over(id) || view.byAgent.includes(id)),
   );
 }
-/** That for the owner, before they approve the piece. */
-export function lastPieceWords(p: Project, item: string) {
-  const views = checksLeft(p, item);
-  if (!views.length) return undefined;
-  const needs = listed(views.map((view) => needName(p, view)));
-  const still = views.length === 1 ? `${needs} still needs` : "they still need";
-  return `This may be the last issue for ${needs}. If you approve it, ${still} your check.`;
-}
 /**
- * And once they have: what still needs their check, or waits for work an agent added, with the
- * one to open first (B63).
+ * That for the owner once they have approved the piece: what still needs their check, or waits for
+ * work an agent added, with the one to open first (B63).
  */
 export function acceptedLast(p: Project, item: string) {
   const views = checksLeft(p, item);

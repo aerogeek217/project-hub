@@ -55,7 +55,6 @@ import {
 } from "../packages/core/githubKey";
 import { list } from "../packages/core/index";
 import {
-  checkLine,
   checkVerdict,
   checkWords,
   problemWords,
@@ -75,6 +74,7 @@ import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { saveBackup } from "../packages/sqlite/recovery";
 import { apiPull, fakeGitHub, fakeKey, run, shaOf, workflowRun } from "./fixtures/github";
+import { toldOf } from "./fixtures/pull-words";
 import { bench, hour, link, minute, noon, pocket, repo } from "./fixtures/pulls";
 
 /* B67, step 6: private repositories, read with the owner's key. Synthetic keys, a fake GitHub that
@@ -159,12 +159,12 @@ const actions = (runs: Runs, more: { jobs?: Map<number, unknown>; total?: number
 
 test("only a run that ended in success counts as passed, by its own word", () => {
   const good = [workflowRun(1), workflowRun(2)];
-  expect(checkLine(actions(good))).toBe("Actions passed (2)");
-  expect(checkLine(actions([...good, workflowRun(3, "skipped")]))).toBe(
+  expect(toldOf(actions(good))).toBe("Actions passed (2)");
+  expect(toldOf(actions([...good, workflowRun(3, "skipped")]))).toBe(
     "Actions passed (2), 1 skipped",
   );
-  expect(checkLine(actions([workflowRun(1, "neutral")]))).toBe("Nothing passed, 1 neutral");
-  expect(checkLine(actions([]))).toBe("No Actions have run");
+  expect(toldOf(actions([workflowRun(1, "neutral")]))).toBe("Nothing passed, 1 neutral");
+  expect(toldOf(actions([]))).toBe("No Actions have run");
   for (const [word, how] of [
     ["failure", "failed"],
     ["startup_failure", "failed"],
@@ -178,7 +178,7 @@ test("only a run that ended in success counts as passed, by its own word", () =>
     expect(checks).toMatchObject({ passed: 2, failing: [{ name: "Workflow 3", how }] });
   }
   for (const status of ["queued", "in_progress", "waiting", "requested", "pending"])
-    expect(checkLine(actions([...good, workflowRun(3, null, { status })]))).toBe(
+    expect(toldOf(actions([...good, workflowRun(3, null, { status })]))).toBe(
       "Actions are still running",
     );
   // A word Hub does not know, or none at all.
@@ -189,14 +189,14 @@ test("only a run that ended in success counts as passed, by its own word", () =>
     workflowRun(3, "success", { status: "success" }),
     { ...workflowRun(3), status: null as never },
   ])
-    expect(checkLine(actions([...good, odd]))).toBe("Hub hasn't read all the checks");
+    expect(toldOf(actions([...good, odd]))).toBe("Hub hasn't read all the checks");
 });
 
 test("a newer run of a workflow replaces an older one, and nothing else is hidden", () => {
   const ci = (id: number, conclusion: string | null, more: object = {}) =>
     workflowRun(id, conclusion, { workflow_id: 7, name: "CI", run_number: id, ...more });
   const both = (a: Runs[number], b: Runs[number]) => {
-    const lines = [actions([a, b]), actions([b, a])].map(checkLine);
+    const lines = [actions([a, b]), actions([b, a])].map(toldOf);
     // In whichever order GitHub lists them.
     expect(lines[0]).toBe(lines[1]);
     return lines[0];
@@ -233,7 +233,7 @@ test("a failed run takes the name of the job that failed, and counts once", () =
       ],
     ]);
   const line = (map: Map<number, unknown>) =>
-    checkLine(actions([workflowRun(1), failed], { jobs: map }));
+    toldOf(actions([workflowRun(1), failed], { jobs: map }));
   expect(line(jobs(run("lint"), run("verify (macos-latest)", "failure")))).toBe(
     "Actions failed (1): “verify (macos-latest)”",
   );
@@ -255,8 +255,8 @@ test("a failed run takes the name of the job that failed, and counts once", () =
     expect(line(map)).toBe("Actions failed (1): “Verify”");
   // Jobs never make a failed run pass, nor a passed one fail.
   const passed = new Map([[1, { jobs: [{ run_id: 1, head_sha: sha, ...run("x", "failure") }] }]]);
-  expect(checkLine(actions([workflowRun(1)], { jobs: passed }))).toBe("Actions passed (1)");
-  expect(checkLine(actions([{ ...failed, name: null as never }]))).toBe(
+  expect(toldOf(actions([workflowRun(1)], { jobs: passed }))).toBe("Actions passed (1)");
+  expect(toldOf(actions([{ ...failed, name: null as never }]))).toBe(
     "Actions failed (1): “No name”",
   );
 });
@@ -269,7 +269,7 @@ test("half of what a key can read never says passed, and never says Checks passe
     total_count: 1,
     statuses: [{ context: "ci", state: "success" }],
   };
-  const say = (answers: object) => checkLine(readActions(sha, answers, noon));
+  const say = (answers: object) => toldOf(readActions(sha, answers, noon));
   expect(say({ runs, status })).toBe("Actions and commit statuses passed (2)");
   for (const half of [
     { runs },
@@ -298,7 +298,7 @@ test("half of what a key can read never says passed, and never says Checks passe
       const checks = actions([workflowRun(1, a), workflowRun(2, b)]) as PullChecks;
       expect(pullChecks.parse(checks)).toEqual(checks);
       expect(checkWords(checks).text).not.toMatch(/^Checks/);
-      expect(/ passed \(2\)$/.test(checkLine(checks))).toBe(a === "success" && b === "success");
+      expect(/ passed \(2\)$/.test(toldOf(checks))).toBe(a === "success" && b === "success");
       if (a !== "success" && b !== "success") expect(checkVerdict(checks)).not.toBe("passed");
     }
   expect(pullWords.others).toBe("Checks from other apps aren't shown.");
@@ -322,7 +322,7 @@ function reading() {
     return {
       ...got,
       calls: [...hub.calls],
-      lines: got.saved.pulls.map((p) => checkLine(p.checks)),
+      lines: got.saved.pulls.map((p) => toldOf(p.checks)),
     };
   };
   return { ...b, hub, read };
@@ -1604,7 +1604,7 @@ test("a skipped run, or one of another branch, never hides a failure", () => {
   const ci = (id: number, conclusion: string | null, more: object = {}) =>
     workflowRun(id, conclusion, { workflow_id: 7, name: "CI", ...more });
   const said = (...runs: Runs) => {
-    const lines = [actions(runs), actions([...runs].reverse())].map(checkLine);
+    const lines = [actions(runs), actions([...runs].reverse())].map(toldOf);
     expect(lines[0]).toBe(lines[1]);
     return lines[0];
   };

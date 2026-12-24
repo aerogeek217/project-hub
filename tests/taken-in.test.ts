@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { project } from "../packages/contracts";
+import { defaults } from "../packages/contracts/preferences";
 import type { Item, WorkInput } from "../packages/contracts/work";
 import { details } from "../packages/core";
 import { comesNext } from "../packages/core/agentsPage";
@@ -12,24 +13,24 @@ import { closingHandoff } from "../packages/core/closing";
 import { contextPages } from "../packages/core/context";
 import { queueFor, readyToDispatch } from "../packages/core/control";
 import { bucket, focus } from "../packages/core/focus";
+import { partsOf } from "../packages/core/issuePanel";
+import { firstSort, issueList, noFilters, openCount } from "../packages/core/issuesPage";
 import { areaChoices, itemLine } from "../packages/core/levelPage";
 import { checkComes, levelSays, levelWords, planOn } from "../packages/core/levels";
-import { needsYou, projectLines } from "../packages/core/now";
+import { needsYou } from "../packages/core/now";
 import { planCovers, startLine } from "../packages/core/planPage";
 import { planAsk, planChoice, planWords } from "../packages/core/plans";
-import { areaRows, ownerTasksOf } from "../packages/core/project";
 import { concernLost } from "../packages/core/requests";
 import { linkedRows, linkFinds, requirementRows } from "../packages/core/requirementPage";
 import { lastPieceOf } from "../packages/core/requirements";
-import { facts } from "../packages/core/rollup";
 import { sessionBoard } from "../packages/core/sessionBoard";
-import { openWork, paletteSearch } from "../packages/core/shell";
-import { portfolioRow } from "../packages/core/table";
+import { paletteSearch } from "../packages/core/shell";
 import { takenIn, waitsInTriage } from "../packages/core/tiers";
-import { triageRows } from "../packages/core/triagePage";
+import { awayWords, triageRows } from "../packages/core/triagePage";
 import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { crewRow } from "./fixtures/crew";
+import { goesBy } from "./fixtures/levels";
 import { asBuilder, asCoordinator, bench, issue, now, refusal } from "./fixtures/requirements";
 
 /*
@@ -117,9 +118,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
   sort(b, ids);
   const { p } = b.state;
   const { items } = workspace(p);
-  const f = focus(p, rank, now);
-  const [audio] = f.areas;
-  const row = portfolioRow(p, { now, rank });
+  const f = focus(p, rank);
 
   // The two questions themselves, and where an item goes by its state, whatever its lane.
   expect(which(ids, (id) => takenIn(b.item(id)))).toEqual(planned);
@@ -132,25 +131,16 @@ test("only what the owner took in counts as planned, and what is parked stays in
     parked: "ideas",
   });
 
-  // Counts: All work, Portfolio, the areas, the bar and the line on Now.
-  expect(openWork(p)).toBe(2);
-  expect(row).toMatchObject({ open: 2, waiting: 0, next: { text: "Knob none" } });
-  expect(audio?.counts).toEqual({ ideas: 2, planned: 2, inWork: 0, done: 0 });
-  expect(facts(p).top).toEqual({ done: 0, total: 2 });
-  const line = { now, rank, completed: () => false, needs: [], moving: [] };
-  expect(projectLines([p], line)).toMatchObject([{ total: 2, next: { text: "Knob none" } }]);
-
-  // Lists: what is next, what is offered to agents, and what an area shows.
+  // The count of open issues, what is next, what is offered to agents, and what an epic has.
+  expect(openCount(p)).toBe(2);
   expect(among(ids, f.nextUp)).toEqual(planned);
-  expect(among(ids, f.ideas)).toEqual(["parked"]);
-  const waits = triageRows([p], { standard: undefined, there: undefined });
+  const waits = triageRows([p], { standard: goesBy(), there: undefined });
   expect(
     among(
       ids,
       waits.flatMap((row) => (row.kind === "entry" ? [row.item] : [])),
     ),
   ).toEqual(["open"]);
-  expect(f.total).toBe(4);
   const ready = readyToDispatch([p], rank, now.getTime());
   expect(
     among(
@@ -158,9 +148,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
       ready.map((r) => r.item),
     ),
   ).toEqual(planned);
-  const [chips] = areaRows(f.areas, items);
-  expect(among(ids, chips?.chips.map((c) => c.item) ?? [])).toEqual(planned);
-  expect(among(ids, ownerTasksOf(p, b.item(area)))).toEqual(planned);
+  expect(among(ids, partsOf(p, b.item(area)).issues)).toEqual(planned);
   expect(
     among(
       ids,
@@ -185,7 +173,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
   const rows = linkedRows(p, view);
   expect(each(ids, (id) => rows.find((r) => r.item.id === id)?.text)).toEqual({
     none: "To do",
-    open: "New",
+    open: "Not sorted yet",
     accepted: "To do",
     dismissed: "Dropped",
     parked: "Kept for later",
@@ -203,7 +191,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
 
   // Who may close it is told of planned work alone.
   b.move(ids.accepted, { stage: "To do" });
-  expect(which(ids, (id) => itemLine(b.state.p, b.item(id), items, undefined))).toEqual(planned);
+  expect(which(ids, (id) => itemLine(b.state.p, b.item(id), items, goesBy()))).toEqual(planned);
 });
 
 test("what holds up work nobody has taken in is no news, nor that it is gone (B64)", () => {
@@ -211,11 +199,7 @@ test("what holds up work nobody has taken in is no news, nor that it is gone (B6
   const first = b.act(issue("Trim the oscillator"));
   const ids = five(b, (title) => issue(title, { lane: "Next", dependencies: [first] }));
   sort(b, ids);
-  const row = portfolioRow(b.state.p, { now, rank });
-  expect(named(row.blocked.map((i) => i.title).join())).toEqual(planned);
-  expect(row).toMatchObject({ open: 3, attention: ["blocked"] });
-  // Plan counts the same as Portfolio: neither what waits in triage nor what is parked.
-  expect(focus(b.state.p, rank, now).areas[0]?.blocked).toBe(2);
+  expect(openCount(b.state.p)).toBe(3);
   const ready = () => alertsOf(b.state.p, now, undefined).filter((a) => a.kind === "ready");
   expect(ready()).toEqual([]);
   b.move(first, { stage: "Done" });
@@ -377,7 +361,7 @@ test("where the owner approves plans, only what they took in has one or is cover
   const ids = five(b, (title) => issue(title, { kind: "Subtask", parent: above }));
   sort(b, ids);
   const items = () => workspace(b.state.p).items;
-  const state = (id: string) => planOn(b.state.p, b.item(id), items(), undefined)?.state;
+  const state = (id: string) => planOn(b.state.p, b.item(id), items(), goesBy())?.state;
   const needed = { none: "needed", accepted: "needed" };
   expect(each(ids, state)).toEqual({
     ...needed,
@@ -385,9 +369,9 @@ test("where the owner approves plans, only what they took in has one or is cover
     dismissed: undefined,
     parked: undefined,
   });
-  expect(which(ids, (id) => startLine(b.state.p, b.item(id), items(), undefined))).toEqual(planned);
+  expect(which(ids, (id) => startLine(b.state.p, b.item(id), items(), goesBy()))).toEqual(planned);
   const reader = { agent: "Builder", client: asBuilder.client, full: true, now: now.getTime() };
-  const told = (id: string) => levelSays(b.state.p, b.item(id), items(), undefined, reader);
+  const told = (id: string) => levelSays(b.state.p, b.item(id), items(), goesBy(), reader);
   expect(told(ids.parked)).toBe(told(ids.open));
   expect(told(ids.parked)).toContain("Only the owner takes in work here");
 
@@ -465,7 +449,7 @@ test("nobody hears of a problem or sees a fix through work that is parked or was
   // A bug closes with its fix only when a check of the work it was found in is still to come.
   sort(b, ids);
   const comes = (id: string) =>
-    checkComes(b.state.p, b.item(id), workspace(b.state.p).items, undefined);
+    checkComes(b.state.p, b.item(id), workspace(b.state.p).items, goesBy());
   expect(which(bugs, comes)).toEqual(["none", "open", "accepted"]);
 });
 
@@ -506,26 +490,44 @@ test("only an epic that was taken in is an area to set how much is checked, or a
   ).toEqual(planned);
 });
 
-test("a card in All work says what is in triage, parked or dropped (B64)", async () => {
+test("the list of issues says what is new, kept for later or dropped (B64, B133)", async () => {
   // The page reads the window as it loads.
   vi.stubGlobal("location", { protocol: "file:" });
   vi.stubGlobal("window", {});
-  const { Workspace } = await import("../apps/web/Workspace");
+  const { IssueList } = await import("../apps/web/IssueList");
   const b = bench();
   const ids = five(b, (title) => issue(title));
   sort(b, ids);
-  const props = { project: b.state.p, update: () => {}, initial: "Work" } as const;
-  const cards = renderToStaticMarkup(createElement(Workspace, props)).split('class="ticket"');
-  const says = (s: State) => {
-    const card = cards.find((one) => one.includes(`Knob ${s}`)) ?? "";
-    return /<em>([^<]+)/.exec(card)?.[1];
+  const { p } = b.state;
+  const list = issueList(
+    {
+      ...{ projects: [p], choice: new Set<string>(), steps: false, today: "2026-01-01" },
+      filters: { ...noFilters, type: "all", status: "any" },
+      stages: defaults().stages,
+      priorities: defaults().priorities,
+    },
+    firstSort,
+  );
+  const props = {
+    ...{ rows: list.rows, most: 50, sort: firstSort, now: now.getTime(), today: "2026-01-01" },
+    ...{ more: () => {}, setSort: () => {}, isOpen: () => false, open: () => {} },
+    several: false,
+    box: { current: null },
+    asks: new Map(),
   };
+  const rows = renderToStaticMarkup(createElement(IssueList, props)).split("<tr").slice(2);
+  const says = (s: State) => {
+    const row = rows.find((one) => one.includes(`Knob ${s}`)) ?? "";
+    return /class="issue-state"[^>]*>([^<]+)/.exec(row)?.[1];
+  };
+  const away = (s: State) => awayWords(workspace(p).items.get(ids[s]) as Item);
   expect(Object.fromEntries(states.map((s) => [s, says(s)]))).toEqual({
-    none: undefined,
-    open: "New",
-    accepted: undefined,
+    none: "To do",
+    open: away("open"),
+    accepted: "To do",
     dismissed: "Dropped",
-    parked: "Kept for later",
+    parked: away("parked"),
   });
-  expect(cards).toHaveLength(6);
+  expect(new Set(states.map(says)).size).toBe(4);
+  expect(rows).toHaveLength(5);
 });

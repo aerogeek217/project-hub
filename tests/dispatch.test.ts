@@ -12,9 +12,9 @@ import {
   readyToDispatch,
   refusalText,
 } from "../packages/core/control";
+import { holdText } from "../packages/core/focus";
 import type { SessionRow } from "../packages/core/harness";
 import { itemKeys } from "../packages/core/keys";
-import { portfolioRow } from "../packages/core/table";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
@@ -178,16 +178,13 @@ test("work waiting for a decision is never offered as next or for take over (B60
     });
     // It is To do in Now with nobody on it, first in order, and still not offered.
     expect(readyToDispatch([fresh(p)], rank).map((r) => r.item.id)).toEqual([second]);
-    const next = () => portfolioRow(fresh(p), { now: new Date(), rank }).next;
-    expect(next()).toMatchObject({ itemId: second });
-    expect(next()).not.toHaveProperty("held");
-    // With nothing else left it shows, marked as waiting on you.
     act(p, { type: "edit", id: second, fields: { ...fieldsOf(item(p, second)), stage: "Done" } });
-    expect(next()).toMatchObject({ itemId: first, held: true, waits: true });
-    // The owner's own hold is marked as held alone, and keeps its usual words.
+    expect(readyToDispatch([fresh(p)], rank)).toEqual([]);
+    // It says that it waits on you. The owner's own hold says only that, and keeps its usual words.
+    expect(holdText(item(p, first))).toEqual({ text: "Waiting for your answer", wait: true });
     act(p, { type: "hold", id: first, reason: "After the show" });
-    expect(next()).toMatchObject({ itemId: first, held: true });
-    expect(next()).not.toHaveProperty("waits");
+    expect(holdText(item(p, first))).toEqual({ text: "On hold", wait: false });
+    expect(readyToDispatch([fresh(p)], rank)).toEqual([]);
     expect(refusalText(fresh(p), first, "held")).toBeUndefined();
   } finally {
     db.close();

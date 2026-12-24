@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import type { KeyboardEvent, ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import {
   groupWords,
   type InboxOrder,
@@ -10,8 +11,10 @@ import {
   partOf,
 } from "../../packages/core/inboxPage";
 import type { EntryRow, GroupRow } from "../../packages/core/triagePage";
+import { useKept } from "./DiscussionForm";
 import { ProjectDot } from "./TopBar";
 import { age } from "./time";
+import { useKeepsPlace } from "./useKeepsPlace";
 
 /**
  * The list of the Inbox (B126, W22): what waits, what stops an agent first. What is only worth a
@@ -57,11 +60,17 @@ type ListProps = {
   /** The folded parts that are open. */
   looking: readonly InboxPart[];
   look: (part: InboxPart, on: boolean) => void;
+  /** What stands above the rows. */
+  above: ReactNode;
   /** What a filter leaves out, with the way to it. */
   rest: ReactNode;
 };
 export function InboxList(props: ListProps) {
-  const { crumbs, view, all, words, kind, setKind, order, setOrder, looking, look, rest } = props;
+  const { crumbs, view, all, words, kind, setKind, order, setOrder, looking, look, above, rest } =
+    props;
+  const box = useRef<HTMLDivElement>(null);
+  // Rows come above others, and so does what came of a work session. The one they are on stays.
+  useKeepsPlace(box, `${kind ?? ""}/${order}`);
   return (
     <div className="ip-list">
       <div className="ip-list-head">
@@ -92,7 +101,8 @@ export function InboxList(props: ListProps) {
           </select>
         </div>
       </div>
-      <div className="ip-rows">
+      <div className="ip-rows ip-keeps" ref={box}>
+        {above}
         {view.groups.map(
           ({ id, rows, count }) =>
             partOf({ id }) === "waits" && (
@@ -126,7 +136,49 @@ export function InboxList(props: ListProps) {
   );
 }
 
-function Rows({ label, rows, ...props }: ListProps & { label: string; rows: InboxRow[] }) {
+/** How many rows a part shows at first, and how many more each time. */
+const rowsShown = 50;
+type RowsProps = ListProps & { label: string; rows: readonly InboxRow[] };
+function Rows({ rows, ...props }: RowsProps) {
+  const { label, current, kind, order } = props;
+  const [shows, show] = useKept(`${label}:shows`, rowsShown);
+  const box = useRef<HTMLDivElement>(null);
+  const isIn = ({ id, opens }: InboxRow) =>
+    id === current || (opens.pane === "group" && opens.row.entries.some((e) => e.id === current));
+  // One that comes above others takes none away at the end, for as long as the list is the same one.
+  const last = useRef<{ list: string; id: string | undefined }>(undefined);
+  const list = `${kind ?? ""}/${order}`;
+  const had = last.current?.list === list ? last.current.id : undefined;
+  // Always some after the open one, so the keys and the arrows go on past the last.
+  const drawn = Math.max(
+    shows,
+    rows.findIndex(isIn) + 20,
+    had === undefined ? 0 : rows.findIndex(({ id }) => id === had) + 1,
+  );
+  useLayoutEffect(() => {
+    last.current = { list, id: rows.length > drawn ? rows[drawn - 1]?.id : undefined };
+  });
+  function more() {
+    flushSync(() => show(drawn + rowsShown));
+    // On the first new one, but not on its button, which would open it.
+    const next = box.current?.querySelector<HTMLElement>(`:scope>ul>li:nth-child(${drawn + 1})`);
+    if (!next) return;
+    next.tabIndex = -1;
+    next.focus();
+  }
+  return (
+    <div ref={box}>
+      <RowList {...props} rows={rows.slice(0, drawn)} />
+      {rows.length > drawn && (
+        <button type="button" className="soft issue-more" onClick={more}>
+          Show {Math.min(rows.length - drawn, rowsShown)} more
+        </button>
+      )}
+    </div>
+  );
+}
+
+function RowList({ label, rows, ...props }: RowsProps) {
   const { unfolded, unfold, many, current, keys } = props;
   return (
     <ul aria-labelledby={label}>

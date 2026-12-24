@@ -17,6 +17,7 @@ import {
 import { planAsk, planChoice } from "../packages/core/plans";
 import { type Request, requests } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
+import { goesBy } from "./fixtures/levels";
 import { asBuilder, asCoordinator, bench, issue, now } from "./fixtures/requirements";
 import { said } from "./fixtures/said";
 
@@ -73,11 +74,11 @@ function planning(key?: string) {
       }
     });
   const pane = (request: string, level?: ReviewLevel) => {
-    const words = planPane(b.state.p, read(request), level && { level });
+    const words = planPane(b.state.p, read(request), goesBy(level && { level }));
     if (!words) throw Error("No plan");
     return words;
   };
-  const line = (on = id) => startLine(b.state.p, b.item(on), workspace(b.state.p).items, undefined);
+  const line = (on = id) => startLine(b.state.p, b.item(on), workspace(b.state.p).items, goesBy());
   return { b, id, level, read, send, say, go, no, part, claim, trying, starts, pane, line };
 }
 
@@ -100,7 +101,7 @@ test("a plan's pane says who wants to start on what, and what a go-ahead also co
     wrote: { said: "PS-1, as you wrote it", own: true },
     under: `Under it: PS-2 ${apart("Cut it")}.`,
     also: "Approving it also lets Builder start on PS-2.",
-    until: "No agent starts on this before you've answered.",
+    next: "If you approve, Builder can start on PS-1. You check the result before it's done.",
     afterNo: "No agent starts on PS-1 until you've approved a new plan.",
   });
   // What an agent changes since isn't covered, so it isn't said to be. What they add is.
@@ -130,7 +131,9 @@ test("a bug from a failed check needs no plan, so a go-ahead isn't said to cover
   expect(starts(bug.id)).toBe(true);
   const request = send();
   expect(planCovers(b.state.p, read(request))).toEqual([]);
-  expect(pane(request).until).toBe("No agent starts on this before you've answered.");
+  expect(pane(request).next).toBe(
+    "If you approve, Builder can start on PS-1. You check the result before it's done.",
+  );
 });
 
 test("where the owner checks less by now, a plan says that nobody waits for it (B63)", () => {
@@ -138,18 +141,20 @@ test("where the owner checks less by now, a plan says that nobody waits for it (
   const request = send();
   level("checkpoints");
   expect(pane(request)).toMatchObject({
-    until: "You check less here now, so an agent may start without your answer.",
+    next: "You check less here now, so an agent may start without your answer.",
     afterNo: "You check less here now, so an agent may start all the same.",
   });
   expect(starts()).toBe(true);
   // By the owner's default too, once the project has no level of its own.
   level(null);
-  expect(pane(request, "hands-on").until).toBe("No agent starts on this before you've answered.");
-  expect(pane(request, "delegated").until).toMatch(/^You check less here now/);
+  expect(pane(request, "hands-on").next).toBe(
+    "If you approve, Builder can start on PS-1. You check the result before it's done.",
+  );
+  expect(pane(request, "delegated").next).toMatch(/^You check less here now/);
   // Another question is no plan.
   const ask = { question: "Which op-amp?", options: [], fallback: "The 741" };
   const other = b.act({ type: "ask", id, kind: "decide", decide: ask } as WorkInput, asBuilder);
-  expect(planPane(b.state.p, read(other), undefined)).toBeUndefined();
+  expect(planPane(b.state.p, read(other), goesBy())).toBeUndefined();
   expect(planSettled(b.state.p, read(other))).toBeUndefined();
 });
 
@@ -157,7 +162,7 @@ test("a plan says what else keeps the work from starting, and so does the line o
   const { b, id, read, send, go, trying, starts, pane } = planning();
   const [parts, case_] = ["Order parts", "Print the case"].map((title) => b.act(issue(title)));
   const said = (request: string) => {
-    const until = pane(request).until.match(/After that, PS-1 still waits until (.*)\.$/)?.[1];
+    const until = pane(request).next.match(/start on PS-1 once (.*?)\. You check/)?.[1];
     const saved = planSaved(b.state.p, read(request), planChoice.go);
     expect(saved).toBe(`Builder can start on PS-1${until ? ` once ${until}` : ""}.`);
     // What it says is what the claim does once they say go ahead.
@@ -192,17 +197,19 @@ test("a plan says what else keeps the work from starting, and so does the line o
   );
   held.b.act({ type: "release", id: held.id }, asBuilder);
   held.b.move(held.id, { stage: "To do" });
-  expect(held.pane(held.send()).until).toMatch(
-    / After that, PS-1 still waits until you've answered the question about it\.$/,
+  expect(held.pane(held.send()).next).toMatch(
+    /can start on PS-1 once you've answered the question about it\./,
   );
   // A plan for a piece under it isn't in its way. One for the work above is in the way of that piece.
   const { id: piece, ...other } = planning();
   const sub = other.part("Cut it");
   const below = other.send(sub);
   const above = other.send(piece);
-  expect(other.pane(above).until).toBe("No agent starts on this before you've answered.");
-  expect(other.pane(below).until).toBe(
-    "No agent starts on this before you've answered. After that, PS-2 still waits until you've answered the plan for PS-1.",
+  expect(other.pane(above).next).toBe(
+    "If you approve, Builder can start on PS-1. You check the result before it's done.",
+  );
+  expect(other.pane(below).next).toBe(
+    "If you approve, Builder can start on PS-2 once you've answered the plan for PS-1. You check the result before it's done.",
   );
   other.go(below);
   expect(other.starts(sub)).toBe(false);

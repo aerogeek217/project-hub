@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { IdeaDesk } from "./idea-desk";
-import { goTo, issuesView, ready } from "./nav";
+import { goTo, issuesView, ready, view } from "./nav";
 
 /** When every desk below was last written to. */
 export const at = new Date(2026, 11, 23, 12);
@@ -24,6 +24,11 @@ export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height
     await d.slow;
     return result;
   });
+  await page.exposeFunction("hubSave", async (cmd: unknown) => {
+    const result = d.save(cmd);
+    await d.slow;
+    return result;
+  });
   await page.exposeFunction("hubGrants", () => d.grants());
   await page.exposeFunction("hubSettings", (input?: unknown) => d.settings(input ?? undefined));
   await page.exposeFunction("hubEntries", () => d.entries);
@@ -39,6 +44,7 @@ export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height
         holding: async () => {},
         list: async () => ({ version: 2, projects: await hub.hubProjects?.() }),
         work: (cmd: unknown) => hub.hubWork?.(cmd),
+        save: (cmd: unknown) => hub.hubSave?.(cmd),
         planning: () => hub.hubEntries?.(),
         plan: (cmd: unknown) => hub.hubPlan?.(cmd),
         preferences: (input?: unknown) => hub.hubSettings?.(input),
@@ -64,3 +70,23 @@ export async function hears(page: Page) {
   await page.evaluate(() => (window as unknown as { changed: () => void }).changed());
   await page.clock.runFor(4_000);
 }
+
+/** The pointer leaves the page's own part, so that everything goes where it belongs. */
+export async function leave(page: Page) {
+  await page.mouse.move(4, 4);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
+/** How far the page goes past the window at its side. */
+export const sideways = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+/** Where everything on the page stands, and what it says. */
+/** Where each row and card and each heading stands and how high it is, whatever it says. */
+export const placed = (page: Page) =>
+  view(page)
+    .locator("[data-keeps],h1,h2")
+    .evaluateAll((all) =>
+      all.map((one) => {
+        const { x, y, height } = one.getBoundingClientRect();
+        return [one.tagName, ...[x, y, height].map(Math.round)].join(" ");
+      }),
+    );

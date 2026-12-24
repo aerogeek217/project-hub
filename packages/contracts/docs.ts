@@ -87,7 +87,6 @@ export type DocRefusal = z.infer<typeof docRefusal>;
  * build was not the owner opening Docs, so it was not read.
  */
 export const docState = z.enum([...availability.options, "slow", "synced"]);
-export type DocState = z.infer<typeof docState>;
 
 export const docLocation = z.strictObject({
   locationId: z.uuid(),

@@ -21,11 +21,10 @@
 .studio .plan-step{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr);padding:16px;border-radius:12px;border:1px solid #dce5e0;background:#f7faf8}
 .plan-step legend{padding:0 6px;font-weight:650}
 .studio .gate{display:flex;width:auto;gap:6px}
-.studio .gate input{width:auto;accent-color:#155747}
+.studio .gate input{width:auto;accent-color:#1b6b55}
 .proposal-row{display:grid;gap:12px;grid-template-columns:minmax(0,1fr) 95px auto;align-items:end}
 .proposal-row button{padding:10px 4px;color:#98442b}
 .studio footer{position:sticky;bottom:0;background:white;padding:12px 0;border-top:1px solid #e1e8e3}
-.origin{margin-top:10px}
 .idea-news article{margin:8px 0}
 @media(max-width:700px){
  .studio{padding:0 14px 16px}
@@ -34,11 +33,8 @@
  .proposal-row{grid-template-columns:minmax(0,1fr) 90px}
  .proposal-row button{padding:0;text-align:left}
  .studio .plan-step{padding:10px}
- .bar>.actions{justify-content:flex-start}
  .studio .studio-head{gap:4px}
 }
-.studio .plan-index .actions:has(input[type=checkbox]){display:grid;grid-template-columns:20px minmax(0,1fr);margin:0}
-.studio .plan-index input[type=checkbox]{width:17px;height:17px;accent-color:#155747}
 .studio .single-import footer{position:static}
 .studio.discovery{width:min(1180px,96vw)}
 .attributes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}

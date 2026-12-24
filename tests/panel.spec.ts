@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { agents } from "./fixtures/agents";
 import { openHub } from "./fixtures/hub-page";
+import { openTopic, said, topicRow } from "./fixtures/messages";
 import {
   both,
   command,
@@ -12,8 +13,9 @@ import {
   moreButton,
   moreFields,
   newTask,
+  openPart,
   openProject,
-  projectLink,
+  projectIssues,
   ready,
   status,
   topBar,
@@ -82,14 +84,15 @@ test("an issue opens beside every page, and closing it gives the page back (B127
       "Macro Pad",
       async () => {
         await openProject(page, "Macro Pad");
+        await button(await openPart(page, "Requirements"), /^MP-R1 /).click();
       },
-      () => button(view(page), "MP-1 Map the rotary encoder"),
+      () => button(view(page).getByRole("complementary", { name: "Selected" }), /MP-1/),
       "Map the rotary encoder",
     ],
     [
-      "Macro Pad",
-      () => projectLink(page, "All work"),
-      () => view(page).locator(".ticket", { hasText: "Label the function row" }),
+      "Issues",
+      () => projectIssues(page),
+      () => button(view(page), "Label the function row"),
       "Label the function row",
     ],
   ];
@@ -125,7 +128,7 @@ test("the panel stands beside a list and over other pages, and the page stays in
 }) => {
   await demo(page, 1440);
   await goTo(page, "Issues");
-  const search = view(page).getByRole("searchbox", { name: "Search issues" });
+  const search = view(page).getByRole("searchbox", { name: "Find in issues" });
   await search.fill("the");
   const row = (name: string) => view(page).locator("tbody tr", { hasText: name });
   await button(row("Map the rotary encoder"), "Map the rotary encoder").click();
@@ -161,10 +164,10 @@ test("the panel stands beside a list and over other pages, and the page stays in
   await expect(heading(page)).toHaveText("Map the rotary encoder");
   expect(await box(view(page))).toEqual(before);
   await expect(issue(page)).not.toHaveCSS("box-shadow", "none");
-  // Its project is a page of its own, and Back brings the panel along.
+  // Its project's name leads to the big picture, and Back brings the panel along.
   await button(issue(page), "Open Macro Pad").click();
   await expect(issue(page)).toHaveCount(0);
-  await expect(view(page)).toHaveAccessibleName("Macro Pad");
+  await expect(view(page)).toHaveAccessibleName("Issues");
   await view(page).getByRole("button", { name: "Back", exact: true }).click();
   await expect(view(page)).toHaveAccessibleName("Inbox");
   await expect(heading(page)).toHaveText("Map the rotary encoder");
@@ -176,9 +179,9 @@ test("an issue opened from inside the panel takes its place, with a way back (B1
 }) => {
   await demo(page);
   await openProject(page, "Pocket Synth");
-  await projectLink(page, "All work");
+  await projectIssues(page);
   const add = async (title: string, more?: () => Promise<unknown>) => {
-    await button(view(page), "New item").click();
+    await newTask(page);
     await field(page, "Title").fill(title);
     await more?.();
     await button(issue(page), "Save").click();
@@ -194,7 +197,7 @@ test("an issue opened from inside the panel takes its place, with a way back (B1
   const issues = issue(page).getByRole("region", { name: "Issues (1)" });
   await button(issues, "PS-2 Cutoff knob").click();
   await expect(heading(page)).toHaveText("Cutoff knob");
-  await expect(view(page).locator(".ticket[aria-current=true]")).toHaveText(/Cutoff knob/);
+  await expect(view(page).locator(".pick[aria-current=true]")).toHaveText(/Cutoff knob/);
   // Each step back lands on what led on from there.
   await back(page).click();
   await expect(button(issues, "PS-2 Cutoff knob")).toBeFocused();
@@ -203,7 +206,7 @@ test("an issue opened from inside the panel takes its place, with a way back (B1
   await expect(back(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(issue(page)).toHaveCount(0);
-  await expect(button(view(page), "New item")).toBeFocused();
+  await expect(topBar(page).getByRole("button", { name: "New issue" })).toBeFocused();
 });
 
 test("status, priority, who has it and its epic change in place (B127)", async ({ page }) => {
@@ -271,12 +274,22 @@ test("what waits for the owner says so in the panel and leads to its row (B127)"
   await demo(page);
   await goTo(page, "Issues");
   await find(page, "mp-1");
-  await expect(issue(page)).toContainText("Waiting for your answer");
-  // Why nobody goes on is in view as well, with nothing unfolded.
-  await expect(issue(page).locator("details[open]")).toHaveCount(0);
-  await expect(issue(page)).toContainText(
+  // Once, above the title, in the words of the Inbox, with what stops until then (W26).
+  const asks = issue(page).locator(".panel-asks");
+  await expect(asks.locator("p")).toHaveText([
+    "A question from Builder.",
     "On hold until you answer “What should the encoder control first?”",
+  ]);
+  await expect(issue(page).locator("h2").first()).toHaveAccessibleDescription(
+    "A question from Builder.",
   );
+  await fold(page, "Questions and checks");
+  await expect(issue(page)).not.toContainText(/waiting for you/i);
+  await find(page, "mp-2");
+  await expect(asks).toHaveText("Finished work from Builder to check, with 2 pictures.Check");
+  await expect(await fold(page, "Questions and checks")).toContainText("Approve");
+  await expect(issue(page)).not.toContainText(/waiting for you/i);
+  await find(page, "mp-1");
   await button(issue(page), "Answer").click();
   await expect(issue(page)).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Inbox", exact: true })).toContainText(
@@ -334,13 +347,6 @@ test("what is typed in the panel stays when it closes and when an agent writes (
     expectedRevision: revision,
     action: { type: "ownerCheck", id, on: true },
   });
-  await button(issue(page), "Save").click();
-  await expect(issue(page).getByRole("alert")).toContainText(
-    "Somebody changed this project just now, so nothing was saved.",
-  );
-  await button(issue(page), "Reload").click();
-  await expect(issue(page).getByRole("alert")).toHaveCount(0);
-  await expect(field(page, "Title")).toHaveValue("Filter sweep, slower");
   await button(issue(page), "Save").click();
   await expect(heading(page)).toHaveText("Filter sweep, slower");
   // The other change is still there.
@@ -408,23 +414,20 @@ test("a key in text opens its issue, and nothing else in the text does anything 
   await expect(second).toBeFocused();
   await page.keyboard.press("Escape");
 
-  // The same in Messages, where the row itself still opens the discussion.
-  await goTo(page, "Messages");
-  const row = view(page).getByRole("list", { name: "Messages" }).getByRole("listitem");
-  await expect(row).toContainText("RA-1 and ra-2, but not RA-99");
-  await row.getByRole("button", { name: "ra-2", exact: true }).click();
+  // The same in a topic. In its row they are text, since the row itself is the button.
+  await openTopic(page, /Which case\?/);
+  await expect(topicRow(page, /Which case\?/)).toContainText("RA-1 and ra-2, but not RA-99");
+  await expect(topicRow(page, /Which case\?/).locator("button")).toHaveCount(0);
+  const message = said(page, 1);
+  await expect(message).toContainText(plain ?? "");
+  await expect(message.locator("a, img, iframe, script")).toHaveCount(0);
+  await message.getByRole("button", { name: "ra-2", exact: true }).click();
   await expect(heading(page)).toHaveText("Case");
   await expect(view(page)).toHaveAccessibleName("Messages");
   await page.keyboard.press("Escape");
-  await expect(row.getByRole("button", { name: "ra-2", exact: true })).toBeFocused();
-  await row.getByRole("button", { name: "Which case?" }).click();
-  // And in the discussion.
-  const message = view(page).getByRole("article").first();
-  await expect(message).toContainText(plain ?? "");
-  await expect(message.locator("a, img, iframe, script")).toHaveCount(0);
+  await expect(message.getByRole("button", { name: "ra-2", exact: true })).toBeFocused();
   await message.getByRole("button", { name: "RA-1", exact: true }).first().click();
   await expect(heading(page)).toHaveText("Filter sweep");
-  await expect(view(page)).toHaveAccessibleName("Radio");
 
   // It opened no address, asked nothing and wrote nothing.
   expect(asked.filter((url) => !url.startsWith("http://127.0.0.1"))).toEqual([]);
@@ -530,7 +533,8 @@ test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)"
   await ready(page);
   await find(page, "ra-2");
   const idea = issue(page).getByRole("region", { name: "What would you like to do with this?" });
-  await expect(idea).toContainText(/From App, (just now|\d+ (s|sec|min)).*/);
+  await expect(issue(page).locator(".what-it-is")).toHaveText("An idea from App, not planned yet.");
+  await expect(idea).toContainText(/Added (just now|\d+ (s|sec|min)).*/);
   await expect(issue(page)).toContainText("This is waiting for your coordinator.");
   await expect(idea).toContainText("An issue in an epic");
   await expect(idea.getByLabel("Epic", { exact: true }).locator("option:checked")).toHaveText(

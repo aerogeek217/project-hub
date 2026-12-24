@@ -10,7 +10,7 @@ import {
 } from "react";
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
-import type { Item, ReviewSetting } from "../../packages/contracts/work";
+import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
 import { entrySaid, ofItem, whoDid } from "../../packages/core/activity";
 import { workerName } from "../../packages/core/agentsPage";
@@ -28,9 +28,11 @@ import {
   people,
   personId,
 } from "../../packages/core/issuePanel";
+import { waitsForCheck } from "../../packages/core/issuesBoard";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { heldLine, itemLine } from "../../packages/core/levelPage";
-import { planOn } from "../../packages/core/levels";
+import { planOn, type Standard } from "../../packages/core/levels";
+import { agentWrote } from "../../packages/core/newer";
 import { startLine } from "../../packages/core/planPage";
 import { stageFields } from "../../packages/core/preferences";
 import { agentMark, servedBy, stageText } from "../../packages/core/project";
@@ -49,6 +51,7 @@ import {
   nameOf,
   waitsForWords,
 } from "../../packages/core/triagePage";
+import { checkNext, type Told } from "../../packages/core/whatNext";
 import {
   blockedBy,
   recheck,
@@ -59,23 +62,26 @@ import {
   workspace,
 } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
+import { StopLine, useSeen } from "./asRead";
 import { copyText } from "./copy";
 import { forget, useKept, useKeptForm } from "./DiscussionForm";
-import { ItemDiscussions } from "./Discussions";
-import { Fold } from "./Fold";
+import { checksFold, Fold } from "./Fold";
 import { SessionDetails, useSessionViews } from "./Harness";
 import { IdeaView } from "./IdeaView";
+import { ItemTopics } from "./ItemTopics";
 import { Markdown } from "./Markdown";
 import { BugPictures } from "./Pictures";
 import { StartLine } from "./Plans";
-import { Pulls } from "./Pulls";
+import { Pulls, useOpenPulls } from "./Pulls";
 import { Also, DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
-import { useRefreshHold } from "./refreshHold";
 import { Named, Said } from "./Said";
 import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
 import { EntryStanding } from "./Triage";
 import { lasted } from "./time";
+import { useStands } from "./useNow";
+import type { Topics } from "./useTopics";
+import { NextStep } from "./WhatNext";
 import { Role, roleValue, type Send } from "./WorkForm";
 
 type Props = {
@@ -87,7 +93,20 @@ type Props = {
   select: (id: string) => void;
 };
 /** That it waits for the owner, and the way to where they answer it. */
-export type Asks = { says: string; go: string; open: () => void };
+export type Asks = {
+  /** Which of all it can wait for, to tell a new one. */
+  id: string;
+  /** It is the question that holds the issue. */
+  holds: boolean;
+  /** It is a plan of the issue itself. */
+  plan: boolean;
+  /** What it is, in the words of the Inbox (W26). */
+  is: Told;
+  /** The question itself, or what is on hold until they answer it. */
+  more: string | undefined;
+  go: string;
+  open: () => void;
+};
 const isYou = (who: { kind: string; name: string } | null | undefined) =>
   !!who && workerName(who) === "you";
 /** "Builder is working on this", or that the owner is. */
@@ -158,48 +177,45 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 export function IssueView({
   entry,
   asks,
-  openDiscussion,
+  openTopic,
+  topics,
   ...props
 }: Props & {
   /** Its row in triage, while it waits there. */
   entry: EntryRow | undefined;
-  /** Goes to what it asks the owner in the Inbox. Undefined when it asks nothing. */
+  /** What it asks the owner, which stands above the title. Undefined when it asks nothing. */
   asks: Asks | undefined;
-  openDiscussion: (id: string) => void;
+  openTopic: (id: string) => void;
+  topics: Topics;
 }) {
   const { project, item, now, send, select } = props;
   const { id } = item;
   const prefs = useContext(Config);
+  const standard = { review: prefs.review, now };
   const { items } = workspace(project);
   const { bugs, issues, steps, done } = useMemo(() => partsOf(project, item), [project, item]);
   const sessions = useSessionViews(project.id).filter((view) => view.link.itemId === id);
   const inSession = !!sessionRow(project, id, new Date(now), prefs.review);
   const also = alsoReported(project, [id]);
   const claim = useRef<HTMLDetailsElement>(null);
+  const answers = useAnswerDesk();
   // Nobody has planned it: what becomes of it comes before its fields.
   const idea = !!entry || item.suggestion === "parked";
   const asked =
     awaitingDecision(item) ||
     [...requests(project).values()].some((r) => r.on === id) ||
-    !!startLine(project, item, items, prefs.review);
+    !!startLine(project, item, items, standard);
   function openClaim() {
     if (!claim.current) return;
     claim.current.open = true;
     claim.current.querySelector("summary")?.focus();
   }
-  const facts = <Facts {...props} openClaim={openClaim} />;
+  const toCheck = () => answers.open(project.id, { check: id, label: "Open" });
+  const facts = <Facts {...props} openClaim={openClaim} toCheck={toCheck} />;
   const files = item.resources || item.candidate;
   return (
     <>
-      {asks && (
-        <p className="panel-asks" data-tone="wait">
-          <b>{asks.says}</b>
-          <button type="button" className="text-link" data-nav={`asks:${id}`} onClick={asks.open}>
-            {asks.go}
-          </button>
-        </p>
-      )}
-      <Troubles {...props} />
+      <Troubles {...props} asks={asks} />
       {item.suggestion === "dismissed" && (
         <EntryStanding project={project} item={item} send={send} select={select} />
       )}
@@ -223,7 +239,7 @@ export function IssueView({
           </Fold>
         )}
         {asked && (
-          <Fold name="Questions and checks">
+          <Fold name={checksFold}>
             {awaitingDecision(item) && (
               <DecisionHold
                 project={project}
@@ -231,8 +247,10 @@ export function IssueView({
                 lift={() => void send({ type: "unhold", id })}
               />
             )}
-            {!planWaits(project, item, prefs.review) && <StartLine project={project} item={item} />}
-            <ItemRequests project={project} item={item} now={now} />
+            {!planWaits(project, item, standard) && (
+              <StartLine project={project} item={item} now={now} />
+            )}
+            <ItemRequests project={project} item={item} now={now} told={!!asks} />
           </Fold>
         )}
         {also.length > 0 && (
@@ -271,7 +289,7 @@ export function IssueView({
           </Fold>
         )}
         <Pulls project={project} items={[id]} now={now} fold />
-        <ItemDiscussions project={project} item={id} open={openDiscussion} />
+        <ItemTopics {...{ project, topics }} item={id} open={openTopic} />
         {(item.stage !== "Done" || claimed(item, now)) && (
           <Fold name="Who's working on this" at={claim}>
             <WhoWorks {...props} />
@@ -288,10 +306,10 @@ export function IssueView({
 }
 
 /** Nobody starts on it until the owner has answered a plan, its own or one above it. */
-const planWaits = (p: Project, item: Item, review: ReviewSetting | undefined) =>
-  !item.hold && planOn(p, item, workspace(p).items, review)?.state === "waiting";
-/** What can go wrong with it, one line each. Nothing when all is well. */
-function Troubles({ project, item, now, send, select }: Props) {
+const planWaits = (p: Project, item: Item, standard: Standard) =>
+  !item.hold && planOn(p, item, workspace(p).items, standard)?.state === "waiting";
+/** What can go wrong with it, one line each, but for what it asks the owner. Nothing when all is well. */
+function Troubles({ project, item, now, send, select, asks }: Props & { asks: Asks | undefined }) {
   const prefs = useContext(Config);
   const { id } = item;
   const { items } = workspace(project);
@@ -306,9 +324,11 @@ function Troubles({ project, item, now, send, select }: Props) {
   const link = (one: string) => <ItemLink key={one} project={project} id={one} select={select} />;
   const stopped = item.hold ? undefined : ranOut(project, item, now);
   const lines: [string, ReactNode][] = [];
-  if (item.hold && awaitingDecision(item))
-    lines.push(["hold", <Said key="hold" text={heldLine(project, item) ?? ""} />]);
-  else if (item.hold)
+  if (item.hold && awaitingDecision(item)) {
+    // Said above the title, with the way to answer it.
+    if (!asks?.holds)
+      lines.push(["hold", <Said key="hold" text={heldLine(project, item) ?? ""} />]);
+  } else if (item.hold)
     lines.push([
       "hold",
       <>
@@ -384,7 +404,7 @@ function Troubles({ project, item, now, send, select }: Props) {
     ]);
   for (const words of [heldWords(project, item), ...waitsForWords(project, item)])
     if (words) lines.push([words, <Said key={words} text={words} />]);
-  const plan = planWaits(project, item, prefs.review);
+  const plan = !asks?.plan && planWaits(project, item, { review: prefs.review, now });
   if (!lines.length && !plan) return null;
   return (
     <div className="panel-troubles">
@@ -393,14 +413,22 @@ function Troubles({ project, item, now, send, select }: Props) {
           {line}
         </p>
       ))}
-      {plan && <StartLine project={project} item={item} />}
+      {plan && <StartLine project={project} item={item} now={now} />}
     </div>
   );
 }
 
 const other = "other";
 /** The fields the owner changes in place, each by today's edit of the whole item. */
-function Facts({ project, item, now, send, select, openClaim }: Props & { openClaim: () => void }) {
+function Facts({
+  project,
+  item,
+  now,
+  send,
+  select,
+  openClaim,
+  toCheck,
+}: Props & { openClaim: () => void; toCheck: () => void }) {
   const prefs = useContext(Config);
   const { id } = item;
   const { items } = workspace(project);
@@ -413,7 +441,8 @@ function Facts({ project, item, now, send, select, openClaim }: Props & { openCl
   const mark = agentMark(project, item);
   const line = item.ownerCheck
     ? "No agent can close this without you."
-    : (itemLine(project, item, items, prefs.review) ?? "Then no agent can close this without you.");
+    : (itemLine(project, item, items, { review: prefs.review, now }) ??
+      "Then no agent can close this without you.");
   return (
     <>
       <div className="panel-facts">
@@ -421,7 +450,12 @@ function Facts({ project, item, now, send, select, openClaim }: Props & { openCl
         <select
           id={`${id}-status`}
           value={item.stageId ?? item.stage}
-          onChange={(e) => void change(stageFields(prefs, e.target.value))}
+          onChange={(e) => {
+            const fields = stageFields(prefs, e.target.value);
+            // No status answers a check, and none ends it (B133).
+            if (fields.stage !== "Review" && waitsForCheck(project, item)) toCheck();
+            else void change(fields);
+          }}
         >
           <Options rows={prefs.stages} />
         </select>
@@ -595,7 +629,6 @@ function Due({
 }) {
   const [typed, type] = useState(due);
   useEffect(() => type(due), [due]);
-  useRefreshHold(typed !== due);
   const save = () => {
     if (typed !== due) void change(typed || null);
   };
@@ -663,7 +696,6 @@ function WhoWorks({ project, item, now, send }: Props) {
   const [words, worker] = worksOn(item.worker);
   const yours = isYou(item.worker);
   const starts = item.worker ?? owner;
-  useRefreshHold(!!reason || (transfer && live));
   const free =
     item.stage !== "Done" &&
     !item.hold &&
@@ -757,7 +789,12 @@ function Activity({ project, item, now, send }: Props) {
   const [candidate, setCandidate] = useKept(`${id}:candidate`, "");
   const [error, setError] = useState("");
   const live = claimed(item, now);
-  useRefreshHold(!!note || !!candidate);
+  /** An open check is settled with the requests. Here nothing has a verdict yet (B60, B63). */
+  const finished = item.stage === "Review" && !openCheck(project, item);
+  const pulls = useOpenPulls(project, finished ? [id] : []);
+  // It has no request to go by, so whatever an agent did since is something to read first.
+  const seen = useSeen(undefined, project, id, String(agentWrote(project, id)));
+  const stands = useStands(project);
   async function record(type: "comment" | "progress" | "review" | "return") {
     // A review says what it delivers, so retests can be tied to it (B74).
     const delivered = type === "review" && candidate.trim() ? { candidate: candidate.trim() } : {};
@@ -782,8 +819,8 @@ function Activity({ project, item, now, send }: Props) {
       );
     }
   }
-  const button = (label: string, act: () => void, needsNote = true) => (
-    <button type="button" disabled={needsNote && !note.trim()} onClick={act}>
+  const button = (label: string, act: () => void) => (
+    <button type="button" disabled={!note.trim()} onClick={act}>
       {label}
     </button>
   );
@@ -809,16 +846,31 @@ function Activity({ project, item, now, send }: Props) {
           />
         </label>
       )}
+      {finished && <NextStep next={checkNext(project, id, [], pulls, stands)} id={`next-${id}`} />}
       <div className="actions">
         {button("Comment", () => void record("comment"))}
         {live && button("Report progress", () => void record("progress"))}
         {live && button("Ready to check", () => void record("review"))}
-        {/* An open check is settled with the requests. Neither of these gives it a verdict (B60, B63). */}
-        {item.stage === "Review" && !openCheck(project, item) && (
-          <>
+        {finished && (
+          <span className="finished" data-stops>
             {button("Send back", () => void record("return"))}
-            {button("Approve", () => void accept(), false)}
-          </>
+            <button
+              type="button"
+              data-answer
+              aria-describedby={`next-${id}`}
+              onClick={() => void accept()}
+            >
+              Approve
+            </button>
+            <StopLine
+              stop={
+                seen.changed && {
+                  text: <Named text={seen.changed.text} name={seen.changed.by} />,
+                  show: seen.see,
+                }
+              }
+            />
+          </span>
         )}
       </div>
       <label>
@@ -908,6 +960,14 @@ function Details({ project, item, now, send, select }: Props) {
           >
             <span className="key">{requirementKey(project, view)}</span>{" "}
             <bdi>{view.record.title}</bdi>
+          </button>{" "}
+          <button
+            type="button"
+            className="text-link"
+            aria-label={`Remove the link to ${requirementKey(project, view)}`}
+            onClick={() => void send({ type: "cite", id, remove: [view.record.id] })}
+          >
+            Remove
           </button>
         </p>
       ))}

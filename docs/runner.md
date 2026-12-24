@@ -9,7 +9,7 @@ It is optional. Hub works the same without it, and you can go on by hand or in c
 - Hub, open. When you close it, nothing new starts. See **Keep Hub open when I close its window** in [the guide](../GUIDE.md#running-work-with-agents).
 - Claude Code or Codex, installed and signed in. The runner uses your sign-in as it is, and never reads it.
 - Git, and each project in a Git repository on this computer.
-- A remembered name with full access for the worker, under **Settings → Agent access**. Give a reviewer a name of its own, because nobody closes their own work.
+- A remembered name with full access for the worker, under **Settings → Agent access**. Give a reviewer a name of its own, because nobody closes their own work. If you choose who coordinates in Hub, choose the reviewer's name: the reviewer is the one that closes, and not what is called `coordinator` here. The runner starts nobody to close an epic or a milestone, so do that in a session of your own under that name, or in Hub.
 
 ## Set it up
 
@@ -110,7 +110,7 @@ hub-runner --settings /Users/me/hub-runner/settings.json
 
 ## What it does with an item
 
-1. It takes work in this order: sent back or unfinished, then checks, then what is assigned to the worker's name, then the first ready item in **Up next**. The order is yours. The runner ranks nothing.
+1. It takes work in this order: sent back or unfinished, then checks, then what is assigned to the worker's name, then the first ready issue in the **backlog**. The order is yours. The runner ranks nothing.
 2. The worker claims the item, works in its folder, commits on the branch `hub/<key>`, and sends the work to review. It is told not to merge or push.
 3. The reviewer, if you have one, looks at it in a new session and a folder of its own.
 4. If a session needs a choice from you, it asks and ends. The item goes on after your answer.

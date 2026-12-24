@@ -36,6 +36,7 @@ import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import { goesBy } from "./fixtures/levels";
 import {
   type As,
   asBuilder,
@@ -96,7 +97,7 @@ const standing = (b: Bench, id: string) => {
     b.state.p,
     b.item(id),
     workspace(b.state.p).items,
-    b.state.standard,
+    goesBy(b.state.standard),
   );
   return `${level} by ${from}`;
 };
@@ -2259,7 +2260,7 @@ test("an agent's own step starts only when the owner's work above it may", () =>
     return heard[0];
   };
   const says = (one: string) =>
-    levelSays(b.state.p, b.item(one), workspace(b.state.p).items, undefined, {
+    levelSays(b.state.p, b.item(one), workspace(b.state.p).items, goesBy(), {
       agent: "Coordinator",
       client: asCoordinator.client,
       full: true,

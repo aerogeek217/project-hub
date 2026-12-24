@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, vi } from "vitest";
 import type { Project } from "../packages/contracts";
 import { dispatch } from "../packages/core/clients";
+import type { There } from "../packages/core/trail";
 import { WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 
@@ -21,9 +22,9 @@ export function setClock() {
 // biome-ignore lint/suspicious/noExplicitAny: replies are read as an agent reads them
 export type Reply = Record<string, any>;
 export const uuid = () => crypto.randomUUID();
-/** `coordinator` is whether an agent with full access is connected. */
-export async function bench(path = ":memory:", coordinator?: () => boolean) {
-  const store = await openCatalog(path, undefined, coordinator);
+/** `coordinator` is whether an agent with full access is connected, and `there` who Hub hears from. */
+export async function bench(path = ":memory:", coordinator?: () => boolean, there?: () => There) {
+  const store = await openCatalog(path, undefined, coordinator, undefined, there);
   const get = (id: string) => store.get(id) as Project;
   /** The owner, or a full-access agent's session such as `Lead/one`, through the work method. */
   const write = (projectId: string, action: object, who = "", requestId = uuid()) => {

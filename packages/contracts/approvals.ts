@@ -29,7 +29,6 @@ export const hookRequest = z.object({
   tool_name: z.string().min(1).max(200),
   tool_input: z.unknown().optional(),
 });
-export type HookRequest = z.infer<typeof hookRequest>;
 
 /** Hub's answer over the channel. Anything else, or none, leaves the prompt to Claude Code. */
 export const hookAnswer = z.discriminatedUnion("decision", [

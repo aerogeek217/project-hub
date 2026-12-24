@@ -9,6 +9,7 @@ import { isPlan, planAsk } from "../packages/core/plans";
 import { openOn, type Request, requests, spotOn } from "../packages/core/requests";
 import { decides } from "../packages/core/triage";
 import { workspace } from "../packages/core/work";
+import { goesBy } from "./fixtures/levels";
 import { type As, bench, now, owner, refusal, thereWhen } from "./fixtures/requirements";
 
 /*
@@ -498,7 +499,8 @@ function anyWrite(
   // What usually comes next: agents claim, deliver and close each other's work, or move it
   // about, and the owner fails checks and changes how much they check.
   const bug = { id: crypto.randomUUID(), title: "Bug" };
-  const strictly = levelOf(p, item, workspace(p).items, b.state.standard).level === "hands-on";
+  const strictly =
+    levelOf(p, item, workspace(p).items, goesBy(b.state.standard)).level === "hands-on";
   const usual: object[] = waits
     ? // The owner answers it or starts the work, and agents try to start or change it.
       agent
@@ -997,7 +999,7 @@ function hears(
   const item = look();
   const { items } = workspace(p);
   const { client, agent = "" } = reader;
-  const says = levelSays(p, item, items, standard, {
+  const says = levelSays(p, item, items, goesBy(standard), {
     agent,
     client,
     full: true,
@@ -1387,7 +1389,7 @@ test.each(each)(
               after,
               item,
               workspace(after).items,
-              b.state.standard,
+              goesBy(b.state.standard),
               thereWhen(there),
             );
             same(got, now.waitsFor(item.id, there), () => `${where}, ${item.id}`);
@@ -1398,7 +1400,13 @@ test.each(each)(
           const session = from?.client.split("/")[1] ?? "build";
           for (const sessions of [[session], [session, "another"]]) {
             const there = [{ name, sessions }];
-            const got = decides(after, item, workspace(after).items, b.state.standard, there);
+            const got = decides(
+              after,
+              item,
+              workspace(after).items,
+              goesBy(b.state.standard),
+              there,
+            );
             const sorts = !from || sessions.length > 1;
             same(got, now.waitsFor(item.id, sorts), () => `${where}, ${item.id} by ${sessions}`);
           }
@@ -1501,16 +1509,20 @@ test.each(each)(
         for (const [id, item] of items)
           for (const p of step % 5 ? [after] : [after, again]) {
             const at = () => `${where}, ${id}`;
-            same(levelOf(p, item, items, b.state.standard).level, strict[now.level(id)], at);
+            same(
+              levelOf(p, item, items, goesBy(b.state.standard)).level,
+              strict[now.level(id)],
+              at,
+            );
             same(spotOn(p, id)?.id, now.spots.get(id), at);
             same(owed(p, id), now.due.get(id), at);
-            same(planOn(p, item, items, b.state.standard)?.state, now.plan(id), at);
+            same(planOn(p, item, items, goesBy(b.state.standard))?.state, now.plan(id), at);
             // An agent reads what its own step waits for exactly when it can't be claimed for that.
             if (now.step(item) && item.stage === "To do") {
               const on = now.above(item) as Item;
               const free = now.level(id) || ["Doing", "Review"].includes(on.stage);
               const reader = { agent: "Builder", client: "g/build", full: true, now: 0 };
-              const says = levelSays(p, item, items, b.state.standard, reader);
+              const says = levelSays(p, item, items, goesBy(b.state.standard), reader);
               const could = now.may(on.id) && !now.blocked(on.id);
               same(says === undefined, !!free || could, at);
               if (!free && now.may(on.id) && !could) starts.blocked++;

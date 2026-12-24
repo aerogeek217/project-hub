@@ -1,0 +1,83 @@
+/* Projects (W21, B134): a card for each, and the ideas that belong to none. */
+main:has(>.projects-page){max-width:none;padding:0}
+.projects-page{padding:0 0 48px;font-size:14px;line-height:1.45;color:#16211d}
+.projects-page :is(h2,p,ul){margin:0}
+.projects-page p{line-height:1.45}
+.projects-page :where(ul){padding:0;list-style:none}
+.projects-page button:focus-visible{outline:3px solid #329681;outline-offset:1px}
+.projects-head{position:sticky;top:var(--top);z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 20px;border-bottom:1px solid #dde3de;background:white}
+.projects-head h1{font-size:20px;font-weight:700;line-height:1.3;letter-spacing:-.2px}
+.projects-head .crumbs{flex:none}
+.projects-head select,.projects-sort select,.several select{width:auto;max-width:210px;height:38px;padding:0 9px;border:1px solid #cbd4ce;border-radius:8px;font-size:14px}
+.projects-head .search{flex:0 1 280px;width:auto;height:38px;margin:0;padding:0 11px;border-color:#cbd4ce;border-radius:8px}
+.projects-head .soft{display:inline-flex;align-items:center;gap:7px;min-height:38px}
+.new-project{margin-left:auto}
+.projects-more{position:relative}
+.projects-more .popup{right:0;left:auto}
+.projects-sort{display:flex;flex-wrap:wrap;gap:8px;padding:10px 20px;border-bottom:1px solid #dde3de;background:white}
+.projects-says{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 22px;min-height:36px;padding:9px 20px 5px;font-size:13.5px;color:#46544d}
+.projects-says .left-out{margin:0}
+.projects-lost{color:#8a2f1d}
+.projects-says>span{margin-left:auto}
+.projects-says .text-link{font-size:13.5px}
+.projects-says .newer{margin:-5px 0}
+.project-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr));gap:12px;padding:0 20px}
+.projects-rest{padding:16px 20px 0;color:#46544d}
+
+/* As high as what it has to say, so one where nothing goes on is short. */
+.project-card{display:flex;flex-direction:column;gap:8px;align-self:start;min-width:0;padding:9px 14px 10px;border:1px solid #dde3de;border-radius:10px;background:white}
+/* It keeps its height while the owner is in the page, so what it is for gives way (B141). */
+.project-card[data-tight]{gap:4px;overflow:hidden}
+.project-card[data-tight]>:not(.project-card-head){flex:none}
+.project-card[data-tight]>.project-card-head{flex:0 1 auto;min-height:0;overflow:hidden}
+.free-ideas li[data-tight]{overflow:hidden}
+.project-card[data-ticked]{border-color:#1b6b55;box-shadow:0 0 0 1px #1b6b55}
+.project-card-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:1px 10px;align-items:start}
+.project-card-head .project-dot{width:13px;height:13px;margin-top:5px;border-radius:4px}
+.project-card h2{min-width:0;font-size:16px;font-weight:700;line-height:1.3;letter-spacing:-.2px}
+.project-card h2 button{max-width:100%;text-align:left;overflow-wrap:anywhere}
+.project-card h2 button:hover{text-decoration:underline}
+.project-card-head>.text-link{padding:2px;font-size:13px;white-space:nowrap}
+.project-card-head>input{width:18px;height:18px;margin:3px 0 0;accent-color:#1b6b55}
+.project-card-head>:is(p,small){grid-column:2/-1;min-width:0;color:#55625c}
+.project-card-head>p{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+/* With folders, the second line has its place from the start: it says so when Hub can't find one. */
+.project-card-head>p[data-folders]{min-height:2.9em}
+.project-card-head>p[data-short]{min-height:0;-webkit-line-clamp:1}
+.project-card-head>.project-gone{grid-column:2/-1;margin-top:-1px;justify-self:start;max-width:100%;overflow:hidden;padding:0;font-size:14px;font-weight:500;line-height:1.45;color:#8a2f1d;text-align:left;text-overflow:ellipsis;white-space:nowrap}
+.project-now{display:grid;gap:4px;width:100%;border-radius:4px;text-align:left}
+.project-now:hover b{text-decoration:underline}
+.project-now-line{display:flex;align-items:baseline;gap:6px;min-width:0}
+.project-now-line>span{flex:none;color:#55625c}
+.project-now-line b{flex:1;min-width:0;overflow:hidden;font-weight:600;text-overflow:ellipsis;white-space:nowrap}
+.project-now-line small{flex:none}
+.project-now small{font-size:13px;font-weight:400;color:#55625c}
+.project-now>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-now .epic-bar{height:5px;border-radius:3px}
+.project-counts{display:flex;gap:6px}
+.project-counts button{min-width:0;min-height:26px;overflow:hidden;padding:0 8px;border:1px solid #cbd4ce;border-radius:7px;font-size:13px;color:#46544d;text-overflow:ellipsis;white-space:nowrap}
+.project-counts button:hover{border-color:#8fa89c;background:#f7faf8}
+.project-counts b{font-weight:700;color:#16211d}
+.project-counts [data-tone=wait],.project-counts [data-tone=wait]:hover{border-color:#e6cd9c;background:#fbf0dc}
+.project-counts [data-tone=wait],.project-counts [data-tone=wait] b{color:#7a4600}
+
+.free-ideas{display:grid;gap:10px;padding:28px 20px 0}
+.free-ideas h2{font-size:16px;font-weight:700;letter-spacing:-.2px}
+.free-ideas ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:12px 16px}
+.free-ideas li button{display:flex;align-items:baseline;gap:10px;width:100%;height:100%;padding:11px 14px;border:1px dashed #a9b9b0;border-radius:8px;background:white;text-align:left}
+.free-ideas li button:hover{border-color:#1b6b55}
+.free-ideas svg{flex:none;align-self:center;color:#8a6d1b}
+.free-ideas bdi{flex:1;min-width:0;font-weight:500;overflow-wrap:anywhere}
+.free-ideas small{flex:none;font-size:13px;font-weight:400}
+.free-ideas .check{display:flex;width:auto;padding:0;border:0;background:none;font-size:13.5px;color:#46544d}
+.free-ideas .check input{width:16px;height:16px;accent-color:#1b6b55}
+
+.several{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 20px;border-bottom:1px solid #dde3de;background:#eef6f1}
+.several strong{min-width:130px;margin:0;font-size:14px;letter-spacing:0}
+.several button{min-height:38px;padding:0 13px}
+.several p{font-size:13.5px}
+.several p:empty{display:none}
+.projects-page .several ul{flex-basis:100%;padding-left:18px;list-style:disc;font-size:13.5px;color:#8a2f1d}
+
+@media(max-width:899px){.projects-head,.projects-sort,.several{padding-inline:12px}.projects-head{position:static}.projects-says,.project-cards,.projects-rest,.free-ideas{padding-inline:12px}}
+@media(max-width:1100px){.projects-head .search{order:9;flex:1 1 100%}}

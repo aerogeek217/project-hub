@@ -233,7 +233,9 @@ const reviewer = z.discriminatedUnion("kind", [
  * `blocks` marks a Decide that holds the work. A Review keeps the worker's
  * `verify` for the owner's Verify that its approval opens. `spot` marks a Verify
  * as a spot check: a look at work an agent closed, which is Done and waits on
- * nobody. Only core sets it, on an agent's `close` (B63).
+ * nobody. Only core sets it, on an agent's `close` (B63). `handed` is how a Verify came to the
+ * owner from an agent, where they chose the one that closes what others finish: that one `left` it
+ * to them, or an agent that was asked to look first `passed` it on. Only core sets it (B138).
  */
 export const raise = z
   .strictObject({
@@ -250,8 +252,9 @@ export const raise = z
       .optional(),
     images: image.array().max(requestLimits.images).optional(),
     spot: z.literal(true).optional(),
+    handed: z.enum(["left", "passed"]).optional(),
   })
-  .refine((r) => !r.spot || r.kind === "verify")
+  .refine((r) => (!r.spot && !r.handed) || r.kind === "verify")
   .refine((r) => !r.decide?.plan || r.decide.options.length === 2)
   .refine((r) =>
     r.kind === "decide"
@@ -283,7 +286,7 @@ export const endings = ["superseded", "closed", "returned", "moved"] as const;
 /**
  * Settles a request. The owner's note is the settling event's note. `decision`
  * is the Decision document an answer wrote, `bug` the bug a Fail filed, `next`
- * the Verify an approval opened.
+ * the check an approval opened.
  */
 export const resolution = z
   .strictObject({

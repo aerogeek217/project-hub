@@ -1,4 +1,12 @@
-import { ArrowLeft, Command, FileText, FolderKanban, ListChecks, StickyNote } from "lucide-react";
+import {
+  ArrowLeft,
+  Command,
+  FileText,
+  FolderKanban,
+  ListChecks,
+  Search,
+  StickyNote,
+} from "lucide-react";
 import {
   type ReactNode,
   useEffect,
@@ -22,30 +30,25 @@ import {
 import { isAgentTask } from "../../packages/core/tiers";
 import { awayWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
+import { useHeldRows } from "./useHeldRows";
 
-/** A project's sub-pages, under its one-page overview (B58). */
-export type ProjectView =
-  "work" | "docs" | "discussions" | "history" | "details" | "plan" | "release";
+/** The pages that belong to a project's Details (B134). */
+export type ProjectView = "docs" | "history" | "release";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =
-  /** Projects in the menu: the grid, table and board. */
+  /** Projects in the menu. */
   | { kind: "portfolio" }
+  /** The Details of a project (B134). */
   | {
       kind: "project";
       id: string;
-      /** A sub-page; none is the overview. */
+      /** A page that belongs to them; none is Details itself. */
       view?: ProjectView;
-      /** The chosen work: a chip on the overview. */
-      item?: string;
-      /** All work opens by lane, where what is planned for later has its own (B65). */
-      lanes?: true;
-      /** The chosen area on the overview. */
-      area?: string;
-      /** The chosen requirement on the overview (B62). With an `item` as well, that work shows and closes back to it. */
+      /** The requirement that is open there (B62). */
       requirement?: string;
       /**
-       * The form for a requirement is open on the overview (B62): for the chosen one, or for a
+       * The form for a requirement is open there (B62): for the chosen one, or for a
        * new one when none is. `change` edits what an agent proposes for it before accepting that.
        * `note` is the note in Docs a new one starts from, and `rest` goes on to the other notes
        * that wait. `entry` is what it starts from in triage (B64).
@@ -55,13 +58,14 @@ export type Page =
       doc?: string;
       /** On Docs: one of Hub's own notes to select (B66). */
       note?: string;
-      /** On Discussions: the open one, and a message in it to show first (PH-12). */
-      discussion?: string;
-      message?: string;
-      /** On Details: Git and GitHub open, or its private repositories and keys (B67). */
+      /** Git and GitHub open there, or its private repositories and keys (B67). */
       github?: "open" | "key";
     }
-  | { kind: "issues" }
+  | {
+      kind: "issues";
+      /** The project whose page it is (B134). None is Issues in the menu, of those that are chosen. */
+      of?: string;
+    }
   | {
       kind: "agents";
       /** The row to open, by its ID. */
@@ -74,6 +78,8 @@ export type Page =
   /** Everything that waits for the owner (W22). */
   | {
       kind: "inbox";
+      /** The project whose Details led here, which it is about alone. */
+      of?: string;
       /** The row to open, by its ID. */
       id?: string;
       /** Set anew to open a row on the page that is open already, as the answer bar does (B60). */
@@ -81,18 +87,37 @@ export type Page =
       /** Hub opened on it by itself. */
       start?: true;
     }
-  /** Every discussion, across projects (W21). */
-  | { kind: "messages" };
+  /** What agents and the owner write to each other, across projects (W21, B135). */
+  | {
+      kind: "messages";
+      /** The project whose Details led here, which it is about alone. */
+      of?: string;
+      /** The topic to open, and a message in it to show first (PH-12). */
+      id?: string;
+      message?: string;
+      /** The projects that were chosen as the owner left it, for a topic that was open then. */
+      chosen?: string;
+      /** What the list shows: the topics of one agent, of one kind, or with these words. */
+      agent?: string;
+      show?: "new" | "waits" | "open" | "closed";
+      words?: string;
+      /** Set anew to open a message that was opened before. */
+      again?: number;
+    };
 /** The pages the menu has an entry for (W21). */
 export type MenuPage = "inbox" | "agents" | "issues" | "portfolio" | "messages";
+/** The project a page is about, whatever is chosen in the top bar. */
+export const projectOf = (page: Page) => ("of" in page ? page.of : undefined);
+/** The one project a page belongs to or is about, which the top bar names in place of the choice. */
+export const onlyOn = (page: Page) =>
+  page.kind === "project" ? page.id : page.kind === "agents" ? page.projectId : projectOf(page);
 /** The menu entry a page stands under. */
 export function menuOf(page: Page): MenuPage {
-  if (page.kind === "project" || (page.kind === "agents" && page.projectId)) return "portfolio";
-  return page.kind;
+  return page.kind === "project" || onlyOn(page) ? "portfolio" : page.kind;
 }
 /** Whether it is that entry's own page, and not one that belongs to it. */
 export const isMenuPage = (page: Page) =>
-  page.kind === menuOf(page) && !(page.kind === "agents" && page.view);
+  page.kind === menuOf(page) && !projectOf(page) && !(page.kind === "agents" && page.view);
 
 /** What the panel beside the page shows: an issue, or without `item` the form for a new one (B127). */
 export type Beside = {
@@ -100,6 +125,8 @@ export type Beside = {
   item?: string;
   /** The form for all of its fields. */
   editing?: true;
+  /** The fold of it that opens and takes the focus, by its name (B133). */
+  fold?: string;
   /** In place of both: an idea that belongs to no project, by its entry in the journal (B132). */
   idea?: string;
 };
@@ -117,6 +144,8 @@ type Entry = Opener & {
   beside?: readonly Shown[];
   from?: Opener;
   within?: boolean;
+  /** What else the way back takes back, such as a choice of projects (B134). The menu doesn't. */
+  undo?: (() => void) | undefined;
 };
 const none: readonly Shown[] = [];
 const panelOf = (el: Element | null) => el?.closest<HTMLElement>(".issue-panel") ?? null;
@@ -141,11 +170,13 @@ const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The page without what is chosen on it. */
 const placeOf = (page: Page) =>
-  JSON.stringify([page.kind, "id" in page && page.id, "view" in page && page.view]);
+  JSON.stringify([
+    ...[page.kind, projectOf(page)],
+    ...["id" in page && page.id, "view" in page && page.view],
+  ]);
 
 /** Where the focus goes in a row that can't take it: what it is read from, else its first button. */
-export const startOf = (row: Element) =>
-  row.querySelector<HTMLElement>("[data-triage]") ?? row.querySelector("button");
+export const startOf = (row: Element) => row.querySelector("button");
 /**
  * In-memory Back stack. No URL routes, so the desktop navigation lock is unchanged.
  * Going back restores the scroll position and focuses the control that opened the page.
@@ -215,9 +246,15 @@ export function useNavigation() {
   }
   /**
    * Opens a page. Back returns focus to `by`, else to what had focus. It returns to `here`,
-   * for a page that keeps what the owner chose on it to itself, such as a note in Docs.
+   * for a page that keeps what the owner chose on it to itself, such as a note in Docs. `undo` runs
+   * when the owner is there again.
    */
-  function go(next: Page, by?: Element | null, here: Page = kept.current ?? page) {
+  function go(
+    next: Page,
+    by?: Element | null,
+    here: Page = kept.current ?? page,
+    undo?: () => void,
+  ) {
     const opener = by ?? document.activeElement;
     if (same(next, page)) {
       // It is under the panel already.
@@ -232,6 +269,7 @@ export function useNavigation() {
       scroll: window.scrollY,
       beside,
       within: !!panelOf(opener),
+      undo,
       ...(from.current ? { from: from.current } : {}),
     });
     restore.current = null;
@@ -248,6 +286,7 @@ export function useNavigation() {
     setDepth(trail.current.length);
     setBeside(entry.beside ?? none);
     setPage(entry.page);
+    entry.undo?.();
   }
   /** Goes to the top of the page that is open, which then has nothing behind it. */
   function top() {
@@ -357,7 +396,7 @@ export function Crumbs({
 }) {
   const heading = (
     <h1 tabIndex={-1} data-page-focus>
-      {current}
+      <bdi>{current}</bdi>
     </h1>
   );
   const leave = back && (
@@ -423,10 +462,12 @@ export function AgentWorkSwitch({
 export type PaletteCommand = { label: string; hint?: string; also?: string; run: () => void };
 /** Doc and note rows the palette shows after projects and items (B66). */
 const docRowsShown = 4;
+/** Projects at most whose Details it offers for a few letters. */
+const detailsShown = 3;
 /** Projects and items listed at most; the list scrolls, so a bare prefix such as "AI-" shows plenty. */
 const itemRowsShown = 30;
 
-/** An item's stage for its palette row, in the project page's words. What isn't planned says so. */
+/** An item's stage for its palette row, in the words the issue panel uses. What isn't planned says so. */
 function paletteStage(p: Project, item: Item) {
   const away = awayWords(item);
   if (away) return away;
@@ -448,6 +489,7 @@ export function Palette({
   agentWork,
   close,
   openProject,
+  openDetails,
   openItem,
   searchDocs,
   openDoc,
@@ -462,6 +504,8 @@ export function Palette({
   agentWork: boolean;
   close: () => void;
   openProject: (p: Project) => void;
+  /** What is known about a project, found by its name as well (B134). */
+  openDetails?: (p: Project) => void;
   openItem: (p: Project, item: string) => void;
   /**
    * Docs from linked folders, desktop only: searches projects indexed this session
@@ -477,7 +521,11 @@ export function Palette({
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  /**
+   * The row that is marked, by what it is and not by its place. Undefined is the first. `for` is
+   * the answer in which Hub marked it, and it has none once the owner went to it.
+   */
+  const [active, setActive] = useState<{ id: string | undefined; for?: string }>();
   const [found, setFound] = useState<{ query: string; hits: DocHit[] }>();
   const [searching, setSearching] = useState(false);
   useEffect(() => {
@@ -511,20 +559,20 @@ export function Palette({
     kind: "project" | "requirement" | "doc" | "note" | "command";
     run: () => void;
   };
-  const rows = useMemo<Row[]>(() => {
+  const all = useMemo<Row[]>(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = paletteSearch(projects, query, itemRowsShown, { agentWork }).map(
-      (h: PaletteHit, i) =>
+      (h: PaletteHit) =>
         h.kind === "project"
           ? {
-              id: `p${i}`,
+              id: `p${h.project.id}`,
               label: h.project.title,
               hint: h.project.key ? `Project, ${h.project.key}` : "Project",
               kind: "project" as const,
               run: () => openProject(h.project),
             }
           : {
-              id: `i${i}`,
+              id: `i${h.project.id}:${h.item.id}`,
               label: `${h.key} ${h.item.title}`,
               hint: [h.project.title, agentMark(h.project, h.item), paletteStage(h.project, h.item)]
                 .filter(Boolean)
@@ -542,14 +590,28 @@ export function Palette({
       kind: "requirement",
       run: () => openRequirement?.(h.project, h.id),
     });
+    // "Details of Pocket Synth", by its name, by the word, or by both.
+    const isWord = (w: string) => w.length > 3 && "details".startsWith(w);
+    const names = words.filter((w) => w !== "of" && !isWord(w));
+    const wanted = !!openDetails && (names.length > 0 || words.some(isWord));
+    const about: Row[] = (wanted ? projects : [])
+      .filter((p) => names.every((w) => `${p.title} ${p.key ?? ""}`.toLowerCase().includes(w)))
+      .slice(0, detailsShown)
+      .map((p) => ({
+        id: `a${p.id}`,
+        label: `Details of ${p.title}`,
+        hint: "Project",
+        kind: "project",
+        run: () => openDetails?.(p),
+      }));
     const byId = new Map(projects.map((p) => [p.id, p]));
     const docs: Row[] = (openDoc && found?.query === query.trim() ? found.hits : []).flatMap(
-      (h, i) => {
+      (h) => {
         const p = byId.get(h.projectId);
         return p
           ? [
               {
-                id: `d${i}`,
+                id: `d${h.projectId}:${h.id}:${h.heading ?? ""}`,
                 label: h.title,
                 hint: [`Document in ${p.title}`, h.heading].filter(Boolean).join(": "),
                 kind: "doc" as const,
@@ -560,8 +622,8 @@ export function Palette({
       },
     );
     const notes: Row[] = openNote
-      ? noteSearch(projects, query, docRowsShown).map((n, i) => ({
-          id: `n${i}`,
+      ? noteSearch(projects, query, docRowsShown).map((n) => ({
+          id: `n${n.project.id}:${n.id}`,
           label: n.title,
           hint: `Note in ${n.project.title}`,
           kind: "note" as const,
@@ -573,8 +635,8 @@ export function Palette({
         const said = `${c.label} ${c.hint ?? ""} ${c.also ?? ""}`.toLowerCase();
         return words.every((w) => said.includes(w));
       })
-      .map((c, i) => ({
-        id: `c${i}`,
+      .map((c) => ({
+        id: `c${c.label}:${c.hint ?? ""}`,
         label: c.label,
         hint: c.hint ?? "Command",
         kind: c.hint === undefined ? ("command" as const) : ("project" as const),
@@ -583,6 +645,7 @@ export function Palette({
     return [
       ...needs.filter((h) => h.exact).map(needRow),
       ...hits,
+      ...about,
       ...needs.filter((h) => !h.exact).map(needRow),
       ...[...docs, ...notes].slice(0, docRowsShown),
       ...matching,
@@ -593,13 +656,25 @@ export function Palette({
     agentWork,
     query,
     openProject,
+    openDetails,
     openItem,
     found,
     openDoc,
     openNote,
     openRequirement,
   ]);
-  const current = Math.min(active, rows.length - 1);
+  const answer = `${query}\n${found?.query === query.trim()}`;
+  const rows = useHeldRows(all, answer);
+  const stays = active?.for === undefined || active.for === answer;
+  const current = Math.max(
+    0,
+    rows.findIndex((row) => stays && row.id === active?.id),
+  );
+  const marked = rows[current]?.id;
+  // The first one stays marked too, whatever an agent puts before it.
+  useEffect(() => {
+    if (!stays || active?.id !== marked) setActive({ id: marked, for: answer });
+  }, [active, marked, stays, answer]);
   // Close now: the dialog's close event arrives later, and a quick Ctrl+K can come first. The
   // browser may run that key press before the event, so a late close would leave nothing open.
   function dismiss() {
@@ -621,12 +696,12 @@ export function Palette({
       onClose={close}
     >
       <label className="palette-input">
-        <Command size={16} />
+        <Search size={16} />
         <input
           role="combobox"
           aria-expanded={rows.length > 0}
           aria-controls={`${id}-list`}
-          aria-activedescendant={rows[current] ? `${id}-${rows[current].id}` : undefined}
+          aria-activedescendant={rows[current] ? `${id}-${current}` : undefined}
           aria-autocomplete="list"
           aria-label={ask ?? "Search projects, issues, documents and commands"}
           placeholder={ask ?? "Search by name or number, or type what you want to do"}
@@ -634,14 +709,16 @@ export function Palette({
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
-            setActive(0);
+            setActive(undefined);
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               const step = e.key === "ArrowDown" ? 1 : -1;
-              setActive((current + step + rows.length) % Math.max(rows.length, 1));
+              setActive({
+                id: rows[(current + step + rows.length) % Math.max(rows.length, 1)]?.id,
+              });
             } else if (e.key === "Enter") {
               e.preventDefault();
               choose(rows[current]);
@@ -653,12 +730,12 @@ export function Palette({
         {rows.map((row, i) => (
           <button
             key={row.id}
-            id={`${id}-${row.id}`}
+            id={`${id}-${i}`}
             type="button"
             tabIndex={-1}
             role="option"
             aria-selected={i === current}
-            onMouseMove={() => setActive(i)}
+            onMouseMove={() => setActive({ id: row.id })}
             onClick={() => choose(row)}
           >
             {row.kind === "command" ? (

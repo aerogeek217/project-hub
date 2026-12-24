@@ -8,9 +8,12 @@ import {
   useState,
 } from "react";
 import type { Project } from "../../packages/contracts";
+import type { WorkPackage } from "../../packages/contracts/levels";
 import type { Item } from "../../packages/contracts/work";
 import type { SessionInput, WorkSession } from "../../packages/contracts/workSession";
 import { moment, timeOf, zoneName } from "../../packages/core/dates";
+import { placedIn } from "../../packages/core/detailsPage";
+import { openWork } from "../../packages/core/levels";
 import {
   type Board,
   type BoardGroup,
@@ -21,6 +24,8 @@ import {
   sessionRow,
   span,
 } from "../../packages/core/sessionBoard";
+import { checksIn, openWords, workName } from "../../packages/core/sessionStart";
+import { workspace } from "../../packages/core/work";
 import {
   extension,
   instantAt,
@@ -29,10 +34,10 @@ import {
   sessionWords,
 } from "../../packages/core/workSession";
 import { load } from "./catalog";
-import { type Refused, text, useKept, WriteForm } from "./DiscussionForm";
+import { type Refused, useKept, WriteForm } from "./DiscussionForm";
 import { Config } from "./Settings";
 
-/* The open work session on the project page, and its controls (PH-5, ADR 0061). */
+/* The open work session in a project's Details, and its controls (PH-5, ADR 0061). */
 
 /** When this window last heard from Hub, and whether that is too long ago. */
 export type Sync = { at: number | null; stale: boolean };
@@ -47,6 +52,15 @@ const groupWords: Record<BoardGroup, string> = {
   free: "Nobody has it",
   review: "In review",
   done: "Done",
+};
+/** What a row says that stands in another group than it belongs to by now (B141). */
+const byNow: Record<BoardGroup, string> = {
+  lapsed: "Has stopped reporting by now",
+  working: "Being worked on now",
+  waiting: "Given to somebody else now",
+  free: "Nobody has it now",
+  review: "In review now",
+  done: "Done now",
 };
 /** A time on the session's own clock, with the day when it is another one than `day`. */
 export const clock = (instant: string, zone: string, day?: string) =>
@@ -84,10 +98,13 @@ function Countdown({ end, over }: { end: string; over: () => void }) {
 export function OpenSession({
   project,
   board,
+  placed,
+  ended,
   keys,
   now,
   sync,
   waits,
+  openWaits,
   form,
   busy,
   over,
@@ -98,11 +115,17 @@ export function OpenSession({
 }: {
   project: Project;
   board: Board;
-  keys: Map<string, string>;
+  /** The one by which each issue was put in its place. */
+  placed: Board;
+  /** Its time is over, and it stands here only until the owner asks for what came of it. */
+  ended: boolean;
+  keys: ReadonlyMap<string, string>;
   now: number;
   sync?: Sync | undefined;
   /** How much in this project needs the owner, as the strip below counts it. */
   waits: number;
+  /** The Inbox, with only this project chosen. */
+  openWaits: () => void;
   /** The control whose form is open. */
   form: Control | null;
   busy: boolean;
@@ -113,6 +136,7 @@ export function OpenSession({
   open: (id: string) => void;
 }) {
   const { session, phase, rows, checkpoint, reassess } = board;
+  const { items } = workspace(project);
   const zone = session.timeZone;
   const today = dayOf(now, zone);
   const time = (at: string) => clock(at, zone, today);
@@ -125,7 +149,8 @@ export function OpenSession({
       data-control={which}
       aria-expanded={which === "extend" || which === "finish" ? form === which : undefined}
       disabled={busy}
-      onClick={() => control(which)}
+      aria-disabled={ended || undefined}
+      onClick={() => ended || control(which)}
     >
       {words}
       <span className="sr-only"> the work session</span>
@@ -154,8 +179,12 @@ export function OpenSession({
         <h2 id="project-session" tabIndex={-1}>
           Work session
         </h2>
-        <small className="session-phase" data-phase={phase}>
-          {phase === "paused" ? "Paused, but the clock keeps running." : "Running"}
+        <small className="session-phase" data-phase={ended ? "over" : phase}>
+          {ended
+            ? `Ended ${on(session.end)}. Show new changes says what came of it.`
+            : phase === "paused"
+              ? "Paused, but the clock keeps running."
+              : "Running"}
         </small>
         <span className="session-controls">
           {phase === "paused" ? button("resume", "Resume") : button("pause", "Pause")}
@@ -175,7 +204,7 @@ export function OpenSession({
           <li key={o}>{o}</li>
         ))}
       </ul>
-      <dl className="session-facts">
+      <dl className="session-facts" data-keeps>
         <Fact name="Time left">
           <Countdown end={session.end} over={over} />
         </Fact>
@@ -190,17 +219,24 @@ export function OpenSession({
         {checkpoint && <Fact name="Next report">{about(checkpoint)}</Fact>}
         {reassess && <Fact name="Look at the plan again">{about(reassess)}</Fact>}
         {session.coordinator && <Fact name="Coordinator">{session.coordinator.name}</Fact>}
+        {session.package && session.coordinator && (
+          <LeftTo
+            project={project}
+            picked={session.package}
+            coordinator={session.coordinator.name}
+            open={open}
+          />
+        )}
         {waits > 0 && (
           <Fact name="Waiting for you">
             <button
               type="button"
               className="text-link"
-              onClick={() =>
-                document.querySelector<HTMLElement>('.project-needs [data-nav^="need:"]')?.focus()
-              }
+              data-nav="session:waits"
+              onClick={openWaits}
             >
               {waits}
-              <span className="sr-only">, listed below</span>
+              <span className="sr-only">, in the Inbox</span>
             </button>
           </Fact>
         )}
@@ -236,27 +272,29 @@ export function OpenSession({
         </p>
       )}
       <div className="session-groups">
-        {boardGroups.map((group) => {
-          const some = rows.filter((r) => r.group === group);
-          if (!some.length) return null;
+        {placedIn(boardGroups, (row) => row.group, placed.rows, rows).map((put) => {
+          const { group } = put;
           const list = (
             <ul className="handoff-rows">
-              {some.map((r) => (
-                <li key={r.item.id}>
+              {put.rows.map(({ id, row: r, moved }) => (
+                <li key={id} data-keeps>
                   <button
                     type="button"
                     className="text-link"
-                    data-nav={`session-item:${r.item.id}`}
-                    onClick={() => open(r.item.id)}
+                    data-nav={`session-item:${id}`}
+                    onClick={() => open(id)}
                   >
-                    <span className="key">{keys.get(r.item.id)}</span> {r.item.title}
+                    <span className="key">{keys.get(id)}</span> {(r?.item ?? items.get(id))?.title}
                   </button>
-                  <Lines project={project} row={r} now={now} time={time} at={on} keyOf={key} />
+                  {moved && <small>{r ? byNow[r.group] : "Not in this session any more"}</small>}
+                  {r && (
+                    <Lines project={project} row={r} now={now} time={time} at={on} keyOf={key} />
+                  )}
                 </li>
               ))}
             </ul>
           );
-          const words = `${groupWords[group]} (${some.length})`;
+          const words = `${groupWords[group]} (${put.count})`;
           return group === "done" ? (
             <details key={group}>
               <summary>{words}</summary>
@@ -271,6 +309,41 @@ export function OpenSession({
         })}
       </div>
     </>
+  );
+}
+/** The work the owner left to one agent for this session (B138), and how much of it they check. */
+function LeftTo({
+  project,
+  picked: { items: picked, level },
+  coordinator,
+  open,
+}: {
+  project: Project;
+  picked: WorkPackage;
+  coordinator: string;
+  open: (id: string) => void;
+}) {
+  const [one = "", ...more] = picked;
+  const name = <bdi>{workName(project, picked)}</bdi>;
+  const left = openWork(project, picked, workspace(project).items).length;
+  return (
+    <Fact name="Work in this session">
+      {more.length ? (
+        name
+      ) : (
+        <button
+          type="button"
+          className="text-link"
+          data-nav={`session-work:${one}`}
+          onClick={() => open(one)}
+        >
+          {name}
+        </button>
+      )}
+      <small>
+        {left ? `${openWords(left)}.` : "Nothing is left to do."} {checksIn({ level, coordinator })}
+      </small>
+    </Fact>
   );
 }
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
@@ -309,8 +382,8 @@ function Lines({
 /** How often an agent has written, as the window last heard. */
 export const Changes = createContext(0);
 /**
- * The project as Hub has it now. A page with edits open is not read again while
- * agents write, and what it says of claims and reports would be wrong.
+ * The project as Hub has it now. The panel keeps an issue as the owner read it while they write
+ * about it, and what it says of claims and reports would be wrong.
  */
 function useLatest(project: Project) {
   const changes = useContext(Changes);
@@ -339,7 +412,7 @@ export function ItemSession({
   project: Project;
   item: Item;
   now: number;
-  keys: Map<string, string>;
+  keys: ReadonlyMap<string, string>;
 }) {
   const id = useId();
   const project = useLatest(shown);
@@ -376,8 +449,10 @@ export function ItemSession({
   );
 }
 
+/** Lengths a new session often has, in hours. One press says it. */
+const usual = [2, 4, 8];
 /** How long, or until when. Nothing is filled in: the owner always says it (ADR 0051). */
-function useLength(zone: string, form: string) {
+export function useLength(zone: string, form: string) {
   const [until, setUntil] = useKept(`${form}:until`, false);
   const [hours, setHours] = useKept(`${form}:hours`, "");
   const [minutes, setMinutes] = useKept(`${form}:minutes`, "");
@@ -389,7 +464,8 @@ function useLength(zone: string, form: string) {
     minutes: until || !Number.isInteger(total) || total < 0 ? 0 : total,
     /** The instant typed: undefined before one is, null when the clock never shows it. */
     at: until && at ? instantAt(at, zone) : undefined,
-    fields: (more: string) => (
+    /** `offer` shows the usual lengths, for a session that starts. */
+    fields: (more: string, offer = false) => (
       <>
         <label>
           How long
@@ -437,92 +513,34 @@ function useLength(zone: string, form: string) {
             </label>
           </div>
         )}
+        {offer && !until && (
+          <div className="session-usual">
+            {usual.map((n) => (
+              <button
+                key={n}
+                type="button"
+                className="soft"
+                aria-pressed={total === n * 60}
+                onClick={() => {
+                  setHours(String(n));
+                  setMinutes("");
+                }}
+              >
+                {n} hours
+              </button>
+            ))}
+          </div>
+        )}
       </>
     ),
   };
 }
-const never = "The clocks go forward that day and skip this time. Choose another one.";
-const say = "Say how long, or until when.";
-const week = 7 * 24 * 60 * 60_000;
+export const never = "The clocks go forward that day and skip this time. Choose another one.";
+export const say = "Say how long, or until when.";
+export const week = 7 * 24 * 60 * 60_000;
 
-export function StartForm({
-  draft,
-  now,
-  cancel,
-  change,
-}: {
-  draft: string;
-  now: number;
-  cancel: () => void;
-  change: Change;
-}) {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const length = useLength(zone, draft);
-  const end = length.at
-    ? Date.parse(length.at)
-    : length.minutes
-      ? now + length.minutes * 60_000
-      : 0;
-  const wrong =
-    length.at === null
-      ? never
-      : end && end <= now
-        ? "Choose a time later than now."
-        : end - now > week
-          ? "A session can last seven days at most."
-          : "";
-  const ends = end ? new Date(end).toISOString() : "";
-  return (
-    <WriteForm
-      label="Start a work session"
-      button="Start now"
-      draft={draft}
-      cancel={cancel}
-      save={async (data, requestId) => {
-        if (wrong || !end) return wrong || say;
-        const name = text(data, "coordinator").trim();
-        const objectives = text(data, "objectives")
-          .split("\n")
-          // A pasted line may hold tabs, which Hub refuses.
-          .map((line) => line.replace(/\s+/g, " ").trim())
-          .filter(Boolean);
-        if (!objectives.length || objectives.length > 10 || objectives.some((o) => o.length > 300))
-          return "Write one to ten goals, each on its own line and no longer than 300 characters.";
-        return change(
-          {
-            type: "start",
-            objectives,
-            coordinator: name ? { kind: "Agent", name } : null,
-            timeZone: zone,
-            length: length.at
-              ? { type: "until", at: length.at }
-              : { type: "minutes", minutes: length.minutes },
-          },
-          requestId,
-        );
-      }}
-    >
-      <label>
-        Goals, one on each line
-        <textarea name="objectives" required rows={3} />
-      </label>
-      {length.fields("For a length of time")}
-      <label>
-        Coordinator (optional)
-        <input name="coordinator" maxLength={80} aria-describedby="session-coordinator" />
-        <small id="session-coordinator">
-          The agent that gives out the work. Use the name you gave it under Agent access.
-        </small>
-      </label>
-      <Effect wrong={wrong}>
-        {ends &&
-          `The session ends ${atClock(ends, zone, dayOf(now, zone))}, ${zoneName(zone)}. That's ${span(end - now)} from now. Pausing doesn't move the end.`}
-      </Effect>
-    </WriteForm>
-  );
-}
 /** What a form would do, or why it can't, said as it changes. */
-const Effect = ({ wrong, children }: { wrong: string; children: ReactNode }) => (
+export const Effect = ({ wrong, children }: { wrong: string; children: ReactNode }) => (
   <p className={wrong ? "session-effect session-due" : "session-effect"} role="status">
     {wrong || children}
   </p>

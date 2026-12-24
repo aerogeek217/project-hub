@@ -4,6 +4,7 @@ import type { Project } from "../../packages/contracts";
 import { type ReviewLevel, type ReviewSetting, reviewLevels } from "../../packages/contracts/work";
 import {
   alwaysYours,
+  anyLead,
   applying,
   areaChoices,
   checksLabel,
@@ -12,15 +13,22 @@ import {
   connectedLine,
   defaultLine,
   type LevelsSaved,
+  leadChoices,
+  leadCounts,
+  leadIn,
+  leading,
+  leadWords,
   levelMeans,
   levelRefusal,
   levelSays,
   lostWords,
   mixedLine,
   movedWords,
+  noLeads,
   ownSettings,
   rebased,
   sameChosen,
+  sameLead,
   sameMeans,
   saveLevels,
   setIn,
@@ -30,10 +38,10 @@ import {
 import { levelNames } from "../../packages/core/levels";
 import { firstClick } from "./press";
 import { useSend } from "./Requirements";
-import { Checked } from "./Waiting";
+import { Checked, Connected, Leads } from "./Waiting";
 
 /**
- * How much the owner checks (B63, ADR 0044): the button on a project's page with its
+ * How much the owner checks (B63, ADR 0044): the button in a project's Details with its
  * dialog, and the page in Settings. The words and the saving are in core's levelPage.ts.
  */
 
@@ -90,15 +98,61 @@ function Choices<T extends string | null>({
   );
 }
 
+/**
+ * The one agent that may finish what others did, or the first choice, `none`, which names nobody
+ * here (B138). `leads` is whom it means, by the choice here or the one it follows.
+ */
+export function Coordinator({
+  none,
+  value,
+  leads,
+  choose,
+}: {
+  none: string;
+  value: string | undefined;
+  leads: string | undefined;
+  choose: (name: string | undefined) => void;
+}) {
+  const id = useId();
+  const names = useContext(Leads);
+  const there = useContext(Connected);
+  const choices = leadChoices(names, value);
+  const says = leadWords(leads, there) ?? (names && !choices.length ? noLeads : undefined);
+  return (
+    <div className="levels-lead">
+      <label htmlFor={id}>Coordinator</label>
+      <select
+        id={id}
+        value={value ?? ""}
+        aria-describedby={`${id}-says`}
+        onChange={(e) => choose(e.target.value || undefined)}
+      >
+        <option value="">{none}</option>
+        {choices.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <p id={`${id}-says`} role="status">
+        {says}
+      </p>
+    </div>
+  );
+}
+
 /** What the owner checks in a project, in its top line. It opens the dialog that changes it. */
 export function ChecksButton({
   project,
   standard,
+  now,
   update,
 }: {
   project: Project;
   /** The default for every project without its own. */
   standard: ReviewSetting | undefined;
+  /** The clock the pages share: a work session can have a choice of its own until it ends (B138). */
+  now: number;
   update: (p: Project) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -110,7 +164,7 @@ export function ChecksButton({
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
-        {checksLabel(project, standard)}
+        {checksLabel(project, standard, now)}
       </button>
       {open && (
         <LevelsDialog
@@ -207,6 +261,7 @@ function LevelsDialog({
   }
   const areas = areaChoices(project, { ...next, areas: { ...base.areas, ...next.areas } });
   const own = Object.keys(next.areas).length;
+  const lead = leading(next, standard);
   const closed = closedLine(project, now.getTime());
   const lost = lostWords(project, base, draft);
   // The notice of other levels says why it stopped and what to do, so only what was saved is left.
@@ -247,9 +302,22 @@ function LevelsDialog({
           value={next.own}
           choose={(level) => choose(undefined, level)}
         />
+        {leadCounts(next, standard) && (
+          <Coordinator
+            none={sameLead(standard)}
+            value={next.coordinator}
+            leads={lead}
+            choose={(name) => {
+              setDraft(leadIn(next, name));
+              setAsked(false);
+              setFailed(undefined);
+            }}
+          />
+        )}
         <p role="status">
           {[
-            connectedLine([applying(next, standard), ...Object.values(next.areas)], coordinator),
+            lead === undefined &&
+              connectedLine([applying(next, standard), ...Object.values(next.areas)], coordinator),
             mixedLine(next, standard),
           ]
             .filter(Boolean)
@@ -340,18 +408,24 @@ function LevelsDialog({
 export function LevelSettings({
   projects,
   had,
-  level,
+  review,
   choose,
 }: {
   projects: Project[];
   /** The default as it is saved. */
   had: ReviewSetting | undefined;
-  level: ReviewLevel;
-  choose: (level: ReviewLevel) => void;
+  /** The same as the owner is choosing it. */
+  review: ReviewSetting;
+  choose: (review: ReviewSetting) => void;
 }) {
+  const { level, coordinator: lead } = review;
   const own = ownSettings(projects);
   const coordinator = useContext(Checked);
-  const leaves = useMemo(() => defaultLine(projects, had, level), [projects, had, level]);
+  const [now] = useState(Date.now);
+  const leaves = useMemo(
+    () => defaultLine(projects, had, level, now, lead),
+    [projects, had, level, now, lead],
+  );
   return (
     <div className="reading levels-body levels-settings">
       <h3>How much you check</h3>
@@ -359,14 +433,24 @@ export function LevelSettings({
         title="For every project that doesn't have its own setting"
         choices={levels}
         value={level}
-        choose={choose}
+        choose={(level) => choose({ ...review, level })}
       />
-      <p role="status">{connectedLine([level], coordinator) ?? leaves}</p>
+      {level !== "hands-on" && (
+        <Coordinator
+          none={anyLead}
+          value={lead}
+          leads={lead}
+          choose={(name) => choose(name === undefined ? { level } : { level, coordinator: name })}
+        />
+      )}
+      <p role="status">
+        {(lead === undefined ? connectedLine([level], coordinator) : undefined) ?? leaves}
+      </p>
       <p>{alwaysYours}</p>
       <h4>Projects with their own setting</h4>
       <p>
-        {own.length ? "You can change these" : "None yet. You can choose it"} on the project's page,
-        with the button that says how much you check.
+        {own.length ? "You can change these" : "None yet. You can choose it"} in the project's
+        Details, with the button that says how much you check.
       </p>
       {own.length > 0 && (
         <ul>

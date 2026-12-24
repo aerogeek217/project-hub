@@ -8,7 +8,7 @@ import { feedNow } from "../packages/core/feed";
 import { inboxCount, inboxRows, inboxView } from "../packages/core/inboxPage";
 import { needsYou } from "../packages/core/now";
 import { openOn } from "../packages/core/requests";
-import { type There, trailOf } from "../packages/core/trail";
+import { presentIn, type There, trailOf } from "../packages/core/trail";
 import {
   decides,
   ideasLimit,
@@ -22,6 +22,7 @@ import { triageSays } from "../packages/core/triageSays";
 import { filedSays, savedSays } from "../packages/core/triageTools";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
+import { goesBy } from "./fixtures/levels";
 import {
   type As,
   another,
@@ -56,13 +57,13 @@ function hub(level: Level) {
       full: true,
     });
   const waits = (id: string, there: There | undefined) =>
-    decides(b.state.p, b.item(id), workspace(b.state.p).items, undefined, there);
+    decides(b.state.p, b.item(id), workspace(b.state.p).items, goesBy(), there);
   const counted = (there: There | undefined) =>
     inboxCount(
       inboxRows({
         projects: [b.state.p],
         now: now.getTime(),
-        triage: triageRows([b.state.p], { standard: undefined, there }),
+        triage: triageRows([b.state.p], { standard: goesBy(), there }),
       }).filter((r) => r.opens.pane === "entry"),
     );
   return { ...b, file, tell, waits, counted };
@@ -96,7 +97,7 @@ test("an entry waits for a coordinator only while one is there that could sort i
       const got = (ids: string[]) => ids.map((id) => h.waits(id, there));
       expect([got(both), got(bare)], where).toEqual([known, unknown]);
       // The feed goes by the same.
-      const feed = feedNow(h.state.p, undefined, there).filter((e) => e.state === "waiting");
+      const feed = feedNow(h.state.p, goesBy(), there).filter((e) => e.state === "waiting");
       expect(
         [...both, ...bare].map((id) => feed.find((e) => e.about === id)?.to),
         where,
@@ -142,7 +143,7 @@ async function app(level: Level) {
     );
   const idea = (title: string, session?: string) =>
     write("idea", { title, note: "It would be handy" }, session);
-  const entries = () => triageRows([c.get()], { standard: undefined, there: open.there() });
+  const entries = () => triageRows([c.get()], { standard: goesBy(), there: open.there() });
   const row = async (one: string, session: string) =>
     ((await call("queue", {}, session)).items as { id: string; triage?: object }[]).find(
       (r) => r.id === one,
@@ -157,7 +158,7 @@ async function app(level: Level) {
 test("one app alone sorts nothing of its own, and the owner sees what it reports", async () => {
   for (const level of levels) {
     const h = await app(level);
-    expect(h.agents.there()).toEqual([]);
+    expect(presentIn(h.agents.there())).toEqual([]);
     const report = await h.report("Saving loses data", "one");
     expect(report, level).toMatchObject({ ok: true, decides: "owner", says: filedSays.waits });
     const idea = await h.idea("Second voice", "one");
@@ -175,7 +176,7 @@ test("one app alone sorts nothing of its own, and the owner sees what it reports
     h.agents.close(h.grant);
     expect(waits(), level).toEqual(["owner", "nobody"]);
     await h.agents.open({ type: "session", name: "Claude Code" });
-    expect([h.agents.coordinator(), h.agents.there(), waits()], level).toEqual([
+    expect([h.agents.coordinator(), presentIn(h.agents.there()), waits()], level).toEqual([
       true,
       [],
       ["owner", "nobody"],
@@ -246,7 +247,7 @@ test("an agent that hasn't said anything for four hours is there no more", async
   clock.mockReturnValue(start + thereMs - 1);
   expect(waits()).toEqual(["coordinator"]);
   clock.mockReturnValue(start + thereMs);
-  expect([waits(), h.agents.there(), h.agents.status().grants[0]?.heard]).toEqual([
+  expect([waits(), presentIn(h.agents.there()), h.agents.status().grants[0]?.heard]).toEqual([
     ["owner"],
     [],
     undefined,
@@ -262,15 +263,15 @@ test("Hub keeps the last sessions it heard from, and no more", async () => {
   for (let i = 0; i < 25; i++) await h.call("list", {}, `chat-${i}`);
   await h.call("list", {}, "chat-10");
   await h.call("list");
-  const [one] = h.agents.there();
-  expect(h.agents.there()).toHaveLength(1);
+  const [one] = presentIn(h.agents.there());
+  expect(presentIn(h.agents.there())).toHaveLength(1);
   expect(one?.sessions).toHaveLength(20);
   expect(one?.sessions.slice(-2)).toEqual(["chat-24", "chat-10"]);
   // A grant for one project sorts nothing, whoever holds it. Nor does one with a wrong secret count.
   const scope = { projectId: h.id, write: true, name: "Builder" };
   const small = await h.agents.open({ type: "grant", ...scope });
   await h.call("list", { projectId: undefined }, "build", small.secret);
-  expect(h.agents.there().map(({ name }) => name)).toEqual(["Claude Code"]);
+  expect(presentIn(h.agents.there()).map(({ name }) => name)).toEqual(["Claude Code"]);
   h.close();
 });
 
@@ -452,7 +453,7 @@ test("the quiet line says how many have waited for more than a day", () => {
       i < first ? { ...e, at: new Date(now.getTime() - days * day).toISOString() } : e,
     );
     const p = { ...h.state.p, id: crypto.randomUUID(), history };
-    const triage = triageRows([p], { standard: undefined, there });
+    const triage = triageRows([p], { standard: goesBy(), there });
     const { groups } = inboxView(inboxRows({ projects: [p], now: now.getTime(), triage }));
     return groups.find((g) => g.id === "unsorted")?.says;
   };

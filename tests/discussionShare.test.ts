@@ -652,7 +652,9 @@ test("someone with full access has it once in the queue, and the owner once on N
       },
     });
   expect(
-    own(sys, id, { type: "reply", to: null, body: "CAS", answer: true, audience: "shared" }).ok,
+    own(sys, id, {
+      ...{ type: "reply", to: null, body: "CAS", answer: true, seen: 3, audience: "shared" },
+    }).ok,
   ).toBe(true);
   expect(waits()).toEqual([]);
   // An agent's message from the other project says so on Now.
@@ -688,7 +690,7 @@ test("a restart keeps it, an export names it only where it belongs, and schema 3
     expect(wrote.ok).toBe(true);
     store.close();
     const again = new DatabaseSync(path);
-    expect(again.prepare("PRAGMA user_version").get()?.user_version).toBe(36);
+    expect(again.prepare("PRAGMA user_version").get()?.user_version).toBe(37);
     again.close();
     const back = await bench(path);
     expect(

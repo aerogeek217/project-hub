@@ -205,7 +205,6 @@ export const pullsFile = z.strictObject({
   /** Linked repositories GitHub said are private, in small letters. */
   private: repoName.array().max(pullLimits.private).optional(),
 });
-export type PullsFile = z.infer<typeof pullsFile>;
 
 /** A GitHub account or organization, in small letters. A key covers one. */
 export const githubAccount = z

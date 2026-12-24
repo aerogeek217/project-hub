@@ -1,14 +1,40 @@
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { nameList } from "../../packages/core/runningWork";
 
 /** Why a write was refused: the reason, and what to say of it. */
 export type Refused = { reason: string; why: string };
-/** What to say when a write was refused without words of its own (PH-12). */
+/** What the owner is told when a write in a topic was refused (PH-12). Agents have words of their own. */
 export const refusals: Partial<Record<string, string>> & { storage: string } = {
   conflict:
-    "The project changed, or this was already saved with other text. It has been read again: check it before you send.",
-  storage: "Could not confirm this was saved. Send it again as it is: it is saved only once.",
-  invalid: "Check the text and try again.",
+    "Something changed in the meantime, or an earlier version of this was saved already. Have a look, then send it again if you still need to.",
+  changed:
+    "Somebody wrote in this topic while you were writing, so this wasn't saved. Read what's new, then send it again.",
+  resolved:
+    "This topic was closed while you were writing, so this wasn't saved. Read the answer it has now, then send yours again.",
+  audience:
+    "This topic was shared while you were writing, so your message wasn't sent. See below who can read it now, then send it again.",
+  full: "There's no more room in this topic. Start a new one to go on.",
+  storage:
+    "Hub can't tell whether this was saved. Send it again to be sure: it won't be there twice.",
+  invalid: "Hub couldn't save this. Check the text and try again.",
 };
+/** Why this write was refused, in the owner's words. Hub names only what is wrong in their own text. */
+export const refusalWords = (reason: string, why?: string) =>
+  (reason === "invalid" ? why : undefined) ?? refusals[reason] ?? refusals.storage;
+/** What came while the owner was writing a reply, which waits until they have read it (B141). */
+export const moreWords = (names: string[]) =>
+  names.length
+    ? `${nameList([...new Set(names)], 2)} wrote more while you were writing, so your reply isn't sent yet. Read it, then press Reply again.`
+    : "This topic was closed or reopened while you were writing, so your reply isn't sent yet. Have a look, then press Reply again.";
 export const text = (data: FormData, name: string) => String(data.get(name) ?? "");
 
 /**
@@ -17,23 +43,48 @@ export const text = (data: FormData, name: string) => String(data.get(name) ?? "
  * Hub loses nothing (B60).
  */
 const kept = new Map<string, unknown>();
+/**
+ * A write that is on its way, or why it was refused, by the form it was sent from. It goes on when
+ * the owner leaves the form, and says the same when they come back.
+ */
+type Sending = { busy: boolean; error: string; turn: number };
+const idle: Sending = { busy: false, error: "", turn: 0 };
+const sends = new Map<string, Sending>();
+/** The forms that are on the page. */
+const shown = new Set<string>();
+const hearers = new Set<() => void>();
+const hear = (tell: () => void) => {
+  hearers.add(tell);
+  return () => void hearers.delete(tell);
+};
+const changed = () => {
+  for (const tell of [...hearers]) tell();
+};
 export const isKept = (key: string) => kept.has(key);
 /** What `useKept` has for it, for whoever only looks. */
 export const keptAs = <T,>(key: string, initial: T) =>
   kept.has(key) ? (kept.get(key) as T) : initial;
+/** Keeps it from outside, for whatever shows it next. */
+export function keep(key: string, value: unknown) {
+  kept.set(key, value);
+  changed();
+}
 /** Forgets a form and what goes with it: everything under its name. */
 export function forget(form: string) {
-  for (const key of [...kept.keys()])
-    if (key === form || key.startsWith(`${form}:`)) kept.delete(key);
+  for (const all of [kept, sends])
+    for (const key of [...all.keys()])
+      if (key === form || key.startsWith(`${form}:`)) all.delete(key);
+  changed();
 }
-/** State that is still there when the owner comes back. */
+/** State that is still there when the owner comes back, and the same wherever it shows. */
 export function useKept<T>(key: string, initial: T) {
-  const [value, set] = useState<T>(() => keptAs(key, initial));
+  const [first] = useState(() => initial);
+  const value = useSyncExternalStore(hear, () => keptAs(key, first));
   const keep = useCallback(
     (next: T) => {
       if (next === undefined) kept.delete(key);
       else kept.set(key, next);
-      set(next);
+      changed();
     },
     [key],
   );
@@ -46,19 +97,46 @@ export const typedText = (form: string) =>
   ((kept.get(form) as Partial<Draft> | undefined)?.fields ?? [])
     .flatMap(([name, value]) => (name === "body" ? value.trim() || [] : []))
     .join("");
+type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+/** Every field with its value. A box without its tick is one too, since the owner may have taken it off. */
 const fieldsIn = (form: HTMLFormElement): Fields =>
-  [...new FormData(form)].map(([name, value]) => [name, String(value)]);
+  [...form.elements].flatMap((one): Fields => {
+    const field = one as Field;
+    if (!field.name || field instanceof HTMLButtonElement) return [];
+    if (field.type === "checkbox")
+      return [[field.name, (field as HTMLInputElement).checked ? "on" : ""]];
+    if (field.type === "radio" && !(field as HTMLInputElement).checked) return [];
+    return [[field.name, field.value]];
+  });
+/** What the owner sees ticked stays as it is, also when an agent's write would tick it otherwise. */
+function pin(form: HTMLFormElement) {
+  for (const field of form.elements)
+    if (field instanceof HTMLInputElement && field.type === "checkbox") {
+      const { checked } = field;
+      field.checked = checked;
+    }
+}
 /** Puts back what was typed or chosen, as far as there is still a place for it. */
 function fill(form: HTMLFormElement, fields: Fields) {
   for (const [name, value] of fields) {
     const field = form.elements.namedItem(name);
-    if (field instanceof HTMLInputElement && field.type === "checkbox") field.checked = true;
+    if (field instanceof HTMLInputElement && field.type === "checkbox")
+      field.checked = value !== "";
     else if (field instanceof HTMLSelectElement) {
       // What was chosen may be gone.
       if ([...field.options].some((o) => o.value === value)) field.value = value;
     } else if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
       field.value = value;
   }
+}
+/** What was typed or chosen since these fields were sent. Text that goes on from there keeps the rest. */
+function since(now: Fields, sent: Fields): Fields {
+  const was = new Map(sent);
+  return now.flatMap(([name, value]): Fields => {
+    const had = was.get(name);
+    if (value === had) return [];
+    return [[name, had && value.startsWith(had) ? value.slice(had.length).trimStart() : value]];
+  });
 }
 /** Keeps what is typed in a form with a write of its own, until `forget` is called for its name. */
 export function useKeptForm(name: string) {
@@ -79,7 +157,9 @@ export function WriteForm({
   save,
   cancel,
   draft,
+  chosen,
   typed,
+  missed,
   children,
 }: {
   label: string;
@@ -89,51 +169,97 @@ export function WriteForm({
   cancel?: () => void;
   /** The name to keep what is typed under, until it is saved or cancelled. */
   draft?: string;
+  /** What was chosen for it by anything but a field of its own, such as a button for a length. */
+  chosen?: string;
   /** Told of each change. */
   typed?: () => void;
+  /** Told why it was refused when the owner has gone on, and no form is there to say it. */
+  missed?: ((refused: Refused) => void) | undefined;
   children: ReactNode;
 }) {
-  const [requestId, setRequestId] = useState<string>(
-    () => (draft && (kept.get(draft) as Draft | undefined)?.requestId) || crypto.randomUUID(),
-  );
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
-  const keep = (requestId: string) => {
-    if (!draft || !form.current) return;
-    kept.set(draft, { requestId, fields: fieldsIn(form.current) } satisfies Draft);
+  const own = useId();
+  const name = draft ?? `form:${own}`;
+  const { busy, error, turn } = useSyncExternalStore(hear, () => sends.get(name) ?? idle);
+  const set = (next: Partial<Sending>) => {
+    sends.set(name, { ...(sends.get(name) ?? idle), ...next });
+    changed();
   };
+  const form = useRef<HTMLFormElement>(null);
+  const fresh = useRef<string>(crypto.randomUUID());
+  const was = () => kept.get(name) as Draft | undefined;
+  const keep = () => {
+    if (!form.current) return;
+    kept.set(name, {
+      requestId: was()?.requestId ?? fresh.current,
+      fields: fieldsIn(form.current),
+    } satisfies Draft);
+  };
+  useEffect(() => {
+    shown.add(name);
+    return () => {
+      shown.delete(name);
+      if (!draft) forget(name);
+    };
+  }, [name, draft]);
+  // A refusal is about what was sent, not about what is chosen now.
+  const had = useRef(chosen);
+  useEffect(() => {
+    if (had.current === chosen) return;
+    had.current = chosen;
+    if (sends.get(name)?.error) set({ error: "" });
+  });
+  // Also once it was saved, for whatever was typed while it was on its way.
   useLayoutEffect(() => {
-    const was = draft ? (kept.get(draft) as Draft | undefined) : undefined;
-    if (form.current) fill(form.current, was?.fields ?? []);
-  }, [draft]);
+    if (turn) form.current?.reset();
+    if (form.current) fill(form.current, (kept.get(name) as Draft | undefined)?.fields ?? []);
+  }, [name, turn]);
   return (
     <form
       ref={form}
       className="work-form discussion-form"
       aria-label={label}
-      // A refusal is about what was sent, not about what is typed now.
       onInput={() => {
-        setError("");
-        keep(requestId);
+        // Nor is it about what is typed now.
+        if (error) set({ error: "" });
+        if (form.current) pin(form.current);
+        keep();
         typed?.();
       }}
       onSubmit={async (e) => {
         e.preventDefault();
-        if (busy) return;
-        setBusy(true);
-        const refused = await save(new FormData(e.currentTarget), requestId);
-        setBusy(false);
-        setError(typeof refused === "object" ? refused.why : (refused ?? ""));
-        // What was refused as a conflict has to be looked at again, so it is a new request.
-        const again = typeof refused === "object" && refused.reason === "conflict";
-        const next = !refused || again ? crypto.randomUUID() : requestId;
-        setRequestId(next);
-        if (refused) keep(next);
-        else {
-          if (draft) forget(draft);
-          form.current?.reset();
+        if (sends.get(name)?.busy) return;
+        const data = new FormData(e.currentTarget);
+        keep();
+        const { requestId, fields: sent } = was() as Draft;
+        /** What else was chosen for it, such as who it is to. */
+        const beside = () => [...kept].filter(([key]) => key.startsWith(`${name}:`));
+        const had = new Map(beside());
+        set({ busy: true });
+        const said = await save(data, requestId);
+        // It was cancelled meanwhile.
+        if (!sends.get(name)?.busy) return;
+        const now = form.current ? fieldsIn(form.current) : (was()?.fields ?? sent);
+        const refused = typeof said === "string" ? { reason: "", why: said } : said;
+        if (refused) {
+          // What was refused as a conflict has to be looked at again, so it is a new request.
+          const again = refused.reason === "conflict";
+          kept.set(name, { requestId: again ? crypto.randomUUID() : requestId, fields: now });
+          set({ busy: false, error: refused.why });
+          if (!shown.has(name)) missed?.(refused);
+          return;
         }
+        const more = since(now, sent);
+        const { turn } = sends.get(name) ?? idle;
+        // What is typed on is for the same ones, and what was chosen meanwhile is for the next.
+        const stays = beside().filter(([key, value]) => more.length || had.get(key) !== value);
+        forget(name);
+        for (const [key, value] of stays) kept.set(key, value);
+        fresh.current = crypto.randomUUID();
+        if (more.length) {
+          kept.set(name, { requestId: fresh.current, fields: more } satisfies Draft);
+          typed?.();
+        }
+        set({ turn: turn + 1 });
       }}
     >
       {children}
@@ -143,14 +269,20 @@ export function WriteForm({
           <button
             type="button"
             onClick={() => {
-              if (draft) forget(draft);
+              forget(name);
               cancel();
             }}
           >
             Cancel
           </button>
         )}
-        <button type="submit" className="primary" disabled={busy}>
+        <button
+          type="submit"
+          className="primary"
+          disabled={busy}
+          // The second press of a double one is none for what the first one brought up.
+          onClick={(e) => e.detail > 1 && e.preventDefault()}
+        >
           {button}
         </button>
       </footer>

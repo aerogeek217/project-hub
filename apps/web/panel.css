@@ -1,6 +1,6 @@
 /* The issue panel (B127, W21): it lies over the page, stands beside a list that has room for it,
    and fills a narrow window. */
-.issue-panel{position:fixed;top:var(--top);right:0;bottom:0;z-index:9;width:460px;overflow:auto;overscroll-behavior:contain;scroll-padding:68px 0 28px;border-left:1px solid #cbd4ce;background:white;color:#16211d;font-size:14px;line-height:1.5;overflow-wrap:anywhere;box-shadow:-18px 0 40px #12332b1f}
+.issue-panel{position:fixed;top:var(--top);right:0;bottom:0;z-index:9;width:460px;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scroll-padding:68px 0 28px;border-left:1px solid #cbd4ce;background:white;color:#16211d;font-size:14px;line-height:1.5;overflow-wrap:anywhere;box-shadow:-18px 0 40px #12332b1f}
 body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .panel-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 14px 8px 22px;border-bottom:1px solid #dde3de;background:white}
 .panel-head p{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:2px 10px;min-width:0;margin:0;font-size:13.5px}
@@ -14,9 +14,22 @@ body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);s
 .panel-head :is(.back,.panel-close):hover{background:#dbe8e1}
 .issue-panel>h2{padding:18px 22px;font-size:17px}
 .panel-alert{position:sticky;top:56px;z-index:1;margin:0;padding:10px 22px;background:#fff3ea}
-.issue-panel .panel-body{display:flex;flex-direction:column;gap:16px;min-width:0;margin:0;padding:18px 22px 28px;border:0;font-size:14px}
+/* What came while the owner wrote (B141): over the end of the panel, so that nothing they read moves. */
+.panel-news{position:sticky;bottom:0;z-index:2;display:grid;gap:6px;max-height:45vh;padding:12px 22px;overflow:auto;border-top:1px solid #bfd6cb;background:#eef5f1;color:#17332c;outline:none}
+.panel-news:empty{display:none}
+.panel-news .panel-waits{display:flex;align-items:center;gap:12px;margin:0 28px 0 0;color:#7a4600}
+.panel-news .panel-waits b{flex:1}
+.panel-news :is(p,ul){margin:0}
+.panel-news ul{display:grid;gap:6px;padding-left:18px}
+.panel-news .text-link{font-weight:600}
+.panel-news>button:not(.text-link){position:absolute;top:6px;right:12px;display:grid;padding:7px;border-radius:6px;background:none;color:inherit}
+.issue-panel:has(.panel-news:not(:empty)){scroll-padding-bottom:84px}
+body:has(.answer) .issue-panel:has(.panel-news:not(:empty)){padding-bottom:var(--answers,92px);scroll-padding-bottom:calc(var(--answers,92px) + 84px)}
+body:has(.answer) .panel-news{bottom:0}
+.issue-panel .panel-body{display:flex;flex-direction:column;gap:16px;min-width:0;margin:var(--room-above,0px) 0 var(--room-below,0px);padding:18px 22px 28px;border:0;font-size:14px}
 .panel-body>*{margin:0}
 .panel-body h2{margin:0;font-size:20px;line-height:1.3;letter-spacing:-.3px;outline:none}
+.panel-body>.what-it-is+h2{margin-top:-12px}
 .panel-body h3{margin:0;font-size:14px;letter-spacing:0}
 .panel-body section{padding:0}
 .panel-body form{padding:0}
@@ -25,10 +38,12 @@ body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);s
 .panel-body .work-form .fold{border-top:1px solid #dde3de}
 .panel-body p{margin:0}
 .panel-body .text-link{display:inline}
-.panel-asks{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 14px;border-radius:8px;background:#fbf0dc;color:#7a4600}
-.panel-asks b{flex:1}
-.panel-asks .text-link{padding:8px 14px;border-radius:8px;background:#1b6b55;color:white}
-.panel-asks .text-link:hover{background:#14513f;text-decoration:none}
+.panel-body .finished{display:contents}
+/* What waits for the owner, said once above the title, with the way to their answer (W26). */
+.panel-asks{order:-1;display:flex;align-items:center;gap:12px;padding:10px 10px 10px 14px;border-radius:8px;background:#fbf0dc;color:#7a4600}
+.panel-asks>div{display:grid;flex:1;gap:2px;min-width:0}
+.panel-asks .what-it-is{color:inherit}
+.panel-asks .primary{flex:none}
 .panel-troubles{display:grid;gap:6px;padding:10px 14px;border-left:3px solid #c9793f;background:#fdf6f0;font-size:13.5px}
 .panel-text{font-size:15px;line-height:1.55}
 .panel-text>:first-child{margin-top:0}
@@ -64,6 +79,8 @@ body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);s
 .idea-into select{flex:1;min-width:0;min-height:38px}
 .idea-choice .soft{min-height:38px}
 .panel-head p .idea-mark{display:inline-flex;color:#8a5a00}
+.panel-head p .bug-mark{display:inline-flex;align-items:center;gap:6px}
+.bug-mark svg{color:#a03a1c}
 .panel-head .panel-list{display:none}
 .idea-text{white-space:pre-wrap}
 .loose-idea fieldset{min-width:0;margin:0;padding:0;border:0}
@@ -101,8 +118,6 @@ body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);s
 #root:has(>.issue-panel[data-beside]){grid-template-columns:var(--menu) minmax(0,1fr) 460px}
 #root:has(>.issue-panel[data-beside])>.topbar{grid-column:2/span 2}
 .issue-panel[data-beside]{position:sticky;grid-column:3;grid-row:2;right:auto;bottom:auto;height:calc(100vh - var(--top));box-shadow:none}
-#root:has(>.issue-panel[data-beside]) .columns{grid-template-columns:repeat(4,minmax(170px,1fr));overflow-x:auto}
-#root:has(>.issue-panel[data-beside]) .columns.roadmap{grid-template-columns:repeat(3,minmax(170px,1fr))}
 }
 @media(max-width:899px){
 .issue-panel{left:0;width:auto;border-left:0;box-shadow:none}

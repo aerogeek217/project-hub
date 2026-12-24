@@ -12,7 +12,7 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 
 | Call | Contract |
 |---|---|
-| `portfolio.list()` | The snapshot: projects with their fields, id, revision, locations and history. Rejects on an error |
+| `portfolio.list(had?)` | The snapshot: projects with their fields, id, revision, locations and history. With `had`, the revision a window has of each project by its ID, only those that changed come, each with only the entries after it, and `order` names all there are. A big catalog comes in several answers: `more` says to ask again. Rejects on an error. When something was saved, the app fires `portfolio:changed` on the page, which says nothing else |
 | `portfolio.save(change, jpeg?)` | One change (see below). For new artwork give `fields.cover` as a lowercase SHA-256 and the JPEG as base64 beside it. Keep the digest to keep the artwork, or leave it out to remove it. `fields.key` sets the prefix of issue keys. Returns the project, or `conflict`, `invalid`, `storage` or `taken`, when another project has or had the prefix |
 | `portfolio.cover(id, digest)` | The JPEG as base64 for the project's current digest, or null |
 | `portfolio.checkLocations(projectId)` | The state of each linked path by location ID. Takes no path |
@@ -25,7 +25,7 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 | `portfolio.work(input)` | One action on a project's work (see below) |
 | `portfolio.shortcut(input)` | On Windows and macOS: lists, adds with the native picker, removes or opens one by its stored ID. Takes no path and no arguments |
 | `portfolio.discover(command)` | See Discovery |
-| `portfolio.access(input)` | A session or scoped grant, status, revoke (one or all), pause, `setup` for the app, one folder or one run (`reach`), and `workflow`, the owner's own switches. A native prompt copies the secret, and pausing needs none. Returns grants, events, a change counter, the client's path, whether agents are paused and when they were last (ADR 0033), the runs and switches of ADR 0065, and as `crew` what agents said of themselves (B130) |
+| `portfolio.access(input)` | A session or scoped grant, status, revoke (one or all), pause, `setup` for the app, one folder or one run (`reach`), and `workflow`, the owner's own switches. A native prompt copies the secret, and pausing needs none. Returns grants, events, a counter of agents' changes, `saved`, which moves with every write to the catalog (B141), the client's path, whether agents are paused and when they were last (ADR 0033), the runs and switches of ADR 0065, and as `crew` what agents said of themselves (B130) |
 | `portfolio.backup()` | Writes a snapshot at a fixed place. Returns whether it worked. Restoring is only in the recovery CLI (README) |
 
 **Only the window.** No agent can call these.
@@ -76,9 +76,9 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 | `groom` | A `note` and either `place` (`top`, before or after) or `change` (field, from, to). Stored as `order` with a comment, or as `edit`. The owner sends it to put a change back (B115) |
 | `cite` | `add` and `remove` links to requirements. An agent can only add |
 | `propose` | An agent's: `fields`, `why` and `of` |
-| `session` | Owner: `start` (`objectives`, `coordinator` or null, `timeZone`, and `length` as `minutes` or `until`), `pause`, `resume`, `extend` (`was` and the new `end`) or `finish`. The requestId becomes the session's ID (ADR 0051) |
+| `session` | Owner: `start` (`objectives`, `coordinator` or null, `timeZone`, `length` as `minutes` or `until`, and with an agent as coordinator `package`: a `level` and the IDs of its `items`), `pause`, `resume`, `extend` (`was` and the new `end`) or `finish`. The requestId becomes the session's ID (ADR 0051) |
 | `ownerCheck` | Owner: `on` or off |
-| `level` | Owner: `level`, or null to follow the one above, for the project or the area in `capability` |
+| `level` | Owner: `level`, or null to follow the one above, for the project or the area in `capability`. For the project also `coordinator`: the one agent that closes what others finish, by name, or null for that of the other projects |
 | `requirement` | Owner: writes one from `fields`, with `from` the note or entry it was made from, which that settles. With `id` it changes fields or the `state`, and `same` says that only the wording changed |
 | `settle` | Owner: answers the `proposal` at a revision with `accept`, `drop`, or `keep` for a change. An accept gives in `read` the revision the owner read, and can have `fields` of its own |
 | `verify` | Owner: checks one to four whole requirements in one write, each with `id`, `wording` (the revision of its text), `met` and `unmet`, and up to ten `requests` it settles. Also `followUps`, `closes`, and on a failure `note`, the requests in `back` and a `bug`. A met one with open work refuses the write when none fails, and stays unchecked when another does |

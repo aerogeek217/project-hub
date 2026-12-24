@@ -2,16 +2,9 @@ import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
 import type { Action, Idea, PlanningEntry } from "../packages/contracts/planning";
 import { author } from "../packages/core";
-import { focus } from "../packages/core/focus";
-import {
-  becameWords,
-  longest,
-  PlanIds,
-  sendPlan,
-  sortedWords,
-  waitWords,
-} from "../packages/core/ideaPage";
+import { becameWords, longest, PlanIds, sendPlan, sortedWords } from "../packages/core/ideaPage";
 import { sortLater } from "../packages/core/ideas";
+import { plannedLater } from "../packages/core/picture";
 import {
   conversation,
   messagesIn,
@@ -31,6 +24,7 @@ import {
 } from "../packages/core/report";
 import { FormDesk } from "./fixtures/form-desk";
 import { IdeaDesk } from "./fixtures/idea-desk";
+import { goesBy } from "./fixtures/levels";
 import { said } from "./fixtures/said";
 
 /*
@@ -273,7 +267,7 @@ test("an idea without a project keeps every word, with a category and a question
   const long = { ...text, more: "x".repeat(4001) };
   expect([tooLong("idea", long), tooLong("idea", long, true)]).toEqual([0, 1]);
   expect(
-    goesTo(undefined, "idea", false, { standard: { level: "checkpoints" }, there: [] }),
+    goesTo(undefined, "idea", false, { standard: goesBy({ level: "checkpoints" }), there: [] }),
   ).toContain("Ideas");
 
   const j = new Journal();
@@ -362,11 +356,6 @@ test("what became of an idea is said with where it went (B65)", async () => {
     short: "Put in a project",
     words: "This was put in a project.",
   });
-  expect([0, 1, 2].map(waitWords)).toEqual([
-    undefined,
-    "1 idea is waiting in the Inbox",
-    "2 ideas are waiting in the Inbox",
-  ]);
 });
 
 test("a project that Hub sorted says so once, as Hub's doing (B65)", () => {
@@ -376,11 +365,10 @@ test("a project that Hub sorted says so once, as Hub's doing (B65)", () => {
   add("Tape echo");
   add("Fold flat");
   add("Order the case", { priority: "High" });
-  const later = (p: Project) => focus(p, () => 0, now).later;
-  expect(sortedWords([d.p], later(d.p))).toBeUndefined();
+  expect(sortedWords([d.p], plannedLater(d.p))).toBeUndefined();
   const sorted = sortLater(d.p, new Set(), now);
-  expect(later(sorted)).toBe(1);
-  expect(sortedWords([sorted], later(sorted))).toBe(
+  expect(plannedLater(sorted)).toBe(1);
+  expect(sortedWords([sorted], plannedLater(sorted))).toBe(
     "When Hub was updated, it turned 2 issues from Later into ideas. The other one in Later counts as planned now.",
   );
   expect(sortedWords([sorted], 0)).toBe(

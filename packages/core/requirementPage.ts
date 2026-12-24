@@ -29,8 +29,8 @@ import { awayWords } from "./triagePage";
 import { workspace } from "./work";
 
 /**
- * What the project page says of requirements (ADR 0044, B62): the map, the
- * panel, the form and what waits in Triage. Pure read projections and the
+ * What a project's Details say of requirements (ADR 0044, B62): the list, the
+ * panel, the form and what waits in the Inbox. Pure read projections and the
  * form's own arithmetic; nothing here writes.
  */
 
@@ -171,7 +171,7 @@ export type RequirementRow = {
   /** The area's ID, or `other` for requirements and work outside every capability. */
   id: string;
   title: string;
-  /** What opens beside the map for it. None when nothing but requirements is there. */
+  /** What opens beside the list for it. None when nothing but requirements is there. */
   area: Area | null;
   /** Requirements with something left to do, waiting ones first. */
   open: RequirementChip[];
@@ -213,8 +213,8 @@ const foldPlace = ({ view }: RequirementChip) =>
   foldOrder.indexOf(view.status === "verified" ? "verified" : view.record.state);
 
 /**
- * Whether the map shows requirements in place of areas: from the first one the
- * owner writes or accepts, and for good. What agents propose waits in Triage, so
+ * Whether Details lists requirements in place of epics: from the first one the
+ * owner writes or accepts, and for good. What agents propose waits in the Inbox, so
  * an agent's write never changes the page the owner knows.
  */
 export const mapsRequirements = perProject((p) =>
@@ -227,34 +227,38 @@ export const mapsRequirements = perProject((p) =>
 export function requirementRows(p: Project, areas: Area[]): RequirementRow[] {
   const { items, agent } = facts(p);
   const chips = new Map<string, RequirementChip[]>();
-  const known = new Map(areas.map((a) => [a.id, a]));
+  const known = new Set(areas.map(({ id }) => id));
+  const placeOf = (item: Item) => {
+    const id = areaOf(item, items);
+    return known.has(id) ? id : otherArea;
+  };
   for (const view of requirements(p).values()) {
     // A capability moved under another is part of that one now.
     const epic = view.record.capability ? items.get(view.record.capability) : undefined;
-    const place = epic ? areaOf(epic, items) : otherArea;
-    const id = known.has(place) ? place : otherArea;
+    const id = epic ? placeOf(epic) : otherArea;
     const chip = { view, key: requirementKey(p, view), standing: standing(p, view) };
     chips.set(id, [...(chips.get(id) ?? []), chip]);
   }
   const serving = served(p);
+  const loose = new Map<string, number>();
+  for (const item of items.values()) {
+    if (item.stage === "Done" || serving.has(item.id) || !isTop(item, items, agent)) continue;
+    if (bucket(item) === "ideas") continue;
+    const id = placeOf(item);
+    loose.set(id, (loose.get(id) ?? 0) + 1);
+  }
   const row = (id: string, area: Area | null): RequirementRow => {
     const all = chips.get(id) ?? [];
     const open = all.filter((c) => c.standing.state !== "folded");
     return {
       id,
-      title: area?.title ?? "Other",
+      title: area?.title ?? "No epic",
       area,
       open: openOrder.flatMap((state) => open.filter((c) => c.standing.state === state)),
       folded: all
         .filter((c) => c.standing.state === "folded")
         .sort((a, b) => foldPlace(a) - foldPlace(b) || a.view.number - b.view.number),
-      loose: (area?.items ?? []).filter(
-        (i) =>
-          isTop(i, items, agent) &&
-          i.stage !== "Done" &&
-          bucket(i) !== "ideas" &&
-          !serving.has(i.id),
-      ).length,
+      loose: loose.get(id) ?? 0,
       counts: count(all),
     };
   };
@@ -557,23 +561,6 @@ export function stateMoved(key: string, was: Reading, now: Reading): string | un
 /** Whether anything the form was opened on is different by now. */
 export const hasMoved = (p: Project, was: Reading, now: Reading) =>
   !!stateMoved("", was, now) || compared(p, was, now).length > 0;
-
-export type WaitingProposal = {
-  view: RequirementView;
-  key: string;
-  /** Null for a new requirement. An empty list is a change that would change nothing any more. */
-  changes: Difference[] | null;
-};
-/** What agents propose here, oldest first. */
-export const waitingProposals = (p: Project): WaitingProposal[] =>
-  [...requirements(p).values()]
-    .filter((view) => view.proposal)
-    .sort((a, b) => (a.proposal?.revision ?? 0) - (b.proposal?.revision ?? 0))
-    .map((view) => ({
-      view,
-      key: requirementKey(p, view),
-      changes: view.record.state === "proposed" ? null : proposedDifferences(p, view),
-    }));
 
 /**
  * What the owner is told once they have accepted a requirement or a change to

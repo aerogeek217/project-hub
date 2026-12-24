@@ -22,7 +22,7 @@ import {
 } from "../packages/core/triageTools";
 import { applyWork, workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
-import { noDefault } from "./fixtures/levels";
+import { goesBy, noDefault } from "./fixtures/levels";
 import {
   asBuilder,
   asCoordinator as asLead,
@@ -686,7 +686,7 @@ test("one with full access that reads counts as one that can decide", () => {
   // Nor does anybody who asks for the words alone have to say so.
   const item = h.item(id);
   const words = (full: boolean) =>
-    entryOf(h.get(), item, workspace(h.get()).items, undefined, {
+    entryOf(h.get(), item, workspace(h.get()).items, goesBy(), {
       agent: "Coordinator",
       client: "c/lead",
       full,
@@ -1352,10 +1352,10 @@ test("the owner's activity names every answer, and advice as advice (B64)", () =
   expect(does(into(h))).toMatch(/^Coordinator merged this into [\da-f-]+$/);
   expect(does({ outcome: "park" })).toBe("Coordinator kept this for later");
   expect(does({ outcome: "drop" })).toBe("Coordinator dropped this");
-  expect(does({ outcome: "drop" }, builder)).toBe("Builder would drop this");
+  expect(does({ outcome: "drop" }, builder)).toBe("Builder suggests dropping this");
   expect(does({ leave: true })).toBe("Coordinator left this to you");
   expect(does({ outcome: "accept", leave: true })).toBe(
-    "Coordinator left this to you and would accept it",
+    "Coordinator left this to you and suggests accepting it",
   );
   const id = h.filed(third, "It ticks");
   h.act({ type: "triage", id, outcome: "park" });

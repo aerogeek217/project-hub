@@ -12,6 +12,7 @@ import {
   issue,
   moreFields,
   newTask,
+  openPart,
   openProject,
   ready,
   view,
@@ -21,7 +22,6 @@ import type { WholeCheckDesk } from "./fixtures/whole-check-desk";
 /* Checking a whole requirement, and requirements on the Inbox and elsewhere (B62). A stubbed desktop
    answers by the rules every write follows, on a synthetic project. */
 const at = new Date(2026, 11, 22, 12);
-const region = (page: Page, name: string) => view(page).getByRole("region", { name });
 const inbox = (page: Page) => page.getByRole("region", { name: "Inbox", exact: true });
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
 const button = (scope: Locator, name: string) => scope.getByRole("button", { name, exact: true });
@@ -147,7 +147,9 @@ test("the owner passes a requirement made of three pieces with one answer (B62)"
   await expect(rows(page)).toHaveCount(1);
   await expect(title(page)).toHaveText("Stay in tune for an hour");
   await expect(button(pane(page), "SY-R1")).toBeVisible();
-  await expect(pane(page)).toContainText("Synth, from Builder and Third");
+  await expect(pane(page)).toContainText(
+    "A finished requirement to check, with 3 issues from Builder and Third.",
+  );
   await expect(pane(page)).toContainText("It holds its pitch from a cold start");
   // Each criterion with what the agents say of it, as their word. Nothing is ticked for the owner.
   await expect(pane(page).locator(".whole-criteria > li")).toHaveText([
@@ -193,7 +195,7 @@ test("the owner passes a requirement made of three pieces with one answer (B62)"
   // The desktop wrote it a minute later than it is here, so let that pass.
   await page.clock.runFor(90_000);
   await openProject(page);
-  await expect(region(page, "Requirements")).toContainText("1 of 1 met");
+  await expect(await openPart(page, "Requirements")).toContainText("1 of 1 met");
   // They checked all of it, so Agents has nothing to look at.
   await overview(page);
   await expect(lineOf(page, "Closed without your check")).toHaveCount(0);
@@ -501,8 +503,10 @@ test("a new round while the owner is on the last one is said, and only their not
   await pane(page).getByLabel(what).fill("Dead in three days");
   await meanwhile(page, () => d.send(sleep, "Builder", 1, { changed: "It sleeps deeper." }));
   await expect(pane(page)).toContainText("Builder finished SY-2 again. Your note is kept.");
-  await expect(title(page)).toBeFocused();
-  await press(pane(page), "Open the new check");
+  // What they were writing stays under their hands, and answers nothing any more (B141).
+  await expect(pane(page).getByLabel(what)).toBeFocused();
+  await expect(button(pane(page), "Send back")).toHaveAttribute("aria-disabled", "true");
+  await press(pane(page), "Show it");
   await expect(pane(page)).toContainText("It sleeps deeper.");
   // The tick was about the round before. What they wrote waits in the form.
   await expect(changed(page)).toContainText(
@@ -878,7 +882,7 @@ test("what the agents say against a Pass stands out, and is said above it (B62)"
   const doubt = pane(page).locator(".whole-doubt");
   await expect(doubt).toHaveText("Builder says criterion 2 isn't met.");
   await expect(button(pane(page), "Approve")).toHaveAccessibleDescription(
-    "Builder says criterion 2 isn't met.",
+    "Builder says criterion 2 isn't met. If you approve, SY-R2 is met and SY-5 is done.",
   );
   // By its weight and in words, since color alone says nothing to some.
   const says = (text: string) => pane(page).locator(".whole-reports small", { hasText: text });
@@ -1099,7 +1103,7 @@ test("requirements that share work are checked together, each by itself (B62)", 
   d.send(shield, "Third", -20);
   await open(page, d);
   await openRow(page, "Stay in tune and 1 more");
-  await expect(title(page)).toHaveText("2 requirements you can check together");
+  await expect(title(page)).toHaveText("Stay in tune and 1 more");
   for (const key of ["SY-R1", "H33"]) await expect(button(pane(page), key)).toBeVisible();
   await expect(pane(page).getByRole("region", { name: "SY-R1 Stay in tune" })).toBeVisible();
   // What the same work counts toward and this doesn't ask about is said.
@@ -1134,7 +1138,7 @@ test("what one check has no room for is said, and has its own way (B62)", async 
   );
   await expect(button(pane(page), "Approve")).toBeEnabled();
   await rows(page).last().click();
-  await expect(title(page)).toHaveText("4 requirements you can check together");
+  await expect(title(page)).toHaveText("Promise 1 and 3 more");
   await expect(pane(page)).toContainText(
     "Also part of SY-R6. One check covers up to 4 requirements, so check SY-R6 on its page after this.",
   );
@@ -1471,8 +1475,9 @@ test("the Inbox shows checks and proposals, and Agents what came of them (B62)",
   await expect(button(pane(page), "Accept")).toBeVisible();
 
   await openProject(page);
-  await button(region(page, "Requirements"), "Show 1 finished, dropped or kept for later").click();
-  await expect(region(page, "Requirements")).toContainText(/SY-R2.*Quiet when idle.*Met/s);
+  const wants = await openPart(page, "Requirements");
+  await button(wants, "Show 1 finished, dropped or kept for later").click();
+  await expect(wants).toContainText(/SY-R2.*Quiet when idle.*Met/s);
   await goTo(page, "Agents");
   await openAgent(page, "Builder");
   expect(await strays(view(page))).toEqual([]);
@@ -1512,7 +1517,7 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   await expect(inspector).toContainText("For SY-R1 Stay in tune for an hour");
   await expect(inspector).toContainText("Part of SY-R1, 3 of 3 issues built.");
   // While the whole can be checked, that is the main button.
-  const green = "rgb(21, 87, 71)";
+  const green = "rgb(27, 107, 85)";
   await expect(button(inspector, "Check all of it")).toHaveCSS("background-color", green);
   await expect(button(inspector, "Approve")).not.toHaveCSS("background-color", green);
   await shot(page, "issue-panel");

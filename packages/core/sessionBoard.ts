@@ -110,9 +110,10 @@ function rowOf(
   session: WorkSession,
   item: Item,
   now: Date,
-  standard: ReviewSetting | undefined,
+  review: ReviewSetting | undefined,
 ): BoardRow {
   const { items } = workspace(p);
+  const standard = { review, now: now.getTime() };
   const timed = item.assignment?.session === session.id;
   const clock = (timed && assignmentClock(p, item, now)) || null;
   const holds = clock?.workers ?? stints(p, item.id, now);
@@ -213,7 +214,7 @@ type Names = {
   /** An item by its key. */
   key: (id: string) => string;
 };
-const planLines: Record<Exclude<PlanState, "approved">, string> = {
+export const planLines: Record<Exclude<PlanState, "approved">, string> = {
   needed: "Needs a plan that you've approved",
   waiting: "Its plan is waiting for your answer",
   "turned-down": "Needs a new plan, because you sent the last one back",

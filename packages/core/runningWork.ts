@@ -28,7 +28,7 @@ Look at queue first: work sent back to you comes before new work. Otherwise clai
 /** A row of what Hub can see now, beside a step of the page. */
 export type Seen = { ok: boolean; says: string };
 export type RunningNow = { coordinator: Seen; names: Seen; levels: Seen; runs: Seen };
-const list = (names: readonly string[], most = 4) =>
+export const nameList = (names: readonly string[], most = 4) =>
   names.length > most
     ? `${names.slice(0, most).join(", ")} and ${names.length - most} more`
     : names.length > 1
@@ -47,16 +47,19 @@ export function runningNow(
   const running = state.runs?.filter((r) => r.ended === undefined).length ?? 0;
   return {
     coordinator: full.length
-      ? { ok: true, says: `${list(full)} ${full.length === 1 ? "has" : "have"} full access now.` }
+      ? {
+          ok: true,
+          says: `${nameList(full)} ${full.length === 1 ? "has" : "have"} full access now.`,
+        }
       : { ok: false, says: "No agent has full access now." },
     names:
       names.length > 1
-        ? { ok: true, says: `You have ${names.length} names: ${list(names)}.` }
+        ? { ok: true, says: `You have ${names.length} names: ${nameList(names)}.` }
         : { ok: false, says: `You have ${names.length === 1 ? "one name" : "no names"} so far.` },
     levels: handed.length
       ? {
           ok: true,
-          says: `${list(handed.map((p) => p.title))} ${handed.length === 1 ? "is" : "are"} on Delegated now.`,
+          says: `${nameList(handed.map((p) => p.title))} ${handed.length === 1 ? "is" : "are"} on Delegated now.`,
         }
       : { ok: false, says: "No project is on Delegated now." },
     runs: last

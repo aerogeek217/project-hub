@@ -399,7 +399,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 25;
+export const toolsLevel = 26;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
@@ -454,6 +454,11 @@ export type SessionInfo = {
    * heard from none: a remembered app is open whether it runs or not (B129).
    */
   heard?: string[];
+  /**
+   * When Hub last heard from it, in milliseconds, for a remembered app also before Hub started
+   * (B89). Left out when it hasn't since `started` and Hub doesn't know of any time before.
+   */
+  last?: number;
 };
 export type Activity = {
   id: string;
@@ -476,7 +481,20 @@ export type AgentPause = { from: number; to?: number };
 export type AccessState = {
   grants: SessionInfo[];
   events: Activity[];
+  /** How often agents changed something. */
   changes: number;
+  /**
+   * How often they had when they last changed something in each project, by its ID, so that a page
+   * reads only those again. Under "" is the last change that names no project.
+   */
+  changedIn?: Record<string, number>;
+  /**
+   * When something last changed in the discussions of each project, whoever wrote it, in a count of
+   * their own. Under "" is what can be in any of them (B141).
+   */
+  talks?: Record<string, number>;
+  /** Moves with every write to the catalog that was saved, whoever made it (B141). */
+  saved?: number;
   script?: string;
   /** Hub's own executable, which runs the client with ELECTRON_RUN_AS_NODE=1 (ADR 0038). */
   runtime?: string;

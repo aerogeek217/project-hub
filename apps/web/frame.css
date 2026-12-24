@@ -28,6 +28,12 @@ main{grid-column:2;min-width:0;width:100%;max-width:1320px;margin:0 auto;padding
 .topbar{grid-column:2;position:sticky;top:var(--menu-row);z-index:10;display:flex;align-items:center;gap:10px;height:60px;padding:0 20px;border-bottom:1px solid #dde3de;background:white}
 .choice{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0}
 .choice-box,.new-issue,.menu-more{position:relative;flex:none}
+/* Says on every page that something has changed since it was drawn. It has its place while nothing has. */
+.newer{flex:none;min-height:28px;padding:0 11px;border:1px solid #9db8ab;border-radius:14px;background:#eef6f1;font-size:13px;font-weight:500;color:#14513f;white-space:nowrap}
+.newer:hover{background:#dfeee5}
+.newer[data-on=false]{visibility:hidden}
+.choice.only{margin:0;font-size:14px;font-weight:600}
+.choice.only span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .topbar-button,.topbar-main,.topbar-search{display:inline-flex;align-items:center;gap:7px;height:40px;border-radius:8px;font-size:14px;font-weight:600;white-space:nowrap}
 .topbar-button{padding:0 13px;border:1px solid #cbd4ce;background:white;color:#16211d}
 .topbar-button:hover,.topbar-search:hover{border-color:#8fa89c}
@@ -59,30 +65,16 @@ main{grid-column:2;min-width:0;width:100%;max-width:1320px;margin:0 auto;padding
 
 .left-out{margin:0 0 12px;font-size:13.5px;color:#46544d}
 .left-out .text-link{display:inline;padding:4px 2px;font-size:13.5px}
-.page.studio{width:auto;padding:0 20px 20px}
-.page.studio .studio-head{top:var(--top)}
 .crumbs>h1{font-size:20px}
 main .work>[role=alert]{top:var(--top)}
 
-/* Messages: a list for now. */
-.messages.page{padding:0 0 10px}
-.messages-head{padding:14px 18px;border-bottom:1px solid #eef1ee}
-.messages>p{margin:16px 18px}
-.message-list{margin:0;padding:0;list-style:none}
-.message-list li+li{border-top:1px solid #eef1ee}
-.message-row{position:relative;display:flex;gap:14px;padding:12px 18px}
-.message-row:hover{background:#eef5f1}
-.message-row:has(>.message-main>.message-open:focus-visible){outline:3px solid #329681;outline-offset:-3px}
-.message-main{flex:1;min-width:0}
-.message-open{display:block;width:100%;text-align:left;font-size:14.5px;font-weight:700;overflow-wrap:anywhere}
-.message-open:after{content:"";position:absolute;inset:0}
-.message-open:focus-visible{outline:none}
-.message-line{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:inherit;color:#40534e}
-.message-line .key-link{position:relative;z-index:1}
-.message-main small{display:flex;align-items:center;gap:6px;margin-top:2px;font-size:12.5px}
-.message-side{display:grid;flex:none;align-content:start;justify-items:end;gap:3px;font-size:12.5px;color:#155747}
-.message-side [data-tone=wait]{color:#7a4600}
-
+/* Hub can't read what was saved (B141). It stands in the menu's free room, where it covers nothing. */
+.may-be-old{position:fixed;left:12px;bottom:128px;z-index:21;display:grid;gap:8px;width:calc(var(--menu) - 24px);padding:12px;border-radius:10px;background:#fbeeea;color:#8a2f1d;font-size:13px;line-height:1.45}
+.may-be-old:empty{display:none}
+.may-be-old p{margin:0}
+.may-be-old button{justify-self:start}
+@media(max-width:899px),(max-height:619px){.may-be-old{left:12px;right:12px;bottom:calc(var(--answers,0px) + 12px);z-index:31;grid-template-columns:minmax(0,1fr) auto;align-items:center;width:auto;box-shadow:0 8px 26px #10252140}}
+@media(min-width:900px) and (max-height:619px){.may-be-old{left:calc(var(--menu) + 12px)}}
 @media(max-width:899px){
 :root{--menu:0px;--menu-row:56px;--bar:56px}
 :root:has(.chosen-chips){--bar:98px}
@@ -100,11 +92,12 @@ main{padding:12px 12px 32px}
 .menu .menu-note.short[data-tone=wait]{min-width:16px;background:#f2b544}
 .menu-more .popup{top:calc(100% + 4px);bottom:auto;right:0;left:auto}
 .topbar{flex-wrap:wrap;gap:8px;height:var(--bar);padding:8px 12px;align-content:flex-start}
-.choice{display:contents}
+.choice:not(.only){display:contents}
+.choice.only{height:40px}
 .chosen-chips{order:9;flex:1 0 100%;padding:1px}
 .topbar-search{flex:1 1 0;min-width:0}
 .topbar-search kbd{display:none}
 }
 /* A low window has no room for bars that stay. */
 @media(max-height:479px){.menu{position:relative;height:auto}.menu-end{margin-top:0}}
-@media(max-width:899px) and (max-height:479px){:root{--top:0px}.menu{height:56px}.topbar{position:relative}}
+@media(max-width:899px) and (max-height:479px){:root{--top:0px}.menu{height:56px}.topbar{position:relative;top:0}}

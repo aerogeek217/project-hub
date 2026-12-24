@@ -1,378 +1,401 @@
-import { RefreshCw } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
-import { display } from "../../packages/contracts/preferences";
-import type { Item } from "../../packages/contracts/work";
-import { type Choice, chosenOnly, leftOutWords, nothingMore } from "../../packages/core/choice";
-import { holdText } from "../../packages/core/focus";
-import { itemKeys } from "../../packages/core/keys";
-import { agentMark } from "../../packages/core/project";
-import { rollupOf, rollupWords } from "../../packages/core/rollup";
-import { lastTouched } from "../../packages/core/tiers";
-import { awayWords } from "../../packages/core/triagePage";
-import { blockedBy, localDay, workspace } from "../../packages/core/work";
-import { load } from "./catalog";
-import { HoldMark } from "./Hold";
-import { IssuesHead, type IssuesView } from "./IssuesHead";
+import { type Choice, leftOutWords, nothingMore } from "../../packages/core/choice";
+import type { SessionHold } from "../../packages/core/harness";
+import { ideaList } from "../../packages/core/ideas";
+import { freshFilters } from "../../packages/core/issuesBoard";
+import {
+  anyIssue,
+  asNow,
+  boardType,
+  countWords,
+  type Filters,
+  type IssueRow,
+  type Listed,
+  looseWords,
+  newestOf,
+  noneWords,
+  openCount,
+} from "../../packages/core/issuesPage";
+import {
+  asksOf,
+  type Drawn,
+  drawnNext,
+  type IssuesFrom,
+  issuesAtOnce,
+  issuesView,
+  leftOf,
+  placesOfIssues,
+  sameFilters,
+} from "../../packages/core/issuesView";
+import { localDay } from "../../packages/core/work";
+import { focusRow } from "./focusRow";
+import { IssueBacklog, nothingNext } from "./IssueBacklog";
+import { boardStep, IssueBoard } from "./IssueBoard";
+import { IssueFilters } from "./IssueFilters";
+import { IssueList } from "./IssueList";
+import type { IssueMoves } from "./IssueMoves";
+import { IssuesHead, type IssuesView, issueViews } from "./IssuesHead";
+import { KeepsSize } from "./KeepsSize";
 import { Picture, type PictureDesk } from "./Picture";
-import { messages } from "./refusals";
-import { Config, Mark, Options } from "./Settings";
+import { Config } from "./Settings";
 import { AgentWorkSwitch, type Beside } from "./Shell";
+import { SureDialog } from "./SureDialog";
 import { LeftOutLine } from "./TopBar";
+import type { IssuesState } from "./useIssues";
+import { useRows } from "./useRows";
+import { useStill } from "./useStill";
+import "./issues.css";
 
-function person(i: Item) {
-  return i.assignee ? `${i.assignee.name} · ${i.assignee.kind}` : "";
-}
-/** What the owner set on Issues. The app keeps it, so the page comes back as they left it. */
-export function useIssues() {
-  const [filters, set] = useState({
-    query: "",
-    stage: "",
-    priority: "",
-    kind: "",
-    assignee: "",
-    sort: "Due date",
-    blocked: false,
-    overdue: false,
-    review: false,
-    unassigned: false,
-  });
-  const [limit, more] = useState(100);
-  const [view, show] = useState<IssuesView>("list");
-  return { filters, set, limit, more, view, show };
-}
+/** How many of each project the backlog shows at first, among several projects and on its own. */
+const backlogFew = 5;
+const backlogMost = 50;
+
+type Props = {
+  state: IssuesState;
+  /** The projects to show, and the way to all of them. The page of a project is about that alone. */
+  choice: Choice;
+  showAll: (() => void) | undefined;
+  projects: Project[];
+  /** What the panel shows, which is marked here. */
+  beside: Beside | undefined;
+  openItem: (p: Project, item: string) => void;
+  /** Agents' own issues show only with their switch on (B59). */
+  agentWork: boolean;
+  showAgentWork: (shown: boolean) => void;
+  moves: IssueMoves;
+  update: (p: Project) => void;
+  /** Agents' sessions by project, for what they ask of the owner. */
+  holds: ReadonlyMap<string, readonly SessionHold[]>;
+  now: number;
+  crumbs: ReactNode;
+};
 /**
- * All work across projects (W21 calls it Issues), as a list or as the big picture of what it is for
- * (B132). A row opens its issue in the panel (B127).
+ * The issues of the chosen projects (W21): the big picture (B132), a list, a board by status and the
+ * backlog (B133). An issue opens in the panel (B127).
  */
 export function Issues({
+  picture,
+  ...props
+}: Props & {
+  picture: PictureDesk;
+}) {
+  const { state } = props;
+  if (state.view !== "picture")
+    return <Views {...props} tab={state.view} entries={picture.entries} />;
+  const { projects, choice, showAll, beside, openItem, crumbs } = props;
+  return (
+    <Picture
+      {...picture}
+      {...{ projects, choice, showAll, beside, openItem }}
+      head={(hint, size, newer) => (
+        <IssuesHead {...{ crumbs, hint, size, newer }} view={state.view} show={state.show} />
+      )}
+    />
+  );
+}
+
+/**
+ * The list, the board and the backlog, which share their head. What they say is always so now, and
+ * while the owner reads every row and card keeps its place and its height (B141).
+ */
+function Views({
+  tab,
+  entries,
   state,
   choice,
   showAll,
   projects,
-  refresh,
-  open,
   beside,
   openItem,
-  agentWork,
+  agentWork: steps,
   showAgentWork,
-  picture,
+  moves,
+  update,
+  holds,
+  now,
   crumbs,
-}: {
-  state: ReturnType<typeof useIssues>;
-  /** The projects to list, and the way back to all of them. */
-  choice: Choice;
-  showAll: () => void;
-  projects: Project[];
-  refresh: (ps: Project[]) => void;
-  open: (p: Project) => void;
-  /** What the panel shows, which is marked here. */
-  beside: Beside | undefined;
-  openItem: (p: Project, item: string) => void;
-  /** Agent tasks are listed only with Show agent work on; the owner's work shows their roll-up (B59). */
-  agentWork: boolean;
-  showAgentWork: (shown: boolean) => void;
-  picture: PictureDesk;
-  crumbs: ReactNode;
+}: Props & {
+  tab: Exclude<IssuesView, "picture">;
+  /** The ideas that belong to no project, which are kept apart from the issues. */
+  entries: PictureDesk["entries"];
 }) {
-  const prefs = useContext(Config);
-  const { filters: f, set, limit, more } = state;
-  const [busy, wait] = useState(false);
-  const [error, say] = useState("");
-  async function reload() {
-    wait(true);
-    try {
-      refresh(await load());
-      say("");
-    } catch {
-      say(messages.storage);
-    } finally {
-      wait(false);
-    }
-  }
-  const latest = useRef(refresh);
-  latest.current = refresh;
-  useEffect(() => {
-    let live = true;
-    load().then(
-      (rows) => live && latest.current(rows),
-      () => live && say(messages.storage),
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-  const all = useMemo(
-    () =>
-      projects.flatMap((p) => {
-        const { items } = workspace(p);
-        const keys = itemKeys(p);
-        return [...items.values()].map((i) => ({
-          p,
-          i,
-          key: keys.get(i.id) ?? "",
-          agent: agentMark(p, i),
-          rollup: rollupWords(rollupOf(p, i)),
-          priority: i.priority ?? p.priority,
-          stage: i.stageId ?? i.stage,
-          kind: i.kindId ?? i.kind,
-          blocked: !!blockedBy(i, items).length,
-          hold: holdText(i),
-          updated: lastTouched(p, i) ?? "",
-        }));
-      }),
-    [projects],
+  const { stages, priorities, statuses, kinds } = useContext(Config);
+  const { filters, sort, shown, reached, cards, rows } = state;
+  /** The card or the row the owner drags. */
+  const [grabbed, hold] = useState<Listed>();
+  const held = useMemo(() => grabbed && asNow(grabbed, newestOf(projects)), [grabbed, projects]);
+  const today = localDay(new Date(now));
+  const { doing, placing } = moves;
+  const most = useCallback(
+    (project: string, several: boolean) =>
+      Math.max(reached.get(project) ?? 0, several ? backlogFew : backlogMost),
+    [reached],
   );
-  const today = localDay(new Date());
-  const options = { stage: prefs.stages, priority: prefs.priorities, kind: prefs.kinds };
-  const found = all
-    .filter(
-      ({ p, i, key, priority, stage, kind, blocked, agent }) =>
-        (agentWork || !agent) &&
-        (!f.stage || f.stage === stage) &&
-        (!f.priority || f.priority === priority) &&
-        (!f.kind || f.kind === kind) &&
-        (!f.assignee || f.assignee === person(i)) &&
-        (!f.unassigned || !i.assignee) &&
-        (!f.review || i.stage === "Review") &&
-        (!f.overdue || (i.stage !== "Done" && i.due && i.due < today)) &&
-        (!f.blocked || blocked) &&
-        [
-          i.title,
-          i.description,
-          i.id,
-          key,
-          person(i),
-          p.title,
-          display(prefs.kinds, kind),
-          display(prefs.stages, stage),
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(f.query.trim().toLowerCase()),
-    )
-    .sort((a, b) => {
-      switch (f.sort) {
-        case "Recently updated":
-          return b.updated.localeCompare(a.updated);
-        case "Project":
-          return a.p.title.localeCompare(b.p.title);
-        case "Title":
-          return a.i.title.localeCompare(b.i.title);
-        case "Priority":
-          return (
-            prefs.priorities.findIndex((r) => r.id === a.priority) -
-            prefs.priorities.findIndex((r) => r.id === b.priority)
-          );
-        case "Stage":
-          return (
-            prefs.stages.findIndex((r) => r.id === a.stage) -
-            prefs.stages.findIndex((r) => r.id === b.stage)
-          );
-        case "Assignee":
-          return person(a.i).localeCompare(person(b.i));
-        default:
-          return (a.i.due ?? "9999-99-99").localeCompare(b.i.due ?? "9999-99-99");
-      }
+  // Sessions are read every few seconds, and what they ask is mostly the same.
+  const said = JSON.stringify(asksOf(holds));
+  const asks = useMemo(() => new Map<string, string>(JSON.parse(said)), [said]);
+  const latest = useMemo(() => {
+    const from: IssuesFrom = {
+      ...{ tab, projects, choice, filters, sort, steps, shown, today, now, doing, placing, most },
+      asks,
+      prefs: { stages, priorities, statuses },
+    };
+    return { from, view: issuesView(from) };
+  }, [
+    tab,
+    projects,
+    choice,
+    filters,
+    sort,
+    steps,
+    shown,
+    today,
+    now,
+    doing,
+    placing,
+    most,
+    asks,
+    stages,
+    priorities,
+    statuses,
+  ]);
+  /** Only what is drawn, since nothing further down can move what the owner reads. */
+  const depth = tab === "board" ? Math.max(boardStep, ...cards.values()) : rows;
+  const { value, newer, reads, show, within } = useStill(latest, {
+    own: (had, next) => issuesAtOnce(had.from, next.from),
+    same: (had, next) => placesOfIssues(had.view, depth) === placesOfIssues(next.view, depth),
+    busy: !!held,
+    also: ".issue-panel",
+  });
+  const looseIn = useMemo(() => ideaList([], entries ?? []).ideas.length, [entries]);
+  const drawn = useRef<Drawn>(undefined);
+  const anew = useRef(false);
+  const next = drawnNext(drawn.current, value, latest, { reads, anew: anew.current });
+  const showNew = () => {
+    anew.current = true;
+    show();
+  };
+  useEffect(() => {
+    drawn.current = next;
+    anew.current = false;
+  });
+  const box = within.ref;
+  useRows(box);
+
+  const { view } = next;
+  const list = view.tab === "list" ? view.list : undefined;
+  const board = view.tab === "board" ? view.board : undefined;
+  const backlog = view.tab === "backlog" ? view.backlog : undefined;
+  const { asked, hidden } = list ?? board ?? {};
+  const ideasToo = filters.type === "idea" || filters.type === "all";
+  const loose = list && !asked && !choice.size && ideasToo ? looseIn : 0;
+  // The rows name their projects for as long as they stand as they do.
+  const several = (value.from.choice.size || value.from.projects.length) > 1;
+  /** The project as it is now, and not as it was when the page was drawn. */
+  const latestOf = (p: Project) => projects.find(({ id }) => id === p.id) ?? p;
+  const opens = {
+    isOpen: (row: IssueRow) => beside?.project === row.project.id && beside.item === row.item.id,
+    open: (row: IssueRow) => openItem(latestOf(row.project), row.item.id),
+  };
+  /** The list, narrowed down to what a line on the board counts, with the focus on the first row. */
+  const toList = (narrow: Filters) =>
+    focusRow(box, () => {
+      state.filter(narrow);
+      state.show("list");
     });
-  const { rows, left } = chosenOnly(found, choice, (r) => r.p.id);
-  const failed = error && <p role="alert">{error}</p>;
-  if (state.view === "picture")
-    return (
-      <Picture
-        {...picture}
-        projects={projects}
-        choice={choice}
-        showAll={showAll}
-        beside={beside}
-        openItem={openItem}
-        head={(hint, size, newer) => (
-          <>
-            <IssuesHead
-              crumbs={crumbs}
-              view={state.view}
-              show={state.show}
-              hint={hint}
-              size={size}
-              newer={newer}
-            />
-            {failed}
-          </>
-        )}
-      />
-    );
+  const { before } = state;
+  // The project whose open issues were counted, while the list shows just those.
+  const counted =
+    list && showAll && choice.size === 1 && choice.has(state.counted ?? "")
+      ? projects.find((p) => p.id === state.counted)
+      : undefined;
+  const changed = before?.filters && !sameFilters(before.filters, filters);
+  // A project's page opens on its big picture, so that is nothing to go back to.
+  const from = showAll && before?.view !== tab ? before?.view : undefined;
+  const type = backlog ? "work" : board ? boardType(filters.type) : filters.type;
+  const { count, steps: own } = list ?? board ?? { count: backlog?.count ?? 0, steps: 0 };
   return (
-    <section className="issues-page" aria-label="Issues">
+    <section className="issues-page" data-tab={tab} aria-label="Issues" {...within}>
       <IssuesHead
         crumbs={crumbs}
-        view={state.view}
+        view={tab}
         show={state.show}
-        actions={
-          <button type="button" disabled={busy} onClick={reload}>
-            <RefreshCw size={15} />
-            Reload work
-          </button>
+        hint={
+          backlog &&
+          `${several ? "In each project, agents" : "Agents"} start with the first one that's ready. Drag an issue to change the order, or use the arrows.`
         }
+        filters={
+          !backlog && (
+            <IssueFilters
+              projects={projects}
+              board={!!board}
+              filters={filters}
+              set={state.filter}
+              sort={sort}
+              setSort={state.setSort}
+              steps={steps}
+              use={(saved) => {
+                state.filter(saved.filters);
+                state.setSort(saved.sort);
+                state.show(saved.tab);
+                showAgentWork(saved.steps);
+              }}
+            />
+          )
+        }
+        size={countWords(count, own, type, kinds)}
+        left={
+          showAll &&
+          choice.size > 0 && (
+            <LeftOutLine words={leftOutWords(leftOf(view)) || nothingMore} all={showAll} />
+          )
+        }
+        newer={{
+          on: newer || next.more,
+          show: showNew,
+        }}
+        actions={!backlog && <AgentWorkSwitch shown={steps} show={showAgentWork} />}
       />
-      <div className="issues-body">
-        {choice.size > 0 && <LeftOutLine words={leftOutWords(left) || nothingMore} all={showAll} />}
-        <div className="page studio work issues">
-          {failed}
-          <fieldset className="workspace-body" disabled={busy}>
-            <div className="row">
-              <input
-                type="search"
-                placeholder="Search issues…"
-                aria-label="Search issues"
-                value={f.query}
-                onChange={(e) => set({ ...f, query: e.target.value })}
-              />
-            </div>
-            <div className="issue-filters">
-              {(["stage", "priority", "kind"] as const).map((key) => (
-                <select
-                  key={key}
-                  aria-label={key === "kind" ? "Type" : key === "stage" ? "Status" : "Priority"}
-                  value={f[key]}
-                  onChange={(e) => set({ ...f, [key]: e.target.value })}
-                >
-                  <option value="">
-                    All {key === "kind" ? "types" : key === "stage" ? "stages" : "priorities"}
-                  </option>
-                  <Options rows={options[key]} />
-                </select>
-              ))}
-              <select
-                aria-label="Assignee"
-                value={f.assignee}
-                onChange={(e) => set({ ...f, assignee: e.target.value })}
-              >
-                <option value="">All assignees</option>
-                {Array.from(new Set(all.map((r) => person(r.i)).filter(Boolean)))
-                  .sort()
-                  .map((name) => (
-                    <option key={name}>{name}</option>
-                  ))}
-              </select>
-            </div>
-            <div className="row">
-              <div className="switches">
-                {(["blocked", "overdue", "unassigned", "review"] as const).map((key) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={f[key]}
-                    onClick={() => set({ ...f, [key]: !f[key] })}
-                  >
-                    {key === "review"
-                      ? "Awaiting review"
-                      : key.charAt(0).toUpperCase() + key.slice(1)}
-                  </button>
-                ))}
-              </div>
-              <AgentWorkSwitch shown={agentWork} show={showAgentWork} />
-              <label className="gate">
-                Sort
-                <select value={f.sort} onChange={(e) => set({ ...f, sort: e.target.value })}>
-                  {[
-                    "Due date",
-                    "Recently updated",
-                    "Priority",
-                    "Stage",
-                    "Project",
-                    "Title",
-                    "Assignee",
-                  ].map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {!rows.length ? (
-              <p className="blank">
-                {!projects.length
-                  ? "Create a project first."
-                  : all.length
-                    ? "No issues match these filters."
-                    : "No issues yet. Choose New issue to get started."}
-              </p>
-            ) : (
-              <div className="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      {[
-                        `Work item · ${rows.length}`,
-                        "Project",
-                        "Stage",
-                        "Priority",
-                        "Assignee",
-                        "Due",
-                      ].map((x) => (
-                        <th key={x}>{x}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.slice(0, limit).map(({ p, i, key, stage, priority, kind, ...r }) => (
-                      <tr
-                        key={p.id + i.id}
-                        className={
-                          beside?.item === i.id && beside.project === p.id ? "highlight" : ""
-                        }
-                      >
-                        <td>
-                          <button
-                            type="button"
-                            className="text-link"
-                            data-nav={`item:${i.id}`}
-                            aria-current={
-                              (beside?.item === i.id && beside.project === p.id) || undefined
-                            }
-                            onClick={() => openItem(p, i.id)}
-                          >
-                            {i.title}
-                          </button>
-                          <small>
-                            <span className="key">{key}</span> ·{" "}
-                            <Mark rows={prefs.kinds} id={kind} />
-                            <HoldMark hold={r.hold} title={i.hold} />
-                            {r.blocked && " · Blocked"}
-                            {(r.agent ?? r.rollup) && ` · ${r.agent ?? r.rollup}`}
-                            {awayWords(i) && ` · ${awayWords(i)}`}
-                          </small>
-                        </td>
-                        <td>
-                          <button type="button" className="text-link" onClick={() => open(p)}>
-                            {p.title}
-                          </button>
-                        </td>
-                        <td>
-                          <Mark rows={prefs.stages} id={stage} />
-                        </td>
-                        <td>
-                          <Mark rows={prefs.priorities} id={priority} />
-                        </td>
-                        <td>{person(i) || "Unassigned"}</td>
-                        <td
-                          className={i.stage !== "Done" && i.due && i.due < today ? "warning" : ""}
-                        >
-                          {i.due ?? "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {limit < rows.length && (
-                  <button className="more" type="button" onClick={() => more(limit + 100)}>
-                    Show more
-                  </button>
-                )}
-              </div>
-            )}
-          </fieldset>
-        </div>
-      </div>
+      {!backlog && (counted || changed || from) && (
+        <p className="issue-asked">
+          {counted && (
+            <span role="status">
+              <bdi>{counted.title}</bdi>, {openCount(counted)} open{" "}
+              {openCount(counted) === 1 ? "issue" : "issues"}
+            </span>
+          )}{" "}
+          {(changed || from) && (
+            <button type="button" className="text-link" onClick={() => focusRow(box, state.back)}>
+              Go back to{" "}
+              {changed || !from ? "your filters" : `the ${issueViews[from].toLowerCase()}`}
+            </button>
+          )}
+        </p>
+      )}
+      {asked && (
+        <p className="issue-asked">
+          <span role="status">{asked.text}</span>{" "}
+          {asked.row && (
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => {
+                const { row } = asked;
+                if (!row) return;
+                // Nothing that isn't planned has a column, so on the board it only opens.
+                if (!board || !row.away) state.reveal(row.id);
+                opens.open(row);
+              }}
+            >
+              Show it
+            </button>
+          )}
+        </p>
+      )}
+      {hidden && (
+        <p className="issue-asked">
+          <span role="status">{hidden.text}</span>{" "}
+          {hidden.show && (
+            <button
+              type="button"
+              className="text-link"
+              onClick={() =>
+                focusRow(box, () => {
+                  const { show } = hidden;
+                  if (!show) return;
+                  state.filter(show.filters);
+                  if (show.list) state.show("list");
+                  if (show.steps !== steps) showAgentWork(show.steps);
+                })
+              }
+            >
+              Show {hidden.one ? "it" : "them"}
+            </button>
+          )}
+        </p>
+      )}
+      {list &&
+        (next.rows.length ? (
+          <IssueList
+            rows={next.rows}
+            box={box}
+            several={several}
+            most={rows}
+            more={state.moreRows}
+            sort={sort}
+            setSort={state.setSort}
+            now={now}
+            today={today}
+            asks={asks}
+            {...opens}
+          />
+        ) : (
+          !asked &&
+          !hidden && <p className="issue-none">{noneWords(projects.length, anyIssue(projects))}</p>
+        ))}
+      {loose > 0 && (
+        <p className="issue-loose dim">
+          {looseWords(loose)}{" "}
+          <button type="button" className="text-link" onClick={() => state.show("picture")}>
+            Show in the big picture
+          </button>
+        </p>
+      )}
+      {board && (
+        <IssueBoard
+          board={board}
+          box={box}
+          several={several}
+          most={(id) => cards.get(id) ?? boardStep}
+          more={state.moreCards}
+          column={state.column}
+          setColumn={state.setColumn}
+          looksAt={JSON.stringify([[...value.from.choice], value.from.filters])}
+          held={held}
+          hold={hold}
+          move={async ({ project, item }, to) => {
+            showNew();
+            await moves.move(latestOf(project), item.id, to, item.stageId ?? item.stage);
+          }}
+          toOlder={(status) => toList({ ...filters, type: boardType(filters.type), status })}
+          toFresh={() => toList(freshFilters(filters))}
+          today={today}
+          asks={asks}
+          {...opens}
+        />
+      )}
+      {backlog &&
+        (backlog.groups.length ? (
+          <IssueBacklog
+            backlog={backlog}
+            several={several}
+            box={box}
+            held={held}
+            hold={hold}
+            today={latestOf}
+            moves={moves}
+            update={update}
+            now={now}
+            day={today}
+            reach={state.reach}
+            {...opens}
+          />
+        ) : (
+          <p className="issue-none">{projects.length ? nothingNext : noneWords(0, false)}</p>
+        ))}
+      {moves.asks && (
+        <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />
+      )}
+      <KeepsSize box={box} on={reads} turn={next.turn} />
     </section>
   );
 }

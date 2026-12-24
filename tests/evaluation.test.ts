@@ -34,7 +34,6 @@ import {
   type ImageReference,
   imageHeader,
   imageNameRule,
-  removesAt,
   retentionOf,
 } from "../packages/core/evaluation";
 import { givenLimits } from "../packages/core/images";
@@ -49,6 +48,7 @@ import {
   removeInside,
   sweepEvaluationImages,
 } from "../packages/platform/evaluation";
+import { removesAt } from "./fixtures/sweep";
 
 /* B61: images are built in memory or decoded from the small samples below. The reader's tests write
    them to synthetic folders under the system temp folder only. */

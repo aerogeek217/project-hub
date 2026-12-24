@@ -21,12 +21,20 @@ export type Sent =
   | { ok: true; project: Project; requestId: string }
   /**
    * With the project as far as the page knows it. `unsure` is there when nobody knows whether
-   * it was saved: the ID it went by.
+   * it was saved: the ID it went by. `reason` is why the store refused it.
    */
-  | { ok: false; project: Project; text: string; unsure?: string };
+  | {
+      ok: false;
+      project: Project;
+      text: string;
+      unsure?: string;
+      reason?: Extract<WorkResult, { ok: false }>["reason"];
+      /** What the store says of that itself. */
+      why?: string | undefined;
+    };
 
 /**
- * The owner's writes from one project's page (B62), each sent once the one before it is
+ * The owner's writes from one project's Details (B62), each sent once the one before it is
  * answered, so a second quick answer is never lost. Agents write while the owner reads:
  * when the project has moved on, a write goes again on the newer one if `still` says it
  * means the same there. A refusal shows what is there now. When an answer gets lost, the
@@ -102,6 +110,8 @@ export class Sends {
       ok: false as const,
       project: this.latest,
       text: this.desk.words(result),
+      reason: result.reason,
+      why: result.why,
     });
     // The write before it may have changed what this one was pressed on.
     if (this.latest.revision !== read.revision && !still(this.latest))
@@ -114,7 +124,12 @@ export class Sends {
     this.unsure.delete(said);
     let { result, again } = await this.ask(this.latest, write, requestId);
     let now = result.ok ? undefined : await this.look();
-    if (!result.ok && result.reason === "conflict" && now && still(now)) {
+    // Agents write all the time, so it can come too late more than once.
+    for (
+      let tries = 1;
+      tries < 3 && !result.ok && result.reason === "conflict" && now && still(now);
+      tries++
+    ) {
       write = writing(now);
       if (!write) return { ok: true, project: now, requestId: "" };
       const next = JSON.stringify(write.action);

@@ -1,8 +1,15 @@
 import type { Project } from "../contracts";
-import type { Item, ReviewLevel, ReviewSetting, WorkCommand, WorkEvent } from "../contracts/work";
+import type { Item, ReviewLevel, WorkCommand, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
 import { itemKeys } from "./keys";
-import { levelOf, levelWords, partDelegated, stricter } from "./levels";
+import {
+  levelOf,
+  levelWords,
+  partDelegated,
+  type Standard,
+  type Standing,
+  stricter,
+} from "./levels";
 import { helperNameWrong, quoted, type Who } from "./requests";
 import { agentTasks, takenIn, waitsInTriage } from "./tiers";
 import {
@@ -56,7 +63,7 @@ export function decides(
   p: Project,
   item: Item,
   items: Items,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   there: There | undefined,
 ): WaitsFor | undefined {
   if (!waitsInTriage(item)) return undefined;
@@ -110,6 +117,26 @@ export function tooMany(p: Project, agent: string, items: Items, kind: "report" 
   }).length;
   if (kind === "idea") return waiting >= ideasLimit ? triageWords.limitIdeas : undefined;
   return waiting >= triageLimit ? triageWords.limit : undefined;
+}
+
+/**
+ * Whether the coordinator of the open work session puts a report into its own package with this
+ * answer: under its epic, or under a picked issue, where that is Delegated (B138). Then the level
+ * there decides and not the one where the report waits, since the owner has handed that work over.
+ * Never an idea, which is a wish for more work, and nothing that has been put to the owner.
+ */
+export function joinsPackage(
+  p: Project,
+  item: Item,
+  { outcome, leave, under }: TriageCall,
+  agent: string,
+  items: Items,
+  standard: Standard,
+) {
+  if (outcome !== "accept" || leave || under === undefined || !waitsInTriage(item)) return false;
+  if ((!ownersBug(p, item) && originOf(item) === "idea") || withOwner(p, item)) return false;
+  const { level, from, coordinator } = levelOf(p, { ...item, parent: under }, items, standard);
+  return from === "session" && level === "delegated" && coordinator === agent;
 }
 
 /** Why something about triage can't be, or whose it is, in plain words. */
@@ -183,6 +210,7 @@ export const ownersWords = {
   accepts: "The owner decides here what gets done, so only they accept this.",
   done: "This is linked to a requirement and already done, so only the owner accepts it.",
   looser: "The owner checks less there than where this is, so only they put it there.",
+  closer: "Who may close work is different there, so only the owner puts this there.",
   place: "The owner decides there, so only they put this there.",
   begun: "Somebody has begun on this, so only the owner puts it away.",
   marked: "The owner wants to check this themselves, so only they put it away.",
@@ -354,6 +382,7 @@ function helperRefused(helper: string, agent: string, own: boolean, answers: boo
  * them as well. `leave` passes it on to them at every level, but for an idea never from its
  * author: another agent sorts that first (B129). Who that is goes by name and session at every
  * level. To accept one or put it back it goes by how the level tells agents apart as well (B63).
+ * What goes into a package its coordinator settles whatever the level is here: see `joinsPackage`.
  * Refused is only what can't be done at all, or not by this agent.
  */
 export function agentTriage(
@@ -362,16 +391,18 @@ export function agentTriage(
   call: TriageCall,
   asker: Asker,
   items: Items,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ): Verdict {
   if ((call.kind ?? call.lane) !== undefined) return forbidden(triageWords.ownersKind);
   const wrong = callWrong(call);
   if (wrong) return invalid(wrong);
   if (call.note === undefined) return invalid(triageWords.note);
-  const level = (i: Item) => levelOf(p, i, items, standard).level;
+  const standing = (i: Item) => levelOf(p, i, items, standard);
+  const level = (i: Item) => standing(i).level;
   const here = level(item);
   const { agent, client, full } = asker;
   const { outcome, doneBy } = call;
+  const joins = joinsPackage(p, item, call, agent, items, standard);
   /** By how the level tells agents apart, as for closing work. */
   const strictly = reportedBy(p, item, {
     agent,
@@ -382,7 +413,7 @@ export function agentTriage(
   const author = sameAgent(trailOf(p, item.id)?.by, askerOf(asker));
   const own = outcome === "back" ? strictly : author;
   if (doneBy !== undefined) {
-    const refused = helperRefused(doneBy, agent, own, !!call.leave || here !== "hands-on");
+    const refused = helperRefused(doneBy, agent, own, !!call.leave || joins || here !== "hands-on");
     if (refused) return invalid(refused);
   }
   const mine = own && doneBy === undefined;
@@ -410,8 +441,8 @@ export function agentTriage(
       ? forbidden(triageWords[kept ? "ownIdeaThere" : "ownIdea"])
       : { does: "advise", left: true };
   const withdraws = outcome === "drop" && (author || strictly) && doneBy === undefined;
-  if (here === "hands-on" || kept || (!withdraws && (!full || ownersIdea(p, item))))
-    return { does: "advise" };
+  const theirs = here === "hands-on" && !joins;
+  if (theirs || kept || (!withdraws && (!full || ownersIdea(p, item)))) return { does: "advise" };
   if (mine && !withdraws) return forbidden(triageWords[idea ? "ownIdea" : "own"]);
   const into = call.into === undefined ? undefined : items.get(call.into);
   if (into && waitsInTriage(into))
@@ -422,7 +453,7 @@ export function agentTriage(
     return invalid(
       `${keyOf(p, into.id)} is in review, so nothing can be merged into it now. Accept this, or try again later.`,
     );
-  const why = ownersAnswer(p, item, call, items, here, level);
+  const why = ownersAnswer(p, item, call, { items, standing, joins });
   // Taking back an idea never puts it to the owner, or its author could that way (B129).
   if (why && idea && withdraws && (author || !full)) return { does: "advise", why };
   if (why) return { does: "advise", left: true, why };
@@ -440,14 +471,16 @@ export function leftWhy(
   p: Project,
   item: Item,
   call: TriageCall,
+  agent: string,
   items: Items,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ) {
-  const level = (i: Item) => levelOf(p, i, items, standard).level;
-  const here = level(item);
-  if (!call.outcome || here === "hands-on" || withOwner(p, item) || ownersIdea(p, item))
-    return undefined;
-  return ownersAnswer(p, item, call, items, here, level);
+  const standing = (i: Item) => levelOf(p, i, items, standard);
+  const here = standing(item).level;
+  const joins = joinsPackage(p, item, call, agent, items, standard);
+  if (!call.outcome || (here === "hands-on" && !joins)) return undefined;
+  if (withOwner(p, item) || ownersIdea(p, item)) return undefined;
+  return ownersAnswer(p, item, call, { items, standing, joins });
 }
 /** Whether anything that wasn't put away is directly under an item. */
 const hasBelow = ({ id }: Item, items: Items) =>
@@ -464,20 +497,23 @@ function ownersAnswer(
   p: Project,
   item: Item,
   { outcome, into, under }: TriageCall,
-  items: Items,
-  here: ReviewLevel,
-  level: (item: Item) => ReviewLevel,
+  { items, standing, joins }: { items: Items; standing: (item: Item) => Standing; joins: boolean },
 ) {
   const bug = ownersBug(p, item);
   const target = into === undefined ? undefined : items.get(into);
-  const there = under === undefined ? target && level(target) : level({ ...item, parent: under });
+  const here = standing(item).level;
+  const placed = under === undefined ? undefined : standing({ ...item, parent: under });
+  const there = placed ? placed.level : target && standing(target).level;
   if (outcome === "accept") {
     if (!bug && originOf(item) === "idea") return ownersWords.idea;
-    if (!settledAt(bug, outcome, here)) return ownersWords.accepts;
+    if (!joins && !settledAt(bug, outcome, here)) return ownersWords.accepts;
     if (item.cites && item.stage === "Done") return ownersWords.done;
+    if (joins) return undefined;
   }
   if (there && stricter(here, there) !== there) return ownersWords.looser;
   if (there && !settledAt(bug, outcome, there)) return ownersWords.place;
+  if (placed && placed.level !== "hands-on" && placed.coordinator !== standing(item).coordinator)
+    return ownersWords.closer;
   if (outcome === "accept") return undefined;
   // Whatever keeps work from being put away needs one of these three: a check or a concern on
   // it came with work on it, and one that a step under it reported with that step.
@@ -634,7 +670,7 @@ export function recorded(
 }
 
 /** Why an agent can't change the text of an item, or undefined for planned work, which has rules of its own. */
-export function textWrong(p: Project, item: Item, who: Who) {
+export function textWrong(p: Project, item: Item, who: Omit<Who, "closer" | "kept">) {
   if (!outOfPlan(p, item)) return undefined;
   if (item.suggestion === "parked") return triageWords.textParked;
   if (!waitsInTriage(item)) return triageWords.textAway;

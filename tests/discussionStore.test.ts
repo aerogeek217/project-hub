@@ -368,11 +368,8 @@ test("the window writes as the owner and is told why it was refused (PH-12)", as
   // Someone wrote after the owner read it.
   act(p, id, say("One more thing"), flight);
   const settle = { type: "resolve", text: "Systems", rationale: "It publishes it", seen: 1 };
-  expect(write(id, settle)).toEqual({
-    ok: false,
-    reason: "changed",
-    why: expect.stringContaining("since you read it"),
-  });
+  // The window has words of its own for that. Those for agents stay with them.
+  expect(write(id, settle)).toEqual({ ok: false, reason: "changed" });
   expect(write(id, { ...settle, seen: 2 })).toMatchObject({ ok: true });
   expect(read(p, id).resolution?.by).toEqual(owner);
   const made = write(
@@ -423,7 +420,7 @@ test("a v26 catalog upgrades after a backup, and rolls back whole (PH-12)", asyn
     expect(upgraded.store.discussions(p)).toEqual([]);
     upgraded.act(p, null, question);
     upgraded.store.close();
-    expect(version(path)).toBe(36);
+    expect(version(path)).toBe(37);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));
@@ -446,7 +443,7 @@ test("a backup and an export keep every discussion (PH-12)", async () => {
     made.store.close();
     const saved = await saveBackup(path);
     const manifest = JSON.parse(readFileSync(join(saved, "manifest.json"), "utf8"));
-    expect(manifest).toMatchObject({ schema: 36 });
+    expect(manifest).toMatchObject({ schema: 37 });
     restoreBackup(saved, join(dir, "restored"));
     const restored = await bench(join(dir, "restored", "catalog.sqlite"));
     expect(restored.store.discussions(p)).toEqual(all);

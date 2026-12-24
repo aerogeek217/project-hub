@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { WorkInput } from "../packages/contracts/work";
+import { closedUnchecked } from "../packages/core/agentsPage";
 import {
   type AnswerInput,
   acceptAction,
@@ -26,16 +27,10 @@ import {
 import { closingHandoff } from "../packages/core/closing";
 import { handedWords } from "../packages/core/coordinatorPage";
 import { Drafts } from "../packages/core/drafts";
-import { landed } from "../packages/core/now";
 import { openOn, spotOn } from "../packages/core/requests";
 import { facts } from "../packages/core/rollup";
-import {
-  changesSince,
-  doneBefore,
-  lastPieceWords,
-  partsOf,
-  readOf,
-} from "../packages/core/wholeCheck";
+import { checkNext } from "../packages/core/whatNext";
+import { changesSince, doneBefore, partsOf, readOf } from "../packages/core/wholeCheck";
 import {
   type As,
   asBuilder,
@@ -126,12 +121,15 @@ test("everywhere Hub says who closed something, a helper is told as that agent's
     `Coordinator closed PS-1 before you checked it. ${says}.`,
   ]);
   const later = now.getTime() + 60_000;
-  expect(landed([b.state.p], later).rows[0]).toMatchObject({ unchecked: "Coordinator", ...helper });
+  expect(closedUnchecked([b.state.p], later)[0]).toMatchObject({
+    unchecked: "Coordinator",
+    ...helper,
+  });
   // One that names nobody says nothing of it.
   const other = send();
   close(other.id, { request: other.request });
   expect(settledWords(b.request(other.request))).toBe("closed by Coordinator, not checked by you");
-  const row = landed([b.state.p], later).rows.find((one) => one.item?.id === other.id);
+  const row = closedUnchecked([b.state.p], later).find((one) => one.item.id === other.id);
   expect(row).toBeDefined();
   expect(row).not.toHaveProperty("doneBy");
 });
@@ -257,9 +255,7 @@ test("the owner accepts or returns what waits for a coordinator in one write (B6
   expect(b.item(one.id).stage).toBe("Done");
   // What the button said, here and wherever it is told later.
   expect(settledWords(b.request(one.request))).toBe("approved by you");
-  const row = landed([b.state.p], now.getTime() + 60_000).rows[0];
-  expect(row).toMatchObject({ by: "you" });
-  expect(row).not.toHaveProperty("unchecked");
+  expect(closedUnchecked([b.state.p], now.getTime() + 60_000)).toEqual([]);
   const two = send();
   const back = returnAction(b.request(two.request), "  It hums\n");
   expect(back).toEqual({ type: "return", id: two.id, request: two.request, note: "It hums" });
@@ -371,12 +367,12 @@ test("accepting the last piece says that its requirement still needs a check, an
   expect(b.request(request).for).toEqual({ kind: "Coordinator" });
   // With another piece open there is nothing to say, but for what it is part of.
   const part = () => partsOf(b.state.p, alone(request)).map((one) => one.text);
-  expect(lastPieceWords(b.state.p, first)).toBeUndefined();
+  expect(checkNext(b.state.p, first).text).toBe("If you approve, PS-1 is done.");
   expect(part()).toEqual(["Part of PS-R1, 0 of 2 issues built"]);
   finish();
   expect(part()).toEqual(["Part of PS-R1, 1 of 2 issues built"]);
-  expect(lastPieceWords(b.state.p, first)).toBe(
-    "This may be the last issue for PS-R1. If you approve it, PS-R1 still needs your check.",
+  expect(checkNext(b.state.p, first).text).toBe(
+    "If you approve, PS-1 is done. PS-R1 still needs your check after that.",
   );
   const saved = await bar(b).give(request, acceptAction(b.request(request)));
   expect(saved.after).toBe("PS-1 is approved and closed. PS-R1 still needs your check.");
@@ -422,7 +418,7 @@ test("a piece that became the last one while the answer waited is told so too (B
   expect(more.after).toBe("PS-1 is approved and closed.");
   expect(more).not.toHaveProperty("open");
   // By now the second is the last, and returning it leaves nothing to check.
-  expect(lastPieceWords(other.b.state.p, other.second)).toMatch(/^This may be the last issue/);
+  expect(checkNext(other.b.state.p, other.second).text).toMatch(/PS-R1 still needs your check/);
   const back = await next.give(two, returnAction(other.b.request(two), "It hums"));
   expect(back.after).toBe("PS-2 is back with Builder.");
 });
@@ -435,7 +431,7 @@ test("work an agent added keeps a requirement open, and one checked before stays
   const extra = b.act(issue("Log the drift"));
   b.cite(extra, [need], asCoordinator);
   expect(b.view(need).byAgent).toEqual([extra]);
-  expect(lastPieceWords(b.state.p, first)).toMatch(/^This may be the last issue for PS-R1\./);
+  expect(checkNext(b.state.p, first).text).toMatch(/PS-R1 still needs your check/);
   const saved = await bar(b).give(request, acceptAction(b.request(request)));
   expect(saved.after).toBe(
     "PS-1 is approved and closed. PS-R1 isn't met yet, because PS-3 isn't done.",
@@ -450,8 +446,8 @@ test("work an agent added keeps a requirement open, and one checked before stays
   );
   const sent = two.b.deliver(both);
   two.b.move(rest, { stage: "Done" });
-  expect(lastPieceWords(two.b.state.p, both)).toBe(
-    "This may be the last issue for PS-R1 and PS-R2. If you approve it, they still need your check.",
+  expect(checkNext(two.b.state.p, both).text).toBe(
+    "If you approve, PS-1 is done. PS-R1 and PS-R2 still need your check after that.",
   );
   const done = await bar(two.b).give(sent, acceptAction(two.b.request(sent)));
   expect(done.after).toBe("PS-1 is approved and closed. PS-R1 and PS-R2 still need your check.");
@@ -469,7 +465,7 @@ test("work an agent added keeps a requirement open, and one checked before stays
   const last = past.b.deliver(late);
   past.b.move(later, { stage: "Done" });
   expect(past.b.status(old)).toBe("verified");
-  expect(lastPieceWords(past.b.state.p, late)).toBeUndefined();
+  expect(checkNext(past.b.state.p, late).text).toBe("If you approve, PS-2 is done.");
   const quiet = await bar(past.b).give(last, acceptAction(past.b.request(last)));
   expect(quiet.after).toBe("PS-2 is approved and closed.");
   expect(quiet).not.toHaveProperty("open");
@@ -479,7 +475,7 @@ test("work an agent added keeps a requirement open, and one checked before stays
   const technical = inside.b.need("Log every note", { for: "technical" });
   const only = inside.b.act(issue("Trim it", {}, { cites: [technical] }));
   const waits = inside.b.deliver(only);
-  expect(lastPieceWords(inside.b.state.p, only)).toBeUndefined();
+  expect(checkNext(inside.b.state.p, only).text).toBe("If you approve, PS-1 is done.");
   const closed = await bar(inside.b).give(waits, acceptAction(inside.b.request(waits)));
   expect(closed.after).toBe("PS-1 is approved and closed.");
 });

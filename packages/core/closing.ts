@@ -310,7 +310,7 @@ function owedBy(clock: NonNullable<ReturnType<typeof assignmentClock>>, worker: 
  * What to go on with: unfinished work nobody has taken up since, then what was to follow. What
  * waits in triage is listed apart, since nobody may start on it (B64).
  */
-function nextSteps(rows: Closing[], items: Map<string, Item>) {
+function nextSteps(rows: Closing[], items: ReadonlyMap<string, Item>) {
   const ids = new Set(rows.flatMap((r) => (r.movedOn ? [] : [r.item.id])));
   for (const { assignment } of rows) if (assignment?.followUp) ids.add(assignment.followUp);
   return [...ids].flatMap((id) => {

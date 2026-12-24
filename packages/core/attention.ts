@@ -7,7 +7,8 @@ import { isPlan } from "./plans";
 import { listed, type Request, requests } from "./requests";
 import { requirementKey } from "./requirements";
 import { isTop } from "./rollup";
-import { agentTasks } from "./tiers";
+import { agentTasks, perProject } from "./tiers";
+import type { WaitsOn } from "./waits";
 import { partsOf } from "./wholeCheck";
 import { revisit, workspace } from "./work";
 
@@ -34,6 +35,8 @@ export type OwnerRow = {
   since: string | null;
   /** One line of consequence or context. */
   line: string;
+  /** Why work in Review is the owner's by now, as `ownersNow` has it, once `ownersOnce` put that here (B138). */
+  waits?: WaitsOn;
 };
 
 /**
@@ -58,6 +61,26 @@ const aside: ReadonlySet<string> = new Set([
   "cite",
 ]);
 
+/** What happened last to each item, and who had it. */
+const lastOf = perProject((p) => {
+  const last = new Map<string, { type: string; at: string; note?: string; from: string | null }>();
+  const workers = new Map<string, string | null>();
+  for (const h of p.history) {
+    const w = h.work;
+    if (!w || !("item" in w)) continue;
+    const before = workers.get(w.item.id) ?? null;
+    workers.set(w.item.id, w.item.worker?.name ?? null);
+    if (aside.has(w.type)) continue;
+    last.set(w.item.id, {
+      type: w.type,
+      at: h.at,
+      note: "note" in w && typeof w.note === "string" ? w.note : undefined,
+      from: w.type === "handoff" ? before : (w.item.worker?.name ?? null),
+    });
+  }
+  return last;
+});
+
 /**
  * What waits on the owner, oldest first within each kind. Every open question
  * comes first, those that stop work before the rest, whatever became of the
@@ -66,10 +89,11 @@ const aside: ReadonlySet<string> = new Set([
  * reviews with no request, as from before B60, open work handed to a person, and
  * projects whose revisit is due or overdue.
  *
- * An agent's open Review waits on nobody and is left out. A Verify leaves while
+ * An agent's open Review waits for that agent and is left out: `ownersNow` has those
+ * that are the owner's by now (B89). A Verify leaves while
  * its work is held, since a held item can't be accepted, but only when the hold
- * shows elsewhere: as its question's own row, or On hold on the project page,
- * which lists top-level work. Otherwise it stays and says it is on hold, so no
+ * shows elsewhere: as its question's own row, or On hold in Issues, which lists
+ * top-level work. Otherwise it stays and says it is on hold, so no
  * hold, an agent's included, hides a check (B60). A review without a request
  * waits on the owner when its reviewer is a person or nobody, and not while held
  * (B58, B70). A review sent back with `return` is in Doing and closed with
@@ -83,24 +107,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
   const handoffs: OwnerRow[] = [];
   for (const p of projects) {
     const keys = itemKeys(p);
-    const last = new Map<
-      string,
-      { type: string; at: string; note?: string; from: string | null }
-    >();
-    const workers = new Map<string, string | null>();
-    for (const h of p.history) {
-      const w = h.work;
-      if (!w || !("item" in w)) continue;
-      const before = workers.get(w.item.id) ?? null;
-      workers.set(w.item.id, w.item.worker?.name ?? null);
-      if (aside.has(w.type)) continue;
-      last.set(w.item.id, {
-        type: w.type,
-        at: h.at,
-        note: "note" in w && typeof w.note === "string" ? w.note : undefined,
-        from: w.type === "handoff" ? before : (w.item.worker?.name ?? null),
-      });
-    }
+    const last = lastOf(p);
     const { items } = workspace(p);
     const agent = agentTasks(p);
     const open = [...requests(p).values()].filter((r) => !r.resolution);
@@ -137,7 +144,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
       const [first, ...more] = check.requirements;
       if (!request || !item || item.stage === "Done") continue;
       for (const piece of pieces) checked.add(piece.id);
-      // Held, and said so elsewhere: by its question's row above, or on the project page.
+      // Held, and said so elsewhere: by its question's row above, or in Issues.
       if (item.hold && (item.heldFor ? asked.has(item.heldFor) : isTop(item, items, agent)))
         continue;
       const [part] = first ? [] : partsOf(p, check);

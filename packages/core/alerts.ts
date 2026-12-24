@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import { folded, type Item, type ReviewSetting, type WorkEvent } from "../contracts/work";
 import { assignmentClock, type Stint, timeGate } from "./assignments";
 import { feedEvents } from "./feed";
-import { planOn } from "./levels";
+import { planOn, type Standard } from "./levels";
 import { agentTasks, perProject, takenIn } from "./tiers";
 import { blockedBy, reserved, workAbove, workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
@@ -178,7 +178,7 @@ export function freeSince(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ): Freed | undefined {
   const { freed, barred, begun, placed } = bars(p);
   const free = freed.get(item.id);
@@ -227,7 +227,7 @@ export function alertsOf(
     if (item.stage !== "To do" && item.stage !== "Doing") continue;
     const { id } = item;
     const gate = timeGate(p, item, now);
-    const since = gate ? undefined : freeSince(p, item, items, standard);
+    const since = gate ? undefined : freeSince(p, item, items, { review: standard, now: at });
     // An entry that waits on the same item in the feed tells it already.
     if (since && !(since.id === id && bars(p).told.has(since.event))) {
       const { at, event, type } = since;

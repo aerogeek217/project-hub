@@ -30,6 +30,7 @@ import {
 import { Conflict } from "../../packages/core/index";
 import { itemNumbers } from "../../packages/core/keys";
 import { pullRows, repositoryLink, sameRepo } from "../../packages/core/pulls";
+import { untouched } from "../../packages/core/untouched";
 import {
   mostRequests,
   type PullQuota,
@@ -470,13 +471,13 @@ export function pullsSource(o: PullsSourceOptions) {
 
   /**
    * Links a private repository, read once with its account's key. The owner's yes
-   * is for this repository and the project as it was then.
+   * is for this repository, and for the project as long as its repository and title stay.
    */
   async function link(cmd: Extract<PullsRequest, { type: "link" }>, confirm: Confirm) {
     const p = projectOf(cmd.projectId);
     const account = accountOf(cmd.repo);
     const stopped = (why: GithubStop) => view(p.id, [], why);
-    if (p.revision !== cmd.revision) return stopped("changed");
+    if (!untouched(p, cmd.revision, "github")) return stopped("changed");
     if (!keys.held(account)) return stopped("missing");
     if (!(await ask(confirm, linkPrompt(cmd.repo, p.title)))) return stopped("cancelled");
     return serial(queueOf(account), () => readAndLink(cmd, account, stopped));
@@ -493,7 +494,9 @@ export function pullsSource(o: PullsSourceOptions) {
     const wait = waiting(file.load(), account);
     if (wait) return stopped(wait.reason);
     if (within(used.refusedAt, pauseMs, now())) return stopped("refused");
-    const holds = () => same(used) && projectOf(p.id).revision === cmd.revision;
+    // What agents write about the project meanwhile is no reason to refuse this (B141).
+    const newest = () => untouched(projectOf(p.id), cmd.revision, "github");
+    const holds = () => same(used) && !!newest();
     const got = await guarded({ projectId: p.id, account }, holds, async (options) => {
       const secret = await keys.open(used);
       options.signal.throwIfAborted();
@@ -509,9 +512,10 @@ export function pullsSource(o: PullsSourceOptions) {
     keys.note(used, got.key);
     if (got.problem?.reason === "public") published(cmd.repo);
     if (!got.remote) return stopped(got.problem?.reason ?? "unreadable");
-    if (!holds()) return late();
+    const left = same(used) && newest();
+    if (!left) return late();
     try {
-      o.record(p.id, cmd.revision, got.remote);
+      o.record(p.id, left.revision, got.remote);
     } catch (error) {
       if (error instanceof Conflict) return stopped("changed");
       throw error;

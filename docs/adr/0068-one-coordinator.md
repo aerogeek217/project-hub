@@ -1,0 +1,34 @@
+# 0068 · One agent finishes what the others did
+
+Accepted for B138 (W25), with H36 and W03. Builds on ADR 0043, 0044, 0051 and 0061. Amends ADR 0066: with schema 37 the build before no longer opens the catalog.
+
+**Problem.** In Delegated any agent with full access can close what another did. The owner wanted one agent they trust to do that, for a project or for all of them. In their words: "if I want to do a specific package of work and walk away, I could do that without changing project settings." A reviewer named on an issue doesn't give them that, because every agent with full access can change it.
+
+**Decision.**
+
+- **The owner chooses an agent by the name of its access,** under How much you check, for all projects or for one. Where they chose one, only that agent or the owner finishes what others did. Others can still send it back. In Hands-on only the owner finishes work, so there is nobody to choose.
+- **A work session can have work of its own:** one epic, or up to 20 issues, with a coordinator and a level. For that work the session wins while it is open, also while it is paused. Everywhere else the project stays as it is.
+- **One function answers who may close and at what level** (`levelOf`, read by `agentMayClose`), and every way to Done goes through it. What a session changes depends on the clock, so everything that asks has to say what time it is.
+- **The coordinator finishes nothing it did itself.** That goes by its name, in every session and under every access of that name. In Delegated it can say that a helper did it, and Hub takes its word and shows it.
+- **When Hub hasn't heard from it for four hours,** what others finish is the owner's. It is counted and says why. The coordinator can go on once it is back. Hub remembers when it last heard from each remembered access, in the profile and not in the catalog, so a restart changes nothing about who is there (B89).
+- **What waits for the owner when a session ends stays theirs** until they answer: what the coordinator did, what it left to them, work with a problem somebody reported, and what a silent coordinator never came for. They were told that these come to them, so nothing may leave their Inbox because a clock ran out. What an agent still had to check follows the project's settings again. Hub works that out from the history and stores nothing for it.
+- **An agent named as reviewer looks first and passes the work on.** It never closes it. In Delegated its yes goes to the coordinator, in Checkpoints to the owner.
+- **Finished work is always somebody's.** Hub works out who has what names an agent to check it, whether that was asked or the work was only moved to Review by hand: the coordinator, or where nobody was chosen the agent it names, else another that may finish it, and when nobody is there the owner, where it counts. An agent whose access has ended, or that Hub hasn't heard from for four hours, isn't there. It comes first again once it's back (B89). An epic with everything done that other work comes before is nobody's until that is done, since not even the owner can finish it.
+- **Starting a session says what still comes to the owner,** and that finished work does too when Hub stops hearing from the coordinator. It names the issues they marked to check themselves, those that may be the last for a requirement, and an epic they check all of, which the session changes, and counts the checks that wait already. The usual choices are made. The length isn't (W15), and 2, 4 and 8 hours are one press away.
+- **Once it has ended, one place says what the agent finished and what waits:** the last work session in the project's Details. A line above the Inbox leads there for a week, until the owner hides it or starts another.
+
+**What stays as it was, and the owner should know.** A bug they filed by sending work back still closes when an agent says that it's fixed. While any part of a project is left to agents, every close by an agent in it needs a note, and Hub picks some for the owner to look at. The work of a session can't be changed while it runs: finish it and start again.
+
+**Migration.** Schema 36 to 37. No table changes and nothing is converted. The number makes an older build refuse the catalog, which it couldn't read, instead of failing on it. Hub takes a backup first. Agents get tools level 26. With nobody chosen, everything goes as before.
+
+**Roll back** with that backup and the build before it, which ignores `heard-v1.json` in the profile. What was written since is lost. To stop using it without going back, choose Any agent with full access in Settings and Same as my other projects in each project, and finish the open session.
+
+**Rejected.**
+
+- Taking the reviewer of an issue as the one who closes it: agents set that.
+- A right in the access itself. The owner chooses for each project, and changes it without giving out a new key.
+- Storing whom a check waits for. It would be wrong as soon as the clock or a choice changes it.
+- Changing the work of a session while it runs. What agents were told would no longer hold, and the end would mean something else for each issue.
+- A length that is filled in, for the reason in ADR 0061.
+
+**What can still go wrong** is in SECURITY, under What can still go wrong at any level. The most important: two agents that the owner gives the same name are one agent to Hub, and a program that runs as the same user can read the access of another and act in its name.

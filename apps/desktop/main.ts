@@ -23,6 +23,7 @@ import {
   nativeImage,
   safeStorage,
   session,
+  shell,
   Tray,
 } from "electron";
 import {
@@ -50,6 +51,7 @@ import { linkPort } from "../../packages/core/issueLink";
 import { itemKeys, PrefixTaken } from "../../packages/core/keys";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
+import { listSince } from "../../packages/core/since";
 import type { There } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
@@ -81,6 +83,8 @@ import { harnessSource } from "./harness";
 import { linkDesk, linksToPage } from "./links";
 import { manageLocation } from "./locations";
 import { moveSession } from "./moves";
+import { newsTo } from "./news";
+import { placeDesk } from "./places";
 import { chooseProfile, profileTitle } from "./profile";
 import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
@@ -118,8 +122,14 @@ app
     // Known once the agents' channels are open, further down (B63).
     let coordinator = () => false;
     let there: () => There = () => [];
+    // Known once there is a window, further down (B141).
+    let news = () => {};
     // Runs that are reported, and what the owner switched on for agents: never in the catalog (ADR 0065).
-    const workflow = workflowStore({ profile: app.getPath("userData"), readOnly: smoke });
+    const workflow = workflowStore({
+      profile: app.getPath("userData"),
+      readOnly: smoke,
+      saved: () => news(),
+    });
     const store = await openCatalog(
       smoke ? ":memory:" : path,
       process.platform,
@@ -158,6 +168,9 @@ app
         nodeIntegration: false,
       },
     });
+    // The page hears that something was saved, and then reads what (B141, W21).
+    news = newsTo(win.webContents);
+    store.onSaved(() => news());
     // The page's own title would hide which profile this window shows.
     win.on("page-title-updated", (event) => event.preventDefault());
     app.on("second-instance", () => {
@@ -281,8 +294,8 @@ app
     }
     ipcMain.handle("portfolio:list", (event, ...args) => {
       authorize(event);
-      if (args.length) throw Error("Invalid request");
-      return list(store);
+      if (args.length > 1) throw Error("Invalid request");
+      return args[0] === undefined ? list(store) : listSince(store, args[0]);
     });
     // Agent requests for gated actions wait here, in memory only (ADR 0032).
     const gate = new Gate(Date.now, (request) => {
@@ -419,6 +432,27 @@ app
       authorize(event);
       if (args.length !== 1) throw Error("Invalid request");
       const result = await pictures.request(args[0], () => authorize(event));
+      authorize(event);
+      return result;
+    });
+    // A file an agent named in where to get its work (ADR 0069, B140). Renderer only. A smoke run
+    // opens nothing and says what it would have.
+    const opened: string[] = [];
+    const pretend = async (path: string) => {
+      opened.push(`open ${path}`);
+      return "";
+    };
+    const places = placeDesk({
+      project: store.get,
+      home,
+      platform: process.platform,
+      open: smoke ? pretend : shell.openPath,
+      show: smoke ? (path) => opened.push(`show ${path}`) : shell.showItemInFolder,
+    });
+    ipcMain.handle("portfolio:place", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const result = await places.request(args[0]);
       authorize(event);
       return result;
     });
@@ -806,7 +840,13 @@ app
       if (args.length !== 1 || !parsed.success) throw Error("Invalid request");
       const action = parsed.data;
       const script = join(app.isPackaged ? process.resourcesPath : __dirname, "client.cjs");
-      const status = () => ({ ...agents.status(), script, runtime: process.execPath });
+      const status = () => ({
+        ...agents.status(),
+        saved: store.saved(),
+        talks: store.talks(),
+        script,
+        runtime: process.execPath,
+      });
       if (action.type === "status") return status();
       // Pause never waits on a dialog, so it works while a grant prompt is open.
       if (action.type === "pause") {
@@ -825,7 +865,7 @@ app
       if (action.type === "revoke") {
         agents.close(action.id);
         // Revoking a remembered app forgets it: its grant file goes and it stays off.
-        remembered.forget(action.id ? [action.id] : undefined);
+        workflow.forgetHeard(remembered.forget(action.id ? [action.id] : undefined));
         return status();
       }
       if (action.type === "setup") {
@@ -880,7 +920,8 @@ app
         });
         authorize(event);
         if (choice.response !== 1) return status();
-        if (p && store.get(p.id)?.revision !== p.revision) throw Error("Changed");
+        // The question named the project, and agents write in it all the time (B141).
+        if (p && store.get(p.id)?.title !== p.title) throw Error("Changed");
         if (action.type === "remember") {
           const r = remembered.add(action.name);
           try {
@@ -1358,6 +1399,7 @@ app
           id: pictured,
           expectedRevision: revisionNow(),
           ...review,
+          build: `open ${picture}`,
           images: [{ name, side: "after" }],
         });
       if (placed.folder === pictureFolder && home !== ownHome)
@@ -1395,8 +1437,13 @@ app
         const bitmap=await createImageBitmap(new Blob([p.bytes]))
         if(bitmap.width!==2||bitmap.height!==1||p.width!==2||p.height!==1)return "it doesn't decode"
         const kept=await window.portfolio.images({type:"keep",id:crypto.randomUUID(),...at,image:0,digest:p.digest})
+        for(const input of [{...at,place:1,how:"open"},{...at,place:0,how:"run"},{...at,place:0,how:"open",path:"/"}])if(await window.portfolio.place(input).then(()=>true,()=>false))return "a file nobody named was opened"
+        for(const how of ["open","show"])if((await window.portfolio.place({...at,place:0,how})).problem)return "the file it names didn't open"
         return kept.problem==="storage"?"seen":"a catalog in memory kept it"})()`,
       )) as string;
+      const named = realpathSync(picture);
+      if (seen === "seen" && opened.join() !== `open ${named},show ${named}`)
+        throw Error(`Places smoke failed: ${opened.join()}`);
       const cleanUp = () =>
         pictureDesk({
           root: hubRoot,
@@ -1631,6 +1678,90 @@ app
         [ownFolders().join() === ownBefore, "the owner's own folder changed"],
       ] as const)
         if (!good) throw Error(`Triage smoke failed: ${part}`);
+      // One coordinator (B138), chosen over IPC by its name. Another agent with full access can't
+      // choose, and closes nothing that a third one did. The chosen one does. For the work of a
+      // session the owner names another, and there the first is refused in turn, until it ends.
+      const second = await agents.open({ type: "session", name: "Smoke second" });
+      const seconds = from(second.secret);
+      const chosen = (name: string | null) => ({
+        type: "level",
+        level: "delegated",
+        coordinator: name,
+      });
+      const workAs = (by: typeof works, action: Record<string, unknown>) =>
+        by("desktop", {
+          method: "work",
+          input: {
+            requestId: crypto.randomUUID(),
+            projectId,
+            expectedRevision: revisionNow(),
+            action,
+          },
+        });
+      const choice = await owned(chosen("Smoke coordinator"));
+      const chosenByAgent = await workAs(seconds, chosen("Smoke second"));
+      const claimedPiece = async (title: string) => {
+        const one = await pieceOf(title);
+        await one.to("claim");
+        return one;
+      };
+      const closeAs = async (by: typeof works, id: string) => {
+        const rows = (await by("queue", {})).items;
+        return workAs(by, {
+          type: "close",
+          id,
+          request: rowIn(rows, id)?.review?.request,
+          note: "Read the change and ran the tests",
+        });
+      };
+      const ledOne = await claimedPiece("Glue the foot");
+      const ledSent = await ledOne.to("review", review);
+      const refusedOther = await closeAs(seconds, ledOne.id);
+      const closedByChosen = await closeAs(leads, ledOne.id);
+      const inSession = await claimedPiece("Polish the case");
+      const sessionId = crypto.randomUUID();
+      const sessionStarted = await owned(
+        {
+          type: "session",
+          action: {
+            type: "start",
+            objectives: ["Polish"],
+            coordinator: { kind: "Agent", name: "Smoke second" },
+            timeZone: "UTC",
+            length: { type: "minutes", minutes: 60 },
+            package: { level: "delegated", items: [inSession.id] },
+          },
+        },
+        sessionId,
+      );
+      await inSession.to("review", review);
+      const refusedFirst = await closeAs(leads, inSession.id);
+      const closedInSession = await closeAs(seconds, inSession.id);
+      const sessionEnded = await owned({
+        type: "session",
+        action: { type: "finish", id: sessionId },
+      });
+      const anyAgain = await owned(chosen(null));
+      const only = (reply: Record<string, unknown>, name: string) =>
+        reply.reason === "forbidden" &&
+        String(reply.why).startsWith(`Only ${name} or the owner closes work here`);
+      for (const [good, part] of [
+        [choice.ok && anyAgain.ok, "the owner's choice"],
+        [chosenByAgent.reason === "forbidden", "an agent chose the coordinator"],
+        [requestOf(ledSent)?.kind === "review", "the check that waits for the chosen one"],
+        [only(refusedOther, "Smoke coordinator"), "another agent closed it"],
+        [
+          closedByChosen.ok === true && itemNow(ledOne.id)?.stage === "Done",
+          "the chosen one's close",
+        ],
+        [sessionStarted.ok && sessionEnded.ok, "the session with work of its own"],
+        [only(refusedFirst, "Smoke second"), "the project's coordinator closed a session's work"],
+        [
+          closedInSession.ok === true && itemNow(inSession.id)?.stage === "Done",
+          "the close by the session's coordinator",
+        ],
+      ] as const)
+        if (!good) throw Error(`One coordinator smoke failed: ${part}`);
       const later = agents.gate.hold(
         { client: synthetic.id, agent: "Smoke", action: "x", message: "x", detail: "" },
         async () => false,
@@ -1733,6 +1864,32 @@ app
               kept.stopped === "unsealed" &&
               declined.stopped === "missing" &&
               copied === madeUp);
+        // When Hub heard from a remembered access is in the profile once Hub closes (B89), here in
+        // the smoke's folder. Another start would read it there by the ID, and no name is in it.
+        const smokeApps = rememberedApps(fixture);
+        const heardApp = smokeApps.add("Smoke remembered");
+        const refuse = () => {
+          throw Error("Unavailable");
+        };
+        const none = undefined;
+        const flow = workflowStore({ profile: fixture });
+        const hears = new Sessions(store, refuse, Date.now, none, none, none, flow);
+        const before = Date.now();
+        try {
+          await hears.open({ type: "session", name: heardApp.name }, smokeApps.kept(heardApp));
+          await callOwner(heardApp.secret, {
+            schemaVersion: 1,
+            requestId: crypto.randomUUID(),
+            operation: "projects",
+            payload: {},
+          });
+        } finally {
+          hears.close();
+        }
+        const heardAt = workflowStore({ profile: fixture }).heardAt(heardApp.id);
+        const heardText = readFileSync(join(fixture, "heard-v1.json"), "utf8").trim();
+        if (!heardAt || heardAt < before || heardText !== `{"${heardApp.id}":${heardAt}}`)
+          throw Error("Heard smoke failed: the record isn't the access and its last time");
         checked =
           protectedStorage &&
           keyIsSafe &&
@@ -1850,6 +2007,39 @@ app
       if (!linkPage.includes(`Hub is opening ${linkKey}.`)) throw Error("Links smoke failed: page");
       if (linkShown !== true) throw Error(`Links smoke failed: ${linkShown}`);
       if (!win.isVisible()) throw Error("Links smoke failed: the window stayed hidden");
+      // The page hears that something was saved and nothing of it, reads what is new, and shows it
+      // in the open panel (B141). It says what it has, and gets nothing else for that.
+      const reads = await win.webContents.executeJavaScript(
+        `(async()=>{const {projects:[p],order}=await window.portfolio.list({})
+        for(const input of [null,1,"all",[1],{[p.id]:0},{[p.id]:"1"}])
+          if(await window.portfolio.list(input).then(()=>true,()=>false))return "takes "+JSON.stringify(input)
+        const same=await window.portfolio.list({[p.id]:p.revision})
+        if(order.length!==1||same.projects.length||same.order[0]!==p.id)return "reads what it has"
+        const last=(await window.portfolio.list({[p.id]:p.revision-1})).projects[0].history
+        if(last.length!==1||last[0].revision!==p.revision)return "reads more than is new"
+        window.addEventListener("portfolio:changed",e=>{window.smokeTold=e instanceof CustomEvent?"with a detail":"told"},{once:true})
+        return true})()`,
+      );
+      if (reads !== true) throw Error(`Keeping up smoke failed: ${reads}`);
+      const savedBefore = store.saved();
+      const holds = (action: object) =>
+        store.work(
+          {
+            requestId: crypto.randomUUID(),
+            projectId,
+            expectedRevision: revisionNow(),
+            action: { id: issueId, ...action },
+          },
+          "desktop-owner",
+        );
+      holds({ type: "hold", reason: "Kept up" });
+      if (store.saved() !== savedBefore + 1) throw Error("Keeping up smoke failed: not counted");
+      const keptUp = await win.webContents.executeJavaScript(
+        `(async()=>{for(let i=0;i<30;i++){if(window.smokeTold==="told"&&document.querySelector(".issue-panel")?.textContent.includes("Kept up"))return true
+        await new Promise(resolve=>setTimeout(resolve,50))}return window.smokeTold??"nothing told"})()`,
+      );
+      if (keptUp !== true) throw Error(`Keeping up smoke failed: ${keptUp}`);
+      holds({ type: "unhold" });
       // Also with an answer that still waits: it is saved, and the window hides (B118).
       const [kept, reloaded, closing] = [
         put("Keep which?"),

@@ -11,6 +11,7 @@ import {
   workCommand,
   workEvent,
 } from "../packages/contracts/work";
+import { closedUnchecked } from "../packages/core/agentsPage";
 import { ownerRows } from "../packages/core/attention";
 import {
   agentReviews,
@@ -26,8 +27,8 @@ import {
 import { dispatch } from "../packages/core/clients";
 import { queueFor } from "../packages/core/control";
 import { imageReferences, picturesGo } from "../packages/core/images";
-import { landed } from "../packages/core/now";
-import { checkedWords, openOn, requests, spotOn, uncheckedWords } from "../packages/core/requests";
+import { reopenAsks } from "../packages/core/issuesBoard";
+import { openOn, requests, spotOn } from "../packages/core/requests";
 import { piecesDone } from "../packages/core/wholeCheck";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
@@ -376,9 +377,8 @@ test("a Pass leaves the work Done, and a Fail reopens it without taking its file
   const files = { resources: ["src/osc"] };
   const one = picked(b, files);
   const bug = b.act(issue("Pops", { parent: one.id }));
-  const landedRow = () =>
-    landed([b.state.p], now.getTime(), 99).rows.find((r) => r.item?.id === one.id);
-  expect(landedRow()).toMatchObject({ unchecked: "Coordinator", spot: one.spot });
+  const row = () => closedUnchecked([b.state.p], now.getTime()).find((r) => r.item.id === one.id);
+  expect(row()).toMatchObject({ unchecked: "Coordinator", spot: one.spot });
   const follow = { id: crypto.randomUUID(), title: "Trim the filter too" };
   pass(b, one.id, one.spot, { followUps: [follow] });
   expect(b.item(one.id).stage).toBe("Done");
@@ -390,14 +390,11 @@ test("a Pass leaves the work Done, and a Fail reopens it without taking its file
   });
   expect(last(b.state.p)).not.toHaveProperty("unchecked");
   expect(spotOn(b.state.p, one.id)).toBeUndefined();
-  // It landed when the agent closed it, and the owner has looked since.
-  expect(landedRow()).toMatchObject({ checked: "Coordinator" });
-  expect(landedRow()).not.toHaveProperty("unchecked");
-  expect(landedRow()).not.toHaveProperty("spot");
-  expect([uncheckedWords("Coordinator"), checkedWords("Coordinator")]).toEqual([
-    "Closed by Coordinator, not checked by you",
-    "Closed by Coordinator, checked by you",
-  ]);
+  // The owner has looked at it since the agent closed it, and that is said before it is reopened.
+  expect(row()).toBeUndefined();
+  expect(reopenAsks(b.state.p, one.id)).toBe(
+    "You checked this after Coordinator closed it, and that won't count any more. Open it again?",
+  );
 
   const two = picked(b, files);
   const other = b.act(issue("Tune the oscillator", files));
@@ -469,7 +466,7 @@ test("an ignored spot check blocks nothing and lets its pictures go", () => {
   );
 });
 
-test("the picked closes come oldest first in their list, and before the others in Landed", () => {
+test("the picked closes come oldest first in their list, and before the others agents closed", () => {
   // Each history as if written that many minutes later, one entry a second.
   const later = (p: Project, minutes: number): Project => ({
     ...p,
@@ -488,12 +485,12 @@ test("the picked closes come oldest first in their list, and before the others i
   const [early, late] = [later(b.state.p, 0), later(b.state.p, 60)];
   const at = now.getTime() + 2 * 3_600_000;
   expect(spotChecks([late, early], at).map((r) => r.project.id)).toEqual([early.id, late.id]);
-  const rows = landed([early, late], at, 99).rows;
-  expect(rows.map((r) => [r.project.id, r.item?.id === id, !!r.spot, !!r.unchecked])).toEqual([
-    [late.id, true, true, true],
-    [early.id, true, true, true],
-    [late.id, false, false, true],
-    [early.id, false, false, true],
+  const rows = closedUnchecked([early, late], at);
+  expect(rows.map((r) => [r.project.id, r.item.id === id, !!r.spot])).toEqual([
+    [late.id, true, true],
+    [early.id, true, true],
+    [late.id, false, false],
+    [early.id, false, false],
   ]);
 });
 

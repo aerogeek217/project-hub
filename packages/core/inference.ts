@@ -8,7 +8,7 @@ export const defaults = { resume: "fake", nextAction: "fake" } as const;
 export type Excerpt = { id: string; label: string; citation: string; text: string };
 export function excerpts(p: Project): Excerpt[] {
   const fields = [
-    ["brief", "Where the project stands", "Brief"],
+    ["brief", "What it's for", "Brief"],
     ["nextAction", "Next action", "Next action"],
     ["resumeConditions", "When to continue", "Resume conditions"],
   ] as const;

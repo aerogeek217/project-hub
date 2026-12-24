@@ -1,8 +1,9 @@
 import { expect, test } from "vitest";
 import { type Project, project, type WorkResult } from "../packages/contracts";
 import type { Item, WorkInput } from "../packages/contracts/work";
+import { backlogIds } from "../packages/core/backlog";
 import { bugsLeft, checksOf, foundBugs } from "../packages/core/checks";
-import { focus } from "../packages/core/focus";
+import { inboxRows } from "../packages/core/inboxPage";
 import { needsByProject, needsYou } from "../packages/core/now";
 import {
   entryMoved,
@@ -54,13 +55,14 @@ import {
   triageRows,
   undoneWords,
   waitedLong,
-  waitedWords,
   waitsForOwner,
   waitsForWords,
   waitsWords,
 } from "../packages/core/triagePage";
+import { whatItIs } from "../packages/core/whatNext";
 import { mergedFor, mergedIn } from "../packages/core/wholeCheck";
 import { workspace } from "../packages/core/work";
+import { goesBy } from "./fixtures/levels";
 import { another } from "./fixtures/requirements";
 import { said } from "./fixtures/said";
 import { TriageDesk } from "./fixtures/triage-desk";
@@ -69,8 +71,8 @@ import { TriageDesk } from "./fixtures/triage-desk";
    in triage.test.ts. Synthetic projects in memory only. */
 const at = new Date(2026, 11, 22, 12);
 const day = 24 * 60;
-const here: Places = { standard: undefined, there: another };
-const alone: Places = { standard: undefined, there: [] };
+const here: Places = { standard: goesBy(), there: another };
+const alone: Places = { standard: goesBy(), there: [] };
 const rowsOf = (d: TriageDesk, places = here) => triageRows(d.projects(), places);
 const entry = (d: TriageDesk, id: string, places = here) => {
   const row = rowsOf(d, places).find((r) => r.id === triageId(d.p, id));
@@ -127,7 +129,7 @@ test("the tab lists what waits for the owner first, each kind in its place and t
   // reports are the owner's, and nobody has sorted the ideas.
   const all = ["Play in the rain", "Loose knob", "Cold solder", "Dead key"];
   for (const there of [[], undefined]) {
-    const other = rowsOf(d, { standard: undefined, there });
+    const other = rowsOf(d, { standard: goesBy(), there });
     expect(titles(other)).toEqual([
       ...all,
       "Hum at 50 Hz",
@@ -209,11 +211,9 @@ test("more than three from one project share one row, and proposals and other pr
       id: `triage:${d.p.id}`,
       title: "4 bugs and ideas to look at",
       projectId: d.p.id,
-      project: "Synth",
-      line: "",
       since: at.getTime() - 200 * 60_000,
     },
-    { title: "Hiss", projectId: d.other.p.id, who: "Builder" },
+    { title: "Hiss", projectId: d.other.p.id },
     { title: "Stay in tune", requirement: need },
   ]);
   expect(needs()[0]?.itemId).toBeUndefined();
@@ -246,13 +246,6 @@ test("what a coordinator decides on is in no need, until nobody has come for it 
   expect(titles(needsYou({ projects: d.projects() }))).toEqual(["Hum", "Hiss"]);
   const waited = waitedLong(rows, at.getTime());
   expect(waited.map((r) => r.item.id)).toEqual([late, old]);
-  expect(waitedWords(waited)).toBe(
-    "2 bugs and ideas have been waiting for your coordinator for over a day.",
-  );
-  expect(waitedWords(waited.slice(0, 1))).toBe(
-    "1 idea has been waiting for your coordinator for over a day.",
-  );
-  expect(waitedWords([])).toBeUndefined();
   // The owner's own are not late for anybody.
   expect(waitedLong(rowsOf(d, alone), at.getTime())).toEqual([]);
   // One the owner parked and took back waits for a coordinator from then on.
@@ -297,7 +290,7 @@ test("who reported it, and whom it waits for", () => {
   ]);
 });
 
-test("what an agent would do, and what Do that sends", () => {
+test("what an agent suggests, and the answer that is", () => {
   const d = new TriageDesk(at);
   const [power, sound] = [d.issue("Quiet the supply"), d.issue("Sound", { kind: "Epic" })];
   const [p, s] = [nameOf(d.p, power), nameOf(d.p, sound)];
@@ -311,27 +304,32 @@ test("what an agent would do, and what Do that sends", () => {
   expect(p).toMatch(/^SY-\d+$/);
   const call = (words: string, call: TriageCall) => ({ words, call });
   expect(says({ outcome: "accept" })).toEqual(
-    call("Scout would accept this.", { outcome: "accept" }),
+    call("Scout suggests accepting this.", { outcome: "accept" }),
   );
   expect(says({ outcome: "accept", under: sound })).toEqual(
-    call(`Scout would accept this and put it under ${s}.`, { outcome: "accept", under: sound }),
+    call(`Scout suggests accepting this and putting it under ${s}.`, {
+      outcome: "accept",
+      under: sound,
+    }),
   );
   expect(says({ outcome: "merge", into: power })).toEqual(
-    call(`Scout would merge this into ${p}.`, { outcome: "merge", into: power }),
+    call(`Scout suggests merging this into ${p}.`, { outcome: "merge", into: power }),
   );
   expect(says({ outcome: "park" })).toEqual(
-    call("Scout would keep this for later.", { outcome: "park" }),
+    call("Scout suggests keeping this for later.", { outcome: "park" }),
   );
-  expect(says({ outcome: "drop" })).toEqual(call("Scout would drop this.", { outcome: "drop" }));
-  // Left to the owner, with what it would do or without.
+  expect(says({ outcome: "drop" })).toEqual(
+    call("Scout suggests dropping this.", { outcome: "drop" }),
+  );
+  // Left to the owner, with what it suggests or without.
   expect(says({ leave: true }, "Coordinator")).toEqual({ words: "Coordinator left this to you." });
   expect(says({ leave: true, outcome: "merge", into: power }, "Coordinator")).toEqual({
-    ...call(`Coordinator left this to you, but would merge it into ${p}.`, {
+    ...call(`Coordinator left this to you and suggests merging it into ${p}.`, {
       outcome: "merge",
       into: power,
     }),
     // For where that it was left to the owner is told already.
-    would: `Coordinator would merge it into ${p}.`,
+    would: `Coordinator suggests merging it into ${p}.`,
   });
   // What can't be done any more is still said, but can't be pressed.
   const id = d.bug("Hum again");
@@ -339,13 +337,13 @@ test("what an agent would do, and what Do that sends", () => {
   d.move(power, "Done");
   expect(advised(d.p, d.item(id))).toEqual({
     by: "Scout",
-    words: `Scout would merge this into ${p}.`,
+    words: `Scout suggests merging this into ${p}.`,
     note: "Same",
     gone: `That can't be done any more. ${p} is done.`,
   });
   // The newest counts, and none once it is answered.
   d.decide(id, { outcome: "drop", note: "It is gone" }, -3, "Tester");
-  expect(advised(d.p, d.item(id))?.words).toBe("Tester would drop this.");
+  expect(advised(d.p, d.item(id))?.words).toBe("Tester suggests dropping this.");
   owner(d, id, { outcome: "park" });
   expect(advised(d.p, d.item(id))).toBeUndefined();
 });
@@ -438,7 +436,7 @@ test("planned work under an entry is told before an answer and after it, with th
   };
   const after = `${c} is still under ${key}. Move it somewhere else so that agents can work on it.`;
   expect(await said({ outcome: "park" })).toBe(
-    `Kept ${key} for later. You'll find it under Ideas. ${after}`,
+    `Kept ${key} for later. You'll find it under Ideas in the big picture. ${after}`,
   );
   expect(await said({ outcome: "merge", into: power })).toBe(
     `Merged ${key} into ${nameOf(d.p, power)}. ${after}`,
@@ -458,10 +456,12 @@ test("planned work under an entry is told before an answer and after it, with th
   expect(stuckWords(d.p, d.item(id))).toEqual([]);
   // Accepted, all of it goes on.
   d.issue("Test it", { parent: id });
-  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Accepted. ${key} is planned now.`);
+  expect((await page(d, id)({ outcome: "accept" })).text).toBe(
+    `Accepted. ${key} is in the backlog.`,
+  );
 });
 
-test("an accepted entry is said to be in Up next only when it is certain to show there", async () => {
+test("an accepted entry is said to be in the backlog only when it stands there", async () => {
   const d = new TriageDesk(at);
   const accepted = async (id: string) => {
     const { text } = await page(d, id)({ outcome: "accept" });
@@ -477,23 +477,17 @@ test("an accepted entry is said to be in Up next only when it is certain to show
   // None of these takes a place there: work in Later, work that has begun, and an agent's own step.
   d.issue("Paint it", { lane: "Later" });
   d.move(d.issue("Wind the coil"), "Doing");
-  const four = [1, 2, 3, 4].map((n) => d.issue(`Record ${n}`));
-  expect(await accepted(hum)).toBe(`Accepted. ${h} is in Up next.`);
+  for (let n = 1; n < 7; n++) d.issue(`Record ${n}`);
+  expect(await accepted(hum)).toBe(`Accepted. ${h} is in the backlog.`);
+  owner(d, hum, { outcome: "accept" });
+  expect(backlogIds(d.p, [])).toContain(hum);
   // An area or a milestone never stands there.
   expect(await accepted(epic)).toBe(`Accepted. ${e} is planned now.`);
   expect(await accepted(milestone)).toBe(`Accepted. ${m} is planned now.`);
-  // It shows five, and the owner's own order can put any of six last.
-  const fifth = d.issue("Record 5");
-  expect(await accepted(hum)).toBe(`Accepted. ${h} is planned now.`);
-  const shown = (id: string) => {
+  for (const id of [epic, milestone]) {
     owner(d, id, { outcome: "accept" });
-    const ids = focus(d.p, () => 0, at).nextUp.map((i) => i.id);
-    owner(d, id, { outcome: "back" });
-    return ids;
-  };
-  expect(shown(hum)).toHaveLength(5);
-  d.act({ type: "dismiss", id: fifth }, -5);
-  expect(shown(hum).sort()).toEqual([...four, hum].sort());
+    expect(backlogIds(d.p, [])).not.toContain(id);
+  }
 });
 
 test("a report under another is told as well, before an answer and after it", async () => {
@@ -661,8 +655,8 @@ test("what of the owner's is in a report is said wherever it can be parked or dr
   ]);
   // The answer says it too. Merged, it goes along and nothing of theirs is put away.
   for (const [call, does] of [
-    [{ outcome: "drop" }, "You'll find it in All work."],
-    [{ outcome: "park" }, "You'll find it under Ideas."],
+    [{ outcome: "drop" }, "You can still find it in Issues by its number."],
+    [{ outcome: "park" }, "You'll find it under Ideas in the big picture."],
   ] as const) {
     const { text } = await page(d, bug)(call);
     expect(text).toContain(`${does} It also covers ${m}, which you reported.`);
@@ -820,7 +814,7 @@ test("each answer says what it did and where the entry is, and Undo brings it ba
     await back();
     return sent.text;
   };
-  expect(await said({ outcome: "accept" })).toBe(`Accepted. ${key} is in Up next.`);
+  expect(await said({ outcome: "accept" })).toBe(`Accepted. ${key} is in the backlog.`);
   expect(await said({ outcome: "accept", under: area })).toBe(
     `Accepted. ${key} is under ${nameOf(d.p, area)} now.`,
   );
@@ -828,10 +822,10 @@ test("each answer says what it did and where the entry is, and Undo brings it ba
     `Merged ${key} into ${nameOf(d.p, power)}.`,
   );
   expect(await said({ outcome: "park" })).toBe(
-    `Kept ${key} for later. You'll find it under Ideas.`,
+    `Kept ${key} for later. You'll find it under Ideas in the big picture.`,
   );
   expect(await said({ outcome: "drop", note: "Not ours" })).toBe(
-    `Dropped ${key}. You'll find it in All work.`,
+    `Dropped ${key}. You can still find it in Issues by its number.`,
   );
   expect(d.sent).toHaveLength(10);
   expect(d.sent[8]).toEqual({ type: "triage", id, outcome: "drop", note: "Not ours" });
@@ -850,13 +844,13 @@ test("work that was made an idea goes back to the ideas, and the page says so (B
   expect(canGoBack(d.p, d.item(id), at)).toBe(true);
   // The reply gets lost, but it is saved, and the page finds that out.
   d.lost = 2;
-  const text = `${nameOf(d.p, id)} is an idea again. You'll find it under Ideas.`;
+  const text = `${nameOf(d.p, id)} is an idea again. You'll find it under Ideas in the big picture.`;
   expect(await page(d, id)({ outcome: "back" })).toMatchObject({ ok: true, text });
   expect(d.item(id).suggestion).toBe("parked");
   expect(canGoBack(d.p, d.item(id), at)).toBe(false);
 });
 
-test("Do that writes what the agent said as the owner's own answer, once", async () => {
+test("the answer an agent suggests is the owner's own once they give it", async () => {
   const d = new TriageDesk(at);
   const [id, power] = [d.bug("Hum"), d.issue("Quiet it")];
   d.decide(id, { outcome: "merge", into: power, note: "Same" }, -5, "Scout");
@@ -919,7 +913,7 @@ test("an answer counts only for what the owner read, and nothing is saved otherw
   expect(await both({ outcome: "drop" })).toMatchObject({ ok: true });
   owner(d, id, { outcome: "back" });
   d.handsOn(1);
-  // Do that is about the advice too.
+  // The answer it suggests goes by the advice too.
   const advice = (p: Project) => readOfEntry(p, id, true);
   d.decide(id, { outcome: "drop", note: "It is the lamp" }, 1, "Scout");
   const read = advice(d.p);
@@ -954,7 +948,7 @@ test("something reported once it was fixed is accepted as it is, and isn't said 
   expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Accepted ${nameOf(d.p, id)}.`);
 });
 
-test("Needs you says who each is from and what it is, in a line", () => {
+test("the Inbox says who each is from and what it is, in a line", () => {
   const d = new TriageDesk(at);
   d.bug("Hum", "", { minutes: -90 });
   const voice = d.idea("Second voice", "", { minutes: -80, agent: "Scout" });
@@ -962,12 +956,15 @@ test("Needs you says who each is from and what it is, in a line", () => {
   d.mine("Loose knob", "It turns freely", { minutes: -70 });
   const need = d.need("Stay in tune");
   d.propose({ title: "Stay in tune all day" }, "It drifts", need, -60);
-  const needs = needsYou({ projects: d.projects(), triage: rowsOf(d, alone) });
-  expect(needs.map((r) => [r.title, r.who, r.line])).toEqual([
-    ["Hum", "Builder", "A report to look at"],
-    ["Second voice", "Scout", "An idea to look at"],
-    ["Loose knob", "You", "It turns freely"],
-    ["Stay in tune", "Builder", "A change to it: It drifts"],
+  const rows = inboxRows({ projects: d.projects(), triage: rowsOf(d, alone), now: at.getTime() });
+  expect(rows.map((r) => [r.title, r.who, whatItIs(r.opens, alone).text])).toEqual([
+    [
+      ...["Change to a requirement: Stay in tune", "Builder"],
+      "A change to a requirement, from Builder.",
+    ],
+    ["Loose knob", "You", "A new bug you reported, not planned yet."],
+    ["Hum", "Builder", "A new bug from Builder, not planned yet."],
+    ["Idea: Second voice", "Scout", "An idea from Scout, not planned yet."],
   ]);
 });
 
@@ -979,7 +976,9 @@ test("what an answer leaves stuck is said, and a requirement it was for can be l
   const waits = d.issue("Record it", { dependencies: [id] });
   const [w, p, key] = [waits, power, id].map((one) => nameOf(d.p, one));
   // Accepted, it can be done, so nothing waits in vain.
-  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Accepted. ${key} is in Up next.`);
+  expect((await page(d, id)({ outcome: "accept" })).text).toBe(
+    `Accepted. ${key} is in the backlog.`,
+  );
   owner(d, id, { outcome: "back" });
   const parked = await page(d, id)({ outcome: "park" });
   expect(parked.text).toContain(`${w} waits for ${key}, and can't go on now.`);
@@ -1219,7 +1218,7 @@ test("a tick is for what the owner had read then, the advice on it included", as
       )
     ).text;
   expect(await send("advised")).toBe(
-    `1 of 2 is done as agents advised. ${nameOf(d.p, pop)} has changed since you looked, so it's still waiting for you.`,
+    `1 of 2 is done as agents suggested. ${nameOf(d.p, pop)} has changed since you looked, so it's still waiting for you.`,
   );
   owner(d, hiss, { outcome: "back" });
   const why = "has changed since you looked, so it's still waiting for you.";
@@ -1371,7 +1370,7 @@ test("taking an answer back takes back that one, and no newer one", async () => 
   );
 });
 
-test("Do what's advised never accepts, and leaves what nobody advised on", async () => {
+test("Do what's suggested never accepts, and leaves what nobody advised on", async () => {
   const d = new TriageDesk(at);
   const need = d.need("Play without a hum");
   const power = d.issue("Quiet the supply");
@@ -1398,7 +1397,7 @@ test("Do what's advised never accepts, and leaves what nobody advised on", async
   );
   const [h, w, p, s] = [hum, waits, power, hiss].map((id) => nameOf(d.p, id));
   expect(text).toBe(
-    `Both are done as agents advised. ${h} was for SY-R1, and ${p} isn't linked to it. ${w} waits for ${s}, and can't go on now.`,
+    `Both are done as agents suggested. ${h} was for SY-R1, and ${p} isn't linked to it. ${w} waits for ${s}, and can't go on now.`,
   );
   expect([hum, pop, hiss, tick, buzz].map((id) => d.item(id).suggestion)).toEqual([
     "dismissed",
@@ -1546,25 +1545,31 @@ test("lists and activity say triage in words, never as Hub stores it", () => {
   const name = (one: string) => nameOf(d.p, one);
   const away = () => awayWords(d.item(id));
   const last = () => said(d.p, name);
-  expect(away()).toBe("New");
+  expect(away()).toBe("Not sorted yet");
   expect(awayWords(d.item(power))).toBeUndefined();
   const p = name(power);
   const does = (call: TriageCall, agent = "Scout") => {
     d.decide(id, call, -5, agent);
     return [last(), away()];
   };
-  expect(does({ outcome: "drop", note: "Lamp" })).toEqual(["Scout would drop this", "New"]);
+  expect(does({ outcome: "drop", note: "Lamp" })).toEqual([
+    "Scout suggests dropping this",
+    "Not sorted yet",
+  ]);
   expect(does({ leave: true, outcome: "drop", note: "Lamp" })).toEqual([
-    "Scout left this to you and would drop it",
-    "New",
+    "Scout left this to you and suggests dropping it",
+    "Not sorted yet",
   ]);
   expect(does({ outcome: "merge", into: power }, "")).toEqual([
     `You merged this into ${p}`,
     "Merged",
   ]);
-  expect(does({ outcome: "back" }, "")).toEqual(["You put this back with the new ones", "New"]);
+  expect(does({ outcome: "back" }, "")).toEqual([
+    "You put this back with the new ones",
+    "Not sorted yet",
+  ]);
   expect(does({ outcome: "park" }, "")).toEqual(["You kept this for later", "Kept for later"]);
-  expect(does({ outcome: "back" }, "")[1]).toBe("New");
+  expect(does({ outcome: "back" }, "")[1]).toBe("Not sorted yet");
   expect(does({ outcome: "drop" }, "")).toEqual(["You dropped this", "Dropped"]);
 });
 

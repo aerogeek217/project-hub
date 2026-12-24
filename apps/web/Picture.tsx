@@ -1,15 +1,12 @@
-import { Ellipsis, Lightbulb } from "lucide-react";
+import { Lightbulb } from "lucide-react";
 import {
   type ComponentProps,
   type DragEvent,
   type FormEvent,
   type ReactNode,
   useContext,
-  useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
 } from "react";
@@ -23,7 +20,6 @@ import { ideaAction } from "../../packages/core/focus";
 import { becameWords, type Planned } from "../../packages/core/ideaPage";
 import type { MovingRow, NeedRow } from "../../packages/core/now";
 import {
-  type Card,
   columnsOf,
   doneWords,
   type IdeaCard,
@@ -34,14 +30,25 @@ import {
   lanesHere,
   looseWords,
   overWords,
+  pictureId,
   sizeWords,
   theirsWords,
   waitsForYou,
   withoutWords,
   worksWords,
 } from "../../packages/core/picture";
-import { pictureView, seenOf, showsAtOnce } from "../../packages/core/pictureView";
-import { stageText } from "../../packages/core/project";
+import {
+  type CardNow,
+  countsOf,
+  type EpicIssue,
+  laneList,
+  type PictureNow,
+  pictureNow,
+  placesOfPicture,
+  type Stands,
+} from "../../packages/core/pictureNow";
+import { pictureView, showsAtOnce } from "../../packages/core/pictureView";
+import { chipState, stageText } from "../../packages/core/project";
 import { freeIdea, reported } from "../../packages/core/report";
 import { quoted } from "../../packages/core/requests";
 import { facts } from "../../packages/core/rollup";
@@ -50,11 +57,15 @@ import type { TriageRow } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { useBecomingDesk } from "./Becoming";
 import { useKept } from "./DiscussionForm";
+import { focusRow } from "./focusRow";
+import { KeepsSize } from "./KeepsSize";
+import { MoveMenu } from "./MoveMenu";
 import { Named } from "./Said";
 import { Config } from "./Settings";
 import type { Beside } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
-import { usePopup } from "./usePopup";
+import { useFollow } from "./useFollow";
+import { useRows } from "./useRows";
 import { useStill } from "./useStill";
 
 /** What the frame knows and does for the big picture. */
@@ -76,16 +87,17 @@ type Head = (hint: ReactNode, size: string, newer: Newer) => ReactNode;
 type Props = PictureDesk & {
   projects: Project[];
   choice: Choice;
-  showAll: () => void;
+  /** Not there on the page of a project, which is about that alone. */
+  showAll: (() => void) | undefined;
   beside: Beside | undefined;
   openItem: (p: Project, item: string) => void;
   head: Head;
 };
 /** What the owner drags. */
-type Held = { kind: "card"; card: Card } | { kind: "idea"; idea: IdeaCard };
-const typing = "input:not([type=checkbox]), textarea, select, [contenteditable=true]";
-/** How many rows a list at the end shows at first. */
+type Held = { kind: "card"; card: CardNow } | { kind: "idea"; idea: IdeaCard & Stands };
+/** How many rows a list at the end shows at first, and how many cards a column and the ideas do. */
 const rowsShown = 50;
+const cardsShown = 30;
 const nobody: ReadonlySet<string> = new Set();
 const noLists: ReadonlyMap<string, number> = new Map();
 const endedWords = (n: number) => `Earlier ideas without a project (${n})`;
@@ -101,68 +113,49 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
   const [cardsOpen, openCards] = useKept("picture:open", nobody);
   const [theirs, showTheirs] = useKept("picture:theirs", false);
   /** The lists at the end that are folded open, with how many rows each shows. */
-  const [lists, openLists] = useState(noLists);
+  const [opened, openLists] = useState(noLists);
   const [told, setTold] = useState(sortedTold);
-  const [held, hold] = useState<Held>();
+  const [grabbed, hold] = useState<Held>();
+  const [moved, setMoved] = useState<string>();
   /** The column or the card what is dragged is over. */
   const [over, setOver] = useState<string>();
   const latest = useMemo(() => {
     const from = { projects, choice, entries, needs, triage, moves, lanes, doing };
     return { ...from, view: pictureView(from) };
   }, [projects, choice, entries, needs, triage, moves, lanes, doing]);
-  const folds = { cards: cardsOpen, lists, theirs, told };
-  const { value, newer, show, within } = useStill(latest, {
-    own: showsAtOnce,
-    same: (had, now) => seenOf(had.view, folds, had) === seenOf(now.view, folds, now),
-    busy: !!held,
-  });
-  const { view } = value;
-  const { projects: chosen, several } = view;
-  const box = within.ref;
-  const laneName = (id: string) => display(lanes, id);
-  /** A card the menu moved is drawn in another column, and the focus goes with it, there and back. */
-  const follow = useRef<{ card: string; done?: true }>(undefined);
-  const [, draw] = useReducer((n: number) => n + 1, 0);
-  useLayoutEffect(() => {
-    const { card, done } = follow.current ?? {};
-    if (!card) return;
-    if (done) follow.current = undefined;
-    // The owner can be somewhere else by now.
-    if (document.activeElement && document.activeElement !== document.body) return;
-    box.current
-      ?.querySelector<HTMLElement>(`[data-row="${CSS.escape(card)}"] .epic-menu>button`)
-      ?.focus();
-  });
-  const pressed = useRef<(e: KeyboardEvent) => void>(undefined);
-  pressed.current = (e) => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-    if (e.key !== "j" && e.key !== "k") return;
-    const target = e.target as HTMLElement;
-    if (target.closest(`${typing}, .issue-panel, .popup`)) return;
-    if (document.querySelector("dialog[open]") || box.current?.closest("[inert]")) return;
-    const rows = [...(box.current?.querySelectorAll<HTMLElement>("[data-pick]") ?? [])].filter(
-      (row) => row.offsetParent,
-    );
-    const on = target.closest("[data-row]")?.querySelector<HTMLElement>("[data-pick]");
-    const at = rows.indexOf(
-      target.closest<HTMLElement>("[data-pick]") ??
-        on ??
-        box.current?.querySelector<HTMLElement>("[data-pick][aria-current]") ??
-        target,
-    );
-    const next = rows[at < 0 ? 0 : at + (e.key === "j" ? 1 : -1)];
-    e.preventDefault();
-    next?.focus();
-    next?.scrollIntoView({ block: "nearest" });
-  };
-  useEffect(() => {
-    const heard = (e: KeyboardEvent) => pressed.current?.(e);
-    window.addEventListener("keydown", heard);
-    return () => window.removeEventListener("keydown", heard);
-  }, []);
-
+  // Without an epic there is nothing to plan by yet, so the issues stand there in the open.
+  const lists = latest.view.cards.length
+    ? opened
+    : new Map(opened).set("loose", Math.max(rowsShown, opened.get("loose") ?? 0));
   const isOpen = (p: Project | undefined, id: string) =>
     p ? beside?.project === p.id && beside.item === id : beside?.idea === id;
+  /** How many cards of a list are drawn: the first ones, up to the open one and the one that was moved. */
+  const besideId =
+    beside?.project && beside.item ? pictureId({ id: beside.project }, beside.item) : beside?.idea;
+  const most = (name: string, cards: readonly { id: string }[]) =>
+    Math.max(
+      lists.get(name) ?? cardsShown,
+      ...[moved, besideId].map((one) => cards.findIndex(({ id }) => id === one) + 1),
+    );
+  const folds = { cards: cardsOpen, lists, most, theirs, told };
+  // What everything says is as it is now, and while the owner is here it stands where it was (B141).
+  const { value, newer, reads, turn, show, within } = useStill(latest, {
+    own: showsAtOnce,
+    same: (had, now) =>
+      placesOfPicture(had.view, folds, had) === placesOfPicture(now.view, folds, now),
+    busy: !!grabbed,
+  });
+  const view = useMemo(() => pictureNow(value.view, latest.view, latest), [value.view, latest]);
+  const { projects: chosen, several } = view;
+  const count = countsOf(latest.view, theirs);
+  /** What is dragged, as it is now. */
+  const held = grabbed && heldNow(grabbed, view);
+  const box = within.ref;
+  const loose = useId();
+  const laneName = (id: string) => display(lanes, id);
+  const follow = useFollow(box);
+  useRows(box);
+
   /** The project as it is now, and not as it was when the page was drawn. */
   const today = (p: Project) => projects.find(({ id }) => id === p.id) ?? p;
   const openHere = (p: Project, id: string) => openItem(today(p), id);
@@ -189,15 +182,18 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
   const drop = (e: DragEvent, go: (what: Held) => void) => {
     e.preventDefault();
     e.stopPropagation();
-    if (held) go(held);
+    // It goes as they picked it up: what has changed since they haven't read.
+    if (grabbed) go(grabbed);
     // What the owner did is what the page goes by from here on.
     show();
     hold(undefined);
     setOver(undefined);
   };
   /** A column takes an epic from any other, and an idea as a new epic, but in the owner's own lanes. */
-  const takes = (lane: string) =>
-    held?.kind === "card" ? held.card.column !== lane : !!held?.idea.item && isLaneHere(lane);
+  const takes = (lane: string) => {
+    if (held?.kind === "card") return !held.card.gone && laneOf(held.card) !== lane;
+    return !!held?.idea.item && !held.idea.gone && isLaneHere(lane);
+  };
   const onColumn = (lane: string) => ({
     "data-over": (over === lane && takes(lane)) || undefined,
     "data-drop": held?.kind === "idea" ? `An epic under ${laneName(lane)}` : undefined,
@@ -215,8 +211,8 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
         if (isLaneHere(lane)) make(what.idea, { to: "epic", lane });
       }),
   });
-  const onCard = (card: Card) =>
-    held?.kind === "idea" && held.idea.item
+  const onCard = (card: CardNow) =>
+    held?.kind === "idea" && held.idea.item && !held.idea.gone && !card.gone
       ? {
           "data-over": over === card.id || undefined,
           "data-drop":
@@ -243,7 +239,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
         }
       : {};
   // Each goes by the project as it is now, and says so when it isn't what the page showed.
-  const moveCard = ({ project, item }: Card, lane: string) =>
+  const moveCard = ({ project, item }: CardNow, lane: string) =>
     move(today(project), item.id, lane, project);
   function make({ project, of }: IdeaCard, to: Becomes) {
     if (project) void become(today(project), of, to, project);
@@ -258,23 +254,50 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
     show: (rows: number) => fold(() => openLists(new Map(lists).set(name, rows))),
   });
 
+  const more = (name: string, all: readonly { id: string }[], drawn: number) =>
+    all.length > drawn && (
+      <button
+        type="button"
+        className="soft issue-more"
+        onClick={() => focusRow(box, () => list(name).show(drawn + cardsShown), all[drawn]?.id)}
+      >
+        Show {Math.min(all.length - drawn, cardsShown)} more
+      </button>
+    );
   const shown = theirs ? [...view.ideas, ...view.theirs] : view.ideas;
-  const theirsLine = theirsWords(view.theirs);
-  const drawn = columnsOf(view.cards, value.lanes);
-  const size = sizeWords({ cards: view.cards, ideas: shown });
+  const ideasShown = most("ideas", shown);
+  const theirsLine =
+    theirsWords(latest.view.theirs) ??
+    (value.view.theirs.length ? "Show those from agents, which are none now" : undefined);
+  const drawn = columnsOf(value.view.cards, lanes).map((column) => {
+    const cards = view.cards.filter((card) => card.column === column.id);
+    const list = laneList(column.id);
+    return { ...column, cards, rows: cards.slice(0, most(list, cards)) };
+  });
+  const size = sizeWords(count);
+  const itemRow = ({ project, item, key, title, gone, moved }: (typeof view.loose)[number]) => (
+    <ItemRow
+      {...{ project, item, title, several, gone, moved }}
+      label={key}
+      current={isOpen(project, item.id)}
+      open={openItem}
+    />
+  );
   return (
     <section className="issues-page" aria-label="Issues" {...within}>
       {head(<bdi>{view.hint}</bdi>, size, { on: newer, show })}
       <div className="big-picture">
-        {view.left !== undefined && <LeftOutLine words={view.left || nothingMore} all={showAll} />}
+        {showAll && view.left !== undefined && (
+          <LeftOutLine words={view.left || nothingMore} all={showAll} />
+        )}
         <div className="picture-body">
           <div className="epic-lanes" data-lanes={drawn.length}>
-            {drawn.map(({ id, name, cards }) => (
+            {drawn.map(({ id, name, cards, rows }) => (
               <section key={id} className="epic-lane" aria-label={name} {...onColumn(id)}>
                 <h2>
-                  {name} <span>{cards.length}</span>
+                  {name} <span>{count.columns.get(id) ?? 0}</span>
                 </h2>
-                {cards.map((card) => (
+                {rows.map((card) => (
                   <EpicCard
                     key={card.id}
                     card={card}
@@ -292,21 +315,19 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                     held={held?.kind === "card" && held.card.id === card.id}
                     open={() => openHere(card.project, card.item.id)}
                     openIssue={(item) => openHere(card.project, item)}
+                    lane={laneOf(card)}
                     isOpen={(item) => isOpen(card.project, item)}
                     lanes={lanesHere.map((lane) => ({ id: lane, name: laneName(lane) }))}
-                    move={async (lane) => {
-                      follow.current = { card: card.id };
+                    move={(lane) => {
                       show();
-                      await moveCard(card, lane);
-                      // By now it stands where it stays, which is where it was if it wasn't saved.
-                      if (follow.current?.card !== card.id) return;
-                      follow.current.done = true;
-                      draw();
+                      setMoved(card.id);
+                      void follow(card.id, [".move-menu>button"], () => moveCard(card, lane));
                     }}
                     {...drag({ kind: "card", card })}
                     on={onCard(card)}
                   />
                 ))}
+                {more(laneList(id), cards, rows.length)}
                 {!cards.length && (
                   <p className="epic-none">
                     Nothing here.<span> Drag an epic or an idea in.</span>
@@ -315,11 +336,25 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
               </section>
             ))}
           </div>
+          {!view.cards.length && view.loose.length > 0 && (
+            <section className="picture-loose" aria-labelledby={loose}>
+              <h2 id={loose}>
+                Issues <span>{count.loose}</span>
+              </h2>
+              <p className="dim">
+                An epic groups the issues that work towards one goal. Drag an idea into Now, Next or
+                Later to start one.
+              </p>
+              <Rows rows={view.loose} {...list("loose")}>
+                {itemRow}
+              </Rows>
+            </section>
+          )}
           <Ideas
             projects={chosen}
             today={today}
             choice={choice}
-            count={shown.length}
+            count={count.ideas}
             desk={desk}
             sorted={told ? undefined : view.sorted}
             tell={() => {
@@ -341,14 +376,15 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
           >
             {shown.length ? (
               <ul className="idea-cards">
-                {shown.map((idea) => (
+                {shown.slice(0, ideasShown).map((idea) => (
                   <li
                     key={idea.id}
                     className="idea-card"
                     data-row={idea.id}
+                    data-keeps
                     data-current={isOpen(idea.project, idea.of) || undefined}
                     data-held={(held?.kind === "idea" && held.idea.id === idea.id) || undefined}
-                    {...(idea.item ? drag({ kind: "idea", idea }) : {})}
+                    {...(idea.item && !idea.gone ? drag({ kind: "idea", idea }) : {})}
                   >
                     <Lightbulb size={16} aria-hidden="true" />
                     <div>
@@ -358,12 +394,14 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                         data-pick
                         data-nav={`item:${idea.of}`}
                         aria-current={isOpen(idea.project, idea.of) || undefined}
-                        onClick={() => open(idea)}
+                        aria-disabled={idea.gone}
+                        onClick={() => idea.gone || open(idea)}
                       >
                         <bdi>{idea.title}</bdi>
                       </button>
                       <IdeaWhere idea={idea} several={several} />
                       {idea.waits && <p className="waits">Waiting for you</p>}
+                      {idea.moved && <p className="moved">{idea.moved}</p>}
                     </div>
                   </li>
                 ))}
@@ -371,46 +409,39 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
             ) : (
               <p className="dim">No ideas yet. Write one down, however rough.</p>
             )}
+            {more("ideas", shown, ideasShown)}
           </Ideas>
           <div className="picture-end">
-            <End words={overWords} rows={view.over} {...list("over")}>
-              {({ project, item, key, title }) => (
-                <ItemRow
-                  project={project}
-                  item={item}
-                  label={key}
-                  title={title}
-                  several={several}
-                  current={isOpen(project, item.id)}
-                  open={openItem}
-                />
-              )}
+            <End words={overWords} count={count.over} rows={view.over} {...list("over")}>
+              {itemRow}
             </End>
             <End
               words={withoutWords}
+              count={count.without}
               rows={view.without}
               {...list("without")}
               hint="Open one to give it an epic."
             >
-              {({ project, view, key, title, met }) => (
+              {({ project, view, key, title, met, gone, moved }) => (
                 <>
                   <button
                     type="button"
                     className="pick"
                     data-pick
                     data-nav={`requirement:${view.record.id}`}
-                    onClick={() => desk.openRequirement(today(project), view.record.id)}
+                    aria-disabled={gone}
+                    onClick={() => gone || desk.openRequirement(today(project), view.record.id)}
                   >
                     <span className="key">{key}</span> <bdi>{title}</bdi>
                   </button>
-                  <small>{met}</small>
+                  <small>{moved ?? met}</small>
                   {several && <Whose project={project} />}
                 </>
               )}
             </End>
-            <End words={endedWords} rows={view.ended} {...list("ended")}>
+            <End words={endedWords} count={count.ended} rows={view.ended} {...list("ended")}>
               {(row) => {
-                const { short, name } = becameWords(row.ended, value.projects);
+                const { short, name } = becameWords(row.ended, projects);
                 return (
                   <>
                     <button
@@ -429,24 +460,25 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                 );
               }}
             </End>
-            <End words={looseWords} rows={view.loose} {...list("loose")}>
-              {({ project, item, key, title }) => (
-                <ItemRow
-                  project={project}
-                  item={item}
-                  label={key}
-                  title={title}
-                  several={several}
-                  current={isOpen(project, item.id)}
-                  open={openItem}
-                />
-              )}
-            </End>
+            {view.cards.length > 0 && (
+              <End words={looseWords} count={count.loose} rows={view.loose} {...list("loose")}>
+                {itemRow}
+              </End>
+            )}
           </div>
         </div>
       </div>
+      <KeepsSize box={box} on={reads} turn={turn} />
     </section>
   );
+}
+/** The lane an epic is in, wherever it stands. */
+const laneOf = (card: CardNow) => card.lane ?? card.column;
+function heldNow(held: Held, { cards, ideas, theirs }: PictureNow): Held {
+  if (held.kind === "card")
+    return { ...held, card: cards.find(({ id }) => id === held.card.id) ?? held.card };
+  const idea = [...ideas, ...theirs].find(({ id }) => id === held.idea.id);
+  return { ...held, idea: idea ?? held.idea };
 }
 
 const Whose = ({ project }: { project: Project }) => (
@@ -466,11 +498,12 @@ function EpicCard({
   openIssue,
   isOpen,
   lanes,
+  lane,
   move,
   on,
   ...drag
 }: {
-  card: Card;
+  card: CardNow;
   several: boolean;
   current: boolean;
   unfolded: boolean;
@@ -480,6 +513,8 @@ function EpicCard({
   openIssue: (item: string) => void;
   isOpen: (item: string) => boolean;
   lanes: { id: LaneHere; name: string }[];
+  /** The one it is in now. */
+  lane: string;
   move: (lane: LaneHere) => void;
   /** What it does with an idea that is dragged over it. */
   on: object;
@@ -487,7 +522,8 @@ function EpicCard({
   onDragStart: (e: DragEvent) => void;
   onDragEnd: () => void;
 }) {
-  const { project, item, key, title, part, issues, done, met, waits, agents } = card;
+  const { project, item, key, title, part, issues, done, met, waits, agents, gone, moved } = card;
+  const rows = card.rows ?? issues.map((one): EpicIssue => ({ item: one }));
   const { items } = workspace(project);
   const list = useId();
   const count = issuesWords(issues.length);
@@ -496,9 +532,11 @@ function EpicCard({
     <article
       className="epic-card"
       data-row={card.id}
+      data-keeps
       data-current={current || undefined}
       data-held={held || undefined}
       {...drag}
+      draggable={!gone}
       {...on}
     >
       <div className="epic-top">
@@ -509,123 +547,90 @@ function EpicCard({
             data-pick
             data-nav={`item:${item.id}`}
             aria-current={current || undefined}
-            onClick={open}
+            aria-disabled={gone}
+            onClick={() => gone || open()}
           >
             <bdi>{title}</bdi>
           </button>
         </h3>
-        <CardMenu title={title} at={card.column} lanes={lanes} move={move} />
+        <MoveMenu title={title} at={lane} places={gone ? [] : lanes} move={move} />
       </div>
-      <p className="dim epic-where">
-        <ProjectDot id={project.id} />
-        <span>
-          {key}
-          {several && (
-            <>
-              {key && ", "}
-              <bdi>{project.title}</bdi>
-            </>
-          )}
-          {part && (
-            <>
-              {(key || several) && ", "}part of <bdi>{part}</bdi>
-            </>
-          )}
-        </span>
-      </p>
-      {issues.length ? (
-        <div className="epic-done">
-          <div className="epic-bar" aria-hidden="true">
-            <i style={{ width: `${Math.round((done / issues.length) * 100)}%` }} />
-          </div>
-          <span>{doneWords(card)}</span>
-        </div>
-      ) : (
-        <p className="dim">No issues yet</p>
-      )}
-      {met && <p className="dim">{met}</p>}
-      {waits > 0 && <p className="waits">{waitsForYou(waits)}</p>}
-      {works && (
-        <p className="works">
-          <Named text={works} name={agents} />
+      <div className="epic-says">
+        <p className="dim epic-where">
+          <ProjectDot id={project.id} />
+          <span>
+            {key}
+            {several && (
+              <>
+                {key && ", "}
+                <bdi>{project.title}</bdi>
+              </>
+            )}
+            {part && (
+              <>
+                {(key || several) && ", "}part of <bdi>{part}</bdi>
+              </>
+            )}
+          </span>
         </p>
-      )}
-      {issues.length > 0 && (
-        <button
-          type="button"
-          className="epic-fold"
-          aria-expanded={unfolded}
-          aria-controls={list}
-          aria-label={`${count} in ${title}`}
-          onClick={() => unfold(!unfolded)}
-        >
-          <span aria-hidden="true">{unfolded ? "−" : "+"}</span> {count}
-        </button>
-      )}
-      {issues.length > 0 && (
-        <ul className="epic-rows" id={list} hidden={!unfolded}>
-          {unfolded &&
-            issues.map((one) => (
-              <li key={one.id}>
-                <button
-                  type="button"
-                  className="pick"
-                  data-pick
-                  data-nav={`item:${one.id}`}
-                  aria-current={isOpen(one.id) || undefined}
-                  onClick={() => openIssue(one.id)}
-                >
-                  <span className="key">{facts(project).keys.get(one.id)}</span>{" "}
-                  <bdi>{one.title}</bdi>
-                </button>
-                <small>{stageText(one, items)}</small>
-              </li>
-            ))}
-        </ul>
-      )}
+        {issues.length ? (
+          <div className="epic-done">
+            <div className="epic-bar" aria-hidden="true">
+              <i style={{ width: `${Math.round((done / issues.length) * 100)}%` }} />
+            </div>
+            <span>{doneWords(card)}</span>
+          </div>
+        ) : (
+          <p className="dim">No issues yet</p>
+        )}
+        <div className="epic-stands">
+          {met && <p className="dim">{met}</p>}
+          {waits > 0 && <p className="waits">{waitsForYou(waits)}</p>}
+          {moved && <p className="moved">{moved}</p>}
+          {works && (
+            <p className="works">
+              <Named text={works} name={agents} />
+            </p>
+          )}
+        </div>
+        {rows.length + issues.length > 0 && (
+          <button
+            type="button"
+            className="epic-fold"
+            aria-expanded={unfolded}
+            aria-controls={list}
+            aria-label={`${count} in ${title}`}
+            onClick={() => unfold(!unfolded)}
+          >
+            <span aria-hidden="true">{unfolded ? "−" : "+"}</span> {count}
+          </button>
+        )}
+        {rows.length > 0 && (
+          <ul className="epic-rows" id={list} hidden={!unfolded}>
+            {unfolded &&
+              rows.map(({ item: one, gone, moved }) => (
+                <li key={one.id} data-keeps>
+                  <button
+                    type="button"
+                    className="pick"
+                    data-pick
+                    data-nav={`item:${one.id}`}
+                    aria-current={isOpen(one.id) || undefined}
+                    aria-disabled={gone}
+                    onClick={() => gone || openIssue(one.id)}
+                  >
+                    <span className="key">{facts(project).keys.get(one.id)}</span>{" "}
+                    <bdi>{one.title}</bdi>
+                  </button>
+                  <small data-tone={gone ? undefined : toneOf(one, items)}>
+                    {gone ? moved : [stageText(one, items), moved].filter(Boolean).join(", ")}
+                  </small>
+                </li>
+              ))}
+          </ul>
+        )}
+      </div>
     </article>
-  );
-}
-
-/** Moves a card without dragging it. */
-function CardMenu({
-  title,
-  at,
-  lanes,
-  move,
-}: {
-  title: string;
-  at: string;
-  lanes: { id: LaneHere; name: string }[];
-  move: (lane: LaneHere) => void;
-}) {
-  const { open, setOpen, box, toggle, pick } = usePopup();
-  const id = useId();
-  return (
-    <div className="epic-menu" ref={box}>
-      <button
-        type="button"
-        ref={toggle}
-        aria-label={`Move ${title}`}
-        title="Move"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-      >
-        <Ellipsis size={17} aria-hidden="true" />
-      </button>
-      <ul id={id} className="popup" hidden={!open}>
-        {lanes
-          .filter((lane) => lane.id !== at)
-          .map((lane) => (
-            <li key={lane.id}>
-              <button type="button" onClick={() => pick(() => move(lane.id))}>
-                Move to {lane.name}
-              </button>
-            </li>
-          ))}
-      </ul>
-    </div>
   );
 }
 
@@ -803,6 +808,7 @@ function AddIdea({
 /** A list that is folded until the owner wants it. It isn't there when it would be empty. */
 function End<Row extends { id: string }>({
   words,
+  count,
   rows,
   shows,
   show,
@@ -810,6 +816,8 @@ function End<Row extends { id: string }>({
   children,
 }: {
   words: (n: number) => string;
+  /** How many there are now, whatever still stands here. */
+  count: number;
   rows: readonly Row[];
   /** How many rows show, which is none while it is folded. */
   shows: number;
@@ -826,23 +834,48 @@ function End<Row extends { id: string }>({
         if (open !== shows > 0) show(open ? rowsShown : 0);
       }}
     >
-      <summary>{words(rows.length)}</summary>
+      <summary>{words(count)}</summary>
       {hint && <p className="dim">{hint}</p>}
-      <ul className="end-rows">
+      <Rows {...{ rows, shows, show, children }} />
+    </details>
+  );
+}
+function Rows<Row extends { id: string }>({
+  rows,
+  shows,
+  show,
+  children,
+}: {
+  rows: readonly Row[];
+  shows: number;
+  show: (rows: number) => void;
+  children: (row: Row) => ReactNode;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  return (
+    <>
+      <ul className="end-rows" ref={list}>
         {rows.slice(0, shows).map((row) => (
-          <li key={row.id} data-row={row.id}>
+          <li key={row.id} data-row={row.id} data-keeps>
             {children(row)}
           </li>
         ))}
       </ul>
       {shows > 0 && rows.length > shows && (
-        <button type="button" className="text-link" onClick={() => show(shows + rowsShown)}>
-          Show more
+        <button
+          type="button"
+          className="soft issue-more"
+          onClick={() => focusRow(list, () => show(shows + rowsShown), rows[shows]?.id)}
+        >
+          Show {Math.min(rows.length - shows, rowsShown)} more
         </button>
       )}
-    </details>
+    </>
   );
 }
+/** Amber where it waits for the owner, as in the list and on the board. */
+const toneOf = (...of: Parameters<typeof chipState>) =>
+  chipState(...of) === "waiting" ? "wait" : undefined;
 function ItemRow({
   project,
   item,
@@ -851,7 +884,9 @@ function ItemRow({
   several,
   current,
   open,
-}: {
+  gone,
+  moved,
+}: Stands & {
   project: Project;
   item: Item;
   label: string | undefined;
@@ -860,6 +895,7 @@ function ItemRow({
   current: boolean;
   open: (p: Project, item: string) => void;
 }) {
+  const { items } = workspace(project);
   return (
     <>
       <button
@@ -868,11 +904,14 @@ function ItemRow({
         data-pick
         data-nav={`item:${item.id}`}
         aria-current={current || undefined}
-        onClick={() => open(project, item.id)}
+        aria-disabled={gone}
+        onClick={() => gone || open(project, item.id)}
       >
         <span className="key">{label}</span> <bdi>{title}</bdi>
       </button>
-      <small>{stageText(item, workspace(project).items)}</small>
+      <small data-tone={gone ? undefined : toneOf(item, items)}>
+        {gone ? moved : [stageText(item, items), moved].filter(Boolean).join(", ")}
+      </small>
       {several && <Whose project={project} />}
     </>
   );

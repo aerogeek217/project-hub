@@ -24,6 +24,7 @@ import { lineChanges, planChanges } from "../packages/core/planChanges";
 import { planAsk, planChoice } from "../packages/core/plans";
 import { requests } from "../packages/core/requests";
 import { triageRows } from "../packages/core/triagePage";
+import { goesBy } from "./fixtures/levels";
 import { asBuilder, bench, issue, thereWhen } from "./fixtures/requirements";
 import { TriageDesk } from "./fixtures/triage-desk";
 
@@ -93,7 +94,7 @@ function read(d: TriageDesk, more: Partial<InboxInput> = {}): InboxInput {
     projects,
     now: ms(0),
     standard,
-    triage: triageRows(projects, { standard, there: thereWhen(d.connected) }),
+    triage: triageRows(projects, { standard: goesBy(standard), there: thereWhen(d.connected) }),
     left: leftWaiting(projects, { standard, coordinator: d.connected, now: ms(0) }),
     ...more,
   };
@@ -172,7 +173,7 @@ test("every kind has a row with its word, what it opens, where it is and who ask
   expect(table).toEqual([
     ["approve", "Allow", "Run the tests", undefined, "Synth", "Builder", false],
     ["session", "Session", "asking", "SY-6", "Synth", "Claude Code", false],
-    ["plan", "Check", "Plan for Swap the tuner", "RA-1", "Radio", "Builder", false],
+    ["plan", "Check", "Plan: Swap the tuner", "RA-1", "Radio", "Builder", false],
     ["decide", "Decide", "Mono or stereo?", "SY-7", "Synth", "Builder", false],
     ["decide", "Decide", "Metal or plastic?", "SY-6", "Synth", "Builder", false],
     ["discuss", "Message", "Which case fits?", undefined, "Synth", "Planner", false],
@@ -225,7 +226,7 @@ test("what counts is what Needs you counts today, under the same IDs", () => {
   // With no coordinator, or before Hub knows of one, what agents report is the owner's to answer.
   // What they suggest is not (B129).
   for (const there of [[], undefined]) {
-    const triage = triageRows(d.projects(), { standard: undefined, there });
+    const triage = triageRows(d.projects(), { standard: goesBy(), there });
     same({ ...input, triage });
     expect(inboxCount(inboxRows({ ...input, triage }))).toBe(15);
   }
@@ -285,10 +286,10 @@ test("a question stops an agent when it holds its work, and a plan while nobody 
   const { d, rows, input } = everything();
   expect(named(rows, "Mono or stereo?").stops).toBe(true);
   expect(named(rows, "Metal or plastic?").stops).toBe(false);
-  expect(named(rows, "Plan for Swap the tuner").stops).toBe(true);
+  expect(named(rows, "Plan: Swap the tuner").stops).toBe(true);
   // The owner checks less there by now, so an agent may start without an answer.
   d.other.act({ type: "level", level: "delegated" }, -1);
-  const plan = named(rowsOf(d), "Plan for Swap the tuner");
+  const plan = named(rowsOf(d), "Plan: Swap the tuner");
   expect(plan.stops).toBe(false);
   // Their default says so too, where the project has none of its own.
   d.other.act({ type: "level", level: null }, -1);
@@ -297,7 +298,7 @@ test("a question stops an agent when it holds its work, and a plan while nobody 
     ["checkpoints", false],
   ] as const) {
     const now = rowsOf(d, { standard: { level } });
-    expect(named(now, "Plan for Swap the tuner").stops, level).toBe(stops);
+    expect(named(now, "Plan: Swap the tuner").stops, level).toBe(stops);
   }
   // A held approval and a session that waits stop one by what they are.
   const always = rows.filter((r) => r.stops).map((r) => r.opens.pane);

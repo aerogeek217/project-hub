@@ -1,7 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { feedNow } from "../packages/core/feed";
-import { ideaList } from "../packages/core/ideas";
 import { inboxCount, inboxRows, inboxView } from "../packages/core/inboxPage";
 import { needsByProject, needsYou } from "../packages/core/now";
 import { trailOf } from "../packages/core/trail";
@@ -16,6 +15,7 @@ import {
   triageRows,
   unsortedWords,
 } from "../packages/core/triagePage";
+import { goesBy } from "./fixtures/levels";
 import {
   type As,
   another,
@@ -44,7 +44,7 @@ function told(d: TriageDesk, coordinator: boolean | undefined) {
   const { standard } = d.judged;
   const projects = d.projects();
   const there = thereWhen(coordinator);
-  const triage = triageRows(projects, { standard, there });
+  const triage = triageRows(projects, { standard: goesBy(standard), there });
   const rows = inboxRows({ projects, now: at.getTime(), standard, triage });
   const needs = needsYou({ projects, triage });
   const byProject = needsByProject(needs);
@@ -53,9 +53,8 @@ function told(d: TriageDesk, coordinator: boolean | undefined) {
     inbox: inboxView(rows),
     needs: needs.length,
     projects: [...byProject.values()].reduce((n, m) => n + m, 0),
-    ideas: ideaList(projects, []),
     feed: projects.flatMap((p) =>
-      feedNow(p, standard, there).filter((e) => e.state === "waiting" && e.to === "owner"),
+      feedNow(p, goesBy(standard), there).filter((e) => e.state === "waiting" && e.to === "owner"),
     ).length,
     entries: triage.filter((r): r is EntryRow => r.kind === "entry"),
   };
@@ -128,7 +127,7 @@ test("the quiet line says who sorts them, or that nobody has", () => {
   const rows = inboxRows({
     projects: d.projects(),
     now: at.getTime(),
-    triage: triageRows(d.projects(), { standard: undefined, there: another }),
+    triage: triageRows(d.projects(), { standard: goesBy(), there: another }),
   });
   const view = inboxView(rows, { projects: [d.other.p.id] });
   expect(view.groups.map((g) => [g.id, g.says])).toEqual([
@@ -176,12 +175,11 @@ test("every count is of the same things, at every level", () => {
       const passed = d.idea("Tape echo");
       d.decide(passed, { leave: true, note: "Two people asked" });
       d.idea("A dial", "", { in: d.other });
-      const { menu, needs, projects, feed, ideas, inbox } = told(d, coordinator);
+      const { menu, needs, projects, feed, inbox } = told(d, coordinator);
       const n = coordinator ? 1 : 2;
       expect([menu, needs, projects, feed, inbox.count], `${level}, ${coordinator}`).toEqual(
         Array(5).fill(n),
       );
-      expect([ideas.waiting, ideas.unsorted]).toEqual([1, 2]);
     }
 });
 
@@ -333,28 +331,24 @@ test("what a coordinator sorted, in a time span, each once and with why", () => 
   d.decide(late, { outcome: "drop", note: "Old" }, -5);
   const ms = (minutes: number) => at.getTime() + minutes * 60_000;
   const list = (span: Parameters<typeof sortedByAgents>[1]) =>
-    sortedByAgents(d.projects(), span).map((r) => [r.key, r.title, r.words, r.why, r.by]);
-  const c = "Coordinator";
+    sortedByAgents(d.projects(), span).map((r) => [r.item.title, r.words, r.why]);
   expect(list({ from: ms(-60), to: ms(-10) })).toEqual([
-    ["SY-5", "Tape echo", "Left to you", "Two people asked", c],
-    ["SY-4", "Purple case", "Dropped", "Nobody asks for it", c],
-    ["SY-3", "Second voice", "Kept for later", "Not this winter", c],
-    ["SY-2", "Hum", "Merged into SY-1", "The same coil", c],
+    ["Tape echo", "Left to you", "Two people asked"],
+    ["Purple case", "Dropped", "Nobody asks for it"],
+    ["Second voice", "Kept for later", "Not this winter"],
+    ["Hum", "Merged into SY-1", "The same coil"],
   ]);
-  expect(list({ from: ms(-10) })).toEqual([["SY-7", "A dial", "Dropped", "Old", c]]);
+  expect(list({ from: ms(-10) })).toEqual([["A dial", "Dropped", "Old"]]);
   expect(list({ from: ms(-60), agent: "Builder" })).toEqual([]);
   // Two sessions can have one name, and each has its own.
-  const last = { from: ms(-10), agent: c };
+  const last = { from: ms(-10), agent: "Coordinator" };
   expect(list({ ...last, session: "coordinator" })).toHaveLength(1);
   expect(list({ ...last, session: "another" })).toEqual([]);
-  // Put back by the owner it says so, and what went into what stays told.
-  const [row] = sortedByAgents(d.projects(), { from: ms(-41), to: ms(-39.5) });
-  expect(row).toMatchObject({ what: "merge", into: "SY-1", origin: "report" });
-  expect(row).not.toHaveProperty("undone");
-  expect(row?.answer).toBe(trailOf(d.p, merged)?.answer?.revision);
+  // It is what the agent did, whatever the owner makes of it afterwards.
   d.decide(merged, { outcome: "back" }, -4, "");
-  const [after] = sortedByAgents(d.projects(), { from: ms(-41), to: ms(-39.5) });
-  expect(after).toMatchObject({ what: "merge", undone: true });
+  expect(list({ from: ms(-41), to: ms(-39.5) })).toEqual([
+    ["Hum", "Merged into SY-1", "The same coil"],
+  ]);
 });
 
 test("what was sorted is looked for once in a project, and only its own dates are read (B131)", () => {
@@ -418,7 +412,7 @@ test("the owner accepts an idea as an epic, and takes it back", async () => {
   const d = new TriageDesk(at);
   const area = d.issue("Sound", { kind: "Epic" });
   const id = d.idea("Second voice", "Two at once", { fields: { parent: area } });
-  const key = triageRows([d.p], { standard: undefined, there: [] })[0]?.key;
+  const key = triageRows([d.p], { standard: goesBy(), there: [] })[0]?.key;
   const was = d.item(id);
   const past = d.p.history.length;
   const sent = await answerEntry(sends(d), d.p, id, { outcome: "accept", kind: "Epic" });

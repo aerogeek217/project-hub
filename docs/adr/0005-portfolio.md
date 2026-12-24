@@ -1,4 +1,4 @@
-# ADR 0005 · Portfolio covers and search
+# ADR 0005 · Covers and finding a project
 
 Accepted for B04 and C04. Keep the v2 snapshot envelope and add an optional cover digest. SQLite v3 adds a nullable column. Opening older profiles first makes a migration backup. Older binaries cannot open v3 or read new history records. Restore the pre-migration copy before downgrading.
 

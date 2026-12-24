@@ -1,10 +1,11 @@
+import { X } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { dayOf } from "../../packages/core/dates";
 import { localDay, revisit } from "../../packages/core/work";
-import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
 import { Config } from "./Settings";
+import { useWrite } from "./useWrite";
 
 /** Why a project is in the list, with its date or the day of its last change. */
 const whenWords = (reason: string, date: string | null) => {
@@ -35,6 +36,9 @@ export function Queue({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => new Date());
+  const write = useWrite(projects, (saved) =>
+    refresh(projects.map((p) => (p.id === saved.id ? saved : p))),
+  );
   useEffect(() => {
     ref.current?.showModal();
     const timer = setInterval(() => setNow(new Date()), 60000);
@@ -44,13 +48,13 @@ export function Queue({
     <dialog className="queue work" aria-label="Projects to come back to" ref={ref} onClose={close}>
       <div className="row">
         <h2>Projects to come back to</h2>
-        <button type="button" className="soft" onClick={close}>
-          Close
+        <button type="button" className="soft" aria-label="Close" onClick={close}>
+          <X size={18} />
         </button>
       </div>
       <p>
-        First the ones that are due, then those without a date where nothing has happened for 30
-        days.
+        Those that are due come first, then those where nothing has happened for 30 days, then the
+        rest.
       </p>
       {error && <p role="alert">{error}</p>}
       {active.length < projects.length && (
@@ -77,7 +81,7 @@ export function Queue({
             onClick={async () => {
               setBusy(true);
               setError("");
-              const result = await submitWork(project, {
+              const sent = await write(project, {
                 type: "snooze",
                 date: localDay(
                   project.revisitDate && project.revisitDate > localDay(now)
@@ -86,18 +90,7 @@ export function Queue({
                   7,
                 ),
               });
-              if (result.ok)
-                refresh(projects.map((p) => (p.id === project.id ? result.project : p)));
-              else {
-                setError("Hub couldn't save the new date. Look at the date, then try again.");
-                try {
-                  refresh(await load());
-                } catch {
-                  setError(
-                    "Hub couldn't save the new date or read your projects again. Close this, then open it again.",
-                  );
-                }
-              }
+              if (!sent.ok) setError("Hub couldn't save the new date. Try again.");
               setBusy(false);
             }}
           >

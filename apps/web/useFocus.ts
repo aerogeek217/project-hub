@@ -4,7 +4,7 @@ import { type Focus, focus } from "../../packages/core/focus";
 import { useHolds } from "./Harness";
 import { Config } from "./Settings";
 
-/** A project's areas and open work, with the owner's priorities and its linked sessions. */
+/** A project's areas and what comes next, with the owner's priorities and its linked sessions. */
 export function useFocus(project: Project): Focus {
   const prefs = useContext(Config);
   const holds = useHolds(project.id);
@@ -14,6 +14,6 @@ export function useFocus(project: Project): Focus {
       const i = order.indexOf(id);
       return i < 0 ? order.length : i;
     };
-    return focus(project, rank, new Date(), holds);
+    return focus(project, rank, holds);
   }, [project, prefs, holds]);
 }

@@ -32,6 +32,7 @@ import { itemKeys } from "../../packages/core/keys";
 import { takenIn } from "../../packages/core/tiers";
 import { workspace } from "../../packages/core/work";
 import { Help } from "./Help";
+import { onReturn } from "./keepUp";
 
 /**
  * Read-only harness sessions (ADR 0028, ADR 0035). The renderer asks the
@@ -59,6 +60,8 @@ export function useHarnessSource(projects: Project[] | undefined): HarnessView {
   const [error, report] = useState(false);
   const [now, tick] = useState(() => Date.now());
   const seq = useRef(0);
+  /** The question whose answer shows. One that was asked before it doesn't take its place. */
+  const shown = useRef(0);
   const available = !!window.portfolio?.harness;
   useEffect(() => {
     if (!available) return;
@@ -67,7 +70,8 @@ export function useHarnessSource(projects: Project[] | undefined): HarnessView {
       const id = ++seq.current;
       try {
         const next = await window.portfolio?.harness?.({ type: "status" });
-        if (active && id === seq.current && next) {
+        if (active && id > shown.current && next) {
+          shown.current = id;
           set(next);
           report(false);
         }
@@ -78,9 +82,11 @@ export function useHarnessSource(projects: Project[] | undefined): HarnessView {
     };
     void refresh();
     const timer = setInterval(refresh, harnessPollMs);
+    const off = onReturn(refresh);
     return () => {
       active = false;
       clearInterval(timer);
+      off();
     };
   }, [available]);
   const links = useMemo(() => {
@@ -97,7 +103,10 @@ export function useHarnessSource(projects: Project[] | undefined): HarnessView {
       try {
         const next = await window.portfolio?.harness?.(request);
         if (!next) return false;
-        if (id === seq.current) set(next);
+        if (id > shown.current) {
+          shown.current = id;
+          set(next);
+        }
         report(false);
         tick(Date.now());
         return true;
@@ -120,7 +129,7 @@ export function useHolds(projectId: string): SessionHold[] {
   );
 }
 
-/** Linked sessions by project, for the portfolio table (ADR 0031). */
+/** Linked sessions by project, for the cards in Projects (B133). */
 export function useHoldsByProject(view: HarnessView): Map<string, SessionHold[]> {
   const { state, links, now } = view;
   return useMemo(() => {
@@ -794,7 +803,7 @@ export function SessionsPanel({
   openItem,
 }: {
   holds: SessionHold[];
-  keys: Map<string, string>;
+  keys: ReadonlyMap<string, string>;
   openItem?: (id: string) => void;
 }) {
   if (!holds.length) return null;

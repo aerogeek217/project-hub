@@ -103,8 +103,8 @@ const technicalLast = (a: RequirementView, b: RequirementView) =>
   a.number - b.number;
 
 /**
- * The draft of what is verified now and was last checked on or after `since`, by area as on
- * the map. Technical requirements are in it only when asked for.
+ * The draft of what is verified now and was last checked on or after `since`, by epic as
+ * in Details. Technical requirements are in it only when asked for.
  */
 export function releaseNotes(
   p: Project,
@@ -125,7 +125,8 @@ export function releaseNotes(
       .filter((view) => chosen.has(view.record.id))
       .sort(technicalLast)
       .map((view) => `- ${markdownText(view.record.title)}`);
-    return lines.length ? [{ id, title, lines }] : [];
+    // Whoever reads the notes knows no epics.
+    return lines.length ? [{ id, title: id === otherArea ? "Other" : title, lines }] : [];
   });
   const headed = groups.some(({ id }) => id !== otherArea);
 

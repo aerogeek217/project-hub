@@ -1,16 +1,15 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
-import { bucket, counted, inAgentReview } from "./focus";
+import { counted, inAgentReview } from "./focus";
 import { itemKeys } from "./keys";
-import { requests } from "./requests";
 import { type RequirementView, requirements } from "./requirements";
 import { agentTasks, ownerOf, perProject } from "./tiers";
 import { blockedBy, type Returned, returned, workspace } from "./work";
 
 /**
  * Per-project facts the Agents page and Projects roll up (B58). Pure: derived from the
- * project's history alone and cached per project object, like the portfolio
- * table, because a saved project is always a new object.
+ * project's history alone and cached per project object, because a saved project is always a
+ * new object.
  */
 
 /** The last word on an item: an agent's newest entry when there is one, else the newest entry. */
@@ -33,14 +32,16 @@ export type Closed = {
 };
 export type Facts = {
   /** Every item, both tiers, so dependencies on hidden agent tasks still resolve. */
-  items: Map<string, Item>;
-  keys: Map<string, string>;
+  items: ReadonlyMap<string, Item>;
+  keys: ReadonlyMap<string, string>;
   /** Agent tasks by ID (B59): left out of every count and list of the owner's work. */
   agent: ReadonlySet<string>;
   /** Child items by parent ID. */
   children: Map<string, Item[]>;
   heard: Map<string, Heard>;
   closed: Map<string, Closed>;
+  /** What an agent was the last to put in Review, whether it asked for a check or not (B133). */
+  sent: Set<string>;
   /**
    * When each item was created and by whom: the creator it names, or the agent
    * that wrote it; and the agent Hub recorded for the create, if any.
@@ -51,22 +52,16 @@ export type Facts = {
    * included, and open work in an agent's review, whoever did it.
    */
   held: Item[];
-  /** Top-level work, not ideas: how much is done out of planned, in work and done. */
-  top: { done: number; total: number };
-  /**
-   * What `landed` reads, newest first: top-level work that is Done, with its latest
-   * close and its time, and any other work whose latest close was an agent's that
-   * the owner did not check, such as a subtask or an epic (B60), or checked later (B63).
-   */
-  landings: { item: Item; close: Closed; at: number }[];
+  /** Done work that an agent closed last and the owner hasn't checked since, newest first (B60). */
+  unchecked: { item: Item; close: Closed; at: number }[];
   /** Reviews sent back for corrections that nobody has claimed since (B73). */
   returned: Map<string, Returned>;
   /** Requirements the owner wants, accepted ones, and how many of those are verified (B62). */
   wanted: { verified: number; total: number };
   /** Requirements an agent proposed, or proposed to change, which wait for the owner. */
   proposals: RequirementView[];
-  /** Verified requirements by when the owner checked them, newest first, with the work that same answer closed. */
-  verified: { view: RequirementView; at: number; closed: string[] }[];
+  /** Verified requirements by when the owner checked them, newest first. */
+  verified: { view: RequirementView; at: number }[];
 };
 
 const none: ReadonlySet<string> = new Set();
@@ -74,7 +69,7 @@ const none: ReadonlySet<string> = new Set();
  * Counted owner work whose parent is not counted work: it sits under an area
  * or at the root. An agent task is never top-level work (B59).
  */
-export function isTop(item: Item, items: Map<string, Item>, agent = none) {
+export function isTop(item: Item, items: ReadonlyMap<string, Item>, agent = none) {
   if (!counted(item) || agent.has(item.id)) return false;
   const parent = item.parent ? items.get(item.parent) : undefined;
   return !parent || !counted(parent);
@@ -87,6 +82,7 @@ export const facts = perProject((p): Facts => {
   const byAgent = new Map<string, Heard>();
   const byAnyone = new Map<string, Heard>();
   const closed = new Map<string, Closed>();
+  const sent = new Set<string>();
   const created: Facts["created"] = new Map();
   const stage = new Map<string, Item["stage"]>();
   for (const entry of p.history) {
@@ -123,12 +119,15 @@ export const facts = perProject((p): Facts => {
       const { unchecked: _since, spot: _answered, ...rest } = close;
       closed.set(id, { ...rest, checked: true });
     }
+    if (w.item.stage === "Review" && stage.get(id) !== "Review") {
+      if (entry.actor === "Agent") sent.add(id);
+      else sent.delete(id);
+    }
     stage.set(id, w.item.stage);
   }
   const children = new Map<string, Item[]>();
   const heard = new Map<string, Heard>();
   const held: Item[] = [];
-  const top = { done: 0, total: 0 };
   for (const item of items.values()) {
     const said = byAgent.get(item.id) ?? byAnyone.get(item.id);
     if (said) heard.set(item.id, said);
@@ -141,18 +140,14 @@ export const facts = perProject((p): Facts => {
         inAgentReview(item))
     )
       held.push(item);
-    if (isTop(item, items, agent) && bucket(item) !== "ideas") {
-      top.total++;
-      if (item.stage === "Done") top.done++;
-    }
   }
-  const landings: Facts["landings"] = [];
+  const unchecked: Facts["unchecked"] = [];
   for (const [id, close] of closed) {
     const item = items.get(id);
-    if (item?.stage === "Done" && (isTop(item, items, agent) || close.unchecked || close.checked))
-      landings.push({ item, close, at: Date.parse(close.at) });
+    if (item?.stage === "Done" && close.unchecked)
+      unchecked.push({ item, close, at: Date.parse(close.at) });
   }
-  landings.sort((a, b) => b.at - a.at);
+  unchecked.sort((a, b) => b.at - a.at);
   const views = [...requirements(p).values()];
   const met = views.filter((view) => view.status === "verified");
   return {
@@ -162,10 +157,10 @@ export const facts = perProject((p): Facts => {
     children,
     heard,
     closed,
+    sent,
     created,
     held,
-    top,
-    landings,
+    unchecked,
     returned: returned(p),
     wanted: {
       verified: met.length,
@@ -173,24 +168,10 @@ export const facts = perProject((p): Facts => {
     },
     proposals: views.filter((view) => view.proposal && view.record.state !== "dropped"),
     verified: met
-      .flatMap((view) => {
-        const { checked } = view;
-        return checked
-          ? [{ view, at: Date.parse(checked.at), closed: closedBy(p, checked.revision) }]
-          : [];
-      })
+      .flatMap((view) => (view.checked ? [{ view, at: Date.parse(view.checked.at) }] : []))
       .sort((a, b) => b.at - a.at),
   };
 });
-
-/** The work a check of a requirement closed in the same write, by the entry that says it is met. */
-function closedBy(p: Project, revision: number) {
-  const w = p.history.find((entry) => entry.revision === revision)?.work;
-  const known = requests(p);
-  return (w?.type === "requirement" && w.check ? w.check.requests : []).flatMap(
-    (id) => known.get(id)?.on ?? [],
-  );
-}
 
 /** Agent tasks under an item at any depth (B59): what its roll-up counts and Show agent work lists. */
 export function tasksOf(p: Project, item: Item) {
@@ -224,7 +205,7 @@ export function rollupWords(r: Rollup) {
   return `Agents' own issues: ${r.done} of ${r.total} done${r.blocked ? `, ${r.blocked} blocked` : ""}`;
 }
 /** Count tasks as a roll-up; `items` is every item, so a hidden prerequisite still blocks. */
-export function rollUp(tasks: Item[], items: Map<string, Item>): Rollup {
+export function rollUp(tasks: Item[], items: ReadonlyMap<string, Item>): Rollup {
   const r: Rollup = { done: 0, inWork: 0, blocked: 0, toDo: 0, total: 0 };
   for (const task of tasks) {
     r.total++;
@@ -237,7 +218,7 @@ export function rollUp(tasks: Item[], items: Map<string, Item>): Rollup {
 }
 
 /** The top-level work an item belongs to: itself, or its nearest counted ancestor at the top. */
-export function topOf(item: Item, items: Map<string, Item>, agent = none) {
+export function topOf(item: Item, items: ReadonlyMap<string, Item>, agent = none) {
   let current = item;
   const seen = new Set<string>();
   while (!isTop(current, items, agent) && !seen.has(current.id)) {
@@ -256,7 +237,7 @@ export function topOf(item: Item, items: Map<string, Item>, agent = none) {
  * so an agent task never stands alone (B59); else the item itself, as in a
  * parent cycle.
  */
-export function shownUnder(item: Item, items: Map<string, Item>, agent = none) {
+export function shownUnder(item: Item, items: ReadonlyMap<string, Item>, agent = none) {
   const top = topOf(item, items, agent);
   if (top.stage !== "Done" && isTop(top, items, agent)) return top;
   const seen = new Set([item.id]);

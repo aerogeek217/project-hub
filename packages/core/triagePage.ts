@@ -2,12 +2,13 @@ import type { Project } from "../contracts";
 import { evaluationLimits } from "../contracts/evaluation";
 import type { PictureProblem } from "../contracts/pictures";
 import type { Image } from "../contracts/requests";
-import type { Item, ReviewSetting } from "../contracts/work";
+import type { Item } from "../contracts/work";
 import { alike } from "./alike";
 import { landed } from "./blockers";
-import { forNextUp, nextUpLimit } from "./focus";
+import { forNextUp } from "./focus";
 import { picturesOn, pictureWords } from "./images";
 import { itemKeys } from "./keys";
+import type { Standard } from "./levels";
 import { agentName, listed, quoted } from "./requests";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
@@ -47,8 +48,8 @@ import { workspace } from "./work";
  */
 
 const day = 86_400_000;
-/** More entries than this from one project are one row in the Inbox, and "See all" on its page. */
-export const entriesShown = 3;
+/** More entries than this from one project are one row in the Inbox, which opens them all. */
+const entriesShown = 3;
 /** How much of a title stands in for a key, for something that has none. */
 export const titleShown = 60;
 /** The longest title an item takes, where all of it is told. */
@@ -75,7 +76,7 @@ export type EntryRow = {
 };
 /** Who passed an entry on to the owner, and the reason that agent gave. */
 export type Passed = { by: string; why: string };
-/** A requirement an agent proposes, or proposes to change. It is read and answered on the project's page. */
+/** A requirement an agent proposes, or proposes to change. It is read and answered in the Inbox. */
 export type ProposalRow = {
   kind: "proposal";
   id: string;
@@ -99,7 +100,7 @@ export type GroupRow = {
 };
 /** What says whom an entry waits for. `there` is who could sort it, undefined until Hub knows. */
 export type Places = {
-  standard: ReviewSetting | undefined;
+  standard: Standard;
   there: There | undefined;
 };
 
@@ -240,12 +241,6 @@ export function waitedLong(rows: readonly TriageRow[], now: number): EntryRow[] 
     })
     .sort((a, b) => a.since.localeCompare(b.since));
 }
-/** The quiet line for those. Undefined when there are none. */
-export const waitedWords = (rows: readonly EntryRow[]) =>
-  rows.length
-    ? `${entriesWords(rows)} ${rows.length === 1 ? "has" : "have"} been waiting for your coordinator for over a day.`
-    : undefined;
-
 /** What an item goes by in a sentence: its key, else its title in quotation marks. */
 export const nameOf = (p: Project, id: string) => {
   const key = itemKeys(p).get(id);
@@ -286,25 +281,34 @@ export function waitsWords(
     : { words: `${by} left this to you.`, by };
 }
 
-/** What an agent would do, as the pane shows it. */
+/** What an agent suggests, as the pane shows it. */
 export type Advised = {
   by: string;
   words: string;
-  /** What it would do with an entry it left to the owner, for where that it did so is told already. */
+  /** What it suggests for an entry it left to the owner, for where that it did so is told already. */
   would?: string;
   note?: string;
-  /** What "Do that" sends. None when it said nothing it would do, or that can't be done any more. */
+  /** The answer it suggests. None when it named none, or when that can't be given any more. */
   call?: TriageCall;
   /** Why it can't be done any more. */
   gone?: string;
 };
-const would = (p: Project, { outcome, into, under }: Advice, what: string) =>
+const doing = (p: Project, { outcome, into, under }: Advice, what: string) =>
   ({
-    accept: `accept ${what}${under ? ` and put it under ${nameOf(p, under)}` : ""}`,
-    merge: `merge ${what}${into ? ` into ${nameOf(p, into.id)}` : ""}`,
-    park: `keep ${what} for later`,
-    drop: `drop ${what}`,
+    accept: `accepting ${what}${under ? ` and putting it under ${nameOf(p, under)}` : ""}`,
+    merge: `merging ${what}${into ? ` into ${nameOf(p, into.id)}` : ""}`,
+    park: `keeping ${what} for later`,
+    drop: `dropping ${what}`,
     back: "",
+  })[outcome ?? "back"];
+/** What the button for an answer says, wherever the answer is suggested (B139). */
+export const callWords = (p: Project, { outcome, into, under }: TriageCall) =>
+  ({
+    accept: `Accept${under ? ` under ${nameOf(p, under)}` : ""}`,
+    merge: into ? `Merge into ${nameOf(p, into)}` : "Merge",
+    park: "Keep for later",
+    drop: "Drop",
+    back: "Put back",
   })[outcome ?? "back"];
 /** The newest advice on an entry, in the owner's words. */
 export function advised(p: Project, item: Item): Advised | undefined {
@@ -312,17 +316,17 @@ export function advised(p: Project, item: Item): Advised | undefined {
   if (!advice) return undefined;
   const { outcome, into, under, note, left, gone } = advice;
   const by = advice.by.agent ?? "An agent";
-  const it = would(p, advice, "it");
+  const it = doing(p, advice, "it");
   const words = !left
-    ? `${by} would ${would(p, advice, "this")}.`
-    : `${by} left this to you${it ? `, but would ${it}` : ""}.`;
+    ? `${by} suggests ${doing(p, advice, "this")}.`
+    : `${by} left this to you${it ? ` and suggests ${it}` : ""}.`;
   // Core says why for whoever asks. Its first sentence is what the owner needs of it.
   const why = gone && `That can't be done any more. ${gone.split(/(?<=\.) /)[0]}`;
   const does = outcome && outcome !== "back" && !why;
   return {
     by,
     words,
-    ...(left && it ? { would: `${by} would ${it}.` } : {}),
+    ...(left && it ? { would: `${by} suggests ${it}.` } : {}),
     ...(note ? { note } : {}),
     ...(why ? { gone: why } : {}),
     ...(does
@@ -521,7 +525,7 @@ export function waitsForWords(p: Project, item: Item): string[] {
 }
 /**
  * Why no agent works on planned work, when something above it is in triage or was put away, and
- * the way on. It stays in Up next, so nothing else says it.
+ * the way on. It stays in the backlog, so nothing else says it.
  */
 export function heldWords(p: Project, item: Item, it: "this" | "it" = "this") {
   if (!takenIn(item) || item.stage !== "To do") return undefined;
@@ -675,7 +679,8 @@ export function bugPictures(p: Project, id: string): BugPictures | undefined {
 
 /**
  * What of an entry the owner answers: its text, what is in it and that it waits. An answer goes
- * only for that. `advice` is for "Do that" and for a tick, which answer what an agent said as well.
+ * only for that. `advice` is for the answer an agent suggests and for a tick, which go by what
+ * that agent said as well.
  */
 export function readOfEntry(p: Project, id: string, advice = false) {
   const { items } = workspace(p);
@@ -908,28 +913,30 @@ function ofAll(n: number, of: number) {
   if (n < of) return `${n} of ${of} ${n === 1 ? "is" : "are"}`;
   return n === 1 ? "It's" : `${n === 2 ? "Both" : `All ${n}`} are`;
 }
-/** Whether Up next shows it for certain: it can stand there, and no more stand there than fit. */
-function inNextUp(p: Project, item: Item) {
-  const tasks = agentTasks(p);
-  const all = [...workspace(p).items.values()].filter((i) => forNextUp(i) && !tasks.has(i.id));
-  return all.length <= nextUpLimit && all.includes(item);
-}
+/** How the owner still gets to what was dropped, and to what is kept for later. */
+export const droppedAt = "You can still find it in Issues by its number.";
+export const keptAt = "You'll find it under Ideas in the big picture.";
+/** What became of one that was dropped. */
+export const droppedWords = (name: string) => `Dropped ${name}. ${droppedAt}`;
+/** Whether the backlog shows some work, as it is or as an answer would leave it. */
+export const inBacklog = (p: Project, item: Item) =>
+  forNextUp(item) && !agentTasks(p).has(item.id) && !waitsAbove(p, item, workspace(p).items);
 /** What an answer did, and where the entry is now. */
 function answeredText(p: Project, id: string, { outcome, into, under, kind }: TriageCall) {
   const name = nameOf(p, id);
   const item = workspace(p).items.get(id);
   if (outcome === "back")
     return item?.suggestion === "parked"
-      ? `${name} is an idea again. You'll find it under Ideas.`
+      ? `${name} is an idea again. ${keptAt}`
       : `${name} is waiting for you again.`;
   if (outcome === "merge" && into) return `Merged ${name} into ${nameOf(p, into)}.`;
-  if (outcome === "park") return `Kept ${name} for later. You'll find it under Ideas.`;
-  if (outcome === "drop") return `Dropped ${name}. You'll find it in All work.`;
+  if (outcome === "park") return `Kept ${name} for later. ${keptAt}`;
+  if (outcome === "drop") return droppedWords(name);
   if (kind === "Epic")
     return `Accepted. ${name} is an epic now${under ? `, under ${nameOf(p, under)}` : ""}.`;
   if (under) return `Accepted. ${name} is under ${nameOf(p, under)} now.`;
   if (item?.stage !== "To do") return `Accepted ${name}.`;
-  return `Accepted. ${name} is ${inNextUp(p, item) ? "in Up next" : "planned now"}.`;
+  return `Accepted. ${name} is ${inBacklog(p, item) ? "in the backlog" : "planned now"}.`;
 }
 function stuckAfter(
   p: Project,
@@ -1123,24 +1130,13 @@ export type SortedRow = {
   id: string;
   project: Project;
   item: Item;
-  key?: string;
-  title: string;
-  origin: EntryRow["origin"];
-  what: "passed" | "merge" | "park" | "drop";
-  /** What it went into, by key, or by title where that has none. */
-  into?: string;
-  /** The agent, and the reason it gave. */
-  by: string;
+  /** The reason the agent gave. */
   why: string;
   /** That a helper of the agent's reported it, which only the agent says. */
   helper?: string;
   at: string;
   /** "Left to you", "Merged into SY-3", "Kept for later" or "Dropped". */
   words: string;
-  /** Which answer it was, for `backEntry`. Nothing takes back what was passed on. */
-  answer?: number;
-  /** Somebody has put it back or answered it another way since. */
-  undone?: true;
 };
 /** One such thing, and when, before anybody asks for a time or an agent. */
 type Sorting = { time: number; by: string; session: string | undefined; row: SortedRow };
@@ -1149,10 +1145,9 @@ type Sorting = { time: number; by: string; session: string | undefined; row: Sor
  * closely, once for as long as the project stays as it is.
  */
 const sortings = perProject((project): readonly Sorting[] => {
-  const keys = itemKeys(project);
   const { items } = workspace(project);
   const rows: Sorting[] = [];
-  for (const { work, at, actor, agent: by = "An agent", session, revision } of project.history) {
+  for (const { work, at, actor, agent: by = "An agent", session } of project.history) {
     if (work?.type !== "triage" || !work.triage || actor !== "Agent") continue;
     const { outcome, into, advice, left } = work.triage;
     const { id } = work.item;
@@ -1163,29 +1158,16 @@ const sortings = perProject((project): readonly Sorting[] => {
     const itsOwn = sameAgent(trail?.by, { agent: by, ...(session ? { session } : {}) });
     if (what === "drop" && itsOwn && work.doneBy === undefined) continue;
     const name = into?.type === "item" ? nameOf(project, into.id) : undefined;
-    const key = keys.get(id);
     const helper =
       what === "passed" ? undefined : reportedByWords(work.doneBy, by && agentName(by));
     const row: SortedRow = {
       id: triageId(project, id),
       project,
       item,
-      ...(key ? { key } : {}),
-      title: item.title,
-      origin: originOf(item),
-      what,
-      ...(name ? { into: name } : {}),
-      by,
       why: work.note ?? "",
       ...(helper ? { helper } : {}),
       at,
       words: what === "passed" ? "Left to you" : `${did[what]}${name ? ` into ${name}` : ""}`,
-      ...(what === "passed"
-        ? {}
-        : {
-            answer: revision,
-            ...(trail?.answer?.revision === revision ? {} : { undone: true as const }),
-          }),
     };
     rows.push({ time: Date.parse(at), by, session, row });
   }
@@ -1263,7 +1245,7 @@ export function manyCalls(
   });
 }
 export const manyWords = {
-  advised: { button: "Do what's advised", done: "done as agents advised" },
+  advised: { button: "Do what's suggested", done: "done as agents suggested" },
   park: { button: "Keep for later", done: "kept for later" },
   drop: { button: "Drop", done: "dropped" },
 } as const satisfies Record<Many, { button: string; done: string }>;
@@ -1337,7 +1319,7 @@ const did = {
 } as const;
 /** What an item outside the plan is called in a list. Undefined for planned work. */
 export function awayWords({ suggestion, into }: Item) {
-  if (suggestion === "open") return "New";
+  if (suggestion === "open") return "Not sorted yet";
   if (suggestion === "parked") return "Kept for later";
   if (suggestion !== "dismissed") return undefined;
   if (into) return into.type === "item" ? "Merged" : "Now a requirement";

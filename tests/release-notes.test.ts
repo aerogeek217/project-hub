@@ -29,7 +29,7 @@ function desk() {
   return d;
 }
 const draft = (d: RequirementDesk, since = "2026-12-01", technical = false) =>
-  releaseNotes(d.p, focus(d.p, () => 0, at()).areas, since, technical);
+  releaseNotes(d.p, focus(d.p, () => 0).areas, since, technical);
 const epic = (d: RequirementDesk, title: string) => d.issue(title, { kind: "Epic" });
 
 /** The draft as a Markdown reader sees it. Anything but headings with plain lists is an error. */
@@ -323,7 +323,7 @@ test("drafting writes nothing, and a project without keys goes by titles (B68)",
   const { key: _key, ...rest } = d.p;
   const p = { ...rest, id: crypto.randomUUID() } as Project;
   const was = structuredClone(p);
-  const notes = releaseNotes(p, focus(p, () => 0, at()).areas, "2026-12-01", true);
+  const notes = releaseNotes(p, focus(p, () => 0).areas, "2026-12-01", true);
   expect(notes.leftOut).toEqual([
     { name: "\u2068\u201cSweep without clicks\u201d\u2069", why: "deferred" },
   ]);
@@ -612,7 +612,7 @@ function made(areas: string[], needs: { title: string; area: number }[]) {
   }));
   return project.parse({ ...rest, revision: works.length + 1, history: [first, ...entries] });
 }
-const draftOf = (p: Project) => releaseNotes(p, focus(p, () => 0, at()).areas, "2026-12-01", true);
+const draftOf = (p: Project) => releaseNotes(p, focus(p, () => 0).areas, "2026-12-01", true);
 
 test("a title keeps its words, with a backslash before what Markdown would read (B68)", () => {
   for (const [title, text] of [

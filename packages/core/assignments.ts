@@ -118,7 +118,10 @@ export const entriesOf = perProject((p): ReadonlyMap<string, readonly ItemEntry[
     const { work } = entry;
     if (!work || !("item" in work)) continue;
     parents.set(work.item.id, work.item.parent);
-    for (let up: string | null = work.item.id; up; up = parents.get(up) ?? null) {
+    // Two that changed places are above each other where only the history of one of them is read.
+    const seen = new Set<string>();
+    for (let up: string | null = work.item.id; up && !seen.has(up); up = parents.get(up) ?? null) {
+      seen.add(up);
       const entries = out.get(up);
       if (entries) entries.push(entry as ItemEntry);
       else out.set(up, [entry as ItemEntry]);
@@ -230,6 +233,8 @@ function lastHold(p: Project, { id }: Item) {
   if (!holds.has(id)) holds.set(id, stints(p, id, inTheEnd).at(-1));
   return holds.get(id);
 }
+/** Who had some work in hand last, also once they have sent it off. */
+export const workedLast = (p: Project, item: Item) => lastHold(p, item)?.worker ?? undefined;
 const theirs = (hold: Stint, { worker }: Item) =>
   hold.worker?.kind === worker?.kind && hold.worker?.name === worker?.name;
 /**
@@ -269,13 +274,6 @@ export function ranOut(p: Project, item: Item, now: number) {
   const claim = runsOut(p, item);
   return claim && claim.at <= now ? claim : undefined;
 }
-/** Whether whoever has the work in Doing put it back themselves, so that nobody works on it. */
-export function putBack(p: Project, item: Item) {
-  if (item.stage !== "Doing" || !item.worker) return false;
-  const hold = lastHold(p, item);
-  return hold?.ended?.how === "released" && theirs(hold, item);
-}
-
 /** Work that can be assigned, or follow: accepted, and neither an agent's step nor finished. */
 function assignable(item: Item | undefined, tasks: ReadonlySet<string>) {
   return (
@@ -298,7 +296,7 @@ export function nextAssignment(
   write: {
     id: string;
     now: Date;
-    items: Map<string, Item>;
+    items: ReadonlyMap<string, Item>;
     tasks: ReadonlySet<string>;
     held: boolean;
     client?: string;
@@ -358,7 +356,11 @@ function heldBy(p: Project, id: string, client: string, since: string) {
  * The work above an agent's step whose time has not started: the step can't start
  * before it, or that time would never run (PH-4).
  */
-export function unstarted(item: Item, items: Map<string, Item>, tasks: ReadonlySet<string>) {
+export function unstarted(
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  tasks: ReadonlySet<string>,
+) {
   const above = ownerOf(item, items, tasks);
   return above.assignment && !above.assignment.started ? above : null;
 }

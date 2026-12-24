@@ -1,16 +1,26 @@
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 
-/** The views of Issues (W21). The board and the backlog come with B133. */
-export const issueViews = { picture: "Big picture", list: "List" } as const;
+/** The views of Issues (W21, B132, B133). */
+export const issueViews = {
+  picture: "Big picture",
+  list: "List",
+  board: "Board",
+  backlog: "Backlog",
+} as const;
 export type IssuesView = keyof typeof issueViews;
 
-/** What stays above every view of Issues: its name, the views, and what the open one says of itself. */
+/**
+ * What stays above every view of Issues: its name, the views, and in the second line what the open
+ * one is about or what narrows it down, with how much shows.
+ */
 export function IssuesHead({
   crumbs,
   view,
   show,
   hint,
+  filters,
   size,
+  left,
   newer,
   actions,
 }: {
@@ -18,14 +28,30 @@ export function IssuesHead({
   view: IssuesView;
   show: (view: IssuesView) => void;
   hint?: ReactNode;
-  size?: string;
+  filters?: ReactNode;
+  size: string;
+  /** What the choice of projects leaves out. */
+  left?: ReactNode;
   /** Shows what has changed since the page was drawn, while the owner is in it. */
-  newer?: { on: boolean; show: () => void };
+  newer: { on: boolean; show: () => void };
   actions?: ReactNode;
 }) {
   const views = useRef<HTMLElement>(null);
+  const head = useRef<HTMLElement>(null);
+  // What sticks below it, and what scrolls there, needs to know how high it is.
+  useLayoutEffect(() => {
+    const { style } = document.documentElement;
+    const watch = new ResizeObserver(() => {
+      style.setProperty("--issues-head", `${head.current?.offsetHeight ?? 0}px`);
+    });
+    if (head.current) watch.observe(head.current);
+    return () => {
+      watch.disconnect();
+      style.removeProperty("--issues-head");
+    };
+  }, []);
   return (
-    <header className="issues-head">
+    <header className="issues-head" ref={head}>
       <div className="issues-top">
         {crumbs}
         <nav aria-label="Views of issues" ref={views}>
@@ -35,32 +61,32 @@ export function IssuesHead({
             </button>
           ))}
         </nav>
-        {actions && <div className="actions">{actions}</div>}
+        <span role="status">
+          {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
+          <button
+            type="button"
+            className="newer"
+            data-on={newer.on}
+            onClick={() => {
+              newer.show();
+              // It is gone then, and the focus stays in the page.
+              views.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
+            }}
+          >
+            Show new changes
+          </button>
+        </span>
+        {!filters && actions}
       </div>
-      {hint && (
-        <div className="issues-hint">
-          <p>{hint}</p>
-          <div className="issues-size">
-            {newer && (
-              <span role="status">
-                {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
-                <button
-                  type="button"
-                  data-on={newer.on}
-                  onClick={() => {
-                    newer.show();
-                    // It is gone then, and the focus stays in the page.
-                    views.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
-                  }}
-                >
-                  Changed since. Show
-                </button>
-              </span>
-            )}
-            <p>{size}</p>
-          </div>
-        </div>
-      )}
+      <div className="issues-hint">
+        {filters}
+        {hint && <p>{hint}</p>}
+        <p className="issues-size">
+          <span role="status">{size}</span>
+        </p>
+        {filters && actions}
+      </div>
+      {left}
     </header>
   );
 }

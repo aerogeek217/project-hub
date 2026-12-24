@@ -4,7 +4,7 @@ import type { WorkInput } from "../packages/contracts/work";
 import { ownerRows } from "../packages/core/attention";
 import { focus } from "../packages/core/focus";
 import { needsYou } from "../packages/core/now";
-import { inWork, servedBy } from "../packages/core/project";
+import { servedBy } from "../packages/core/project";
 import {
   acceptedWords,
   asksSame,
@@ -37,13 +37,12 @@ import {
   tookOut,
   touched,
   unsavedWords,
-  waitingProposals,
 } from "../packages/core/requirementPage";
 import { asBuilder, asCoordinator, bench, issue, now, texts } from "./fixtures/requirements";
 
 /* What the project page says of requirements (B62). Synthetic projects in memory only. */
 type Bench = ReturnType<typeof bench>;
-const areas = (b: Bench) => focus(b.state.p, () => 0, now).areas;
+const areas = (b: Bench) => focus(b.state.p, () => 0).areas;
 const rows = (b: Bench) => requirementRows(b.state.p, areas(b));
 const stands = (b: Bench, id: string) => standing(b.state.p, b.view(id));
 const day = (at: string) => at.slice(0, 10);
@@ -183,7 +182,7 @@ describe("where a requirement stands", () => {
 test("the demo has requirements to try, beside the question and the check it had", () => {
   const p = demoProjects(now).find((one) => one.id === "keys");
   if (!p) throw Error("No demo");
-  const [row, ...rest] = requirementRows(p, focus(p, () => 0, now).areas);
+  const [row, ...rest] = requirementRows(p, focus(p, () => 0).areas);
   expect(rest).toEqual([]);
   const said = (chips = row?.open) => chips?.map((c) => [c.view.record.title, c.standing.text]);
   expect(said()).toEqual([
@@ -251,7 +250,7 @@ describe("the map", () => {
     expect(first?.counts).toEqual({ ...counts, total: 6 });
     // Power has neither requirements nor open work, so it has no row.
     expect(power).toBeTruthy();
-    expect(last).toMatchObject({ id: "other", title: "Other" });
+    expect(last).toMatchObject({ id: "other", title: "No epic" });
     expect(ids(last?.open)).toEqual([loose]);
     expect(requirementCounts(b.state.p)).toEqual({ ...counts, total: 7 });
   });
@@ -438,7 +437,7 @@ describe("work and requirements", () => {
     expect(list()).toEqual([
       [mine, "To do", false, undefined],
       [theirs, "To do", false, { did: "Linked", agent: "Coordinator" }],
-      [found, "New", false, undefined],
+      [found, "Not sorted yet", false, undefined],
     ]);
     b.cite(theirs, [id]);
     expect(list()[1]).toEqual([theirs, "To do", false, undefined]);
@@ -478,8 +477,6 @@ describe("work and requirements", () => {
     const id = work(b, "Tune the filter", [kept, gone], "Doing");
     b.set(gone, "dropped");
     expect(servedBy(b.state.p, b.item(id)).map((v) => v.record.id)).toEqual([kept]);
-    const [row] = inWork(b.state.p, areas(b), now.getTime());
-    expect(row).toMatchObject({ key: "PS-1", serves: ["H33"] });
   });
 });
 
@@ -538,20 +535,9 @@ describe("what agents propose", () => {
     const { b, id } = start();
     b.propose({ title: "Stay in tune all day" }, id);
     b.change(id, { title: "Stay in tune all day" });
-    const [one] = waitingProposals(b.state.p);
-    expect(one).toMatchObject({ key: "PS-R1", changes: [] });
+    expect(proposedDifferences(b.state.p, b.view(id))).toEqual([]);
     b.settle(id, "keep");
-    expect(waitingProposals(b.state.p)).toEqual([]);
-  });
-
-  test("proposals wait oldest first, and a new one has no differences to show", () => {
-    const { b, id } = start();
-    const [first] = [b.propose({ title: "Sync to a clock" })];
-    b.propose({ title: "Stay in tune all day" }, id);
-    expect(waitingProposals(b.state.p).map((w) => [w.view.record.id, w.changes?.length])).toEqual([
-      [first, undefined],
-      [id, 1],
-    ]);
+    expect(b.view(id).proposal).toBeUndefined();
   });
 
   test("accepting says at once when all the work is already done, and by whom it wasn't checked", () => {

@@ -147,7 +147,7 @@ export function imageKeys(
   p: Project,
   operation: "review" | "decide",
   id: string,
-  items: Map<string, Item>,
+  items: ReadonlyMap<string, Item>,
 ): string[] {
   const item = items.get(id);
   const agent = agentTasks(p);
@@ -473,12 +473,6 @@ export function firstGroups(groups: readonly ImageGroup[]) {
   });
   return past < 0 ? [...groups] : groups.slice(0, past);
 }
-/** "2 pictures" for a request's row, or undefined when it has none. */
-export function pictureCount(r: Pick<Request, "raise"> | undefined) {
-  const n = r?.raise.images?.length;
-  return n ? `${n} ${n === 1 ? "picture" : "pictures"}` : undefined;
-}
-
 type Size = { width: number; height: number };
 /**
  * Whether a picture is more than twice as tall as wide, such as a whole page. All

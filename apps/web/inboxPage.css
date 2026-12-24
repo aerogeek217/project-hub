@@ -22,7 +22,8 @@ body:has(.answer) main:has(>.ip){padding-bottom:0}
 .ip-title span{color:#55625c}
 .ip-filters{display:flex;gap:8px}
 .ip .ip-filters select{flex:1 1 0;width:0;min-height:36px;padding:0 10px;border:1px solid #cbd4ce;border-radius:8px;font-size:14px;color:#16211d}
-.ip-rows{flex:1;min-height:0;position:relative;overflow:auto;overscroll-behavior:contain;padding-bottom:24px}
+.ip-rows{flex:1;min-height:0;position:relative;overflow:auto;overscroll-behavior:contain;padding:var(--room-above,0px) 0 calc(24px + var(--room-below,0px))}
+.ip-keeps{overflow-anchor:none}
 .ip-rows h2,.ip-rows>details>summary{padding:14px 16px 6px;font-size:12px;font-weight:600;line-height:1.4;letter-spacing:0;color:#55625c}
 .ip-rows>details{margin:10px 0 0;border-top:1px solid #dde3de}
 .ip-rows>details>summary{padding:12px 16px}
@@ -44,6 +45,10 @@ body:has(.answer) main:has(>.ip){padding-bottom:0}
 .ip-age{flex:none;font-size:12px;color:#55625c;white-space:nowrap}
 .ip-age svg{display:block;margin-top:2px}
 .ip-rows .left-out{margin:14px 16px 0}
+.ip .ip-ended{display:flex;gap:8px;align-items:flex-start;margin:12px 16px 0;padding:10px 6px 10px 12px;border:1px solid #cfe0d8;border-radius:9px;background:#f3f8f5}
+.ip-ended p{flex:1;min-width:0;font-size:13.5px;overflow-wrap:anywhere}
+.ip-ended .text-link{display:inline;padding:0;font-size:13.5px}
+.ip .ip-ended>.soft{flex:none;display:inline-flex;min-height:0;padding:5px;border:0;background:none}
 
 /* A group's entries, each to tick for one answer to several. */
 .ip-entries{padding:0 0 6px;background:#f8faf8}
@@ -60,8 +65,8 @@ body:has(.answer) main:has(>.ip){padding-bottom:0}
 /* What is open. */
 .ip-right{grid-area:1/2/span 2;display:flex;flex-direction:column;min-width:0;min-height:0;outline:none}
 .ip .inbox-detail{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0;font-size:14px;overflow-wrap:anywhere}
-.ip-scroll{flex:1;min-height:0;position:relative;overflow:auto;overscroll-behavior:contain;scroll-padding-block:12px}
-.ip-body{display:flex;flex-direction:column;gap:18px;max-width:820px;margin:0 auto;padding:20px 32px 32px}
+.ip-scroll{flex:1;min-height:0;position:relative;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scroll-padding-block:12px}
+.ip-body{display:flex;flex-direction:column;gap:18px;max-width:820px;margin:var(--room-above,0px) auto var(--room-below,0px);padding:20px 32px 32px}
 .ip-body>*{min-width:0;flex:none}
 html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip-head{display:flex;align-items:center;gap:10px}
@@ -70,11 +75,12 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip .ip-key:hover{text-decoration-color:currentcolor}
 .ip-when{display:none}
 .ip-place{flex:none;color:#55625c;white-space:nowrap}
-.ip .soft{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 14px;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px;font-weight:600;color:#16211d}
-.ip .soft:not(:disabled,[aria-disabled=true]):hover{border-color:#8fa89c;background:white}
+.ip .soft{min-height:40px}
+.ip .issue-more{margin-inline:16px}
 .ip .ip-head .soft{flex:none;min-height:34px;padding:0 9px}
 .ip .inbox-detail h2{padding:0;border:0;font-size:24px;font-weight:700;line-height:1.25;letter-spacing:-.3px;color:#16211d;overflow-wrap:anywhere;text-wrap:balance}
 
+.ip-body>.what-it-is+*{margin-top:-14px}
 .ip-body>h2+.ip-lead,.ip-body>h2+p{margin-top:-12px}
 .ip-lead .req-text{max-width:640px;font-size:16px}
 .ip .inbox-detail :is(h3,h4),.ip .req-section h3{margin:0;padding:0;border:0;font-size:14px;font-weight:600;line-height:1.4;letter-spacing:0;text-transform:none;color:#16211d}
@@ -84,8 +90,7 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip .text-link:hover{text-decoration:underline}
 .ip .req-said .text-link{padding:4px 0;font-size:13px}
 .ip-asked{font-weight:600;color:#14513f}
-.ip-alert,.ip .req-concerns{padding:10px 14px;border-radius:8px;background:#f1f4f2;font-weight:600;color:#16211d}
-.ip .ip-alert .text-link{color:inherit;text-decoration:underline}
+.ip .req-concerns{padding:10px 14px;border-radius:8px;background:#f1f4f2;font-weight:600;color:#16211d}
 .ip-lines{display:grid;gap:6px}
 .ip-lines li{position:relative;padding-left:16px;overflow-wrap:anywhere}
 .ip-lines li::before{content:"";position:absolute;left:2px;top:8px;width:6px;height:6px;border-radius:50%;background:#55625c}
@@ -145,8 +150,13 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip .inbox-detail .req-field{display:grid;gap:6px;width:auto;padding:0;border:0;background:none;font-size:14px;font-weight:600;color:#16211d}
 .ip .req-field textarea{min-height:58px;padding:8px 10px;border-color:#cbd4ce;border-radius:8px;font-weight:400}
 .ip-messages{display:grid;gap:14px;list-style:none}
-.ip-messages li{display:grid;gap:4px}
+.ip-messages li{position:relative;display:grid;gap:4px}
 .ip-messages small{font-size:13px;color:#55625c}
+.ip-messages em{font-style:normal;font-weight:600;color:#14513f}
+.ip-messages li>i{position:absolute;bottom:0;width:1px;height:1px}
+/* Empty it takes no room, and is there to say aloud what comes into it. */
+.ip-since{padding:8px 12px;border-radius:8px;background:#f1f4f2;font-size:14px}
+.ip-since:empty{position:absolute;padding:0}
 .ip-earlier{margin:0}
 .ip-earlier[open]>summary{margin-bottom:12px}
 
@@ -174,7 +184,7 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip-foot>div{position:relative;display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px 16px;max-width:764px;margin:0 auto}
 .ip-bar{display:grid;flex:1 1 auto;gap:10px;min-width:0;max-height:calc(50dvh - 44px);padding:4px;overflow:auto}
 .ip-bar:has(textarea){flex-basis:100%}
-.ip-bar:empty,.ip-foot:not(:has(.ip-bar>*,.ip-stops)){display:none}
+.ip-bar:where(:not(:has(>:not(.stop-line:empty)))),.ip-foot:where(:not(:has(.ip-bar>:not(.stop-line:empty),.ip-stops,.stop-line:not(:empty)))){display:none}
 .ip-bar form,.ip-bar .req-form{display:grid;gap:10px;padding:0}
 /* A form with other buttons beside its own has all of them in one row. */
 .ip-bar:has(>.ip-beside){display:flex;flex-wrap:wrap;align-items:center}
@@ -183,19 +193,17 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip-bar:has(>.ip-beside)>form>footer{flex:none;margin:0}
 .ip-bar :is(.req-form,.whole-answer) textarea{max-height:24dvh}
 .ip .ip-foot .actions{display:flex;flex-wrap:wrap;gap:10px;margin:0}
-.ip .ip-foot .actions>button{min-height:40px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:600}
-.ip .ip-foot .actions>button:not(.primary,.danger){border:1px solid #cbd4ce;background:white;color:#16211d}
-.ip .ip-foot .actions>button:not(.primary,.danger,:disabled,[aria-disabled=true]):hover{border-color:#8fa89c}
-.ip .ip-foot :is(.actions,footer)>.primary{min-height:40px;border-radius:8px;padding:0 18px;background:#1b6b55;color:white}
-.ip .ip-foot .actions>.primary:not(:disabled,[aria-disabled=true]):hover{background:#14513f}
+.ip .ip-foot .actions>button{min-height:40px}
+.ip .ip-foot :is(.actions,footer,.entry-suggested)>.primary{min-height:40px;padding:0 18px}
 .ip .ip-foot .actions>.primary:disabled{background:#dfe5e1;opacity:1;color:#5c6a63}
-.ip-stops{flex:none;max-width:calc(100% - 8px);margin:4px 4px 4px auto;line-height:20px;color:#55625c;overflow-wrap:anywhere}
+.ip .ip-stops{flex:none;max-width:calc(100% - 8px);margin:4px;line-height:20px;color:#55625c;overflow-wrap:anywhere}
 /* Beside the buttons where there is room for both, whatever is open above them. */
-@container (min-width:640px){.ip-stops{padding:10px 0}.ip-bar:has(textarea)~.ip-stops{position:absolute;right:0;bottom:0;max-width:50%}}
+@container (min-width:560px){.ip .ip-stops{margin-bottom:14px}}
+@container (min-width:640px){.ip-bar:has(textarea)~.ip-stops{position:absolute;right:0;bottom:0;max-width:50%}}
 .ip-stops[data-tone=wait]{font-weight:600;color:#8a4b00}
 .ip .whole-answer{position:static;max-height:calc(50dvh - 52px);padding:0;border:0;gap:10px}
 .ip .whole-answer::before{display:none}
-.ip form.whole,.ip .whole{gap:18px}
+.ip .whole{gap:18px}
 .ip .whole-answer :is(button,summary,textarea){scroll-margin:4px}
 
 /* What an answer did, under the list, so it moves nothing that is read. */
@@ -213,7 +221,7 @@ html:has(.ip) .answers{left:calc(50% + (var(--menu) + 380px)/2);bottom:calc(var(
 .ip .ip-empty h2{font-size:22px;font-weight:700;letter-spacing:-.2px}
 .ip-empty p{max-width:400px;color:#55625c}
 .ip-empty .actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;padding-top:8px}
-.ip .ip-empty .primary{min-height:40px;padding:0 18px;border-radius:8px;background:#1b6b55;font-size:14px;color:white}
+.ip .ip-empty .primary{min-height:40px;padding:0 18px}
 
 @media(max-width:1100px){
 .ip{grid-template-columns:320px minmax(0,1fr)}
@@ -229,7 +237,7 @@ html:has(.ip) .answers{left:calc(50% + (var(--menu) + 320px)/2);width:min(560px,
 .ip-list{flex:1;border-right:0}
 .ip-list:not(:has(.ip-rows :is(li,details))){flex:none}
 .ip-list:not(:has(.ip-rows>*)) .ip-rows{display:none}
-html:has(.answer) .ip-rows{padding-bottom:calc(var(--answers,92px) + 28px)}
+html:has(.answer) .ip-rows{padding-bottom:calc(var(--answers,92px) + 28px + var(--room-below,0px))}
 .ip[data-pane] .ip-right{flex:1}
 .ip-list-head{padding:12px 14px 10px}
 .ip .ip-row{padding-inline:14px}
@@ -243,11 +251,11 @@ html:has(.answer) .ip-rows{padding-bottom:calc(var(--answers,92px) + 28px)}
 .ip .inbox-detail h2{font-size:21px}
 .ip-foot{padding:6px 10px}
 .ip .many .actions .soft{min-height:40px}
-.ip-stops{margin:4px;font-size:13px}
+.ip-stops{font-size:13px}
 .ip-effort{grid-area:2/2/auto/-1;max-width:none;padding:0;text-align:left}
 .ip .ip-foot .actions{gap:8px}
 .ip .ip-foot .actions>button{padding:0 12px}
-.ip .ip-foot .actions>.primary{padding:0 14px}
+.ip .ip-foot :is(.actions,.entry-suggested)>.primary{padding:0 14px}
 .ip-plan-text{padding:14px 18px}
 .ip-facts>div{grid-template-columns:minmax(0,1fr);gap:0}
 .ip-after{border-right:0}

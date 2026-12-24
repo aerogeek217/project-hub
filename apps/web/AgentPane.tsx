@@ -8,7 +8,6 @@ import {
   finishedToday,
   type LastReport,
   lastOf,
-  type Report,
   reportsOn,
   standOf,
   whoIs,
@@ -27,6 +26,7 @@ import type { SessionRow } from "../../packages/core/harness";
 import { agentName } from "../../packages/core/requests";
 import { rollupOf, rollupWords, tasksOf } from "../../packages/core/rollup";
 import { nameOf, sortedByAgents } from "../../packages/core/triagePage";
+import type { Told } from "../../packages/core/whatNext";
 import type { AgentsPageProps } from "./AgentsPage";
 import type { AgentWork } from "./agentWork";
 import { useKept } from "./DiscussionForm";
@@ -35,6 +35,7 @@ import { Named, Parts, Said } from "./Said";
 import { AgentWorkSwitch } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { age, lasted } from "./time";
+import { Line } from "./WhatNext";
 
 /** What every pane of the page is given. */
 export type PaneProps = AgentsPageProps & {
@@ -72,11 +73,12 @@ export function Part({
 }
 /** Some work by its key and its title, which opens it. */
 export function WorkLink({
-  work: { project, item, key },
+  work: { project, item, key, gone },
   at,
   open,
 }: {
-  work: CrewWork;
+  /** With `gone` there is nothing left to open. */
+  work: CrewWork & { gone?: true };
   /** Where it stands, so that Back finds it again. */
   at: string;
   open: AgentsPageProps["open"];
@@ -86,7 +88,8 @@ export function WorkLink({
       type="button"
       className="agents-work"
       data-nav={`${at}:${item.id}`}
-      onClick={() => open(project, item.id)}
+      aria-disabled={gone}
+      onClick={() => gone || open(project, item.id)}
     >
       {key && <span className="agents-key">{key}</span>} <bdi>{item.title}</bdi>
     </button>
@@ -143,7 +146,18 @@ export const workNotes = ({ back, noAccess }: { back?: true; noAccess?: boolean 
 ];
 
 /** What it is called and how it stands, with what the owner can do about it. */
-function Head({ row, now, children }: { row: AgentRow; now: number; children: ReactNode }) {
+function Head({
+  row,
+  now,
+  is,
+  children,
+}: {
+  row: AgentRow;
+  now: number;
+  /** What waits for the owner, in the words of the Inbox (W26). */
+  is?: Told | undefined;
+  children: ReactNode;
+}) {
   return (
     <header className="agents-head">
       <div>
@@ -151,6 +165,11 @@ function Head({ row, now, children }: { row: AgentRow; now: number; children: Re
           <bdi>{row.name}</bdi>
         </h2>
         <p data-tone={row.state === "waits" ? "wait" : undefined}>
+          {is && (
+            <>
+              <Line is={is} />{" "}
+            </>
+          )}
           {row.says}
           {row.since !== undefined &&
             (row.state === "silent"
@@ -191,23 +210,24 @@ function AnswerNow({ answer, openInbox }: Pick<PaneProps, "openInbox"> & { answe
         type="button"
         className="primary"
         data-nav="agents:answer"
-        onClick={() => openInbox(answer.id, answer.project)}
+        onClick={() => openInbox(answer.id)}
       >
         Answer now
       </button>
     )
   );
 }
-type Answer = { id: string; project: string | null } | undefined;
+/** Where the owner answers what an agent waits for, and what that is, as the Inbox says it. */
+type Answer = { id: string; project: string | null; is: Told | undefined } | undefined;
 
 const asked = { permission: "Your permission", question: "Your answer", other: undefined };
 /** What a session of a program waits for, and what it asks as it stands in the session. */
 function asksFact({ session }: SessionRow): Fact | undefined {
   const { waitingReason, waitingText: text } = session;
   const reason = waitingReason ? asked[waitingReason] : undefined;
-  if (!text) return reason === undefined ? undefined : ["Waiting for", reason];
+  if (!text) return reason === undefined ? undefined : ["Asks for", reason];
   return [
-    "Waiting for",
+    "Asks for",
     <>
       {reason && `${reason}: `}
       <Quote text={text} />
@@ -216,7 +236,7 @@ function asksFact({ session }: SessionRow): Fact | undefined {
 }
 
 /** What an agent said and did, the newest first. */
-function Log({ rows, now, of }: { rows: (Report | LastReport)[]; now: number; of?: ReactNode }) {
+function Log({ rows, now, of }: { rows: LastReport[]; now: number; of?: ReactNode }) {
   if (!rows.length) return of ?? null;
   return (
     <ul className="agents-log">
@@ -224,7 +244,7 @@ function Log({ rows, now, of }: { rows: (Report | LastReport)[]; now: number; of
         <li key={row.id}>
           <time dateTime={row.at}>{age(Date.parse(row.at), now)}</time>
           <p>
-            {"key" in row && row.key && (
+            {row.key && (
               <>
                 <KeyText text={row.key} />{" "}
               </>
@@ -283,13 +303,13 @@ export function AgentPane({
   );
   return (
     <>
-      <Head row={row} now={now}>
+      <Head row={row} now={now} is={row.asks ? undefined : answer?.is}>
         <AnswerNow answer={answer} openInbox={props.openInbox} />
         <button
           type="button"
           className="soft"
           data-nav="agents:messages"
-          onClick={props.openMessages}
+          onClick={() => props.openMessages(agent.name)}
         >
           Messages
         </button>
@@ -396,7 +416,7 @@ export function AgentPane({
           </Rows>
         ) : (
           <p className="agents-none">
-            Nothing yet. <bdi>{row.name}</bdi> can take the first issue in Up next that's ready.
+            Nothing yet. <bdi>{row.name}</bdi> can take the first issue in the backlog that's ready.
           </p>
         )}
       </Part>

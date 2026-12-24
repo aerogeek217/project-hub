@@ -15,7 +15,6 @@ import {
 } from "../packages/contracts/pulls";
 import { agentGuide, tools } from "../packages/core/guide";
 import {
-  checkLine,
   checkVerdict,
   checkWords,
   itemNamer,
@@ -34,6 +33,7 @@ import { workspace } from "../packages/core/work";
 import { metadata } from "../packages/platform/github";
 import { type PullsOptions, readPulls } from "../packages/platform/pulls";
 import { apiPull, fakeGitHub, run, shaOf } from "./fixtures/github";
+import { toldOf } from "./fixtures/pull-words";
 import { asBuilder, asCoordinator, bench, hour, link, minute, noon, repo } from "./fixtures/pulls";
 
 /* B67: synthetic projects and a fake GitHub. Nothing here reaches the network: a call to the real
@@ -335,17 +335,15 @@ const summary = (runs: ReturnType<typeof run>[], states: [string, string][] = []
     },
     noon,
   );
-const told = checkLine;
-
 test("the checks read as passed only when every one is read, ended and passed", () => {
-  expect(told(summary([run("a"), run("b")]))).toBe("Checks passed (2)");
-  expect(told(summary([run("a")], [["ci", "success"]]))).toBe("Checks passed (2)");
-  expect(told(summary([run("a"), run("b", "skipped")]))).toBe("Checks passed (1), 1 skipped");
-  expect(told(summary([run("a"), run("b", "neutral")]))).toBe("Checks passed (1), 1 neutral");
-  expect(told(summary([run("a", "skipped")]))).toBe("No check passed, 1 skipped");
+  expect(toldOf(summary([run("a"), run("b")]))).toBe("Checks passed (2)");
+  expect(toldOf(summary([run("a")], [["ci", "success"]]))).toBe("Checks passed (2)");
+  expect(toldOf(summary([run("a"), run("b", "skipped")]))).toBe("Checks passed (1), 1 skipped");
+  expect(toldOf(summary([run("a"), run("b", "neutral")]))).toBe("Checks passed (1), 1 neutral");
+  expect(toldOf(summary([run("a", "skipped")]))).toBe("No check passed, 1 skipped");
   // GitHub calls a commit with no statuses pending.
-  expect(told(summary([]))).toBe("There are no checks");
-  expect(told(undefined)).toBe("Hub hasn't read the checks");
+  expect(toldOf(summary([]))).toBe("There are no checks");
+  expect(toldOf(undefined)).toBe("Hub hasn't read the checks");
   const good = [run("one"), run("two")];
   for (const [conclusion, how] of [
     ["failure", "failed"],
@@ -359,17 +357,19 @@ test("the checks read as passed only when every one is read, ended and passed", 
     expect(checkVerdict(checks)).toBe("failed");
     expect(checks).toMatchObject({ passed: 2, failed: 1, failing: [{ name: "verify", how }] });
   }
-  expect(told(summary([...good, run("verify (windows-latest)", "failure")]))).toBe(
+  expect(toldOf(summary([...good, run("verify (windows-latest)", "failure")]))).toBe(
     "Checks failed (1): “verify (windows-latest)”",
   );
-  expect(told(summary([...good, run("verify", "timed_out")]))).toBe(
+  expect(toldOf(summary([...good, run("verify", "timed_out")]))).toBe(
     "Checks didn't pass (1): “verify” timed out",
   );
   for (const status of ["queued", "in_progress", "waiting", "requested", "pending", "expected"])
-    expect(told(summary([...good, run("verify", null, status)]))).toBe("Checks are still running");
-  expect(told(summary(good, [["ci", "pending"]]))).toBe("Checks are still running");
+    expect(toldOf(summary([...good, run("verify", null, status)]))).toBe(
+      "Checks are still running",
+    );
+  expect(toldOf(summary(good, [["ci", "pending"]]))).toBe("Checks are still running");
   for (const state of ["error", "failure"])
-    expect(told(summary(good, [["ci", state]]))).toBe("Checks failed (1): “ci”");
+    expect(toldOf(summary(good, [["ci", state]]))).toBe("Checks failed (1): “ci”");
   // GitHub may add words of its own. One Hub does not know is not a pass.
   for (const odd of [
     run("verify", "splendid"),
@@ -377,26 +377,26 @@ test("the checks read as passed only when every one is read, ended and passed", 
     run("verify", "success", "paused"),
     run("verify", "success", "success"),
   ])
-    expect(told(summary([...good, odd]))).toBe("Hub hasn't read all the checks");
-  expect(told(summary(good, [["ci", "excellent"]]))).toBe("Hub hasn't read all the checks");
+    expect(toldOf(summary([...good, odd]))).toBe("Hub hasn't read all the checks");
+  expect(toldOf(summary(good, [["ci", "excellent"]]))).toBe("Hub hasn't read all the checks");
 });
 
 test("a list of checks that is cut off or half read never says passed", () => {
   const runs = { total_count: 101, check_runs: [{ ...run("a"), head_sha: sha }] };
   const status = { sha, state: "pending", total_count: 0, statuses: [] };
-  expect(told(readChecks(sha, { runs, status }, noon))).toBe("Hub hasn't read all the checks");
+  expect(toldOf(readChecks(sha, { runs, status }, noon))).toBe("Hub hasn't read all the checks");
   const whole = { ...runs, total_count: 1 };
-  expect(told(readChecks(sha, { runs: whole, status }, noon))).toBe("Checks passed (1)");
-  expect(told(readChecks(sha, { runs: whole }, noon))).toBe("Hub hasn't read all the checks");
-  expect(told(readChecks(sha, { status }, noon))).toBe("Hub hasn't read all the checks");
+  expect(toldOf(readChecks(sha, { runs: whole, status }, noon))).toBe("Checks passed (1)");
+  expect(toldOf(readChecks(sha, { runs: whole }, noon))).toBe("Hub hasn't read all the checks");
+  expect(toldOf(readChecks(sha, { status }, noon))).toBe("Hub hasn't read all the checks");
   const ci = { ...status, state: "success", statuses: [{ context: "ci", state: "success" }] };
   const over = { ...ci, total_count: 150 };
-  expect(told(readChecks(sha, { runs: whole, status: over }, noon))).toBe(
+  expect(toldOf(readChecks(sha, { runs: whole, status: over }, noon))).toBe(
     "Hub hasn't read all the checks",
   );
   // One still running doesn't hide that others were not read.
   const going = { total_count: 101, check_runs: [{ ...run("a", null, "queued"), head_sha: sha }] };
-  expect(told(readChecks(sha, { runs: going, status }, noon))).toBe(
+  expect(toldOf(readChecks(sha, { runs: going, status }, noon))).toBe(
     "Hub hasn't read all the checks",
   );
   // Another commit's answer counts as none.
@@ -405,7 +405,7 @@ test("a list of checks that is cut off or half read never says passed", () => {
   expect(readChecks(sha, { runs: "x", status: null }, noon)).toBeUndefined();
   // A failure is told even when the rest was not read.
   const bad = { total_count: 500, check_runs: [{ ...run("a", "failure"), head_sha: sha }] };
-  expect(told(readChecks(sha, { runs: bad }, noon))).toBe("Checks failed (1): “a”");
+  expect(toldOf(readChecks(sha, { runs: bad }, noon))).toBe("Checks failed (1): “a”");
 });
 
 test("GitHub's overall state can take a pass away, and never gives one", () => {
@@ -413,7 +413,7 @@ test("GitHub's overall state can take a pass away, and never gives one", () => {
   const say = (state: string | undefined, ...states: string[]) => {
     const statuses = states.map((one, i) => ({ context: `ci ${i}`, state: one }));
     const status = { sha, state, total_count: statuses.length, statuses };
-    return told(readChecks(sha, { runs, status }, noon));
+    return toldOf(readChecks(sha, { runs, status }, noon));
   };
   expect(say("pending")).toBe("Checks passed (1)");
   expect(say("success", "success")).toBe("Checks passed (2)");
@@ -453,7 +453,7 @@ test("failed checks are named, plain and few, and a check named to mislead stays
     "No name",
   ]);
   expect(checkWords(odd).text).toBe("Checks failed (3)");
-  // The name and Hub's own word for how it ended stay apart, and one line quotes the name.
+  // The name and Hub's own word for how it ended stay apart.
   const pair = summary([run("verify, cancelled", "failure"), run("verify", "cancelled")]);
   expect(checkWords(pair)).toEqual({
     text: "Checks failed (2)",
@@ -462,10 +462,6 @@ test("failed checks are named, plain and few, and a check named to mislead stays
       { name: "verify", how: "cancelled" },
     ],
   });
-  expect(checkLine(pair)).toBe("Checks failed (2): “verify, cancelled”, “verify” cancelled");
-  // So a name can't end its own quote, with any kind of quotation mark.
-  const quoted = summary([run('a”, “b" cancelled, «c', "failure")]);
-  expect(checkLine(quoted)).toBe("Checks failed (1): “a', 'b' cancelled, 'c”");
   // The same check failing twice, as on a push and a pull request, is named once.
   expect(summary([run("a", "failure"), run("a", "failure")])).toMatchObject({
     failed: 2,
@@ -702,8 +698,8 @@ test("a read asks for the list, then a linked one it leaves out, then their chec
     { number: 12, linked: { by: "Builder" }, pull: { state: "merged", at: noon } },
     { number: 197, pull: { title: "PS-1: find items" } },
   ]);
-  expect(told(got.rows[0]?.pull?.checks)).toBe("Checks passed (3), 1 skipped");
-  expect(told(got.rows[1]?.pull?.checks)).toBe("Checks failed (1): “verify”");
+  expect(toldOf(got.rows[0]?.pull?.checks)).toBe("Checks passed (3), 1 skipped");
+  expect(toldOf(got.rows[1]?.pull?.checks)).toBe("Checks failed (1): “verify”");
   expect(got.saved.problem).toBeUndefined();
   expect(got.quota).toEqual({ left: 54, resetsAt: noon + hour });
   // Only the facts are kept: no description, check output or address, and nothing of the person.
@@ -886,7 +882,7 @@ test("checks that ended on a merged pull request are read again only on Refresh"
   state.now += 3 * minute;
   const later = await read([id]);
   expect(later.calls).toEqual([listed]);
-  expect(told(later.rows[0]?.pull?.checks)).toBe("Checks passed (1)");
+  expect(toldOf(later.rows[0]?.pull?.checks)).toBe("Checks passed (1)");
   expect(later.rows[0]?.pull?.checks?.at).toBe(noon + 3 * minute);
   expect((await read([id], { refresh: true })).calls).toEqual(every);
 });
@@ -910,7 +906,7 @@ test.each([
   hub.runs.set(shaOf(41), then);
   state.now += 24 * hour;
   hub.resetsAt = state.now + hour;
-  expect(told((await read([id])).rows[0]?.pull?.checks)).toBe(words);
+  expect(toldOf((await read([id])).rows[0]?.pull?.checks)).toBe(words);
 });
 
 test("a merged pull request's checks settle only an hour after merging, whole and ended", async () => {
@@ -959,7 +955,7 @@ test("a closed pull request opened again is noticed, even when the list leaves i
   hub.resetsAt = state.now + hour;
   const got = await read([id]);
   expect(got.rows).toMatchObject([{ pull: { state: "open", sha: shaOf(77) } }]);
-  expect(told(got.rows[0]?.pull?.checks)).toBe("Checks failed (1): “lint”");
+  expect(toldOf(got.rows[0]?.pull?.checks)).toBe("Checks failed (1): “lint”");
 });
 
 test("a new commit drops the old one's checks", async () => {
@@ -967,13 +963,13 @@ test("a new commit drops the old one's checks", async () => {
   const id = file();
   hub.pulls = [apiPull(41, { title: "PS-1" })];
   hub.runs.set(shaOf(41), [run("verify")]);
-  expect(told((await read([id])).rows[0]?.pull?.checks)).toBe("Checks passed (1)");
+  expect(toldOf((await read([id])).rows[0]?.pull?.checks)).toBe("Checks passed (1)");
   state.now += 3 * minute;
   hub.pulls = [apiPull(41, { title: "PS-1", sha: shaOf(77) })];
   hub.trouble.set("/commits/", "offline");
   const got = await read([id]);
   expect(got.rows[0]?.pull).toMatchObject({ sha: shaOf(77) });
-  expect(told(got.rows[0]?.pull?.checks)).toBe("Hub hasn't read the checks");
+  expect(toldOf(got.rows[0]?.pull?.checks)).toBe("Hub hasn't read the checks");
   expect(got.saved.problem).toMatchObject({ reason: "offline" });
 });
 
@@ -1058,13 +1054,13 @@ test("a check list that fails leaves the rest, and never reads as passed", async
   hub.trouble.set(`${shaOf(41)}/status`, "malformed");
   const got = await read([id]);
   expect(got.calls).toHaveLength(5);
-  expect(told(got.rows[0]?.pull?.checks)).toBe("Hub hasn't read all the checks");
-  expect(told(got.rows[1]?.pull?.checks)).toBe("Checks passed (1)");
+  expect(toldOf(got.rows[0]?.pull?.checks)).toBe("Hub hasn't read all the checks");
+  expect(toldOf(got.rows[1]?.pull?.checks)).toBe("Checks passed (1)");
   expect(got.saved.problem).toMatchObject({ reason: "unreadable" });
   hub.trouble.set("/commits", { status: 404 });
   const again = await read([id], { refresh: true });
   // Both answers failed, so the last ones stay, with their own time.
-  expect(told(again.rows[1]?.pull?.checks)).toBe("Checks passed (1)");
+  expect(toldOf(again.rows[1]?.pull?.checks)).toBe("Checks passed (1)");
   expect(again.saved.problem).toMatchObject({ reason: "unreadable" });
 });
 
@@ -1076,7 +1072,7 @@ test("over a hundred checks reads as some not read", async () => {
     shaOf(41),
     Array.from({ length: 101 }, (_, i) => run(`check ${i}`)),
   );
-  expect(told((await read([id])).rows[0]?.pull?.checks)).toBe("Hub hasn't read all the checks");
+  expect(toldOf((await read([id])).rows[0]?.pull?.checks)).toBe("Hub hasn't read all the checks");
 });
 
 test("GitHub's limit stops the read and says when to ask again, at most an hour away", async () => {
@@ -1091,7 +1087,7 @@ test("GitHub's limit stops the read and says when to ask again, at most an hour 
   expect(spent.saved.problem).toEqual({ reason: "limited", at: noon, until: noon + 20 * minute });
   expect(spent.quota).toEqual({ left: 0, resetsAt: noon + 20 * minute });
   expect(spent.rows).toMatchObject([{ number: 41 }]);
-  expect(told(spent.rows[0]?.pull?.checks)).toBe("Hub hasn't read the checks");
+  expect(toldOf(spent.rows[0]?.pull?.checks)).toBe("Hub hasn't read the checks");
   // A limit met after an answer that made no sense is the one told, with its time.
   hub.left = 30;
   hub.trouble.set(listed, "malformed");
@@ -1206,6 +1202,8 @@ test("a read changes nothing in the project, and no result lets an agent close w
           client: "c/one",
           level: "checkpoints",
           shared: false,
+          closer: undefined,
+          kept: false,
         },
         { claimed: false },
       ),
@@ -1214,7 +1212,7 @@ test("a read changes nothing in the project, and no result lets an agent close w
   };
   const was = may(state.p);
   const got = await read([id]);
-  expect(told(got.rows[0]?.pull?.checks)).toBe("Checks passed (1)");
+  expect(toldOf(got.rows[0]?.pull?.checks)).toBe("Checks passed (1)");
   expect(JSON.stringify(state.p)).toBe(before);
   expect(may(state.p)).toEqual(was);
   expect(was.may.ok).toBe(false);

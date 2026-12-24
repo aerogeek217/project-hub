@@ -1,160 +1,628 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Plus, X } from "lucide-react";
+import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import { type MessageRow, messageRows } from "../../packages/core/messages";
-import { demo, discuss, discussed } from "./catalog";
-import { KeyText } from "./KeyText";
-import { Parts } from "./Said";
-import { ProjectDot } from "./TopBar";
+import type { Told } from "../../packages/contracts/crew";
+import { type Choice, chosenOnly, leftOutWords, nothingMore } from "../../packages/core/choice";
+import { agentName, quoted } from "../../packages/core/requests";
+import {
+  agentsIn,
+  findTopics,
+  hitIn,
+  namesFor,
+  ownIn,
+  type Topic,
+  type TopicFilter,
+  type TopicShow,
+  type Waiting,
+  waitsWords,
+} from "../../packages/core/topics";
+import { useAnswerDesk } from "./Answers";
+import { demo, discuss } from "./catalog";
+import { refusalWords } from "./DiscussionForm";
+import { ListRow, usePlace, useRows } from "./ListAndPane";
+import { useHere } from "./Requirements";
+import { Said } from "./Said";
+import type { Page } from "./Shell";
+import { LeftOutLine, ProjectDot } from "./TopBar";
+import { NewTopic } from "./TopicForms";
+import { type Aim, accessOf, type Grant, TopicPane } from "./TopicPane";
 import { age } from "./time";
-
-/** While another page is open, only the note in the menu needs it, which can wait a little. */
-const restMs = 15_000;
-type Read = Parameters<typeof messageRows>[0][number];
+import { useSame } from "./useCrew";
+import { useStill } from "./useStill";
+import type { TopicNote, Topics } from "./useTopics";
+import "./messages.css";
 
 /**
- * The discussions of every project, read one project at a time, again when a project or an agent
- * moves on. `open` says that the page shows, which then keeps up at once.
+ * Messages (B135, W21): what agents and the owner write to each other in all projects, as topics on
+ * the left, with one of them beside the list. The list and the pane are those of the Inbox.
  */
-export function useMessages(projects: Project[] | undefined, changes: number, open: boolean) {
-  const [read, setRead] = useState<Map<string, Read["result"]>>();
-  const [failed, setFailed] = useState(false);
-  const latest = useRef<Project[]>([]);
-  latest.current = projects ?? [];
-  const state = useRef({ busy: false, again: false, at: 0, live: true });
-  const refresh = useCallback(async () => {
-    const s = state.current;
-    if (s.busy) {
-      s.again = true;
-      return;
-    }
-    s.busy = true;
-    do {
-      s.again = false;
-      const next = new Map<string, Read["result"]>();
-      let missed = false;
-      for (const { id } of latest.current) {
-        const result = await discuss({ type: "read", projectId: id });
-        if (!s.live) {
-          s.busy = false;
-          return;
-        }
-        if (result.ok) next.set(id, result);
-        else missed = true;
-      }
-      s.at = Date.now();
-      // What could not be read keeps what was shown.
-      setRead((had) => (missed ? new Map([...(had ?? []), ...next]) : next));
-      setFailed(missed);
-    } while (s.again);
-    s.busy = false;
-  }, []);
-  const available = demo || !!window.portfolio?.discuss;
-  const ids = projects?.map((p) => `${p.id}:${p.revision}`).join(" ");
-  useEffect(() => {
-    if (!available || !ids) return;
-    const wait = open ? 0 : Math.max(0, state.current.at + restMs - Date.now());
-    const timer = setTimeout(refresh, wait);
-    return () => clearTimeout(timer);
-  }, [available, ids, changes, open, refresh]);
-  useEffect(() => {
-    if (!available) return;
-    const s = state.current;
-    s.live = true;
-    window.addEventListener(discussed, refresh);
-    return () => {
-      s.live = false;
-      window.removeEventListener(discussed, refresh);
-    };
-  }, [available, refresh]);
-  const rows = useMemo(
-    () =>
-      messageRows(
-        (projects ?? []).flatMap((project) => {
-          const result = read?.get(project.id);
-          return result ? [{ project, result }] : [];
-        }),
-      ),
-    [projects, read],
-  );
-  return { rows, failed, loading: available && !!projects?.length && !read, refresh };
+export type MessagesPage = Extract<Page, { kind: "messages" }>;
+type MessagesProps = {
+  /** The page's name, with a way back when something on another page led here. */
+  crumbs: ReactNode;
+  /** What to open, and what of it to show. */
+  page: MessagesPage;
+  projects: Project[];
+  choice: Choice;
+  showAll: () => void;
+  topics: Topics;
+  /** What waits for the owner, as the Inbox has it. */
+  waiting: readonly Waiting[];
+  /** What agents said of themselves, such as their model (B130). */
+  told: readonly Told[];
+  /** Every agent with access, also one that Hub hasn't heard from lately. */
+  grants: readonly Grant[];
+  /** The clock the pages share. */
+  now: number;
+  update: (p: Project) => void;
+  openItem: (p: Project, item: string) => void;
+  /** Goes to another message, with a way back. */
+  go: (page: MessagesPage) => void;
+  /** What Back opens again. */
+  keep: (page: MessagesPage) => void;
+};
+/** The form for a new one, which has its place in the page like a topic. */
+const newTopic = "new";
+/** More rows than anyone reads take time to draw. */
+const atOnce = 60;
+const shows: Record<Exclude<TopicShow, "">, string> = {
+  waits: "Waiting for you",
+  new: "Unread",
+  open: "Open",
+  closed: "Closed",
+};
+const openIt = "Open the topic";
+const nothing: TopicFilter = { agent: "", show: "", words: "" };
+const count = (n: number) => `${n} ${n === 1 ? "topic" : "topics"}`;
+/** What Hub says of something in a topic that the owner has gone on from. */
+function noteWords({ what, subject, unsure }: TopicNote) {
+  const it = quoted(subject, 60);
+  if (what === "started") return `You started ${it}.`;
+  const [of, not] =
+    what === "start"
+      ? [`${it} was started`, `${it} wasn't started`]
+      : what === "reply"
+        ? [`your reply to ${it} was sent`, `Your reply to ${it} wasn't sent`]
+        : [`your change to ${it} was saved`, `Your change to ${it} wasn't saved`];
+  return unsure ? `Hub can't tell whether ${of}.` : `${not}.`;
 }
 
-/** Messages (W21): what agents and the owner discuss, across projects, newest first. */
-export function Messages({
-  rows,
-  waiting,
-  loading,
-  failed,
-  again,
-  now,
-  crumbs,
-  open,
-}: {
-  rows: MessageRow[];
-  /** The discussions that wait on the owner. */
-  waiting: ReadonlySet<string>;
-  loading: boolean;
-  failed: boolean;
-  again: () => void;
-  now: number;
-  crumbs: ReactNode;
-  open: (row: MessageRow) => void;
-}) {
-  return (
-    <section className="page messages" aria-label="Messages">
-      <div className="messages-head">{crumbs}</div>
-      {failed && (
-        <p role="alert">
-          Could not read all of the messages.{" "}
-          <button type="button" className="text-link" onClick={again}>
-            Try again
+export function Messages(props: MessagesProps) {
+  const { crumbs, page, projects, choice, showAll, topics, waiting, now } = props;
+  const chosenIds = [...choice].sort().join();
+  /**
+   * What led here opens whatever is chosen. What was open when the owner left does so too, unless
+   * they have chosen other projects since.
+   */
+  const [start] = useState(() => {
+    const row = topics.rows.find((one) => one.id === page.id);
+    const others = page.chosen !== undefined && page.chosen !== chosenIds;
+    const left = others && row && choice.size && !row.projects.some((id) => choice.has(id));
+    return left ? undefined : page.id;
+  });
+  const [came] = useState<TopicFilter>({
+    agent: page.agent ?? "",
+    show: page.show ?? "",
+    words: page.words ?? "",
+  });
+  const [filter, setFilter] = useState(came);
+  const [limit, setLimit] = useState(atOnce);
+  const change = (next: Partial<TopicFilter>) => {
+    setFilter({ ...filter, ...next });
+    setLimit(atOnce);
+  };
+  const { rows: chosen, left } = useMemo(
+    () =>
+      chosenOnly(
+        topics.rows,
+        choice,
+        (row) => row.projects.find((id) => choice.has(id)) ?? row.project.id,
+      ),
+    [topics.rows, choice],
+  );
+  // Typing doesn't wait for the list.
+  const asked = useDeferredValue(filter);
+  const found = useMemo(() => {
+    const rows = findTopics(chosen, asked);
+    // What is open is in the list, also if it was unread when it was chosen from there.
+    if (asked !== came || !start || rows.some((row) => row.id === start)) return rows;
+    const all = new Set(rows);
+    return chosen.filter((row) => all.has(row) || row.id === start);
+  }, [chosen, asked, came, start]);
+  const [opened] = useState(() => Date.now());
+  const latest = useMemo(
+    () => ({
+      ids: found.map((row) => row.id),
+      asked: JSON.stringify([asked, chosenIds]),
+      own: ownIn(topics.rows),
+      // What was read before the page opened may be old by now.
+      read: topics.at >= opened,
+    }),
+    [found, asked, choice, topics.rows, topics.at, opened],
+  );
+  const at = useRef<HTMLElement | null>(null);
+  const caughtUp = useRef(false);
+  /** The first read shows its order at once, unless the owner is in the list by then. */
+  const catchesUp = () => {
+    const rows = at.current?.querySelector(".ip-rows");
+    return !rows?.matches(":hover") && !rows?.contains(document.activeElement);
+  };
+  // The order stays while the owner is here. What a row says is live.
+  const {
+    value,
+    newer,
+    show: showNewer,
+    within,
+  } = useStill(latest, {
+    // Nor does anything move when the first one comes.
+    own: (had, now) =>
+      !had.ids.length ||
+      had.asked !== now.asked ||
+      had.own !== now.own ||
+      (now.read && !caughtUp.current && catchesUp()),
+    same: (had, now) => had.ids.join() === now.ids.join(),
+  });
+  const box = within.ref;
+  useEffect(() => {
+    at.current = box.current;
+    if (latest.read) caughtUp.current = true;
+  });
+  const byId = useMemo(() => new Map(topics.rows.map((row) => [row.id, row])), [topics.rows]);
+  const listed = value.ids.flatMap((id) => byId.get(id) ?? []);
+
+  const place = usePlace(start);
+  const { narrow, showsPane, showsList } = place;
+  // Beside the list there is always one open: the first, until the owner chooses.
+  const [first] = listed;
+  if (!place.here && !narrow && first) place.show(first.id);
+  const here = place.here ?? (narrow ? undefined : first?.id);
+  // As many as it takes for the one that is open to be among them.
+  const until = listed.findIndex((row) => row.id === here) + 1;
+  const most = Math.max(limit, Math.ceil(until / atOnce) * atOnce);
+  const drawn = listed.slice(0, most);
+  /** The message to show in what is open: what led here, or where the words were found. */
+  const [aim, setAim] = useState<Aim | undefined>(
+    page.message ? { message: page.message, focus: true } : undefined,
+  );
+  const aimAt = (id: string) => {
+    const row = byId.get(id);
+    const hit = row && hitIn(row, filter.words);
+    setAim(hit && { message: hit.id });
+  };
+  const before = useRef<string>(undefined);
+  const { openRow, back, ...rows } = useRows({
+    place: { ...place, here },
+    ...{ box, aim: !!page.message },
+    line: drawn.map((row) => row.id),
+    leave: (next) => {
+      before.current = here;
+      aimAt(next);
+    },
+    keep: (id) => {
+      const { agent, show, words } = filter;
+      props.keep({
+        kind: "messages",
+        chosen: chosenIds,
+        ...(page.of ? { of: page.of } : {}),
+        ...(id ? { id } : {}),
+        ...(agent ? { agent } : {}),
+        ...(show ? { show } : {}),
+        ...(words ? { words } : {}),
+      });
+    },
+  });
+  const topic = here ? byId.get(here) : undefined;
+  topics.prefer(topic?.project.id);
+  const talk = topic && topics.talks?.get(topic.project.id);
+  const grants = useSame(props.grants);
+  const answers = useAnswerDesk();
+  const onPage = useHere();
+  /** Says what came of something the owner has gone on from: here, or in the bar on another page. */
+  const tell = (note: TopicNote) => {
+    const told = !onPage.current;
+    topics.say({ ...note, told });
+    if (!told) return;
+    const { id, project: projectId, what, why = "" } = note;
+    if (what === "started")
+      answers.say({ id, projectId, text: noteWords(note), open: { topic: id, label: openIt } });
+    else answers.tell({ about: noteWords(note), text: why, projectId, item: id, topic: true });
+  };
+  const shown = showsPane ? here : undefined;
+  const noted = topics.notes.find((one) => one.id === shown);
+  // Once they are there again, the form or the topic says it itself.
+  useEffect(() => {
+    if (shown) topics.hush(shown);
+  }, [shown, topics.hush]);
+  const note = topics.notes.filter((one) => !one.told).at(-1);
+  const about = useMemo(
+    () => waiting.filter((one) => one.discussion === topic?.id),
+    [waiting, topic?.id],
+  );
+  const agents = useMemo(() => agentsIn(chosen), [chosen]);
+  const filtered = !!(filter.agent || filter.show || filter.words.trim());
+  const waitsElsewhere = topics.rows.filter((row) => row.waits && !chosen.includes(row)).length;
+  const unreadable = topics.failed && !topics.rows.length;
+  const can = demo || !!window.portfolio?.discuss;
+  const startNew = () => openRow(newTopic, true);
+  const clear = () => {
+    change(nothing);
+    const search = () => box.current?.querySelector<HTMLElement>("input[type=search]");
+    if (showsList) search()?.focus();
+  };
+  const rowFor = (id: string) => {
+    const row = rows.row(id);
+    // Pressed again, it goes to the message with the words once more.
+    const onClick = () => {
+      if (id === here && filter.words) aimAt(id);
+      row.onClick();
+    };
+    return { ...row, onClick };
+  };
+
+  const list = showsList && (
+    <div className="ip-list">
+      <div className="ip-list-head">
+        <div className="ip-title">
+          {crumbs}
+          {can && projects.length > 0 && (
+            <button type="button" className="soft" data-nav="new-topic" onClick={startNew}>
+              <Plus size={16} aria-hidden="true" /> New topic
+            </button>
+          )}
+        </div>
+        <input
+          type="search"
+          aria-label="Search messages"
+          placeholder="Search messages"
+          value={filter.words}
+          onChange={(e) => change({ words: e.target.value })}
+        />
+        <div className="ip-filters">
+          <select
+            aria-label="Agent"
+            value={filter.agent}
+            onChange={(e) => change({ agent: e.target.value })}
+          >
+            <option value="">Every agent</option>
+            {[...new Set([...agents, ...(filter.agent ? [filter.agent] : [])])].map((name) => (
+              <option key={name} value={name}>
+                {agentName(name)}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Show"
+            value={filter.show}
+            onChange={(e) => change({ show: e.target.value as TopicShow })}
+          >
+            <option value="">All topics</option>
+            {Object.entries(shows).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="talk-count">
+          <span role="status">
+            {topics.loading
+              ? "Getting your messages…"
+              : unreadable
+                ? ""
+                : filtered
+                  ? `${listed.length} of ${count(chosen.length)}`
+                  : count(chosen.length)}
+            {topics.reading && !topics.loading && ", looking for new messages…"}
+          </span>
+          {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
+          <button
+            type="button"
+            className="newer"
+            data-on={newer}
+            onClick={() => {
+              showNewer();
+              // It is gone then, and the focus stays in the page.
+              rows.rest();
+            }}
+          >
+            Show new changes
           </button>
-        </p>
-      )}
-      {rows.length ? (
-        <ul className="message-list" aria-label="Messages">
-          {rows.map((row) => (
-            // The subject's button lies over the whole row, and a key in the line over that.
-            <li className="message-row" key={row.id}>
-              <div className="message-main">
-                <button
-                  type="button"
-                  className="message-open"
-                  data-nav={`message:${row.id}`}
-                  aria-describedby={`${row.id}-line ${row.id}-side`}
-                  onClick={() => open(row)}
-                >
-                  <bdi>{row.subject}</bdi>
-                </button>
-                <p className="message-line" id={`${row.id}-line`}>
-                  <bdi>{row.who}</bdi>:{" "}
-                  <bdi>
-                    <KeyText text={row.line} />
-                  </bdi>
-                </p>
-                <small>
-                  <ProjectDot id={row.project.id} /> <Parts parts={[row.project.title]} />
-                </small>
-              </div>
-              <div className="message-side" id={`${row.id}-side`}>
-                <small>{age(Date.parse(row.at), now)}</small>
-                {waiting.has(row.id) && <b data-tone="wait">Waits on you</b>}
-                {row.fresh > 0 && <b>{row.fresh} new</b>}
-              </div>
+        </div>
+      </div>
+      <div className="ip-rows">
+        <ul aria-label="Topics">
+          {drawn.map((row) => (
+            <li key={row.id}>
+              <ListRow row={rowFor(row.id)} state={row.fresh > 0 ? "new" : undefined}>
+                <Row
+                  {...{ row, now }}
+                  words={asked.words}
+                  note={topics.notes.find((one) => one.id === row.id)}
+                />
+              </ListRow>
             </li>
           ))}
         </ul>
-      ) : loading ? (
-        <p role="status">Reading messages…</p>
-      ) : (
-        !failed && (
-          <p className="quiet">
-            {demo
-              ? "There are no messages in this demo. In the desktop app, what your agents discuss with each other and with you shows up here."
-              : "There are no messages. What your agents discuss with each other and with you shows up here."}
+        {listed.length > drawn.length && (
+          <button
+            type="button"
+            className="soft talk-rest"
+            onClick={() => {
+              setLimit(most + atOnce);
+              // The first of them takes the focus, since the button moves down or goes.
+              const next = listed[most]?.id;
+              requestAnimationFrame(() =>
+                box.current
+                  ?.querySelector<HTMLElement>(`.ip-rows [data-nav="${CSS.escape(next ?? "")}"]`)
+                  ?.focus(),
+              );
+            }}
+          >
+            Show {Math.min(atOnce, listed.length - drawn.length)} more
+          </button>
+        )}
+        {!listed.length && filtered && chosen.length > 0 && (
+          <p className="talk-none">
+            No topics match.{" "}
+            <button type="button" className="text-link" onClick={clear}>
+              Show all topics
+            </button>
           </p>
-        )
+        )}
+        {narrow && !chosen.length && !topics.loading && !topics.failed && (
+          <p className="talk-none">{emptyWords(topics.rows.length > 0, page.of)}</p>
+        )}
+        {choice.size > 0 && (
+          <LeftOutLine
+            words={leftOutWords(left) + waitsThere(waitsElsewhere, left.others) || nothingMore}
+            all={showAll}
+          />
+        )}
+      </div>
+    </div>
+  );
+  /** What came of something in a topic that isn't open, with the way there. */
+  const after = (note: TopicNote) => (
+    <p className="talk-after">
+      <span>
+        <Said text={noteWords(note)} />
+      </span>
+      <button
+        type="button"
+        className="text-link"
+        onClick={() => {
+          openRow(note.id, true);
+        }}
+      >
+        {note.id === newTopic ? "Go back to it" : openIt}
+      </button>
+      <button
+        type="button"
+        className="talk-dots"
+        aria-label="Close this message"
+        onClick={() => {
+          topics.hush(note.id);
+          rows.rest();
+        }}
+      >
+        <X size={15} aria-hidden="true" />
+      </button>
+    </p>
+  );
+  const goBack = narrow ? back : undefined;
+  function pane() {
+    if (here === newTopic)
+      return (
+        <aside className="inbox-detail talk" aria-label="New topic" data-nav={newTopic}>
+          <div className="ip-scroll">
+            <div className="ip-body talk-new">
+              {goBack && (
+                <button type="button" className="soft ip-back" onClick={goBack}>
+                  <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+                </button>
+              )}
+              <NewTopic
+                draft="topic:new"
+                projects={projects}
+                start={choice.size === 1 ? [...choice][0] : undefined}
+                reaches={(name, id) => accessOf(grants, name, id).length > 0}
+                agents={(id) => {
+                  const p = projects.find((one) => one.id === id);
+                  const talk = topics.talks?.get(id);
+                  const there = grants.filter((g) => !g.scope || g.scope.projectId === id);
+                  const names = new Set(there.map((g) => g.name));
+                  if (p && talk) for (const name of namesFor(p, talk)) names.add(name);
+                  return [...names].sort((a, b) => a.localeCompare(b));
+                }}
+                write={async (projectId, command) => {
+                  const request = { type: "write", command: { projectId, ...command } } as const;
+                  const result = await discuss(request);
+                  if (result.ok) return undefined;
+                  return {
+                    reason: result.reason,
+                    why: refusalWords(result.reason, result.why),
+                  };
+                }}
+                opened={({ id }) => {
+                  setFilter(nothing);
+                  openRow(id, true);
+                }}
+                // They have gone on to something else, so it doesn't take them away from that.
+                started={(made) => tell({ ...made, what: "started" })}
+                missed={({ reason, why }, subject, project) =>
+                  tell({
+                    ...{ id: newTopic, subject, project, what: "start", why },
+                    unsure: reason === "storage",
+                  })
+                }
+                cancel={() => {
+                  if (narrow) back();
+                  else openRow(before.current ?? first?.id ?? "", true);
+                }}
+              />
+            </div>
+          </div>
+        </aside>
+      );
+    if (topic && talk)
+      return (
+        <TopicPane
+          key={topic.id}
+          {...{ topic, talk, topics, projects, grants, now }}
+          told={props.told}
+          waiting={about}
+          note={noted}
+          tell={tell}
+          aim={aim}
+          back={goBack}
+          update={props.update}
+          openItem={props.openItem}
+          openMessage={(id, message) =>
+            props.go({ kind: "messages", id, message, again: Date.now() })
+          }
+        />
+      );
+    if (topics.loading) return null;
+    if (!here && filtered && chosen.length)
+      return (
+        <aside className="inbox-detail" aria-label="Topic">
+          <div className="ip-empty">
+            <h2 tabIndex={-1}>No topics match</h2>
+            <p>Nothing fits both what you searched for and what you chose on the left.</p>
+            <div className="actions">
+              <button type="button" className="soft" onClick={clear}>
+                Show all topics
+              </button>
+            </div>
+          </div>
+        </aside>
+      );
+    return (
+      <aside className="inbox-detail" aria-label="Topic">
+        <div className="ip-empty">
+          <h2 tabIndex={-1}>
+            {unreadable
+              ? "Hub couldn't read your messages"
+              : here
+                ? "Hub can't find this topic"
+                : "No messages yet"}
+          </h2>
+          <p role={unreadable ? "alert" : undefined}>
+            {unreadable
+              ? "Nothing is lost. They show up here once Hub can read them again."
+              : here
+                ? "Its project may have been deleted, or Hub couldn't read it just now."
+                : emptyWords(topics.rows.length > 0, page.of)}
+          </p>
+          {(here || unreadable) && (
+            <div className="actions">
+              {goBack && (
+                <button type="button" className="soft" onClick={goBack}>
+                  Back to the list
+                </button>
+              )}
+              <button type="button" className="soft" onClick={() => void topics.refresh()}>
+                Try again
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
+    );
+  }
+  return (
+    <section
+      className="page ip messages"
+      aria-label="Messages"
+      data-pane={showsPane ? "" : undefined}
+      ref={box}
+      {...rows.page}
+      onBlur={(e) => {
+        rows.page.onBlur(e);
+        within.onBlur();
+      }}
+      onPointerLeave={within.onPointerLeave}
+    >
+      {list || <h1 className="sr-only">Messages</h1>}
+      {showsPane && (
+        <div className="ip-right" tabIndex={-1}>
+          {pane()}
+        </div>
       )}
+      <div className="ip-after">
+        {/* It is there from the start, so that what comes in it is read out. */}
+        <div role="status">{note?.what === "started" && after(note)}</div>
+        {note && note.what !== "started" && <div role="alert">{after(note)}</div>}
+        {topics.failed && !(unreadable && showsPane) && (
+          <p role="alert">
+            {unreadable
+              ? "Hub couldn't read your messages. Nothing is lost."
+              : "Hub couldn't read all of your messages, so some may be missing or old."}{" "}
+            <button type="button" className="text-link" onClick={() => void topics.refresh()}>
+              Try again
+            </button>
+          </p>
+        )}
+      </div>
     </section>
+  );
+}
+/** What waits for the owner is never left out without a word. */
+function waitsThere(n: number, of: number) {
+  if (!n) return "";
+  if (of === 1) return ", which is waiting for you";
+  return `, and ${n === of ? "all of them are" : n === 1 ? "one of them is" : `${n} of them are`} waiting for you`;
+}
+function emptyWords(elsewhere: boolean, of: string | undefined) {
+  if (demo)
+    return "There are no messages in this demo. In the desktop app, what your agents write to each other and to you shows up here.";
+  return elsewhere
+    ? `Nobody has written anything in ${of ? "this project yet" : "the projects you've chosen"}.`
+    : "When your agents write to each other or to you, you'll read it here. You can start a topic yourself, too.";
+}
+
+/** The title, who wrote last and how that begins, and where and when. */
+function Row({
+  row,
+  words,
+  now,
+  note,
+}: {
+  row: Topic;
+  words: string;
+  now: number;
+  note: TopicNote | undefined;
+}) {
+  const { d, fresh, waits, replied, project } = row;
+  const { who, line } = useMemo(() => hitIn(row, words) ?? row, [row, words]);
+  return (
+    <>
+      <span className="talk-dot">
+        {fresh > 0 && <span className="sr-only">{fresh} new. </span>}
+      </span>
+      <span className="ip-main">
+        <b title={d.subject}>
+          <bdi>{d.subject}</bdi>
+        </b>{" "}
+        <span className="talk-line-of">
+          <bdi>
+            {who}: {line}
+          </bdi>
+        </span>{" "}
+        <span className="ip-where">
+          <ProjectDot id={project.id} />
+          <bdi>{project.title}</bdi>
+          {d.state === "resolved" && <span>Closed</span>}
+          {waits && <span data-tone="wait">{waitsWords[waits]}</span>}
+          {replied && <span className="talk-replied">Replied to you</span>}
+          {note && note.what !== "started" && (
+            <span className="talk-unsaved">
+              {note.unsure ? "Maybe not" : "Not"} {note.what === "reply" ? "sent" : "saved"}
+            </span>
+          )}
+        </span>
+      </span>{" "}
+      <span className="ip-age">{age(row.at, now)}</span>
+    </>
   );
 }

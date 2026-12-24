@@ -1,124 +1,93 @@
-/* The one-page project view (B58, ADR 0044). Amber only on [data-tone=wait]. */
+/* The Details of a project (B134). Amber only on [data-tone=wait]. */
 .project-page{font-size:14px}
 .project-page [data-tone=wait]{color:#7a4600;font-weight:650}
-.project-status{display:inline-flex;align-items:center;flex:none;font-size:12.5px;white-space:nowrap}
-.project-overview{display:flex;flex-direction:column;padding:0 22px 22px}
-.project-overview section{padding:0}
-.project-overview h2{font-size:15px;letter-spacing:-.2px;margin:0 0 8px}
-.project-overview .quiet{color:#5b6965;font-size:13px;margin:6px 0}
-.project-overview>.project-map,.project-overview>.project-inwork,.project-overview>.project-next,.project-overview>.project-links{padding:16px 0;border-top:1px solid #eef1ee}
-.project-summary{padding:14px 0 12px;color:#33433f}
-.project-summary>*{max-width:72ch}
-.project-summary p{margin:6px 0 0}
+.project-page select.project-status{flex:none;width:auto;max-width:180px;height:30px;padding:0 6px;border:1px solid #cbd4ce;border-radius:7px;font-size:13px}
+.project-page .quiet{color:#5b6965;font-size:13px}
+.project-links{display:flex;flex-wrap:wrap;align-items:center;gap:2px 16px;padding:10px 22px;border-bottom:1px solid #eef1ee}
+.project-links p{margin:0 0 0 auto}
+/* They look like the views of Issues, in issues.css. */
+.project-links ul{list-style:none;flex-wrap:wrap;margin:0}
+.project-links li{font-variant-numeric:tabular-nums}
+.project-links li[data-kept] button{width:100%;padding:0}
+/* Without room beside the links it stands on the line below them, so none is kept empty for it. */
+@media(max-width:1199px){.project-links{position:relative}.project-links p{position:absolute;right:22px;bottom:-14px;z-index:1}}
 .section-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-bottom:10px}
 .section-head h2{margin:0!important}
 .section-head small{font-size:12.5px}
 
-/* What needs you here: links to their rows in the Inbox. */
-.project-overview .project-needs{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;background:#fdf1df;border-radius:10px;padding:10px 14px;margin:0 0 14px}
-.project-needs h2{margin:0!important;font-size:14px}
-.project-needs ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px}
-.project-needs .text-link{color:#5c3500;text-decoration:underline;font-size:13px;text-align:left;overflow-wrap:anywhere}
-.need-kind{display:inline-block;font-size:11px;font-weight:650;text-transform:uppercase;letter-spacing:.3px;margin-right:2px}
+/* What the owner wrote about it, then the folds. */
+.project-details{display:grid;gap:18px;padding:16px 22px 28px}
+.project-details section{padding:0}
+.project-details :is(h2,h3){font-size:15px;letter-spacing:-.2px;margin:0 0 8px}
+.project-about{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px 28px}
+.project-about>div:first-child{flex:1 1 420px;min-width:0;color:#33433f}
+.project-about .brief{max-width:72ch}
+.project-about .art{flex:0 1 220px;border-radius:10px}
+.project-about dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 18px;margin:12px 0 0;font-size:13.5px}
+.project-about dl>div{display:contents}
+.project-about dt{color:#46544d}
+.project-about dd{margin:0;overflow-wrap:anywhere}
+.project-about dd ul{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;padding:0;list-style:none}
+.project-about .actions{margin:12px 0 0;gap:16px}
+.project-details .folds>.fold,.project-forms>details{margin:0;padding:0;border:0;border-bottom:1px solid #dde3de;border-radius:0;background:none}
+.project-details .folds>.fold>summary,.project-forms>details>summary{padding:10px 2px;font-size:14px;line-height:1.4;font-weight:600;color:#16211d;cursor:pointer}
+.project-forms>details>summary:hover{color:#14513f}
+.project-details .fold>summary small{font-size:13px;font-weight:400;color:#46544d}
+.project-details .fold-body,.project-forms>details[open]{font-size:14px}
+.project-forms>details[open]{padding-bottom:16px}
+.project-details .fold-body>*{max-width:100%}
 
 /* Areas: one row per area with its open work as chips, and the chosen one beside them. */
 .map{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,340px);gap:18px;align-items:start}
 .map-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .map-row{display:grid;grid-template-columns:minmax(110px,170px) minmax(0,1fr);gap:8px 14px;align-items:start;padding:10px 12px;border:1px solid #e4e9e5;border-radius:10px}
-.map-row[data-open]{border-color:#329681;box-shadow:0 0 0 1px #329681}
-.map-row>.quiet{margin:4px 0!important}
 .map-area{display:flex;flex-direction:column;gap:2px;min-width:0}
 .map-name{text-align:left;font-weight:650;font-size:14px;color:#17221f;padding:3px 0;overflow-wrap:anywhere;border-radius:4px}
 .map-name:hover{text-decoration:underline}
-.map-name[aria-pressed=true]{color:#155747}
 .map-area small{font-size:12px}
 .chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
 .chip{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;max-width:100%;padding:5px 9px;border:1px solid #dde4e0;border-radius:8px;background:white;font-size:13px;text-align:left}
 .chip:hover{border-color:#82a59b}
-.chip[aria-pressed=true]{background:#e6f2ec;border-color:#155747;box-shadow:0 0 0 1px #155747}
+.chip[aria-pressed=true]{background:#e6f2ec;border-color:#1b6b55;box-shadow:0 0 0 1px #1b6b55}
 .chip-title{min-width:0;overflow-wrap:anywhere}
 .chip small{font-size:11.5px;white-space:nowrap}
 .chip[data-state=inWork] small{color:#2a5ca8}
-.chip[data-state=blocked] small{color:#8a2f1d}
-.chip[data-state=held] small{color:#5b5470}
-.project-page .key{font-size:11px;font-weight:650;color:#155747}
-.map-empty{margin:4px 0!important}
+.project-page .key{font-size:11px;font-weight:650;color:#14513f}
 .map-detail{position:sticky;top:calc(var(--top) + 64px);display:flex;flex-direction:column;gap:14px;padding:14px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb;min-width:0}
-.map-detail .area-panel{border:0;padding:0;background:none}
-.map-hint{margin:0!important}
 .work-detail{display:flex;flex-direction:column;gap:8px;min-width:0}
 .work-detail header{display:flex;align-items:flex-start;gap:10px;border:0;background:none}
 .work-detail h3{flex:1;min-width:0;margin:0;font-size:15px;color:#17221f;overflow-wrap:anywhere}
 .work-detail h4{margin:6px 0 0;font-size:12px;font-weight:620;color:#53635e}
 .work-detail .soft{align-self:flex-start}
 .work-stage{margin:0;font-size:13px}
-.work-hold{margin:0;font-size:13px;color:#5b5470;overflow-wrap:anywhere}
-form.work-hold{display:flex;gap:6px;flex-wrap:wrap}
-form.work-hold input{flex:1 1 160px;min-width:0}
-.work-detail .description{font-size:13.5px}
 .work-detail .item-row{cursor:default}
-.map-detail .quick-add{padding:0}
-.project-overview .quick-add>label,.project-page label.check{width:auto;border:0;padding:0;background:none}
-.project-overview .quick-as label{width:auto;border:0;padding:0;background:none;color:#33433f}
 
-/* In work: who holds each piece, its tasks, when it was last heard from and its state. */
 .project-page label.check{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#33433f}
-.project-page label.check input{width:auto;margin:0;accent-color:#155747}
+.project-page label.check input{width:auto;margin:0;accent-color:#1b6b55}
 .project-page label.check:focus-within{outline:2px solid #329681;outline-offset:2px;border-radius:4px}
-.inwork-rows{list-style:none;margin:0;padding:0;border:1px solid #e4e9e5;border-radius:10px}
-.inwork-rows>li+li{border-top:1px solid #eef1ee}
-.inwork-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,1fr) minmax(90px,auto);gap:6px 14px;align-items:center;padding:9px 12px}
-.inwork-main{display:flex;flex-direction:column;align-items:flex-start;min-width:0}
-.inwork-main .text-link{font-size:13.5px;overflow-wrap:anywhere}
-.inwork-main small,.inwork-who small{display:block;font-size:12px}
-.inwork-who{font-size:13px;min-width:0;overflow-wrap:anywhere}
-.inwork-tasks{display:flex;flex-direction:column;gap:3px;min-width:0}
-.inwork-tasks small,.inwork-heard{font-size:12px}
-.taskbar{display:block;height:6px;max-width:120px;border-radius:3px;background:#e3e9e6;overflow:hidden}
-.taskbar span{display:block;height:100%;background:#1d8a5f}
-.inwork-state{font-size:13px;justify-self:end;text-align:right}
-.agent-tasks{list-style:none;margin:0;padding:0 12px 10px 30px;display:flex;flex-direction:column;gap:4px;font-size:13px}
-.agent-tasks li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding-left:10px;border-left:2px solid #dfe8f7}
-.agent-task{min-width:0;overflow-wrap:anywhere}
-.agent-tasks small{font-size:12px}
-.project-inwork .focus-sessions{margin-top:12px}
-.project-inwork .focus-sessions h3{margin:0 0 6px;font-size:13px}
 
-/* Up next and Triage side by side. */
-.project-next{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:22px}
-.project-next h2{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
-.project-next .review-count{margin-left:6px;font-weight:650}
-.to-picture{margin:0 0 16px}
-.project-overview>.focus-alert{margin:0 0 10px}
+/* Whatever it says by now, it keeps its place and its size while the owner is there (B141). */
+.project-page .fold>summary[data-tight]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-about[data-tight]{overflow:auto}
+.map-row[data-tight]{overflow:hidden}
+.chips li[data-kept]>.chip{width:100%;height:100%}
+.chips li[data-tight]>.chip{flex-wrap:nowrap;overflow:hidden}
+.chips li[data-tight] .chip-title{flex:1 1 0;max-height:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-page .handoff-rows li[data-tight]{display:block;overflow:auto}
+.project-page .handoff-rows li[data-tight]>*{margin-right:8px}
+.session-facts[data-tight]{overflow:auto}
+.doc-body[data-tight]{overflow:auto}
+.docs .ticket[data-tight]{align-content:start;overflow:hidden;gap:0}
 
-/* More about this project: at the bottom of the overview, at the top of each sub-page. */
-.project-page .project-links{display:block}
-.project-links ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.project-links button,.project-more summary{display:inline-block;border-radius:8px;padding:7px 12px;font-size:13.5px;font-weight:580;color:#16584a;background:#eef5f1;cursor:pointer}
-.project-links button:hover,.project-more summary:hover{background:#dfece6}
-.project-links [aria-current=page],.project-links [aria-current=page]:hover{background:#174e43;color:white}
-.project-more{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0}
-.project-more summary{list-style:none}
-.project-more summary::-webkit-details-marker{display:none}
-.project-more summary::after{content:" +"}
-.project-more[open] summary::after{content:" −"}
-.project-more summary:focus-visible{outline:3px solid #329681}
-.project-links.top{padding:10px 22px;border-bottom:1px solid #eef1ee}
-.project-history article{padding:8px 0;border-bottom:1px solid #eef1ee}
+.project-history article{margin:0;padding:10px 0;border-bottom:1px solid #eef1ee;border-radius:0;background:none}
 .project-history article p{margin:2px 0;font-size:13px;line-height:1.5}
 .project-history h2{font-size:16px}
 
-@media(max-width:1100px){.map{grid-template-columns:minmax(0,1fr)}.map-detail{position:static}.inwork-row{grid-template-columns:repeat(3,minmax(0,1fr)) auto}.inwork-main{grid-column:1/-1}}
+@media(max-width:1100px){.map{grid-template-columns:minmax(0,1fr)}.map-detail{position:static}}
 @media(max-width:650px){
-.project-overview{padding:0 12px 16px}
-.project-links.top{padding:8px 12px}
+.project-details{padding:12px 12px 20px}
+.project-links{padding:8px 12px}
 .map-row{grid-template-columns:minmax(0,1fr)}
-.inwork-row{grid-template-columns:minmax(0,1fr) auto}
-.inwork-who{grid-row:2;grid-column:1}
-.inwork-state{grid-row:2;grid-column:2}
-.inwork-tasks,.inwork-heard{grid-column:1/-1}
-.project-next{grid-template-columns:minmax(0,1fr)}
 }
-/* Finished work no coordinator has come for (B63), on a project's page. Quiet: it is in no count. */
-.left-waiting{margin:12px 0 4px;font-size:13.5px;line-height:1.5;color:#40534e}
-.left-waiting .text-link{display:inline;padding:0;font-size:13.5px}
+/* Its fold has the name and the line already. */
+.project-forms>details .locations{margin:0;padding:0;border:0}
