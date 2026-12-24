@@ -1,6 +1,6 @@
 import { Bug, CornerDownRight, Flag, Layers, Lightbulb, SquareCheck } from "lucide-react";
 import { useContext } from "react";
-import { display } from "../../packages/contracts/preferences";
+import { typeName } from "../../packages/core/issuePanel";
 import type { IssueRow } from "../../packages/core/issuesPage";
 import { Config } from "./Settings";
 
@@ -18,11 +18,9 @@ export function IssueSign({ row }: { row: IssueRow }) {
   const Sign = signs[row.sign];
   const name = row.under
     ? "An agent's own issue"
-    : row.sign === "bug"
-      ? "Bug"
-      : row.sign === "idea"
-        ? "Idea"
-        : display(kinds, row.kind);
+    : row.sign === "idea"
+      ? "Idea"
+      : typeName(row.item, kinds);
   return (
     <span className="issue-sign" data-sign={row.sign} title={name}>
       <Sign size={16} aria-hidden="true" />

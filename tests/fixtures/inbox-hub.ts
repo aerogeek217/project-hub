@@ -53,7 +53,7 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
       },
     ];
     pad.handsOn();
-    const layer = pad.issue("the second key layer", { description: "Hold the corner key." });
+    const layer = pad.issue("Add a second key layer", { description: "Hold the corner key." });
     const brief = "A second layer for the keys";
     const first = pad.plan(layer, brief, "1. The corner key switches.\n2. A light shows it.", -200);
     const no = { outcome: "answered", choice: 1, note: "The pad has no spare light." };

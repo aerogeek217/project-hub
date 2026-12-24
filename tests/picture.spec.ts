@@ -549,7 +549,8 @@ test("the panel says where an idea came from, and each thing it can become can b
   await expect(idea(page, "A second voice")).toContainText("Waiting for you");
   await button(ideas(page), "A second voice").click();
   const panel = issue(page);
-  await expect(what(page)).toContainText("From Builder, 30 min ago.");
+  await expect(what(page)).toContainText("Added 30 min ago.");
+  await expect(panel.locator(".what-it-is")).toHaveText("An idea from Builder, not planned yet.");
   await expect(what(page)).toContainText(
     "Coordinator left this to you: worth keeping, but see <b>SY-2</b>",
   );
@@ -563,8 +564,15 @@ test("the panel says where an idea came from, and each thing it can become can b
   d.decide(voice, { outcome: "park", note: "I'd wait a year" }, 1, "Builder");
   await hears(page);
   await expect(what(page)).toContainText("Coordinator left this to you: worth keeping");
-  await expect(what(page)).toContainText("Builder would keep this for later.");
+  await expect(what(page)).toContainText("Builder suggests keeping this for later.");
   await expect(what(page)).toContainText("I'd wait a year");
+  // It is an answer like the others, said in the bar with its Undo, and isn't there twice.
+  await expect(button(what(page), "Keep it as an idea")).toHaveCount(0);
+  await button(what(page), "Keep for later").click();
+  await expect(bar(page)).toContainText(/Kept SY-\d+ as an idea\./);
+  await expect(panel.locator(".what-it-is")).toHaveCount(0);
+  await button(bar(page), "Undo").last().click();
+  await expect(panel.locator(".what-it-is")).toBeVisible();
 
   await button(what(page), "An epic under Later").click();
   await expect(cards(page, "Later")).toHaveText(["Print the case", "A second voice"]);
@@ -576,7 +584,9 @@ test("the panel says where an idea came from, and each thing it can become can b
 
   const form = what(page).locator("form");
   await form.getByLabel("Epic").selectOption({ label: "SY-1: Play a tune" });
-  await expect(form).toContainText("It's planned under Next then.");
+  await expect(form).toContainText(
+    "One piece of work, planned under Next. Agents can start on it then.",
+  );
   await expect(form).toContainText("It counts toward SY-R1 then.");
   await button(form, "Add it").click();
   await expect(card(page, "Play a tune")).toContainText("1 of 3 done");

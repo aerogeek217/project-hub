@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import { textLimits } from "../contracts/requests";
+import type { Item } from "../contracts/work";
 import { type AnswerInput, bugTitle, cleaned, type Draft, followUpLines } from "./answers";
 import { type Check, checkText, nameOf, needName } from "./checks";
 import { clip } from "./index";
@@ -198,13 +199,17 @@ const answersOf = (check: Check, unmet: ReturnType<typeof unmetIn>) =>
 type NewId = () => string;
 const uuid: NewId = () => crypto.randomUUID();
 
-/** All of it is met: every piece is accepted, with the bugs it waits for and those left ticked. */
+/** The bugs that approving closes: those the requirements wait for, and those left ticked. */
+export function closesWith(p: Project, check: Check, draft: Pick<Draft, "leave">): Item[] {
+  const left = new Set(draft.leave);
+  const { needed, open } = wholeBugs(p, check);
+  return [...needed, ...open.filter((bug) => !left.has(bug.id))];
+}
+/** All of it is met: every piece is accepted, and those bugs are closed. */
 export function wholePass(p: Project, check: Check, draft: Draft, id = uuid): Whole {
   const titles = draft.form === "followUps" ? followUpLines(draft.followUps ?? "") : [];
   const cites = check.requirements.map((view) => view.record.id);
-  const left = new Set(draft.leave);
-  const { needed, open } = wholeBugs(p, check);
-  const closes = [...needed, ...open.filter((bug) => !left.has(bug.id))].map((bug) => bug.id);
+  const closes = closesWith(p, check, draft).map((bug) => bug.id);
   return {
     type: "verify",
     requests: check.requests.map((r) => r.id),

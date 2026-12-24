@@ -448,7 +448,7 @@ test("the owner drops a proposal and can bring it back (B62)", async ({ page }) 
   await press(await proposal(page, "Glow brighter"), "Drop");
   await expect(after(page)).toContainText("You dropped SY-R7.");
   // The next proposal opens, to be read before it is answered.
-  await expect(titleOf(page)).toHaveText("New requirement: Keep time with a clock");
+  await expect(titleOf(page)).toHaveText("Keep time with a clock");
   await requirements(page);
   await map(page)
     .locator(".map-row", { hasText: "Other" })
@@ -565,7 +565,7 @@ test("a proposed change shows all it would do, what the owner changed since firs
   await chip(page, "SY-R1").click();
   await press(panel(page, "SY-R1"), "Read the change");
   const change = pane(page);
-  await expect(titleOf(page)).toHaveText("Change to a requirement: Stay in tune for an hour");
+  await expect(titleOf(page)).toHaveText("Stay in tune for an hour");
   await expect(change.locator(".req-change")).toHaveText([
     // Taken out by the proposal, though the owner has worked on it since.
     /Criterion 3 \(you changed this since\).*Now.*Battery and mains sound alike.*Suggested.*Taken out/s,
@@ -989,9 +989,9 @@ test("a double-click on Accept leaves the next proposal for the owner to read (B
   await open(page, d);
   await press(await proposal(page, "Fold flat"), "Accept");
   await expect(after(page)).toContainText("SY-R1 is accepted.");
-  await expect(titleOf(page)).toHaveText("New requirement: Keep time with a clock");
+  await expect(titleOf(page)).toHaveText("Keep time with a clock");
   await press(pane(page), "Accept");
-  await expect(titleOf(page)).toHaveText("New requirement: Glow in the dark");
+  await expect(titleOf(page)).toHaveText("Glow in the dark");
   expect(d.sent).toHaveLength(2);
   // The next one comes up under the pointer, and gets the second half of the double-click.
   await button(pane(page), "Accept").hover();
@@ -1124,7 +1124,22 @@ test("the panel of a technical proposal says what accepting it lets an agent do 
   d.propose({ title: "Keep the tests apart", for: "technical" }, "They share a file.");
   await open(page, d);
   await chip(page, "SY-R7").click();
-  await expect(panel(page, "SY-R7")).toContainText("An agent can finish this without asking you.");
+  const asked = panel(page, "SY-R7");
+  await expect(asked).toContainText("An agent can finish this without asking you.");
+  // What it is and what accepting does read as in the Inbox, and once (B139).
+  const next =
+    "If you accept it, SY-R7 counts as agreed. Nobody starts before there's an issue for it.";
+  await expect(asked.locator(".what-it-is")).toHaveText(
+    "The wording of a new requirement, from Builder. Nobody works on it yet.",
+  );
+  await expect(asked.locator(".work-stage")).toHaveText(
+    /^Technical requirement, suggested .+ ago\.$/,
+  );
+  await expect(button(asked, "Accept")).toHaveAccessibleDescription(next);
+  await press(asked, "Edit");
+  await expect(button(form(page, "Edit and accept SY-R7"), "Accept")).toHaveAccessibleDescription(
+    next,
+  );
 });
 
 test("a note becomes a requirement and stays as it is (B62)", async ({ page }) => {
@@ -1275,7 +1290,7 @@ test("requirements work by keyboard at 360 pixels (B62)", async ({ page }) => {
   await expect(button(tuned, "Edit")).toBeFocused();
   await button(tuned, "Read the change").focus();
   await page.keyboard.press("Enter");
-  await expect(titleOf(page)).toHaveText("Change to a requirement: Stay in tune for an hour");
+  await expect(titleOf(page)).toHaveText("Stay in tune for an hour");
   // Side by side has no room here, so one stands under the other.
   const sides = pane(page).locator(".req-sides").first().locator(":scope > div");
   const [now, next] = [await sides.nth(0).boundingBox(), await sides.nth(1).boundingBox()];

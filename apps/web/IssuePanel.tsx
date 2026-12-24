@@ -1,4 +1,4 @@
-import { ArrowLeft, Lightbulb, X } from "lucide-react";
+import { ArrowLeft, Bug, Lightbulb, X } from "lucide-react";
 import {
   type ReactNode,
   useContext,
@@ -11,14 +11,17 @@ import {
 import type { Project } from "../../packages/contracts";
 import type { WorkInput } from "../../packages/contracts/work";
 import { refusalText } from "../../packages/core/control";
+import { leftWaiting } from "../../packages/core/coordinatorPage";
+import { inboxRows } from "../../packages/core/inboxPage";
+import { isBug, typeName } from "../../packages/core/issuePanel";
 import { itemKeys } from "../../packages/core/keys";
 import type { NeedRow } from "../../packages/core/now";
 import { drawnAsIdea } from "../../packages/core/picture";
 import { agentMark } from "../../packages/core/project";
 import { waitsInTriage } from "../../packages/core/tiers";
 import { triageRows } from "../../packages/core/triagePage";
+import { waitsOn } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
-import { useAnswerDesk } from "./Answers";
 import { load, openedAt, submitWork } from "./catalog";
 import { forget } from "./DiscussionForm";
 import { FoldsOf } from "./Fold";
@@ -30,10 +33,13 @@ import { Config, Mark } from "./Settings";
 import type { Navigation, Page, Shown } from "./Shell";
 import { ProjectDot } from "./TopBar";
 import { useNow } from "./useNow";
-import { Connected } from "./Waiting";
+import { Checked, Connected } from "./Waiting";
+import { WhatItIs } from "./WhatNext";
 import { useAsRead, WhileWriting } from "./WhileWriting";
 import { WorkForm } from "./WorkForm";
 
+/** The line above the title of the issue, which that is described by. */
+const panelId = "what-waits";
 /** Below this the panel covers the page, which then takes no focus. */
 const narrow = "(max-width: 899px)";
 /** The page. Where the open panel covers it, nothing in it takes the focus. */
@@ -213,8 +219,9 @@ const question = { says: "Waiting for your answer", go: "Answer" };
 const check = { says: "Waiting for you", go: "Check" };
 /** How the panel says that the issue waits for the owner, and what the way there is called. */
 const asksWords: Partial<Record<string, typeof check>> & { other: typeof check } = {
-  ...{ decide: question, plan: question, verify: check, review: check },
-  other: { says: "Waiting for you", go: "Open" },
+  ...{ decide: question, verify: check, review: check },
+  plan: { says: "Waiting for you", go: "Read the plan" },
+  other: { says: "Waiting for you", go: "Open in the Inbox" },
 };
 /** What stands above an idea, in place of its kind. */
 const IdeaMark = () => (
@@ -272,8 +279,8 @@ function Content({
   close: () => void;
 }) {
   const prefs = useContext(Config);
-  const answers = useAnswerDesk();
   const there = useContext(Connected);
+  const coordinator = useContext(Checked);
   const now = useNow();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -295,6 +302,15 @@ function Content({
         : undefined,
     [project, item, prefs.review, there],
   );
+  // What waits on it, in the words of the Inbox (B139).
+  const is = useMemo(() => {
+    if (!project || !item) return undefined;
+    const projects = [project];
+    const standard = prefs.review;
+    const left = leftWaiting(projects, { standard, coordinator, now });
+    const triage = entry ? [entry] : [];
+    return waitsOn(inboxRows({ projects, triage, left, standard, now }), item.id);
+  }, [project, item, entry, prefs.review, coordinator, now]);
   // A field that saves is off for a moment, and a button can be gone after it: the focus stays here.
   useEffect(() => {
     const from = had.current;
@@ -359,22 +375,14 @@ function Content({
   const { items } = workspace(p);
   const form = !item || shown.editing;
   const mark = item && agentMark(p, item);
-  // What an idea asks is what the panel itself asks below, so nothing leads away from there.
+  // What a new bug or an idea asks is what the panel itself asks below, so nothing leads away from there.
   const idea = !!item && drawnAsIdea(item);
   const need =
     item &&
-    needs.find(
-      (row) => row.projectId === p.id && row.itemId === item.id && !(idea && row.kind === "triage"),
-    );
-  // Several entries of one project are a single row there, which names none of them.
+    needs.find((row) => row.projectId === p.id && row.itemId === item.id && row.kind !== "triage");
   const asks: Asks | undefined = need
     ? { ...(asksWords[need.kind] ?? asksWords.other), open: () => openNeed(need) }
-    : entry?.waits === "owner" && !idea
-      ? {
-          ...asksWords.other,
-          open: () => answers.open(p.id, { entry: entry.item.id, label: "Open" }),
-        }
-      : undefined;
+    : undefined;
   return (
     <>
       <header className="panel-head">
@@ -385,6 +393,10 @@ function Content({
             <>
               {idea ? (
                 <IdeaMark />
+              ) : isBug(item) && !mark ? (
+                <span className="bug-mark">
+                  <Bug size={16} aria-hidden="true" /> {typeName(item, prefs.kinds)}
+                </span>
               ) : (
                 <span>{mark ?? <Mark rows={prefs.kinds} id={item.kindId ?? item.kind} />}</span>
               )}
@@ -449,7 +461,8 @@ function Content({
           />
         ) : (
           <FoldsOf.Provider value={`issue:${p.id}:${item.id}`}>
-            <h2 tabIndex={-1}>
+            {is && <WhatItIs is={is} id={panelId} />}
+            <h2 tabIndex={-1} aria-describedby={is && panelId}>
               <bdi>{item.title}</bdi>
             </h2>
             <IssueView

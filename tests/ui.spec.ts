@@ -1868,7 +1868,7 @@ test("owner accepts or drops what agents report and reorders the backlog without
   await expect(issue(page).locator(".suggestion-row")).toContainText("You dropped this.");
   await press("Put back");
   await expect(ticket).toContainText("Not sorted yet");
-  await press("Plan it");
+  await issue(page).getByRole("button", { name: "Accept", exact: true }).click();
   await expect(ticket).not.toContainText("Not sorted yet");
   await issueRow(page, "Drill jacks").click();
   await expect(issue(page)).toContainText("Normal");
@@ -3191,10 +3191,11 @@ test("notes dropped in the context folder wait on the Inbox as unverified handof
   await expect(row(page, "notes.txt")).toBeVisible();
   const detail = await openRow(page, "ideas.md");
   await expect(row(page, "ideas.md")).toBeFocused();
-  await expect(detail).toContainText("Hub doesn't know who wrote this note.");
+  await expect(detail).toContainText("Hub doesn't know who wrote it.");
   await moreAbout(page);
+  await expect(detail).toContainText("If you accept it, Hub makes a new issue from this note.");
   await expect(detail).toContainText(
-    "Accept makes a new issue from this note. Either way, the file moves to the folder “done”.",
+    "Whether you accept it or dismiss it, the file moves to the folder “done”.",
   );
   // What it says is text as it was written, and nothing of it is an element (W22).
   const note = detail.locator(".ip-scroll");
@@ -3211,7 +3212,7 @@ test("notes dropped in the context folder wait on the Inbox as unverified handof
   ).toBeVisible();
   await expect(row(page, "ideas.md")).toHaveCount(0);
   // The next one is open already.
-  await expect(title(page)).toHaveText("Note: notes.txt");
+  await expect(title(page)).toHaveText("notes.txt");
   await detail.getByRole("button", { name: "Dismiss", exact: true }).click();
   await expect(
     page

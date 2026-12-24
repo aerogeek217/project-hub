@@ -15,6 +15,7 @@ import { fellShort, noPulls, type PullsNext, pullsNotice } from "../../packages/
 import {
   checkVerdict,
   checkWords,
+  openPulls,
   pullAddress,
   pullWords,
   quotable,
@@ -72,6 +73,44 @@ type Props = {
   now: number;
 };
 
+/** Told whenever Hub has read pull requests, so that what is said of them elsewhere is as new. */
+const heard = new Set<() => void>();
+/**
+ * How many pull requests of some work are open, by what Hub read last (B139). It never asks
+ * GitHub, and is 0 where Hub doesn't know. Each work is asked for by itself, since an answer
+ * lists only a few.
+ */
+export function useOpenPulls(project: Project, items: readonly string[]) {
+  const [open, setOpen] = useState({ of: "", count: 0 });
+  const { id, revision } = project;
+  const asked = items.slice(0, 50).join();
+  useEffect(() => {
+    if (!pullsReady()) return;
+    let current = true;
+    const look = () =>
+      void Promise.all(
+        asked
+          .split(",")
+          .filter(Boolean)
+          .map((item) => readPulls({ type: "status", projectId: id, itemIds: [item] })),
+      ).then(
+        (all) => {
+          const count = new Set(all.flatMap(({ rows }) => openPulls(rows))).size;
+          if (current) setOpen({ of: asked, count });
+        },
+        () => {},
+      );
+    look();
+    heard.add(look);
+    return () => {
+      current = false;
+      heard.delete(look);
+    };
+  }, [id, revision, asked]);
+  // What was read for other work says nothing about this.
+  return open.of === asked ? open.count : 0;
+}
+
 /**
  * The pull requests of some work, with their state and checks (B67). It shows
  * what was last read at once, then reads what is not fresh, once each time the
@@ -124,7 +163,10 @@ function Block({ project, items, check, fold, now }: Props) {
     if (!alive.current) return;
     setBusy(false);
     setComing(false);
-    if (got) setResult(got);
+    if (got) {
+      setResult(got);
+      for (const look of heard) look();
+    }
     if (!asked) return;
     if (!got) say("Not updated. Hub couldn't read pull requests.");
     else if (fellShort(got)) say(`Not updated. ${pullsNotice(got)?.text ?? ""}`);

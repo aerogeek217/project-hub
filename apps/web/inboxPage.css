@@ -75,6 +75,7 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip .ip-head .soft{flex:none;min-height:34px;padding:0 9px}
 .ip .inbox-detail h2{padding:0;border:0;font-size:24px;font-weight:700;line-height:1.25;letter-spacing:-.3px;color:#16211d;overflow-wrap:anywhere;text-wrap:balance}
 
+.ip-body>.what-it-is+*{margin-top:-14px}
 .ip-body>h2+.ip-lead,.ip-body>h2+p{margin-top:-12px}
 .ip-lead .req-text{max-width:640px;font-size:16px}
 .ip .inbox-detail :is(h3,h4),.ip .req-section h3{margin:0;padding:0;border:0;font-size:14px;font-weight:600;line-height:1.4;letter-spacing:0;text-transform:none;color:#16211d}
@@ -186,8 +187,8 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip .ip-foot .actions>button{min-height:40px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:600}
 .ip .ip-foot .actions>button:not(.primary,.danger){border:1px solid #cbd4ce;background:white;color:#16211d}
 .ip .ip-foot .actions>button:not(.primary,.danger,:disabled,[aria-disabled=true]):hover{border-color:#8fa89c}
-.ip .ip-foot :is(.actions,footer)>.primary{min-height:40px;border-radius:8px;padding:0 18px;background:#1b6b55;color:white}
-.ip .ip-foot .actions>.primary:not(:disabled,[aria-disabled=true]):hover{background:#14513f}
+.ip .ip-foot :is(.actions,footer,.entry-suggested)>.primary{min-height:40px;border-radius:8px;padding:0 18px;background:#1b6b55;color:white}
+.ip .ip-foot :is(.actions,.entry-suggested)>.primary:not(:disabled,[aria-disabled=true]):hover{background:#14513f}
 .ip .ip-foot .actions>.primary:disabled{background:#dfe5e1;opacity:1;color:#5c6a63}
 .ip-stops{flex:none;max-width:calc(100% - 8px);margin:4px 4px 4px auto;line-height:20px;color:#55625c;overflow-wrap:anywhere}
 /* Beside the buttons where there is room for both, whatever is open above them. */
@@ -247,7 +248,7 @@ html:has(.answer) .ip-rows{padding-bottom:calc(var(--answers,92px) + 28px)}
 .ip-effort{grid-area:2/2/auto/-1;max-width:none;padding:0;text-align:left}
 .ip .ip-foot .actions{gap:8px}
 .ip .ip-foot .actions>button{padding:0 12px}
-.ip .ip-foot .actions>.primary{padding:0 14px}
+.ip .ip-foot :is(.actions,.entry-suggested)>.primary{padding:0 14px}
 .ip-plan-text{padding:14px 18px}
 .ip-facts>div{grid-template-columns:minmax(0,1fr);gap:0}
 .ip-after{border-right:0}
