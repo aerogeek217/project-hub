@@ -221,6 +221,43 @@ export function stints(p: Project, id: string, now: Date): Stint[] {
   return out;
 }
 
+/** By then every claim has run out, so it says how each hold ends if nobody writes any more. */
+const inTheEnd = new Date(8.64e15);
+const lastHolds = perProject(() => new Map<string, Stint | undefined>());
+/** The last hold on some work, worked out once for as long as the project stays as it is. */
+function lastHold(p: Project, { id }: Item) {
+  const holds = lastHolds(p);
+  if (!holds.has(id)) holds.set(id, stints(p, id, inTheEnd).at(-1));
+  return holds.get(id);
+}
+const theirs = (hold: Stint, { worker }: Item) =>
+  hold.worker?.kind === worker?.kind && hold.worker?.name === worker?.name;
+/** When a claim runs out, how long its worker had it, and in which session. */
+export type RanOut = { at: number; from: number; session: string | null };
+/**
+ * When the claim on work in Doing runs out with nobody saying why, or when it did. It goes by how
+ * the last hold ends and not by what the work says of its claim, since the next write by anybody
+ * takes that off. So a comment of the owner's makes nobody less silent, and work that was put back,
+ * handed over or given to somebody else has no claim that ran out.
+ */
+export function runsOut(p: Project, item: Item): RanOut | undefined {
+  if (item.stage !== "Doing" || !item.worker) return undefined;
+  const hold = lastHold(p, item);
+  if (hold?.ended?.how !== "lapsed" || !theirs(hold, item)) return undefined;
+  return { at: Date.parse(hold.ended.at), from: Date.parse(hold.from), session: hold.session };
+}
+/** The same once it has. */
+export function ranOut(p: Project, item: Item, now: number) {
+  const claim = runsOut(p, item);
+  return claim && claim.at <= now ? claim : undefined;
+}
+/** Whether whoever has the work in Doing put it back themselves, so that nobody works on it. */
+export function putBack(p: Project, item: Item) {
+  if (item.stage !== "Doing" || !item.worker) return false;
+  const hold = lastHold(p, item);
+  return hold?.ended?.how === "released" && theirs(hold, item);
+}
+
 /** Work that can be assigned, or follow: accepted, and neither an agent's step nor finished. */
 function assignable(item: Item | undefined, tasks: ReadonlySet<string>) {
   return (

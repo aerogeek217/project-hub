@@ -6,7 +6,7 @@ import type { CrewInput } from "../../packages/core/crew";
 
 const nobody: readonly never[] = [];
 /** The same value for as long as it says the same, since Hub answers with a new one each time. */
-function useSame<T>(value: T): T {
+export function useSame<T>(value: T): T {
   const held = useRef(value);
   if (held.current !== value && JSON.stringify(held.current) !== JSON.stringify(value))
     held.current = value;
@@ -19,7 +19,7 @@ function useSame<T>(value: T): T {
  */
 export function useCrew(
   projects: Project[] | undefined,
-  { crew, runs, grants }: AccessState,
+  { crew, runs, grants, pause: last }: AccessState,
   pending: readonly PendingRequest[],
   now: number,
 ): CrewInput {
@@ -30,11 +30,13 @@ export function useCrew(
     held: useSame(pending.map(({ agent, created }) => ({ agent, created }))),
   };
   const { told, held } = said;
+  const pause = useSame(last);
   return useMemo(
     () => ({
       ...{ projects: projects ?? [], told, held, runs: said.runs, grants: said.grants, now },
+      ...(pause ? { pause } : {}),
       today: new Date(now).setHours(0, 0, 0, 0),
     }),
-    [projects, told, held, said.runs, said.grants, now],
+    [projects, told, held, said.runs, said.grants, pause, now],
   );
 }

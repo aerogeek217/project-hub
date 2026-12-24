@@ -55,6 +55,26 @@ export function withReport(
 export function runStands(r: Run, now: number): RunState {
   return r.state === "running" && now - r.seen > runSilentMs ? "silent" : r.state;
 }
+/**
+ * Those that go on, those whose silence counts (`silentRuns`), and those that are over: they ended
+ * since then, or were last heard from since then and nobody waits for them any more.
+ */
+export function runsSince(
+  runs: readonly Run[],
+  silent: { has: (r: Run) => boolean },
+  since: number,
+  now: number,
+) {
+  const open = runs.filter((r) => !over(r));
+  const goes = (r: Run) => runStands(r, now) === "running";
+  return {
+    going: open.filter(goes),
+    silent: open.filter((r) => !goes(r) && silent.has(r)),
+    ended: runs.filter((r) =>
+      over(r) ? (r.ended ?? 0) >= since : !goes(r) && !silent.has(r) && r.seen >= since,
+    ),
+  };
+}
 /** The state in the owner's words. */
 export function runSays(r: Run, now: number): string {
   const stands = runStands(r, now);

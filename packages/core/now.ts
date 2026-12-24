@@ -4,6 +4,7 @@ import type { DroppedNote } from "../contracts/context";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
+import { ranOut } from "./assignments";
 import { type OwnerRow, ownerRows } from "./attention";
 import { picturesIn, sinceWords } from "./checks";
 import {
@@ -268,7 +269,8 @@ const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.
  * agent reviews it, such as a coordinator: then it is in review and waits on
  * nobody. An agent with a live claim is working
  * while it was heard from in the last 10 minutes and quiet after that; its
- * claim has lapsed once the lease ends with the item still in Doing. A person
+ * claim has lapsed once it runs out with the item still in Doing (`gone`, see
+ * `ranOut`). Work it put back or was given and hasn't claimed is in no such state. A person
  * in Doing holds it. An agent's own `task` in Review waits on nobody: it is
  * still the agent's work (B59). In an agent's review it has no state at all.
  * Work the owner holds is held whoever works on it, since a hold does not stop
@@ -281,6 +283,7 @@ export function workState(
   now: number,
   task = false,
   back = false,
+  gone = true,
 ): WorkState | null {
   if (item.stage === "Done" || item.suggestion === "dismissed") return null;
   // A hold on an agent task is the task's own: the owner's work above it is not held.
@@ -291,7 +294,7 @@ export function workState(
   if (task && inAgentReview(item)) return null;
   if (item.stage !== "Doing" && !(task && item.stage === "Review")) return null;
   if (item.worker?.kind === "Agent") {
-    if (!live(item, now)) return back ? "returned" : "lapsed";
+    if (!live(item, now)) return back ? "returned" : gone ? "lapsed" : null;
     const last = heard ? Date.parse(heard.at) : Number.NEGATIVE_INFINITY;
     return now - last < quietAfterMs ? "working" : "quiet";
   }
@@ -374,6 +377,7 @@ export function moving(
           now,
           f.agent.has(item.id),
           f.returned.has(item.id),
+          !!ranOut(p, item, now),
         ) as AgentState | null,
       }));
       const lead = statePriority

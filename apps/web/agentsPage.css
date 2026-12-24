@@ -4,12 +4,23 @@
 [data-state=waits]>.agents-dot{background:#e09a1a}
 [data-state=silent]>.agents-dot{border:2.5px solid #55625c;background:none}
 [data-state=working]>.agents-dot{background:#2b5fa8}
-.agents-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;min-width:0;font-size:13px;color:#55625c}
-.agents-name b{font-size:14px;color:#16211d}
+.agents-name{display:flex;align-items:baseline;gap:0 8px;height:20px;min-width:0;font-size:13px;white-space:nowrap;color:#55625c}
+.agents .agents-name b{display:block;text-wrap:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:#16211d}
+.agents-name :is(small,span){flex:none}
 .agents-name small{font-size:12px;color:#55625c}
 .agents [data-tone=wait]{font-weight:600;color:#8a4b00}
 .agents .agents-what{font-size:14px;line-height:20px;color:#16211d}
 .agents-what>span:last-child:not(:only-child,.project-dot){flex:none;font-size:12px;color:#55625c}
+/* What an agent says it is has an edge around it, and is cut before what Hub says of it. */
+.agents-about bdi{flex:0 1 auto}
+.agents-about .agents-model{flex-shrink:0;padding:0 5px;border:1px solid #d5ddd8;border-radius:4px;font-size:12px;line-height:16px}
+.agents-about .agents-model[data-long=true]{flex-shrink:1;min-width:66px}
+.agents-about .agents-model[data-long=true]~bdi{flex-shrink:0;max-width:calc(100% - 72px)}
+/* It has its place while there is nothing new. */
+.agents-newer{flex:none}
+.agents .agents-newer button{min-height:36px;padding:0 10px;border:1px solid #9db8ab;border-radius:8px;background:#eef6f1;font-size:13px;font-weight:500;color:#14513f;white-space:nowrap}
+.agents .agents-newer button:hover{background:#dfeee5}
+.agents-newer button[data-on=false]{visibility:hidden}
 
 /* What is open. */
 .agents .agents-body{gap:26px;max-width:860px;padding:24px 32px 32px}
@@ -57,6 +68,12 @@
 .agents .agents-give label{display:flex;align-items:center;gap:10px;width:auto;padding:0;border:0;background:none;font-size:14px;font-weight:600;color:#16211d}
 .agents .agents-give select{width:auto;min-width:0;max-width:240px;min-height:36px;padding:0 10px;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px}
 .agents-give .agents-rows>li{border-color:#dde5e0}
+.agents-ready{display:grid;flex:1;min-width:0}
+.agents-ready small{display:flex;align-items:center;gap:6px;min-width:0;padding-bottom:8px;font-size:12px;color:#55625c}
+.agents-ready small bdi{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agents-ready:has(small) .agents-work{padding-bottom:2px}
+.agents .agents-give [aria-disabled=true]{opacity:.55}
+.agents-by[data-given]:focus{outline:none}
 
 /* One agent. */
 .agents .agents-facts{display:flex;flex-wrap:wrap;gap:14px 40px;padding:14px 18px;border-radius:10px;background:#f1f5f2}
@@ -75,6 +92,7 @@
 .agents-log li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px}
 .agents-log time{white-space:nowrap;color:#55625c}
 .agents-log p{white-space:pre-wrap;overflow-wrap:anywhere}
+.agents-says{color:#55625c}
 .agents-tasks li{display:flex;gap:6px;padding:7px 0;border-bottom:1px solid #eaeeeb;font-size:13px;overflow-wrap:anywhere}
 .agents-tasks .agents-by{margin-left:auto}
 

@@ -18,6 +18,9 @@ export const text = (data: FormData, name: string) => String(data.get(name) ?? "
  */
 const kept = new Map<string, unknown>();
 export const isKept = (key: string) => kept.has(key);
+/** What `useKept` has for it, for whoever only looks. */
+export const keptAs = <T,>(key: string, initial: T) =>
+  kept.has(key) ? (kept.get(key) as T) : initial;
 /** Forgets a form and what goes with it: everything under its name. */
 export function forget(form: string) {
   for (const key of [...kept.keys()])
@@ -25,7 +28,7 @@ export function forget(form: string) {
 }
 /** State that is still there when the owner comes back. */
 export function useKept<T>(key: string, initial: T) {
-  const [value, set] = useState<T>(() => (kept.has(key) ? (kept.get(key) as T) : initial));
+  const [value, set] = useState<T>(() => keptAs(key, initial));
   const keep = useCallback(
     (next: T) => {
       if (next === undefined) kept.delete(key);

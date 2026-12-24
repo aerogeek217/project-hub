@@ -4,6 +4,7 @@ import type { Item } from "../../packages/contracts/work";
 import {
   type AgentRow,
   comesNext,
+  cutOff,
   finishedToday,
   type LastReport,
   lastOf,
@@ -12,15 +13,25 @@ import {
   standOf,
   whoIs,
 } from "../../packages/core/agentsPage";
-import { type CrewRow, type CrewWork, leadWords, modelWords } from "../../packages/core/crew";
+import { rowsShown } from "../../packages/core/agentsStill";
+import {
+  type CrewRow,
+  type CrewWork,
+  type Lapsed,
+  leadWords,
+  modelWords,
+  type Resting,
+} from "../../packages/core/crew";
 import { awaitingDecision } from "../../packages/core/focus";
 import type { SessionRow } from "../../packages/core/harness";
+import { agentName } from "../../packages/core/requests";
 import { rollupOf, rollupWords, tasksOf } from "../../packages/core/rollup";
 import { nameOf, sortedByAgents } from "../../packages/core/triagePage";
 import type { AgentsPageProps } from "./AgentsPage";
 import type { AgentWork } from "./agentWork";
 import { useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
+import { Named, Parts, Said } from "./Said";
 import { AgentWorkSwitch } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { age, agoFrom } from "./time";
@@ -37,8 +48,6 @@ export type PaneProps = AgentsPageProps & {
   openRow: (id: string, read?: boolean) => void;
 };
 
-/** Rows of a list before "Show all 9". */
-export const rowsShown = 5;
 export const key = (p: Project, { id }: Item) => nameOf(p, id);
 
 /** The heading of a part, with what the owner can do there. */
@@ -108,6 +117,29 @@ export function Rows<T>({
   );
 }
 
+/** What an agent wrote, in marks that nothing in it closes, so that it never reads as if Hub said it. */
+const Quote = ({ text }: { text: string }) => (
+  <bdi>
+    “<KeyText text={text.trim().replace(/[\u201c\u201d]/g, '"')} />”
+  </bdi>
+);
+/** What is said of some work beside its title, when there is something to say. */
+export function Beside({ parts }: { parts: ReactNode[] }) {
+  const said = parts.filter(Boolean);
+  return (
+    said.length > 0 && (
+      <span className="agents-by">
+        <Parts parts={said} />
+      </span>
+    )
+  );
+}
+/** That work was sent back, and that whoever has it can't open its project. */
+export const workNotes = ({ back, noAccess }: { back?: true; noAccess?: boolean }) => [
+  back && "Sent back",
+  noAccess && "no access",
+];
+
 /** What it is called and how it stands, with what the owner can do about it. */
 function Head({ row, now, children }: { row: AgentRow; now: number; children: ReactNode }) {
   return (
@@ -119,6 +151,7 @@ function Head({ row, now, children }: { row: AgentRow; now: number; children: Re
         <p data-tone={row.state === "waits" ? "wait" : undefined}>
           {row.says}
           {row.since !== undefined && ` · ${age(row.since, now)}`}
+          {row.noAccess && " · no access"}
         </p>
       </div>
       <div className="actions">{children}</div>
@@ -162,6 +195,21 @@ function AnswerNow({ answer, openInbox }: Pick<PaneProps, "openInbox"> & { answe
 }
 type Answer = { id: string; project: string | null } | undefined;
 
+const asked = { permission: "Your permission", question: "Your answer", other: undefined };
+/** What a session of a program waits for, and what it asks as it stands in the session. */
+function asksFact({ session }: SessionRow): Fact | undefined {
+  const { waitingReason, waitingText: text } = session;
+  const reason = waitingReason ? asked[waitingReason] : undefined;
+  if (!text) return reason === undefined ? undefined : ["Waits for", reason];
+  return [
+    "Waits for",
+    <>
+      {reason && `${reason}: `}
+      <Quote text={text} />
+    </>,
+  ];
+}
+
 /** What an agent said and did, the newest first. */
 function Log({ rows, now, of }: { rows: (Report | LastReport)[]; now: number; of?: ReactNode }) {
   if (!rows.length) return of ?? null;
@@ -176,7 +224,13 @@ function Log({ rows, now, of }: { rows: (Report | LastReport)[]; now: number; of
                 <KeyText text={row.key} />{" "}
               </>
             )}
-            <KeyText text={row.text} />
+            {row.says && (
+              <span className="agents-says">
+                <Named text={row.says} name={row.names} />
+                {row.quote && ": "}
+              </span>
+            )}
+            {row.quote && <Quote text={row.quote} />}
           </p>
         </li>
       ))}
@@ -198,7 +252,7 @@ export function AgentPane({
   all: readonly AgentRow[];
   answer: Answer;
 }) {
-  const { now, open, openRow, chosen, choice } = props;
+  const { now, open, openRow, chosen, choice, access } = props;
   const who = { name: agent.name, session: agent.session };
   const lead = agent.coordinator;
   const helpers = agent.coordinates.flatMap((id) => all.find((one) => one.id === id) ?? []);
@@ -207,14 +261,17 @@ export function AgentPane({
     agent: agent.name,
     session: row.mark ? agent.session : undefined,
   });
-  // What stopped without a word, and what it works on. Work that a question to the owner holds only
-  // waits, however long that takes. Of a silent agent both are the same.
-  const lapsed = agent.lapsed.filter(({ item }) => !awaitingDecision(item));
-  const works = agent.works
-    .filter(({ item }) => !lapsed.some((one) => one.item.id === item.id))
-    .map(({ project, item, key }) => ({ project, item, ...(key ? { key } : {}) }));
+  // What stopped, and what it works on. Work on hold only waits, as does what a question to the
+  // owner holds, however long that takes. Of an agent that has stopped both are the same.
+  const stopped = [...agent.lapsed, ...agent.rests.filter(({ why }) => why === "paused")];
+  const works = [...agent.works, ...agent.rests].filter(
+    ({ item }, i, all) =>
+      !stopped.some((one) => one.item.id === item.id) &&
+      all.findIndex((one) => one.item.id === item.id) === i,
+  );
   const next = comesNext(agent);
-  const shows = works.length + lapsed.length > 0;
+  const noAccess = (p: Project) => cutOff(access?.state.grants, agent.name, p.id);
+  const shows = works.length + stopped.length > 0;
   // What it still holds stands above, with who checks it.
   const finished = finishedToday([row]).filter(
     ({ item }) => !works.some((one) => one.item.id === item.id),
@@ -260,9 +317,10 @@ export function AgentPane({
           ],
           projectFact(row.project),
           !!row.mark && ["Session", row.mark, "Another agent has the same name"],
+          row.asks && asksFact(row.asks),
         ]}
       />
-      {shows && <Works {...props} who={who} works={works} lapsed={lapsed} mine={row.project?.id} />}
+      {shows && <Works {...props} {...{ who, works, stopped, noAccess }} mine={row.project?.id} />}
       {row.elsewhere > 0 && choice.size > 0 && (
         <LeftOutLine
           words={`${row.elsewhere} more of its issues in other projects`}
@@ -305,11 +363,14 @@ export function AgentPane({
                 <WorkLink work={one} at="agents-sorted" open={open} />
                 <p>
                   <b>{one.words}</b>
-                  {one.why && (
+                  {one.helper ? (
                     <>
-                      : <KeyText text={one.why} />
+                      . <Said text={one.helper} />{" "}
                     </>
+                  ) : (
+                    one.why && ": "
                   )}
+                  {one.why && <Quote text={one.why} />}
                 </p>
               </li>
             )}
@@ -325,6 +386,7 @@ export function AgentPane({
             {(work) => (
               <li key={work.item.id}>
                 <WorkLink work={work} at="agents-next" open={open} />
+                <Beside parts={workNotes({ ...work, noAccess: noAccess(work.project) })} />
               </li>
             )}
           </Rows>
@@ -350,11 +412,19 @@ export function AgentPane({
 /** Delivered work still waits for a look, and is only done once somebody closed it. */
 export const standsWords = (item: Item) => (item.stage === "Review" ? "In review" : "Done");
 
+/** What stopped, in a sentence. */
+function stoppedWords(one: Lapsed | Resting, now: number) {
+  const ago = agoFrom(one.at, now);
+  if ("why" in one) return `Its claim ran out ${ago}, while agents were paused.`;
+  return one.by === "claim" ? `Its claim ran out ${ago}.` : `Its run was last heard from ${ago}.`;
+}
+
 /** What it has in hand, each with its last few reports, and what it stopped on. */
 function Works({
   who,
   works,
-  lapsed,
+  stopped,
+  noAccess,
   mine,
   now,
   open,
@@ -364,19 +434,23 @@ function Works({
 }: PaneProps & {
   who: { name: string; session?: string | undefined };
   works: CrewWork[];
-  lapsed: (CrewWork & { at: number })[];
+  stopped: (Lapsed | Resting)[];
+  noAccess: (p: Project) => boolean;
   /** The project named above, which the work then needn't name. */
   mine: string | undefined;
 }) {
-  const all: (CrewWork & { at?: number })[] = [...works, ...lapsed];
-  const withTasks = all.some(({ project, item }) => tasksOf(project, item).length > 0);
+  const all = [
+    ...works.map((work) => ({ work, stop: undefined })),
+    ...stopped.map((stop) => ({ work: stop, stop })),
+  ];
+  const withTasks = all.some(({ work }) => tasksOf(work.project, work.item).length > 0);
   return (
     <Part
       title={works.length ? "Works on" : "Was working on"}
       beside={withTasks && <AgentWorkSwitch shown={agentWork} show={showAgentWork} />}
     >
-      {all.map((one) => {
-        const { project, item, at } = one;
+      {all.map(({ work: one, stop }) => {
+        const { project, item } = one;
         const tasks = tasksOf(project, item);
         const under = tasks.filter(
           (t) => t.stage !== "Done" && t.worker?.kind === "Agent" && t.worker.name === who.name,
@@ -387,6 +461,7 @@ function Works({
         const words = [
           project.id !== mine && project.title,
           rollupWords(rollupOf(project, item)),
+          noAccess(project) && "no access",
         ].filter(Boolean);
         return (
           <article key={item.id} className="agents-on">
@@ -400,15 +475,12 @@ function Works({
                 {says && <span data-tone={says.wait ? "wait" : undefined}>{says.text}</span>}
               </p>
             )}
-            {at !== undefined && (
+            {stop && (
               <p className="agents-lapsed">
-                <span>
-                  {item.lease
-                    ? `Its claim ran out ${agoFrom(at, now)}.`
-                    : `Its run was last heard from ${agoFrom(at, now)}.`}
-                </span>
-                {/* A hold refuses every claim, the owner's too (B60, B70). */}
-                {!item.hold && (
+                <span>{stoppedWords(stop, now)}</span>
+                {/* A hold refuses every claim, the owner's too (B60, B70), and a claim would bring
+                    what was delivered back to Doing. */}
+                {!item.hold && (item.stage === "Doing" || item.stage === "To do") && (
                   <button
                     type="button"
                     className="soft"
@@ -427,7 +499,11 @@ function Works({
                     <KeyText text={key(project, task)} /> <bdi>{task.title}</bdi>
                     <span className="agents-by">
                       {task.stage === "Doing" && task.worker ? (
-                        <bdi>{task.worker.name}</bdi>
+                        <bdi>
+                          {task.worker.kind === "Agent"
+                            ? agentName(task.worker.name)
+                            : task.worker.name}
+                        </bdi>
                       ) : (
                         task.stage
                       )}
@@ -456,13 +532,14 @@ function Last({ rows, now }: { rows: LastReport[]; now: number }) {
 /** A session of a program that no agent's name covers. Only its own window has more. */
 export function SessionPane({
   row,
-  session: { session, presence, harness },
+  session: from,
   answer,
   now,
   open,
   openInbox,
   openSettings,
 }: PaneProps & { row: AgentRow; session: SessionRow; answer: Answer }) {
+  const { session, presence, harness } = from;
   const [work] = row.works;
   return (
     <>
@@ -482,7 +559,7 @@ export function SessionPane({
           ["Session in", <bdi key="program">{harness}</bdi>],
           !!session.machine && ["Computer", <bdi key="machine">{session.machine}</bdi>],
           projectFact(row.project),
-          !!session.waitingReason && ["Waits for", <bdi key="wait">{session.waitingReason}</bdi>],
+          asksFact(from),
         ]}
       />
       {work && (
@@ -508,7 +585,7 @@ export function GonePane({
   now,
 }: PaneProps & { id: string; was: AgentRow | undefined }) {
   const who = whoIs(id);
-  const name = was?.id === id ? was.name : who?.name;
+  const name = who ? agentName(who.name) : was?.id === id ? was.name : undefined;
   const session = !who;
   return (
     <>

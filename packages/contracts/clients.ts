@@ -473,6 +473,8 @@ export type Activity = {
     | "Expired"
     | "Paused";
 };
+/** When the owner paused all agents, and when they let them go on. */
+export type AgentPause = { from: number; to?: number };
 export type AccessState = {
   grants: SessionInfo[];
   events: Activity[];
@@ -482,6 +484,8 @@ export type AccessState = {
   runtime?: string;
   /** Agents may read but not write until the owner resumes. */
   paused?: boolean;
+  /** When the last pause began, and when it ended once it has. Only for as long as Hub runs. */
+  pause?: AgentPause;
   /** Agent runs, the newest first, as whatever started them reported them (B116). */
   runs?: Run[];
   /** What the owner switched on for working with agents (B117, B118). */

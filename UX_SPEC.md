@@ -301,23 +301,29 @@ Agents (B131) says who works on what, who is stuck, what comes next and what is 
 
 **The list** scrolls by itself. Its head counts the agents and those that are stuck. **Overview** comes first, then Stuck, Working and Idle, each with a count. The other order, By coordinator, puts each team together, then those the owner coordinates.
 
-- A row has the name, the state in a word, since when, what it works on with the project's color, its model and who coordinates it. "Waits for you" is amber. An agent whose claim ran out or whose run went quiet reads "Silent", without amber, and is stuck too. A model nobody named reads "model not said".
-- An agent is a name and a session, so two sessions of one name are two rows, told apart by the start of the session. An app that may connect has a row while Hub has heard from it in the last hours, or while there is work under its name. A session of a program that works or waits, and that no agent's name, session or work covers, has a row of its own.
-- While the focus or the pointer is in the list, its rows stay where they are and only say what is so now. What is new stands at the end, under New. The list is sorted again once the owner leaves it.
+- A row has the name, the state in a word, since when, what it works on with the project's color, its model and who coordinates it. Each is one line, cut where there is no room, so every row is as high. The model is the agent's own word: it has an edge around it and is cut first. A model nobody named reads "model not said".
+- "Waits for you" is amber. An agent whose claim ran out or whose run went quiet reads "Silent", without amber, and is stuck too. It stays so whoever writes on that work, until it is somebody else's, on hold, put back or done, or until the agent writes again after its run went quiet.
+- What the owner did makes nobody stuck. When a claim ran out while agents were paused the agent reads "Paused", and it has its usual half hour after the pause. Work on hold reads "On hold". Both are in Idle.
+- An agent that has work and may not connect to its project says "no access" there.
+- An agent is a name and a session, so two sessions of one name are two rows, told apart by the start of the session. An app that may connect has a row while Hub has heard from it in the last hours, or while there is work under its name. One that Hub knew only by its name goes on in the same row once it has a session. A session of a program belongs to the agent whose session, name or work it has, also when the claim on that work has run out, and makes it work or wait. One that no agent covers has a row of its own.
+- An agent that is called what the owner is called, such as "You", reads "You (agent)" everywhere here.
 - With projects chosen it shows who has something in them. A line counts the others and says how many of those wait for the owner. An agent that also works elsewhere says how much.
+
+**Nothing moves while the owner is in the page,** in the list or the Overview, by the rule of the big picture: it is current again when they leave, after a minute without any input, after something they did, and with **"Changed since. Show"**. That has its own place beside the order, and above the Overview on a narrow page. The rows of the list still say at once how each agent stands. One agent's page is always current, and what the owner does goes by how things are now.
 
 **The Overview** has Pause all agents, which is also in the palette. It stays pressed while it holds, with a line that says what agents can still do. Then come:
 
 - **The open work session** of each project, with its end, how many of its issues are done, and Extend, Pause and Finish.
-- **Comes next** and **Finished today,** each work with its agent. Finished is what was delivered or closed. When nothing comes next, a line says why. **Give out work…** opens the work that is free, with the agent it goes to. An agent that may only read isn't offered. Hub never starts an agent.
-- One line each, which opens in its place: **Decided by agents this week,** with Put back, **Closed without your check,** with what Hub picked for a spot check first, and **Runs** (ADR 0065). A line with nothing in it isn't there.
+- **Comes next** and **Finished today,** each work with its agent. What was sent back says so. Finished is what was delivered or closed. When nothing comes next, a line says why.
+- **Give out work…** opens the work that is free, each with its project, and the agent it goes to. An agent that may only read isn't offered. While it is open every row stays: one that was given or taken says to whom, with the focus on it, so a second press gives nothing else. When the agent that was picked has gone the list says so, and nobody is picked. Hub never starts an agent.
+- One line each, which opens in its place: **Decided by agents this week,** with Put back, **Closed without your check,** with what Hub picked for a spot check first, and **Runs** (ADR 0065), which counts those that go and those that are silent. A silent run doesn't count when its work is done, put away, on hold or somebody else's, or when its agent has written since. A line with nothing in it isn't there.
 - Agent access, Agent sessions and Session sources, which are settings, each a page of its own with Back.
 
-**One agent** has its name and state, **Answer now** when it waits for the owner, which opens that row in the Inbox, and **Messages**. A quiet box names the model, who coordinates it, which leads to that agent, and the project. Then, when there is something in them:
+**One agent** has its name and state, **Answer now** when it waits for the owner, which opens that row in the Inbox, and **Messages**. A quiet box names the model, who coordinates it, which leads to that agent, the project, and what a program that waits asks. Then, when there is something in them:
 
-- **Works on,** each work with where it stands and the last five things the agent said or others did with it. Its claims, reports, questions and deliveries are told in a sentence. An agent's text is only ever text, and a key in it opens that issue.
-- **Was working on** says when the claim ran out, with **Take over,** which claims the work for the owner. If the agent holds it again by then, a line says until when. The issue panel has the same button.
-- **Coordinates,** each helper with its state. **Sorted today,** what became of each idea and bug, and why. **Comes next,** which is always there, and **Finished today**.
+- **Works on,** each work with where it stands and the last five things the agent said or others did with it. Its claims, questions and deliveries are told in a sentence of Hub's, in gray. What somebody wrote stands after it in quotation marks. It is only ever text, and a key in it opens that issue.
+- **Was working on** has each issue once, and says whether a claim ran out or a run went quiet, and when. **Take over** claims the work for the owner if it is still as they saw it. Else nothing is written, and a line says who holds it now and until when, or that it was sent to review, is done or went to somebody else. The issue panel has the same button.
+- **Coordinates,** each helper with its state. **Sorted today,** what became of each idea and bug, and why, in its own words. **Comes next,** which is always there, and **Finished today**.
 
 An agent with nothing in hand shows what it did last. One that is gone from the list while its page is open says so, with the same. Hub can't pause one agent, so nothing offers it.
 

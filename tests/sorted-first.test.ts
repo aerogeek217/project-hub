@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { feedNow } from "../packages/core/feed";
 import { ideaList } from "../packages/core/ideas";
@@ -352,6 +352,36 @@ test("what a coordinator sorted, in a time span, each once and with why", () => 
   d.decide(merged, { outcome: "back" }, -4, "");
   const [after] = sortedByAgents(d.projects(), { from: ms(-41), to: ms(-39.5) });
   expect(after).toMatchObject({ what: "merge", undone: true });
+});
+
+test("what was sorted is looked for once in a project, and only its own dates are read (B131)", () => {
+  const d = new TriageDesk(at);
+  const target = d.issue("Quiet the power supply");
+  d.decide(d.bug("Hum"), { outcome: "merge", into: target, note: "The same coil" }, -40);
+  let read = 0;
+  const history = new Proxy(d.p.history, {
+    get(entries, name) {
+      if (typeof name === "string" && /^\d+$/.test(name)) read++;
+      return Reflect.get(entries, name);
+    },
+  });
+  const p = { ...d.p, id: "read-once", history };
+  const dates = vi.spyOn(Date, "parse");
+  try {
+    const first = sortedByAgents([p], { from: 0, agent: "Coordinator" });
+    expect(first).toHaveLength(1);
+    expect(dates.mock.calls.filter(([text]) => text === first[0]?.at)).toHaveLength(1);
+    read = 0;
+    dates.mockClear();
+    expect(sortedByAgents([p], { from: 0, agent: "Coordinator" })).toEqual(first);
+    expect(sortedByAgents([p], { from: at.getTime() })).toEqual([]);
+    expect([read, dates.mock.calls.length]).toEqual([0, 0]);
+    // A new load of the same project isn't read again either, and is the one that it names.
+    const again = { ...p };
+    expect(sortedByAgents([again], { from: 0 })[0]?.project).toBe(again);
+  } finally {
+    dates.mockRestore();
+  }
 });
 
 /* An idea becomes an epic */

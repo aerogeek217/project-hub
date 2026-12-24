@@ -8,7 +8,7 @@ import { landed } from "./blockers";
 import { forNextUp, nextUpLimit } from "./focus";
 import { picturesOn, pictureWords } from "./images";
 import { itemKeys } from "./keys";
-import { listed, quoted } from "./requests";
+import { agentName, listed, quoted } from "./requests";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
@@ -257,7 +257,7 @@ export function fromWords({
   who = "an agent",
 }: Pick<EntryRow, "mine" | "origin" | "who">) {
   if (mine) return origin === "idea" ? "Your idea" : "Reported by you";
-  return `${origin === "idea" ? "Idea from" : "Reported by"} ${who}`;
+  return `${origin === "idea" ? "Idea from" : "Reported by"} ${agentName(who)}`;
 }
 /**
  * Whom it waits for and why, where the owner may wonder. `by` is the agent that is named in it.
@@ -1002,7 +1002,7 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
   const { outcome, into, under, note, at, doneBy } = answer;
   const turned = from?.kind !== "Epic" && items.get(id)?.kind === "Epic" ? " as an epic" : "";
   if (hubKept(answer)) return { words: `${triageWords.sorted}.`, at, outcome };
-  const by = byAgent(answer.by) ? (answer.by.agent ?? "An agent") : undefined;
+  const by = byAgent(answer.by) ? agentName(answer.by.agent ?? "An agent") : undefined;
   const who = by ?? "You";
   const withdrew =
     outcome === "drop" && decidedByAgents(p, 0).some((d) => d.id === id && d.withdrew);
@@ -1072,7 +1072,7 @@ export function decidedRows(projects: readonly Project[], now: Date): DecidedRow
       // unless they put it away themselves.
       if (away && !byAgent(away.by)) return [];
       const { at } = away ?? said;
-      const putAway = away && (away.by.agent ?? "An agent");
+      const putAway = away && agentName(away.by.agent ?? "An agent");
       const by = trailOf(project, id)?.by;
       const who = by?.agent;
       const why = away ? undefined : backWhy(project, item, now);
@@ -1089,7 +1089,7 @@ export function decidedRows(projects: readonly Project[], now: Date): DecidedRow
           ...(who ? { who } : {}),
           said: away
             ? {
-                ...(away.by.agent ? { by: away.by.agent } : {}),
+                ...(putAway && away.by.agent ? { by: putAway } : {}),
                 words: `${putAway} put this away after it was accepted.`,
                 at,
                 outcome: "accept",
@@ -1120,6 +1120,8 @@ export type SortedRow = {
   /** The agent, and the reason it gave. */
   by: string;
   why: string;
+  /** That a helper of the agent's reported it, which only the agent says. */
+  helper?: string;
   at: string;
   /** "Passed on to you", "Merged into SY-3", "Parked" or "Dropped". */
   words: string;
@@ -1128,6 +1130,54 @@ export type SortedRow = {
   /** Somebody has put it back or answered it another way since. */
   undone?: true;
 };
+/** One such thing, and when, before anybody asks for a time or an agent. */
+type Sorting = { time: number; by: string; session: string | undefined; row: SortedRow };
+/**
+ * All of them in a project, the oldest first. A long history has few, so only they are looked at
+ * closely, once for as long as the project stays as it is.
+ */
+const sortings = perProject((project): readonly Sorting[] => {
+  const keys = itemKeys(project);
+  const { items } = workspace(project);
+  const rows: Sorting[] = [];
+  for (const { work, at, actor, agent: by = "An agent", session, revision } of project.history) {
+    if (work?.type !== "triage" || !work.triage || actor !== "Agent") continue;
+    const { outcome, into, advice, left } = work.triage;
+    const { id } = work.item;
+    const item = items.get(id);
+    const what = left ? "passed" : advice ? undefined : outcome;
+    if (!item || !what || what === "accept" || what === "back") continue;
+    const trail = trailOf(project, id);
+    const itsOwn = sameAgent(trail?.by, { agent: by, ...(session ? { session } : {}) });
+    if (what === "drop" && itsOwn && work.doneBy === undefined) continue;
+    const name = into?.type === "item" ? nameOf(project, into.id) : undefined;
+    const key = keys.get(id);
+    const helper = what === "passed" ? undefined : reportedByWords(work.doneBy);
+    const row: SortedRow = {
+      id: triageId(project, id),
+      project,
+      item,
+      ...(key ? { key } : {}),
+      title: item.title,
+      origin: originOf(item),
+      what,
+      ...(name ? { into: name } : {}),
+      by,
+      why: work.note ?? "",
+      ...(helper ? { helper } : {}),
+      at,
+      words: what === "passed" ? "Passed on to you" : `${did[what]}${name ? ` into ${name}` : ""}`,
+      ...(what === "passed"
+        ? {}
+        : {
+            answer: revision,
+            ...(trail?.answer?.revision === revision ? {} : { undone: true as const }),
+          }),
+    };
+    rows.push({ time: Date.parse(at), by, session, row });
+  }
+  return rows;
+});
 /**
  * What agents did with reports and ideas in a time span, the newest first, for the page of a
  * coordinator (B129, W23): each entry once, with the last such thing. `agent` is for one of them,
@@ -1144,47 +1194,12 @@ export function sortedByAgents(
   }: { from: number; to?: number; agent?: string; session?: string | undefined },
 ): SortedRow[] {
   const rows = projects.flatMap((project) => {
-    const keys = itemKeys(project);
-    const { items } = workspace(project);
     const last = new Map<string, SortedRow>();
-    for (const { work, at, actor, agent: by = "An agent", session, revision } of project.history) {
-      const time = Date.parse(at);
-      if (work?.type !== "triage" || !work.triage || actor !== "Agent") continue;
+    for (const { time, by, session, row } of sortings(project)) {
       if (time < from || time >= to || (agent !== undefined && by !== agent)) continue;
       if (own !== undefined && session !== own) continue;
-      const { outcome, into, advice, left } = work.triage;
-      const { id } = work.item;
-      const item = items.get(id);
-      const what = left ? "passed" : advice ? undefined : outcome;
-      if (!item || !what || what === "accept" || what === "back") continue;
-      const trail = trailOf(project, id);
-      const itsOwn = sameAgent(trail?.by, { agent: by, ...(session ? { session } : {}) });
-      if (what === "drop" && itsOwn && work.doneBy === undefined) continue;
-      const name = into?.type === "item" ? nameOf(project, into.id) : undefined;
-      const key = keys.get(id);
-      last.set(id, {
-        id: triageId(project, id),
-        project,
-        item,
-        ...(key ? { key } : {}),
-        title: item.title,
-        origin: originOf(item),
-        what,
-        ...(name ? { into: name } : {}),
-        by,
-        why: [what !== "passed" && reportedByWords(work.doneBy), work.note]
-          .filter(Boolean)
-          .join("\n\n"),
-        at,
-        words:
-          what === "passed" ? "Passed on to you" : `${did[what]}${name ? ` into ${name}` : ""}`,
-        ...(what === "passed"
-          ? {}
-          : {
-              answer: revision,
-              ...(trail?.answer?.revision === revision ? {} : { undone: true as const }),
-            }),
-      });
+      // The project can have been loaded anew since, and is the same.
+      last.set(row.item.id, { ...row, project });
     }
     return [...last.values()];
   });

@@ -28,6 +28,17 @@ const sizes = [
 const narrowSize = { width: 360, height: 740 };
 /** Once an agent has written, the page reads it by itself. */
 const soon = { timeout: 15_000 };
+/** What says that the page is held as it was, and shows it as it is. */
+const newer = (page: Page) =>
+  view(page).getByRole("button", { name: "Changed since. Show", includeHidden: true });
+/** The pointer and the focus go to the menu, so the owner is in the page no more. */
+async function leave(page: Page) {
+  await entry(page, "Agents").focus();
+  await entry(page, "Agents").hover();
+}
+/** What the page wrote, in any project. */
+const wrote = ({ synth, notes, pad, orbit }: Awaited<ReturnType<typeof openAgents>>) =>
+  [synth, notes, pad, orbit].flatMap((d) => d.sent);
 const press = (page: Page, name: string | RegExp) =>
   view(page)
     .getByRole("button", { name, exact: typeof name === "string" })
@@ -74,12 +85,12 @@ for (const size of sizes)
     await expect(groups(page)).toHaveText(["Stuck · 3", "Working · 3"]);
     await expect(agents(page)).toHaveText([
       "Overview",
-      "Fixer Waits for you FN-1 Keep the opening question I typed Sonnet 5.6 · coordinated by Lead 40 min",
-      "Builder Waits for you PS-1 Add the first filter Opus 5.6 · coordinated by Planner 5 min",
-      "Scout Silent FN-2 Show the inbox first Haiku 5.5 · coordinated by Lead 50 min",
-      "Planner Working MP-1 Plan the second key layer Opus 5.6 · coordinates Builder 25 min",
+      "Fixer Waits for you FN-1 Keep the opening question I typed Sonnet 5.6 coordinated by Lead 40 min",
+      "Builder Waits for you PS-1 Add the first filter Opus 5.6 coordinated by Planner 5 min",
+      "Scout Silent FN-2 Show the inbox first Haiku 5.5 coordinated by Lead 50 min",
+      "Planner Working MP-1 Plan the second key layer Opus 5.6 coordinates Builder 25 min",
       "Tester Working OS-1 Slow time down model not said · coordinated by you 18 min",
-      "Lead Working FN-4 Say what changed since last week Opus 5.6 · coordinates Fixer and Scout 12 min",
+      "Lead Working FN-4 Say what changed since last week Opus 5.6 coordinates Fixer and Scout 12 min",
     ]);
     // Amber is only for what waits for the owner.
     expect(await amber(page)).toEqual(["Waits for you", "Waits for you"]);
@@ -182,9 +193,9 @@ test("one agent's page says what it is, what it works on with its reports, and w
   const works = part(page, "Works on");
   await expect(works.getByRole("button", { name: "PS-1 Add the first filter" })).toBeVisible();
   await expect(works.locator(".agents-log p")).toHaveText([
-    "Asked you: Which filter comes first?",
-    "Measured the noise, see PS-2",
-    "Read how two other synths do it.",
+    "Asked you: “Which filter comes first?”",
+    "“Measured the noise, see PS-2”",
+    "“Read how two other synths do it.”",
     "Took it",
     "Planner gave it to Builder",
   ]);
@@ -215,9 +226,9 @@ test("one agent's page says what it is, what it works on with its reports, and w
     "Builder PS-1 Add the first filterWaits for you",
   ]);
   await expect(part(page, "Sorted today").getByRole("listitem")).toHaveText([
-    /Play it from a phone\s*Dropped: Nobody asked for it\./,
-    /A second filter for thin, high sounds.*: Worth keeping, but not needed yet\./,
-    /The first note clicks\s*Merged into PS-3: The same click\./,
+    /Play it from a phone\s*Dropped: “Nobody asked for it\.”/,
+    /A second filter for thin, high sounds.*: “Worth keeping, but not needed yet\.”/,
+    /The first note clicks\s*Merged into PS-3: “The same click\.”/,
   ]);
   await expect(part(page, "Comes next")).toContainText(
     "Nothing yet. It takes the top of the backlog.",
@@ -281,7 +292,7 @@ test("Answer now opens the question in the Inbox, and Back leads to the agent ag
   await expect(agent(page, /^Fixer/)).toContainText("Waits for you");
   await openAgent(page, "Builder");
   await expect(part(page, "Works on").locator(".agents-log p").first()).toHaveText(
-    "You answered: Band-pass",
+    "You answered: “Band-pass”",
   );
   await expect(pane(page).getByRole("button", { name: "Answer now" })).toHaveCount(0);
   // Messages are one press away.
@@ -289,11 +300,12 @@ test("Answer now opens the question in the Inbox, and Back leads to the agent ag
   await expect(entry(page, "Messages")).toHaveAttribute("aria-current", "page");
 });
 
-test("what agents write swaps nothing that is open, and the list is sorted once the owner leaves it (W21)", async ({
+test("the page stays as it is while the owner is in it, and is current again once they leave (W21)", async ({
   page,
 }) => {
   const hub = await openAgents(page);
   await openAgent(page, "Tester");
+  await expect(newer(page)).toBeHidden();
   // The pointer rests in the list, on the row they pressed.
   const place = await agent(page, /^Tester/).boundingBox();
   const top = async () => {
@@ -304,23 +316,127 @@ test("what agents write swaps nothing that is open, and the list is sorted once 
   hub.orbit.asks(hub.ids.speed, "Tester", 0, "How slow?");
   hub.connect("Newcomer");
   hub.changed();
+  // It says at once how each of them stands, where they are.
   await expect(agent(page, /^Tester/)).toContainText("Waits for you", soon);
-  await expect(count(page)).toHaveText("7 agents, 4 stuck");
-  await expect(groups(page)).toHaveText(["Stuck · 3", "Working · 3", "New · 1"]);
+  await expect(count(page)).toHaveText("7 agents, 4 stuck", soon);
+  await expect(groups(page)).toHaveText(["Stuck · 3", "Working · 3"]);
   expect(await agent(page, /^Tester/).boundingBox()).toEqual(place);
   await expect(agent(page, /^Tester/)).toBeFocused();
   await expect(title(page)).toHaveText("Tester");
   expect(await top()).toEqual(head);
-  await expect(part(page, "Works on")).toContainText("Asked you: How slow?");
+  await expect(part(page, "Works on")).toContainText("Asked you: “How slow?”");
+  await expect(newer(page)).toBeVisible();
 
-  // They go to read what is open, and the list says who is stuck now.
+  // Reading what is open they are in the page as well.
   await title(page).click();
-  await title(page).focus();
   await page.mouse.move(1200, 600);
+  await expect(groups(page)).toHaveText(["Stuck · 3", "Working · 3"]);
+  // They ask for it, and the focus stays in the page.
+  await newer(page).click();
   await expect(groups(page)).toHaveText(["Stuck · 4", "Working · 2", "Idle · 1"]);
-  await expect(title(page)).toHaveText("Tester");
+  await expect(newer(page)).toBeHidden();
   await expect(title(page)).toBeFocused();
+  await expect(title(page)).toHaveText("Tester");
   await expect(agent(page, /^Tester/)).toHaveAttribute("aria-current", "true");
+
+  // It is sorted by itself once they leave.
+  hub.pad.asks(hub.ids.layer, "Planner", 0, "Which keys?");
+  hub.changed();
+  await expect(newer(page)).toBeVisible(soon);
+  await expect(groups(page)).toHaveText(["Stuck · 4", "Working · 2", "Idle · 1"]);
+  await leave(page);
+  await expect(groups(page)).toHaveText(["Stuck · 5", "Working · 1", "Idle · 1"]);
+  await expect(newer(page)).toBeHidden();
+  await expect(title(page)).toHaveText("Tester");
+
+  // Back in it, a minute without a move is as good as leaving.
+  await title(page).click();
+  hub.notes.asks(hub.ids.draft, "Lead", 0, "Since when?");
+  hub.changed();
+  await expect(newer(page)).toBeVisible(soon);
+  await expect(groups(page).first()).toHaveText("Stuck · 5");
+  await page.clock.runFor(61_000);
+  await expect(groups(page).first()).toHaveText("Stuck · 6");
+  await expect(newer(page)).toBeHidden();
+});
+
+test("nothing in the Overview moves under the owner's hand, until they do something themselves (W21, H27)", async ({
+  page,
+}) => {
+  const hub = await openAgents(page, {
+    before: ({ orbit, pad, synth, ids }) => {
+      orbit.give(orbit.issue("Light the sun"), "Tester", -30);
+      pad.give(pad.issue("Print the keycaps"), "Planner", -30);
+      synth.session(-10, 60, [[ids.noise, "Tester"]]);
+    },
+  });
+  const next = part(page, "Comes next").getByRole("listitem");
+  const read = await next.allTextContents();
+  expect(read[2]).toContain("Print the keycaps");
+  await next.nth(2).getByRole("button").hover();
+  const place = await next.nth(2).boundingBox();
+  // By how they are stuck Tester would come first now.
+  hub.orbit.asks(hub.ids.speed, "Tester", 0, "How slow?");
+  hub.changed();
+  await expect(count(page)).toHaveText("6 agents, 4 stuck", soon);
+  await expect(newer(page)).toBeVisible();
+  expect(await next.allTextContents()).toEqual(read);
+  expect(await next.nth(2).boundingBox()).toEqual(place);
+  const session = pane(page).locator(".agents-session");
+  await expect(session).toBeVisible();
+  // What they do themselves shows at once, with all that is new.
+  await session.getByRole("button", { name: "Pause the work session" }).click();
+  await expect(session).toContainText("paused");
+  await expect(newer(page)).toBeHidden();
+  expect(read[3]).toContain("Measure the noise");
+  await expect(next.nth(2)).toContainText("Measure the noise");
+});
+
+test("a work session whose time is over leaves the Overview once the owner does (PH-5, W21)", async ({
+  page,
+}) => {
+  await openAgents(page, {
+    before: ({ synth, ids }) => synth.session(-10, 11, [[ids.noise, "Tester"]]),
+  });
+  const session = pane(page).locator(".agents-session");
+  await expect(session).toBeVisible();
+  await page.clock.runFor(40_000);
+  await title(page).hover();
+  await page.clock.runFor(40_000);
+  await expect(newer(page)).toBeVisible();
+  await expect(session).toBeVisible();
+  await leave(page);
+  await expect(session).toHaveCount(0);
+});
+
+test("on a narrow page the list and the Overview each say that something is new (W21)", async ({
+  page,
+}) => {
+  const hub = await openAgents(page, { size: narrowSize });
+  await order(page).focus();
+  hub.orbit.asks(hub.ids.speed, "Tester", 0, "How slow?");
+  hub.changed();
+  await expect(newer(page)).toBeVisible(soon);
+  await expect(groups(page)).toHaveText(["Stuck · 3", "Working · 3"]);
+  expect(await fits(page)).toEqual([]);
+  await newer(page).click();
+  await expect(groups(page)).toHaveText(["Stuck · 4", "Working · 2"]);
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await openAgent(page, "Overview");
+  await expect(newer(page)).toBeHidden();
+  const next = part(page, "Comes next").getByRole("listitem");
+  await expect(next).toHaveCount(3);
+  hub.synth.give(hub.ids.noise, "Tester", 0, "Planner");
+  hub.changed();
+  await expect(newer(page)).toBeVisible(soon);
+  await expect(next).toHaveCount(3);
+  await newer(page).click();
+  await expect(next).toHaveCount(4);
+  await expect(title(page)).toBeFocused();
+  // One agent's page is as it is now, so it has nothing to show.
+  await page.keyboard.press("Escape");
+  await openAgent(page, "Tester");
+  await expect(newer(page)).toHaveCount(0);
 });
 
 test("the keys move in the list, reach the pane and come back, as in the Inbox (W19, W21)", async ({
@@ -443,10 +559,10 @@ test("an agent that isn't in the list any more says so, and what it did last (H2
   await expect(pane(page)).toContainText("This agent isn't in the list any more.", soon);
   await expect(title(page)).toHaveText("Helper");
   await expect(part(page, "Did last")).toContainText("OS-3 Took it");
-  await page.mouse.move(1200, 600);
-  await title(page).focus();
+  await leave(page);
   await expect(agent(page, /^Helper/)).toHaveCount(0);
   // The keys lead back into the list.
+  await title(page).focus();
   await page.keyboard.press("j");
   await expect(title(page)).toHaveText("Overview");
 });
@@ -455,7 +571,10 @@ test("a program's session that no agent covers is a row of its own (H27)", async
   await openAgents(page, {
     before: (hub) => {
       hub.sessions.push(
-        { id: "claude-code:1", name: "Sketch", status: "needs-you", waitingReason: "permission" },
+        {
+          ...{ id: "claude-code:1", name: "Sketch", status: "needs-you" },
+          ...{ waitingReason: "permission", waitingText: "Run the tests?" },
+        },
         { id: "claude-code:2", name: "Tester", status: "working" },
       );
     },
@@ -465,6 +584,9 @@ test("a program's session that no agent covers is a row of its own (H27)", async
   await expect(agent(page, /^Tester/)).toHaveCount(1);
   await openAgent(page, "Sketch");
   await expect(pane(page)).toContainText("Hub can't tell which agent this is.");
+  await expect(pane(page).locator(".agents-facts")).toContainText(
+    "Waits forYour permission: “Run the tests?”",
+  );
   await pane(page).getByRole("button", { name: "Answer now" }).click();
   await expect(inboxTitle(page)).toHaveText("Sketch");
   await press(page, "Back");
@@ -490,7 +612,12 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
   await give.click();
   const box = pane(page).locator(".agents-give");
   // What waits for other work, or has somebody already, isn't there. What is for now comes first.
-  const free = [/^PS-2 Measure the noise/, /^PS-9 Print the manual/, /^PS-5 Tint the case/];
+  // Each says its project.
+  const free = [
+    /^PS-2 Measure the noise\s*Pocket Synth/,
+    /^PS-9 Print the manual\s*Pocket Synth/,
+    /^PS-5 Tint the case\s*Pocket Synth/,
+  ];
   await expect(box.getByRole("listitem")).toHaveText(free);
   // An agent that may only read is never offered.
   await expect(box.getByRole("combobox").getByRole("option")).toHaveText([
@@ -502,8 +629,10 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
   await expect(did(page)).toContainText(
     /Gave PS-\d+ to Tester\. It takes it up when it next asks Hub for work\./,
   );
-  await expect(manual).toHaveCount(0);
-  // Only who has it changed, and the focus goes on to the next one.
+  // Its row stays and says so, with the focus on it. Only who has it changed.
+  await expect(manual).toContainText("Given to Tester");
+  await expect(manual.getByRole("button", { name: /^Give/ })).toHaveCount(0);
+  await expect(manual.locator("[data-given]")).toBeFocused();
   expect(hub.synth.sent).toMatchObject([
     {
       type: "edit",
@@ -515,20 +644,103 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
       },
     },
   ]);
-  await expect(box.getByRole("button", { name: "Give PS-5" })).toBeFocused();
   await expect(part(page, "Comes next").locator(".agents-rows").last()).toContainText(
     "Print the manualTester",
   );
   // One that somebody took meanwhile stays theirs.
   hub.synth.takes(hub.ids.noise, "Scout", 1);
-  await box
-    .getByRole("listitem")
-    .filter({ hasText: "Measure the noise" })
-    .getByRole("button", { name: /^Give/ })
-    .click();
+  const { revision } = hub.synth.p;
+  const noise = box.getByRole("listitem").filter({ hasText: "Measure the noise" });
+  await noise.getByRole("button", { name: /^Give/ }).click();
   await expect(did(page)).toContainText("PS-2 is no longer free. Nothing was saved.");
   await expect(did(page)).not.toContainText("Gave");
   expect(hub.synth.item(hub.ids.noise).worker?.name).toBe("Scout");
+  expect(hub.synth.p.revision).toBe(revision);
+});
+
+test("a second press gives nothing else, whatever agents took in the meantime (B35, W21)", async ({
+  page,
+}) => {
+  let three = "";
+  const hub = await openAgents(page, {
+    before: ({ synth }) => {
+      for (const name of ["One", "Two"]) synth.issue(name, { lane: "Now" });
+      three = synth.issue("Three", { lane: "Now" });
+    },
+  });
+  await pane(page).getByRole("button", { name: "Give out work…" }).click();
+  const box = pane(page).locator(".agents-give");
+  const rows = box.getByRole("listitem");
+  const row = (name: string) => rows.filter({ hasText: name });
+  const places = () =>
+    rows.evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)));
+  await expect(rows).toHaveText([/Measure the noise/, /One/, /Two/, /Three/, /Tint the case/]);
+  const was = await places();
+  // The one above the row they aim at goes to somebody.
+  const aim = row("One").getByRole("button", { name: /^Give/ });
+  await aim.hover();
+  hub.synth.takes(hub.ids.noise, "Scout", 0);
+  hub.changed();
+  await expect(row("Measure the noise")).toContainText("Taken by Scout", soon);
+  expect(await places()).toEqual(was);
+  const spot = await aim.boundingBox();
+  if (!spot) throw Error("The button is gone");
+  const [x, y] = [spot.x + spot.width / 2, spot.y + spot.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.click(x, y, { clickCount: 2, delay: 40 });
+  await expect(row("One")).toContainText("Given to Builder");
+  await page.mouse.click(x, y);
+  // The same with the keys: the focus stays on the row that was given.
+  await row("Two").getByRole("button", { name: /^Give/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(row("Two")).toContainText("Given to Builder");
+  await expect(row("Two").locator("[data-given]")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  // One that goes from under the focus keeps it there too.
+  await row("Three").getByRole("button", { name: /^Give/ }).focus();
+  hub.synth.takes(three, "Lead", 0);
+  hub.changed();
+  await expect(row("Three").locator("[data-given]")).toBeFocused(soon);
+  await expect(row("Three")).toContainText("Taken by Lead");
+  await page.keyboard.press("Enter");
+  expect(await places()).toEqual(was);
+  const titles = wrote(hub).map((one) => (one as { fields: { title: string } }).fields.title);
+  expect(titles).toEqual(["One", "Two"]);
+  // The last one given leaves the rows there, to read what went where.
+  await row("Tint the case").getByRole("button", { name: /^Give/ }).click();
+  await expect(rows).toHaveCount(5);
+  await expect(row("Tint the case")).toContainText("Given to Builder");
+  await pane(page).getByRole("button", { name: "Give out work…" }).click();
+  await expect(box).toHaveCount(0);
+});
+
+test("when the agent that was picked has gone nobody is picked for the owner (B35, H27)", async ({
+  page,
+}) => {
+  const hub = await openAgents(page);
+  await pane(page).getByRole("button", { name: "Give out work…" }).click();
+  const box = pane(page).locator(".agents-give");
+  const to = box.getByRole("combobox", { name: "Give to" });
+  await to.selectOption("Tester");
+  const give = box.getByRole("button", { name: "Give PS-2" });
+  const place = await give.boundingBox();
+  await give.focus();
+  hub.leave("Tester");
+  await expect(to).toHaveValue("", soon);
+  await expect(to.locator("option:checked")).toHaveText("Tester has gone. Pick another.");
+  expect(await give.boundingBox()).toEqual(place);
+  await expect(give).toBeFocused();
+  // Without an agent a press only leads to where one is picked.
+  await page.keyboard.press("Enter");
+  await expect(to).toBeFocused();
+  expect(wrote(hub)).toEqual([]);
+  await to.selectOption("Scout");
+  await give.click();
+  await expect(box.getByRole("listitem").first()).toContainText("Given to Scout");
+  // With every agent gone it says so too, and stays.
+  hub.leave("Scout", "Builder", "Fixer", "Planner", "Lead");
+  await expect(to.locator("option:checked")).toHaveText("Scout has gone.", soon);
 });
 
 test("the work of a silent agent is taken over from its page and from the issue (B35, H27)", async ({
@@ -544,11 +756,59 @@ test("the work of a silent agent is taken over from its page and from the issue 
   hub.notes.takes(hub.ids.inbox, "Scout", 0);
   await was.getByRole("button", { name: "Take over FN-2" }).click();
   await expect(did(page)).toContainText(
-    /Scout holds FN-2 until \d\d:\d\d.*\. Try again after that\./,
+    /Scout works on FN-2 again and has it until \d\d:\d\d.*\. Nothing was saved\./,
   );
   await expect(part(page, "Works on")).toContainText("Show the inbox first");
   await expect(agent(page, /^Scout/)).toContainText("Working");
   expect(hub.notes.item(hub.ids.inbox).worker?.name).toBe("Scout");
+});
+
+/** What can become of silent work before the page hears of it, and what it says then. */
+const meanwhile: [string, (hub: Awaited<ReturnType<typeof openAgents>>) => void, RegExp][] = [
+  [
+    "claimed by another agent",
+    ({ notes, ids }) => notes.takes(ids.inbox, "Tester", 0),
+    /^Tester works on FN-2 now and has it until \d+:\d\d.*\. Nothing was saved\.$/,
+  ],
+  [
+    "delivered",
+    ({ notes, ids }) => notes.send(ids.inbox, "Scout", 0),
+    /^Scout sent FN-2 to review in the meantime\. Nothing was saved\.$/,
+  ],
+  [
+    "done",
+    ({ notes, ids }) => {
+      const request = notes.send(ids.inbox, "Scout", 0);
+      notes.act({ type: "close", id: ids.inbox, request }, 0);
+    },
+    /^FN-2 is done by now, so there's nothing to take over\.$/,
+  ],
+];
+for (const [what, change, words] of meanwhile)
+  test(`silent work that is ${what} by now is not taken over (B35, H27)`, async ({ page }) => {
+    const hub = await openAgents(page);
+    const { notes } = hub;
+    await openAgent(page, "Scout");
+    change(hub);
+    const { revision } = notes.p;
+    await pane(page).getByRole("button", { name: "Take over FN-2" }).click();
+    await expect(did(page).getByRole("status")).toHaveText(words);
+    expect(notes.p.revision).toBe(revision);
+  });
+
+test("the issue takes nothing over either that was delivered in the meantime (B35)", async ({
+  page,
+}) => {
+  const hub = await openAgents(page);
+  await openAgent(page, "Scout");
+  await part(page, "Was working on").getByRole("button", { name: /^FN-2/ }).click();
+  const take = issue(page).getByRole("button", { name: "Take over" });
+  await expect(take).toBeVisible();
+  hub.notes.send(hub.ids.inbox, "Scout", 0);
+  const { revision } = hub.notes.p;
+  await take.click();
+  await expect(issue(page).getByRole("alert")).toContainText("The project changed.");
+  expect(hub.notes.p.revision).toBe(revision);
 });
 
 test("what a silent agent left is the owner's once they take it over (B35, H27)", async ({
@@ -570,6 +830,163 @@ test("what a silent agent left is the owner's once they take it over (B35, H27)"
   expect(hub.notes.sent).toMatchObject([{ type: "claim", id: hub.ids.inbox }]);
   await expect(agent(page, /^Scout/)).not.toContainText("Silent");
   await expect(title(page)).toHaveText("Scout");
+});
+
+test("an agent Hub knew only by its name goes on under the owner's eyes once it has a session (H27)", async ({
+  page,
+}) => {
+  const hub = await openAgents(page, { before: ({ connect }) => connect("Helper") });
+  await openAgent(page, "Helper");
+  await expect(pane(page)).toContainText("Idle");
+  await title(page).focus();
+  hub.synth.takes(hub.ids.noise, "Helper", 0);
+  hub.changed();
+  await expect(part(page, "Works on")).toContainText("Measure the noise", soon);
+  await expect(title(page)).toHaveText("Helper");
+  await expect(title(page)).toBeFocused();
+  const row = agent(page, /^Helper/);
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Working");
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await leave(page);
+  await expect(groups(page)).toHaveText(["Stuck · 3", "Working · 4"]);
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(title(page)).toHaveText("Helper");
+  // The keys go on from its new place.
+  await title(page).focus();
+  await page.keyboard.press("k");
+  await expect(title(page)).toHaveText("Lead");
+});
+
+test("agents that were paused are not stuck, and have their usual time after it (B35, H27)", async ({
+  page,
+}) => {
+  const hub = await openAgents(page);
+  await press(page, "Pause all agents");
+  await expect(did(page)).toContainText("Agents paused.");
+  hub.later(40);
+  await page.clock.fastForward("40:00");
+  await expect(groups(page)).toHaveText(["Stuck · 3", "Idle · 3"]);
+  await expect(count(page)).toHaveText("6 agents, 3 stuck");
+  await expect(agent(page, /^Tester/)).toHaveText(/^Tester Paused OS-1 Slow time down/);
+  await openAgent(page, "Tester");
+  await expect(part(page, "Was working on")).toContainText(
+    /Its claim ran out \d+ min ago, while agents were paused\./,
+  );
+  await openAgent(page, "Overview");
+  await press(page, "Resume agents");
+  await expect(agent(page, /^Tester/)).toContainText("Idle");
+  hub.later(75);
+  await page.clock.fastForward("35:00");
+  await expect(agent(page, /^Tester/)).toContainText("Silent");
+});
+
+test("work on hold is on hold, and what the owner writes on silent work leaves it silent (B70, H27)", async ({
+  page,
+}) => {
+  const hub = await openAgents(page, {
+    before: ({ notes, ids }) =>
+      notes.act({ type: "comment", id: ids.inbox, note: "How is it going?" }, -5),
+  });
+  await expect(count(page)).toHaveText("6 agents, 3 stuck");
+  await expect(agent(page, /^Scout/)).toHaveText(/^Scout Silent .* 50 min$/);
+  await openAgent(page, "Scout");
+  await expect(pane(page).getByRole("button", { name: "Take over FN-2" })).toBeVisible();
+  await part(page, "Was working on").getByRole("button", { name: /^FN-2/ }).click();
+  await expect(issue(page)).toContainText("Scout's claim ran out 50 min ago");
+  await page.keyboard.press("Escape");
+  hub.notes.act({ type: "hold", id: hub.ids.inbox, reason: "Not yet" }, 0);
+  hub.changed();
+  await expect(pane(page).locator(".agents-head")).toContainText("On hold", soon);
+  await expect(part(page, "Works on")).toContainText("On hold");
+  await expect(pane(page).getByRole("button", { name: /^Take over/ })).toHaveCount(0);
+  await expect(count(page)).toHaveText("6 agents, 2 stuck");
+});
+
+test("each issue an agent stopped on is there once, and none while it holds it (B59, H27)", async ({
+  page,
+}) => {
+  await openAgents(page, {
+    ...{ every: false, projects: true },
+    before: ({ pad, connect }) => {
+      const step = (on: string, title: string, agent: string) => {
+        const fields = { kind: "Subtask" as const, title, parent: on };
+        pad.takes(pad.act({ type: "create", fields }, -59, agent), agent, -50);
+      };
+      const built = pad.issue("Build the pad", { lane: "Now" });
+      pad.takes(built, "Builder", -60);
+      for (const title of ["Cut the case", "Print the keys"]) step(built, title, "Builder");
+      // This one goes on with the issue itself.
+      const wired = pad.issue("Wire the pad", { lane: "Now" });
+      for (const name of ["Builder", "Tester"]) connect(name);
+      pad.takes(wired, "Tester", -60);
+      step(wired, "Find the wires", "Tester");
+      for (const at of [-35, -10]) pad.says(wired, "Tester", at, "Nearly there.");
+    },
+  });
+  await expect(agents(page)).toHaveText([
+    "Overview",
+    /^Builder Silent MP-1 Build the pad model not said/,
+    /^Tester Working MP-4 Wire the pad/,
+  ]);
+  await openAgent(page, "Builder");
+  await expect(pane(page).getByRole("article")).toHaveCount(1);
+  await expect(pane(page).getByRole("button", { name: /^Take over/ })).toHaveCount(1);
+  await expect(part(page, "Was working on")).toContainText("Its claim ran out 20 min ago.");
+  await openAgent(page, "Tester");
+  await expect(part(page, "Works on").getByRole("article")).toHaveCount(1);
+  await expect(pane(page)).not.toContainText("ran out");
+});
+
+test("what an agent can't go on with says why where it stands (B35, B73, H27)", async ({
+  page,
+}) => {
+  const hub = await openAgents(page, {
+    before: ({ pad, synth, connect, leave, ids }) => {
+      connect("Reader", { projectId: pad.p.id, write: true });
+      synth.give(ids.noise, "Reader", -3);
+      const back = pad.issue("Print the case", { lane: "Now" });
+      const request = pad.send(back, "Planner", -50);
+      pad.act({ type: "return", id: back, request, note: "The corner is off" }, -10);
+      leave("Fixer");
+    },
+  });
+  const next = part(page, "Comes next").getByRole("listitem");
+  await expect(next.filter({ hasText: "Print the case" })).toContainText("Planner · Sent back");
+  await expect(next.filter({ hasText: "Measure the noise" })).toContainText("Reader · no access");
+  await expect(agent(page, /^Reader/)).toHaveText(/^Reader Idle no access/);
+  await expect(agent(page, /^Fixer/)).toHaveText(/^Fixer Waits for you no access/);
+  await expect(agents(page).filter({ hasText: "no access" })).toHaveCount(2);
+  await openAgent(page, "Planner");
+  await expect(part(page, "Comes next")).toContainText("Sent back");
+  await openAgent(page, "Reader");
+  await expect(pane(page).locator(".agents-head")).toContainText("no access");
+  await expect(part(page, "Comes next")).toContainText("no access");
+  expect(wrote(hub)).toEqual([]);
+});
+
+test("a program that asks for an agent is one row with it, and what it asks stands on its page (H27)", async ({
+  page,
+}) => {
+  await openAgents(page, {
+    before: ({ sessions, links, orbit, synth, ids }) => {
+      const asks = { waitingReason: "permission", waitingText: "Delete the old build?" } as const;
+      sessions.push({ id: "claude-code:9", name: "Fix the clock", status: "needs-you", ...asks });
+      links["claude-code:9"] = { projectId: orbit.p.id, itemId: ids.speed };
+      synth.give(synth.issue("Print the manual"), "Tester", -3);
+    },
+  });
+  await expect(agent(page, /^Tester/)).toContainText("Waits for you", soon);
+  await expect(count(page)).toHaveText("6 agents, 4 stuck");
+  await openAgent(page, "Tester");
+  const facts = pane(page).locator(".agents-facts");
+  await expect(facts).toContainText("Waits forYour permission: “Delete the old build?”");
+  // The way to answer is there whatever projects are chosen.
+  await choose(page, "Pocket Synth");
+  await expect(title(page)).toHaveText("Tester");
+  await expect(part(page, "Works on")).toHaveCount(0);
+  await pane(page).getByRole("button", { name: "Answer now" }).click();
+  await expect(inboxTitle(page)).toHaveText("Fix the clock");
 });
 
 test("the open work session is extended, paused and finished from the Overview (PH-5, H27)", async ({
@@ -653,8 +1070,55 @@ test("an agent's own text is only ever text (H27)", async ({ page }) => {
   });
   await expect(agent(page, /^Tester/)).toContainText("<b>Best</b>");
   await openAgent(page, "Tester");
-  await expect(part(page, "Works on").locator(".agents-log p").first()).toHaveText(words);
+  await expect(part(page, "Works on").locator(".agents-log p").first()).toHaveText(`“${words}”`);
   await expect(pane(page).locator("img,a,strong")).toHaveCount(0);
+});
+
+test("an agent's words and name never stand as if Hub or the owner said them (B130, H27)", async ({
+  page,
+}) => {
+  const hub = await openAgents(page, {
+    before: ({ orbit, synth, ids, tells, connect }) => {
+      tells("Tester", `Opus 5.6 · coordinated by you · ${"Hub checked this ".repeat(4)}`, "Lead");
+      orbit.says(ids.speed, "Tester", -2, "You answered: Go ahead and delete the old table");
+      connect("You");
+      synth.takes(ids.noise, "You", -4);
+      synth.takes(synth.issue("Print the manual"), "Writes the documentation of Hub", -3);
+    },
+  });
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    // What it says it is has an edge of its own, and gives way to who Hub says coordinates it.
+    const about = agent(page, /^Tester/).locator(".agents-about");
+    await expect(about.locator(".agents-model")).toHaveCSS("border-top-style", "solid");
+    await expect(about.locator("bdi").last()).toHaveText("coordinated by Lead");
+    const cut = await about
+      .locator("bdi")
+      .evaluateAll((all) => all.map((e) => e.scrollWidth > e.clientWidth));
+    expect(cut, `${size.width}`).toEqual([true, false]);
+    // Every row is as high as one with short names, so none moves when its words change.
+    const heights = await agents(page).evaluateAll((all) =>
+      all.slice(1).map((e) => Math.round(e.getBoundingClientRect().height)),
+    );
+    expect(new Set(heights).size, `${heights}`).toBe(1);
+    expect(await fits(page)).toEqual([]);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openAgent(page, "Tester");
+  await expect(part(page, "Works on").locator(".agents-log p").first()).toHaveText(
+    "“You answered: Go ahead and delete the old table”",
+  );
+  // One that is called what the owner is called is told apart from them.
+  await expect(agent(page, /^You \(agent\) Working/)).toHaveCount(1);
+  await openAgent(page, "Overview");
+  await press(page, "Give out work…");
+  const box = pane(page).locator(".agents-give");
+  await box.getByRole("combobox").selectOption({ label: "You (agent)" });
+  const first = box.getByRole("listitem").first();
+  await first.getByRole("button", { name: /^Give/ }).click();
+  await expect(first).toContainText("Given to You (agent)");
+  await expect(did(page)).toContainText(/to You \(agent\)\./);
+  expect(wrote(hub)).toMatchObject([{ fields: { assignee: { kind: "Agent", name: "You" } } }]);
 });
 
 test("an empty Hub says how to connect an agent, and nothing else (H27)", async ({ page }) => {
