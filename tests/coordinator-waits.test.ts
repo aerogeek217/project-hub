@@ -6,6 +6,7 @@ import { feedNow } from "../packages/core/feed";
 import { inboxRows, inboxView } from "../packages/core/inboxPage";
 import { amount, needsYou } from "../packages/core/now";
 import { openOn } from "../packages/core/requests";
+import type { There } from "../packages/core/trail";
 import {
   ownersWhy,
   reviewerNext,
@@ -29,6 +30,7 @@ import {
   row,
   send,
   session,
+  silent,
   third,
   why,
 } from "./fixtures/led";
@@ -406,12 +408,19 @@ test("a review by an agent that isn't there goes to another that may finish the 
   b.state.there = undefined;
   flights();
 
-  // Its access has ended, or Hub hasn't heard from it for hours: either way it isn't there.
-  b.state.there = here("Third");
-  const told = `${saysTo("close", request)} ${leadSays.instead(["Flight"])}`;
-  expect(says(b, id, third)).toBe(told);
-  expect(inspected(b, id, third)).toBe(told);
-  expect(told).toContain("Flight was asked to check this, but Hub hasn't heard from it for hours.");
+  // Its access has ended, Hub hasn't heard from it for hours, or it has access to one project: it
+  // isn't there, and what Third reads says why.
+  for (const [there, why] of [
+    [[...here("Third"), ...silent(later(-5), "Flight")], "Hub hasn't heard from it lately"],
+    [[...here("Third"), { name: "Flight", limited: true }], "it doesn't have full access"],
+    [here("Third"), "it isn't connected"],
+  ] as [There, string][]) {
+    b.state.there = there;
+    const told = `${saysTo("close", request)} ${leadSays.instead(["Flight"], there)}`;
+    expect(says(b, id, third)).toBe(told);
+    expect(inspected(b, id, third)).toBe(told);
+    expect(told).toContain(`Flight was asked to check this, but ${why}.`);
+  }
   expect(waitsFeed(b, id)).toEqual([null]);
   expect(inbox(b, id)).toMatchObject({
     count: 0,
@@ -569,6 +578,22 @@ test("whoever is there, finished work has one place, and only who has it can fin
             if (first.length) expect(has, at).toEqual(first);
             seen[!has.length ? "owner" : first.length ? "named" : "others"]++;
             if (!has.length) expect(rows[0]?.note, at).toBe("Flight isn't connected");
+            // It is the same whether the others have no access, or have it and aren't there.
+            const all = () => [
+              ...[inbox(b, id).count, inbox(b, id).rows.map(({ pane, look }) => [pane, look])],
+              names.filter((name) => row(b, id, agents[name])?.review),
+              waitsFeed(b, id),
+            ];
+            const same = all();
+            const away = names.filter((name) => !there.includes(name));
+            for (const more of [
+              silent(later(-5), ...away),
+              away.map((name) => ({ name, limited: true }) as const),
+            ]) {
+              b.state.there = [...here(...there), ...more];
+              expect(all(), at).toEqual(same);
+            }
+            b.state.there = here(...there);
             // Nobody finishes it that doesn't have it, and in the place of another only where agents may.
             const free = level === "delegated" && !problem && !marked;
             for (const name of there)

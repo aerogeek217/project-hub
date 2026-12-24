@@ -3,6 +3,7 @@ import type { Preferences } from "../contracts/preferences";
 import { type Item, type ReviewLevel, type ReviewSetting, reviewLevels } from "../contracts/work";
 import { ownerRows } from "./attention";
 import type { LeftWhy } from "./coordinatorPage";
+import { lately } from "./dates";
 import { coordinatorWait, holdWords } from "./focus";
 import { itemKeys } from "./keys";
 import {
@@ -35,7 +36,7 @@ import {
 import { lastPieceOf, requirementKey, requirements } from "./requirements";
 import type { Sends } from "./sends";
 import { agentTasks, takenIn } from "./tiers";
-import type { There } from "./trail";
+import { type Away, awayOf, type There } from "./trail";
 import { workspace } from "./work";
 import { openPackage } from "./workSession";
 
@@ -85,13 +86,23 @@ export const sameLead = (standard: ReviewSetting | undefined) =>
 export const leadChoices = (leads: readonly string[] | undefined, chosen: string | undefined) =>
   [...new Set([...(leads ?? []), ...(chosen ? [chosen] : [])])].sort((a, b) => a.localeCompare(b));
 /**
+ * Why an agent isn't there, as the owner reads it (B89): it has no access, or it has and Hub hasn't
+ * heard from it for hours, or that isn't enough to finish what others did.
+ */
+export function awayWords(name: string, away: Away | undefined, now = Date.now()) {
+  if (!away) return `${name} isn't connected`;
+  return "since" in away
+    ? `${name} hasn't been heard from since ${lately(away.since, { now })}`
+    : `${name} doesn't have full access`;
+}
+/**
  * What naming one agent means, under the choice. `there` is who with full access Hub has heard
  * from, and undefined while that isn't known.
  */
 export function leadWords(name: string | undefined, there: There | undefined) {
   if (name === undefined) return undefined;
   return there && !heard(there, name)
-    ? `${name} isn't connected, so finished work comes to you.`
+    ? `${awayWords(name, awayOf(there, name))}, so finished work comes to you.`
     : `Only ${name} may finish what other agents did. What ${name} did itself comes to you.`;
 }
 /** Said where there is nobody to choose. */

@@ -11,7 +11,7 @@ import { dayOf } from "./dates";
 import { reviewersOf } from "./focus";
 import type { SessionRow } from "./harness";
 import type { InboxRow, Opens } from "./inboxPage";
-import { yoursWords } from "./levelPage";
+import { awayWords, yoursWords } from "./levelPage";
 import { claimWaits, heard, levelFor, noAgent, type Standard, whoAt } from "./levels";
 import { writesTo } from "./planPage";
 import { isPlan, takesPlans } from "./plans";
@@ -29,7 +29,7 @@ import {
 import { type RequirementView, sameText, withChange } from "./requirements";
 import { wholeOf } from "./rounds";
 import { waitsInTriage } from "./tiers";
-import type { There } from "./trail";
+import { type Away, awayOf, type There } from "./trail";
 import { answered, ownerTriage, type TriageCall } from "./triage";
 import { droppedAt, entriesWords, inBacklog, keptAt } from "./triagePage";
 import { keptSince } from "./waits";
@@ -102,7 +102,10 @@ const comes = (note: string, why: string, name: string): Comes => ({
   note,
   says: told(`It comes to you because ${why}.`, name),
 });
-const away = (name: string) => comes(`${name} isn't connected`, `${name} isn't connected`, name);
+function away(name: string, why: Away | undefined, { now }: Standard) {
+  const words = awayWords(name, why, now);
+  return comes(words, words, name);
+}
 const didIt = (name: string) => comes(`${name} did this itself`, `${name} did it itself`, name);
 /** Whether everything in an epic or a milestone is done. */
 const allDone = (p: Project, item: Item) => wholeOf(p, item)?.open.length === 0;
@@ -111,7 +114,7 @@ const allDone = (p: Project, item: Item) => wholeOf(p, item)?.open.length === 0;
  * (B138), and what an epic with everything done waits for, as `wholesLater` does.
  */
 export function ownersWhy(
-  { project: p, item, request, waits: { kind, name } }: Omit<OwnersNow, "id">,
+  { project: p, item, request, waits: { kind, name, away: why } }: Omit<OwnersNow, "id">,
   standard: Standard,
 ): Comes {
   const { items } = workspace(p);
@@ -122,7 +125,7 @@ export function ownersWhy(
     const says = `It can't be finished before ${first} ${all.length === 1 ? "is" : "are"}.`;
     return { note: `Waiting for ${first}`, says: told(says) };
   }
-  if (kind === "silent") return away(name);
+  if (kind === "silent") return away(name, why, standard);
   if (kind === "ended")
     return comes("The work session ended", `the work session with ${name} has ended`, name);
   const agent = whoAt(p, item, items, standard, { agent: name, client: "" });
@@ -161,7 +164,7 @@ export function cameWhy(p: Project, item: Item, r: Request, { standard, there }:
   if (ledItself(p, item, name)) return didIt(name);
   const might = level === "delegated" && there !== undefined && !heard(there, name);
   return might && agentMayClose(p, item, { ...who, agent: name }, { claimed: false }).ok
-    ? away(name)
+    ? away(name, awayOf(there, name), standard)
     : undefined;
 }
 /** Which agent looks at some work by now, and what comes after that. Undefined where that is the owner. */
@@ -390,10 +393,10 @@ export function backNext(p: Project, item: Item, bug: boolean, now?: Now): Told 
   const rest = bug ? ", and Hub adds a bug for it" : "";
   return both(
     told(`${nameOf(p, item.id)} goes back${to ? ` to ${to}` : ""}${rest}.`, to),
-    now && againSays(checksAgain(p, item, now.standard, now.there)),
+    now && againSays(checksAgain(p, item, now.standard, now.there), now.there),
   );
 }
-function againSays(again: ReturnType<typeof checksAgain>) {
+function againSays(again: ReturnType<typeof checksAgain>, there: There | undefined) {
   if (!again) return undefined;
   if (again.by === "owner") return told("You check it again when it's done.");
   const { name } = again;
@@ -401,9 +404,14 @@ function againSays(again: ReturnType<typeof checksAgain>) {
     return again.after
       ? told(`${name} checks it next time, and ${again.after} after that.`, name, again.after)
       : told(`${name} checks it next time, and then it comes to you.`, name);
-  return again.away
-    ? told(`${name} checks it next time if it's connected by then. If not, it comes to you.`, name)
-    : told(`${name} checks it next time.`, name);
+  if (!again.away) return told(`${name} checks it next time.`, name);
+  const why = awayOf(there, name);
+  const back = !why
+    ? "it's connected"
+    : "since" in why
+      ? "Hub has heard from it again"
+      : "it has full access";
+  return told(`${name} checks it next time if ${back} by then. If not, it comes to you.`, name);
 }
 /** Approving whole requirements, with every piece of the check and the bugs that close with it. */
 export function wholeNext(p: Project, check: Check, bugs: readonly Item[], pulls = 0): Told {

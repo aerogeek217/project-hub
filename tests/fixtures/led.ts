@@ -38,6 +38,9 @@ export const builder: As = asBuilder;
 export const others = [builder, third, asCoordinator];
 export const tried = "Played it for an hour; tests pass";
 export const here = (...names: string[]) => names.map((name) => ({ name, sessions: [] }));
+/** Agents with full access that Hub hasn't heard from since a moment, which are therefore not there. */
+export const silent = (since: Date, ...names: string[]) =>
+  names.map((name) => ({ name, since: +since }));
 /** A project whose work only Planner closes, with Planner heard from, and Third as well. */
 export function led(level: ReviewLevel = "delegated", name = "Planner") {
   const b = bench();

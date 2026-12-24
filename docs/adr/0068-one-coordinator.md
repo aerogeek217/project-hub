@@ -10,7 +10,7 @@ Accepted for B138 (W25), with H36 and W03. Builds on ADR 0043, 0044, 0051 and 00
 - **A work session can have work of its own:** one epic, or up to 20 issues, with a coordinator and a level. For that work the session wins while it is open, also while it is paused. Everywhere else the project stays as it is.
 - **One function answers who may close and at what level** (`levelOf`, read by `agentMayClose`), and every way to Done goes through it. What a session changes depends on the clock, so everything that asks has to say what time it is.
 - **The coordinator finishes nothing it did itself.** That goes by its name, in every session and under every access of that name. In Delegated it can say that a helper did it, and Hub takes its word and shows it.
-- **When Hub hasn't heard from it for four hours,** what others finish is the owner's. It is counted and says why. The coordinator can go on once it is back.
+- **When Hub hasn't heard from it for four hours,** what others finish is the owner's. It is counted and says why. The coordinator can go on once it is back. Hub remembers when it last heard from each remembered access, in the profile and not in the catalog, so a restart changes nothing about who is there (B89).
 - **What waits for the owner when a session ends stays theirs** until they answer: what the coordinator did, what it left to them, work with a problem somebody reported, and what a silent coordinator never came for. They were told that these come to them, so nothing may leave their Inbox because a clock ran out. What an agent still had to check follows the project's settings again. Hub works that out from the history and stores nothing for it.
 - **An agent named as reviewer looks first and passes the work on.** It never closes it. In Delegated its yes goes to the coordinator, in Checkpoints to the owner.
 - **Finished work is always somebody's.** Hub works out who has what names an agent to check it, whether that was asked or the work was only moved to Review by hand: the coordinator, or where nobody was chosen the agent it names, else another that may finish it, and when nobody is there the owner, where it counts. An agent whose access has ended, or that Hub hasn't heard from for four hours, isn't there. It comes first again once it's back (B89). An epic with everything done that other work comes before is nobody's until that is done, since not even the owner can finish it.
@@ -21,7 +21,7 @@ Accepted for B138 (W25), with H36 and W03. Builds on ADR 0043, 0044, 0051 and 00
 
 **Migration.** Schema 36 to 37. No table changes and nothing is converted. The number makes an older build refuse the catalog, which it couldn't read, instead of failing on it. Hub takes a backup first. Agents get tools level 26. With nobody chosen, everything goes as before.
 
-**Roll back** with that backup and the build before it. What was written since is lost. To stop using it without going back, choose Any agent with full access in Settings and Same as my other projects in each project, and finish the open session.
+**Roll back** with that backup and the build before it, which ignores `heard-v1.json` in the profile. What was written since is lost. To stop using it without going back, choose Any agent with full access in Settings and Same as my other projects in each project, and finish the open session.
 
 **Rejected.**
 

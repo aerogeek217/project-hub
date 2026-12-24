@@ -5,7 +5,16 @@ import { timeGate } from "./assignments";
 import { blockedBy } from "./blockers";
 import { author } from "./index";
 import { itemKeys } from "./keys";
-import { asksFirst, heard, type Judged, levelSays, levelsIn, type Standard, whoAt } from "./levels";
+import {
+  asksFirst,
+  awaySays,
+  heard,
+  type Judged,
+  levelSays,
+  levelsIn,
+  type Standard,
+  whoAt,
+} from "./levels";
 import {
   agentMayClose,
   closesHere,
@@ -41,7 +50,7 @@ import {
 import { lastPieceIn } from "./requirements";
 import { wholeOf } from "./rounds";
 import { agentTasks, takenIn } from "./tiers";
-import { type Present, type There, withAsker } from "./trail";
+import { awayOf, type Present, presentIn, type There, withAsker } from "./trail";
 import { mergedKeys, triageFirst } from "./triageSays";
 import {
   keptSince,
@@ -176,7 +185,7 @@ export function namedGoes(
   const asked = openOn(p, item).filter(isCheck);
   if (reviewersIn(asked).some((name) => heard(there, name))) return "named";
   const named = namedOnly(p, item);
-  const all = there.flatMap((one) => eachOf(one, p, item, items, standard));
+  const all = presentIn(there).flatMap((one) => eachOf(one, p, item, items, standard));
   if (all.some((who) => who.agent === named && !ownWork(p, item, who))) return "named";
   const may = (who: Who) =>
     asked.length
@@ -218,8 +227,8 @@ export const waitsSays = {
 /** What the agent the owner chose reads besides, or instead (B138). */
 export const leadSays = {
   /** For any agent that may close it, where nobody was chosen and Hub doesn't hear from those (B89). */
-  instead: (names: string[]) =>
-    `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to check this, but Hub hasn't heard from ${names.length === 1 ? "it" : "them"} for hours.`,
+  instead: (names: string[], there?: There) =>
+    `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to check this, but ${awaySays(names, there)}.`,
   /** Others were asked to look at this, and it may come before them. */
   asked: (names: string[]) =>
     `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to check this too, and you needn't wait for that.`,
@@ -374,8 +383,8 @@ export function waitsFor(
         : agents
           ? "close"
           : "small";
-    const others = instead ? leadSays.instead : leadSays.asked;
-    const asked = names.length ? ` ${others(names)}` : "";
+    const others = instead ? leadSays.instead(names, known) : leadSays.asked(names);
+    const asked = names.length ? ` ${others}` : "";
     const checks = lead && !own && !owners;
     const says = withFixed(p, item, checks, `${saysTo(what, r.id, late, merged)}${asked}`);
     return { at: r.at, request: r.id, by, ...(own ? { own: true as const } : {}), says };
@@ -440,7 +449,12 @@ function withFixed(p: Project, item: Item, lead: boolean, says: string) {
  * session that has ended since is the owner's when it was so then, and else where the settings that
  * apply again leave no other agent to close it.
  */
-export function waitsOn(
+export function waitsOn(...where: Parameters<typeof waitsNow>): WaitsOn | undefined {
+  const waits = waitsNow(...where);
+  const away = waits?.kind === "silent" && awayOf(where[4], waits.name);
+  return waits && away ? { ...waits, away } : waits;
+}
+function waitsNow(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,

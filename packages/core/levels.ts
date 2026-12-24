@@ -58,7 +58,15 @@ import {
   taskAmong,
   waitsInTriage,
 } from "./tiers";
-import { mergedInto, outOfPlan, ownersAway, type There } from "./trail";
+import {
+  type Away,
+  awayOf,
+  mergedInto,
+  outOfPlan,
+  ownersAway,
+  presentIn,
+  type There,
+} from "./trail";
 import { inWork, keptSince } from "./waits";
 import { openPackage } from "./workSession";
 
@@ -761,7 +769,7 @@ export const agentWords = {
 } as const;
 /** Whether Hub has heard from an agent with full access of this name in the last hours. */
 export const heard = (there: There | undefined, name: string) =>
-  !!there?.some((one) => one.name === name);
+  presentIn(there).some((one) => one.name === name);
 /**
  * Whether the agent some work names to review it is asked first, once `who` sends it. Always where
  * the owner chose nobody (B138). Where they did, that one may settle it at any time, so a review
@@ -782,14 +790,41 @@ export function asksFirst(
   return heard(there, name) || (!own && heard(there, closer));
 }
 /**
+ * Why agents that were named aren't there, as another agent reads it (B89): "it isn't connected",
+ * or "Hub hasn't heard from it lately". Several can have a reason each.
+ */
+export function awaySays(names: readonly string[], there: There | undefined) {
+  const parts: string[] = [];
+  const say = (is: (why: Away | undefined) => boolean, words: (who: string[]) => string) => {
+    const who = names.filter((name) => is(awayOf(there, name)));
+    if (who.length) parts.push(words(who));
+  };
+  const called = (who: string[], all: string) =>
+    who.length < names.length ? listed(who) : who.length > 1 ? all : "it";
+  const verb = (who: string[], one: string, more: string) => (who.length > 1 ? more : one);
+  say(
+    (why) => !why,
+    (who) => `${called(who, "they")} ${verb(who, "isn't", "aren't")} connected`,
+  );
+  say(
+    (why) => !!why && "since" in why,
+    (who) => `Hub hasn't heard from ${called(who, "them")} lately`,
+  );
+  say(
+    (why) => !!why && "limited" in why,
+    (who) => `${called(who, "they")} ${verb(who, "doesn't", "don't")} have full access`,
+  );
+  return listed(parts);
+}
+/**
  * The same where the owner chose the one agent that closes what others finish (B138). The first
- * four are for all the others, and `away` is for when Hub hasn't heard from that agent.
+ * four are for all the others, and `away` is for when that agent isn't there, with why.
  */
 export const ledWords = {
   delegated: (name: string) =>
     `Send finished work here to review. ${name} checks and closes it, so don't ask the owner to.`,
-  away: (name: string) =>
-    `Send finished work here to review. ${name} checks and closes work here, but Hub hasn't heard from it for a while, so for now it goes to the owner.`,
+  away: (name: string, there?: There) =>
+    `Send finished work here to review. ${name} checks and closes work here, but ${awaySays([name], there)}, so for now it goes to the owner.`,
   checkpoints: (name: string) =>
     `Send finished work here to review. It goes to the owner, and ${name} may close small things.`,
   sent: (name: string) =>
@@ -913,7 +948,8 @@ export function levelSays(
   if (closer !== undefined && !lead) {
     if (item.stage === "Review") return ledWords.sent(closer);
     if (level !== "delegated") return asked(ledWords.checkpoints(closer));
-    return asked(ledWords[heard(there, closer) ? "delegated" : "away"](closer));
+    const goes = heard(there, closer) ? ledWords.delegated : ledWords.away;
+    return asked(goes(closer, there));
   }
   if (!full) return level === "delegated" ? agentWords.sendDelegated : agentWords.sendCheckpoints;
   if (!lead && openOn(p, item).some((r) => namesItsOwn(p, r, item, who))) return itsOwnWords;

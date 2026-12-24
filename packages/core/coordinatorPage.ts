@@ -188,7 +188,7 @@ export function handedWords(p: Project, r: Request) {
 /** Whom work comes to for its next check. */
 export type Again =
   | { by: "owner" }
-  /** The agent the owner chose. `away` is while Hub hasn't heard from it for hours. */
+  /** The agent the owner chose. `away` is while it isn't there. */
   | { by: "coordinator"; name: string; away: boolean }
   /** An agent that is asked first, and the one they chose where the work goes on to that. */
   | { by: "reviewer"; name: string; after?: string };
