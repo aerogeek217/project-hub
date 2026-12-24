@@ -102,7 +102,7 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 
 - **An envelope** has schemaVersion 1, operation, requestId and payload, and optionally `session`. Both transports send the same. Unknown fields are rejected. The scope of a caller comes from its grant, never from the request, and so does the grant part of a claim. A `session` divides claims among the sessions of its own grant and can't reach another's (ADR 0043).
 - **A retry** with the same requestId, grant and input returns the first result, whatever expectedRevision or session it carries. For `desktop` the outer requestId only names the call, and each command has its own rules for that (ADR 0026).
-- **MCP** is newline-delimited JSON-RPC with initialization, ping, tools/list and tools/call. Results are JSON text, with isError on a refusal. Protocol errors are -32700, -32600, -32601, -32602 and -32002.
+- **MCP** is newline-delimited JSON-RPC with initialization, ping, tools/list and tools/call. Results are JSON text, with isError on a refusal. Protocol errors are -32700, -32600, -32601, -32602 and -32002. An unknown method gets -32601 also before the handshake, and the connection goes on. A call that takes longer than two seconds doesn't hold up those after it. With `--answer-within <seconds>` a call that isn't done by then is answered with `waiting`, and the same call sent again waits for the same result (ADR 0073).
 - **Limits.** The CLI takes lines of up to 2,097,152 characters. A request to the app has up to 2 Mi characters and a response 32 Mi. A connection that hasn't identified itself ends after five idle seconds. Clients wait up to 15 idle minutes, to leave time for native prompts.
 - The CLI's exit codes are in CLIENTS.
 

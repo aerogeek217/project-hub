@@ -50,7 +50,7 @@ Use the absolute paths of Node and of the client, with `mcp` as the second argum
 |---|---|
 | Claude Code | `claude mcp add --transport stdio --scope user project-hub -- node "C:\\path\\dist\\client.cjs" mcp`, then start it in the prepared environment and check /mcp |
 | Codex | In the user config, under `[mcp_servers.project-hub]`: `command = "node"`, `args = ['C:\path\dist\client.cjs','mcp']` and `env_vars = ["PROJECT_HUB_GRANT"]`, each on its own line. Restart and check /mcp |
-| Antigravity | In Manage MCP Servers open the raw user configuration and add project-hub under mcpServers, with command node and args for the client path and mcp |
+| Antigravity | In `~/.gemini/config/mcp_config.json`, on Windows `%USERPROFILE%\.gemini\config\mcp_config.json`, add the JSON below with `"--answer-within","150"` after `"mcp"`, since it gives up on a call after three minutes |
 
 None of these hosts has been tested itself, only the protocol. For hosts that use JSON:
 
@@ -60,24 +60,32 @@ None of these hosts has been tested itself, only the protocol. For hosts that us
 
 ## Desktop apps: remembered access
 
-The Claude and Codex desktop apps start MCP servers from their own config and can't take a grant from a terminal. Remembered access (ADR 0038) needs no Node and no pasted token.
+The desktop apps of Claude, Codex and Antigravity start MCP servers from their own config and can't take a grant from a terminal. Remembered access (ADR 0038) needs no Node and no pasted token.
 
 1. In Hub open **Settings → Agent access**, name the app, for example `Claude`, choose **Full access that stays connected, for desktop apps** and **Give access…**, then confirm.
 2. Open **Set up Claude** under the app, choose the app and **Copy setup**. The setup holds paths only, never the grant.
    - **Claude desktop app:** Settings → Developer → Edit Config, and merge the entry into `mcpServers` in `claude_desktop_config.json`.
    - **Codex app and CLI:** add the entry to `~/.codex/config.toml`.
    - **Claude Code:** run the copied command once in a terminal.
+   - **Antigravity,** its app, its editor and `agy`: add the entry to `mcp_config.json` in `~/.gemini/config`, on Windows `%USERPROFILE%\.gemini\config`. In the app, **Plugins → Installed → MCP Servers → Copy Config File Path** gives the place of that file. If it lists other servers, add only the `project-hub` part under `mcpServers`.
 3. Quit and reopen the app, then check its MCP list for **project-hub**.
 
 The app then connects whenever Hub is open, until you take the access away. It runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. Make a separate one for each app. **Take away** deletes the grant file. The desktop apps themselves haven't been tested with this yet. The Claude setup was checked against the client on Linux.
+
+**Antigravity** (ADR 0073). What Hub knows of it comes from Google's documentation of 24 December 2026, and nothing here was tried on an installed copy.
+
+- It asks the owner before it uses a tool. The rule `mcp(project-hub/*)` allows all of Hub's. In `agy`, `/permissions` manages those rules.
+- It gives up on a call after three minutes, and something that waits for the owner can take ten. Its setup has `--answer-within 150`, so the client answers `waiting` after 150 seconds, and Hub goes on asking. Send exactly the same call again to hear what came of it. The owner is asked once.
+- It names the conversation with each call, and the client takes that for the session. So several conversations on one connection hold their own claims.
+- It reads a project's `AGENTS.md`, and skills in `.agents/skills/<name>/SKILL.md` or `~/.gemini/config/skills/`.
 
 ### A name for one folder or one run
 
 Every session of an app has the app's name, and nobody closes their own work. So when one app has several roles, such as a worker and a reviewer, each needs a name of its own (B119, ADR 0065). Remember one for each, open its **Set up**, and choose what it is for:
 
 - **This app.** As above: every session of the app has this name.
-- **One folder.** Only sessions in one folder have it. For Claude Code the copied command is run once in that folder, and Claude Code keeps it in its own settings for that folder. For Codex the text goes into `.codex/config.toml` in the folder, which has to be trusted in Codex. Keep that file out of Git, because its paths are this computer's.
-- **One run.** Arguments to put after `claude -p` or `codex exec`. Only that run has the name. The runner makes these itself. Hub doesn't offer this on Windows, where each shell takes quotes in its own way.
+- **One folder.** Only sessions in one folder have it. For Claude Code the copied command is run once in that folder, and Claude Code keeps it in its own settings for that folder. For Codex the text goes into `.codex/config.toml` in the folder, which has to be trusted in Codex. For Antigravity it goes into `.agents/mcp_config.json` in the folder, which has to be trusted there. Its documentation doesn't say which entry counts when the same server is also in the file for the whole computer, so set up the one or the other. Keep these files out of Git, because their paths are this computer's.
+- **One run.** Arguments to put after `claude -p` or `codex exec`. Only that run has the name. The runner makes these itself. Hub doesn't offer this on Windows, where each shell takes quotes in its own way, or for Antigravity, whose documentation names no such arguments.
 
 The Claude desktop app's chats have no folder, so there is only **This app** for them. These forms follow the vendors' documentation. The desktop apps haven't been tried with a folder's setup yet.
 
@@ -113,7 +121,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 
 **Sessions hold their own claims (ADR 0043).** Several sessions can share one grant. Another session on it sees `mine: false`, and gets `claimed` when it tries to renew, review, release, hand off or edit what the first one holds.
 
-- Claude Code gives each session its own ID. Other MCP hosts get one for each server process, so a restarted server is a new session, and its old claims lapse within 30 minutes.
+- Claude Code gives each session its own ID, and Antigravity names the conversation with each call. Other MCP hosts get one for each server process, so a restarted server is a new session, and its old claims lapse within 30 minutes.
 - A CLI call without a session speaks for the whole grant, and `claim` then says `noSession: true`.
 - To give calls a stable session, set `PROJECT_HUB_SESSION` to up to 64 letters, digits, `.`, `_`, `:` or `-`. Subagents share their parent's claims. It isn't a secret: whoever holds the grant can name any session.
 
@@ -177,7 +185,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 - **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `shortcut` and `backup`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
 - **IDs of writes.** Give the latest revision and a new UUID inside `input` where the command asks for them. The outer `requestId` only names the call, and doesn't make it safe to repeat.
 - **`save` replaces all fields,** so read the project first and send them all.
-- **A native confirmation,** such as for a folder move, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes. It then returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled` or `expired`. If the grant is revoked or Hub closes, the client says `unavailable`.
+- **A native confirmation,** such as for a folder move, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes, or with `--answer-within` send it again when it says `waiting`. It then returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled` or `expired`. If the grant is revoked or Hub closes, the client says `unavailable`.
 - **An agent can't** grant access, confirm a prompt, read a saved key or run commands on the disk. Each grant has its own scan selection. History shows writes under the agent's name (ADR 0041).
 
 ```powershell

@@ -420,7 +420,7 @@ export const access = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("setup"),
     id,
-    host: z.enum(["claude", "codex", "claude-code"]),
+    host: z.enum(["claude", "codex", "claude-code", "antigravity"]),
     /** Where the setup counts: the whole app, one folder or one run (B119). */
     reach: z.enum(["app", "folder", "run"]).optional(),
   }),

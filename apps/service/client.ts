@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
@@ -6,11 +6,11 @@ import {
   tools as available,
   operations,
   release,
-  session,
   toolsLevel,
 } from "../../packages/contracts/clients";
 import { agentGuide } from "../../packages/core/guide";
 import { callOwner } from "../../packages/platform/channel";
+import { sessionName } from "../../packages/platform/sessionName";
 
 const automaticIds = new Set([
   "list",
@@ -54,15 +54,21 @@ const mcp = process.argv[2] === "mcp";
  * ID, else one per MCP connection. A one-shot CLI call with neither speaks for
  * the grant, so its claim carries over to the next call.
  */
-function sessionOf() {
-  const named = process.env.PROJECT_HUB_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
-  if (named)
-    return session.safeParse(named).success
-      ? named
-      : createHash("sha256").update(named).digest("hex").slice(0, 32);
-  return mcp ? randomUUID() : undefined;
+const named = process.env.PROJECT_HUB_SESSION || process.env.CLAUDE_CODE_SESSION_ID;
+const sessionId = named ? sessionName(named) : mcp ? randomUUID() : undefined;
+/**
+ * The session one call speaks for. Antigravity can use one connection for several conversations, and
+ * says with each call which one it is from (ADR 0073). A name the caller set comes first.
+ */
+function sessionOf(meta: unknown) {
+  const from =
+    meta && typeof meta === "object"
+      ? Reflect.get(meta, "antigravity.google/root_conversation_id")
+      : undefined;
+  return typeof from === "string" && from && !process.env.PROJECT_HUB_SESSION
+    ? sessionName(from)
+    : sessionId;
 }
-const sessionId = sessionOf();
 const descriptions: Record<string, string> = {
   projects:
     "List project IDs, titles, status and revisions (full access). Pass projectId to issue tools.",
@@ -130,7 +136,8 @@ const tools = Object.entries(available).map(([name, schema]) => ({
     }),
   ),
 }));
-async function invoke(operation: string, args: unknown) {
+type Reply = { ok: boolean; reason?: string; why?: string };
+async function invoke(operation: string, args: unknown, session = sessionId): Promise<Reply> {
   const input = z.record(z.string(), z.unknown()).safeParse(args);
   if (!input.success) return { ok: false, reason: "invalid" };
   const { requestId, ...payload } = input.data;
@@ -139,9 +146,49 @@ async function invoke(operation: string, args: unknown) {
     requestId: requestId === undefined && automaticIds.has(operation) ? randomUUID() : requestId,
     operation,
     payload,
-    ...(sessionId ? { session: sessionId } : {}),
+    ...(session ? { session } : {}),
     client: { version: release, tools: toolsLevel },
-  })) as { ok: boolean; reason?: string };
+  })) as Reply;
+}
+/** Resolves after a while, unless `done` comes first. */
+function after(ms: number, done: Promise<unknown>) {
+  return new Promise<"late">((resolve) => {
+    const timer = setTimeout(resolve, ms, "late");
+    done.catch(() => {}).finally(() => clearTimeout(timer));
+  });
+}
+/**
+ * How many seconds a host waits for an answer, where its setup says so (ADR 0073). Something that
+ * waits for the owner can take ten minutes. Such a call is answered in time and goes on, and the same
+ * call sent again waits for what comes of it, so that the owner is asked once.
+ */
+const withinFlag = process.argv.indexOf("--answer-within", 3);
+const within = withinFlag > 0 ? Number(process.argv[withinFlag + 1]) * 1000 : 0;
+/** What was answered with `waiting`, by the call. Kept for a while after it is done. */
+const going = new Map<string, Promise<Reply>>();
+const keptMs = 10 * 60_000;
+const inOrder = (_key: string, value: unknown) =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+    : value;
+async function answer(operation: string, args: unknown, session: string | undefined) {
+  if (!(within > 0)) return invoke(operation, args, session);
+  const { requestId: _own, ...same } = Object(args) as Record<string, unknown>;
+  const call = JSON.stringify([session, operation, same], inOrder);
+  const reply = going.get(call) ?? invoke(operation, args, session);
+  const first = await Promise.race([reply, after(within, reply)]);
+  const forget = () => going.get(call) === reply && going.delete(call);
+  if (first !== "late") {
+    forget();
+    return first;
+  }
+  going.set(call, reply);
+  void reply.then(() => setTimeout(forget, keptMs).unref());
+  return {
+    ok: false,
+    reason: "waiting",
+    why: "Hub isn't done with this yet. It may be waiting for the owner, who finds it in the Inbox. Send exactly the same call again to hear what came of it.",
+  };
 }
 const rpc = z.object({
   jsonrpc: z.literal("2.0"),
@@ -150,6 +197,7 @@ const rpc = z.object({
   params: z.record(z.string(), z.unknown()).optional(),
 });
 let state: "new" | "initializing" | "ready" = "new";
+const methods = new Set(["ping", "initialize", "tools/list", "tools/call"]);
 async function handle(input: unknown) {
   const parsed = rpc.safeParse(input);
   if (!parsed.success) return { id: null, error: { code: -32600, message: "Invalid request" } };
@@ -158,6 +206,9 @@ async function handle(input: unknown) {
     if (method === "notifications/initialized" && state === "initializing") state = "ready";
     return;
   }
+  // Before the handshake too: a newer host asks for `server/discover` first, and goes on with
+  // `initialize` once it hears that there is no such method.
+  if (!methods.has(method)) return { id, error: { code: -32601, message: "Unknown method" } };
   if (method === "ping") return { id, result: {} };
   if (method === "initialize" && state === "new") {
     state = "initializing";
@@ -176,10 +227,10 @@ async function handle(input: unknown) {
   }
   if (state !== "ready") return { id, error: { code: -32002, message: "Initialize first" } };
   if (method === "tools/list") return { id, result: { tools } };
-  if (method !== "tools/call") return { id, error: { code: -32601, message: "Unknown method" } };
+  if (method !== "tools/call") return { id, error: { code: -32002, message: "Already started" } };
   if (typeof params?.name !== "string" || !Object.hasOwn(available, params.name))
     return { id, error: { code: -32602, message: "Unknown tool" } };
-  const result = await invoke(params.name, params.arguments ?? {});
+  const result = await answer(params.name, params.arguments ?? {}, sessionOf(params._meta));
   return {
     id,
     result: { content: [{ type: "text", text: JSON.stringify(result) }], isError: !result.ok },
@@ -211,6 +262,13 @@ async function processLine(line: string) {
           : 5;
   return reply;
 }
+async function respond(line: string) {
+  const response = await processLine(line);
+  if (response && !process.stdout.write(`${JSON.stringify(response)}\n`))
+    await once(process.stdout, "drain");
+}
+/** Calls are answered one after the other. One that takes longer doesn't hold up those after it. */
+const turnMs = 2000;
 async function main() {
   let pending = "";
   process.stdin.setEncoding("utf8");
@@ -221,10 +279,12 @@ async function main() {
       if (end > 2 * 1024 * 1024) throw Error();
       const line = pending.slice(0, end);
       pending = pending.slice(end + 1);
-      const response = await processLine(line);
-      if (response && !process.stdout.write(`${JSON.stringify(response)}\n`))
-        await once(process.stdout, "drain");
-      if (!mcp) return;
+      const done = respond(line);
+      if (!mcp) {
+        await done;
+        return;
+      }
+      await Promise.race([done, after(turnMs, done)]);
     }
     if (pending.length > 2 * 1024 * 1024) throw Error();
   }

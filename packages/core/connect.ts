@@ -5,8 +5,8 @@ import { shellWord } from "./approvals";
  * app needs to start Hub's client with Hub's own runtime and read its grant
  * from a file. It holds paths only, never the grant.
  */
-export type ConnectHost = "claude" | "codex" | "claude-code";
-export const connectHosts: { id: ConnectHost; label: string; where: string }[] = [
+export type ConnectHost = "claude" | "codex" | "claude-code" | "antigravity";
+export const connectHosts: { id: ConnectHost; label: string; where: string; note?: string }[] = [
   {
     id: "claude",
     label: "Claude desktop app",
@@ -23,6 +23,13 @@ export const connectHosts: { id: ConnectHost; label: string; where: string }[] =
     label: "Claude Code",
     where:
       "Run this once in a terminal, then restart Claude Code, or the Claude app if you use it there.",
+  },
+  {
+    id: "antigravity",
+    label: "Antigravity",
+    where:
+      "Add this to ~/.gemini/config/mcp_config.json, then restart Antigravity. If the file lists other servers, add only the project-hub part, under mcpServers.",
+    note: "Antigravity asks you before it uses a tool, so allow Hub's. These steps follow Google's documentation. Nobody has tried them in Antigravity itself yet.",
   },
 ];
 export const serverName = "project-hub";
@@ -50,12 +57,24 @@ export const isWindows = (path: string) => /^[A-Za-z]:[\\/]|^\\\\/.test(path);
  */
 export const reachesOn = (runtime: string) =>
   connectReaches.filter((r) => r.id !== "run" || !isWindows(runtime));
+/** The apps that take a setup for one run. Antigravity's documentation names no way to give it one. */
+type RunHost = Exclude<ConnectHost, "claude" | "antigravity">;
+const takesRun = (host: ConnectHost): host is RunHost => host === "codex" || host === "claude-code";
 /** The apps a setup of that reach can be made for. The Claude desktop app's chats have no folder. */
 export const hostsFor = (reach: ConnectReach) =>
-  reach === "app" ? connectHosts : connectHosts.filter((h) => h.id !== "claude");
-/** Where the setup goes. */
-export function connectWhere(host: ConnectHost, reach: ConnectReach) {
-  if (reach === "app") return connectHosts.find((h) => h.id === host)?.where ?? "";
+  connectHosts.filter(
+    (h) => reach === "app" || (reach === "run" ? takesRun(h.id) : h.id !== "claude"),
+  );
+/** Where the setup goes, on this computer. */
+export function connectWhere(host: ConnectHost, reach: ConnectReach, windows = false) {
+  if (reach === "app") {
+    const where = connectHosts.find((h) => h.id === host)?.where ?? "";
+    return windows && host === "antigravity"
+      ? where.replace("~/.gemini/config/", "%USERPROFILE%\\.gemini\\config\\")
+      : where;
+  }
+  if (host === "antigravity")
+    return "Add this to .agents/mcp_config.json in the folder, trust the folder in Antigravity, then restart it. Keep that file out of Git, because its paths are this computer's.";
   if (reach === "folder")
     return host === "codex"
       ? "Add this to .codex/config.toml in the folder, and trust the folder in Codex. Keep that file out of Git, because its paths are this computer's."
@@ -75,9 +94,16 @@ const envOf = (o: Entry): Record<string, string> => ({
   ELECTRON_RUN_AS_NODE: "1",
   ...(o.session ? { PROJECT_HUB_SESSION: o.session } : {}),
 });
-const mcpServers = (o: Entry) => ({
-  mcpServers: { [serverName]: { command: o.runtime, args: argsOf(o), env: envOf(o) } },
+const mcpServers = (o: Entry, more: string[] = []) => ({
+  mcpServers: {
+    [serverName]: { command: o.runtime, args: [...argsOf(o), ...more], env: envOf(o) },
+  },
 });
+/**
+ * Antigravity gives up on a call after three minutes, so the connector says before that that Hub is
+ * still waiting for the owner (ADR 0073).
+ */
+export const antigravityAnswersWithin = 150;
 // TOML basic strings take the same escapes JSON writes for paths.
 const tomlArgs = (o: Paths) =>
   `[${argsOf(o)
@@ -92,7 +118,7 @@ const tomlEnv = (o: Entry) =>
  * The arguments that connect one run of a program to Hub under a name of its own (B119), each
  * as one word, for a program that starts others without a shell.
  */
-export function runArguments(host: Exclude<ConnectHost, "claude">, o: Entry): string[] {
+export function runArguments(host: RunHost, o: Entry): string[] {
   if (host === "claude-code")
     // Last, because --mcp-config takes every word up to the next option, a prompt included.
     return ["--mcp-config", JSON.stringify(mcpServers(o)), "--strict-mcp-config"];
@@ -105,8 +131,14 @@ export function runArguments(host: Exclude<ConnectHost, "claude">, o: Entry): st
 }
 
 export function connectSetup(host: ConnectHost, o: Paths, reach: ConnectReach = "app") {
-  if (reach === "run" && host !== "claude") return runArguments(host, o).map(shellWord).join(" ");
+  if (reach === "run" && takesRun(host)) return runArguments(host, o).map(shellWord).join(" ");
   if (host === "claude") return JSON.stringify(mcpServers(o), null, 2);
+  if (host === "antigravity")
+    return JSON.stringify(
+      mcpServers(o, ["--answer-within", String(antigravityAnswersWithin)]),
+      null,
+      2,
+    );
   if (host === "codex")
     return [
       `[mcp_servers.${serverName}]`,

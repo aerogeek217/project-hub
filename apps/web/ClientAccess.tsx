@@ -9,6 +9,7 @@ import {
   connectSetup,
   connectWhere,
   hostsFor,
+  isWindows,
   reachesOn,
 } from "../../packages/core/connect";
 import { lately } from "../../packages/core/dates";
@@ -251,6 +252,7 @@ export function ClientAccess({
                   <AppSetup
                     name={g.name}
                     reaches={reachesOn(runtime)}
+                    windows={isWindows(runtime)}
                     setup={(host, reach) =>
                       connectSetup(host, { runtime, script, grantFile: g.grantFile ?? "" }, reach)
                     }
@@ -335,9 +337,9 @@ export function ClientAccess({
           )}
           {mode === "remember" && (
             <small>
-              For Claude, Codex and other desktop apps. Hub keeps the access key in a private file
-              and lets the app back in each time Hub starts, until you take the access away. You
-              don't need to install Node or paste a key. {asksFirst}
+              For Claude, Codex, Antigravity and other desktop apps. Hub keeps the access key in a
+              private file and lets the app back in each time Hub starts, until you take the access
+              away. You don't need to install Node or paste a key. {asksFirst}
             </small>
           )}
           {script && (
@@ -388,12 +390,14 @@ export function ClientAccess({
 function AppSetup({
   name,
   reaches,
+  windows,
   setup,
   copy,
   busy,
 }: {
   name: string;
   reaches: ReturnType<typeof reachesOn>;
+  windows: boolean;
   setup: (host: ConnectHost, reach: ConnectReach) => string;
   copy: (host: ConnectHost, reach: ConnectReach) => void;
   busy: boolean;
@@ -435,7 +439,8 @@ function AppSetup({
           </label>
         ))}
       </fieldset>
-      <p className="note">{connectWhere(host, reach)}</p>
+      <p className="note">{connectWhere(host, reach, windows)}</p>
+      {current?.note && <p className="note">{current.note}</p>}
       <figure aria-label={`Setup for ${current?.label}`}>
         <pre>{setup(host, reach)}</pre>
       </figure>
