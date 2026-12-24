@@ -61,6 +61,7 @@ import { keptOf } from "../../packages/core/images";
 import { assignPrefixes, suggestPrefix, takenPrefixes } from "../../packages/core/keys";
 import { applyLocation } from "../../packages/core/locations";
 import { InvalidPlan, isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
+import { usesOf } from "../../packages/core/removedUses";
 import { requests } from "../../packages/core/requests";
 import { joined, revisionsOf } from "../../packages/core/since";
 import { applyWork, WorkError, workspace } from "../../packages/core/work";
@@ -707,6 +708,9 @@ export async function askProjects(input: ProjectsRequest): Promise<ProjectsResul
       return found;
     return { type: "started", result: await submitDemo(input.change, input.jpeg, chosen.location) };
   }
+  if (input.type === "drop") return { type: "dropped" };
+  if (input.type === "uses")
+    return { type: "uses", projects: away.map((one) => usesOf(one.project)) };
   if (input.type === "removed")
     return {
       type: "removed",
@@ -731,5 +735,8 @@ export async function askProjects(input: ProjectsRequest): Promise<ProjectsResul
   const back = had ?? gone?.project;
   if (!back) return { type: "error", reason: "unknown" };
   if (gone) keep({ projects: [back, ...projects], away: away.filter((one) => one !== gone) });
-  return { type: "back", project: back };
+  const has = (p: Project) =>
+    p.locations.some((l) => back.locations.some((mine) => duplicate(l, mine)));
+  const also = projects.filter((p) => p.id !== back.id && has(p)).map(({ title }) => title);
+  return { type: "back", project: back, also };
 }

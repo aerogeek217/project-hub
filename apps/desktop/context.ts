@@ -89,7 +89,16 @@ export function contextFolder(o: ContextOptions) {
   let notesTimer: NodeJS.Timeout | undefined;
   /** Notes waiting in the inbox, by ID, with where and what they were when read. */
   const drops = new Map<string, DroppedNote & { path: string; stamp: string }>();
-  let skipped: string[] = [];
+  let skipped: { projectId: string; path: string }[] = [];
+  /**
+   * What is still in Hub of these. A project can go out of it between two looks at the disk, also
+   * from another window, and nothing of it is shown or moved from then on (B145).
+   */
+  function here<T extends { projectId: string }>(all: T[]) {
+    if (!all.length) return all;
+    const ids = new Set(o.projects().map(({ id }) => id));
+    return all.filter(({ projectId }) => ids.has(projectId));
+  }
 
   const state = (): ContextState => {
     const synced = syncedService(settings.folder);
@@ -101,10 +110,10 @@ export function contextFolder(o: ContextOptions) {
       ...(writtenAt !== undefined ? { writtenAt } : {}),
       edited: [...edited],
       ...(problem ? { problem } : {}),
-      drops: [...drops.values()]
+      drops: here([...drops.values()])
         .sort((a, b) => a.receivedAt - b.receivedAt)
         .map(({ path: _p, stamp: _s, ...d }) => d),
-      skipped: [...skipped],
+      skipped: here(skipped).map(({ path }) => path),
     };
   };
 
@@ -112,7 +121,7 @@ export function contextFolder(o: ContextOptions) {
   async function scan() {
     if (!settings.enabled || o.readOnly) return;
     const seen = new Set<string>();
-    const left: string[] = [];
+    const left: typeof skipped = [];
     const excluded = new Set(settings.excluded);
     for (const p of o.projects()) {
       if (excluded.has(p.id)) continue;
@@ -123,7 +132,7 @@ export function contextFolder(o: ContextOptions) {
       } catch {
         continue;
       }
-      left.push(...found.skipped.map((n) => `${rel}/${n}`));
+      left.push(...found.skipped.map((n) => ({ projectId: p.id, path: `${rel}/${n}` })));
       for (const note of found.notes) {
         const id = createHash("sha256")
           .update(`${p.id}\n${note.name}\n${note.stamp}`)
@@ -147,7 +156,7 @@ export function contextFolder(o: ContextOptions) {
       }
     }
     for (const id of drops.keys()) if (!seen.has(id)) drops.delete(id);
-    skipped = left.sort();
+    skipped = left.sort((a, b) => (a.path < b.path ? -1 : 1));
   }
   async function handle(id: string, accept: boolean): Promise<ContextResult["outcome"]> {
     const drop = drops.get(id);
@@ -157,6 +166,7 @@ export function contextFolder(o: ContextOptions) {
       drops.delete(id);
       return "gone";
     }
+    if (!here([drop]).length) return "gone";
     if (accept) {
       if (!o.record) return "failed";
       try {

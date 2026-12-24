@@ -15,6 +15,18 @@ export function signalsIn([own, ...inside]: readonly { signals: Signal[] }[]): S
   if (!own || own.signals.some(telling)) return own?.signals ?? [];
   return [...new Set([own, ...inside].flatMap(({ signals }) => signals))];
 }
+/** The labels in a field of a project's form, which holds them with commas between. */
+export const labelsIn = (text: string) => text.split(",").flatMap((one) => one.trim() || []);
+/** The field without some of its labels and with others, which stand where the first of those stood. */
+export function swapLabels(text: string, out: readonly string[], put: readonly string[] = []) {
+  const now = labelsIn(text);
+  const kept = now.filter((one) => !out.includes(one));
+  const has = new Set(kept.map((one) => one.toLowerCase()));
+  const at = now.findIndex((one) => out.includes(one));
+  const come = put.filter((one) => !has.has(one.toLowerCase()));
+  kept.splice(at < 0 ? kept.length : at, 0, ...come);
+  return kept.join(", ");
+}
 /** What the owner is told when a removed project had the folder that a new one is to have. */
 export function hadFolder(holders: readonly Holder[]) {
   const had = holders.filter(({ removed }) => removed).map(({ title }) => quoted(title));

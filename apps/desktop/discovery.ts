@@ -28,7 +28,7 @@ import {
   within,
 } from "../../packages/core/boundaries";
 import { masked } from "../../packages/core/closing";
-import { duplicate } from "../../packages/core/locations";
+import { duplicate, locationKeys } from "../../packages/core/locations";
 import { hadFolder } from "../../packages/core/projectFolder";
 import { titled } from "../../packages/core/pulls";
 import { untouched } from "../../packages/core/untouched";
@@ -146,6 +146,24 @@ export function discoverySession(
       ? decisions.parse(JSON.parse(readFileSync(rulesFile, "utf8")))
       : [];
   }
+  /**
+   * The folders of projects the owner removed, which a watched folder leaves out as if they had said
+   * so there (B145). What they did say about one goes first, and so does another project that has it.
+   */
+  function leftOut(saved: Decisions) {
+    const keys = store.linkedKeys(true);
+    for (const k of store.linkedKeys()) keys.delete(k);
+    for (const r of saved) for (const k of locationKeys(r.location)) keys.delete(k);
+    return keys;
+  }
+  /** What holds for the folders that were found while Hub watches them, and is not all saved. */
+  function watchRules(found: Report, saved: Decisions): Decisions {
+    const left = leftOut(saved);
+    const out = (found.directories ?? []).filter(({ location }) =>
+      locationKeys(location).some((k) => left.has(k)),
+    );
+    return [...saved, ...out.map(({ location }) => ({ location, role: "Ignore" as const }))];
+  }
   let source: Report | undefined;
   let edits = new FolderEdits();
   let watchReview = false;
@@ -220,7 +238,7 @@ export function discoverySession(
       }
       if (cmd.action === "arrange") {
         if (!source?.directories || expires < Date.now()) return changed;
-        const saved = watchReview ? readRules() : [];
+        const saved = watchReview ? watchRules(source, readRules()) : [];
         const linked = store.linkedLocations();
         p.authorize();
         const visible = resolveFolders(source, saved, edits.overrides, linked).directories;
@@ -265,7 +283,8 @@ export function discoverySession(
               if (within(location, c.location)) next.delete(c.location.id);
           } else next.delete(cmd.id);
         } else next.set(cmd.id, cmd.role);
-        const resolved = resolveFolders(source, saved, next, store.linkedLocations());
+        const rules = watchRules(source, saved);
+        const resolved = resolveFolders(source, rules, next, store.linkedLocations());
         p.authorize();
         if (rulesFile && (reset || cmd.remember)) saveSetting(rulesFile, saved);
         edits.resetOverrides(next);
@@ -362,6 +381,10 @@ export function discoverySession(
           return result;
         }
         let found: import("../../packages/contracts/discovery").Report;
+        const saved = watch ? readRules() : [];
+        const ignored = saved
+          .filter((r) => r.role === "Ignore")
+          .map((r) => decisionKey(r.location));
         try {
           if (watch && (await checkLocation(watch.location)) !== "available")
             return record(false, 0, false);
@@ -371,11 +394,7 @@ export function discoverySession(
               root,
               exclusions: watch?.exclusions,
               linked: store.linkedKeys(),
-              ignored: new Set(
-                (watch ? readRules() : [])
-                  .filter((r) => r.role === "Ignore")
-                  .map((r) => decisionKey(r.location)),
-              ),
+              ignored: new Set([...ignored, ...(watch ? leftOut(saved) : [])]),
             }),
           );
           if (watch && (await checkLocation(watch.location)) !== "available")
@@ -387,7 +406,7 @@ export function discoverySession(
         p.authorize();
         const resolved = resolveFolders(
           found,
-          watch ? readRules() : [],
+          watch ? watchRules(found, readRules()) : [],
           poll ? undefined : edits.overrides,
           store.linkedLocations(),
         );

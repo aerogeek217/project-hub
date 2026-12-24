@@ -2,6 +2,7 @@ import { z } from "zod";
 import { signal } from "./discovery";
 import { change, project, result } from "./index";
 import { availability } from "./locations";
+import type { Group } from "./preferences";
 
 /*
  * What only the owner's window does with a whole project: start one from a folder, take one out of
@@ -29,6 +30,24 @@ export const removedProject = z.strictObject({
 });
 export type RemovedProject = z.infer<typeof removedProject>;
 
+/** The definitions that can't go while a project uses them, in the order Settings has them. */
+export const lasting = [
+  "categories",
+  "tags",
+  "kinds",
+  "stages",
+  "lanes",
+] as const satisfies Group[];
+export type Lasting = (typeof lasting)[number];
+/** What a removed project still uses of the definitions in Settings (B145). */
+const uses = z.strictObject({
+  title,
+  uses: z.record(z.enum(lasting), z.string().array()),
+  /** The priorities of issues an agent was working on, which it still counts as until its time is up. */
+  held: z.string().array(),
+});
+export type RemovedUses = z.infer<typeof uses>;
+
 export const projectsRequest = z.discriminatedUnion("type", [
   /** The owner chooses a folder in the system's own window, and Hub looks at it. */
   z.strictObject({ type: z.literal("folder") }),
@@ -42,7 +61,11 @@ export const projectsRequest = z.discriminatedUnion("type", [
     change: change.refine((c) => c.id === undefined, "A new project has no ID yet"),
     jpeg: z.string().max(700_000).optional(),
   }),
+  /** The owner doesn't want that folder after all, or left the form. Hub forgets it. */
+  z.strictObject({ type: z.literal("drop"), folder: z.uuid() }),
   z.strictObject({ type: z.literal("removed") }),
+  /** What removed projects still use, for Settings. */
+  z.strictObject({ type: z.literal("uses") }),
   z.strictObject({ type: z.enum(["remove", "putBack"]), projectId: z.string().min(1).max(200) }),
 ]);
 export type ProjectsRequest = z.infer<typeof projectsRequest>;
@@ -70,7 +93,10 @@ export const projectsResult = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("removed"), projects: removedProject.array() }),
   /** It is out of Hub, or it was already. */
   z.strictObject({ type: z.literal("gone") }),
-  z.strictObject({ type: z.literal("back"), project }),
+  /** `also` has the titles of others in Hub that have its folder by now. */
+  z.strictObject({ type: z.literal("back"), project, also: title.array() }),
+  z.strictObject({ type: z.literal("dropped") }),
+  z.strictObject({ type: z.literal("uses"), projects: uses.array() }),
   z.strictObject({ type: z.literal("error"), reason: z.enum(["unknown", "storage"]) }),
 ]);
 export type ProjectsResult = z.infer<typeof projectsResult>;

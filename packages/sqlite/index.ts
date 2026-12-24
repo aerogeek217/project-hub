@@ -24,6 +24,7 @@ import { ideaWrong, spotEvery } from "../core/levels";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
+import { usesOf } from "../core/removedUses";
 import { Talks } from "../core/talks";
 import type { There } from "../core/trail";
 import { applyWork, refused, WorkError } from "../core/work";
@@ -557,6 +558,9 @@ export async function openCatalog(
       );
     }
     readPreferences();
+    const linkId = db.prepare("SELECT 1 FROM project_location WHERE id=?");
+    /** The folder with an ID that no project's link has. One the owner removed keeps its own (B145). */
+    const freshLink = (r: Location) => (linkId.get(r.id) ? { ...r, id: randomUUID() } : r);
     /** Writes where a project's folders are, in place of what was there. */
     function placeAt({ id, locations }: Project) {
       db.prepare("DELETE FROM project_location WHERE projectId=?").run(id);
@@ -573,7 +577,7 @@ export async function openCatalog(
     ) {
       if (linked(r, true)) throw new Conflict();
       const { initial, linked: next } = imported(
-        r,
+        freshLink(r),
         {
           ...input,
           status: input.status ?? prefs.defaultStatus,
@@ -588,11 +592,12 @@ export async function openCatalog(
       if (input.cover) writeCover(path, next.cover, input.cover.jpeg);
       return get(next.id) ?? next;
     }
-    function linkedKeys() {
+    /** The folders projects have, by what tells one from another, or with `removed` those of removed ones. */
+    function linkedKeys(removed = false) {
       const linked = new Set<string>();
       for (const row of db
         .prepare(
-          `SELECT platform,path,device,fileId FROM project_location WHERE ${inHub("projectId")}`,
+          `SELECT platform,path,device,fileId FROM project_location WHERE ${removed ? "NOT " : ""}(${inHub("projectId")})`,
         )
         .iterate()) {
         const [id, path] = locationKeys({
@@ -622,6 +627,7 @@ export async function openCatalog(
     const portfolio = db.prepare(`${select()} WHERE ${inHub("p.id")} ORDER BY p.title,p.id`);
     /** Removed ones too: only for the definitions, which go on for them, and for the export. */
     const everything = db.prepare(`${select()} ORDER BY p.title,p.id`);
+    const away = db.prepare(`${select()} WHERE NOT (${inHub("p.id")}) ORDER BY p.title,p.id`);
     const out = db.prepare(`SELECT p.id,p.title,x.at,
         (SELECT k.key FROM project_key k WHERE k.projectId=p.id AND k.current=1) key,
         (SELECT COUNT(DISTINCT json_extract(h.record,'$.work.item.id')) FROM history h
@@ -1413,6 +1419,8 @@ export async function openCatalog(
           issues: Number(row.issues),
           locations: placesOf.all(String(row.id)).map((r) => location.parse(r)),
         })),
+      /** What each of them still uses of the definitions, by title. Only for the owner's Settings. */
+      removedUses: () => away.all().map((row) => usesOf(project.parse(unpack(row)))),
       /** The projects that have a folder, by title. `removed` says since when one is out of Hub (B145). */
       holders(folder: Location) {
         const [id, place] = locationKeys(folder);
@@ -1480,7 +1488,7 @@ export async function openCatalog(
           if (folder) {
             if (command.id || linkedLocations()(folder)) throw new Conflict();
             const link = { action: "attach", kind: folder.kind, projectId: saved.id } as const;
-            next = applyLocation(saved, { ...link, expectedRevision: 1 }, folder, at);
+            next = applyLocation(saved, { ...link, expectedRevision: 1 }, freshLink(folder), at);
           }
           persist(db, next, command.requestId, payload, saved.revision - 1);
           if (folder) placeAt(next);

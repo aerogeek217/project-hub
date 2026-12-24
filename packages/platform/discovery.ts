@@ -61,8 +61,9 @@ export async function scan(
         continue;
       }
       visited.add(key);
-      const known = locationKeys(folder).some((k) => linked.has(k));
-      if (ignored.has(decisionKey(folder))) {
+      const names = locationKeys(folder);
+      const known = names.some((k) => linked.has(k));
+      if ([decisionKey(folder), ...names].some((k) => ignored.has(k))) {
         directories.push({
           location: folder,
           title: basename(path).trim().slice(0, 160) || "Project",

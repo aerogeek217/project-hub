@@ -373,23 +373,26 @@ const waits = {
   // An agent was to check it, and it is the owner's by now.
   owners: (read) => read.owners.map(({ waits, ...r }) => agentsRow(read, r, { waits })),
   // A file somebody left. Hub doesn't know who, nor whether they wait.
+  // Its project can be out of Hub before Hub is asked for the notes again (B145).
   note: ({ drops, byId }) =>
-    drops.map((note) =>
-      row(
+    drops.flatMap((note) => {
+      const project = byId.get(note.projectId)?.title;
+      if (project === undefined) return [];
+      return row(
         { pane: "note", note },
         {
           id: `drop:${note.id}`,
           title: `Note: ${note.file}`,
           projectId: note.projectId,
-          project: byId.get(note.projectId)?.title ?? note.project,
+          project,
           ...(note.itemId ? { itemId: note.itemId } : {}),
           ...(note.key ? { key: note.key } : {}),
           who: "unknown sender",
           since: note.receivedAt,
           stops: false,
         },
-      ),
-    ),
+      );
+    }),
   // The owner's own date.
   revisit: (read) =>
     of(read, "revisit").map((r) =>
