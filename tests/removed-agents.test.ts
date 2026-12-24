@@ -296,6 +296,29 @@ test("access to one project ends when that is removed, and putting it back gives
   });
 });
 
+test("what agents asked Hub for doesn't go on naming a removed project (B145)", async () => {
+  await hub(async (h) => {
+    const { secret } = await h.sessions.open({ type: "session", name: "Planner" });
+    const ask = asker(secret);
+    await ask("list", { projectId: h.synth });
+    await ask("list", { projectId: h.radio });
+    // By a key alone, and through the desktop.
+    await ask("inspect", { id: "SYN-1" });
+    await ask("project", { projectId: h.synth });
+    await ask("desktop", { method: "checkLocations", input: h.synth });
+    const named = () => h.sessions.status().events.map(({ project }) => project);
+    expect(named().filter((title) => title?.includes(word))).toHaveLength(4);
+    h.store.remove(h.synth);
+    expect(named()).toEqual(["Radio"]);
+    expect(JSON.stringify(h.sessions.status())).not.toContain(word);
+    // What it asks from then on is there, without a name that Hub no longer has.
+    await ask("list", { projectId: h.synth });
+    expect(named()).toEqual([undefined, "Radio"]);
+    h.store.putBack(h.synth);
+    expect(named()).toHaveLength(6);
+  });
+});
+
 test("others in a shared discussion keep what is theirs, without the removed project (B145)", async () => {
   await hub(async (h) => {
     const { secret } = await h.sessions.open({
@@ -387,6 +410,25 @@ test("context pages, docs and pictures of a removed project are out of reach, an
     h.store.putBack(h.synth);
     await context.sync();
     expect(text()).toContain(word);
+    // A note that waits for the owner is out of the Inbox with its project, at once and without a
+    // look at the disk. Nothing they press can move its file then, and it waits again afterwards.
+    writeFileSync(join(notes, "left.exe"), "Not a note");
+    await context.scan();
+    const [note] = context.state().drops;
+    expect(note).toMatchObject({ project: `${word} synth`, file: "left.md" });
+    expect(context.state().skipped).toEqual(["projects/SYN/handoffs/left.exe"]);
+    h.store.remove(h.synth);
+    expect(context.state()).toMatchObject({ drops: [], skipped: [] });
+    for (const type of ["dismiss", "accept"] as const)
+      expect(await context.request({ type, id: note?.id ?? "" })).toMatchObject({
+        outcome: "gone",
+      });
+    expect(readFileSync(join(notes, "left.md"), "utf8")).toBe("What an agent left");
+    expect(readdirSync(notes).sort()).toEqual(["left.exe", "left.md"]);
+    h.store.putBack(h.synth);
+    await context.scan();
+    expect(context.state()).toMatchObject({ drops: [{ file: "left.md" }] });
+    rmSync(join(notes, "left.exe"));
     context.stop();
     // Docs of its folder aren't read, and its pictures aren't cleaned up while it is away.
     h.store.remove(h.synth);

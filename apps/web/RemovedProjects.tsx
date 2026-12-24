@@ -3,10 +3,13 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { RemovedProject } from "../../packages/contracts/projects";
 import { moment } from "../../packages/core/dates";
-import { backWords, hadWords, type Leaves, removalWords } from "../../packages/core/projectRemoval";
+import { hadWords, type Leaves, removalWords } from "../../packages/core/projectRemoval";
 import { askProjects, wholeProjects } from "./catalog";
 import { Named, Said } from "./Said";
 import { SureDialog } from "./SureDialog";
+
+/** What came of putting a project back, in the owner's words. */
+export type PutBack = { ok: boolean; text: string };
 
 /** The projects the owner took out of Hub, the last one first (B145). Read again as projects go and come. */
 export function useRemoved(projects: readonly Project[] | undefined) {
@@ -70,8 +73,7 @@ export function RemovedProjects({
   close,
 }: {
   rows: readonly RemovedProject[];
-  /** Puts one back, and gives what to say when Hub couldn't. */
-  putBack: (id: string) => Promise<string | undefined>;
+  putBack: (id: string) => Promise<PutBack>;
   close: () => void;
 }) {
   const box = useRef<HTMLDialogElement>(null);
@@ -104,7 +106,7 @@ export function RemovedProjects({
       </div>
       <p>
         Hub keeps everything these projects had, and left their files alone. Put one back and it's
-        here again as you left it.
+        here again as you left it. Agents need new access to it.
       </p>
       {error && (
         <p role="alert">
@@ -141,10 +143,9 @@ export function RemovedProjects({
                 setBusy(true);
                 setError("");
                 setBack("");
-                const failed = await putBack(row.id);
+                const { ok, text } = await putBack(row.id);
                 setBusy(false);
-                if (failed) setError(failed);
-                else setBack(backWords(row));
+                (ok ? setBack : setError)(text);
               }}
             >
               Put back

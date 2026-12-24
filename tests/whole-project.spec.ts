@@ -13,9 +13,11 @@ import {
   projectCard,
   projects,
   ready,
+  settingsButton,
   topBar,
   view,
 } from "./fixtures/nav";
+import { suggests } from "./fixtures/suggests";
 
 /* Starting a project from a folder, and taking one out of Hub and back (B145, W27). The browser demo
    has folders of its own. The others ask a stubbed desktop with the store's rules. */
@@ -257,6 +259,7 @@ async function desktop(page: Page, before: (hub: Awaited<ReturnType<typeof openH
     also: {
       projects: (input) => there().projects(input),
       save: (input) => there().save(input),
+      preferences: (input) => there().preferences(input),
     },
   });
   await ready(page);
@@ -415,5 +418,348 @@ test("a folder that can't be used, or that is gone by then, keeps what the owner
   await expect(projects(page).locator(".project-card h2")).toHaveText(["Garden light", "Radio"]);
   const made = hub.list().projects.find(({ title }) => title === "Garden light");
   expect(made).toMatchObject({ brief: "A light that knows the time", locations: [{ path }] });
+  end();
+});
+
+test("a title and labels the owner typed stay, whatever folder they choose", async ({ page }) => {
+  await page.goto("/");
+  await newProject(page);
+  // The folder has the same name, so Hub fills in nothing. It was the wrong copy, so they go on.
+  await field(page, "Title").fill("Desk Lamp");
+  await start(page).click();
+  await expect(folder(page)).toContainText("Desk Lamp");
+  await press(page, "Choose another folder").click();
+  await expect(folder(page)).toContainText("Orbit Planner");
+  await expect(field(page, "Title")).toHaveValue("Desk Lamp");
+  await press(page, "Don't use it").click();
+  await expect(field(page, "Title")).toHaveValue("Desk Lamp");
+  // What Hub fills in is theirs as soon as they type in it, also when it reads the same again.
+  await field(page, "Title").fill("");
+  await start(page).click();
+  await expect(field(page, "Title")).toHaveValue("Workbench");
+  await field(page, "Title").fill("Workbenc");
+  await field(page, "Title").pressSequentially("h");
+  await press(page, "Don't use it").click();
+  await expect(field(page, "Title")).toHaveValue("Workbench");
+  // Closing asks, since that would be lost.
+  await page.keyboard.press("Escape");
+  await expect(sure(page)).toContainText("Close this without saving what you changed?");
+});
+
+test("what came from a folder goes with it, suggestions and what they left behind included (B145, B146)", async ({
+  page,
+}) => {
+  const { desk, end } = await desktop(page, (hub) => {
+    hub.grants = [];
+  });
+  const details = { brief: "", nextAction: "", categories: ["Lighting"], tags: ["Night"] };
+  const ai = await suggests(page, "details", [
+    { kind: "details", details: { ...details, brief: "A light for the garden." } },
+    { kind: "details", details },
+    { kind: "details", details },
+  ]);
+  const [light, shop] = [desk.folder("Garden light", "a.ino"), desk.folder("Shop", "package.json")];
+  const does = (name: string) => form(page).getByRole("button", { name, exact: true });
+  const tags = form(page).locator("input[name=tags]");
+  const suggested = form(page).getByRole("region", { name: "Suggested by Claude" });
+  const asks = async (times: number) => {
+    await does(
+      times > 1 && (await suggested.count()) ? "Suggest again" : "Suggest details",
+    ).click();
+    await expect.poll(() => ai.asked.length).toBe(times);
+  };
+  desk.choose(light);
+  await newProject(page);
+  await field(page, "What it's for").fill("Something with light");
+  await start(page).click();
+  await expect(categories(page)).toHaveValue("Electronics");
+  await asks(1);
+  ai.answer();
+  await does("Replace mine: What it's for").click();
+  await does("Add: Categories").click();
+  await does("Add: Tags").click();
+  await expect(categories(page)).toHaveValue("Electronics, Lighting");
+  // They typed a tag of their own after that, which stays.
+  const chooser = form(page).getByRole("combobox", { name: "Tags" });
+  await chooser.fill("Gift");
+  await chooser.press("Enter");
+  await expect(tags).toHaveValue("Night, Gift");
+
+  desk.choose(shop);
+  await press(page, "Choose another folder").click();
+  await expect(field(page, "Title")).toHaveValue("Shop");
+  await expect(suggested).toHaveCount(0);
+  await expect(form(page).locator(".suggest [role=status]")).toHaveText(
+    "The suggestions went with the folder they were about.",
+  );
+  await expect(categories(page)).toHaveValue("Software");
+  await expect(tags).toHaveValue("Gift");
+  await expect(field(page, "What it's for")).toHaveValue("Something with light");
+  await shot(page, "folder-suggestions-gone");
+
+  // An answer about a folder they have left by then isn't shown.
+  await asks(2);
+  await press(page, "Don't use it").click();
+  await expect(categories(page)).toHaveValue("");
+  ai.answer();
+  await expect(form(page).locator(".suggest [role=status]")).toHaveText(
+    "You changed the folder meanwhile. Ask again if you like.",
+  );
+  await expect(suggested).toHaveCount(0);
+
+  // Suggestions that had no folder stay, and Undo takes away only what they added.
+  await field(page, "Title").fill("Lamp");
+  await asks(3);
+  ai.answer();
+  await expect(suggested).toBeVisible();
+  desk.choose(light);
+  await start(page).click();
+  await expect(categories(page)).toHaveValue("Electronics");
+  await does("Add: Categories").click();
+  await expect(categories(page)).toHaveValue("Electronics, Lighting");
+  await press(page, "Don't use it").click();
+  await expect(categories(page)).toHaveValue("Lighting");
+  await does("Undo: Categories").click();
+  await expect(categories(page)).toHaveValue("");
+  end();
+});
+
+for (const size of [...sizes, { width: 1280, height: 720 }])
+  test(`why a folder can't be used stands under its button, at ${size.width} by ${size.height}`, async ({
+    page,
+  }) => {
+    const { desk, end } = await desktop(page, (hub) => {
+      hub.grants = [];
+    });
+    await page.setViewportSize(size);
+    await newProject(page);
+    desk.choose("/nowhere/at/all");
+    await start(page).click();
+    const alert = form(page).getByRole("alert");
+    await expect(alert).toHaveText("Hub can't find that folder.");
+    await expect(alert).toBeInViewport({ ratio: 1 });
+    await expect(start(page)).toBeFocused();
+    if (size.height !== 720) await shot(page, "folder-problem");
+    // The folder they had before stays, and what is wrong with the other one is under it.
+    desk.choose(desk.folder("Garden light", "light.ino"));
+    await start(page).click();
+    await expect(alert).toHaveCount(0);
+    desk.choose("/nowhere/at/all");
+    await press(page, "Choose another folder").click();
+    await expect(alert).toHaveText("Hub can't find that folder.");
+    await expect(alert).toBeInViewport({ ratio: 1 });
+    await expect(folder(page)).toContainText("Garden light");
+    expect(await sideways(page)).toBe(0);
+    await create(page).click();
+    await expect(form(page)).toHaveCount(0);
+    end();
+  });
+
+test("the folder is forgotten when the form is left or the folder taken off", async ({ page }) => {
+  const { desk, end } = await desktop(page, (hub) => {
+    hub.grants = [];
+  });
+  const ids: string[] = [];
+  const picks = async () => {
+    await newProject(page);
+    desk.choose(desk.folder(`Light ${ids.length}`, "light.ino"));
+    await start(page).click();
+    await expect(folder(page)).toBeVisible();
+    ids.push(desk.chosen() ?? "");
+    expect(desk.knows(ids.at(-1) ?? "")).toBe(true);
+  };
+  await picks();
+  await press(page, "Don't use it").click();
+  await expect.poll(() => desk.knows(ids[0] ?? "")).toBe(false);
+  await form(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(form(page)).toHaveCount(0);
+  await picks();
+  await form(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(form(page)).toHaveCount(0);
+  await expect.poll(() => desk.knows(ids[1] ?? "")).toBe(false);
+  await picks();
+  await create(page).click();
+  await expect(form(page)).toHaveCount(0);
+  await expect.poll(() => desk.knows(ids[2] ?? "")).toBe(false);
+  end();
+});
+
+for (const size of sizes)
+  test(`Settings says which removed project still uses a label, at ${size.width} pixels`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await page.goto("/");
+    const box = page.getByRole("dialog", { name: "Settings" });
+    const labels = async () => {
+      await settingsButton(page).click();
+      await box.getByRole("button", { name: "Categories", exact: true }).click();
+    };
+    const save = box.getByRole("button", { name: "Save settings" });
+    await labels();
+    await box.getByRole("textbox", { name: "New name" }).fill("Lighting");
+    await box.getByRole("button", { name: "Add", exact: true }).click();
+    await save.click();
+    await expect(box).toHaveCount(0);
+    await newProject(page);
+    await field(page, "Title").fill("Lamp");
+    const chooser = form(page).getByRole("combobox", { name: "Categories" });
+    await chooser.fill("Lighting");
+    await chooser.press("Enter");
+    await create(page).click();
+    await expect(form(page)).toHaveCount(0);
+    await openProject(page, "Lamp");
+    await (await leaves(page)).getByRole("button", { name: "Remove from Hub" }).click();
+    await expect(bar(page)).toContainText("“Lamp” is out of Hub.");
+    await labels();
+    const says = box.getByRole("alert");
+    await box.getByRole("button", { name: "Remove Lighting" }).click();
+    await expect(says).toHaveText(
+      "You removed “Lamp” from Hub, and it still uses “Lighting”. Put it back first, or keep “Lighting”.",
+    );
+    await expect(says).toBeInViewport({ ratio: 1 });
+    // The two buttons keep their words, however long the sentence beside them is.
+    expect((await save.boundingBox())?.height).toBeLessThan(60);
+    await shot(page, "settings-removed-label");
+    // It is still there, and everything else can be saved.
+    await expect(box.getByRole("button", { name: "Remove Lighting" })).toBeVisible();
+    await box.getByRole("textbox", { name: "Name 1", exact: true }).fill("Programs");
+    await expect(says).toHaveCount(0);
+    await save.click();
+    await expect(box).toHaveCount(0);
+    expect(await sideways(page)).toBe(0);
+  });
+
+test("a priority that a removed project holds says why it can't be replaced yet", async ({
+  page,
+}) => {
+  const { hub, end } = await desktop(page, (hub) => {
+    hub.grants = [];
+    const id = hub.issue("Filter sweep", hub.id, { priority: "High" });
+    hub.agent("Scout", "claim", { id, expectedRevision: hub.store.get(hub.id)?.revision });
+    hub.store.remove(hub.id);
+  });
+  await settingsButton(page).click();
+  const box = page.getByRole("dialog", { name: "Settings" });
+  await box.getByRole("button", { name: "Priorities", exact: true }).click();
+  await box.getByRole("button", { name: "Remove High" }).click();
+  await box.getByRole("combobox", { name: "Replace High with" }).selectOption("Normal");
+  await box.getByRole("button", { name: "Save settings" }).click();
+  await expect(box.getByRole("alert")).toHaveText(
+    "Your settings weren't saved. An agent was working on an issue with the priority “High” when you removed “Radio”. Hub waits up to half an hour for that agent, so replace the priority after that.",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await sideways(page)).toBe(0);
+  await shot(page, "settings-removed-priority");
+  expect(hub.store.preferences().priorities.map(({ id }) => id)).toContain("High");
+  end();
+});
+
+test("removing stops when an answer can't be saved, and nothing of it is lost", async ({
+  page,
+}) => {
+  const { hub, end } = await desktop(page, (hub) => {
+    hub.grants = [];
+    const id = hub.issue("Filter sweep");
+    hub.agent("Scout", "decide", {
+      ...{ id, expectedRevision: hub.store.get(hub.id)?.revision, question: "Which knob?" },
+      ...{ options: [{ title: "Big" }, { title: "Small" }], default: "The big one" },
+    });
+  });
+  await page.locator(".inbox-row", { hasText: "Which knob?" }).click();
+  await page.getByRole("radio", { name: /Small/ }).check();
+  await page.locator(".ip-foot button[type=submit]").click();
+  await expect(bar(page)).toContainText("You chose “Small”.");
+  // The disk is full just now.
+  const { work } = hub;
+  hub.work = (() => ({ ok: false, reason: "storage" })) as never;
+  await openProject(page, "Radio");
+  const remove = async () =>
+    (await leaves(page)).getByRole("button", { name: "Remove from Hub" }).click();
+  await remove();
+  await expect(bar(page)).toContainText(
+    "“Radio” is still in Hub, because an answer you gave there isn't saved. See to that first, then remove it again.",
+  );
+  await expect(view(page).getByRole("heading", { level: 1 })).toHaveText("Radio");
+  for (const size of [...sizes].reverse()) {
+    await page.setViewportSize(size);
+    expect(await sideways(page)).toBe(0);
+    await shot(page, "remove-stopped");
+  }
+  // The same as long as that answer stands there.
+  await remove();
+  await expect(bar(page)).toContainText("“Radio” is still in Hub");
+  expect(hub.store.get(hub.id)).toBeDefined();
+  hub.work = work;
+  await bar(page).getByRole("button", { name: "Try again" }).click();
+  await expect(bar(page).getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await remove();
+  await expect(bar(page)).toContainText("“Radio” is out of Hub.");
+  const back = hub.store.putBack(hub.id);
+  expect(JSON.stringify(back.history.at(-1))).toContain('"choice":1');
+  end();
+});
+
+test("with every project removed, the pages say where they are, and whose letters are taken", async ({
+  page,
+}) => {
+  const { hub, desk, end } = await desktop(page, (hub) => {
+    hub.grants = [];
+  });
+  const path = desk.folder("Radio", "main.ino");
+  await openProject(page, "Radio");
+  await (await leaves(page)).getByRole("button", { name: "Remove from Hub" }).click();
+  await expect(projects(page).locator(".empty")).toHaveText(
+    "You have no projects in HubStart one, or put a removed one back from the three dots.",
+  );
+  await shot(page, "removed-every-one");
+  await goTo(page, "Inbox");
+  const inbox = view(page).locator(".ip-empty");
+  await expect(inbox.getByRole("heading")).toHaveText("You have no projects in Hub");
+  for (const size of [...sizes].reverse()) {
+    await page.setViewportSize(size);
+    expect(await sideways(page)).toBe(0);
+    await shot(page, "removed-every-one-inbox");
+  }
+  await inbox.getByRole("button", { name: "Removed projects" }).click();
+  await expect(removed(page).getByRole("button", { name: "Put back Radio" })).toBeVisible();
+  await removed(page).getByRole("button", { name: "Close" }).click();
+  await newProject(page);
+  await field(page, "Title").fill("Radio two");
+  await form(page).locator("input[name=key]").fill("RA");
+  await create(page).click();
+  await expect(form(page).getByRole("alert")).toHaveText(
+    "Another project has those letters, or had them before. It may be one you removed. Choose different ones.",
+  );
+  await form(page).locator("input[name=key]").fill("RT");
+  await create(page).click();
+  await expect(form(page)).toHaveCount(0);
+
+  // Two projects have the same folder once the first one is back, and Hub says so.
+  desk.choose(path);
+  await newProject(page);
+  await start(page).click();
+  await create(page).click();
+  await expect(form(page)).toHaveCount(0);
+  await openProject(page, "Radio");
+  await (await leaves(page)).getByRole("button", { name: "Remove from Hub" }).click();
+  await newProject(page);
+  await start(page).click();
+  await press(page, "Start a new project with it").click();
+  await field(page, "Title").fill("Radio three");
+  await create(page).click();
+  await expect(form(page)).toHaveCount(0);
+  await (await moreFor(page)).getByRole("button", { name: "Removed projects" }).click();
+  await expect(removed(page)).toContainText(
+    "Put one back and it's here again as you left it. Agents need new access to it.",
+  );
+  await removed(page).getByRole("button", { name: "Put back Radio" }).first().click();
+  await expect(removed(page).getByRole("status")).toContainText(
+    "“Radio” is back in Hub. “Radio three” has this folder too.",
+  );
+  await shot(page, "removed-same-folder");
+  await removed(page).getByRole("button", { name: "Close" }).click();
+  await expect(bar(page)).toContainText("“Radio three” has this folder too.");
+  expect(hub.store.all()).toHaveLength(3);
   end();
 });

@@ -19,8 +19,16 @@ import { projectsResult } from "../packages/contracts/projects";
 import { list } from "../packages/core";
 import type { AgentRow } from "../packages/core/agentsPage";
 import { classify } from "../packages/core/discovery";
-import { folderIs, hadFolder, heldWords, signalsIn } from "../packages/core/projectFolder";
-import { hadWords, leavesBehind, removalWords } from "../packages/core/projectRemoval";
+import {
+  folderIs,
+  hadFolder,
+  heldWords,
+  signalsIn,
+  swapLabels,
+} from "../packages/core/projectFolder";
+import { backWords, hadWords, leavesBehind, removalWords } from "../packages/core/projectRemoval";
+import { stillUsed } from "../packages/core/removedUses";
+import { workspace } from "../packages/core/work";
 import { scan } from "../packages/platform/discovery";
 import { openCatalog } from "../packages/sqlite";
 
@@ -35,8 +43,13 @@ const git = (path: string) => {
   writeFileSync(join(path, ".git", "HEAD"), "ref: refs/heads/main");
 };
 /** The worker's part, in this process. */
-const inspect = async (task: { kind: string; root?: string; depth?: number }) =>
-  scan(task.root ?? "", [], undefined, undefined, task.depth);
+const inspect = async (task: {
+  kind: string;
+  root?: string;
+  linked?: Set<string>;
+  ignored?: Set<string>;
+  depth?: number;
+}) => scan(task.root ?? "", [], task.linked, task.ignored, task.depth);
 async function bench() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "hub-projects-")));
   const store = await openCatalog(":memory:");
@@ -85,7 +98,7 @@ async function bench() {
     store.close();
     rmSync(dir, { recursive: true, force: true });
   };
-  return { dir, store, changed, ask, folder, choose, chosen, start, made, end };
+  return { dir, store, desk, changed, ask, folder, choose, chosen, start, made, end };
 }
 /** Everything in a folder, with when each was written, to see that nothing touched it. */
 const listing = (path: string) =>
@@ -201,18 +214,32 @@ test("Hub says who has the folder, also when that changes before it is saved (B1
     const sent = await b.start(first.id, "Radio", requestId);
     // The same request again gives the same project, and no second one.
     expect(await b.start(first.id, "Radio", requestId)).toEqual(sent);
-    const again = await b.start(first.id, "Radio two");
+    // Another Hub on the same catalog makes a project from the folder that is chosen here too.
+    b.store.remove(list(b.store).projects[0]?.id ?? "");
+    const mine = await b.chosen(path);
+    const other = projectsDesk({ store: b.store, inspect: inspect as never });
+    const theirs = await other.answer(
+      { type: "folder" },
+      { authorize() {}, choose: async () => path },
+    );
+    if (theirs.type !== "folder") throw Error(JSON.stringify(theirs));
+    const fields = { title: "Radio two" };
+    const change = { version: 2 as const, requestId: uuid(), expectedRevision: 0, fields };
+    await other.answer(
+      { type: "start", folder: theirs.folder.id, change },
+      { authorize() {}, choose: async () => undefined },
+    );
+    const again = await b.start(mine.id, "Radio three");
     const [p] = list(b.store).projects;
     expect(again).toMatchObject({ type: "folder", folder: { holders: [{ id: p?.id }] } });
     expect(b.store.all()).toHaveLength(1);
     // Letters that are taken are told as in the form without a folder, and nothing is left behind.
-    const other = await b.chosen(b.folder("Other"));
-    const change = { version: 2, requestId: uuid(), expectedRevision: 0 };
+    const { id: folder } = await b.chosen(b.folder("Other"));
     const key = (p as { key?: string }).key;
     expect(
       await b.ask({
-        ...{ type: "start", folder: other.id },
-        change: { ...change, fields: { title: "Other", key } },
+        ...{ type: "start", folder },
+        change: { ...change, requestId: uuid(), fields: { title: "Other", key } },
       }),
     ).toEqual({ type: "started", result: { ok: false, reason: "taken" } });
     expect(b.store.all()).toHaveLength(1);
@@ -235,13 +262,19 @@ test("the owner removes a project and puts it back, or starts fresh with its fol
     ]);
     const found = await b.chosen(path);
     expect(found.holders).toEqual([{ id: p.id, title: "Synth", removed: expect.any(String) }]);
-    expect(await b.ask({ type: "putBack", projectId: p.id })).toEqual({ type: "back", project: p });
+    expect(await b.ask({ type: "putBack", projectId: p.id })).toEqual({
+      type: "back",
+      project: p,
+      also: [],
+    });
     // In Hub again, it is the one that has the folder. Starting fresh leaves it as it was.
     await b.ask({ type: "remove", projectId: p.id });
     const fresh = await b.made(found.id, "Synth again");
     expect(fresh.id).not.toBe(p.id);
     expect((await b.chosen(path)).holders.map(({ id }) => id)).toEqual([fresh.id]);
-    expect(await b.ask({ type: "putBack", projectId: p.id })).toEqual({ type: "back", project: p });
+    expect(await b.ask({ type: "putBack", projectId: p.id })).toEqual({
+      ...{ type: "back", project: p, also: ["Synth again"] },
+    });
     expect(b.changed).toEqual([
       [p.id, true],
       [p.id, false],
@@ -310,6 +343,225 @@ test("the search finds a removed project's folder, and asks before it makes a se
   }
 });
 
+test("a watched folder leaves out the folder of a project the owner removed (B145)", async () => {
+  const b = await bench();
+  const profile = join(b.dir, "profile");
+  mkdirSync(profile);
+  try {
+    const root = join(b.dir, "Projects");
+    const path = b.folder("Projects/Synth", "main.ino", "board/package.json");
+    const p = await b.made((await b.chosen(path)).id, "Synth");
+    const search = discoverySession(b.store, inspect as never, fetch, { profile } as never);
+    const prompts = { authorize() {}, choose: async () => root, confirm: async () => true };
+    const count = async () => {
+      const polled = await search({ action: "poll" }, prompts);
+      const { roots } = (await search({ action: "watches" }, prompts)) as {
+        roots: { last?: { count: number } }[];
+      };
+      const seen = await search({ action: "watched" }, prompts);
+      if (polled.kind !== "watch" || seen.kind !== "scan") throw Error(JSON.stringify(seen));
+      // What Hub counts is what it then shows, so nobody learns anything from a difference.
+      expect(roots[0]?.last?.count).toBe(polled.count);
+      expect(seen.report.items).toHaveLength(polled.count);
+      return { count: polled.count, rows: seen.report.directories ?? [] };
+    };
+    await search({ action: "watch" }, prompts);
+    expect((await count()).count).toBe(0);
+    await b.ask({ type: "remove", projectId: p.id });
+    const { count: after, rows } = await count();
+    expect(after).toBe(0);
+    // It stands among what is left out, as if the owner had said so, and nothing in it is new either.
+    const row = rows.find(({ title }) => title === "Synth");
+    expect(row).toMatchObject({ state: "Ignored", linked: false, remembered: true, pruned: true });
+    expect(JSON.stringify(rows)).not.toMatch(/removed/i);
+    // They can still make a project of it there, as with any that is left out.
+    const ids = [row?.location.id ?? ""];
+    await search({ action: "arrange", operation: "Restore", ids }, prompts);
+    const back = await search({ action: "arrange", operation: "Project", ids }, prompts);
+    if (back.kind !== "scan") throw Error(JSON.stringify(back));
+    expect(back.report.items.map(({ title }) => title)).toEqual(["Synth"]);
+    b.folder("Projects/Radio", "package.json");
+    expect((await count()).count).toBe(1);
+    // The search of any other folder goes on showing it.
+    const all = await search({ action: "scan" }, prompts);
+    if (all.kind !== "scan") throw Error(JSON.stringify(all));
+    expect(all.report.items.map(({ title }) => title).sort()).toEqual(["Radio", "Synth"]);
+    await b.ask({ type: "putBack", projectId: p.id });
+    expect((await count()).count).toBe(1);
+  } finally {
+    b.end();
+  }
+});
+
+test("a search that added a project can add its folder again once that is removed (B145)", async () => {
+  const b = await bench();
+  try {
+    b.folder("Projects/Synth", "main.ino");
+    const search = discoverySession(b.store, inspect as never);
+    const prompts = {
+      authorize() {},
+      choose: async () => join(b.dir, "Projects"),
+      confirm: async () => true,
+    };
+    const found = await search({ action: "scan" }, prompts);
+    if (found.kind !== "scan") throw Error(JSON.stringify(found));
+    const id = found.report.items[0]?.location.id ?? "";
+    const added = await search({ action: "batch", rows: [{ id }] }, prompts);
+    if (added.kind !== "batch") throw Error(JSON.stringify(added));
+    const first = added.projects[0]?.id ?? "";
+    b.store.remove(first);
+    await search({ action: "arrange", operation: "Project", ids: [id] }, prompts);
+    const again = await search({ action: "batch", rows: [{ id }] }, prompts);
+    expect(again).toMatchObject({ kind: "batch", projects: [{ title: "Synth" }] });
+    // Each has a link of its own, so putting the first one back changes neither.
+    const links = [first, again.kind === "batch" ? again.projects[0]?.id : ""].map(
+      (one) => (one === first ? b.store.putBack(first) : b.store.get(one ?? ""))?.locations[0],
+    );
+    expect(links.map((one) => one?.path)).toEqual([links[0]?.path, links[0]?.path]);
+    expect(new Set(links.map((one) => one?.id)).size).toBe(2);
+  } finally {
+    b.end();
+  }
+});
+
+test("Hub forgets the folder once the project is made or the form is left (B145, B146)", async () => {
+  const b = await bench();
+  try {
+    const path = b.folder("Synth", "main.ino", "README.md");
+    const { id } = await b.chosen(path);
+    expect(b.desk.folder(id)?.path).toBe(path);
+    // It is for the window alone: an agent's search gets nothing for the same ID.
+    expect(b.desk.folder(id, "g-Builder")).toBeUndefined();
+    // Another folder's ID leads nowhere, and forgetting that one leaves this alone.
+    expect(b.desk.folder(uuid())).toBeUndefined();
+    expect(await b.ask({ type: "drop", folder: uuid() })).toEqual({ type: "dropped" });
+    expect(b.desk.folder(id)?.path).toBe(path);
+    expect(await b.ask({ type: "drop", folder: id })).toEqual({ type: "dropped" });
+    expect(b.desk.folder(id)).toBeUndefined();
+    expect(await b.start(id, "Synth")).toEqual({ type: "problem", problem: "changed" });
+
+    const next = await b.chosen(path);
+    const requestId = uuid();
+    const made = await b.start(next.id, "Synth", requestId);
+    if (made.type !== "started" || !made.result.ok) throw Error(JSON.stringify(made));
+    // An agent reads this ID of a project that is in Hub, and it stands for nothing any more.
+    const known = made.result.project.locations[0]?.id ?? "";
+    expect([known, next.id].map((one) => b.desk.folder(one))).toEqual([undefined, undefined]);
+    b.store.remove(made.result.project.id);
+    expect([known, next.id].map((one) => b.desk.folder(one))).toEqual([undefined, undefined]);
+    b.store.putBack(made.result.project.id);
+    // The page didn't hear that it was saved and sends the same again, which makes no second one.
+    expect(await b.start(next.id, "Synth", requestId)).toEqual(made);
+    expect(await b.start(next.id, "Another")).toEqual({ type: "problem", problem: "changed" });
+    expect(b.store.all()).toHaveLength(1);
+  } finally {
+    b.end();
+  }
+});
+
+test("a project that comes back says who has its folder by now (B145)", async () => {
+  const b = await bench();
+  try {
+    const path = b.folder("Lamp", "main.ino");
+    const old = await b.made((await b.chosen(path)).id, "Lamp");
+    await b.ask({ type: "remove", projectId: old.id });
+    const two = await b.made((await b.chosen(path)).id, "Lamp two");
+    expect(await b.ask({ type: "putBack", projectId: old.id })).toEqual({
+      ...{ type: "back", project: old, also: ["Lamp two"] },
+    });
+    expect(backWords(old, ["Lamp two"])).toBe(
+      "“Lamp” is back in Hub. “Lamp two” has this folder too.",
+    );
+    expect(backWords(old, ["A", "B"])).toBe(
+      "“Lamp” is back in Hub. “A” and “B” have this folder too.",
+    );
+    // One that is out of Hub itself is none of its business.
+    await b.ask({ type: "remove", projectId: old.id });
+    await b.ask({ type: "remove", projectId: two.id });
+    expect(await b.ask({ type: "putBack", projectId: old.id })).toMatchObject({ also: [] });
+    expect(backWords(old)).toBe("“Lamp” is back in Hub.");
+  } finally {
+    b.end();
+  }
+});
+
+test("Settings hears what a removed project still uses, and why that can't go (B145)", async () => {
+  const b = await bench();
+  const before = b.store.preferences();
+  const label = { id: "Lighting", name: "Lighting", color: "#397e82" };
+  b.store.configure({ ...before, categories: [...before.categories, label] }, undefined);
+  const save = (title: string, fields: object = {}) =>
+    b.store.save({
+      ...{ version: 2, requestId: uuid(), expectedRevision: 0 },
+      fields: { title, ...fields },
+    });
+  const work = (id: string, action: object, who = "desktop-owner", name?: string) =>
+    b.store.work(
+      {
+        ...{ projectId: id, requestId: uuid(), action },
+        expectedRevision: b.store.get(id)?.revision,
+      } as never,
+      who,
+      name,
+      undefined,
+      undefined,
+      !!name,
+    );
+  try {
+    const lamp = save("Lamp", { categories: ["Lighting"] });
+    const fields = { kind: "Issue", title: "Solder", priority: "High" };
+    const made = work(lamp.id, { type: "create", fields });
+    const item = [...workspace(made).items.keys()][0] ?? "";
+    expect(await b.ask({ type: "uses" })).toEqual({ type: "uses", projects: [] });
+    await b.ask({ type: "remove", projectId: lamp.id });
+    const uses = async () => {
+      const reply = await b.ask({ type: "uses" });
+      if (reply.type !== "uses") throw Error(JSON.stringify(reply));
+      return reply.projects;
+    };
+    const was = b.store.preferences();
+    const without = { ...was, categories: was.categories.filter(({ id }) => id !== "Lighting") };
+    expect(() => b.store.configure(without, undefined)).toThrow("Protected definition");
+    expect(stillUsed(was, without, await uses())).toBe(
+      "You removed “Lamp” from Hub, and it still uses “Lighting”. Put it back first, or keep “Lighting”.",
+    );
+    // What nothing uses can go, and nothing is said of it.
+    const spare = { ...was, categories: was.categories.filter(({ id }) => id !== "Electronics") };
+    expect(stillUsed(was, spare, await uses())).toBeUndefined();
+
+    // A priority is replaced everywhere, also there, but not under an agent that is at work.
+    const urgent = (prefs = b.store.preferences()) => ({
+      ...prefs,
+      priorities: prefs.priorities.filter(({ id }) => id !== "High"),
+      retired: [
+        ...prefs.retired,
+        { group: "priorities" as const, id: "High", name: "High", replacement: "Normal" },
+      ],
+    });
+    expect(stillUsed(was, urgent(), await uses())).toBeUndefined();
+    b.store.putBack(lamp.id);
+    const worker = { kind: "Agent", name: "Builder" };
+    work(lamp.id, { type: "claim", id: item, worker }, "g-Builder", "Builder");
+    await b.ask({ type: "remove", projectId: lamp.id });
+    expect(() => b.store.configure(urgent(), undefined)).toThrow();
+    expect(stillUsed(was, urgent(), await uses())).toBe(
+      "An agent was working on an issue with the priority “High” when you removed “Lamp”. Hub waits up to half an hour for that agent, so replace the priority after that.",
+    );
+    // Both at once: one after the other is said.
+    expect(stillUsed(was, { ...urgent(), categories: without.categories }, await uses())).toContain(
+      "“Lighting”",
+    );
+    b.store.putBack(lamp.id);
+    work(lamp.id, { type: "release", id: item, note: "Later" }, "g-Builder", "Builder");
+    await b.ask({ type: "remove", projectId: lamp.id });
+    expect(stillUsed(was, urgent(), await uses())).toBeUndefined();
+    b.store.configure(urgent(), undefined);
+    expect(workspace(b.store.putBack(lamp.id)).items.get(item)?.priority).toBe("Normal");
+  } finally {
+    b.end();
+  }
+});
+
 test("the question before a removal says what goes, what stays and whom it stops (B145, W27)", () => {
   const p = { id: "p", title: "Synth" };
   const at = (id: string, key: string) => ({ project: { id }, item: {}, key });
@@ -342,6 +594,12 @@ test("the question before a removal says what goes, what stays and whom it stops
   expect(hadWords({ key: "SYN", issues: 12 })).toBe("SYN, 12 issues");
   expect(hadWords({ issues: 1 })).toBe("1 issue");
   expect(hadWords({ issues: 0 })).toBe("no issues");
+  // The labels in a form, where Hub's own one changes places with the next and the others stay.
+  expect(swapLabels("Electronics, Lighting", ["Electronics"], ["Software"])).toBe(
+    "Software, Lighting",
+  );
+  expect(swapLabels("Own, Electronics", ["Electronics"])).toBe("Own");
+  expect(swapLabels("Own", [], ["own", "Night"])).toBe("Own, Night");
   const [here, away] = [
     { id: "a", title: "A" },
     { id: "b", title: "B", removed: "2026" },

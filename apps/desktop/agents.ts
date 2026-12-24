@@ -334,6 +334,8 @@ export class Sessions {
   private active = new Map<string, { info: SessionInfo; close: () => void }>();
   private running = new Map<Activity, string>();
   private recent: Activity[] = [];
+  /** The project a request named, and with it the request is off the page while that is out of Hub (B145). */
+  private about = new WeakMap<Activity, string>();
   private changes = 0;
   private changedIn = new Map<string, number>();
   private paused = false;
@@ -363,7 +365,10 @@ export class Sessions {
       if (info.scope && (this.now() >= info.scope.expires || this.left(info))) this.close(info.id);
     return {
       grants: this.infos(),
-      events: [...this.running.keys(), ...this.recent],
+      events: [...this.running.keys(), ...this.recent].filter((event) => {
+        const projectId = this.about.get(event);
+        return projectId === undefined || !this.db.isRemoved?.(projectId);
+      }),
       changes: this.changes,
       changedIn: Object.fromEntries(this.changedIn),
       paused: this.paused,
@@ -608,8 +613,14 @@ export class Sessions {
                 : "Failed";
       return { ok: false, reason, ...extra };
     };
+    const names = (p: unknown) => {
+      const [id, title] = [field(p, "id"), field(p, "title")];
+      if (typeof id !== "string" || typeof title !== "string") return;
+      event.project = title;
+      this.about.set(event, id);
+    };
     const project = (id: unknown) => {
-      if (typeof id === "string") event.project = this.db.get(id)?.title;
+      if (typeof id === "string") names(this.db.get(id));
     };
     try {
       if (this.left(info)) this.close(info.id);
@@ -680,7 +691,7 @@ export class Sessions {
           return fail("forbidden", { why: refusalWords.readOnly });
         const p = projectId === undefined ? undefined : this.db.get(projectId);
         if (!this.workflow || (projectId !== undefined && !p)) return fail("unavailable");
-        if (p) event.project = p.title;
+        names(p);
         const who = { by: info.name, ...(session ? { session } : {}) };
         if (said.model !== undefined || said.coordinator !== undefined)
           this.workflow.tell(who, said);
@@ -702,7 +713,7 @@ export class Sessions {
         const report = tools.run.parse(payload);
         const p = this.db.get(report.projectId);
         if (!p || !this.workflow) return fail("unavailable");
-        event.project = p.title;
+        names(p);
         if (report.item && !workspace(p).items.has(report.item)) return fail("invalid");
         return this.workflow.report(report, info.name)
           ? { ok: true, requestId, paused: this.paused }
@@ -731,7 +742,7 @@ export class Sessions {
         const { projectId, since } = tools.project.parse(payload);
         const p = this.db.get(projectId);
         if (!p) return fail("unavailable");
-        event.project = p.title;
+        names(p);
         if (since !== undefined)
           return {
             ok: true,
@@ -816,8 +827,7 @@ export class Sessions {
       // A refused work write says why in plain words (B60).
       const why = field(result, "why");
       if (reason) return fail(reason, typeof why === "string" ? { why } : {});
-      const title = field(field(result, "project"), "title");
-      if (typeof title === "string") event.project = title;
+      names(field(result, "project"));
       if (
         !["planning", "usage", "cover", "checkLocations", "backup", "draft"].includes(method) &&
         !(method === "preferences" && value === undefined)

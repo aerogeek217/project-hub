@@ -4,7 +4,7 @@ import { listed, quoted } from "./requests";
 
 /* What the owner reads before a project goes out of Hub, and after (B145, W27). */
 
-const titled = ({ title }: Pick<Project, "title">) => quoted(title, 60);
+export const titled = ({ title }: Pick<Project, "title">) => quoted(title, 60);
 /** An agent that holds work there, by the name the owner reads, and one with access to it alone. */
 export type Leaves = { agents: string[]; works: string[]; alone: string[] };
 export function leavesBehind(
@@ -53,7 +53,19 @@ export function removalWords(p: Pick<Project, "title" | "locations">, l: Leaves)
 }
 export const removedWords = (p: Pick<Project, "title" | "locations">) =>
   `${titled(p)} is out of Hub. ${p.locations.length ? "Its files are still there." : "You can still put it back."}`;
-export const backWords = (p: Pick<Project, "title">) => `${titled(p)} is back in Hub.`;
+/** `also` has the titles of others that have its folder by now. */
+export const backWords = (p: Pick<Project, "title">, also: readonly string[] = []) =>
+  [
+    `${titled(p)} is back in Hub.`,
+    ...(also.length
+      ? [
+          `${listed(also.map((title) => titled({ title })))} ${also.length > 1 ? "have" : "has"} this folder too.`,
+        ]
+      : []),
+  ].join(" ");
+/** An answer there couldn't be saved, and nobody would come back to it with the project gone. */
+export const answerFirst = (p: Pick<Project, "title">) =>
+  `${titled(p)} is still in Hub, because an answer you gave there isn't saved. See to that first, then remove it again.`;
 export const notRemoved = (p: Pick<Project, "title">) =>
   `Hub couldn't remove ${titled(p)}. Try again.`;
 export const notBack = (title: string) => `Hub couldn't put ${titled({ title })} back. Try again.`;

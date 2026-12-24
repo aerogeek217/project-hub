@@ -430,8 +430,12 @@ export function Projects(props: Props) {
       </div>
       {!projects.length ? (
         <div className="empty" data-empty="local">
-          <h2>No projects yet</h2>
-          <p>Start one with just a name, or let Hub find those on this computer.</p>
+          <h2>{props.removed ? "You have no projects in Hub" : "No projects yet"}</h2>
+          <p>
+            {props.removed
+              ? "Start one, or put a removed one back from the three dots."
+              : "Start one with just a name, or let Hub find those on this computer."}
+          </p>
         </div>
       ) : !cards.length ? (
         <div className="empty">

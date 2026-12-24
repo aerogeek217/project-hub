@@ -190,6 +190,10 @@ test("every kind has a row with its word, what it opens, where it is and who ask
     ["entry", "New", "Loud hum", "RA-4", "Radio", "Builder", true],
     ["entry", "New", "Idea: Second voice", "SY-5", "Synth", "Builder", true],
   ]);
+  // A note has none once its project is out of Hub, also before Hub is asked for the notes again (B145).
+  const [note] = input.drops ?? [];
+  const gone = [{ ...note, projectId: crypto.randomUUID() } as DroppedNote];
+  expect(inboxRows({ ...input, drops: gone }).map((r) => r.opens.pane)).not.toContain("note");
   // Only a project with many entries has a row for them all, so it is the one kind missing here.
   const kinds = new Set<InboxKind>(rows.map((r) => r.opens.pane));
   expect(kinds.size).toBe(14);

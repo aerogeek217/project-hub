@@ -44,15 +44,17 @@ export function projectsDesk({
 }: {
   store: Pick<
     Awaited<ReturnType<typeof openCatalog>>,
-    "holders" | "save" | "remove" | "putBack" | "removed"
+    "holders" | "save" | "remove" | "putBack" | "removed" | "removedUses"
   >;
   inspect?: typeof inspectTask;
   /** A project went out of Hub, or came back. */
   changed?: (projectId: string, away: boolean) => void;
 }) {
-  /** The one that was chosen last. */
+  /** The one that was chosen last, until its project is made or the owner is done with it. */
   let chosen: { location: Location; title: string; signals: ChosenFolder["signals"] } | undefined;
   let choosing = false;
+  /** What made the last project here. When the page didn't hear of it, the same again gives the same. */
+  let made: { requestId: string; folder: string } | undefined;
   /** The folder for the page, with who has it now. */
   function shown({ location, title, signals }: NonNullable<typeof chosen>): ChosenFolder {
     const all = store.holders(location);
@@ -98,7 +100,14 @@ export function projectsDesk({
         choosing = false;
       }
     }
+    if (cmd.type === "drop") {
+      if (chosen?.location.id === cmd.folder) chosen = undefined;
+      return { type: "dropped" };
+    }
     if (cmd.type === "start") {
+      const { requestId } = cmd.change;
+      if (made?.requestId === requestId && made.folder === cmd.folder)
+        return { type: "started", result: saveReply(() => store.save(cmd.change, cmd.jpeg)) };
       const at = chosen;
       if (at?.location.id !== cmd.folder) return { type: "problem", problem: "changed" };
       const now = await checkLocation(at.location);
@@ -110,6 +119,10 @@ export function projectsDesk({
         const folder = shown(at);
         if (folder.holders.some(({ removed }) => !removed)) return { type: "folder", folder };
       }
+      if (result.ok) {
+        made = { requestId, folder: cmd.folder };
+        if (chosen === at) chosen = undefined;
+      }
       return { type: "started", result };
     }
     if (cmd.type === "removed")
@@ -120,11 +133,18 @@ export function projectsDesk({
           folders: locations.map(({ path }) => path),
         })),
       };
+    if (cmd.type === "uses") return { type: "uses", projects: store.removedUses() };
     try {
       if (cmd.type === "putBack") {
         const project = store.putBack(cmd.projectId);
         changed(project.id, false);
-        return { type: "back", project };
+        const others = project.locations.flatMap((at) => store.holders(at));
+        const also = new Map(
+          others.flatMap(({ id, title, removed }) =>
+            removed || id === project.id ? [] : [[id, title] as const],
+          ),
+        );
+        return { type: "back", project, also: [...also.values()] };
       }
       store.remove(cmd.projectId);
       changed(cmd.projectId, true);
@@ -133,7 +153,8 @@ export function projectsDesk({
       return { type: "error", reason: error instanceof Conflict ? "unknown" : "storage" };
     }
   }
-  /** The folder the page has the ID of, while it is the one chosen last. */
-  const folder = (id: string) => (chosen?.location.id === id ? chosen.location : undefined);
+  /** The folder the page has the ID of, until Hub forgets it. Only the window may name one, so no `client`. */
+  const folder = (id: string, client?: string) =>
+    client === undefined && chosen?.location.id === id ? chosen.location : undefined;
   return { answer, folder };
 }

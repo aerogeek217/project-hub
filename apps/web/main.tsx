@@ -87,6 +87,7 @@ import { checkRow } from "../../packages/core/issuesBoard";
 import { knownKeys } from "../../packages/core/keyText";
 import { amount } from "../../packages/core/now";
 import {
+  answerFirst,
   backWords,
   leavesBehind,
   notBack,
@@ -116,7 +117,7 @@ import {
   wholeProjects,
 } from "./catalog";
 import { Editor } from "./Editor";
-import { RemovedProjects, RemoveProject, useRemoved } from "./RemovedProjects";
+import { type PutBack, RemovedProjects, RemoveProject, useRemoved } from "./RemovedProjects";
 
 /** Catalog definitions, harness sessions, the owner's answers and the way to GitHub's settings. */
 function Providers({
@@ -419,23 +420,24 @@ function App() {
     },
     restart: start,
   });
-  /** Puts a removed project back (B145), and says so in the bar, or gives what to say when Hub couldn't. */
-  async function putBack(id: string, title: string) {
+  /** Puts a removed project back (B145). What to say of it is in the bar too, unless Hub couldn't. */
+  async function putBack(id: string, title: string): Promise<PutBack> {
     const reply = await askProjects({ type: "putBack", projectId: id }).catch(() => undefined);
-    if (reply?.type !== "back") return notBack(title);
+    if (reply?.type !== "back") return { ok: false, text: notBack(title) };
     const p = reply.project;
+    const text = backWords(p, reply.also);
     adopt([p, ...latest.current.filter((one) => one.id !== p.id)]);
     cards.made(p, choice);
-    answers.say({ id: `removed:${p.id}`, projectId: p.id, text: backWords(p) });
-    return undefined;
+    answers.say({ id: `removed:${p.id}`, projectId: p.id, text });
+    return { ok: true, text };
   }
   /**
    * Takes a project out of Hub, which the owner was asked about (B145). What they answered here and
-   * still waits is saved first, so that none of it is lost.
+   * still waits is saved first, and one that couldn't be stops this, so that none of it is lost.
    */
   async function takeOut(p: Project) {
     const line = { id: `removed:${p.id}`, projectId: p.id };
-    await answers.saveNow();
+    if (!(await answers.saveNow(p.id))) return answers.say({ ...line, text: answerFirst(p) });
     const asked = askProjects({ type: "remove", projectId: p.id }).then(
       (reply) => reply.type === "gone",
       () => false,
@@ -446,9 +448,9 @@ function App() {
     adopt(latest.current.filter((one) => one.id !== p.id));
     nav.open("portfolio");
     const undo = async () => {
-      const failed = await putBack(p.id, p.title);
-      if (failed) answers.say({ ...line, text: failed, undo: () => void undo() });
-      else chosenAgain();
+      const { ok, text } = await putBack(p.id, p.title);
+      if (ok) chosenAgain();
+      else answers.say({ ...line, text, undo: () => void undo() });
     };
     answers.say({ ...line, text: removedWords(p), undo: () => void undo() });
   }
@@ -894,6 +896,7 @@ function App() {
             }}
             openAgents={() => openMenu("agents")}
             newProject={() => setEditing("new")}
+            removed={removed.length ? () => showRemoved(true) : undefined}
             keep={(id) => nav.keep({ ...page, id, again: undefined, start: undefined })}
             start={!!page.start}
             id={page.id}
@@ -1190,13 +1193,14 @@ function App() {
             openProject({ id });
           }}
           putBack={async (id, title) => {
-            const failed = await putBack(id, title);
-            if (failed) return failed;
+            const came = await putBack(id, title);
+            if (!came.ok) return came;
             setEditing(false);
             setFromSession(undefined);
             openProject({ id });
-            return undefined;
+            return came;
           }}
+          removed={removed.length > 0}
         />
       )}
     </Providers>

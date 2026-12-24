@@ -10,13 +10,15 @@ import {
   type Preferences,
   preferences,
 } from "../../packages/contracts/preferences";
+import type { RemovedUses } from "../../packages/contracts/projects";
 import { type ReviewSetting, stages } from "../../packages/contracts/work";
 import { saveDefault } from "../../packages/core/levelPage";
 import { sameSetting } from "../../packages/core/levels";
 import { references } from "../../packages/core/preferences";
+import { stillUsed } from "../../packages/core/removedUses";
 import { namedTypes, taskType } from "../../packages/core/typeName";
 import { ContextSettings } from "./ContextFolder";
-import { demo, demoSettings, load } from "./catalog";
+import { askProjects, demo, demoSettings, load, wholeProjects } from "./catalog";
 import { Help } from "./Help";
 import { LevelSettings, unsavedLevels } from "./Levels";
 import { LinkSettings } from "./LinkSettings";
@@ -26,6 +28,13 @@ import { WatchSettings } from "./Watches";
 
 export async function settings(input?: Preferences) {
   return demo ? demoSettings(input) : preferences.parse(await window.portfolio?.preferences(input));
+}
+/** What removed projects still use, which only Hub knows (B145). An older desktop has none of it. */
+async function removedUses(): Promise<RemovedUses[]> {
+  const reply = wholeProjects()
+    ? await askProjects({ type: "uses" }).catch(() => undefined)
+    : undefined;
+  return reply?.type === "uses" ? reply.projects : [];
 }
 export const Config = createContext(defaults());
 export function Options({ rows }: { rows: Definition[] }) {
@@ -107,6 +116,8 @@ export function Settings({
   const [busy, wait] = useState(false);
   const rows = p[tab];
   const used = useMemo(() => references(projects), [projects]);
+  const [away, setAway] = useState<RemovedUses[]>([]);
+  useEffect(() => void removedUses().then(setAway), []);
   const base = defaults();
   const flexible = tab === "statuses" || tab === "priorities";
   const meanings = tab === "stages" ? stages : [];
@@ -136,6 +147,13 @@ export function Settings({
   function replace(rows: Definition[]) {
     set({ ...p, [tab]: rows });
     say("");
+  }
+  /** Takes one off the list, unless a project uses it that the owner took out of Hub. */
+  function takeOff(row: Definition) {
+    const next = { ...p, [tab]: rows.filter((x) => x !== row) };
+    const why = stillUsed(p, next, away);
+    if (why) return say(why);
+    replace(next[tab]);
   }
   function move(i: number, by: number) {
     const next = rows.slice();
@@ -184,6 +202,9 @@ export function Settings({
           "Your settings were changed in another window, so yours weren't saved. Press Cancel, then open Settings again to see how they are now.",
         );
       }
+      // A project they removed can be why, and no page shows them that one.
+      const why = sent && stillUsed(original, sent, await removedUses());
+      if (why) return say(`Your settings weren't saved. ${why}`);
       say(
         "Your settings weren't saved. Every name has to be filled in and used only once. A priority can't be replaced while an agent is working on an issue that has it.",
       );
@@ -460,9 +481,7 @@ export function Settings({
                             (!label && base[tab].some((x) => x.id === r.id)) ||
                             !!(field && p[field] === r.id)
                       }
-                      onClick={() =>
-                        flexible ? remove(r.id) : replace(rows.filter((x) => x !== r))
-                      }
+                      onClick={() => (flexible ? remove(r.id) : takeOff(r))}
                     >
                       <Trash2 size={16} />
                     </button>

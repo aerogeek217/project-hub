@@ -619,7 +619,7 @@ app
             decrypt: async (bytes: Buffer) => (await safeStorage.decryptStringAsync(bytes)).result,
           }
         : undefined;
-    const makeScanner = () =>
+    const makeScanner = (client?: string) =>
       discoverySession(
         store,
         inspectTask,
@@ -635,7 +635,7 @@ app
                 return key;
               },
             },
-        (id) => projects.folder(id),
+        (id) => projects.folder(id, client),
       );
     const scans = new Map<string, ReturnType<typeof makeScanner>>();
     let interacting = false;
@@ -643,7 +643,7 @@ app
       event.authorize();
       if (args.length !== 1) throw Error("Invalid request");
       const key = event.client ?? "desktop";
-      const discover = scans.get(key) ?? makeScanner();
+      const discover = scans.get(key) ?? makeScanner(event.client);
       scans.set(key, discover);
       // Isolate scan selections, serialize changes to watch rules and provider budgets.
       const polling =
@@ -806,11 +806,12 @@ app
     // Projects as a whole (B145, ADR 0072): one that starts from a folder, and one that goes out of
     // Hub or comes back. Renderer only, not a client method, so no agent can do or read any of it.
     // Access to a removed project ends, and its context pages go at once and not at the next look.
+    // The notes that wait in the Inbox are read again, so those of a project that is back are there.
     const projects = projectsDesk({
       store,
       changed: (id, away) => {
         if (away) agents.leave(id);
-        void context.sync();
+        void context.sync().then(context.scan);
       },
     });
     ipcMain.handle("portfolio:projects", async (event, ...args) => {
