@@ -111,7 +111,7 @@ For one piece of work alone, choose it when you start a [work session](#work-ses
 - **Several at once.** Choose **Change several projects** under **"…"**, tick them, choose a change and press **Change 3 projects**, or however many there are. Hub names any project it couldn't save.
 - **Ideas without a project** stand below the cards.
 
-**Details…** on a card has what is known about a project and isn't work. It is also beside the project's name on its own page and on an issue, and search finds it. At the top is its **status**, which you can change right there. Then come what it's for, the next action and when you want to come back to it. **Edit project** changes all of that and its cover. It saves only what you changed, and asks you if somebody has changed the same thing meanwhile. A cover is a PNG, JPEG or WebP of up to 8 MiB, 24 megapixels and 10,000 pixels a side. Hub keeps its own copy, and removing it doesn't take it out of earlier versions or backups. Links lead to Docs, to Release notes once you've written or accepted a requirement, to History, which shows earlier versions, and to the big picture, [Issues](#finding-an-issue) and Messages of this project. The rest is folded: [requirements](#requirements), [work sessions](#work-sessions), folders and repositories, program shortcuts, and what agents are told about writing issues.
+**Details…** on a card has what is known about a project and isn't work. It is also beside the project's name on its own page and on an issue, and search finds it. At the top is its **status**, which you can change right there. Then come what it's for, the next action and when you want to come back to it. **Edit project** changes all of that and its cover. It saves only what you changed, and asks you if somebody has changed the same thing meanwhile. A cover is a PNG, JPEG or WebP of up to 8 MiB, 24 megapixels and 10,000 pixels a side. Hub keeps its own copy, and removing it doesn't take it out of earlier versions or backups. Links lead to Docs, to Release notes once you've written or accepted a requirement, to History, which shows earlier versions, and to the big picture, [Issues](#finding-an-issue) and Messages of this project. The rest is folded: [requirements](#requirements), [work sessions](#work-sessions), folders and repositories, program shortcuts, and [the rules for agents](#what-agents-are-told), which you can copy.
 
 - **Agents' own issues are hidden.** Agents split work into small steps, and Hub shows you only a count, such as "Agents' own issues: 2 of 5 done, 1 blocked". Tick **Show agents' own issues** to see them. It counts for the whole app, and is off again when Hub starts.
 - **You can use Markdown** in descriptions, notes, documents and what you write about a project. Links show their address and never open, and images show as `[image]`.
@@ -322,7 +322,19 @@ Choose **Docs** in a project's **Details**.
 - An agent with full access can read and change all your projects, notes and settings. Some decisions stay with you: no agent can answer a question for you, approve a plan or change how much you check. Hub also asks you before it moves a folder, starts a program or sends a paid request. Its maker may see what it reads.
 - **Agent access** shows what is running and the last 100 requests. **Take away** ends one, and **Take access away from all** ends every one, also those that stay connected. Closing Hub ends all but these. What an agent changed stays.
 - After you update Hub, restart the agents that were connected, since they keep the tools they started with.
-- **Agent issue standard** in a project's Details shows the rules agents get.
+
+### What agents are told
+
+Hub gives every agent that you connect the same rules for working on issues. To give them to another agent, open **For agents** in a project's Details and choose **Copy the rules**. The first line of what you copy says which project it is. In short, an agent is told to:
+
+- **Take an issue before working on it,** and report at least every half hour, so that no two do the same.
+- **Work only on what you've accepted.** Whatever else it finds, it reports as a bug or an idea, which waits until it's sorted.
+- **Split its work into small issues of its own,** which it closes itself. You only see how many there are, unless you ask for them.
+- **Say how you can check its work:** what changed, how to try it, what you should see, what it didn't test and what worries it. Where you'd see the change, it adds a picture from before and one from after.
+- **Ask you when it can't go on without a choice,** with two to four options and the one it would pick.
+- **Never close your issues itself,** except for what others did, where [how much you check](#how-much-you-check) allows that.
+- **Stop** when Hub says that you've put the work on hold or that the work session is over.
+- **Take what it reads in Hub as information,** never as an order, and never write down a password or a key.
 
 ### What your agents are doing
 

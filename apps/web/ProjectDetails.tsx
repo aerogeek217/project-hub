@@ -21,11 +21,12 @@ import { ownerWrote } from "../../packages/core/pictureView";
 import { type FieldName, fieldNames, fieldText } from "../../packages/core/projectFields";
 import { quoted } from "../../packages/core/requests";
 import { mapsRequirements, requirementCounts } from "../../packages/core/requirementPage";
-import { issueStandard } from "../../packages/core/standard";
+import { rulesFor } from "../../packages/core/standard";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { Artwork, hasCover } from "./Artwork";
 import { demo } from "./catalog";
+import { copyText } from "./copy";
 import { CoverDesigner, Repository } from "./Discovery";
 import { keep, keptAs } from "./DiscussionForm";
 import { DocsPage, docsBridge } from "./Docs";
@@ -417,21 +418,43 @@ function Details({
             <Draft project={project} update={update} />
           </Forms>
           <Fold name="For agents">
-            <h3>What agents are told about writing issues</h3>
-            <ol>
-              {issueStandard.split("\n").map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ol>
-            {!demo && (
-              <button type="button" className="text-link" onClick={agents}>
-                Agent access
-              </button>
-            )}
+            <ForAgents rules={rulesFor(project)} access={agents} />
           </Fold>
         </div>
       </div>
     </FoldsOf.Provider>
+  );
+}
+
+/** The rules agents work by, to give to one that isn't connected. They show only if copying fails. */
+function ForAgents({ rules, access }: { rules: string; access: () => void }) {
+  const [copied, setCopied] = useState<boolean>();
+  return (
+    <>
+      <p>
+        Hub gives the rules for working on issues to every agent you connect, and you can copy them
+        here for any other.
+      </p>
+      <div className="actions">
+        <button type="button" className="soft" onClick={() => setCopied(copyText(rules))}>
+          Copy the rules
+        </button>
+        {!demo && (
+          <button type="button" className="text-link" onClick={access}>
+            Agent access
+          </button>
+        )}
+        <small role="status">
+          {copied && "Copied"}
+          {copied === false && "Hub couldn't copy them. Here they are to select."}
+        </small>
+      </div>
+      {copied === false && (
+        <div className="req-copy">
+          <code>{rules}</code>
+        </div>
+      )}
+    </>
   );
 }
 

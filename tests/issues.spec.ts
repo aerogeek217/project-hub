@@ -1056,10 +1056,10 @@ for (const [width, height] of [
     expect(await sideways(page)).toBe(0);
     const one = view(page).getByRole("navigation", { name: "Status to show" });
     if (narrow) {
-      await expect(column(page, "To do")).toBeVisible();
+      await expect(column(page, "Review")).toBeVisible();
       await expect(column(page, "Doing")).toBeHidden();
       await button(one, /^Doing/).click();
-      await expect(column(page, "To do")).toBeHidden();
+      await expect(column(page, "Review")).toBeHidden();
       await button(view(page), "Tune the filter").click();
       await button(issue(page), "Back to the board").click();
       await expect(cards(page, "Doing")).toHaveText(["Tune the filter"]);
@@ -1073,6 +1073,43 @@ for (const [width, height] of [
     await button(view(page), "Move Wire the jack up").click();
     await expect(column(page, "Synth").locator("ol .pick").first()).toHaveText("Wire the jack");
   });
+
+test("in a narrow window the board opens on what waits for the owner, and stays on what they chose (W21, B133)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { panel } = synth(d);
+  await open(page, d, { width: 700, height: 740 });
+  await openIssues(page, "Board");
+  const one = view(page).getByRole("navigation", { name: "Status to show" });
+  const shown = async (name: string) => {
+    await expect(one.locator("[aria-pressed=true]")).toHaveText(new RegExp(`^${name}`));
+    await expect(view(page).locator(".issue-column:visible")).toHaveAccessibleName(name);
+  };
+  // Work that waits for a check, although there is something to do and to finish before it.
+  await shown("Review");
+  await expect(cards(page, "Review")).toHaveText(["Print the case"]);
+  // What the owner looks for next is somewhere else.
+  await words(page).fill("panel");
+  await shown("To do");
+  // It stays there when they move the last one out of it.
+  const card = row(page, "Draw the panel");
+  await button(card, "Move Draw the panel").click();
+  await button(card, "Move to Doing").click();
+  await expect.poll(() => d.item(panel).stage).toBe("Doing");
+  await shown("To do");
+  await expect(column(page, "To do")).toContainText("Nothing here.");
+  // What they choose stays, whatever the filters say, and when they come back.
+  await button(one, /^Done/).click();
+  await words(page).fill("");
+  await shown("Done");
+  await issuesView(page, "List");
+  await issuesView(page, "Board");
+  await shown("Done");
+  await goTo(page, "Projects");
+  await goTo(page, "Issues");
+  await shown("Done");
+});
 
 test("a project with nothing in it says what to do (B133)", async ({ page }) => {
   const d = await desk();

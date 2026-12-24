@@ -369,6 +369,7 @@ function Views({
           more={state.moreCards}
           column={state.column}
           setColumn={state.setColumn}
+          looksAt={JSON.stringify([[...value.from.choice], value.from.filters])}
           held={held}
           hold={hold}
           move={async ({ project, item }, to) => {

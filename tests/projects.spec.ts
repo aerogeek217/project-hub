@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { issueStandard } from "../packages/core/standard";
 import type { IdeaDesk } from "./fixtures/idea-desk";
 import { desk, hears, open } from "./fixtures/idea-page";
 import {
@@ -669,6 +670,66 @@ test("Details has what is known of a project and isn't work, folded, and Back le
   await expect(about).toBeVisible();
   await button(view(page), "Back").click();
   await expect(button(card(page, "Synth"), "Details of Synth")).toBeFocused();
+});
+
+test("the links on a project's page look like the views of Issues (W21, B134)", async ({
+  page,
+}) => {
+  const d = await desk();
+  synth(d);
+  await open(page, d);
+  const look = (one: Locator) =>
+    one.evaluate((at) => {
+      const { backgroundColor, borderRadius, boxShadow, color, fontSize, fontWeight, height } =
+        getComputedStyle(at);
+      return [backgroundColor, borderRadius, boxShadow, color, fontSize, fontWeight, height];
+    });
+  await goTo(page, "Issues");
+  const views = view(page).getByRole("navigation", { name: "Views of issues" });
+  const chosen = await look(views.locator("[aria-pressed=true]"));
+  const other = await look(views.locator("[aria-pressed=false]").first());
+  expect(chosen).not.toEqual(other);
+  await openProject(page);
+  for (const name of ["Details", "History"] as const) {
+    await projectLink(page, name);
+    const current = projectLinks(page).locator("[aria-current=page]");
+    await expect(current).toHaveText(name);
+    expect(await look(current)).toEqual(chosen);
+    expect(await look(projectLinks(page).getByRole("link", { name: "Messages" }))).toEqual(other);
+  }
+});
+
+test("For agents says what it's for, and copies the rules (H01, B134)", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const d = await desk();
+  synth(d);
+  await open(page, d);
+  await openProject(page);
+  const fold = await openPart(page, "For agents");
+  const what =
+    "Hub gives the rules for working on issues to every agent you connect, and you can copy them here for any other.";
+  await expect(fold.locator("p")).toHaveText([what]);
+  await expect(fold).not.toContainText("Claim a ready issue");
+  await button(fold, "Copy the rules").click();
+  await expect(fold.getByRole("status")).toHaveText("Copied");
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toMatch(/^This is about the project with the key SY in Project Hub\./);
+  for (const rule of issueStandard.split("\n")) expect(text).toContain(rule);
+
+  // Without the clipboard they stand there to select.
+  await page.evaluate(() => {
+    document.execCommand = () => false;
+  });
+  await button(fold, "Copy the rules").click();
+  await expect(fold.getByRole("status")).toHaveText(
+    "Hub couldn't copy them. Here they are to select.",
+  );
+  await expect(fold.locator("code")).toContainText("Claim a ready issue");
+  await button(fold, "Agent access").click();
+  await expect(page.getByRole("heading", { name: "Agent access", exact: true })).toBeVisible();
 });
 
 test("what the owner writes in Details stays while an agent writes to the project (B134)", async ({

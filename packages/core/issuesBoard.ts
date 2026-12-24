@@ -13,6 +13,7 @@ import {
   issueRows,
   type Let,
   letThrough,
+  noteOf,
   stageOf,
 } from "./issuesPage";
 import { byPriority, plannedWork, rankBy } from "./next";
@@ -110,6 +111,16 @@ export function issueBoard(input: BoardInput): Board {
     fresh,
   };
 }
+/**
+ * The status a board with room for only one opens on: the first where something waits for the
+ * owner, or else the first with anything in it. Undefined on an empty board. `asks` is what the
+ * sessions of agents ask, by row.
+ */
+export const opensOn = ({ columns }: Board, asks: ReadonlyMap<string, string>) =>
+  (
+    columns.find(({ cards }) => cards.some((row) => noteOf(row)?.wait || asks.has(row.id))) ??
+    columns.find(({ cards }) => cards.length)
+  )?.id;
 export const olderWords = (n: number) =>
   `${n} more ${n === 1 ? "was" : "were"} done over ${doneDays} days ago`;
 export const freshWords = (n: number) =>

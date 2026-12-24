@@ -5,12 +5,10 @@
 .project-page .quiet{color:#5b6965;font-size:13px}
 .project-links{display:flex;flex-wrap:wrap;align-items:center;gap:2px 16px;padding:10px 22px;border-bottom:1px solid #eef1ee}
 .project-links p{margin:0 0 0 auto}
-.project-links ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+/* They look like the views of Issues, in issues.css. */
+.project-links ul{list-style:none;flex-wrap:wrap;margin:0}
 /* Without room beside the links it stands on the line below them, so none is kept empty for it. */
 @media(max-width:1199px){.project-links{position:relative}.project-links p{position:absolute;right:22px;bottom:-14px;z-index:1}}
-.project-links li button{display:inline-block;border-radius:8px;padding:7px 12px;font-size:13.5px;font-weight:580;color:#16584a;background:#eef5f1;cursor:pointer}
-.project-links li button:hover{background:#dfece6}
-.project-links [aria-current=page],.project-links [aria-current=page]:hover{background:#1b6b55;color:white}
 .section-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-bottom:10px}
 .section-head h2{margin:0!important}
 .section-head small{font-size:12.5px}

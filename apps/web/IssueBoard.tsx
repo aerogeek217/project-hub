@@ -5,6 +5,7 @@ import {
   type BoardColumn,
   freshWords,
   olderWords,
+  opensOn,
   waitsForCheck,
 } from "../../packages/core/issuesBoard";
 import { type IssueRow, whoWords } from "../../packages/core/issuesPage";
@@ -28,6 +29,7 @@ export function IssueBoard({
   more,
   column,
   setColumn,
+  looksAt,
   held,
   hold,
   move,
@@ -45,9 +47,11 @@ export function IssueBoard({
   /** How many cards a column shows, by its status. */
   most: (column: string) => number;
   more: (column: string) => void;
-  /** The one that shows where there is only room for one. */
+  /** The one the owner chose, where there is only room for one. */
   column: string | undefined;
   setColumn: (column: string) => void;
+  /** The projects and the filters. With others the board opens anew, unless the owner chose. */
+  looksAt: string;
   /** The card the owner drags. */
   held: IssueRow | undefined;
   hold: (row: IssueRow | undefined) => void;
@@ -63,7 +67,16 @@ export function IssueBoard({
   const [over, setOver] = useState<string>();
   const follow = useFollow(box);
   const [first] = board.columns;
-  const alone = board.columns.some(({ id }) => id === column) ? column : first?.id;
+  // It stays on the one it opened on, also when the owner moves the last card out of it.
+  const [opened, open] = useState<{ looksAt: string; id: string }>();
+  let start = opened?.looksAt === looksAt ? opened.id : undefined;
+  if (!start) {
+    start = opensOn(board, asks);
+    if (start) open({ looksAt, id: start });
+  }
+  const alone = [column, start, first?.id].find((one) =>
+    board.columns.some(({ id }) => id === one),
+  );
   /** Wherever a card would go that waits for a check, that opens instead. */
   const checked = !!held && waitsForCheck(held.project, held.item);
   function onColumn({ id }: BoardColumn) {

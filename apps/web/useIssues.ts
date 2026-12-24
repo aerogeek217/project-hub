@@ -20,7 +20,7 @@ type Look = {
   cards: ReadonlyMap<string, number>;
   /** How many rows of a project the backlog shows at least, by its ID. */
   reached: ReadonlyMap<string, number>;
-  /** The status the board shows where there is only room for one. */
+  /** The status the owner chose on the board, where there is only room for one. */
   column?: string | undefined;
   /**
    * What the owner had before something else led here, which is theirs (B134). Of what they have

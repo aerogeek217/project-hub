@@ -372,6 +372,16 @@ test("a narrow window has the menu as one row, and every page fits at 360 pixels
   );
 });
 
+test("in a low, narrow window nothing stands between the menu and the bar (W21)", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 700, height: 440 });
+  await page.goto("/");
+  await ready(page);
+  const at = await menu(page).boundingBox();
+  expect((await topBar(page).boundingBox())?.y).toBe((at?.y ?? 0) + (at?.height ?? 0));
+});
+
 test("what an agent writes shows on Issues while it is open, and typed text there survives it (W21)", async ({
   page,
 }) => {

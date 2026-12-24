@@ -17,6 +17,7 @@ import {
   freshFilters,
   issueBoard,
   moveIssue,
+  opensOn,
   reopenAsks,
   waitsForCheck,
 } from "../packages/core/issuesBoard";
@@ -488,6 +489,28 @@ test("the board has a column for each status, with what agents take first on top
   expect(cards(d, { steps: true })["To do"]).toContain("Read the datasheet");
 });
 
+test("a board with room for one status opens where something waits for the owner (B133)", () => {
+  const d = new IdeaDesk(now);
+  const none = new Map<string, string>();
+  const name = (asks: ReadonlyMap<string, string> = none, more: Ask = {}) => {
+    const drawn = board(d, more);
+    return drawn.columns.find(({ id }) => id === opensOn(drawn, asks))?.name;
+  };
+  expect(name()).toBeUndefined();
+  d.issue("Paint it", { stage: "Done" });
+  expect(name()).toBe("Done");
+  const filter = d.issue("Tune the filter");
+  d.claim(filter, -9);
+  expect(name()).toBe("Doing");
+  const panel = d.issue("Draw the panel");
+  expect(name()).toBe("To do");
+  // What an agent's session asks of the owner counts as well.
+  expect(name(new Map([[row(d, filter).id, "Asks to use a tool"]]))).toBe("Doing");
+  d.deliver(panel, -4);
+  d.issue("Wire the jack");
+  expect(name()).toBe("Review");
+  expect(name(none, { filters: { words: "jack" } })).toBe("To do");
+});
 test("the board shows what was done in the last 7 days, and counts the rest (B133)", () => {
   const d = new IdeaDesk(now);
   const day = 24 * 60;

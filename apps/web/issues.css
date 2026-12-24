@@ -5,10 +5,11 @@ main:has(>.issues-page){max-width:none;padding:0}
 .issues-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
 .issues-head .crumbs{flex:none}
 .issues-head h1{font-size:20px;font-weight:700;line-height:1.3;letter-spacing:-.2px}
-.issues-top>nav{display:flex;gap:2px;padding:3px;border-radius:8px;background:#edf1ee}
-.issues-top>nav button{min-height:34px;padding:0 12px;border-radius:6px;font-size:14px;color:#46544d;white-space:nowrap}
-.issues-top>nav button:hover{color:#16211d}
-.issues-top>nav button[aria-pressed=true]{background:white;color:#16211d;font-weight:500;box-shadow:0 0 0 1px #cbd4ce}
+/* The views of Issues, and the links on a project's page (B134). */
+:is(.issues-top>nav,.project-links ul){display:flex;gap:2px;padding:3px;border-radius:8px;background:#edf1ee}
+:is(.issues-top>nav,.project-links ul) button{min-height:34px;padding:0 12px;border-radius:6px;font-size:14px;color:#46544d;white-space:nowrap}
+:is(.issues-top>nav,.project-links ul) button:hover{color:#16211d}
+:is(.issues-top>nav,.project-links ul) button:is([aria-pressed=true],[aria-current=page]){background:white;color:#16211d;font-weight:500;box-shadow:0 0 0 1px #cbd4ce}
 .issues-hint{display:flex;align-items:baseline;justify-content:space-between;gap:4px 20px}
 .issues-hint p{min-width:0;margin:0;font-size:14px;color:#55625c;overflow-wrap:anywhere}
 .issues-hint>p:first-child{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
@@ -194,6 +195,8 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 @media(min-width:900px){html:has(.issues-head):not(:has(:is(.topbar,.issues-head,.issue-list thead) :focus)){scroll-padding-top:calc(var(--top) + var(--issues-head,105px) + 45px)}}
 @media(max-width:899px){
 .issues-head{position:relative;top:0;padding:12px}
+/* All seven on one line, also with Release notes. */
+.project-links ul button{padding:0 8px}
 .issues-top>[role=status]{position:absolute;right:12px;bottom:-14px;z-index:1}
 /* It goes away with the page here, so it needs the room for the bar when it comes back. */
 .issues-head :is(button,input,select){scroll-margin-top:calc(var(--top) + 12px)}

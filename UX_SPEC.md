@@ -198,7 +198,7 @@ A head stays above the four views, with what the open one says of itself, how ma
 - **What they do goes by how things are now.** When a card had been moved meanwhile, the bar says where it was. An idea whose text has changed stays one, and the bar says why.
 - **By key,** `j` and `k` go to the next and the one before of what shows, in every view of Issues, and Enter opens it. Below 680 pixels the columns stand one above the other.
 
-**Below 900 pixels** the list has two lines for each issue and a choice of its order, and the board shows one column at a time, with a choice of the status above it.
+**Below 900 pixels** the list has two lines for each issue and a choice of its order, and the board shows one column at a time, with a choice of the status above it. It opens on the first with something that waits for the owner, or else the first with anything in it, and does that again only for other filters or projects. A status the owner chose stays until they choose another.
 
 ## New bugs and ideas
 
@@ -288,7 +288,7 @@ Projects (B134) shows where each project is heading and what waits there. It has
 - **Change several projects** puts a box on each card, and a bar sets the status or the priority of those that are ticked, or adds or takes out a category or a tag. It says how many of them have no card in sight. The ticks and the change stay when the owner goes to another page. Each project is saved on its own, every one that wasn't is named with the reason, and no folder is moved.
 - **By key,** `j` and `k` and the arrows go through the cards, and Enter opens one.
 
-**Details** is a page with Back. At the top stand the name and the key, the status, which one choice changes and **Undo** puts back, the button for how much the owner checks, and Edit project. Links lead to Docs, Release notes once there is a requirement, History, the big picture and Messages of this project, and to its issues. "Issues (6 open)" leads to [the list](#issues) of just these, with no other filter and new bugs among them. Then come what the project is for, the next action and the other facts the owner wrote, and the idea it came from. Everything else is in folds that start closed and stay as the owner left them.
+**Details** is a page with Back. At the top stand the name and the key, the status, which one choice changes and **Undo** puts back, the button for how much the owner checks, and Edit project. Links that look like the views of Issues lead to Docs, Release notes once there is a requirement, History, the big picture and Messages of this project, and to its issues. "Issues (6 open)" leads to [the list](#issues) of just these, with no other filter and new bugs among them. Then come what the project is for, the next action and the other facts the owner wrote, and the idea it came from. Everything else is in folds that start closed and stay as the owner left them.
 
 - **Nothing moves while the owner is in it,** with the pointer or the focus, here and in History, by the rule of the big picture. **Show new changes** stands at the end of the links. What they do themselves shows at once.
 - **Edit project** saves only what the owner changed, on the project as it is by then, so nothing an agent writes meanwhile stops it. When the same field has changed too, nothing is saved yet: the form shows both, keeps what was typed, and offers "Take what's there now" and "Save mine". Closing it with something changed asks once. New project does the same.
@@ -296,7 +296,7 @@ Projects (B134) shows where each project is heading and what waits there. It has
 - **Requirements,** each epic with its own, as below.
 - **Work sessions** says when the latest ended and counts its work by outcome. **Show summary** opens what came of it in place (ADR 0057). Sessions with no open issue are listed there as well. For one with work of its own, what waits for the owner, what is on hold and what the agent finished are listed without asking, and what is left is counted besides those (ADR 0068).
 - **Folders and repositories, Git and GitHub, Program shortcuts, Design a cover,** and the simulated drafts. While one of them is open, what agents write waits until it closes.
-- **For agents** has what agents are told about writing issues, and the way to Agent access.
+- **For agents** says in a sentence what it's for. **Copy the rules** copies the project's key and the rules for issues that a connected agent gets from Hub, and the way to Agent access is beside it. The rules show only if copying fails. What they come to is in the guide.
 
 **Starting a work session** is a dialog, all of it in sight at 1280 by 740 (B138).
 
