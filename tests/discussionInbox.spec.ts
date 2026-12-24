@@ -22,7 +22,7 @@ test("a decision put to the owner is on the Inbox, opens at its message and goes
 }) => {
   const hub = await open(page);
   await expect(waits(page)).toHaveText("Empty");
-  await expect(view(page)).toContainText("You have answered everything");
+  await expect(view(page)).toContainText("You've answered everything");
   // It comes while the page is open. What agents ask each other does not.
   const { discussion } = hub.agent("App", "discuss", { action: start });
   hub.agent("App", "discuss", {
@@ -33,7 +33,7 @@ test("a decision put to the owner is on the Inbox, opens at its message and goes
   await expect(rows(page)).toHaveCount(1);
   await expect(title(page)).toHaveText("Which bus?");
   await expect(pane(page)).toContainText("CAN or ARINC?");
-  await bar(page).getByRole("button", { name: "Open the discussion" }).click();
+  await bar(page).getByRole("button", { name: "Open the topic" }).click();
 
   await expect(message(page, 1)).toBeFocused();
   // Read on the Inbox is seen, so it is no longer new. It still waits.

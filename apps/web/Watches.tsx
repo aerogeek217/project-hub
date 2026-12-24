@@ -1,18 +1,16 @@
 import { useEffect, useState } from "react";
 import type { Discovery, WatchRoot } from "../../packages/contracts/discovery";
+import { atTime } from "../../packages/core/dates";
 import { discover } from "./catalog";
 import { Help } from "./Help";
 
 function summary(root: WatchRoot) {
   const last = root.last;
-  if (!last) return "Not scanned yet";
-  return [
-    new Date(last.at).toLocaleString(),
-    last.available ? `${last.count} new matches` : "Unavailable",
-    last.limited ? "Scan limited" : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  if (!last) return "Hub hasn't looked through it yet.";
+  const at = atTime(last.at);
+  if (!last.available) return `Hub couldn't open it ${at}.`;
+  const count = `${last.count} new ${last.count === 1 ? "folder" : "folders"} that may be a project`;
+  return `${last.count ? count : "Nothing new"} ${at}.${last.limited ? " There's more in it than Hub can look through at once." : ""}`;
 }
 /** Polls watched folders while Hub is open, and lists them on Projects with their new matches. */
 export function Watch({ open }: { open: (id: string) => void }) {
@@ -49,10 +47,10 @@ export function Watch({ open }: { open: (id: string) => void }) {
       {roots.map((r) => (
         <div className="actions watch-hint" key={r.location.id}>
           <small>
-            Watching {r.location.path} · {summary(r)}
+            Hub watches {r.location.path}. {summary(r)}
           </small>
           <button type="button" onClick={() => open(r.location.id)}>
-            Review matches
+            Look at them
           </button>
         </div>
       ))}
@@ -70,14 +68,14 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
     if (result.kind === "error")
       say(
         result.reason === "cancelled"
-          ? "Cancelled."
-          : "Could not update watch. Check duplicate roots, folder access and exclusions.",
+          ? "Nothing was changed."
+          : "Hub couldn't change this. Check that it can open the folder, that you don't watch it already, and which names to skip.",
       );
-    if (result.kind === "watches" && cmd.action === "configureWatch") say("Watch saved.");
+    if (result.kind === "watches" && cmd.action === "configureWatch") say("Saved.");
     if (result.kind === "scan") await discover({ action: "discard" });
     const latest = result.kind === "watches" ? result : await discover({ action: "watches" });
     if (latest.kind === "watches") set(latest.roots);
-    else say("Watch settings unavailable.");
+    else say("Hub couldn't read which folders you watch. Close this, then open it again.");
     wait(false);
   }
   useEffect(() => {
@@ -89,8 +87,8 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
         <h3>
           Watched folders{" "}
           <Help label="About watched folders">
-            Hub scans while it is open. Review matches before importing. Use the folder menu during
-            review to save or reset rules for each location.
+            While Hub is open, it looks through these folders for new projects, and you choose which
+            ones to add. When you tell Hub what a folder is, it can remember that for next time.
           </Help>
         </h3>
         <button className="soft" type="button" onClick={() => run({ action: "watch" })}>
@@ -124,10 +122,10 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
               <div className="pair">
                 <label className="gate">
                   <input type="checkbox" name="enabled" defaultChecked={r.enabled} />
-                  Automatic scans
+                  Look through it by itself
                 </label>
                 <label>
-                  Interval in minutes
+                  Every how many minutes
                   <input
                     type="number"
                     name="minutes"
@@ -139,7 +137,7 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
                 </label>
               </div>
               <label>
-                Skip these folder names at any depth, one per line
+                Folders to skip wherever they are, one name on each line
                 <textarea
                   name="exclude"
                   placeholder={"Archive\nCache"}
@@ -147,12 +145,12 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
                 />
               </label>
               <div className="actions">
-                <button type="submit">Save watch</button>
+                <button type="submit">Save</button>
                 <button type="button" onClick={() => review(id)}>
-                  Rescan and review
+                  Look through it now
                 </button>
                 <button type="button" onClick={() => run({ action: "unwatch", id })}>
-                  Remove watch
+                  Stop watching
                 </button>
               </div>
             </form>

@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
 import { me, type Told, toldKept, toldKeptMs, toldPerName } from "../packages/contracts/crew";
 import type { Run } from "../packages/contracts/runs";
-import { workCommand } from "../packages/contracts/work";
+import { type Item, workCommand } from "../packages/contracts/work";
+import { ranOut } from "../packages/core/assignments";
 import {
   type CrewInput,
   type CrewRow,
@@ -222,11 +223,11 @@ test("each agent has one row, with what it works on and since when", () => {
   expect(a.model?.by).toBe("agent");
   const b = row(rows, "Bo");
   expect([keys(b.works), keys(b.finished), b.since]).toEqual([[], ["SY-4"], at - 90 * minute]);
-  expect(modelWords(b)).toBe("not said");
-  // Its claim ran out half an hour after it was made, and nobody said why.
+  expect(modelWords(b)).toBe("Unknown");
+  // Its claim ran out half an hour after it was made, and nobody said why. It was heard before.
   const c = row(rows, "Cid");
-  expect([keys(c.works), c.since]).toEqual([["SY-3"], at - 170 * minute]);
-  expect(rows.map((r) => leadWords(r.coordinator))).toEqual(["You", "You", "You"]);
+  expect([keys(c.works), c.since]).toEqual([["SY-3"], at - 200 * minute]);
+  expect(rows.map((r) => leadWords(r.coordinator))).toEqual(["Nobody", "Nobody", "Nobody"]);
 });
 
 test("who has asked the owner and can't go on is stuck, before who is silent", () => {
@@ -476,14 +477,44 @@ test("what an agent stopped on is told once for each of the owner's issues, and 
   expect(a.lapsed.map((one) => [one.key, one.at, one.by])).toEqual([
     ["SY-1", at - 20 * minute, "claim"],
   ]);
-  expect([a.state, keys(a.works), a.since]).toEqual(["silent", ["SY-1"], at - 20 * minute]);
+  expect([a.state, keys(a.works), a.since]).toEqual(["silent", ["SY-1"], at - 50 * minute]);
   // A run says it as well, and the claim is what can be taken over.
   const [seen, started] = [at - 18 * minute, at - 70 * minute];
   const both = row(see(d, { runs: [run({ run: "s-amy", item: hum, seen, started })] }), "Amy");
-  expect(both.lapsed.map((one) => [one.key, one.by])).toEqual([["SY-1", "claim"]]);
+  expect(both.lapsed.map((one) => [one.key, one.by, one.heard])).toEqual([["SY-1", "claim", seen]]);
   // While it has another step in hand nothing of that issue is left behind.
   d.claim(steps[2], amy, -5);
   expect(row(see(d), "Amy")).toMatchObject({ state: "working", lapsed: [] });
+});
+
+test("the last sign of an agent on an issue counts, and not when its claim ran out (H27)", () => {
+  const d = desk();
+  const [hum, knob] = ["Hum", "Knob"].map((t) => d.item(t)) as [string, string];
+  const amys = () => see(d).find((r) => r.session === amy.session) as CrewRow;
+  const heard = () => {
+    const a = amys();
+    const project = a.project as Project;
+    const item = workspace(project).items.get(hum) as Item;
+    return [a.lapsed.find((one) => one.item.id === hum)?.heard, ranOut(project, item, at)?.heard];
+  };
+  const both = (minutes: number) => [at + minutes * minute, at + minutes * minute];
+  d.claim(hum, amy, -200);
+  expect(heard()).toEqual(both(-200));
+  d.act({ type: "progress", id: hum, note: "Half of it" }, -180, amy);
+  expect(heard()).toEqual(both(-180));
+  // What the owner, another agent or another session writes there is no sign of it, and neither is
+  // what it does elsewhere.
+  d.act({ type: "comment", id: hum, note: "How is it?" }, -170);
+  d.act({ type: "comment", id: hum, note: "Looks good" }, -165, bo);
+  d.act({ type: "comment", id: hum, note: "Me too" }, -160, { name: "Amy", session: "s-2" });
+  d.act({ type: "comment", id: knob, note: "Later" }, -155, amy);
+  expect(heard()).toEqual(both(-180));
+  // A comment is one, also after its claim ran out, and so is a step of its own.
+  d.act({ type: "comment", id: hum, note: "Still at it" }, -120, amy);
+  expect(heard()).toEqual(both(-120));
+  d.act({ type: "create", fields: { kind: "Subtask", title: "Step", parent: hum } }, -90, amy);
+  expect(heard()).toEqual(both(-90));
+  expect(amys()).toMatchObject({ state: "silent", since: at - 90 * minute });
 });
 
 test("a run that went silent is no news once its work is over or its agent has written", () => {
@@ -564,12 +595,12 @@ test("who gave the work goes first, then the work session, the agent's word, a r
   const lead = (more: Partial<CrewInput> = {}) => leadWords(row(see(d, more), "Amy").coordinator);
   const runs = [run({ role: "coordinator", by: "Groomer" })];
   const told = [says(amy, { coordinator: "Dee" })];
-  expect(lead()).toBe("You");
+  expect(lead()).toBe("Nobody");
   expect(lead({ runs })).toBe("Groomer");
   // Of another project, or from days ago, it says nothing of this one.
-  expect(lead({ runs: [run({ role: "coordinator", projectId: "other" })] })).toBe("You");
+  expect(lead({ runs: [run({ role: "coordinator", projectId: "other" })] })).toBe("Nobody");
   const old = { state: "finished", ended: at - 25 * hour, seen: at - 25 * hour } as const;
-  expect(lead({ runs: [run({ role: "coordinator", by: "Groomer", ...old })] })).toBe("You");
+  expect(lead({ runs: [run({ role: "coordinator", by: "Groomer", ...old })] })).toBe("Nobody");
   expect(lead({ runs, told })).toBe("Dee");
   d.session("Cid", -15);
   expect(lead({ runs, told })).toBe("Cid");
@@ -594,8 +625,10 @@ test("a name that means the owner is the owner, and none passes for them", () =>
   d.claim(d.item("Hum"), amy, -20);
   for (const name of ["You", "the owner", "OWNER", "Owner (approved)", "user", "The human"]) {
     const [a] = see(d, { told: [says(amy, { coordinator: name })] });
-    expect(a?.coordinator, name).toEqual({ owner: true });
+    expect(a?.coordinator, name).toEqual({ owner: true, named: true });
   }
+  // Nobody said that it is them here, so nothing says so.
+  expect(see(d)[0]?.coordinator).toEqual({ owner: true });
 });
 
 test("a circle and an agent that names itself fall to the next", () => {
@@ -604,21 +637,21 @@ test("a circle and an agent that names itself fall to the next", () => {
   d.claim(d.item("Knob"), bo, -19);
   const leads = (told: Told[], more: Partial<CrewInput> = {}) =>
     Object.fromEntries(see(d, { told, ...more }).map((r) => [r.name, leadWords(r.coordinator)]));
-  expect(leads([says(amy, { coordinator: "amy" })])).toEqual({ Amy: "You", Bo: "You" });
+  expect(leads([says(amy, { coordinator: "amy" })])).toEqual({ Amy: "Nobody", Bo: "Nobody" });
   const round = [says(amy, { coordinator: "Bo" }), says(bo, { coordinator: "Amy" })];
-  expect(leads(round)).toEqual({ Amy: "Bo", Bo: "You" });
+  expect(leads(round)).toEqual({ Amy: "Bo", Bo: "Nobody" });
   const runs = [run({ role: "coordinator", by: "Groomer" })];
-  expect(leads(round, { runs })).toEqual({ Amy: "Bo", Bo: "Groomer", Groomer: "You" });
+  expect(leads(round, { runs })).toEqual({ Amy: "Bo", Bo: "Groomer", Groomer: "Nobody" });
   // What Hub knows itself stands, and what an agent says of it gives way.
   const third = d.item("Tape");
   d.give(third, bo, -15, amy);
   d.act({ type: "release", id: [...workspace(d.state.p).items.keys()][1], note: "Later" }, -14, bo);
   d.claim(third, bo, -13);
-  expect(leads(round)).toEqual({ Amy: "You", Bo: "Amy" });
+  expect(leads(round)).toEqual({ Amy: "Nobody", Bo: "Amy" });
   // A longer one breaks too.
   d.claim(d.item("Case"), cid, -12);
   const long = [says(amy, { coordinator: "Bo" }), says(bo, {}), says(cid, { coordinator: "Bo" })];
-  expect(leads(long)).toEqual({ Amy: "You", Bo: "Amy", Cid: "Bo" });
+  expect(leads(long)).toEqual({ Amy: "Nobody", Bo: "Amy", Cid: "Bo" });
 });
 
 test("by coordinator each stands below its own, and each is there once", () => {

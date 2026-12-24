@@ -1,28 +1,37 @@
 import type { WorkInput } from "../../packages/contracts/work";
 
-/** Why a write to a project's work was refused, in words. */
+/**
+ * Why a write to a project's work was refused, in words, with whether anything was saved and what
+ * to do now. `refusalText` says the same with the names, where the project knows them.
+ */
 export const messages = {
   claimed:
-    "This item has an active claim. Release it before changing its worker or narrowing what it writes.",
-  cycle: "That link creates a cycle. Choose a different parent or dependency.",
+    "Nothing was saved, because somebody is working on this issue right now. Wait until they're done, or take it from them first.",
+  cycle:
+    "Nothing was saved, because these issues would end up waiting for each other. Pick another parent, or another issue to wait for.",
   blocked:
-    "Resolve dependencies before starting work: each prerequisite must be Done, or in Review for a retest.",
-  held: "This item is on hold. Lift the hold before starting it or marking it Done.",
+    "Nothing was saved, because this issue waits for others that aren't done yet. Finish those first.",
+  held: "Nothing was saved, because this issue is on hold. Take it off hold first.",
   reserved:
-    "Another item in Doing or Review writes the same files. Finish that item or release its reservation first.",
+    "Nothing was saved, because another issue that's being worked on changes the same files. Finish that one first.",
   unscoped:
-    "This project needs to know what the work writes. Choose Edit and fill in Writes under More fields.",
-  mismatch: "The retest names another candidate now. Reload current work before changing it.",
-  started: "This check has started. Record a new retest for another candidate.",
-  open: "A work session is already open in this project. Finish it before starting another.",
-  over: "The time for this has ended.",
-  sessionPaused: "This item belongs to a paused work session. Resume the session first.",
-  expired: "The claim has expired. Claim again before reporting.",
-  conflict: "The project changed. Reload current work and check the worker before retrying.",
-  invalid: "Check the fields, dates, parent and links. Subtasks need a parent.",
-  storage: "Could not confirm the change. Reload before trying again.",
-  forbidden: "This change is not yours to make.",
-  limited: "Too many requests are open. Answer some before adding more.",
+    "Nothing was saved. This project wants to know first which files the issue changes. Edit the issue and fill them in under More.",
+  mismatch: "Nothing was saved, because there's a newer version to check. Reload to see it.",
+  started:
+    "Nothing was saved, because the work on this has started already. To check a newer version, make a new issue.",
+  open: "Nothing was saved, because this project already has a work session. Finish that one first.",
+  over: "Nothing was saved, because the time for this is over.",
+  sessionPaused:
+    "Nothing was saved, because this issue belongs to a work session you paused. Resume the session first.",
+  expired: "Nothing was saved, because nobody is working on this issue any more.",
+  conflict:
+    "Somebody changed this project just now, so nothing was saved. Reload it and try again.",
+  invalid:
+    "Nothing was saved. Check the dates, the parent and the links. A subtask needs a parent.",
+  storage: "Hub can't tell whether this was saved. Reload to see, before you try again.",
+  forbidden: "Hub doesn't allow this change, so nothing was saved.",
+  limited:
+    "Nothing was saved, because too much is waiting for you in this project already. Answer some of it first.",
 };
 /** Why a write was refused. About triage Hub says it in whole sentences, for the owner as well (B64). */
 export const refusedWith = (

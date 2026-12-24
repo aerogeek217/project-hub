@@ -49,7 +49,7 @@ import { Draft } from "./Draft";
 import { type Act, type Adding, AreaPanel, NextUp, PlanView, QuickAdd, useAct } from "./Focus";
 import { Groomed } from "./Groomed";
 import { SessionsPanel } from "./Harness";
-import { entryLine, summary } from "./Knowledge";
+import { entryLine } from "./Knowledge";
 import { ChecksButton } from "./Levels";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
@@ -1252,7 +1252,7 @@ function History({ project }: { project: Project }) {
           {item.after.key && item.before?.key !== item.after.key && (
             <p>Key prefix · {[item.before?.key, item.after.key].filter(Boolean).join(" → ")}</p>
           )}
-          {item.launch && <p>{summary(item)}</p>}
+          {item.launch && <p>{entryLine(item, items)}</p>}
           {item.location && (
             <p>
               {item.location.before ? (item.location.after ? "Relinked" : "Detached") : "Attached"}{" "}

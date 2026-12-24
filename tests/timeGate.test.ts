@@ -390,13 +390,13 @@ test("the owner and the work method meet the same gate, in their own words (PH-4
   expect(refusal(() => write(p, claim, "Lead/one"))).toMatchObject(paused);
   expect(refusal(() => write(p, move("Doing")))).toMatchObject(paused);
   expect(refusalText(get(p), id, "sessionPaused")).toBe(
-    "DE-1 belongs to a work session you paused. Resume it before starting this work.",
+    "Nothing was saved, because DE-1 belongs to a work session you paused. Resume the session first.",
   );
   at(60);
   for (const stage of ["Doing", "Review"])
     expect(refusal(() => write(p, move(stage)))).toMatchObject({ reason: "over" });
   expect(refusalText(get(p), id, "over")).toBe(
-    "DE-1 ran out of time on 2026-12-21 at 15:00 (UTC). Give it more time, or take its assignment away, before starting it.",
+    "Nothing was saved. The time for DE-1 ran out on December 21 at 3:00 PM (UTC). It needs more time before anybody can work on it again.",
   );
   // Other fields can be changed, and work done elsewhere can be marked Done.
   write(p, move("To do"));

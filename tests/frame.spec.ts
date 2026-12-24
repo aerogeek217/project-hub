@@ -54,7 +54,7 @@ test("the menu and the top bar stay beside every page, which has one heading and
     "Projects",
     "Messages",
   ]);
-  await expect(menu(page)).toContainText("Demo workspace");
+  await expect(menu(page)).toContainText("Demo");
   await expectNeedYou(page, 2);
   for (const name of pages) {
     await goTo(page, name);
@@ -133,7 +133,7 @@ test("Hub opens at the top also when its data comes late, and after a reload far
     portfolio.list = () => new Promise((done) => setTimeout(() => list().then(done), 700));
   });
   await page.reload();
-  await expect(page.getByText("Loading projects…")).toBeVisible();
+  await expect(page.getByText("Loading your projects…")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Inbox", level: 1 })).toBeInViewport();
   expect(await scrolled(page)).toBe(0);
   await goTo(page, "Projects");
@@ -150,13 +150,13 @@ test("one project or several can be chosen, and each page says what it leaves ou
   await expect(leftOut(page)).toHaveCount(0);
   await choose(page, "Pocket Synth");
   await expect(chips(page).getByRole("listitem")).toHaveText(["Pocket Synth"]);
-  await expect(view(page)).toContainText("2 wait for you outside them.");
+  await expect(view(page)).toContainText("2 others are waiting for you.");
   await expect(listed(page)).toHaveCount(0);
-  await expect(waits(page)).toHaveText("0 of 2 wait for you");
+  await expect(waits(page)).toHaveText("0 of 2 waiting for you");
   // The menu counts everything that needs the owner, whatever is chosen.
   await expectNeedYou(page, 2);
   await goTo(page, "Agents");
-  await expect(leftOut(page)).toContainText("1 more in another project, which waits for you");
+  await expect(leftOut(page)).toContainText("1 more in another project, which is waiting for you");
   await goTo(page, "Issues");
   await expect(leftOut(page)).toContainText("2 more in other projects");
   await expect(view(page).locator("tbody tr")).toHaveCount(0);
@@ -324,9 +324,11 @@ test("a narrow window has the menu as one row, and every page fits at 360 pixels
   }
   await moreButton(page).click();
   await fits(page, 360);
-  await expect(menu(page).getByRole("button", { name: "Revisit queue" })).toBeInViewport({
-    ratio: 1,
-  });
+  await expect(menu(page).getByRole("button", { name: "Projects to come back to" })).toBeInViewport(
+    {
+      ratio: 1,
+    },
+  );
 });
 
 test("Messages lists discussions of all projects, newest first, and opens them (W21)", async ({
@@ -404,7 +406,7 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await page.waitForTimeout(6_000);
   await expect(title).toHaveValue("Filter sweep, slower");
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1));
-  await issue(page).getByRole("button", { name: "Save item" }).click();
+  await issue(page).getByRole("button", { name: "Save" }).click();
   await expect(issue(page).getByRole("alert")).toContainText("changed");
   await expect(title).toHaveValue("Filter sweep, slower");
   await issue(page).locator("footer").getByRole("button", { name: "Cancel" }).click();
@@ -412,7 +414,7 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await expectNeedYou(page, 2);
 
   // A note typed beside an item stays through a write as well, and is still there for the owner to send.
-  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Activity note" });
+  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Note" });
   await note.fill("Try 5 ms");
   hub.report("Warmer reverb");
   await page.waitForTimeout(6_000);

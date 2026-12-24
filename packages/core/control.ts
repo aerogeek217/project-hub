@@ -8,6 +8,7 @@ import {
 } from "../contracts/work";
 import { alike } from "./alike";
 import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
+import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
 import { levelFor, levelOf, partDelegated, planOn } from "./levels";
@@ -19,7 +20,7 @@ import { agentTasks, ownerOf } from "./tiers";
 import { type There, trailOf } from "./trail";
 import { type Entry, entryOf, mergedKeys, type Standing, saidAll, standingOf } from "./triageSays";
 import { blockedBy, gateOf, reservedBy, returned, sharing, workAbove, workspace } from "./work";
-import { localTime, projectSessions } from "./workSession";
+import { projectSessions } from "./workSession";
 
 /** An edit replaces every field, so start from the item's own (ADR 0033). */
 export function fieldsOf(item: Item) {
@@ -62,9 +63,9 @@ export function readyToDispatch(
 
 /**
  * The owner's words for a refused claim or start, naming the items involved:
- * the question that holds the work, its own or the work above an agent task,
- * the owner's hold above one, or the item whose reservation is in the way, as
- * the owner's own write sees it. The question, a hold's reason, a path and a
+ * who works on it now, the question that holds the work, its own or the work above
+ * an agent task, the owner's hold above one, or the item whose reservation is in the
+ * way, as the owner's own write sees it. The question, a hold's reason, a path and a
  * title stand in quotation marks, as they are not Hub's words. Undefined for an
  * item's own ordinary hold and other reasons, which keep their usual message
  * (B60, B70, B72).
@@ -75,6 +76,16 @@ export function refusalText(p: Project, id: string, reason: string, now = Date.n
   if (!item) return undefined;
   const keys = itemKeys(p);
   const name = (i: Item) => keys.get(i.id) ?? quoted(i.title);
+  if (reason === "claimed") {
+    // Only while they have it: a claim on a step of it, or one that has ended since, has no name here.
+    if (!live(item, now) || !item.worker || item.worker.name === "Owner") return undefined;
+    const who = item.worker.name;
+    return `Nothing was saved, because ${who} is working on ${name(item)} right now. Wait until ${who} is done, or open ${name(item)} and take it from ${who} first.`;
+  }
+  if (reason === "unscoped")
+    return `Nothing was saved. This project wants to know first which files ${name(item)} changes. Edit ${name(item)} and fill them in under More.`;
+  if (reason === "mismatch")
+    return `Nothing was saved, because there's a newer version to check. Open ${name(item)} to see it.`;
   if (reason === "held") {
     const held = item.hold
       ? item
@@ -85,17 +96,17 @@ export function refusalText(p: Project, id: string, reason: string, now = Date.n
       const which = held === item ? name(item) : `${name(held)}, above ${name(item)},`;
       const said = quoted(question);
       const end = /[.?!]\u201d$/.test(said) ? "" : ".";
-      return `${which} waits for your decision: ${said}${end} Answer it, or lift the hold.`;
+      return `Nothing was saved, because ${which} waits for your answer: ${said}${end} Answer it, or take the issue off hold.`;
     }
     // The item's own hold keeps the usual words; its panel shows the reason.
     if (held === item) return undefined;
-    return `${name(held)}, above ${name(item)}, is on hold: ${quoted(held.hold)}. Lift the hold first.`;
+    return `Nothing was saved, because ${name(held)}, above ${name(item)}, is on hold: ${quoted(held.hold)}. Take ${name(held)} off hold first.`;
   }
   if (reason === "reserved") {
     const [first] = reservedBy(item, items, sharing(p, now, true));
     const other = first && items.get(first.id);
     if (!first || !other) return undefined;
-    return `Another item in Doing or Review writes the same files: ${name(other)} (${other.stage}) holds ${quoted(first.resource)}, which ${name(item)} writes. Finish ${name(other)}, move it back to To do or release its reservation first.`;
+    return `Nothing was saved, because ${name(other)} is being worked on and changes ${quoted(first.resource)}, which ${name(item)} changes too. Finish ${name(other)} first, move it back to To do, or open it and let others change its files.`;
   }
   if (reason === "over" || reason === "sessionPaused") {
     // Read when the refusal is shown, so a session changed meanwhile has no words here.
@@ -105,9 +116,9 @@ export function refusalText(p: Project, id: string, reason: string, now = Date.n
     );
     if (!gate || !session) return undefined;
     if (gate.reason === "sessionPaused")
-      return `${name(item)} belongs to a work session you paused. Resume it before starting this work.`;
-    const { date, time, zone } = localTime(gate.cutoff, session.timeZone);
-    return `${name(item)} ran out of time on ${date} at ${time} (${zone}). Give it more time, or take its assignment away, before starting it.`;
+      return `Nothing was saved, because ${name(item)} belongs to a work session you paused. Resume the session first.`;
+    const timeZone = zoneOf(session.timeZone);
+    return `Nothing was saved. The time for ${name(item)} ran out on ${moment(gate.cutoff, { now, timeZone })} (${timeZone}). It needs more time before anybody can work on it again.`;
   }
   return undefined;
 }

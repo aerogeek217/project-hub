@@ -27,7 +27,11 @@ const time = (when: string) => when.slice(11, 16);
 function lines({ get, p, store }: Bench, id: string) {
   const board = sessionBoard(get(p), new Date(), store.preferences().review);
   const row = board?.rows.find((r) => r.item.id === id);
-  const names = { time, key: (one: string) => itemKeys(get(p)).get(one) ?? "?" };
+  const names = {
+    time,
+    at: (when: string) => `at ${time(when)}`,
+    key: (one: string) => itemKeys(get(p)).get(one) ?? "?",
+  };
   return row && boardLines(get(p), row, new Date(), names);
 }
 const said = (b: Bench, id: string) => lines(b, id)?.map((l) => l.text);
@@ -61,25 +65,25 @@ test("work isn't free to start before the owner has approved its plan (B63, PH-5
   at(10);
   assign(next, session);
   level(b, "hands-on");
-  expect(said(b, next)).toContain("Waits for DE-1");
+  expect(said(b, next)).toContain("Waiting for DE-1");
   write(p, { type: "close", id: first });
   // What held it back is gone, and still nobody may start it.
-  expect(said(b, next)).toContain("Needs a plan you've approved");
+  expect(said(b, next)).toContain("Needs a plan that you've approved");
   expect(ready(b)).toEqual([]);
   expect(plan(b, next, "Swap the parser")).toMatchObject({ ok: true });
   // It asks something of the owner, so it stands out as a question does.
   expect(lines(b, next)?.filter((line) => line.text.includes("answer"))).toEqual([
-    { text: "Its plan waits for your answer", tone: "wait" },
+    { text: "Its plan is waiting for your answer", tone: "wait" },
   ]);
   expect(ready(b)).toEqual([]);
   answer(b, next, 1, "Keep the parser");
-  expect(said(b, next)).toContain("Needs a new plan, as you sent back the last one");
+  expect(said(b, next)).toContain("Needs a new plan, because you sent the last one back");
   expect(ready(b)).toEqual([]);
   expect(plan(b, next, "Mend the parser")).toMatchObject({ ok: true });
   at(20);
   answer(b, next);
   // Free since the yes, not since the check. The yes waits in the feed, so no alert repeats it.
-  expect(said(b, next)).toContain(`Free to start since ${time(iso(20))}`);
+  expect(said(b, next)).toContain(`Ready to start since ${time(iso(20))}`);
   expect(ready(b)).toEqual([]);
   expect(ask(p, "Lead/lead", "feed", { waiting: true }).events).toMatchObject([
     { kind: "handoff", type: "assign", id: next },
@@ -99,17 +103,17 @@ test("work is free since the later of the owner's yes and what held it back (B63
   plan(b, next);
   at(10);
   answer(b, next);
-  expect(said(b, next)).toContain("Waits for DE-1");
+  expect(said(b, next)).toContain("Waiting for DE-1");
   expect(ready(b)).toEqual([]);
   at(20);
   write(p, { type: "close", id: first });
   expect(alerts(b)).toMatchObject([
     { id: next, at: iso(20), because: { type: "close", id: first, key: "DE-1" } },
   ]);
-  expect(said(b, next)).toContain(`Free to start since ${time(iso(20))}`);
+  expect(said(b, next)).toContain(`Ready to start since ${time(iso(20))}`);
   // Nobody can start it in a pause, whatever went away before.
   write(p, { type: "session", action: { type: "pause", id: session } });
-  expect(said(b, next)?.join()).not.toContain("Free to start");
+  expect(said(b, next)?.join()).not.toContain("Ready to start since");
   write(p, { type: "session", action: { type: "resume", id: session } });
   at(30);
   write(p, { type: "hold", id: next, reason: "Not yet" });
@@ -133,7 +137,7 @@ test("a yes to a plan for the work above frees what is under it, again with each
   assign(piece, session);
   at(10);
   plan(b, top, "Swap the parser", "Lead/lead");
-  expect(said(b, piece)).toContain("Its plan waits for your answer");
+  expect(said(b, piece)).toContain("Its plan is waiting for your answer");
   expect(ready(b)).toEqual([]);
   at(20);
   answer(b, top);
@@ -147,7 +151,7 @@ test("a yes to a plan for the work above frees what is under it, again with each
     because: { type: "answer", id: top, key: "DE-1" },
   });
   expect(once?.event).toBe(`ready@${once?.because.event}`);
-  expect(said(b, piece)).toContain(`Free to start since ${time(iso(20))}`);
+  expect(said(b, piece)).toContain(`Ready to start since ${time(iso(20))}`);
   expect(ask(p, "Lead/lead", "acknowledge", { id: piece, event: once?.event })).toMatchObject({
     ok: true,
   });
@@ -161,12 +165,12 @@ test("a yes to a plan for the work above frees what is under it, again with each
   for (const id of [later, elsewhere]) {
     assign(id, session);
     expect(ready(b)).toEqual([]);
-    expect(said(b, id)?.join()).not.toContain("Free to start");
+    expect(said(b, id)?.join()).not.toContain("Ready to start since");
     expect(ask(p, "Builder/builder", "inspect", { id })).toMatchObject({ plan: "approved" });
   }
   // An agent changes the work, so the yes is over, and a new one is a new cause.
   edit(top, { title: "Parser and printer" }, "Lead/lead");
-  expect(said(b, piece)).toContain("Needs a plan you've approved");
+  expect(said(b, piece)).toContain("Needs a plan that you've approved");
   plan(b, top, "Swap both", "Lead/lead");
   at(40);
   answer(b, top);
@@ -502,7 +506,7 @@ test("the owner's default counts there too, and Checkpoints asks for no plan (B6
   expect(ready(b)).toEqual([next]);
   handsOnByDefault(b);
   expect(ready(b)).toEqual([]);
-  expect(said(b, next)).toContain("Needs a plan you've approved");
+  expect(said(b, next)).toContain("Needs a plan that you've approved");
   level(b, "checkpoints");
   expect(ready(b)).toEqual([next]);
 });

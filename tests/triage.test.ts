@@ -268,17 +268,21 @@ test("where an entry can't go, whoever asks", () => {
   const place = (on: string, as?: As) => d.tell(id, { outcome: "accept", under: on }, as);
   for (const as of [asCoordinator, owner]) {
     const both = (text: unknown) => expect.objectContaining({ reason: "invalid", why: text });
-    expect(merge(crypto.randomUUID(), as)).toEqual(both("That work isn't in this project."));
-    expect(merge(id, as)).toEqual(both("Name other work than this."));
-    expect(merge(epic, as)).toEqual(both(keyed("is an epic, so nothing goes into it")));
-    expect(merge(milestone, as)).toEqual(both(keyed("is a milestone, so nothing goes into it")));
-    expect(place(milestone, as)).toEqual(both(keyed("is a milestone, so nothing goes under it")));
+    expect(merge(crypto.randomUUID(), as)).toEqual(both("That issue isn't in this project."));
+    expect(merge(id, as)).toEqual(both("Name another issue, not this one."));
+    expect(merge(epic, as)).toEqual(both(keyed("is an epic, so nothing can go into it here")));
+    expect(merge(milestone, as)).toEqual(
+      both(keyed("is a milestone, so nothing can go into it here")),
+    );
+    expect(place(milestone, as)).toEqual(
+      both(keyed("is a milestone, so nothing can go under it here")),
+    );
     for (const go of [merge, place]) {
-      expect(go(step, as)).toEqual(both(keyed("is an agent's own step")));
-      expect(go(dropped, as)).toEqual(both(keyed("was put away")));
+      expect(go(step, as)).toEqual(both(keyed("is one of the agents' own issues")));
+      expect(go(dropped, as)).toEqual(both(keyed("isn't planned")));
       expect(go(finished, as)).toEqual(both(keyed("is done")));
     }
-    expect(place(waiting, as)).toEqual(both(keyed("is still in triage itself")));
+    expect(place(waiting, as)).toEqual(both(keyed("hasn't been accepted itself yet")));
     expect(place(reviewed, as)).toEqual(both(keyed("is in review")));
     expect(place(under, as)).toEqual(both(keyed("is under this itself")));
   }
@@ -426,8 +430,11 @@ test("nothing is accepted or merged into a place where nobody works on it", () =
   const inner = d.bug("Hum", { parent: outer });
   const part = d.act(issue("Measure the hum", { kind: "Subtask", parent: outer }));
   const other = d.bug("Hiss");
-  const first = "is still in triage. Accept that first, or put this somewhere else.";
-  const [here, there] = [`PS-2 above this ${first}`, `PS-2 above PS-4 ${first}`];
+  const first = "hasn't been accepted yet. Accept that first, or put this somewhere else.";
+  const [here, there] = [
+    `PS-2, which this is under, ${first}`,
+    `PS-2, which PS-4 is under, ${first}`,
+  ];
   for (const as of [asCoordinator, owner] as const) {
     const says = (why: string) => (as.agent ? no(why) : { reason: "invalid", why });
     expect(d.tell(inner, { outcome: "accept" }, as)).toEqual(says(here));
@@ -455,7 +462,7 @@ test("nothing is accepted or merged into a place where nobody works on it", () =
     if (how === "triage") d.tell(gone, { outcome: "park" }, owner);
     else d.act({ type: "dismiss", id: gone });
     const key = how === "triage" ? "PS-6" : "PS-8";
-    const why = `${key} above this was put away. Put this somewhere else.`;
+    const why = `${key}, which this is under, isn't planned. Put this somewhere else.`;
     for (const as of [asCoordinator, owner] as const)
       expect(d.tell(under, { outcome: "accept" }, as), how).toMatchObject({ why });
     expect(d.tell(under, { outcome: "accept", under: target }), how).toEqual(done);
@@ -824,7 +831,7 @@ test("the owner answers from any stage, but not over a live claim", () => {
   expect(wrong(parked, { outcome: "park" })).toBeUndefined();
   for (const call of [{ outcome: "drop" }, { outcome: "merge", into: other }] as const)
     expect(wrong(parked, call)).toBe(
-      "The owner has already accepted this, so there is nothing left to decide.",
+      "You have already accepted this, so there's nothing left to decide.",
     );
   // The words for agents aren't for them.
   expect(wrong(other, { outcome: "accept", doneBy: "Scout" })).toBe(triageWords.mine);
@@ -845,7 +852,7 @@ test("the second to answer is told who did, and what", () => {
   expect(told({ outcome: "merge", into: target })).toBe(
     "Coordinator has already merged this into PS-1",
   );
-  expect(told({ outcome: "park" })).toBe("Coordinator has already parked this");
+  expect(told({ outcome: "park" })).toBe("Coordinator has already kept this for later");
   expect(told({ outcome: "drop" }, owner)).toBe("The owner has already dropped this");
 });
 

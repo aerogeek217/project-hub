@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { Access, AccessState } from "../../packages/contracts/clients";
+import type { Access, AccessState, Activity } from "../../packages/contracts/clients";
 import type { HarnessSession } from "../../packages/contracts/harness";
 import {
   type ConnectHost,
@@ -11,6 +11,7 @@ import {
   hostsFor,
   reachesOn,
 } from "../../packages/core/connect";
+import { lately } from "../../packages/core/dates";
 import type { SessionLink } from "../../packages/core/harness";
 import { type There, thereIn } from "../../packages/core/trail";
 import { SessionsView, SourcesView } from "./Harness";
@@ -73,12 +74,25 @@ export function useActivity(open: boolean) {
   };
 }
 type ActivityState = ReturnType<typeof useActivity>;
-const time = (t: number) => new Date(t).toLocaleTimeString();
+/** How a request ended. */
+const resultWords: Record<Activity["status"], string> = {
+  Running: "Running",
+  Completed: "Done",
+  Denied: "Refused",
+  Cancelled: "Cancelled",
+  Failed: "Failed",
+  Revoked: "Access ended",
+  Expired: "Access ended",
+  Paused: "Refused, agents are paused",
+};
+/** What stays with the owner, whatever access an agent has. */
+const asksFirst =
+  "Hub still asks you in a separate window before a project is moved, a program is started or money is spent.";
 /** What is set up for agents, each a page of its own (B131), by its name. */
 export const agentViews = {
   access: "Agent access",
-  sessions: "Agent sessions",
-  sources: "Session sources",
+  sessions: "Claude Code and Codex sessions",
+  sources: "Where sessions come from",
   running: "Running work with agents",
 } as const;
 export type AgentView = keyof typeof agentViews;
@@ -115,26 +129,28 @@ export function ClientAccess({
       const next = await window.portfolio?.access(input);
       if (!next) throw Error();
       activity.update(next);
-      if (input.type === "revoke") tell("Access revoked.");
-      else if (input.type === "setup")
+      if (input.type === "revoke") {
+        const gone = grants.find((g) => g.id === input.id);
+        tell(`${gone ? gone.name : "No agent"} can${gone ? "'t" : ""} get into Hub any more.`);
+      } else if (input.type === "setup")
         tell(
           input.reach && input.reach !== "app"
-            ? "Setup copied. It holds no secret."
-            : "Setup copied. It holds no secret. Restart the app after adding it.",
+            ? "The setup is copied. There's nothing secret in it."
+            : "The setup is copied. There's nothing secret in it. Restart the app once you've added it.",
         );
       else if (input.type === "session" || input.type === "grant" || input.type === "remember") {
         const created = next.grants.find((g) => g.name === input.name);
         if (created) {
           tell(
             input.type === "remember"
-              ? `${input.name} is remembered. Copy its setup below into the app, then restart the app.`
-              : "Grant copied. Keep it private and clear the clipboard after setup.",
+              ? `${input.name} stays connected from now on. Copy its setup below into the app, then restart the app.`
+              : "The access key is copied. Keep it to yourself, and clear the clipboard once the agent is set up.",
           );
           rename("");
-        } else tell("Cancelled.");
+        } else tell("Nothing was changed.");
       }
     } catch {
-      tell("Could not change access. Check the name and try again.");
+      tell("Hub couldn't change the access. Check the name and try again.");
     } finally {
       wait(false);
     }
@@ -163,11 +179,10 @@ export function ClientAccess({
         <section>
           <div className="row">
             <h3>
-              CLI and MCP access{" "}
+              Agents that can get into Hub{" "}
               <Help label="About agent access">
-                Copy a separate grant for each trusted agent. Give its local client the grant
-                through PROJECT_HUB_GRANT. Never paste it in chat. Closing this window keeps agents
-                connected.
+                Give each agent its own access key. Put it in the agent's setup, never in a chat.
+                Agents stay connected when you close this window.
               </Help>
             </h3>
             {grants.length > 1 && (
@@ -177,7 +192,7 @@ export function ClientAccess({
                 className="text-link"
                 onClick={() => send({ type: "revoke" })}
               >
-                Revoke all
+                Take access away from all
               </button>
             )}
           </div>
@@ -187,10 +202,10 @@ export function ClientAccess({
                 <strong>{g.name}</strong>
                 <small>
                   {g.scope
-                    ? `${titles.get(g.scope.projectId) ?? "Project"} · ${g.scope.write ? "Issue updates and discussions" : "Reads issues and discussions"} until ${time(g.scope.expires)}`
+                    ? `Can ${g.scope.write ? "change issues and write" : "read issues and"} messages in ${titles.get(g.scope.projectId) ?? "one project"} until ${lately(g.scope.expires)}`
                     : g.grantFile
-                      ? "Full access · Remembered until revoked"
-                      : "Full access · Until Hub closes"}
+                      ? "Full access, stays connected"
+                      : "Full access until you quit Hub"}
                 </small>
                 {g.grantFile && runtime && script && (
                   <AppSetup
@@ -215,11 +230,11 @@ export function ClientAccess({
                 type="button"
                 className="soft"
                 disabled={busy}
-                aria-label={`Revoke ${g.name}`}
-                title={g.grantFile ? "Revoke and forget this app" : undefined}
+                aria-label={`Take away access for ${g.name}`}
+                title={g.grantFile ? "Take the access away and forget this app" : undefined}
                 onClick={() => send({ type: "revoke", id: g.id })}
               >
-                Revoke
+                Take away
               </button>
             </div>
           ))}
@@ -238,7 +253,7 @@ export function ClientAccess({
               Agent name
               <input
                 required
-                placeholder="Name this agent"
+                placeholder="For example Builder"
                 maxLength={50}
                 value={name}
                 onChange={(e) => rename(e.target.value)}
@@ -248,11 +263,11 @@ export function ClientAccess({
               Access
               <select value={mode} onChange={(e) => choose(e.target.value)}>
                 <option value="session">Full access while Hub is open</option>
-                <option value="remember">Full access, remembered · for desktop apps</option>
+                <option value="remember">Full access that stays connected, for desktop apps</option>
                 {projects.length > 0 && (
                   <>
-                    <option value="read">Read issues and discussions · 1 hour</option>
-                    <option value="write">Update issues, post in discussions · 1 hour</option>
+                    <option value="read">Read issues and messages for 1 hour</option>
+                    <option value="write">Change issues and write messages for 1 hour</option>
                   </>
                 )}
               </select>
@@ -270,62 +285,57 @@ export function ClientAccess({
               </label>
             )}
             <button className="primary" type="submit" disabled={busy || duplicate || !name.trim()}>
-              Review access
+              Give access…
             </button>
           </form>
           {mode === "session" && (
             <small>
-              Can read and change all projects, notes and settings. Native confirmations still
-              apply.
+              The agent can read and change all your projects, notes and settings. {asksFirst}
             </small>
           )}
-          <p className="note choose-one">
-            Connected agents get Hub's workflow guide and live project data when they connect, so
-            they don't need the context folder in Settings. Use that folder only for agents that
-            can't connect. You'll generally use one or the other.
-          </p>
           {mode === "remember" && (
             <small>
-              For Claude, Codex and other desktop apps. Hub keeps the grant in a private file and
-              reconnects the app each time Hub starts, until you revoke it. No Node install or
-              pasted token is needed. Native confirmations still apply.
+              For Claude, Codex and other desktop apps. Hub keeps the access key in a private file
+              and lets the app back in each time Hub starts, until you take the access away. You
+              don't need to install Node or paste a key. {asksFirst}
             </small>
           )}
           {script && (
             <details>
-              <summary>Client setup</summary>
+              <summary>Set up another program</summary>
               <code>{script}</code>
               <p>
-                Set PROJECT_HUB_GRANT for the trusted client. Run this script with Node 24, or with
-                Hub's own executable and ELECTRON_RUN_AS_NODE=1, and the argument <code>mcp</code>{" "}
-                or the CLI command <code>projects</code> for full access. For desktop apps, choose
-                remembered access instead.
+                Give a program you trust the access key as PROJECT_HUB_GRANT. Then run this script
+                with Node 24, or with Hub's own program and ELECTRON_RUN_AS_NODE=1. Add{" "}
+                <code>mcp</code> to connect an agent, or a command such as <code>projects</code>,
+                which needs full access. For a desktop app, choose access that stays connected
+                instead.
               </p>
             </details>
           )}
           <div role="status">
             {activity.error
-              ? "Activity unavailable."
+              ? "Hub can't show what agents are doing at the moment."
               : duplicate
-                ? "Choose a unique name."
+                ? "Another agent has that name already. Choose a different one."
                 : message}
           </div>
           <h3>
-            Live activity{" "}
-            <Help label="About activity">
-              Hub requests from all granted clients, including the last 100 results. Cleared when
-              Hub exits. Other actions in your agent’s own workspace are outside this log.
+            What agents asked Hub for{" "}
+            <Help label="About what agents asked for">
+              The last 100 requests from all agents with access. The list is cleared when you quit
+              Hub. What agents do in their own folders isn't in it.
             </Help>
           </h3>
-          {!events.length && <p>No agent requests yet.</p>}
+          {!events.length && <p>No agent has asked Hub for anything yet.</p>}
           {events.map((e) => (
             <div key={e.id} className="agent-item">
-              <time>{time(e.started)}</time>
+              <time>{lately(e.started)}</time>
               <div>
-                <strong>{e.name}</strong> · {e.action}
+                <strong>{e.name}</strong>: {e.action.replace(" · ", " ")}
                 {e.project && <small>{e.project}</small>}
               </div>
-              <span data-result={e.status}>{e.status}</span>
+              <span data-result={e.status}>{resultWords[e.status]}</span>
             </div>
           ))}
         </section>

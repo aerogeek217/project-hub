@@ -45,7 +45,7 @@ export function TopBar({
         className="topbar-search"
         aria-label="Search"
         aria-keyshortcuts={mac ? "Meta+K" : "Control+K"}
-        title="Search projects, items, docs and commands"
+        title="Search projects, issues, documents and commands"
         onClick={search}
       >
         <Search size={15} aria-hidden="true" />

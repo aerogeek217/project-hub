@@ -428,8 +428,8 @@ export function checkWords(checks: PullChecks | undefined): {
 } {
   const verdict = checkVerdict(checks);
   const say = (text: string, failing: PullChecks["failing"] = []) => ({ text, failing });
-  if (!checks || verdict === "unread") return say("Checks not read");
-  if (verdict === "partial") return say("Some checks not read");
+  if (!checks || verdict === "unread") return say("Hub hasn't read the checks");
+  if (verdict === "partial") return say("Hub hasn't read all the checks");
   // Read with a key, Hub names what it saw, since other checks may exist that it can't see.
   const { actions } = checks;
   const seen = !actions
@@ -439,11 +439,11 @@ export function checkWords(checks: PullChecks | undefined): {
       : actions.runs
         ? "Actions and commit statuses"
         : "Commit statuses";
-  if (verdict === "running") return say(`${seen} still running`);
-  if (verdict === "none") return say(actions ? "No Actions runs" : "No checks");
+  if (verdict === "running") return say(`${seen} are still running`);
+  if (verdict === "none") return say(actions ? "No Actions have run" : "There are no checks");
   if (verdict === "failed") {
     const some = checks.failing.some((f) => f.how === "failed");
-    const text = some ? `${seen} failed` : `${seen} did not pass`;
+    const text = some ? `${seen} failed` : `${seen} didn't pass`;
     return say(`${text} (${checks.failed})`, checks.failing);
   }
   const rest = [
@@ -488,12 +488,12 @@ export const problemWords: Record<PullReason, string> = {
   public: "This repository is public, so it needs no key. Link it without one.",
 };
 export const pullWords = {
-  none: "No pull request linked.",
-  elsewhere: "Links to another repository, not checked",
-  fork: "From a fork",
-  changed: "Changed since this was sent to you",
-  missing: "GitHub has no pull request with this number",
-  unread: "Not read yet",
+  none: "No pull request is linked.",
+  elsewhere: "This links to another repository, which Hub didn't look at.",
+  fork: "from a fork",
+  changed: "It has changed since this was sent to you",
+  missing: "GitHub has no pull request with this number.",
+  unread: "Hub hasn't read this yet.",
   /** Once beside results read with a key, which can't see them. */
   others: "Checks from other apps aren't shown.",
   /** Turned off while the file that holds the permission and the results can't be changed. */

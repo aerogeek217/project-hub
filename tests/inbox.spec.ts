@@ -125,8 +125,8 @@ const soon = { timeout: 15_000 };
 
 /** Each kind: a part of its row, its word, its title, and what only its pane says. */
 const each: [string, string, string, string][] = [
-  ["Fixer wants to install", "Approve", "Fixer wants to install the test tools", "Command: npm ci"],
-  ["Plan for", "Review", "Plan for the second key layer", "The knob turns blue."],
+  ["Fixer wants to install", "Allow", "Fixer wants to install the test tools", "Command: npm ci"],
+  ["Plan for", "Check", "Plan for the second key layer", "The knob turns blue."],
   ["Which filter", "Decide", "Which filter should the synth start with?", "Right for bass."],
   ["Sweep agent", "Session", "Sweep agent", "Run: npm test"],
   ["from-the-train.txt", "New", "Note: from-the-train.txt", "<b>Check</b> the numbers."],
@@ -137,10 +137,10 @@ const each: [string, string, string, string][] = [
     "New requirement: Shelves open from chat",
     "One click opens the shelf.",
   ],
-  ["Speed control", "Review", "Speed control", "You can now slow time down and stop it."],
+  ["Speed control", "Check", "Speed control", "You can now slow time down and stop it."],
   ["Cut the legs", "Handoff", "Cut the legs", "Needs a saw"],
   ["The case colour", "Message", "The case colour", "Is dark green fine?"],
-  ["Revisit", "Decide", "Revisit Modular Shelving", "Order the oak"],
+  ["Look at Modular", "Decide", "Look at Modular Shelving again", "Order the oak"],
 ];
 
 test("every kind has a row with its word, and opens beside the list with its answer (W22)", async ({
@@ -149,7 +149,7 @@ test("every kind has a row with its word, and opens beside the list with its ans
   await open(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Inbox");
   // Each counts, also the four that share a row, here and in the menu.
-  await expect(waits(page)).toHaveText(`${each.length + 4} wait for you`);
+  await expect(waits(page)).toHaveText(`${each.length + 4} waiting for you`);
   await expectNeedYou(page, each.length + 4);
   for (const [part, word, name, says] of each) {
     const one = row(page, part).filter({ hasText: word }).first();
@@ -172,34 +172,36 @@ test("what stops an agent comes first, and what is only worth a look is folded a
   page,
 }) => {
   await open(page);
-  const stops = view(page).getByRole("list", { name: /^Stops an agent/ });
+  const stops = view(page).getByRole("list", { name: /^Holding up work/ });
   await expect(stops.getByRole("button")).toHaveText([
-    /Approve.*Fixer wants to install/s,
-    /Review.*Plan for the second key layer/s,
+    /Allow.*Fixer wants to install/s,
+    /Check.*Plan for the second key layer/s,
     /Decide.*Which filter should/s,
     /Session.*Sweep agent/s,
   ]);
   // It opens on the first, and says what it stops, which is all that is amber beside it.
   await expect(title(page)).toHaveText("Fixer wants to install the test tools");
-  await expect(bar(page)).toContainText("Fixer is stopped until you answer");
+  await expect(bar(page)).toContainText("Fixer can't go on until you answer.");
   await openRow(page, "Volume jumps");
-  await expect(bar(page)).toContainText("Nobody is stopped by this");
+  await expect(bar(page)).toContainText("");
   await expect(pane(page)).toContainText("Two people have seen it.");
   const look = view(page).locator(".ip-rows > details").first();
-  await expect(look).toHaveText(/^Worth a look · 2/);
+  await expect(look).toHaveText(/^Worth a look \(2\)/);
   await expect(row(page, "Tint the case")).toBeHidden();
   const count = await waits(page).textContent();
   await worthALook(page);
   await expect(row(page, "Tune the filter")).toBeVisible();
   await openRow(page, "Tint the case");
-  await expect(pane(page)).toContainText("If you leave it, it stays closed.");
+  await expect(pane(page)).toContainText("If you do nothing, PS-3 stays closed.");
   // An idea nobody has put to the owner yet is one quiet line (B129).
   const ideas = view(page).locator(".ip-rows > details").last();
-  await expect(ideas.locator("summary")).toHaveText("1 idea a coordinator sorts");
+  await expect(ideas.locator("summary")).toHaveText("1 idea is waiting for your coordinator");
   await expect(row(page, "A second filter")).toBeHidden();
   await ideas.locator("summary").click();
   await openRow(page, "A second filter");
-  await expect(pane(page)).toContainText("You can answer it yourself at any time.");
+  await expect(pane(page)).toContainText(
+    "This is waiting for your coordinator. You can also decide yourself.",
+  );
   await expect(waits(page)).toHaveText(count ?? "");
   await shot(page, "unsorted");
 });
@@ -209,8 +211,12 @@ test("the owner filters by kind and project, and sees what that leaves out (W22)
 }) => {
   await open(page);
   await kinds(page).selectOption("Decide");
-  await expect(rows(page)).toHaveText([/Which filter/, /Revisit Modular Shelving/, /Shelves open/]);
-  await expect(waits(page)).toHaveText("3 of 15 wait for you");
+  await expect(rows(page)).toHaveText([
+    /Which filter/,
+    /Look at Modular Shelving again/,
+    /Shelves open/,
+  ]);
+  await expect(waits(page)).toHaveText("3 of 15 waiting for you");
   await expect(view(page)).toContainText("12 more of another kind");
   // What was open isn't among them, so the first of these is.
   await expect(title(page)).toHaveText("Which filter should the synth start with?");
@@ -223,12 +229,12 @@ test("the owner filters by kind and project, and sees what that leaves out (W22)
   await expectNeedYou(page, 15);
   await shot(page, "filtered-empty");
   await empty(page).getByRole("button", { name: "Show the rest" }).click();
-  await expect(waits(page)).toHaveText("15 wait for you");
+  await expect(waits(page)).toHaveText("15 waiting for you");
   await expect(kinds(page)).toHaveValue("");
   // The other order has the newest first, and both stay when the owner has been elsewhere.
   await view(page).getByRole("combobox", { name: "Order" }).selectOption("newest");
   // The last is folded, since a coordinator sorts it first.
-  const fresh = [/Volume jumps/, /from-the-train/, /4 reports/, /A second filter/];
+  const fresh = [/Volume jumps/, /from-the-train/, /4 bugs to look at/, /A second filter/];
   await kinds(page).selectOption("New");
   await expect(rows(page)).toHaveText(fresh);
   await goTo(page, "Issues");
@@ -246,11 +252,11 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await press(page, "Answer");
   await expect(title(page)).toHaveText("Sweep agent");
   await expect(row(page, "Which filter")).toHaveCount(0);
-  await expect(waits(page)).toHaveText("14 wait for you");
+  await expect(waits(page)).toHaveText("14 waiting for you");
   await answers(page).getByRole("button", { name: "Undo" }).click();
   await expect(title(page)).toHaveText("Which filter should the synth start with?");
   await expect(pane(page).getByRole("radio", { name: /Low-pass/ })).toBeChecked();
-  await expect(waits(page)).toHaveText("15 wait for you");
+  await expect(waits(page)).toHaveText("15 waiting for you");
   expect(hub.synth.sent).toEqual([]);
   await press(page, "Answer");
   await expect(title(page)).toHaveText("Sweep agent");
@@ -265,7 +271,7 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await press(page, "Deny…");
   await page.keyboard.type("Not now");
   await press(page, "Deny");
-  await expect(did(page)).toContainText("Denied");
+  await expect(did(page)).toContainText("You said no, and the agent knows.");
   await expect(title(page)).toHaveText("Plan for the second key layer");
   await openRow(page, "Shelves open");
   await press(page, "Accept");
@@ -274,7 +280,7 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await openRow(page, "The case colour");
   await pane(page).getByRole("textbox").fill("Dark green is fine.");
   await press(page, "Reply");
-  await expect(did(page)).toContainText("Replied to Builder");
+  await expect(did(page)).toContainText("You replied to Builder.");
   await expect(row(page, "The case colour")).toHaveCount(0);
   await openRow(page, "from-the-train.txt");
   await press(page, "Accept");
@@ -286,8 +292,8 @@ test("many entries of one project are one row, which unfolds to answer one or se
   page,
 }) => {
   await open(page);
-  await row(page, "4 reports").click();
-  await expect(row(page, "4 reports")).toHaveAttribute("aria-expanded", "true");
+  await row(page, "4 bugs").click();
+  await expect(row(page, "4 bugs")).toHaveAttribute("aria-expanded", "true");
   const entries = view(page).locator(".ip-entries .inbox-row");
   await expect(entries).toHaveCount(4);
   await expect(title(page)).toHaveText("Moon drifts");
@@ -344,7 +350,7 @@ test("an agent's write changes nothing the owner reads or types (W22)", async ({
   await expect(row(page, "Which filter")).toHaveCount(0, soon);
   await expect(title(page)).toHaveText("Which filter should the synth start with?");
   await expect(pane(page)).toContainText("It covers more");
-  await expect(pane(page)).toContainText("This question was already settled.");
+  await expect(pane(page)).toContainText("This question isn't open any more.");
   await press(page, "Next");
   await expect(title(page)).toHaveText("Sweep agent");
 });
@@ -358,7 +364,7 @@ test("the owner can ask something first, and the question stays with the row (W2
   await expect(pane(page).getByLabel(/What do you want to ask/)).toBeFocused();
   await page.keyboard.type("Can both fit later?");
   await press(page, "Send");
-  await expect(row(page, "Which filter")).toContainText("You asked, just now");
+  await expect(row(page, "Which filter")).toContainText("You asked something just now");
   await expect(title(page)).toHaveText("Which filter should the synth start with?");
   // It can still be answered.
   await pane(page)
@@ -398,17 +404,21 @@ test("the keys move, reach the answer and the no, and never answer (W22)", async
   await expect(row(page, "Sweep agent")).toBeFocused();
   await page.keyboard.press("k");
   await expect(title(page)).toHaveText("Which filter should the synth start with?");
-  await row(page, "Moon drifts").or(row(page, "4 reports")).first().click();
+  await row(page, "Moon drifts").or(row(page, "4 bugs")).first().click();
   await row(page, "Labels overlap").focus();
   await page.keyboard.press("x");
   await expect(view(page).getByRole("checkbox", { name: "Tick Labels overlap" })).toBeChecked();
   expect(Object.values([hub.synth, hub.pad, hub.orbit]).flatMap((d) => d.sent)).toEqual([]);
-  await expect(waits(page)).toHaveText("15 wait for you");
-  // The page doesn't list them. The buttons that do the same say them.
-  await expect(pane(page).getByRole("button", { name: "Next", exact: true })).toHaveAttribute(
-    "title",
-    /j and k move, a goes to the answer, d says no/,
-  );
+  await expect(waits(page)).toHaveText("15 waiting for you");
+  // The page doesn't list them. The two that step through say theirs, and the guide has the rest.
+  for (const [name, says] of [
+    ["Next", "Next (J)"],
+    ["Previous", "Previous (K)"],
+  ] as const)
+    await expect(pane(page).getByRole("button", { name, exact: true })).toHaveAttribute(
+      "title",
+      says,
+    );
 });
 
 test("everything that takes the focus shows it, in sight and clear of the answer (W22)", async ({
@@ -475,7 +485,7 @@ test("on a narrow page the list and what is open take turns, and nothing is too 
   // An issue covers the Inbox here, so the keys leave that alone after an answer in it.
   await openRow(page, "Speed control");
   await pane(page).locator(".ip-key").click();
-  const checks = await fold(page, "Requests and checks");
+  const checks = await fold(page, "Questions and checks");
   await checks.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(answers(page).getByRole("button", { name: "Undo" })).toBeFocused();
   const behind = () => page.locator(".inbox-detail h2").first().textContent();
@@ -493,7 +503,7 @@ test("the last answer leaves it empty, and what comes then takes no focus (W22)"
   await expect(title(page)).toHaveText("Should part 1 be metal?");
   await pane(page).getByRole("radio", { name: "Yes" }).check();
   await press(page, "Answer");
-  await expect(empty(page).getByRole("heading")).toHaveText("You have answered everything");
+  await expect(empty(page).getByRole("heading")).toHaveText("You've answered everything");
   await expect(waits(page)).toHaveText("Empty");
   await shot(page, "empty");
   await expect.poll(() => hub.synth.sent.length, soon).toBe(1);
@@ -520,14 +530,14 @@ test("a reply that doesn't answer a question leaves it in the list (W22)", async
   await open(page);
   await openRow(page, "The case colour");
   await pane(page).getByRole("textbox").fill("Which green do you mean?");
-  await pane(page).getByRole("checkbox", { name: "This answers it" }).uncheck();
+  await pane(page).getByRole("checkbox", { name: "This answers the question" }).uncheck();
   await press(page, "Reply");
-  await expect(did(page)).toContainText("The question still waits for you.");
+  await expect(did(page)).toContainText("The question is still waiting for your answer.");
   await expect(row(page, "The case colour")).toBeVisible();
   await expect(title(page)).toHaveText("The case colour");
   await expect(title(page)).toBeFocused();
   await expect(pane(page)).toContainText("Which green do you mean?");
-  await expect(waits(page)).toHaveText("15 wait for you");
+  await expect(waits(page)).toHaveText("15 waiting for you");
   await expectNeedYou(page, 15);
 });
 
@@ -535,7 +545,7 @@ test("the pane and the issue's panel show the same words for one check (W21)", a
   await open(page);
   await openRow(page, "Speed control");
   await pane(page).locator(".ip-key").click();
-  await fold(page, "Requests and checks");
+  await fold(page, "Questions and checks");
   const [here, there] = [pane(page), issue(page)].map((one) => one.getByLabel("What went wrong"));
   // The form opens in both, and the focus stays where they pressed.
   const no = issue(page).getByRole("button", { name: "Send back…" });
@@ -578,7 +588,7 @@ test("what the owner was writing is there to copy when what it was for ends (W22
     1,
   );
   hub.changed();
-  await expect(pane(page)).toContainText("already settled", soon);
+  await expect(pane(page)).toContainText("This question isn't open any more.", soon);
   await expect(pane(page)).toContainText("What you wanted to ask");
   await expect(pane(page)).toContainText("Can both fit later?");
   await shot(page, "ended-asking");
@@ -690,16 +700,18 @@ test("the open row stays in sight, and a hand-off keeps what was typed (W21, W22
   await expect(current).toBeInViewport({ ratio: 1 });
 
   await pane(page).locator(".ip-key").click();
-  const claim = await fold(page, "Claim and hold");
-  await claim.getByRole("button", { name: "Hand off", exact: true }).click();
-  await claim.getByLabel("Handoff note").fill("The red wire is loose.");
-  await claim.getByLabel("Recipient name").fill("Sam");
+  const claim = await fold(page, "Who's working on this");
+  await claim.getByRole("button", { name: "Give to somebody else", exact: true }).click();
+  await claim.getByLabel("What they need to know").fill("The red wire is loose.");
+  await claim.getByLabel("Name").fill("Sam");
   await issue(page).getByRole("button", { name: "Close", exact: true }).click();
   await pane(page).locator(".ip-key").click();
-  await fold(page, "Claim and hold");
-  await expect(issue(page).getByLabel("Handoff note")).toHaveValue("The red wire is loose.");
-  await expect(issue(page).getByLabel("Recipient name")).toHaveValue("Sam");
-  await issue(page).getByRole("button", { name: "Cancel handoff" }).click();
-  await issue(page).getByRole("button", { name: "Hand off", exact: true }).click();
-  await expect(issue(page).getByLabel("Handoff note")).toHaveValue("");
+  await fold(page, "Who's working on this");
+  await expect(issue(page).getByLabel("What they need to know")).toHaveValue(
+    "The red wire is loose.",
+  );
+  await expect(issue(page).getByLabel("Name")).toHaveValue("Sam");
+  await issue(page).getByRole("button", { name: "Cancel" }).click();
+  await issue(page).getByRole("button", { name: "Give to somebody else", exact: true }).click();
+  await expect(issue(page).getByLabel("What they need to know")).toHaveValue("");
 });

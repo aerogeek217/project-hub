@@ -121,7 +121,7 @@ export function CheckShown({
   const rest = (
     [
       ["Evidence", text.evidence],
-      ["Checks run", text.checks],
+      ["What was tested", text.checks],
       ["What's left", text.remaining],
       ["Version", text.candidate],
     ] as const

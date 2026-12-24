@@ -117,9 +117,13 @@ export function voiceName(v: Voice) {
     : author({ ...v, actor: v.kind, agent: v.name });
 }
 /** The same, with the project of an agent that wrote from another one (PH-14). */
-export function whoFrom(v: Voice, title: (project: string) => string | undefined) {
+export function whoFrom(
+  v: Voice,
+  title: (project: string) => string | undefined,
+  name = voiceName,
+) {
   const project = v.kind === "Agent" && v.project;
-  return `${voiceName(v)}${project ? ` from ${title(project) ?? "another project"}` : ""}`;
+  return `${name(v)}${project ? ` from ${title(project) ?? "another project"}` : ""}`;
 }
 /**
  * A message as text to paste. It names IDs that never change, so it finds the

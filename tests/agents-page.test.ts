@@ -72,11 +72,11 @@ test("those that are stuck stand first, each with what it is on and who coordina
   const rows = view.groups.flatMap((group) => group.rows);
   // Its own word for what it is stands apart from what Hub says of it.
   expect(rows.map((r) => [r.says, ...keys(r.works), r.model, r.about])).toEqual([
-    ["Waits for you", "FN-1", "Sonnet 5.6", "coordinated by Lead"],
-    ["Waits for you", "PS-1", "Opus 5.6", "coordinated by Planner"],
-    ["Silent", "FN-2", "Haiku 5.5", "coordinated by Lead"],
+    ["Waiting for you", "FN-1", "Sonnet 5.6", "coordinated by Lead"],
+    ["Waiting for you", "PS-1", "Opus 5.6", "coordinated by Planner"],
+    ["Stopped reporting", "FN-2", "Haiku 5.5", "coordinated by Lead"],
     ["Working", "MP-1", "Opus 5.6", "coordinates Builder"],
-    ["Working", "OS-1", undefined, "model not said · coordinated by you"],
+    ["Working", "OS-1", undefined, "Model unknown, no coordinator"],
     ["Working", "FN-4", "Opus 5.6", "coordinates Fixer and Scout"],
   ]);
 });
@@ -104,16 +104,24 @@ test("the menu says how many are stuck, or else how many work", () => {
 });
 
 test("by coordinator each team is together, then those the owner coordinates, then sessions", () => {
-  const view = see(agentsHub(at), {
-    order: "coordinator",
-    sessions: [session("Sketch", false)],
-  });
+  const hub = agentsHub(at);
+  const by = { order: "coordinator" as const, sessions: [session("Sketch", false)] };
+  const view = see(hub, by);
   expect(read(view)).toEqual([
     ["Planner's team", "Planner", "Builder"],
     ["Lead's team", "Lead", "Fixer", "Scout"],
+    ["No coordinator", "Tester"],
+    ["Sessions", "Sketch"],
+  ]);
+  expect(row(view, "Tester").about).toBe("Model unknown, no coordinator");
+  // It is the owner only once something says so.
+  hub.tells("Tester", "Opus 5.6", "Owner");
+  const told = see(hub, by);
+  expect(read(told).slice(2)).toEqual([
     ["Coordinated by you", "Tester"],
     ["Sessions", "Sketch"],
   ]);
+  expect(row(told, "Tester").about).toBe("coordinated by you");
 });
 
 test("the choice of projects leaves nobody out without a word, and says who waits (W21)", () => {
@@ -126,7 +134,7 @@ test("the choice of projects leaves nobody out without a word, and says who wait
     ["Working", "Planner"],
   ]);
   expect(view.count).toBe("2 agents, 1 stuck");
-  expect(view.left).toBe("4 more in other projects. 1 of them waits for you");
+  expect(view.left).toBe("4 more in other projects. 1 of them is waiting for you");
   expect(row(view, "Builder")).toMatchObject({ works: [], elsewhere: 3 });
   expect(keys(row(view, "Builder").agent?.finished ?? [])).toEqual(["MP-2"]);
   const both = see(hub, { chosen: [synth.p.id, notes.p.id] });
@@ -144,7 +152,7 @@ test("a session is a row of its own only when no agent's name, session or work c
   const view = see(hub, { sessions });
   const own = view.all.filter((r) => r.session);
   expect(own.map((r) => [r.name, r.says, r.about])).toEqual([
-    ["Sketch", "Waits for you", "session in Claude Code"],
+    ["Sketch", "Waiting for you", "session in Claude Code"],
   ]);
   expect(view.count).toBe("7 agents, 4 stuck");
   // One that has ended, or that only sits there, is no news.
@@ -164,7 +172,7 @@ test("a program that goes on for longer than its agent's claim is still one row 
   for (const more of [{}, later]) {
     const view = see(hub, { sessions: asks, ...more });
     expect(view.count).toBe("1 agent, 1 stuck");
-    expect(row(view, "Builder")).toMatchObject({ says: "Waits for you", asks: asks[0] });
+    expect(row(view, "Builder")).toMatchObject({ says: "Waiting for you", asks: asks[0] });
     expect(keys(row(view, "Builder").works)).toEqual(["MP-1"]);
   }
   // One that works has its agent at work, and what it is on is nothing it stopped on.
@@ -185,7 +193,7 @@ test("an agent whose program works is working, and one that asked still waits (H
   expect(names.map((name) => row(view, name).says)).toEqual([
     "Working",
     "Working",
-    "Waits for you",
+    "Waiting for you",
   ]);
   expect(menuWords(view.all.filter((r) => r.name === "Helper"))?.says).toBe("1 working");
 });
@@ -203,8 +211,8 @@ test("whoever has the work now goes before one that stopped on it, for a program
   const link = { projectId: pad.p.id, itemId: feet, by: "key" } as SessionRow["link"];
   const view = see(hub, { sessions: [session("glue", true, link)] });
   expect(view.all.map((r) => [r.name, r.says])).toEqual([
-    ["Dora", "Waits for you"],
-    ["Amber", "Silent"],
+    ["Dora", "Waiting for you"],
+    ["Amber", "Stopped reporting"],
   ]);
 });
 
@@ -237,7 +245,7 @@ test("Answer now leads to what the agent has waited for longest, as the Inbox ha
   hub.synth.give(hub.synth.issue("Give it a try"), "Tester", -3);
   const sessions = [session("Fix the clock", true, link)];
   const chosen = row(see(hub, { sessions, chosen: [hub.synth.p.id] }), "Tester");
-  expect(chosen).toMatchObject({ says: "Waits for you", works: [], away: true });
+  expect(chosen).toMatchObject({ says: "Waiting for you", works: [], away: true });
   const there = { projects: projectsOf(hub), pending: [], sessions };
   expect(answerPlace(chosen, there)).toEqual({ id: "session:x1", project: hub.orbit.p.id });
   // One that doesn't wait leads nowhere.
@@ -285,7 +293,7 @@ test("while the owner is in the list its rows stay where they are and say what i
     ["Stuck", "Fixer", "Builder", "Scout"],
     ["Working", "Planner", "Tester", "Lead"],
   ]);
-  expect(kept[1]?.rows[1]?.says).toBe("Waits for you");
+  expect(kept[1]?.rows[1]?.says).toBe("Waiting for you");
   // One that went stays as it was.
   const newest = next.groups;
   hub.leave("Newcomer");
@@ -341,7 +349,7 @@ test("an agent's reports are its last few, with what others did with its work", 
     "Asked you: “Which filter comes first?”",
     "“Measured the noise, see PS-2”",
     "“Read how two other synths do it.”",
-    "Took it",
+    "Started on it",
     "Planner gave it to Builder",
   ]);
   expect(on(2)).toHaveLength(2);
@@ -363,7 +371,7 @@ test("one that isn't listed any more is known by its ID, with what it did last",
   if (!who) throw Error("nobody");
   expect(lastOf(projectsOf(hub), who).map((r) => [r.key, asRead(r)])).toEqual([
     ["FN-2", "“Moving the first page over.”"],
-    ["FN-2", "Took it"],
+    ["FN-2", "Started on it"],
   ]);
 });
 
@@ -396,13 +404,13 @@ test("work in hand says what holds it or who checks it, and whether that is a pe
   const hub = agentsHub(at);
   const { synth, pad, ids } = hub;
   expect(standOf(synth.item(ids.filter))).toEqual({
-    ...{ text: "Waiting on you · decision", wait: true },
+    ...{ text: "Waiting for your answer", wait: true },
   });
   expect(standOf(synth.item(ids.click))).toBeNull();
   const sent = pad.issue("Glue the feet");
   pad.takes(sent, "Planner", -3);
   pad.act({ type: "review", id: sent, note: "Ready" }, -2, "Planner");
-  expect(standOf(pad.item(sent))).toEqual({ text: "Waiting on you", wait: true });
+  expect(standOf(pad.item(sent))).toEqual({ text: "Waiting for you", wait: true });
 });
 
 test("only what an agent closed without the owner's look is closed unchecked (B60, B63)", () => {
@@ -440,8 +448,8 @@ test("whoever writes on silent work, it stays silent on every page (H27)", () =>
   for (const [name, write] of Object.entries(writes)) {
     const hub = agentsHub(at);
     write(hub);
-    expect([name, ...says(hub)]).toEqual([name, "Silent", "lapsed"]);
-    expect(row(see(hub), "Scout")).toMatchObject({ since: now - 50 * minute });
+    expect([name, ...says(hub)]).toEqual([name, "Stopped reporting", "lapsed"]);
+    expect(row(see(hub), "Scout")).toMatchObject({ since: now - 80 * minute });
     expect(see(hub).count).toBe("6 agents, 3 stuck");
   }
   // Nobody went silent on what an agent put back, or what the owner took over.
@@ -470,7 +478,7 @@ test("a claim that ran out while agents were paused makes nobody stuck (B35, H27
   // It has its usual time again after that, and is silent only then.
   const after = (minutes: number) =>
     row(see(hub, { now: hour + minutes * minute, pause: { from, to: hour } }), "Tester").says;
-  expect([after(0), after(29), after(30)]).toEqual(["Idle", "Idle", "Silent"]);
+  expect([after(0), after(29), after(30)]).toEqual(["Idle", "Idle", "Stopped reporting"]);
   // A claim that ends right after the pause has that time as well.
   const short = { from, to: now + 11 * minute };
   expect(row(see(hub, { now: now + 13 * minute, pause: short }), "Tester").says).toBe("Idle");

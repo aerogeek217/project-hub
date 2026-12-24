@@ -88,8 +88,7 @@ const typing = "input:not([type=checkbox]), textarea, select, [contenteditable=t
 const rowsShown = 50;
 const nobody: ReadonlySet<string> = new Set();
 const noLists: ReadonlyMap<string, number> = new Map();
-const endedWords = (n: number) =>
-  `What became of ${n} ${n === 1 ? "idea" : "ideas"} with no project`;
+const endedWords = (n: number) => `Earlier ideas without a project (${n})`;
 
 /**
  * The big picture of the chosen projects (W21, B132): what each is heading for in Now, Next and
@@ -364,7 +363,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                         <bdi>{idea.title}</bdi>
                       </button>
                       <IdeaWhere idea={idea} several={several} />
-                      {idea.waits && <p className="waits">Waits for you</p>}
+                      {idea.waits && <p className="waits">Waiting for you</p>}
                     </div>
                   </li>
                 ))}
@@ -391,7 +390,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
               words={withoutWords}
               rows={view.without}
               {...list("without")}
-              hint="Each opens on the page of its project, where you can give it an epic."
+              hint="Open one to give it an epic."
             >
               {({ project, view, key, title, met }) => (
                 <>
@@ -523,13 +522,13 @@ function EpicCard({
           {key}
           {several && (
             <>
-              {key && " · "}
+              {key && ", "}
               <bdi>{project.title}</bdi>
             </>
           )}
           {part && (
             <>
-              {(key || several) && " · "}part of <bdi>{part}</bdi>
+              {(key || several) && ", "}part of <bdi>{part}</bdi>
             </>
           )}
         </span>
@@ -641,13 +640,13 @@ function IdeaWhere({ idea, several }: { idea: IdeaCard; several: boolean }) {
         {at}
         {several && project && idea.key && (
           <>
-            {" · "}
+            {", "}
             <bdi>{project.title}</bdi>
           </>
         )}
         {from && (
           <>
-            {" · "}
+            {", "}
             <Named text={from} name={idea.from} />
           </>
         )}
@@ -696,7 +695,7 @@ function Ideas({
         <h2 id={title} ref={heading} tabIndex={-1}>
           Ideas <span>{count}</span>
         </h2>
-        <p className="dim">Not planned, so no agent works on them.</p>
+        <p className="dim">Agents don't work on these until you plan them.</p>
         <AddIdea {...add} />
       </div>
       {sorted && (
@@ -795,7 +794,7 @@ function AddIdea({
       </button>
       {error && <p role="alert">{error}</p>}
       {choice.size > 1 && !to && (
-        <p className="dim">You see it here once all projects are shown.</p>
+        <p className="dim">You'll see it here when you show all projects.</p>
       )}
     </form>
   );

@@ -213,6 +213,7 @@ const shown = async ({ get }: World, minutes: number) => {
             group: row.group,
             words: boardLines(p, row, now, {
               time: (at: string) => at.slice(11, 16),
+              at: (at: string) => `at ${at.slice(11, 16)}`,
               key: (id: string) => id,
             })
               .map(({ text }) => text)
@@ -601,7 +602,7 @@ test.concurrent("a twelve-hour night: Hub and its coordinator die, work comes ba
   ]);
   expect((await shown(w, 180))?.rows.get(docs)).toEqual({
     group: "lapsed",
-    words: "The claim of Helper ran out 14:30, no word since 14:00. Report due since 15:30",
+    words: "Helper hasn't reported since 14:00. A report has been due since 15:30",
   });
 
   // The workers take their own work up again, in the time that was theirs from the start.
@@ -686,10 +687,10 @@ test.concurrent("a twelve-hour night: Hub and its coordinator die, work comes ba
   // An hour and a half later one worker waits for the owner, and another has said nothing.
   w.at(590);
   const board = await shown(w, 590);
-  expect(board?.rows.get(units)?.words).toContain("Waits for your answer");
+  expect(board?.rows.get(units)?.words).toContain("Waiting for your answer");
   expect(board?.rows.get(docs)).toEqual({
     group: "lapsed",
-    words: "The claim of Helper ran out 22:30, no word since 22:00. Report due since 23:30",
+    words: "Helper hasn't reported since 22:00. A report has been due since 23:30",
   });
   expect(late(await lead.call("feed", {}))).toEqual([[docs, iso(570)]]);
 

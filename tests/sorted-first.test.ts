@@ -13,7 +13,6 @@ import {
   decidedWords,
   type EntryRow,
   sortedByAgents,
-  triageEntryWords,
   triageRows,
   unsortedWords,
 } from "../packages/core/triagePage";
@@ -29,6 +28,7 @@ import {
   refusal,
   thereWhen,
 } from "./fixtures/requirements";
+import { said } from "./fixtures/said";
 import { TriageDesk } from "./fixtures/triage-desk";
 
 /*
@@ -109,18 +109,21 @@ test("the quiet line says who sorts them, or that nobody has", () => {
   const d = new TriageDesk(at);
   expect(unsorted(d, true)).toBeUndefined();
   d.idea("Second voice");
-  expect(unsorted(d, true)).toMatchObject({ count: 1, says: "1 idea a coordinator sorts" });
-  expect(unsorted(d, false)?.says).toBe("1 idea nobody has sorted");
+  expect(unsorted(d, true)).toMatchObject({
+    count: 1,
+    says: "1 idea is waiting for your coordinator",
+  });
+  expect(unsorted(d, false)?.says).toBe("1 idea isn't sorted yet");
   d.idea("Tape echo");
   d.bug("Hum", "", { in: d.other });
-  expect(unsorted(d, true)?.says).toBe("2 ideas and 1 report a coordinator sorts");
+  expect(unsorted(d, true)?.says).toBe("2 ideas and 1 bug are waiting for your coordinator");
   // Without a coordinator the report is the owner's, since it may be a real fault.
-  expect(unsorted(d, false)?.says).toBe("2 ideas nobody has sorted");
+  expect(unsorted(d, false)?.says).toBe("2 ideas aren't sorted yet");
   expect(told(d, false).menu).toBe(1);
   d.idea("Play in the rain");
-  expect(unsorted(d, false)?.says).toBe("3 ideas nobody has sorted");
+  expect(unsorted(d, false)?.says).toBe("3 ideas aren't sorted yet");
   d.bug("Hiss");
-  expect(unsorted(d, true)?.says).toBe("3 ideas and 2 reports a coordinator sorts");
+  expect(unsorted(d, true)?.says).toBe("3 ideas and 2 bugs are waiting for your coordinator");
   // The choice of a project goes for the line as for the list.
   const rows = inboxRows({
     projects: d.projects(),
@@ -129,7 +132,7 @@ test("the quiet line says who sorts them, or that nobody has", () => {
   });
   const view = inboxView(rows, { projects: [d.other.p.id] });
   expect(view.groups.map((g) => [g.id, g.says])).toEqual([
-    ["unsorted", "1 report a coordinator sorts"],
+    ["unsorted", "1 bug is waiting for your coordinator"],
   ]);
   expect([view.count, view.outside]).toEqual([0, { projects: 0, kind: 0 }]);
   expect(unsortedWords([])).toBeUndefined();
@@ -333,9 +336,9 @@ test("what a coordinator sorted, in a time span, each once and with why", () => 
     sortedByAgents(d.projects(), span).map((r) => [r.key, r.title, r.words, r.why, r.by]);
   const c = "Coordinator";
   expect(list({ from: ms(-60), to: ms(-10) })).toEqual([
-    ["SY-5", "Tape echo", "Passed on to you", "Two people asked", c],
+    ["SY-5", "Tape echo", "Left to you", "Two people asked", c],
     ["SY-4", "Purple case", "Dropped", "Nobody asks for it", c],
-    ["SY-3", "Second voice", "Parked", "Not this winter", c],
+    ["SY-3", "Second voice", "Kept for later", "Not this winter", c],
     ["SY-2", "Hum", "Merged into SY-1", "The same coil", c],
   ]);
   expect(list({ from: ms(-10) })).toEqual([["SY-7", "A dial", "Dropped", "Old", c]]);
@@ -436,7 +439,7 @@ test("the owner accepts an idea as an epic, and takes it back", async () => {
   expect(last?.work).toMatchObject({ type: "triage", triage: { outcome: "accept" } });
   expect(last?.work && "triage" in last.work && last.work.triage).toEqual({ outcome: "accept" });
   expect(decidedWords(d.p, id)?.words).toBe("You accepted this as an epic.");
-  expect(last && triageEntryWords(last, () => "")).toBe("Accepted as an epic");
+  expect(last && said(last)).toBe("You accepted this as an epic");
   // Work goes under it like under any other.
   const under = d.issue("Wire the second voice", { parent: id });
   expect(d.item(under).parent).toBe(id);
@@ -480,7 +483,7 @@ test("only an idea nobody has begun on becomes an epic, and only the owner makes
     refusal(() => h.act({ type: "triage", id, ...call } as WorkInput, owner)).why;
   expect(no(report, epic)).toBe(triageWords.epicIdea);
   expect(no(idea, { ...epic, under: work })).toBe(
-    "PS-1 is no epic, so no epic goes under it. Name an epic, or none.",
+    "PS-1 isn't an epic, so no epic can go under it. Name an epic, or none.",
   );
   expect(no(idea, { outcome: "park", kind: "Epic" })).toBe(triageWords.asOnly);
   expect(no(idea, { outcome: "drop", lane: "Now" })).toBe(triageWords.asOnly);

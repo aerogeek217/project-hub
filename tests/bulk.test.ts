@@ -75,7 +75,7 @@ test("bulk saves each project separately and reports each result (B33)", async (
   expect(new Set(calls.map((c) => c.requestId)).size).toBe(3);
   expect(store.get(charlie.id)?.priority).toBe("Normal");
   expect(summarize(outcomes)).toBe(
-    "Saved 1 of 4, 1 already set, 1 changed elsewhere, 1 could not be saved.",
+    "Saved 1 of 4. 1 had this already. Somebody changed 1 in the meantime. Hub couldn't save 1.",
   );
 });
 

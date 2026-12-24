@@ -18,17 +18,16 @@ type Store = {
 export interface Prompts {
   authorize?(): void;
   choose(kind: Location["kind"]): Promise<string | undefined>;
-  confirm(title: string, detail: string): Promise<boolean>;
+  confirm(title: string, detail: string, yes?: string): Promise<boolean>;
 }
 function describe({ before, after }: LocationDelta) {
-  if (!after)
-    return `${before?.path}\n\nOnly the catalog link will be removed. Files stay in place.`;
+  if (!after) return `${before?.path}\n\nYour files stay where they are.`;
   if (!before)
-    return `${after.path}\n\nStore a reference only. No files will be copied or changed.`;
+    return `${after.path}\n\nHub only remembers where it is. It copies nothing and changes nothing in it.`;
   const identity = sameDirectory(before, after)
-    ? "The directory identity matches."
-    : "The directory identity differs. Confirm only if you recognize this replacement.";
-  return `Previously linked\n${before.path}\n\nNew location\n${after.path}\n\n${identity}\nFiles stay in place.`;
+    ? "It's the same folder in another place."
+    : "This isn't the folder that was linked before. Only go on if you know it's the right one.";
+  return `Linked until now\n${before.path}\n\nLinked from now on\n${after.path}\n\n${identity} Your files stay where they are.`;
 }
 export async function manageLocation(
   store: Store,
@@ -51,9 +50,13 @@ export async function manageLocation(
       candidate = await inspectLocation(path, kind);
     }
     const delta = propose(current, action, candidate);
-    const verb = { attach: "Attach", relink: "Relink", detach: "Detach" }[action.action];
     const name = (previous ?? candidate)?.kind === "git" ? "Git repository" : "folder";
-    if (!(await prompts.confirm(`${verb} ${name} for ${titled(current.title)}?`, describe(delta))))
+    const [question, yes] = {
+      attach: [`Link this ${name} to ${titled(current.title)}?`, "Link"],
+      relink: [`Link ${titled(current.title)} to another ${name}?`, "Change link"],
+      detach: [`Remove the link from ${titled(current.title)} to this ${name}?`, "Remove link"],
+    }[action.action] as [string, string];
+    if (!(await prompts.confirm(question, describe(delta), yes)))
       return { ok: false, reason: "cancelled" };
     if (candidate) {
       const state = await checkLocation(candidate);

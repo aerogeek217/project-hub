@@ -188,7 +188,7 @@ export function presence(
 ): Presence {
   if (s.status === "needs-you")
     return {
-      text: s.waitingReason ? `Needs you · ${s.waitingReason}` : "Needs you",
+      text: s.waitingReason ? `Waiting for you: ${s.waitingReason}` : "Waiting for you",
       needsYou: true,
     };
   const since = s.statusSince ?? s.startedAt;
@@ -197,10 +197,12 @@ export function presence(
     s.status as "working"
   ];
   if (!source?.reportsWaits && (s.status === "working" || s.status === "idle") && last !== null)
-    return { text: `${label} · quiet ${duration(now - last)}`, needsYou: false };
+    return { text: `${label}, quiet for ${duration(now - last)}`, needsYou: false };
   if (!label) return { text: "Status unknown", needsYou: false };
+  const ago = since === null ? "" : duration(now - since);
+  const over = s.status === "finished" || s.status === "failed";
   return {
-    text: since !== null ? `${label} · ${duration(now - since)}` : label,
+    text: since === null ? label : over ? `${label} ${ago} ago` : `${label} for ${ago}`,
     needsYou: false,
   };
 }
@@ -280,7 +282,7 @@ export type HolderLane = "sessions" | "agents" | "people" | "open";
 export const holderLanes: { id: HolderLane; label: string }[] = [
   { id: "people", label: "People" },
   { id: "agents", label: "Agents" },
-  { id: "sessions", label: "Harness sessions" },
+  { id: "sessions", label: "Claude Code and Codex" },
   { id: "open", label: "Unassigned" },
 ];
 /** Board rows by who holds an item: a linked session first, then worker or assignee. */
@@ -345,7 +347,7 @@ export function sessionBoard(rows: SessionRow[], now: number) {
 export const sessionGroupings = ["project", "harness", "machine", "status"] as const;
 export type SessionGrouping = (typeof sessionGroupings)[number];
 const statusWords: Record<HarnessSession["status"], string> = {
-  "needs-you": "Needs you",
+  "needs-you": "Waiting for you",
   working: "Working",
   idle: "Idle",
   finished: "Finished",

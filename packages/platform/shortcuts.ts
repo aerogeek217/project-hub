@@ -141,7 +141,7 @@ export function shortcutSession(
         if (items.some((i) => same(i.path)) || items.length >= 64) throw Error();
         if (
           !(await p.confirm(
-            `Remember this application on this computer?\n${path}\nSHA-256 · ${key}\nEvery launch requires another approval.`,
+            `Keep this program as a shortcut?\n${path}\n\nHub asks you again each time before it opens the program, and won't open it any more once the program has changed.\n\nSHA-256: ${key}`,
           ))
         )
           return cancelled;
@@ -150,7 +150,12 @@ export function shortcutSession(
         const item = items.find((i) => i.id === cmd.id);
         if (!item) throw Error();
         if (cmd.type === "remove") {
-          if (!(await p.confirm(`Remove shortcut only?\n${item.path}`))) return cancelled;
+          if (
+            !(await p.confirm(
+              `Remove this shortcut?\n${item.path}\n\nThe program itself stays on this computer.`,
+            ))
+          )
+            return cancelled;
           items.splice(items.indexOf(item), 1);
         } else {
           const project = get(cmd.projectId);
@@ -160,7 +165,7 @@ export function shortcutSession(
           const expires = Date.now() + 60000;
           if (
             !(await p.confirm(
-              `Open this application once?\n${item.path}\nSHA-256 · ${item.digest}\nWorking directory · ${dirname(item.path)}\nFolder argument · ${folder?.path ?? "None"}\nThe application runs with your user permissions and may write files or access the network. Only open trusted applications and folders.`,
+              `Open this program now?\n${item.path}\n\nIt starts in ${dirname(item.path)} and ${folder ? `opens ${folder.path}` : "opens no folder"}. It has the same rights on this computer as you, so it can change files and use the network. Only open programs and folders you trust.\n\nSHA-256: ${item.digest}`,
             ))
           )
             return cancelled;

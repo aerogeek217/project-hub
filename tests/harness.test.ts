@@ -311,25 +311,28 @@ test("Needs you only when reported; other sources show quiet time, never a guess
   expect(
     presence(session({ status: "needs-you", waitingReason: "permission" }), waits, now),
   ).toEqual({
-    text: "Needs you · permission",
+    text: "Waiting for you: permission",
     needsYou: true,
   });
   expect(presence(session({ statusSince: now - 600_000 }), waits, now).text).toBe(
-    "Working · 10 min",
+    "Working for 10 min",
   );
   const codex = session({
     source: "codex",
     statusSince: now - 7_200_000,
     lastWriteAt: now - 720_000,
   });
-  expect(presence(codex, quiet, now)).toEqual({ text: "Working · quiet 12 min", needsYou: false });
+  expect(presence(codex, quiet, now)).toEqual({
+    text: "Working, quiet for 12 min",
+    needsYou: false,
+  });
   expect(
     presence(session({ status: "idle", statusSince: now - 3 * 86_400_000 }), undefined, now).text,
-  ).toBe("Idle · quiet 3 d");
-  expect(presence(session({ status: "finished" }), quiet, now).text).toBe("Finished · 1 min");
+  ).toBe("Idle, quiet for 3 d");
+  expect(presence(session({ status: "finished" }), quiet, now).text).toBe("Finished 1 min ago");
   expect(presence(session({ status: "unknown" }), waits, now).text).toBe("Status unknown");
   expect(presence(session({ statusSince: now - 5_000 }), waits, now).text).toBe(
-    "Working · under a minute",
+    "Working for under a minute",
   );
 
   // Focus shows a linked session as the holder, amber only for a reported wait.
@@ -360,7 +363,7 @@ test("Needs you only when reported; other sources show quiet time, never a guess
       waiting: false,
     });
     expect(view.sessionsWaiting).toBe(0);
-    expect(view.sessions[0]?.text).toBe("Working · quiet 15 min");
+    expect(view.sessions[0]?.text).toBe("Working, quiet for 15 min");
     state.sessions.push(
       session({
         id: "b",
@@ -404,7 +407,7 @@ test("the Sessions page orders waits, labels quiet sources and groups the rest (
   expect(board.needsYou.map((r) => r.session.id)).toEqual(["w2", "w1"]);
   // Quiet only for working sessions of sources that cannot report waits, ten minutes or more.
   expect(board.quiet.map((r) => r.session.id)).toEqual(["q2", "q3"]);
-  expect(board.quiet[0]?.presence).toEqual({ text: "Working · quiet 30 min", needsYou: false });
+  expect(board.quiet[0]?.presence).toEqual({ text: "Working, quiet for 30 min", needsYou: false });
   expect(rows.find((r) => r.session.id === "w1")?.quietMs).toBeNull();
   expect(rows.find((r) => r.session.id === "i1")?.quietMs).toBeNull();
 
@@ -419,7 +422,7 @@ test("the Sessions page orders waits, labels quiet sources and groups the rest (
   expect(groupRows(rows, "status", titles).map((g) => g.label)).toEqual([
     "Finished",
     "Idle",
-    "Needs you",
+    "Waiting for you",
     "Working",
   ]);
   const byHarness = groupRows(rows, "harness", titles);

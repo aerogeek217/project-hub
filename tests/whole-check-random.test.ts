@@ -225,7 +225,9 @@ test("whatever the page of a whole check offers, core accepts (B62)", async () =
         expect([one.met, !!view.failed && !one.met], told).toEqual([!ticked, ticked]);
         const waits = words
           .split(". ")
-          .some((s) => s.includes("unchecked until") && ` ${s}`.includes(` ${needName(p, view)}`));
+          .some(
+            (s) => s.includes(" met yet, because ") && ` ${s}`.includes(` ${needName(p, view)}`),
+          );
         if (one.met) expect([view.status === "verified", waits], told).toEqual([!waits, waits]);
       }
       seen.failed++;
@@ -271,9 +273,7 @@ test("whatever the page of a whole check offers, core accepts (B62)", async () =
     if (entry.state === "saved") written.drop([entry.request, ...(entry.with ?? [])]);
     else {
       expect([entry.state, words], then).toEqual(["refused", expect.stringMatching(/saved\./)]);
-      expect(words, then).not.toMatch(
-        /^Hub wouldn't accept this answer\. Nothing was saved\.( Open|$)/,
-      );
+      expect(words, then).not.toMatch(/^Hub couldn't save this answer\.( Open|$)/);
     }
     // Saved, nothing they wrote comes back. Refused, it is in one place, there to send again.
     const left = checksOf(b.state.p).filter(

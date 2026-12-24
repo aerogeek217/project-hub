@@ -58,9 +58,9 @@ export type InboxKind = Opens["pane"];
 
 export const inboxWords = [
   "Decide",
-  "Review",
+  "Check",
   "New",
-  "Approve",
+  "Allow",
   "Session",
   "Message",
   "Handoff",
@@ -68,13 +68,13 @@ export const inboxWords = [
 /** The one word a row goes by, which the owner can filter by. */
 export type InboxWord = (typeof inboxWords)[number];
 const wordOf = {
-  approve: "Approve",
+  approve: "Allow",
   session: "Session",
-  plan: "Review",
+  plan: "Check",
   decide: "Decide",
   discuss: "Message",
-  verify: "Review",
-  review: "Review",
+  verify: "Check",
+  review: "Check",
   entry: "New",
   group: "New",
   note: "New",
@@ -82,8 +82,8 @@ const wordOf = {
   proposal: "Decide",
   revisit: "Decide",
   handoff: "Handoff",
-  agents: "Review",
-  spot: "Review",
+  agents: "Check",
+  spot: "Check",
 } as const satisfies Record<InboxKind, InboxWord>;
 
 export type InboxRow = {
@@ -351,7 +351,7 @@ const waits = {
           project: byId.get(note.projectId)?.title ?? note.project,
           ...(note.itemId ? { itemId: note.itemId } : {}),
           ...(note.key ? { key: note.key } : {}),
-          who: "Author unverified",
+          who: "unknown sender",
           since: note.receivedAt,
           stops: false,
         },
@@ -361,7 +361,7 @@ const waits = {
   revisit: (read) =>
     of(read, "revisit").map((r) =>
       ownerRow("revisit", r, false, {
-        title: `Revisit ${r.title}`,
+        title: `Look at ${r.title} again`,
         // A day begins where the owner is.
         since: time(r.since && `${r.since}T00:00:00`),
       }),
@@ -459,12 +459,12 @@ export type InboxGroup = {
   says?: string;
 };
 export const groupWords = {
-  stops: "Stops an agent",
+  stops: "Holding up work",
   waits: "Can wait",
   /** Everything that waits, when the newest come first. */
-  all: "Waits for you",
+  all: "Waiting for you",
   look: "Worth a look",
-  unsorted: "Not sorted yet",
+  unsorted: "New bugs and ideas",
 } as const;
 export type InboxView = {
   /** Those with rows, in the order they show. */

@@ -18,7 +18,6 @@ import {
   type Check,
   checksOf,
   checkText,
-  entryWords,
   helperLine,
   settledWords,
   sinceWords,
@@ -47,6 +46,7 @@ import {
   owner,
 } from "./fixtures/requirements";
 import { RequirementDesk } from "./fixtures/requirements-desk";
+import { said } from "./fixtures/said";
 
 /*
  * What the owner's screens say of work a coordinator has, and what happens when they settle it
@@ -56,7 +56,7 @@ import { RequirementDesk } from "./fixtures/requirements-desk";
 
 const third: As = { client: "d/one", agent: "Third" };
 const helper = { doneBy: "Builder" };
-const says = "It says “Builder” did the work";
+const says = "Coordinator says “Builder” did the work";
 /** A project left to agents, with one connected that could check. */
 function delegated() {
   const b = bench();
@@ -151,7 +151,7 @@ test("a spot check tells who did it, and so does work that was closed before a w
   const spot = spotOn(b.state.p, one.id);
   if (!spot) throw Error("Not picked");
   expect(checkText(b.state.p, spot).closed).toMatchObject({ by: "Coordinator", ...helper });
-  expect(helperLine("Builder")).toBe(`${says}.`);
+  expect(helperLine("Builder", "Coordinator")).toBe(`${says}.`);
   expect(went(one.request)).toEqual({
     text: `Closed by Coordinator, not checked by you. ${says}.`,
     next: spot.id,
@@ -221,10 +221,9 @@ test("a check a coordinator left to the owner leads there, and says how it came 
   const own = send({}, {}, asCoordinator);
   b.act({ type: "answer", id: own.id, request: own.request, outcome: "approved" }, asCoordinator);
   const [next] = openOn(b.state.p, own.id);
-  const by = "Coordinator did this and left it to you, with no other agent having looked at it.";
+  const by = "Coordinator did this and left the check to you. No other agent has looked at it.";
   expect(went(own.request)).toEqual({ text: by, next: next?.id });
-  const work = b.state.p.history.at(-1)?.work;
-  expect(work && entryWords(work)).toBe("Left to you");
+  expect(said(b.state.p)).toBe("Coordinator left the check of this to you");
   // Sent again since, the way leads to the check that is open now, which nobody left to them.
   b.move(id, { stage: "Doing" }, third);
   const again = b.deliver(id);
@@ -237,7 +236,7 @@ test("work that comes back to a coordinator leads the owner to its new check (B6
   const { id, request } = send();
   const again = b.deliver(id);
   expect(b.request(again).for).toEqual({ kind: "Coordinator" });
-  expect(went(request)).toEqual({ text: "Builder sent PS-1 for review again.", next: again });
+  expect(went(request)).toEqual({ text: "Builder finished PS-1 again.", next: again });
   b.act({ type: "return", id, request: again, note: "It hums" }, asCoordinator);
   expect(went(again)).toEqual({ text: "Coordinator sent PS-1 back." });
   expect(agentReviews([b.state.p])).toEqual([]);
@@ -256,7 +255,7 @@ test("the owner accepts or returns what waits for a coordinator in one write (B6
   b.act(acceptAction(b.request(one.request)));
   expect(b.item(one.id).stage).toBe("Done");
   // What the button said, here and wherever it is told later.
-  expect(settledWords(b.request(one.request))).toBe("accepted by you");
+  expect(settledWords(b.request(one.request))).toBe("approved by you");
   const row = landed([b.state.p], now.getTime() + 60_000).rows[0];
   expect(row).toMatchObject({ by: "you" });
   expect(row).not.toHaveProperty("unchecked");
@@ -284,7 +283,7 @@ test("bugs under the work are named before the owner accepts it, and stay open (
   });
   const request = b.deliver(id);
   const bugs = () => bugsLeft(b.state.p, b.request(request));
-  expect(bugs()).toMatchObject({ open: [], stays: [{ item: { id: bug }, why: "Stays open" }] });
+  expect(bugs()).toMatchObject({ open: [], stays: [{ item: { id: bug }, why: "stays open" }] });
   b.act(acceptAction(b.request(request)));
   expect([b.item(id).stage, b.item(bug).stage]).toEqual(["Done", "To do"]);
 });
@@ -294,21 +293,23 @@ test("the bar says that the owner accepted it, or what came between (B63)", asyn
   const { give } = bar(b);
   const one = send();
   expect(await give(one.request, acceptAction(b.request(one.request)))).toEqual({
-    about: "Accept as Done",
-    before: "PS-1 accepted. Saving in 5 seconds.",
-    after: "PS-1 accepted and closed.",
+    about: "Approve",
+    before: "You approved PS-1. Hub saves this in 5 seconds.",
+    after: "PS-1 is approved and closed.",
   });
   const two = send();
   const back = await give(two.request, returnAction(b.request(two.request), "It hums"));
-  expect(back.about).toBe("Return for corrections");
-  expect(back.before).toBe("PS-2 returned. Saving in 5 seconds.");
+  expect(back.about).toBe("Send back");
+  expect(back.before).toBe("You sent back PS-2. Hub saves this in 5 seconds.");
   expect(back.after).toMatch(/^PS-2 .*(back|Builder)/);
   // A hold comes first, and is told in the same words.
   const three = send();
   const held = await give(three.request, acceptAction(b.request(three.request)), () => {
     b.act({ type: "hold", id: three.id, reason: "Wait for the case" });
   });
-  expect(held.after).toBe("PS-3 is on hold, so it can't be accepted. Lift the hold first.");
+  expect(held.after).toBe(
+    "Your answer wasn't saved, because PS-3 is on hold. Take it off hold first.",
+  );
   // A coordinator was faster, and what the owner wrote isn't lost without a word.
   const four = send();
   const late = await give(four.request, returnAction(b.request(four.request), "It hums"), () => {
@@ -349,7 +350,7 @@ test("what the owner had begun to write goes to their own check, and to the next
   expect(drafts.peek(other.request)).toEqual(said);
 });
 
-/* The last piece of a requirement */
+/* The last issue of a requirement */
 
 /** Pieces of one User requirement in a project left to agents, sent one by one. */
 function pieces(titles = ["Trim the oscillator", "Tune the filter"]) {
@@ -370,14 +371,14 @@ test("accepting the last piece says that its requirement still needs a check, an
   // With another piece open there is nothing to say, but for what it is part of.
   const part = () => partsOf(b.state.p, alone(request)).map((one) => one.text);
   expect(lastPieceWords(b.state.p, first)).toBeUndefined();
-  expect(part()).toEqual(["Part of PS-R1, 0 of 2 pieces done"]);
+  expect(part()).toEqual(["Part of PS-R1, 0 of 2 issues built"]);
   finish();
-  expect(part()).toEqual(["Part of PS-R1, 1 of 2 pieces done"]);
+  expect(part()).toEqual(["Part of PS-R1, 1 of 2 issues built"]);
   expect(lastPieceWords(b.state.p, first)).toBe(
-    "This may be the last piece of PS-R1. If you accept it, PS-R1 still needs your check.",
+    "This may be the last issue for PS-R1. If you approve it, PS-R1 still needs your check.",
   );
   const saved = await bar(b).give(request, acceptAction(b.request(request)));
-  expect(saved.after).toBe("PS-1 accepted and closed. PS-R1 still needs your check.");
+  expect(saved.after).toBe("PS-1 is approved and closed. PS-R1 still needs your check.");
   expect(saved.open).toEqual({ requirement: need, label: "Check it" });
   // That is so: all of it is done, and nobody has checked it.
   expect(b.item(first).stage).toBe("Done");
@@ -392,7 +393,7 @@ test("passing the last piece by itself says the same, and leads there too (B63)"
   expect(b.request(request).kind).toBe("verify");
   finish();
   const saved = await bar(b).give(request, passAction(b.request(request), [], []));
-  expect(saved.after).toBe("PS-1 approved and closed. PS-R1 still needs your check.");
+  expect(saved.after).toBe("PS-1 is approved and closed. PS-R1 still needs your check.");
   expect(saved.open).toEqual({ requirement: need, label: "Check it" });
   expect(b.view(need)).toMatchObject({ status: "delivered", unchecked: true });
   // One of several says nothing of it.
@@ -400,7 +401,7 @@ test("passing the last piece by itself says the same, and leads there too (B63)"
   more.b.state.coordinator = false;
   const one = more.b.deliver(more.first);
   const part = await bar(more.b).give(one, passAction(more.b.request(one), [], []));
-  expect(part.after).toBe("PS-1 approved and closed.");
+  expect(part.after).toBe("PS-1 is approved and closed.");
   expect(part).not.toHaveProperty("open");
 });
 
@@ -409,18 +410,18 @@ test("a piece that became the last one while the answer waited is told so too (B
   const request = b.deliver(first);
   const { give } = bar(b);
   const saved = await give(request, acceptAction(b.request(request)), () => finish());
-  expect(saved.before).toBe("PS-1 accepted. Saving in 5 seconds.");
-  expect(saved.after).toBe("PS-1 accepted and closed. PS-R1 still needs your check.");
+  expect(saved.before).toBe("You approved PS-1. Hub saves this in 5 seconds.");
+  expect(saved.after).toBe("PS-1 is approved and closed. PS-R1 still needs your check.");
   expect(saved.open).toEqual({ requirement: need, label: "Check it" });
   // Accepted while there is more to do, it is one of several, and so is one that goes back.
   const other = pieces();
   const [one, two] = [other.b.deliver(other.first), other.b.deliver(other.second)];
   const next = bar(other.b);
   const more = await next.give(one, acceptAction(other.b.request(one)));
-  expect(more.after).toBe("PS-1 accepted and closed.");
+  expect(more.after).toBe("PS-1 is approved and closed.");
   expect(more).not.toHaveProperty("open");
   // By now the second is the last, and returning it leaves nothing to check.
-  expect(lastPieceWords(other.b.state.p, other.second)).toMatch(/^This may be the last piece/);
+  expect(lastPieceWords(other.b.state.p, other.second)).toMatch(/^This may be the last issue/);
   const back = await next.give(two, returnAction(other.b.request(two), "It hums"));
   expect(back.after).toBe("PS-2 is back with Builder.");
 });
@@ -433,9 +434,11 @@ test("work an agent added keeps a requirement open, and one checked before stays
   const extra = b.act(issue("Log the drift"));
   b.cite(extra, [need], asCoordinator);
   expect(b.view(need).byAgent).toEqual([extra]);
-  expect(lastPieceWords(b.state.p, first)).toMatch(/^This may be the last piece of PS-R1\./);
+  expect(lastPieceWords(b.state.p, first)).toMatch(/^This may be the last issue for PS-R1\./);
   const saved = await bar(b).give(request, acceptAction(b.request(request)));
-  expect(saved.after).toBe("PS-1 accepted and closed. PS-R1 stays unchecked until PS-3 is done.");
+  expect(saved.after).toBe(
+    "PS-1 is approved and closed. PS-R1 isn't met yet, because PS-3 isn't done.",
+  );
   expect(saved.open).toEqual({ requirement: need, label: "Open it" });
 
   // Two requirements at once: both are named, and the first one is where it leads.
@@ -447,10 +450,10 @@ test("work an agent added keeps a requirement open, and one checked before stays
   const sent = two.b.deliver(both);
   two.b.move(rest, { stage: "Done" });
   expect(lastPieceWords(two.b.state.p, both)).toBe(
-    "This may be the last piece of PS-R1 and PS-R2. If you accept it, they still need your check.",
+    "This may be the last issue for PS-R1 and PS-R2. If you approve it, they still need your check.",
   );
   const done = await bar(two.b).give(sent, acceptAction(two.b.request(sent)));
-  expect(done.after).toBe("PS-1 accepted and closed. PS-R1 and PS-R2 still need your check.");
+  expect(done.after).toBe("PS-1 is approved and closed. PS-R1 and PS-R2 still need your check.");
   expect(done.open).toEqual({ requirement: needs[0], label: "Check the first" });
 
   // The owner has checked this one. More work for it doesn't undo that, so nothing is left to do.
@@ -467,7 +470,7 @@ test("work an agent added keeps a requirement open, and one checked before stays
   expect(past.b.status(old)).toBe("verified");
   expect(lastPieceWords(past.b.state.p, late)).toBeUndefined();
   const quiet = await bar(past.b).give(last, acceptAction(past.b.request(last)));
-  expect(quiet.after).toBe("PS-2 accepted and closed.");
+  expect(quiet.after).toBe("PS-2 is approved and closed.");
   expect(quiet).not.toHaveProperty("open");
 
   // Nor does a technical one ask for the owner's check.
@@ -477,7 +480,7 @@ test("work an agent added keeps a requirement open, and one checked before stays
   const waits = inside.b.deliver(only);
   expect(lastPieceWords(inside.b.state.p, only)).toBeUndefined();
   const closed = await bar(inside.b).give(waits, acceptAction(inside.b.request(waits)));
-  expect(closed.after).toBe("PS-1 accepted and closed.");
+  expect(closed.after).toBe("PS-1 is approved and closed.");
 });
 
 /* The owner's own check goes on to a coordinator */
@@ -506,12 +509,12 @@ function mine() {
   return { b, id, verify, alone, went, send };
 }
 const toLead =
-  "Builder sent PS-1 for review again, this time to a coordinator, so your answer wasn't saved.";
+  "Builder finished PS-1 again, and this time a coordinator checks it, so your answer wasn't saved.";
 
 test("a check that goes to a coordinator while the owner fails it leads there with their note (B63)", async () => {
   const said = { form: "fail" as const, wrong: "It hums at 50 Hz" };
   const bug = { id: crypto.randomUUID(), title: said.wrong };
-  const text = "Builder sent PS-1 for review again, this time to a coordinator.";
+  const text = "Builder finished PS-1 again, and this time a coordinator checks it.";
   const { b, verify, alone, went, send } = mine();
   const { give, drafts } = bar(b);
   drafts.keep(verify, said);
@@ -569,7 +572,7 @@ test("a Pass that comes too late leads to the coordinator's check, and keeps its
   const own = more.send("taken back");
   expect(more.b.request(own).kind).toBe("verify");
   expect(more.went(more.verify)).toEqual({
-    text: "Builder sent PS-1 for review again.",
+    text: "Builder finished PS-1 again.",
     next: own,
   });
   expect(showsIn(more.b.state.p, more.b.request(more.verify), own, true)).toBe(true);
@@ -589,7 +592,7 @@ test("what the owner wrote on a spot check is there when the work comes back to 
   expect(went(spot)).toEqual({ text: "Third reopened PS-1 first." });
   const again = b.deliver(id);
   expect(b.request(again).for).toEqual({ kind: "Coordinator" });
-  expect(went(spot)).toEqual({ text: "Builder sent PS-1 for review again.", next: again });
+  expect(went(spot)).toEqual({ text: "Builder finished PS-1 again.", next: again });
   expect(drafts.of(b.state.p, alone(again))).toEqual(said);
 });
 
@@ -599,7 +602,7 @@ test("the bar says that the owner accepted it in another window, not that they a
   const lost = await bar(b).give(one.request, returnAction(b.request(one.request), "It hums"), () =>
     b.act(acceptAction(b.request(one.request))),
   );
-  expect(lost.after).toBe("You accepted PS-1, so your answer wasn't saved. Your note is kept.");
+  expect(lost.after).toBe("You approved PS-1, so your answer wasn't saved. Your note is kept.");
   // What an agent named to review it says yes to is approved, as ever.
   const id = b.act(issue("Tune it", { reviewer: { kind: "Agent", name: "Third" } }));
   const named = b.deliver(id);

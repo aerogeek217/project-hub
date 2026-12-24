@@ -185,10 +185,10 @@ test("only what the owner took in counts as planned, and what is parked stays in
   const rows = linkedRows(p, view);
   expect(each(ids, (id) => rows.find((r) => r.item.id === id)?.text)).toEqual({
     none: "To do",
-    open: "In triage",
+    open: "New",
     accepted: "To do",
     dismissed: "Dropped",
-    parked: "Parked",
+    parked: "Kept for later",
   });
   expect(among(ids, linkFinds(p, b.view(other), "knob"))).toEqual(planned);
   // Work that serves none is told of under its area, once the owner drops the one it was for.
@@ -522,10 +522,10 @@ test("a card in All work says what is in triage, parked or dropped (B64)", async
   };
   expect(Object.fromEntries(states.map((s) => [s, says(s)]))).toEqual({
     none: undefined,
-    open: "In triage",
+    open: "New",
     accepted: undefined,
     dismissed: "Dropped",
-    parked: "Parked",
+    parked: "Kept for later",
   });
   expect(cards).toHaveLength(6);
 });

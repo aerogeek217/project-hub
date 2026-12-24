@@ -17,6 +17,7 @@ import {
   workFields,
 } from "../contracts/work";
 import { applyChange, author, by, Conflict, details } from "./index";
+import { agentName } from "./requests";
 import { applyWork } from "./work";
 
 export class InvalidPlan extends Error {}
@@ -79,7 +80,7 @@ function followUp(turn: Turn) {
 }
 /** Who wrote a message, for the line above it. An agent is said to be one, whatever it calls itself. */
 export const wroteWords = (by: PlanningEntry["by"]) =>
-  by && (by.actor === "Owner" ? "You" : author({ actor: by.actor, agent: by.agent }));
+  by && (by.actor === "Owner" ? "You" : by.agent ? agentName(by.agent) : author(by));
 /**
  * What stands under a message, and whose it is (B65). Only what Hub asks is the Guide's: without
  * the start of the message it repeats, since that could be an agent's words in Hub's voice. The
@@ -92,7 +93,7 @@ export function underMessage({ action: a, by, reply = "" }: PlanningEntry) {
       text: a.prompt,
     };
   const again = a.type === "turn" ? about(a) : "";
-  return { label: "Guide", text: reply.startsWith(again) ? reply.slice(again.length) : reply };
+  return { label: "Hub", text: reply.startsWith(again) ? reply.slice(again.length) : reply };
 }
 export function preview(entries: PlanningEntry[], id: string): Proposal {
   const { idea, turns, ended } = conversation(entries, id);
@@ -100,7 +101,7 @@ export function preview(entries: PlanningEntry[], id: string): Proposal {
   function collect(kinds: Turn["kind"][], fallback: string) {
     const lines = turns.flatMap((t, i) =>
       kinds.includes(t.kind)
-        ? [`Turn ${i + 2} · ${t.text}${t.source ? ` [${t.source}]` : ""}`]
+        ? [`Message ${i + 2}: ${t.text}${t.source ? ` [${t.source}]` : ""}`]
         : [],
     );
     return lines.join("\n\n").slice(0, 4000) || fallback;
@@ -124,7 +125,7 @@ export function preview(entries: PlanningEntry[], id: string): Proposal {
       { title: "Review feasibility", lane: "Later" },
     ],
     workflow: {
-      title: `${idea.title} · prototype review`.slice(0, 160),
+      title: `${idea.title}, prototype review`.slice(0, 160),
       purpose: idea.text,
       steps: [
         { instruction: requirement, gate: true, evidence: "Approved acceptance criteria" },

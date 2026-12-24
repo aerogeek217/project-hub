@@ -4,19 +4,20 @@ import { workspace } from "./work";
 
 export const dailyCap = 100;
 export const defaults = { resume: "fake", nextAction: "fake" } as const;
+/** `citation` is how a draft names it, and is saved with the text. */
 export type Excerpt = { id: string; label: string; citation: string; text: string };
 export function excerpts(p: Project): Excerpt[] {
   const fields = [
-    ["brief", "Brief"],
-    ["nextAction", "Next action"],
-    ["resumeConditions", "Resume conditions"],
+    ["brief", "Where the project stands", "Brief"],
+    ["nextAction", "Next action", "Next action"],
+    ["resumeConditions", "When to continue", "Resume conditions"],
   ] as const;
   const list: Excerpt[] = fields
     .filter(([id]) => p[id].trim())
-    .map(([id, label]) => ({
+    .map(([id, label, cited]) => ({
       id,
       label,
-      citation: `${label} v${p.revision}`,
+      citation: `${cited} v${p.revision}`,
       text: p[id].slice(0, 500),
     }));
   for (const doc of workspace(p).documents.values()) {

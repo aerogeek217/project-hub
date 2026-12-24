@@ -106,8 +106,8 @@ export function ProjectCard({
   const p = row.project;
   const selected = actions.selected.has(p.id);
   const warnings = [
-    row.revisitDue && "Revisit due",
-    row.missing ? `${row.missing} ${row.missing === 1 ? "location" : "locations"} missing` : "",
+    row.revisitDue && "Due for another look",
+    row.missing ? `${row.missing} ${row.missing === 1 ? "folder" : "folders"} missing` : "",
   ].filter(Boolean);
   const work = [
     row.agents && `${row.agents} ${row.agents === 1 ? "agent" : "agents"}`,
@@ -157,7 +157,7 @@ export function ProjectCard({
         {density !== "S" && <Artwork id={p.id} title={p.title} cover={p.cover} />}
         <div className="info">
           <small>
-            {p.categories.map((c) => display(prefs.categories, c)).join(" · ") || "Uncategorized"}
+            {p.categories.map((c) => display(prefs.categories, c)).join(", ") || "No category"}
           </small>
           <strong>{p.title}</strong>
           <span className="card-details" id={`${id}-info`}>
@@ -168,7 +168,7 @@ export function ProjectCard({
                   <HoldMark hold={nextHold(row.next)} />
                 </>
               ) : (
-                <span className="none">No next action</span>
+                <span className="none">Nothing planned next</span>
               )}
             </span>
             <span className="card-meta">
@@ -180,7 +180,7 @@ export function ProjectCard({
                   {w}
                 </span>
               ))}
-              {work.length > 0 && <span className="work">At work: {work.join(" · ")}</span>}
+              {work.length > 0 && <span className="work">At work: {work.join(", ")}</span>}
             </span>
           </span>
         </div>
@@ -300,10 +300,10 @@ const choices = [
 type Choice = (typeof choices)[number]["id"];
 const said: Record<Outcome["result"], string> = {
   saved: "saved",
-  unchanged: "already set",
-  limit: "already has 32 labels",
-  conflict: "changed elsewhere. Reload, then try again",
-  failed: "could not be saved",
+  unchanged: "had this already",
+  limit: "has 32 of them already, and that's the most it can have",
+  conflict: "somebody changed it in the meantime. Reload, then try again",
+  failed: "Hub couldn't save it",
 };
 
 /**
@@ -336,7 +336,7 @@ export function BulkBar({
           : prefs.tags;
   const missed = outcomes?.filter((o) => o.result !== "saved" && o.result !== "unchanged") ?? [];
   return (
-    <section className="bulk" aria-label="Bulk change">
+    <section className="bulk" aria-label="Change several projects">
       <strong>{projects.length} selected</strong>
       <select
         aria-label="Change"
@@ -374,7 +374,9 @@ export function BulkBar({
           }
         }}
       >
-        {busy ? "Saving…" : `Apply to ${projects.length}`}
+        {busy
+          ? "Saving…"
+          : `Change ${projects.length} ${projects.length === 1 ? "project" : "projects"}`}
       </button>
       <button type="button" onClick={clear}>
         Clear selection

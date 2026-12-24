@@ -10,17 +10,26 @@ export const connectHosts: { id: ConnectHost; label: string; where: string }[] =
   {
     id: "claude",
     label: "Claude desktop app",
-    where: "Settings → Developer → Edit Config, in claude_desktop_config.json under mcpServers",
+    where:
+      "In the Claude app, open Settings, Developer, Edit Config. Add this under mcpServers in claude_desktop_config.json, then restart the app.",
   },
-  { id: "codex", label: "Codex app and CLI", where: "~/.codex/config.toml" },
-  { id: "claude-code", label: "Claude Code", where: "Run once in a terminal" },
+  {
+    id: "codex",
+    label: "Codex app and CLI",
+    where: "Add this to ~/.codex/config.toml, then restart the app.",
+  },
+  {
+    id: "claude-code",
+    label: "Claude Code",
+    where: "Run this once in a terminal, then restart Claude Code.",
+  },
 ];
 export const serverName = "project-hub";
 
 /** Where a setup counts: the whole app, one folder, or one run of the program (B119). */
 export type ConnectReach = "app" | "folder" | "run";
 export const connectReaches: { id: ConnectReach; label: string; what: string }[] = [
-  { id: "app", label: "This app", what: "Every session of this app has this name." },
+  { id: "app", label: "This app", what: "Every session in this app has this name." },
   {
     id: "folder",
     label: "One folder",
@@ -43,16 +52,13 @@ export const reachesOn = (runtime: string) =>
 /** The apps a setup of that reach can be made for. The Claude desktop app's chats have no folder. */
 export const hostsFor = (reach: ConnectReach) =>
   reach === "app" ? connectHosts : connectHosts.filter((h) => h.id !== "claude");
-/** Where the setup goes, in the words that follow "Add this to" or stand alone. */
+/** Where the setup goes. */
 export function connectWhere(host: ConnectHost, reach: ConnectReach) {
-  if (reach === "app") {
-    const { where } = connectHosts.find((h) => h.id === host) ?? { where: "" };
-    return `Add this to ${where}, then restart the app.`;
-  }
+  if (reach === "app") return connectHosts.find((h) => h.id === host)?.where ?? "";
   if (reach === "folder")
     return host === "codex"
       ? "Add this to .codex/config.toml in the folder, and trust the folder in Codex. Keep that file out of Git, because its paths are this computer's."
-      : "Run this once in a terminal, in the folder. Claude Code keeps it for that folder and writes nothing in it.";
+      : "Run this once in a terminal, in the folder. Claude Code keeps it for that folder and writes nothing into it.";
   return host === "codex"
     ? "Put these after codex exec."
     : "Put these after claude -p. Only this connection to Hub is used, and no other server is started.";

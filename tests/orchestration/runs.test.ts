@@ -39,7 +39,7 @@ test("a run is one row from its start to its end, and a late report doesn't star
   runs = withReport(runs, one, "Runner", start + 60_000) ?? [];
   expect(runs).toMatchObject([{ by: "Runner", started: start, seen: start + 60_000 }]);
   expect(runsSay(runs, start + 60_000)).toEqual(["Running"]);
-  expect(runsSay(runs, start + 60_000 + runSilentMs + 1)).toEqual(["Silent"]);
+  expect(runsSay(runs, start + 60_000 + runSilentMs + 1)).toEqual(["Stopped reporting"]);
   // Nobody else can speak for it, and it can't become a run on something else.
   const ended = { ...one, state: "finished" } as const;
   expect(withReport(runs, ended, "Other", start)).toBeUndefined();

@@ -10,9 +10,10 @@ import {
 import { hiddenIn } from "./clients";
 import { namesIn, notices, readerKey } from "./discussionInbox";
 import { type DiscussionShelf, dealtWith, readable } from "./discussionReading";
-import { DiscussionError, discussionWords, whoFrom } from "./discussions";
+import { DiscussionError, discussionWords, voiceName, whoFrom } from "./discussions";
 import type { Thread } from "./discussionTools";
 import { Conflict, clip } from "./index";
+import { agentName } from "./requests";
 import { WorkError } from "./work";
 
 /**
@@ -127,7 +128,11 @@ export function waitingForOwner(
           message: n.message?.id ?? n.discussion.id,
           subject: n.discussion.subject,
           line: clip((n.message?.body ?? "").replace(/\s+/g, " "), 200),
-          who: whoFrom(n.by, (id) => store.get(id)?.title),
+          who: whoFrom(
+            n.by,
+            (id) => store.get(id)?.title,
+            (by) => (by.kind === "Agent" ? agentName(by.name) : voiceName(by)),
+          ),
           since: n.at,
         }));
     })

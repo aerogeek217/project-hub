@@ -153,9 +153,10 @@ export function moveSession(store: Awaited<ReturnType<typeof openCatalog>>, prof
             destination,
             "",
             source.device === root.device
-              ? "Rename the folder and update its catalog link."
-              : "Copy to the other disk, verify file contents, update the link and remove original files. Permissions and filesystem-specific metadata may differ.",
-            "Close editors and stop sync first. Keep a separate backup. Other links and status stay unchanged.",
+              ? "Hub renames the folder and changes the project's link to it."
+              : "Hub copies the folder to the other disk, checks that every file is the same, changes the project's link and then deletes the original files. Permissions and other things that a disk keeps about files may be different after that.",
+            "",
+            "Close your editors and stop any sync first, and make a backup of your own. The project's other links and its status stay as they are.",
           ].join("\n"),
         ))
       )

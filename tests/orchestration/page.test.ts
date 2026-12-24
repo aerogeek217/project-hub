@@ -91,10 +91,10 @@ test("beside each step it says what Hub can see now (B121)", () => {
   const run = { by: "Runner", seen: 1 };
   const seen = now([{ name: "Coordinator" }, { name: "Worker", scope: {} }], [run]);
   expect(seen).toEqual({
-    coordinator: { ok: true, says: "Connected with full access now: Coordinator." },
+    coordinator: { ok: true, says: "Coordinator has full access now." },
     names: { ok: true, says: "You have 2 names: Coordinator and Worker." },
-    levels: { ok: true, says: "Delegated now: Pocket Synth." },
-    runs: { ok: true, says: "Runner last reported 3 min ago. 1 run goes on." },
+    levels: { ok: true, says: "Pocket Synth is on Delegated now." },
+    runs: { ok: true, says: "Runner last reported 3 min ago. 1 agent is running now." },
   });
 });
 

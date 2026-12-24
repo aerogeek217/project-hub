@@ -170,22 +170,22 @@ test("every kind has a row with its word, what it opens, where it is and who ask
   const { d, rows, input } = everything();
   const table = rows.map((r) => [r.opens.pane, r.word, r.title, r.key, r.project, r.who, !!r.look]);
   expect(table).toEqual([
-    ["approve", "Approve", "Run the tests", undefined, "Synth", "Builder", false],
+    ["approve", "Allow", "Run the tests", undefined, "Synth", "Builder", false],
     ["session", "Session", "asking", "SY-6", "Synth", "Claude Code", false],
-    ["plan", "Review", "Plan for Swap the tuner", "RA-1", "Radio", "Builder", false],
+    ["plan", "Check", "Plan for Swap the tuner", "RA-1", "Radio", "Builder", false],
     ["decide", "Decide", "Mono or stereo?", "SY-7", "Synth", "Builder", false],
     ["decide", "Decide", "Metal or plastic?", "SY-6", "Synth", "Builder", false],
     ["discuss", "Message", "Which case fits?", undefined, "Synth", "Planner", false],
-    ["verify", "Review", "Quiet when idle", "SY-R1", "Synth", "Builder", false],
-    ["verify", "Review", "Trim the oscillator", "SY-3", "Synth", "Builder", false],
-    ["review", "Review", "Check the dial", "RA-2", "Radio", null, false],
+    ["verify", "Check", "Quiet when idle", "SY-R1", "Synth", "Builder", false],
+    ["verify", "Check", "Trim the oscillator", "SY-3", "Synth", "Builder", false],
+    ["review", "Check", "Check the dial", "RA-2", "Radio", null, false],
     ["proposal", "Decide", "New requirement: Play in the rain", "RA-R1", "Radio", "Builder", false],
     ["entry", "New", "Idea: Tape echo", "RA-5", "Radio", "Builder", false],
     ["handoff", "Handoff", "Order the glass", "RA-3", "Radio", "Builder", false],
-    ["note", "New", "Note: solder.md", undefined, "Synth", "Author unverified", false],
-    ["revisit", "Decide", "Revisit Radio", undefined, "Radio", null, false],
-    ["agents", "Review", "Warm up in the box", "SY-4", "Synth", "Builder", true],
-    ["spot", "Review", "Label the jack", "SY-1", "Synth", "Coordinator", true],
+    ["note", "New", "Note: solder.md", undefined, "Synth", "unknown sender", false],
+    ["revisit", "Decide", "Look at Radio again", undefined, "Radio", null, false],
+    ["agents", "Check", "Warm up in the box", "SY-4", "Synth", "Builder", true],
+    ["spot", "Check", "Label the jack", "SY-1", "Synth", "Coordinator", true],
     ["entry", "New", "Loud hum", "RA-4", "Radio", "Builder", true],
     ["entry", "New", "Idea: Second voice", "SY-5", "Synth", "Builder", true],
   ]);
@@ -199,7 +199,7 @@ test("every kind has a row with its word, what it opens, where it is and who ask
   // A check of a requirement has that one's key, so it names no item for it.
   expect(named(rows, "Quiet when idle")).not.toHaveProperty("itemId");
   expect(named(rows, "Trim the oscillator").itemId).toBeDefined();
-  expect(named(rows, "Revisit Radio").since).toBe(new Date(2026, 11, 20).getTime());
+  expect(named(rows, "Look at Radio again").since).toBe(new Date(2026, 11, 20).getTime());
   expect(named(rows, "Run the tests")).toMatchObject({ since: ms(-3), expires: ms(7) });
   expect(rows.filter((r) => r.expires).map((r) => r.opens.pane)).toEqual(["approve"]);
   // The pane gets what it shows, without looking for it.
@@ -240,7 +240,7 @@ test("one row stands for many reports of a project, and none of them is out of r
     d.bug(title, "", { minutes: -40 + i });
   const [group, ...rest] = rowsOf(d);
   expect(rest).toEqual([]);
-  expect(group).toMatchObject({ title: "4 reports to look at", word: "New", who: null });
+  expect(group).toMatchObject({ title: "4 bugs to look at", word: "New", who: null });
   expect(group?.since).toBe(ms(-40));
   expect(group?.opens.pane === "group" && group.opens.row.entries.map((e) => e.title)).toEqual([
     "Hum",
@@ -264,7 +264,7 @@ test("an answer takes one off every count, also where several share a row (W22)"
         inboxCount(rows),
         view.count,
         view.groups.reduce((n, g) => n + g.count, 0),
-        inboxView(rows, { kind: "Approve" }).outside.kind,
+        inboxView(rows, { kind: "Allow" }).outside.kind,
         inboxView(rows, { projects: ["another"] }).outside.projects,
         amount(needs),
         needsByProject(needs).get(d.p.id) ?? 0,
@@ -396,7 +396,7 @@ test("an old review, a handoff and a report stop an agent only by the work that 
   expect(first()).toContain("Idea: Tape echo");
   // So does one that is gathered with others.
   for (const title of ["Hiss", "Pop"]) d.bug(title);
-  expect(named(rowsOf(d), "4 reports and ideas to look at").stops).toBe(true);
+  expect(named(rowsOf(d), "4 bugs and ideas to look at").stops).toBe(true);
 });
 
 test("what agents have is only worth a look, with why nobody came for it (B63)", () => {
@@ -533,9 +533,9 @@ test("rows of the same time keep their order, however they come in", () => {
 test("a choice of projects and a kind say how much they leave out", () => {
   const rows = [
     made("a1", 1),
-    made("a2", 2, { word: "Review" }),
+    made("a2", 2, { word: "Check" }),
     made("b1", 3, { projectId: "b" }),
-    made("c1", 4, { projectId: "c", word: "Review" }),
+    made("c1", 4, { projectId: "c", word: "Check" }),
     made("none", 5, { projectId: null }),
     made("a3", 6, { look: true }),
     made("c2", 7, { projectId: "c", look: true }),
@@ -550,8 +550,8 @@ test("a choice of projects and a kind say how much they leave out", () => {
   expect(view({ projects: [] })).toEqual(view({}));
   expect(view({ projects: ["a"] })).toEqual([["a1", "a2", "a3"], 2, 3, 0]);
   expect(view({ projects: ["a", "c"] })).toEqual([["a1", "a2", "c1", "a3", "c2"], 3, 2, 0]);
-  expect(view({ kind: "Review" })).toEqual([["a2", "c1"], 2, 0, 3]);
-  expect(view({ projects: ["a"], kind: "Review" })).toEqual([["a2"], 1, 3, 1]);
+  expect(view({ kind: "Check" })).toEqual([["a2", "c1"], 2, 0, 3]);
+  expect(view({ projects: ["a"], kind: "Check" })).toEqual([["a2"], 1, 3, 1]);
   expect(view({ projects: ["gone"] })).toEqual([[], 0, 5, 0]);
   expect(inboxView([])).toEqual({ groups: [], count: 0, outside: { projects: 0, kind: 0 } });
 });
@@ -602,7 +602,7 @@ test("a row that an agent's write gave another ID is still the next one", () => 
   expect(after(was, top)?.title).toBe("Hum");
   // A fourth report gathers them in one row.
   d.bug("Pop", "", { minutes: -1 });
-  expect(after(was, top, inboxView(rowsOf(d)))?.title).toBe("4 reports to look at");
+  expect(after(was, top, inboxView(rowsOf(d)))?.title).toBe("4 bugs to look at");
 
   // An earlier piece of the same requirement joins the check that was to come next.
   const e = new TriageDesk(at);
