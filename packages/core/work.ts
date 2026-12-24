@@ -61,6 +61,7 @@ import {
   stillOwed,
   stricter,
   unplanned,
+  whoAt,
 } from "./levels";
 import { isPlan, planChoice, planOver, planWords } from "./plans";
 import {
@@ -1521,9 +1522,7 @@ function update(
   /** The agent that writes, as the rules on who did this work see it where it is now (B63). */
   const here = standing(current);
   const me: Who | undefined =
-    agent === undefined
-      ? undefined
-      : { agent, client, level: here.level, shared, closer: here.coordinator };
+    agent === undefined ? undefined : whoAt(p, current, items, standard, { agent, client });
   // The checks open on work in Review: the owner's Verify, or agents' Reviews (B60).
   const checks = openOn(p, current.id).filter(isCheck);
   /** A check on this item that `request` names, or `invalid`. */
@@ -2124,7 +2123,7 @@ function update(
       // Reopened under a spot check, it could else be put away where the owner never sees it (B63).
       if (!owner && owed(p, current.id) === "look") throw refused("forbidden", levelWords.putAway);
       // Nor is what is with them until they answer.
-      if (!owner && answerOwed(p, current, shared))
+      if (!owner && answerOwed(p, current, { shared, kept: !!me?.kept }))
         throw refused("forbidden", levelWords.putAwayOwed);
       item.suggestion = "dismissed";
       item.lease = null;
@@ -2401,7 +2400,8 @@ function update(
       const level = stricter(here.level, there.level);
       const closers = [here.coordinator, there.coordinator].filter((name) => name !== undefined);
       const closer = closers.find((name) => name !== agent) ?? closers[0];
-      const who = { agent, client, level, shared, closer };
+      const kept = !!me?.kept;
+      const who = { agent, client, level, shared, closer, kept };
       const helper = a.type === "close" && a.doneBy !== undefined;
       const may = agentMayClose(p, current, who, { claimed: active?.client === client, helper });
       if (takes && !may.ok) throw refused("forbidden", finishedWords(who));

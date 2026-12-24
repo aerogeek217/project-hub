@@ -2,10 +2,9 @@ import type { Project } from "../contracts";
 import type { Concern } from "../contracts/requests";
 import type { Item } from "../contracts/work";
 import { timeGate } from "./assignments";
-import { blockedBy } from "./blockers";
 import { author } from "./index";
 import { itemKeys } from "./keys";
-import { heard, type Judged, levelOf, levelSays, partDelegated, type Standard } from "./levels";
+import { heard, type Judged, levelSays, type Standard, whoAt } from "./levels";
 import {
   agentMayClose,
   closesHere,
@@ -36,9 +35,10 @@ import {
 } from "./requests";
 import { lastPieceIn } from "./requirements";
 import { wholeOf } from "./rounds";
-import { agentTasks, takenIn } from "./tiers";
+import { agentTasks } from "./tiers";
 import type { There } from "./trail";
 import { mergedKeys, triageFirst } from "./triageSays";
+import { keptSince, readyWhole, type WaitsOn, waitsWhere } from "./waits";
 import { openSession, projectSessions } from "./workSession";
 
 /*
@@ -55,7 +55,8 @@ import { openSession, projectSessions } from "./workSession";
 export function passesOn(p: Project, item: Item, who: Who, there: There | undefined) {
   const { closer } = who;
   if (closer === undefined || !heard(there, closer) || !sessionsCount(item, who)) return false;
-  return !ownersToClose(p, item) && !stillTheirs(p, item, closer) && !ledItself(p, item, closer);
+  if (ownersToClose(p, item) || stillTheirs(p, item, closer, who.kept)) return false;
+  return !ledItself(p, item, closer);
 }
 /**
  * Whether the check an agent's review asks for waits for any coordinator, and not for the
@@ -81,7 +82,8 @@ export function goesToCoordinator(
   const { closer } = who;
   const anyone = closer === undefined ? connected : heard(there, closer);
   if (!anyone || !sessionsCount(item, who) || item.ownerCheck) return false;
-  if (closer === undefined ? unanswered(p, item.id).length : stillTheirs(p, item, closer))
+  if (who.kept) return false;
+  if (closer === undefined ? unanswered(p, item.id).length : stillTheirs(p, item, closer, false))
     return false;
   if (concerns?.length || reportedOn(p, item.id).tasks.length) return false;
   if (closer !== undefined && (closer === who.agent || ledItself(p, item, closer))) return false;
@@ -211,10 +213,10 @@ export function waitsFor(
   const holds = item.kind === "Epic" || item.kind === "Milestone";
   if ((item.stage !== "Review" && !holds) || item.stage === "Done" || item.hold) return undefined;
   if (agentTasks(p).has(item.id)) return undefined;
-  const { level, coordinator: closer } = levelOf(p, item, items, standard);
-  const lead = closer === agent;
+  const who = whoAt(p, item, items, standard, { agent, client });
+  const { level } = who;
+  const lead = who.closer === agent;
   if (item.stage !== "Review" && !lead) return undefined;
-  const who = { agent, client, level, shared: partDelegated(p, standard), closer };
   const open = openOn(p, item).filter(isCheck);
   if (lead && holds && wholeOf(p, item))
     return readyWhole(p, item, items, who, now)
@@ -279,40 +281,12 @@ function withFixed(p: Project, item: Item, lead: boolean, says: string) {
   const fixed = lead ? problemsBefore(p, item) : [];
   return fixed.length ? `${says} ${leadSays.fixed(fixed)}` : says;
 }
-/** Whether an epic or a milestone is done but for a last look, and this agent may close it (B138). */
-function readyWhole(
-  p: Project,
-  item: Item,
-  items: ReadonlyMap<string, Item>,
-  who: Who,
-  now: number,
-) {
-  if (!takenIn(item) || item.hold || wholeOf(p, item)?.back) return false;
-  const claimed = !!item.lease && Date.parse(item.lease.until) > now;
-  if (claimed && item.lease?.client !== who.client) return false;
-  return !blockedBy(item, items).length && agentMayClose(p, item, who, { claimed }).ok;
-}
 /**
- * Whom finished work waits for where the owner chose who closes it, as a kind, for their screens
- * (B138). Undefined where they chose nobody, and for what is with them as a check of their own.
- */
-export type WaitsOn = {
-  kind: /** The agent they chose. */
-    | "coordinator"
-    /** An agent that was asked to look first. What the coordinator didn't do itself it may settle too. */
-    | "reviewer"
-    /** One of those two, which Hub hasn't heard from for hours. It is the owner's until that changes. */
-    | "silent"
-    /** Nobody but the owner: the coordinator did it, or it is theirs to close anyway. */
-    | "owner";
-  /** The agent it is about: who it waits for, or for the last of these the coordinator. */
-  name: string;
-};
-/** Whether the owner has to act on it, so that it counts as what waits for them. */
-export const onOwner = ({ kind }: WaitsOn) => kind === "silent" || kind === "owner";
-/**
- * `there` is who with full access Hub has heard from, and undefined while that isn't known, when
- * nobody is called silent. An epic or a milestone waits as soon as everything in it is done.
+ * Whom finished work waits for, for the owner's screens: see `WaitsOn` (B138). `there` is who with
+ * full access Hub has heard from, and undefined while that isn't known, when nobody is called
+ * silent. An epic or a milestone waits as soon as everything in it is done. What waited in a
+ * session that has ended since is the owner's when it was so then, and else where the settings that
+ * apply again leave no other agent to close it.
  */
 export function waitsOn(
   p: Project,
@@ -321,37 +295,24 @@ export function waitsOn(
   standard: Standard,
   there: There | undefined,
 ): WaitsOn | undefined {
-  if (item.stage === "Done" || agentTasks(p).has(item.id)) return undefined;
-  const { level, coordinator: closer } = levelOf(p, item, items, standard);
-  if (closer === undefined) return undefined;
-  const who = {
-    agent: closer,
-    client: "",
-    level,
-    shared: partDelegated(p, standard),
-    closer,
-  };
+  const { now } = standard;
+  const who = whoAt(p, item, items, standard, { agent: "", client: "" });
+  const { closer } = who;
   const silent = (name: string) => there !== undefined && !heard(there, name);
+  const since = keptSince(p, item, now);
+  if (closer !== undefined && !since?.theirs)
+    return waitsWhere(p, item, items, { ...who, agent: closer }, { now, silent });
+  if (!since || agentTasks(p).has(item.id)) return undefined;
   const open = openOn(p, item).filter(isCheck);
   if (open.some(({ kind }) => kind === "verify")) return undefined;
-  // One that did some of it itself since can't settle its review any more.
-  const names = reviewersIn(open).filter((one) => one !== closer && !ledItself(p, item, one));
-  const first = names.find((name) => !silent(name));
+  const ended = { kind: "ended" as const, name: since.coordinator };
+  // Sent again since, an agent it names looks first, and passes it on to the owner.
+  const again = open.filter((r) => r.revision > since.until);
+  const first = reviewersIn(again).find((one) => !silent(one) && !ledItself(p, item, one));
   if (first) return { kind: "reviewer", name: first };
-  const whole = wholeOf(p, item);
-  if (whole) {
-    const claimed = !!item.lease && Date.parse(item.lease.until) > standard.now;
-    if (whole.open.length || whole.back || claimed || item.hold || !takenIn(item)) return undefined;
-    if (!readyWhole(p, item, items, who, standard.now)) return { kind: "owner", name: closer };
-  } else {
-    if (!open.length) return undefined;
-    const own = ledItself(p, item, closer);
-    const [other] = names;
-    if (own && other) return { kind: "silent", name: other };
-    if (own || ownersToClose(p, item) || withTheOwner(p, item, who))
-      return { kind: "owner", name: closer };
-  }
-  return { kind: silent(closer) ? "silent" : "coordinator", name: closer };
+  if (since.theirs) return open.length || wholeOf(p, item)?.open.length === 0 ? ended : undefined;
+  const waited = open.some((r) => forCoordinator(r) && r.revision <= since.until);
+  return waited && who.level !== "delegated" ? ended : undefined;
 }
 /**
  * What an agent is told about an item: what to do about it when it waits for a coordinator and
@@ -372,10 +333,9 @@ export function agentSays(
   if (item.stage !== "Review" || !reader.full || says === undefined) return says;
   // Where the owner checks more, the one they chose may still close small things that were fixed.
   const { agent, client, now } = reader;
-  const { level, coordinator: closer } = levelOf(p, item, items, standard);
-  const who = { agent, client, level, shared: partDelegated(p, standard), closer };
+  const who = whoAt(p, item, items, standard, { agent, client });
   const claimed = !!item.lease && Date.parse(item.lease.until) > now;
-  const may = closer === agent && !claimed && agentMayClose(p, item, who, { claimed }).ok;
+  const may = who.closer === agent && !claimed && agentMayClose(p, item, who, { claimed }).ok;
   return withFixed(p, item, may, says);
 }
 

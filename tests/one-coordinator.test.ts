@@ -725,7 +725,10 @@ test("a check that waits when the session ends stays open and follows the projec
   expect(openFor(b, id)).toBe("coordinator");
   expect(why(() => close(b, id, planner, { request }))).toBe(only("Fixer"));
   expect(row(b, id, fixer)?.review?.request).toBe(request);
-  // Nothing is written at the deadline, and from then on Planner may close it if it's small.
+  // Fixer is at work, so it was still Fixer's to check. Of one that has gone silent it would be the
+  // owner's. Nothing is written at the deadline, and from then on Planner may close it if it's small.
+  b.state.now = later(3);
+  b.act({ type: "comment", id, note: "I'll look at this next" }, fixer);
   b.state.now = later(4);
   expect(openOn(b.state.p, id).map((r) => r.id)).toEqual([request]);
   expect(why(() => close(b, id, fixer, { request }))).toBe(only());

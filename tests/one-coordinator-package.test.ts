@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ReviewLevel, WorkInput } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
-import { dispatchAction, queueFor } from "../packages/core/control";
+import { dispatchAction, fieldsOf, queueFor } from "../packages/core/control";
 import { ownersNow } from "../packages/core/coordinatorPage";
-import { agentSays, leadSays, onOwner, waitsOn, waitsSays } from "../packages/core/coordinators";
+import { agentSays, leadSays, waitsOn, waitsSays } from "../packages/core/coordinators";
 import { inboxCount, inboxRows } from "../packages/core/inboxPage";
 import { ledWords } from "../packages/core/levels";
 import { needsYou } from "../packages/core/now";
 import { openOn, wholeWords } from "../packages/core/requests";
 import type { There } from "../packages/core/trail";
 import { triageRows } from "../packages/core/triagePage";
+import { onOwner } from "../packages/core/waits";
 import { workspace } from "../packages/core/work";
 import {
   type Bench,
@@ -529,6 +530,179 @@ test("what the coordinator left to the owner stays theirs until they answer, wha
 });
 
 /* A bug found on the way */
+
+/* When a session ends */
+
+/** Fixer coordinates four hours on some work, in a project where any agent with full access checks. */
+const inSession = (level: ReviewLevel = "delegated") => {
+  const b = bench();
+  b.act(choose(undefined, "delegated"));
+  b.state.coordinator = true;
+  b.state.there = here("Fixer", "Third");
+  const ids = [
+    b.act(issue("Trim the oscillator")),
+    b.act(issue("Tune the filter", reviewer("Third"))),
+  ];
+  const whole = b.act(epic("Checkout"));
+  const piece = b.act(issue("Cart", { parent: whole }));
+  const s = b.act(session([...ids, piece], level));
+  return { b, ids, whole, piece, s };
+};
+const fixer: As = { client: "f/fix", agent: "Fixer", full: true };
+const waited =
+  "This waited for the owner when the work session ended, and they haven't answered yet";
+/** What counts as the owner's: their own checks, and what an agent was to check. */
+const counted = (b: Bench) => {
+  const at = { standard: b.state.standard, there: b.state.there ?? [], now: +b.state.now };
+  const projects = [b.state.p];
+  return needsYou({ projects, owners: ownersNow(projects, at), now: at.now }).map((r) => r.itemId);
+};
+
+test("what waited for the owner when the session ended stays theirs until they answer", () => {
+  const ends = [
+    ({ b }: ReturnType<typeof inSession>) => {
+      b.state.now = later(5);
+    },
+    ({ b, s }: ReturnType<typeof inSession>) => b.act(during({ type: "finish", id: s })),
+  ];
+  /** Why it was theirs: the coordinator did it, was silent as it was sent, or a problem came with it. */
+  const reasons = [
+    (b: Bench, id: string) => send(b, id, fixer),
+    (b: Bench, id: string) => {
+      b.state.there = here("Third");
+      send(b, id);
+    },
+    (b: Bench, id: string) => send(b, id, builder, { concerns: ["failed-tests"] }),
+  ];
+  for (const end of ends)
+    for (const reason of reasons) {
+      const all = inSession();
+      const {
+        b,
+        ids: [id = ""],
+      } = all;
+      reason(b, id);
+      expect(counted(b)).toEqual([id]);
+      end(all);
+      b.state.there = here("Fixer", "Third");
+      expect(counted(b)).toEqual([id]);
+      for (const as of [third, fixer, planner]) {
+        expect(why(() => close(b, id, as))).toContain("so no agent closes it.");
+        expect(row(b, id, as)?.review).toBeUndefined();
+      }
+      // Nor does it leave them by being done again, whoever does that and whatever is chosen since.
+      back(b, id, third);
+      send(b, id);
+      expect(openFor(b, id)).toBe("owner");
+      b.act(choose("Planner", "delegated"));
+      b.act(session([id]));
+      expect(why(() => close(b, id, fixer))).toContain("so no agent closes it.");
+      expect(counted(b)).toEqual([id]);
+      // Once they have answered it goes by the settings like any other, and is begun anew here.
+      back(b, id, owner);
+      b.move(id, { stage: "To do" });
+      send(b, id);
+      expect(openFor(b, id)).toBe("coordinator");
+      expect(counted(b)).toEqual([]);
+      close(b, id, fixer, { request: openOn(b.state.p, id)[0]?.id });
+    }
+});
+
+test("work a silent coordinator never came for is the owner's when the session ends, and says why", () => {
+  const {
+    b,
+    ids: [id = "", named = ""],
+    piece,
+  } = inSession();
+  send(b, id);
+  // Fixer did this one, and Third was to look at it first.
+  send(b, named, fixer);
+  expect([openFor(b, id), openFor(b, named)]).toEqual(["coordinator", "Third"]);
+  expect(counted(b)).toEqual([]);
+  // Nobody has written anything since, for hours.
+  b.act({ type: "session", action: extended(b, 9) } as WorkInput);
+  b.state.now = later(8);
+  b.state.there = [];
+  expect(on(b, id)?.kind).toBe("silent");
+  expect(counted(b).sort()).toEqual([id, named].sort());
+  b.state.now = later(10);
+  expect(counted(b).sort()).toEqual([id, named].sort());
+  // They are back, and it stays the owner's.
+  b.state.there = here("Fixer", "Third");
+  expect(on(b, id)).toEqual({ kind: "ended", name: "Fixer" });
+  expect(on(b, named)).toEqual({ kind: "ended", name: "Fixer" });
+  expect(counted(b).sort()).toEqual([id, named].sort());
+  const [request] = openOn(b.state.p, id);
+  expect(why(() => close(b, id, third, { request: request?.id }))).toContain(waited);
+  expect(row(b, id, third)?.review).toMatchObject({
+    says: expect.stringContaining("Only the owner closes it now."),
+  });
+  // Handed to them it is a check of their own, and what they weren't given goes by the project.
+  pass(b, id, request?.id ?? "", third);
+  expect(openFor(b, id)).toBe("owner");
+  send(b, piece);
+  expect(openFor(b, piece)).toBe("coordinator");
+  close(b, piece, third, { request: openOn(b.state.p, piece)[0]?.id });
+  expect(b.item(piece).stage).toBe("Done");
+});
+/** The session as it stands, with its end this many hours after the start. */
+const extended = (b: Bench, hours: number) => {
+  const s = b.state.p.history.flatMap(({ work: w }) => (w?.type === "session" ? w.session : []));
+  const now = s.at(-1);
+  return { type: "extend", id: now?.id, was: now?.end, end: later(hours).toISOString() };
+};
+
+test("work the coordinator still had to check goes by the project when the session ends", () => {
+  for (const after of ["delegated", "checkpoints", "hands-on"] as const) {
+    const {
+      b,
+      ids: [id = ""],
+    } = inSession();
+    if (after !== "delegated") b.act(choose(undefined, after));
+    // Fixer is at work here, so it was never the owner's to do.
+    const request = send(b, id);
+    b.state.now = later(3);
+    b.act({ type: "comment", id, note: "I'll look at this next" }, fixer);
+    expect(counted(b)).toEqual([]);
+    b.state.now = later(5);
+    const [open] = openOn(b.state.p, id);
+    expect(open?.id).toBe(request);
+    if (after === "delegated") {
+      expect(on(b, id)).toBeUndefined();
+      expect(counted(b)).toEqual([]);
+    } else {
+      // The owner checks it there, so it is counted now, and says that the session has ended.
+      expect(on(b, id)).toEqual({ kind: "ended", name: "Fixer" });
+      expect(counted(b)).toEqual([id]);
+    }
+    if (after === "hands-on") expect(why(() => close(b, id, third, { request }))).toBeDefined();
+    else close(b, id, third, { request });
+  }
+});
+
+test("an epic the coordinator did all of stays the owner's when the session ends", () => {
+  for (const by of [fixer, builder]) {
+    const { b, whole, piece } = inSession();
+    b.act(during({ type: "finish", id: sessionOf(b) }));
+    b.act(session([whole]));
+    send(b, piece, by);
+    b.act(by === fixer ? pick(b, piece) : closing(b, piece), by === fixer ? owner : fixer);
+    expect(on(b, whole)?.kind).toBe(by === fixer ? "owner" : "coordinator");
+    b.state.now = later(3);
+    b.act({ type: "comment", id: whole, note: "Nearly there" }, fixer);
+    b.state.now = later(5);
+    expect(counted(b)).toEqual(by === fixer ? [whole] : []);
+    const done = { ...fieldsOf(b.item(whole)), stage: "Done" };
+    const finish = () => b.act({ type: "edit", id: whole, fields: done } as WorkInput, third);
+    if (by === fixer) expect(why(finish)).toContain(waited);
+    // Any other goes by the settings again, where an agent has to have worked on it first.
+    else expect(why(finish)).toContain("Nobody has worked on this yet");
+  }
+});
+const sessionOf = (b: Bench) => extended(b, 1).id ?? "";
+const pick = (b: Bench, id: string) =>
+  ({ type: "close", id, request: openOn(b.state.p, id)[0]?.id }) as WorkInput;
+const closing = (b: Bench, id: string) => ({ ...pick(b, id), note: tried }) as WorkInput;
 
 test("in a Delegated package its coordinator takes in a report that belongs there, and nothing else", () => {
   const filed = (b: Bench, origin: "report" | "idea" = "report") =>

@@ -59,6 +59,7 @@ import {
   waitsInTriage,
 } from "./tiers";
 import { mergedInto, outOfPlan, ownersAway, type There } from "./trail";
+import { inWork, keptSince } from "./waits";
 import { openPackage } from "./workSession";
 
 /**
@@ -253,22 +254,13 @@ export function packageWrong(
   const one = work.length === 1 && work[0]?.kind === "Epic";
   if (!work.every((i) => i && takenIn(i) && (one || i.kind === "Issue"))) return levelWords.package;
   const steps = agentTasks(p);
-  const inIt = (item: Item) => {
-    const seen = new Set<string>();
-    for (let at: Item | undefined = item; at && !seen.has(at.id); ) {
-      if (picked.includes(at.id)) return true;
-      seen.add(at.id);
-      at = at.parent ? items.get(at.parent) : undefined;
-    }
-    return false;
-  };
   const open = [...items.values()].some(
     (i) =>
       (i.kind === "Issue" || i.kind === "Subtask") &&
       i.stage !== "Done" &&
       takenIn(i) &&
       !steps.has(i.id) &&
-      inIt(i),
+      inWork(i, items, picked),
   );
   return open ? undefined : levelWords.packageDone;
 }
@@ -602,6 +594,24 @@ export function partDelegated(p: Project, { review, now }: Standard) {
   return parts.some((set) => set?.level === "delegated");
 }
 
+/** For what is asked of some work alone, and not of an agent. */
+export const noAgent = { agent: "", client: "" };
+/**
+ * An agent as the rules on who did some work and who may close it see it (`Who`), where that work is
+ * now. Whoever asks for a place the work isn't in, such as one it would move to, puts that together.
+ */
+export function whoAt(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: Standard,
+  { agent, client }: Pick<Who, "agent" | "client">,
+): Who {
+  const { level, coordinator: closer } = levelOf(p, item, items, standard);
+  const kept = !!keptSince(p, item, standard.now)?.theirs;
+  return { agent, client, level, shared: partDelegated(p, standard), closer, kept };
+}
+
 /**
  * What is still owed to the owner on some work, so that the next close that may be
  * picked is: `look` when a spot check on it ended before they answered, `again` when
@@ -866,7 +876,8 @@ export function levelSays(
     const on = item.stage === "To do" ? stepWaits(p, item, items, standard) : undefined;
     return on && stepSays(p, on, items);
   }
-  const { level, coordinator: closer } = levelOf(p, item, items, standard);
+  const who = whoAt(p, item, items, standard, { agent, client });
+  const { level, closer } = who;
   const open = item.stage !== "Done";
   if (open && item.hold) return agentWords.held;
   // Before who closes it, since it can't be started yet.
@@ -880,7 +891,6 @@ export function levelSays(
   if (closesItself(p, item, items, standard) && open) return agentWords.bug;
   if (level === "hands-on") return agentWords.handsOn;
   // An agent handed it to them and they haven't answered, or it names a person to check it.
-  const who = { agent, client, level, shared: partDelegated(p, standard), closer };
   if (open && withTheOwner(p, item, who))
     return item.check?.kind === "verify" ? agentWords.withOwner : agentWords.owners;
   const lead = closer !== undefined && closer === agent && full;

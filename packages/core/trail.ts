@@ -314,7 +314,7 @@ export const originOf = ({ origin, description }: Item) =>
 /** Whether it is a bug the owner reported, in triage, planned since, or a priority from the start. */
 export const ownersBug = (p: Project, item: Item) => ownersReport(item, agentMade(p));
 /** Whether this agent reported an entry, told apart as for work it did (B63). */
-export function reportedBy(p: Project, item: Item, who: Omit<Who, "closer">) {
+export function reportedBy(p: Project, item: Item, who: Omit<Who, "closer" | "kept">) {
   const by = trailOf(p, item.id)?.by;
   return !!by && isAgent(item, by, who);
 }

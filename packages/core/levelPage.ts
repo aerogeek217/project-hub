@@ -10,9 +10,10 @@ import {
   levelOf,
   levelsIn,
   levelWords,
-  partDelegated,
+  noAgent,
   type Standard,
   stricter,
+  whoAt,
 } from "./levels";
 import { isPlan, takesPlans } from "./plans";
 import {
@@ -243,13 +244,12 @@ export function waitingLine(
 type Leaving = { closable: boolean };
 function leavingIn(p: Project, was: Standard, then: Project, standard: Standard): Leaving[] {
   const { items } = workspace(p);
-  const shared = partDelegated(then, standard);
   return [...items.values()].flatMap((item) => {
     if (item.stage !== "Review" || !openOn(p, item).some(forCoordinator)) return [];
-    const { level, coordinator: closer } = levelOf(then, item, items, standard);
+    const who = whoAt(then, item, items, standard, noAgent);
+    const { level } = who;
     if (level === "delegated" || level === levelOf(p, item, items, was).level) return [];
-    const kept = withTheOwner(p, item, { level, shared, closer });
-    const theirs = item.hold || ownersToClose(p, item) || !!kept;
+    const theirs = item.hold || ownersToClose(p, item) || !!withTheOwner(p, item, who);
     return [{ closable: level === "checkpoints" && !theirs }];
   });
 }
@@ -329,11 +329,8 @@ function checksLine(p: Project, next: Chosen, standard: Standard) {
   const level = (of: Project, item: Item) => levelOf(of, item, items, standard).level;
   if (waiting.every((item) => level(p, item) === level(then, item))) return undefined;
   // Nobody closes work on hold, nor what is with the owner already where that stays with them.
-  const shared = partDelegated(then, standard);
-  const theirs = (item: Item) => {
-    const { level, coordinator: closer } = levelOf(then, item, items, standard);
-    return !!withTheOwner(p, item, { level, shared, closer });
-  };
+  const theirs = (item: Item) =>
+    !!withTheOwner(p, item, whoAt(then, item, items, standard, noAgent));
   const open = waiting.filter(
     (item) =>
       !item.hold && !ownersToClose(p, item) && !theirs(item) && level(then, item) !== "hands-on",
@@ -430,8 +427,7 @@ export function itemLine(p: Project, item: Item, items: Map<string, Item>, stand
 
 /** Whether no agent closes it because it is with the owner already, or names a person. */
 function staysTheirs(p: Project, item: Item, standard: Standard) {
-  const { level, coordinator: closer } = levelOf(p, item, workspace(p).items, standard);
-  return !!withTheOwner(p, item, { level, shared: partDelegated(p, standard), closer });
+  return !!withTheOwner(p, item, whoAt(p, item, workspace(p).items, standard, noAgent));
 }
 /** Why, in the owner's words. */
 const withOwner = ({ reviewer }: Item) =>

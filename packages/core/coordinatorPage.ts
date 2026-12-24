@@ -2,9 +2,9 @@ import type { Project } from "../contracts";
 import type { Item, ReviewSetting } from "../contracts/work";
 import type { AgentReviewRow } from "./checks";
 import { requestRowId, sentBy } from "./checks";
-import { onOwner, type WaitsOn, waitsOn } from "./coordinators";
+import { waitsOn } from "./coordinators";
 import { itemKeys } from "./keys";
-import { levelOf, partDelegated } from "./levels";
+import { noAgent, whoAt } from "./levels";
 import {
   forCoordinator,
   isCheck,
@@ -18,6 +18,7 @@ import {
 import { wholeOf } from "./rounds";
 import { agentTasks } from "./tiers";
 import type { There } from "./trail";
+import { onOwner, type WaitsOn } from "./waits";
 import { workspace } from "./work";
 
 /*
@@ -59,13 +60,12 @@ export function leftWaiting(
   for (const project of projects) {
     const { items } = workspace(project);
     const goesBy = { review: standard, now };
-    const shared = partDelegated(project, goesBy);
     for (const item of items.values()) {
       const request = item.stage === "Review" && openOn(project, item).find(forCoordinator);
       if (!request || agentTasks(project).has(item.id)) continue;
-      const { level, coordinator: closer } = levelOf(project, item, items, goesBy);
-      const kept = withTheOwner(project, item, { level, shared, closer });
-      const theirs = level !== "delegated" || ownersToClose(project, item) || !!kept;
+      const who = whoAt(project, item, items, goesBy, noAgent);
+      const kept = ownersToClose(project, item) || !!withTheOwner(project, item, who);
+      const theirs = who.level !== "delegated" || kept;
       const late = now - Date.parse(request.at) > day;
       const nobody = coordinator === false ? "nobody" : late ? "late" : undefined;
       const why = theirs ? "yours" : nobody && item.hold ? "held" : nobody;

@@ -1,9 +1,10 @@
 import { expect, test } from "vitest";
 import type { Item, ReviewLevel, WorkInput } from "../packages/contracts/work";
 import { fieldsOf, queueFor } from "../packages/core/control";
-import { leadSays, onOwner, waitsOn, waitsSays } from "../packages/core/coordinators";
+import { leadSays, waitsOn, waitsSays } from "../packages/core/coordinators";
 import { levelOf } from "../packages/core/levels";
 import { openOn } from "../packages/core/requests";
+import { onOwner } from "../packages/core/waits";
 import { workspace } from "../packages/core/work";
 import { type As, bench, now, owner } from "./fixtures/requirements";
 
@@ -54,6 +55,7 @@ const seen = {
   ...{ moved: 0, over: 0, back: 0, waits: 0, does: 0, unchosen: 0, owners: 0 },
   ...{
     joined: 0,
+    kept: 0,
     epics: 0,
     asked: 0,
     passed: 0,
@@ -119,6 +121,10 @@ function run(seed: number) {
   const delivered = new Map<string, string | undefined>();
   const claimed = new Map<string, string>();
   const sent = new Map<string, As>();
+  /** What waited for the owner when a session ended, until they answer. */
+  const kept = new Set<string>();
+  /** When each agent last wrote something. */
+  const wrote = new Map<string, number>();
   const items = () => workspace(b.state.p).items;
   const all = () => [...items().values()];
 
@@ -231,6 +237,10 @@ function run(seed: number) {
     }
     const before = b.state.p;
     const was = new Map(items());
+    const ending = session;
+    // As it is before this write. If that turns out to be the end of the session, this stays so.
+    const owners = ending ? waiting(ending) : [];
+    if (ending && !holds()) for (const key of owners) kept.add(key);
     const { action, by } = anyWrite();
     const id = "id" in action ? (action.id as string) : "";
     const at = `seed ${seed}, step ${n}, ${by.client}: ${JSON.stringify(action)}`;
@@ -272,6 +282,7 @@ function run(seed: number) {
         else if (there.level !== "hands-on") expect(there.name, `${at}, ${key}`).toBe(here.name);
         seen.moved += Number(had.parent !== i.parent);
         if (!finished(i) || finished(had)) continue;
+        expect(kept.has(key), `${at}, ${key}, which waited for the owner`).toBe(false);
         if (bugs.has(key) && action.type === "review") {
           seen.bugs++;
           continue;
@@ -312,6 +323,21 @@ function run(seed: number) {
     } else
       seen.owners += Number(items().get(id)?.stage === "Done" && was.get(id)?.stage !== "Done");
     keep(action, by, id, was);
+    if (ending && session !== ending) for (const key of owners) kept.add(key);
+    for (const [key, i] of items())
+      if (i.stage === "Done" || (!by.agent && was.get(key)?.stage !== i.stage)) kept.delete(key);
+    if (by.agent) wrote.set(by.agent, Math.max(wrote.get(by.agent) ?? 0, +b.state.now));
+    for (const key of kept) {
+      const item = items().get(key);
+      if (item?.stage !== "Review") continue;
+      // It is on their screens, or another agent looks at it once more before they do.
+      const verify = openOn(b.state.p, key).some((r) => r.kind === "verify");
+      const goes = { review: every, now: +b.state.now };
+      const on = waitsOn(b.state.p, item, items(), goes, b.state.there ?? []);
+      const shows = verify || (!!on && (onOwner(on) || on.kind === "reviewer"));
+      expect(shows, `${at}, ${key}, which waited for the owner`).toBe(true);
+      seen.kept++;
+    }
     if (session && !holds()) {
       seen.over++;
       gone = session.end;
@@ -329,6 +355,23 @@ function run(seed: number) {
     if (roll.chance(0.4)) found(at);
   }
 
+  /** What waits for the owner in a session's work now, as far as its checks say. */
+  function waiting({ items: picked, name, level, end }: Open) {
+    const since = (holds() ? Math.max(+b.state.now, latest) : end) - 4 * 60 * minute;
+    const silent = (one: string) => (wrote.get(one) ?? 0) < since;
+    const inside = (item: Item | undefined): boolean =>
+      !!item && (picked.includes(item.id) || inside(items().get(item.parent ?? "")));
+    return all().flatMap((item) => {
+      if (item.stage === "Done" || step(item, items()) || !inside(item)) return [];
+      if (!inPlan(item) && item.suggestion !== "open") return [];
+      const open = openOn(b.state.p, item.id).filter((r) => r.kind !== "decide");
+      if (open.some((r) => r.kind === "verify")) return [item.id];
+      const asked = open.flatMap((r) => (r.for?.kind === "Agent" ? [r.for.name] : []));
+      if (!open.length || item.kind === "Epic") return [];
+      if (asked.some((one) => one !== name && !silent(one) && !did(item, one))) return [];
+      return did(item, name) || level !== "delegated" || silent(name) ? [item.id] : [];
+    });
+  }
   function check(id: string) {
     return openOn(b.state.p, id).find((r) => r.kind !== "decide")?.id;
   }
@@ -427,8 +470,9 @@ function run(seed: number) {
           seen.waits++;
         }
         if (!review || !("says" in review)) continue;
-        // What it can only hand on is the owner's already.
-        const hands = [waitsSays.handOver, waitsSays.ownHandOver, waitsSays.ownLead];
+        // What it can only hand on is the owner's already, and so is what it may be first with.
+        const { handOver, ownHandOver, ownLead, small } = waitsSays;
+        const hands = [handOver, ownHandOver, ownLead, small];
         if (!hands.some((one) => review.says.startsWith(one))) heard.add(as.agent);
         if (roll.chance(0.4)) obey(item, as, review, where);
       }
@@ -683,7 +727,7 @@ test("the runs come to every case often enough to mean something", ({ skip }) =>
   const least = {
     ...{ closed: 20, packaged: 5, refused: 80, helped: 2, steps: 4, bugs: 2, taken: 2 },
     ...{ returned: 30, moved: 60, over: 50, back: 8, waits: 50, does: 30, unchosen: 12 },
-    ...{ owners: 30, joined: 12, epics: 5, asked: 12, passed: 4, problems: 1, whole: 6 },
+    ...{ owners: 30, joined: 12, kept: 50, epics: 5, asked: 12, passed: 4, problems: 1, whole: 6 },
     ...{ silent: 3, theirs: 2, free: 25 },
   };
   if (process.env.SEEN) console.log(seen);

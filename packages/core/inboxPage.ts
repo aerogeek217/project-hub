@@ -13,7 +13,6 @@ import {
   spotChecks,
 } from "./checks";
 import type { LeftWaiting, LeftWhy } from "./coordinatorPage";
-import type { WaitsOn } from "./coordinators";
 import { forNextUp } from "./focus";
 import type { SessionRow } from "./harness";
 import { planWaits, type Standard } from "./levels";
@@ -33,6 +32,7 @@ import {
   waitedLong,
   waitsForOwner,
 } from "./triagePage";
+import type { WaitsOn } from "./waits";
 import { blockedBy, reservedBy, sharing } from "./work";
 
 /**

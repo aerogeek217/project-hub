@@ -670,7 +670,7 @@ export function recorded(
 }
 
 /** Why an agent can't change the text of an item, or undefined for planned work, which has rules of its own. */
-export function textWrong(p: Project, item: Item, who: Omit<Who, "closer">) {
+export function textWrong(p: Project, item: Item, who: Omit<Who, "closer" | "kept">) {
   if (!outOfPlan(p, item)) return undefined;
   if (item.suggestion === "parked") return triageWords.textParked;
   if (!waitsInTriage(item)) return triageWords.textAway;

@@ -56,6 +56,7 @@ import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
 import { thereIn } from "../../packages/core/trail";
 import { stageSaid, triageReply } from "../../packages/core/triageTools";
+import { thereMs } from "../../packages/core/waits";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
 import type { WorkflowStore } from "./workflow";
@@ -311,8 +312,8 @@ function outcome(value: unknown) {
 }
 /** How many sessions Hub keeps for a grant. Two would do to tell that one isn't an entry's author. */
 const heardMost = 20;
-/** How long an agent counts as there after Hub last heard from it, for what waits to be sorted. */
-export const thereMs = 4 * 60 * 60 * 1000;
+
+export { thereMs };
 export class Sessions {
   private active = new Map<string, { info: SessionInfo; close: () => void }>();
   private running = new Map<Activity, string>();

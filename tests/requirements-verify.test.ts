@@ -790,6 +790,7 @@ test("no agent closes the last piece of a user requirement (B62)", () => {
         level: "checkpoints",
         shared: false,
         closer: undefined,
+        kept: false,
       },
       { claimed: false },
     ),

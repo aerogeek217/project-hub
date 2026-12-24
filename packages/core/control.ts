@@ -11,7 +11,7 @@ import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
-import { levelOf, partDelegated, planOn, type Standard, toldOf } from "./levels";
+import { planOn, type Standard, toldOf, whoAt } from "./levels";
 import { barsOn, byPriority, plannedWork } from "./next";
 import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
@@ -287,14 +287,13 @@ function reviewsFor(
   standard: Standard,
 ) {
   const out = new Map<string, { at: string; review: NonNullable<QueueRow["review"]> }>();
-  const shared = partDelegated(p, standard);
   for (const r of requests(p).values()) {
     const item = items.get(r.on);
     if (r.resolution || !item || forCoordinator(r)) continue;
-    const { level, coordinator: closer } = levelOf(p, item, items, standard);
+    const who = whoAt(p, item, items, standard, { agent, client });
     // Where the owner chose who closes work, `waitsFor` has these too, with what to do (B138).
-    if (closer !== undefined) continue;
-    if (!mayReview(p, r, item, { agent, client, level, shared, closer })) continue;
+    if (who.closer !== undefined) continue;
+    if (!mayReview(p, r, item, who)) continue;
     out.set(r.on, { at: r.at, review: { request: r.id, by: deliveredBy(p, item) } });
   }
   for (const item of items.values()) {

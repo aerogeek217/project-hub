@@ -209,6 +209,11 @@ export type Who = {
   level: ReviewLevel;
   shared: boolean;
   closer: string | undefined;
+  /**
+   * Whether it waited for the owner when a session ended that it was in, and they haven't answered
+   * since, as `keptSince` in waits.ts gives it (B138).
+   */
+  kept: boolean;
 };
 /** What of that depends on the work alone, whoever asks. */
 type Where = Pick<Who, "level" | "shared">;
@@ -275,7 +280,7 @@ const party = ({ agent, client }: Pick<Who, "agent" | "client">): Party => ({
  * and not only for what it did (B64). A `create` entry has no grant, so there it goes by name.
  * Who closes work has no part in triage, so it isn't asked for (B138).
  */
-export const isAgent = (item: Item, one: Party, who: Omit<Who, "closer">) =>
+export const isAgent = (item: Item, one: Party, who: Omit<Who, "closer" | "kept">) =>
   sameAgent(one, party(who), apart(item, { ...who, closer: undefined }));
 
 /** Whether the owner chose the one agent that closes what others finish there (B138). */
@@ -522,7 +527,7 @@ export function unanswered(p: Project, id: string): Request[] {
 }
 const checksBy = (p: Project, id: string) => requestsOn(p, id).filter((r) => r.kind === "verify");
 /** The entry with which the owner last answered a check on some work, or moved it themselves. */
-function answeredAt(p: Project, id: string) {
+export function answeredAt(p: Project, id: string) {
   let since = 0;
   let stage: Item["stage"] | undefined;
   for (const { actor, revision, work: w } of entriesOf(p, id)) {
@@ -533,6 +538,11 @@ function answeredAt(p: Project, id: string) {
     if (s?.by.actor === "Owner") since = Math.max(since, s.revision);
   return since;
 }
+/** An item as it was after some entry, or undefined when it wasn't there yet. */
+export const itemAt = (p: Project, id: string, revision: number): Item | undefined =>
+  entriesOf(p, id)
+    .filter((entry) => entry.revision <= revision)
+    .at(-1)?.work.item;
 /** The Review whose answer opened a check, if that is how it came. */
 export const openedBy = (p: Project, r: Request) =>
   r.via === "answer"
@@ -585,11 +595,12 @@ function reportedWhy(p: Project, open: Request[], closer: string | undefined) {
 }
 /**
  * Whether what an agent sends now is still the owner's, for what became of it before: somebody left
- * it to them, or a problem was reported that nobody has sent back to be fixed (B138).
+ * it to them, it waited for them when a session ended (`kept`), or a problem was reported that
+ * nobody has sent back to be fixed (B138).
  */
-export function stillTheirs(p: Project, item: Item, closer: string) {
+export function stillTheirs(p: Project, item: Item, closer: string, kept: boolean) {
   const open = unanswered(p, item.id);
-  return open.some((r) => handedOver(r, closer)) || !!reportedWhy(p, open, closer);
+  return kept || open.some((r) => handedOver(r, closer)) || !!reportedWhy(p, open, closer);
 }
 /**
  * Why no agent closes some work because it is with the owner, or undefined (B63).
@@ -609,19 +620,29 @@ function leftToOwner(p: Project, item: Item, closer: string | undefined) {
 /**
  * The same as it holds at the level where the work is: all of it where `keptForOwner` says so, and
  * everywhere else what a coordinator left to them. That stays theirs until they answer, also once
- * a work session has ended or they check more or less than they did (B138).
+ * a work session has ended or they check more or less than they did. So does all that waited for
+ * them when a session ended (B138).
  */
-export function withTheOwner(p: Project, item: Item, where: Where & Pick<Who, "closer">) {
-  if (keptForOwner(item, where)) return leftToOwner(p, item, where.closer);
+export function withTheOwner(p: Project, item: Item, where: Where & Pick<Who, "closer" | "kept">) {
   const left = leftByLead(p, unanswered(p, item.id));
-  return left && handedWhy(left);
+  const why = keptForOwner(item, where)
+    ? leftToOwner(p, item, where.closer)
+    : left && handedWhy(left);
+  return why ?? (where.kept ? keptWhy : undefined);
 }
+const keptWhy =
+  "This waited for the owner when the work session ended, and they haven't answered yet, so no agent closes it.";
 /**
  * Whether the owner still has to answer on some work, so that no agent puts it away where they
  * wouldn't see it again (B63). A person named to check it counts once it was sent to them.
  */
-export const answerOwed = (p: Project, item: Item, shared: boolean) => {
+export const answerOwed = (
+  p: Project,
+  item: Item,
+  { shared, kept }: Pick<Who, "shared" | "kept">,
+) => {
   const open = unanswered(p, item.id);
+  if (kept) return true;
   if (!shared) return !!leftByLead(p, open);
   return item.reviewer?.kind === "Human" ? open.length > 0 : !!leftToOwner(p, item, undefined);
 };

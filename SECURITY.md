@@ -483,7 +483,7 @@ The owner can choose one agent that alone closes what others finish (B138, W25):
 - **What the coordinator left to the owner is theirs until they answer,** also when the session ends, the level changes or they choose somebody else.
 - **Work with a reported problem is the owner's, and the coordinator is told.** It can send that back to be fixed. When a later review reports no problem, it checks the work like any other, at both levels. Its close then says what was reported before and by whom. Hub adds that, so nobody can leave it out.
 - **When Hub hasn't heard from the coordinator for four hours,** what others finish is the owner's at once. The coordinator may still be first when it is back.
-- **When a session ends,** by the owner or by the clock, the other settings hold for its package again, also for what still waits. A clock that was set back opens no package that Hub has written past.
+- **When a session ends,** by the owner or by the clock, the other settings hold for its package again. What waited for the owner then stays theirs until they answer, whatever those settings are: the coordinator's own work, work with a problem, and work whose coordinator had gone silent. What an agent still had to check follows the settings. `keptSince` works this out from the history. Hub keeps no record of when an agent only read something, so a coordinator that wrote nothing in the project in the last four hours of the session counts as silent. That errs towards the owner. A clock that was set back opens no package that Hub has written past.
 - **No agent changes who may close something** by moving it, except into Hands-on. The one other exception is a report that the coordinator of a Delegated package takes into it (see Triage).
 
 ### Spot checks
