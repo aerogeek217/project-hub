@@ -2,6 +2,7 @@ import { type CSSProperties, useContext, useId, useMemo, useRef, useState } from
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import {
+  canTick,
   countOf,
   type EpicRow,
   type EpicView,
@@ -30,12 +31,13 @@ import { stageText } from "../../packages/core/project";
 import { criterionMet } from "../../packages/core/requirementPage";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
-import type { TriageRow } from "../../packages/core/triagePage";
+import { nameOf, type TriageRow } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { AsksLine, useAsks } from "./Asks";
 import { useKept } from "./DiscussionForm";
 import { EpicAdd } from "./EpicAdd";
 import { AskEpic, AskHold, otherEpics } from "./EpicAsk";
+import { EpicBar } from "./EpicBar";
 import { EpicLine, WaitsButton } from "./EpicRow";
 import { EpicGoing, useEpicsDesk } from "./Epics";
 import { FoldsOf, useFold } from "./Fold";
@@ -53,6 +55,7 @@ import { useFollow } from "./useFollow";
 import { useOrder } from "./useOrder";
 import { useRows } from "./useRows";
 import { useStill } from "./useStill";
+import { useTicks } from "./useTicks";
 import type { Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
 import type { Send } from "./WorkForm";
@@ -183,6 +186,7 @@ function Epic({
   const view = useMemo(() => epicNow(value.view, latest.view, p), [value.view, latest.view, p]);
   const box = within.ref;
   const follow = useFollow(box);
+  const [holding, hold] = useState(false);
   const [asking, ask] = useState<{
     what: "epic" | "hold";
     key: string;
@@ -217,6 +221,14 @@ function Epic({
   };
   const waitsRow = ({ id: need, kind }: Waits) => ({ kind, open: () => openNeed(need) });
   const { others, inside, parts } = view;
+  const all = parts.flatMap(({ id: name, rows }) => (name === "done" ? [] : rows));
+  const tickable = all.filter((row) => canTick(row, now)).map(({ item }) => item.id);
+  const { ticked, tick, set } = useTicks(
+    box,
+    `${folds}:ticked`,
+    tickable,
+    new Set(all.map(({ item }) => item.id)),
+  );
   const elsewhere = otherEpics(p, id, lanes).length > 0;
   /**
    * Does something with a row. The focus stays in it, wherever it is drawn then, and goes to the
@@ -239,6 +251,23 @@ function Epic({
   }
   const makes = (row: EpicRow, to: Change) =>
     act(row, ["[data-does=more] button", ".pick"], () => change(p, [row.item.id], to));
+  /** One change to all that is ticked. What it doesn't fit stays ticked. */
+  async function changeAll(to: Change) {
+    const made = await change(p, ticked, to);
+    if (!made) return;
+    set([...made.left.map((one) => one.id), ...made.rest]);
+    requestAnimationFrame(() => {
+      // The bar can be gone with its last tick.
+      if (document.activeElement !== document.body) return;
+      const rows = [...(box.current?.querySelectorAll<HTMLElement>("[data-pick]") ?? [])];
+      const [first] = ticked.map((one) =>
+        rows.find((row) => row.closest(`[data-row="${CSS.escape(pictureId(p, one))}"]`)),
+      );
+      const heading = box.current?.querySelector<HTMLElement>("[data-page-focus]");
+      (first ?? heading)?.focus({ preventScroll: true });
+    });
+  }
+  const what = ticked.length === 1 ? nameOf(p, ticked[0] ?? "") : `${ticked.length} issues`;
   const rowOf = (row: EpicRow) => (
     <EpicLine
       key={row.id}
@@ -250,6 +279,14 @@ function Epic({
         ask: (what, { key, item }) => ask({ what, key, id: item.id, row }),
       }}
       drag={order.drag(row)}
+      tick={
+        tickable.includes(row.item.id) || ticked.includes(row.item.id)
+          ? {
+              on: ticked.includes(row.item.id),
+              press: (range) => tick(row.item.id, range),
+            }
+          : undefined
+      }
     />
   );
   const part = (one: EpicView["parts"][number]) => {
@@ -402,6 +439,27 @@ function Epic({
           </Changes.Provider>
         </FoldsOf.Provider>
       </div>
+      {ticked.length > 0 && (
+        <EpicBar
+          {...{ project: p, epic: id, ids: ticked, now }}
+          busy={ticked.some((one) => desk.changing.has(pictureId(p, one)))}
+          change={(to) => void changeAll(to)}
+          hold={() => hold(true)}
+          clear={() => {
+            set([]);
+            box.current?.querySelector<HTMLElement>("[data-page-focus]")?.focus({
+              preventScroll: true,
+            });
+          }}
+        />
+      )}
+      {holding && (
+        <AskHold
+          what={what}
+          choose={(reason) => void changeAll({ to: "hold", reason })}
+          leave={() => hold(false)}
+        />
+      )}
       {moves.asks && (
         <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />
       )}
@@ -551,7 +609,7 @@ function Inside({ project, item, open }: { project: Project; item: Item; open: (
           <bdi>{item.title}</bdi>
         </button>
       </span>
-      <span className="epic-says">{says}</span>
+      <span className="epic-inside">{says}</span>
     </li>
   );
 }

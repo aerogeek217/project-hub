@@ -32,7 +32,7 @@ export function MoreMenu({
     // What stands above the page, and what lies over the end of it, would cover it.
     const over = (one: string) => document.querySelector(one)?.getBoundingClientRect();
     const above = top - (over(".issues-head")?.bottom ?? 0);
-    const ends = [".epic-bar", ".answers"].flatMap((one) => {
+    const ends = [".epic-several", ".answers"].flatMap((one) => {
       const box = over(one);
       return box?.height ? [box.top] : [];
     });

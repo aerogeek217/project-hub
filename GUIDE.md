@@ -226,6 +226,8 @@ Click an epic to open its page. You see its issues by what they need: what waits
 
 **To change an issue,** choose its status, its priority or who has it right in the row. **…** has the rest: move it to another epic, take it out of this one, put it on hold, keep it for later, or decide you won't do it. If something isn't possible, the menu says why. Every change can be undone in the line at the bottom.
 
+**To change several at once,** tick them, or press **X** on each. With Shift you take all from the last one to this. The bar at the bottom then changes the status, the priority, who has them or their epic, and **More** has the rest. "Won't do 3 of 4" means that it's possible for three of them. The fourth stays ticked, and Hub says why. One **Undo** takes it all back. What waits for your check or your answer you always decide one by one.
+
 **To change what comes next,** drag an issue in **Up next**, or press Alt with the up or down arrow on it. That changes the order of the backlog too.
 
 **About this epic** at the end has its description, what must be true for it, what happened and all its details. **Edit** is under **…** at the top.

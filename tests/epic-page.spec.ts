@@ -528,3 +528,211 @@ test("dragging and Alt with the arrows change the one order of the backlog (B152
     ...["Wire the jack", "Read the pots", "Smooth the knob", "Buy screws"],
   ]);
 });
+
+/** The box of an issue, the bar for all that are ticked, and one of its menus. */
+const boxOf = (page: Page, name: string) =>
+  view(page).getByRole("checkbox", { name: `Tick ${name}`, exact: true });
+const ticked = (page: Page) => view(page).getByRole("region", { name: "What is ticked" });
+async function forAll(page: Page, name: string) {
+  const menu = button(ticked(page), name);
+  await menu.click();
+  return menu.locator("xpath=..").getByRole("list");
+}
+
+test("several issues change at once, and what doesn't fit is named and stays ticked (W21, B152)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { trim, knob, jack, paint } = synth(d);
+  await open(page, d);
+  await openTune(page);
+  // Nothing to tick where the owner can't change anything.
+  await expect(view(page).getByRole("checkbox")).toHaveCount(6);
+  await expect(boxOf(page, "SY-4 Tune the filter")).toHaveCount(0);
+  await expect(ticked(page)).toHaveCount(0);
+  await boxOf(page, "SY-5 Smooth the knob").check();
+  await boxOf(page, "SY-6 Wire the jack").check();
+  await expect(ticked(page)).toContainText("2 ticked");
+  await page.screenshot({ path: "test-results/epic-ticked-1280.png" });
+  const low = await forAll(page, "Priority");
+  await low.getByRole("button", { name: "Low", exact: true }).click();
+  for (const title of ["Smooth the knob", "Wire the jack"])
+    await expect(issueRow(page, title).locator(".epic-priority")).toContainText("Low");
+  await expect(bar(page)).toContainText("Set the priority of 2 issues to Low.");
+  await expect(ticked(page)).toHaveCount(0);
+  await button(bar(page), "Undo").click();
+  await expect(issueRow(page, "Smooth the knob").locator(".epic-priority")).toContainText("High");
+  expect(d.item(jack).priority).toBeFalsy();
+
+  // How many of them each choice fits is there before the owner makes it.
+  for (const name of ["SY-3 Trim the oscillator", "SY-5 Smooth the knob", "SY-6 Wire the jack"])
+    await boxOf(page, name).check();
+  await boxOf(page, "SY-8 Paint the case in two colors").check();
+  const more = await forAll(page, "More");
+  await expect(more.getByRole("button")).toHaveText([
+    ...["Put on hold…3 of 4", "Keep for later3 of 4", "Won't do3 of 4"],
+  ]);
+  await page.screenshot({ path: "test-results/epic-ticked-more-1280.png" });
+  await more.getByRole("button", { name: /^Won't do/ }).click();
+  await expect(titles(page, "next")).toHaveText(["Read the pots"]);
+  await expect(bar(page)).toContainText("SY-3 waits for your check.");
+  await expect(ticked(page)).toContainText("1 ticked");
+  await expect(boxOf(page, "SY-3 Trim the oscillator")).toBeChecked();
+  await page.screenshot({ path: "test-results/epic-ticked-left-1280.png" });
+  for (const id of [knob, jack, paint]) expect(d.item(id).suggestion).toBe("dismissed");
+  expect(d.item(trim).suggestion).not.toBe("dismissed");
+  await button(bar(page), "Undo").click();
+  await expect(titles(page, "next")).toHaveText([
+    ...["Smooth the knob", "Wire the jack", "Read the pots"],
+  ]);
+  for (const id of [knob, jack, paint]) {
+    expect(d.item(id).stage).toBe("To do");
+    expect(d.item(id).suggestion).not.toBe("dismissed");
+  }
+
+  // A check is never answered for several, and a choice that fits none of them says why.
+  const status = await forAll(page, "Status");
+  await expect(button(status, "Done")).toHaveAttribute("aria-disabled", "true");
+  await expect(status).toContainText("SY-3 waits for your check.");
+  await button(status, "Done").press("Enter");
+  await expect(status).toBeVisible();
+  expect(d.item(trim).stage).toBe("Review");
+});
+
+test("X ticks, Shift takes all between, and Escape takes the ticks off first (W6, B152)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { box, knob, jack, pots, squeak } = synth(d);
+  await open(page, d);
+  await openTune(page);
+  await titles(page, "next").first().focus();
+  await page.keyboard.press("x");
+  await expect(boxOf(page, "SY-5 Smooth the knob")).toBeChecked();
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await expect(titles(page, "next").nth(2)).toBeFocused();
+  await page.keyboard.press("Shift+X");
+  await expect(ticked(page)).toContainText("3 ticked");
+  await page.keyboard.press("x");
+  await expect(ticked(page)).toContainText("2 ticked");
+  await page.keyboard.press("Escape");
+  await expect(ticked(page)).toHaveCount(0);
+  await expect(heading(page)).toHaveText("Play a tune");
+  await expect(titles(page, "next").nth(2)).toBeFocused();
+
+  // An issue beside the page closes first, and the ticks are there still after the way back.
+  await boxOf(page, "SY-5 Smooth the knob").check();
+  await boxOf(page, "SY-7 Read the pots").click({ modifiers: ["Shift"] });
+  await expect(ticked(page)).toContainText("3 ticked");
+  await issueRow(page, "Wire the jack").click();
+  await expect(issue(page)).toBeVisible();
+  await expect(ticked(page)).toContainText("3 ticked");
+  await page.screenshot({ path: "test-results/epic-ticked-beside-1280.png" });
+  await page.keyboard.press("Escape");
+  await expect(issue(page)).toHaveCount(0);
+  await expect(ticked(page)).toContainText("3 ticked");
+  await goTo(page, "Inbox");
+  await goTo(page, "Issues");
+  await openTuneAgain(page);
+  await expect(ticked(page)).toContainText("3 ticked");
+
+  // All of it goes by key. Why they are on hold is asked once.
+  await button(ticked(page), "More").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  const why = page.getByRole("dialog", { name: "Why put 3 issues on hold?" });
+  await why.getByRole("textbox", { name: "Reason" }).fill("Waiting for parts");
+  await page.keyboard.press("Enter");
+  for (const id of [knob, jack, pots])
+    await expect.poll(() => d.item(id).hold).toBe("Waiting for parts");
+  await expect(ticked(page)).toHaveCount(0);
+  await button(bar(page), "Undo").click();
+  for (const id of [knob, jack, pots]) await expect.poll(() => d.item(id).hold).toBeFalsy();
+
+  // What nobody has sorted can go to another epic with others, and no choice adds it to the backlog.
+  await boxOf(page, "SY-11 The knob squeaks when it's cold").check();
+  await boxOf(page, "SY-5 Smooth the knob").check();
+  await expect(await forAll(page, "More")).not.toContainText("backlog");
+  await page.keyboard.press("Escape");
+  const epics = await forAll(page, "Move to epic");
+  await expect(epics.getByRole("button")).toHaveText(["Print the case", "No epic"]);
+  await button(epics, "Print the case").click();
+  await expect(issueRow(page, "Smooth the knob")).toHaveCount(0);
+  for (const id of [knob, squeak]) expect(d.item(id).parent).toBe(box);
+  // The bar is gone with its last tick, and the focus is on the page.
+  await expect(view(page).locator(":focus")).toHaveCount(1);
+});
+/** From the list of issues, where the tab still is. */
+async function openTuneAgain(page: Page) {
+  if (await heading(page).filter({ hasText: "Play a tune" }).count()) return;
+  await button(card(page, "Play a tune"), "Play a tune").click();
+}
+
+test("an agent that takes one of the ticked issues changes what fits, and no tick (B141, B152)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { knob, jack } = synth(d);
+  await open(page, d);
+  await openTune(page);
+  await boxOf(page, "SY-5 Smooth the knob").check();
+  await boxOf(page, "SY-6 Wire the jack").check();
+  const priority = await forAll(page, "Priority");
+  const low = priority.getByRole("button", { name: /^Low/ });
+  await expect(low).toHaveText("Low");
+  const had = await placed(page);
+  d.claim(knob, 0);
+  await hears(page);
+  await expect(issueRow(page, "Smooth the knob")).toContainText("In progress now");
+  // The menu stays open, and says it of each choice.
+  await expect(low).toContainText("1 of 2");
+  expect(await placed(page)).toEqual(had);
+  await expect(ticked(page)).toContainText("2 ticked");
+  await low.click();
+  await expect(bar(page)).toContainText("SY-5 is with Builder.");
+  expect(d.item(jack).priority).toBe("Low");
+  await expect(ticked(page)).toContainText("1 ticked");
+  await expect(boxOf(page, "SY-5 Smooth the knob")).toBeChecked();
+  await button(ticked(page), "Take off all ticks").click();
+  await expect(ticked(page)).toHaveCount(0);
+});
+
+test("on a phone the bar has Status and More, and covers nothing (B152)", async ({ page }) => {
+  const d = await desk();
+  const { jack } = synth(d);
+  await open(page, d, { width: 390, height: 800 });
+  await openTune(page);
+  await boxOf(page, "SY-5 Smooth the knob").check();
+  await boxOf(page, "SY-6 Wire the jack").check();
+  await expect(ticked(page).getByRole("button")).toHaveText(["Status", "More", ""]);
+  await page.screenshot({ path: "test-results/epic-ticked-390.png" });
+  // An open issue covers the bar with the rest of the page.
+  await button(issueRow(page, "Wire the jack"), "Wire the jack").click();
+  await expect(issue(page).getByRole("heading", { name: "Wire the jack" })).toBeFocused();
+  await page.screenshot({ path: "test-results/epic-ticked-beside-390.png" });
+  await page.keyboard.press("Escape");
+  const more = await forAll(page, "More");
+  await expect(more.getByRole("button")).toHaveText([
+    ...["Priority…", "Give to…", "Move to epic…", "Put on hold…", "Keep for later", "Won't do"],
+  ]);
+  await button(more, "Priority…").click();
+  await page.screenshot({ path: "test-results/epic-ticked-more-390.png" });
+  await button(more, "Low").click();
+  await expect(issueRow(page, "Wire the jack").locator(".epic-priority")).toContainText("Low");
+  expect(d.item(jack).priority).toBe("Low");
+  // What was done is said above the bar, and the end of the page can be reached above both.
+  await boxOf(page, "SY-6 Wire the jack").check();
+  const [line, under] = [bar(page).locator(".answer"), ticked(page)];
+  const top = async (at: Locator) => (await at.boundingBox())?.y ?? 0;
+  const foot = async (at: Locator) => (await top(at)) + ((await at.boundingBox())?.height ?? 0);
+  await expect(line).toBeVisible();
+  expect(await foot(line)).toBeLessThanOrEqual(await top(under));
+  expect(Math.round(await foot(under))).toBe(800);
+  await part(page, "about").locator("summary").first().focus();
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(async () => (await foot(part(page, "about"))) <= (await top(line))).toBe(true);
+  await page.screenshot({ path: "test-results/epic-ticked-end-390.png" });
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+});

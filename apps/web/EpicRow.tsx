@@ -94,12 +94,15 @@ export function EpicLine({
   waits,
   does,
   drag,
+  tick,
   ...opens
 }: {
   row: EpicRow;
   /** What waits for the owner in it, and the way there. */
   waits?: { kind: NeedKind; open: () => void };
   does: RowDoes;
+  /** Whether it is ticked, where it can be, and what a press does. */
+  tick?: { on: boolean; press: (range: boolean) => void } | undefined;
   /** What dragging it takes, in the backlog. */
   drag?: HTMLAttributes<HTMLLIElement> | undefined;
 } & Opens) {
@@ -218,6 +221,7 @@ export function EpicLine({
         data-keeps
         data-current={opens.isOpen(row) || undefined}
         data-part={row.part}
+        data-tick={tick && item.id}
         onKeyDown={(e) => {
           if (!e.altKey || e.ctrlKey || e.metaKey) return;
           const go = e.key === "ArrowUp" ? up : e.key === "ArrowDown" ? down : undefined;
@@ -227,6 +231,16 @@ export function EpicLine({
           act(row, [".pick"], go);
         }}
       >
+        {tick && (
+          <label className="epic-tick" title="Tick this (X)">
+            <input
+              type="checkbox"
+              aria-label={`Tick ${key} ${item.title}`}
+              checked={tick.on}
+              onChange={(e) => tick.press((e.nativeEvent as MouseEvent).shiftKey === true)}
+            />
+          </label>
+        )}
         <span className="key">{key}</span>
         <div className="epic-title">
           <span className="epic-name">
