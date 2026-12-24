@@ -299,6 +299,13 @@ async function open(page: Page, d: FormDesk) {
         ? new Promise(() => {})
         : read.call(this);
     };
+    // The browser saves a picture whenever the page has nothing else to do, which on a busy machine
+    // is up to 7 seconds later. Here it's saved at once, by the same encoder.
+    HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
+      const [head = "", data = ""] = this.toDataURL(type, quality).split(",");
+      const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+      done(new Blob([bytes], { type: head.slice(5, head.indexOf(";")) }));
+    };
     let held: Promise<boolean | undefined> | undefined;
     let go: (fail?: boolean) => void = () => {};
     const decode = window.createImageBitmap.bind(window) as (from: Blob) => Promise<ImageBitmap>;

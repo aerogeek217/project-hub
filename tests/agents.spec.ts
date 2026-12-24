@@ -442,6 +442,24 @@ test("on a narrow page the list and the Overview each say that something is new 
   await expect(newer(page)).toHaveCount(0);
 });
 
+test("the new changes show however soon their button is pressed (W21)", async ({ page }) => {
+  const hub = await openAgents(page);
+  await order(page).focus();
+  await expect(groups(page)).toHaveText(["Stuck (3)", "Working (3)"]);
+  // In the very moment it is there, before the page has done anything else.
+  await newer(page).evaluate((button: HTMLElement) => {
+    new MutationObserver((_, watch) => {
+      if (button.dataset.on !== "true") return;
+      watch.disconnect();
+      button.click();
+    }).observe(button, { attributes: true });
+  });
+  hub.orbit.asks(hub.ids.speed, "Tester", 0, "How slow?");
+  hub.changed();
+  await expect(groups(page)).toHaveText(["Stuck (4)", "Working (2)"], soon);
+  await expect(newer(page)).toBeHidden();
+});
+
 test("the keys move in the list, reach the pane and come back, as in the Inbox (W19, W21)", async ({
   page,
 }) => {
