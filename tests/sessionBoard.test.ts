@@ -108,7 +108,7 @@ test("workers with different budgets, and every way work can stand, are each tol
   expect(words(review as string)).toEqual([
     "review",
     "Delivered 14:10 by Builder",
-    "wait: Waiting on you",
+    "wait: Waiting for you",
   ]);
   expect(words(free as string)).toEqual(["free", "Released by Builder 14:10", "Can start"]);
   expect(words(given as string)).toEqual([

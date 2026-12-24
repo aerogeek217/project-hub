@@ -601,7 +601,7 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
   };
   await label();
   await expect(onItem(page)).toContainText(/Check.*Builder · 45 min ago · waiting on you/s);
-  await expect(onItem(page).getByText("waiting on you")).toHaveCSS("color", amber);
+  await expect(onItem(page).getByText("waiting for you")).toHaveCSS("color", amber);
   // Only a verdict settles an open check: nothing here closes or returns the work past it.
   for (const name of ["Return for corrections", "Accept as Done"])
     await expect(issue(page).getByRole("button", { name, exact: true })).toHaveCount(0);
@@ -633,7 +633,7 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("MP-2 is back with Builder, with bug MP-3.");
   await expect(onItem(page)).toContainText("you sent it back");
-  await expect(issue(page)).toContainText("Returned for corrections");
+  await expect(issue(page)).toContainText("Sent back");
   expect(await verdicts(page, "failed")).toBe(1);
 
   // Work moved into Review by hand has no check, as before B60, so it keeps the older buttons.
@@ -719,9 +719,9 @@ test("an agent's own task has no mark, and a branch name copies without the clip
   await expect(
     issue(page).getByRole("button", { name: "Copy branch name", exact: true }),
   ).toBeFocused();
-  await view(page).getByRole("checkbox", { name: "Show agent work" }).check();
+  await view(page).getByRole("checkbox", { name: "Show agents' own issues" }).check();
   await view(page).locator(".ticket", { hasText: "Measure" }).click();
-  await expect(issue(page)).toContainText("Agent task · Builder");
+  await expect(issue(page)).toContainText("Builder's own issue");
   await expect(mark).toHaveCount(0);
 });
 
@@ -772,7 +772,7 @@ test("the project page and board show a decision in amber, and so does everywher
   const d = await desk();
   d.decisions();
   await openDesktop(page, [d.p]);
-  const words = "Waiting on you · decision";
+  const words = "Waiting for your answer";
   /** Every mention in a place, all amber, and never as an ordinary hold. */
   const said = async (scope: Locator, count: number, color = amber) => {
     const marks = scope.getByText(words);
@@ -897,7 +897,7 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("MP-2 approved and closed.");
   await issue(page).getByRole("button", { name: "Save item", exact: true }).click();
-  await expect(issue(page).getByRole("alert")).toContainText("The project changed.");
+  await expect(issue(page).getByRole("alert")).toContainText("Somebody changed this project just now, so nothing was saved.");
   await expect(name).toHaveValue("Label the top row");
   expect(await last("edit")).toEqual([]);
   await issue(page).getByRole("button", { name: "Reload work" }).click();
@@ -951,7 +951,7 @@ test("a document's form keeps its document when an answer adds another (B60)", a
   await expect(bar(page)).toContainText("Answer saved.");
   await expect(view(page).getByLabel("Document title")).toHaveValue("Key map");
   await view(page).getByRole("button", { name: "Save document" }).click();
-  await expect(view(page).getByRole("alert")).toContainText("The project changed.");
+  await expect(view(page).getByRole("alert")).toContainText("Somebody changed this project just now, so nothing was saved.");
   await expect(body).toHaveValue("Four rows");
   // The two are the first save and the answer's own document: the edit wrote nothing.
   expect(((await stored(page)) ?? []).filter((w) => w.type === "document")).toHaveLength(2);

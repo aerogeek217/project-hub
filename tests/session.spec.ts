@@ -70,7 +70,7 @@ test("an open session shows its time, its workers and what waits, as the items d
     await expect(panel.getByRole("region", { name: "Not started" })).toContainText(
       "Free to start since 09:40",
     );
-    await expect(panel.getByRole("region", { name: "In review" })).toContainText("Waiting on you");
+    await expect(panel.getByRole("region", { name: "In review" })).toContainText("Waiting for you");
   };
   await check();
   await page.screenshot({ path: "test-results/session-open.png", fullPage: true });

@@ -275,7 +275,7 @@ test("Docs lists linked-folder docs by folder with their states, reads one and r
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.keyboard.press("Control+k");
-  await page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox").fill("lamp");
+  await page.getByRole("dialog", { name: "Search" }).getByRole("combobox").fill("lamp");
   await page.keyboard.press("Enter");
   await projectLinks(page).getByRole("link", { name: "Docs", exact: true }).click();
   await expect(d.getByRole("region", { name: "lamp · Folder" })).toContainText(
@@ -360,7 +360,7 @@ test("the palette finds indexed docs and notes, opens the reader, and Back resto
   const docsLink = projectLinks(page).getByRole("link", { name: "Docs", exact: true });
   await docsLink.focus();
   await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const palette = page.getByRole("dialog", { name: "Search" });
   const input = palette.getByRole("combobox");
   // Under three characters nothing is asked.
   await input.fill("in");
@@ -370,8 +370,8 @@ test("the palette finds indexed docs and notes, opens the reader, and Back resto
   await input.fill("hinge");
   await page.waitForTimeout(250);
   await input.fill("inert");
-  const doc = palette.getByRole("option", { name: /Inert notes\s*Doc · Synth/ });
-  const note = palette.getByRole("option", { name: /Inert decision\s*Note · Synth/ });
+  const doc = palette.getByRole("option", { name: /Inert notes\s*Document in Synth/ });
+  const note = palette.getByRole("option", { name: /Inert decision\s*Note in Synth/ });
   await expect(doc).toBeVisible();
   await expect(note).toBeVisible();
   await page.waitForTimeout(700);

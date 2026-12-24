@@ -905,13 +905,13 @@ test("what an agent task under a piece reports while its check waits is said (B6
   const said = (of = read) => changesSince(p(), of).map((c) => [c.text, c.stops]);
   const same = (of = read) => sameRead(readOf(p(), checkNow(p(), of)), of);
   const task = trouble(b, work[1]);
-  const told = "PS-2: An agent task under it reported failed tests.";
+  const told = "PS-2: An agent's own issue under it reported failed tests.";
   expect([said(), same()]).toEqual([[[told, "pass"]], false]);
   const next = readOf(p(), checkNow(p(), read));
   expect([said(next), same(next)]).toEqual([[], true]);
   // Another one reports the same, which is news though it reads almost the same.
   const more = trouble(b, work[1]);
-  expect(said(next)).toEqual([["PS-2: Agent tasks under it reported failed tests.", "pass"]]);
+  expect(said(next)).toEqual([["PS-2: Agents' own issues under it reported failed tests.", "pass"]]);
   const both = readOf(p(), checkNow(p(), next));
   const again = (id: string) => {
     b.move(id, { stage: "Doing" }, third);
@@ -1431,7 +1431,7 @@ test("a whole check that wasn't saved for a problem says which when it is read a
   // The page they gave it on, and the one it opens as, both have it as changed.
   const read = { ...(action as Extract<AnswerInput, { type: "verify" }>), concerns };
   expect(changesSince(b.state.p, read)).toEqual([
-    { text: "PS-2: An agent task under it reported failed tests.", stops: "pass" },
+    { text: "PS-2: An agent's own issue under it reported failed tests.", stops: "pass" },
   ]);
 });
 

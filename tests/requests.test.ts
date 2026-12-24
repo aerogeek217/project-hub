@@ -2958,7 +2958,7 @@ test("a request and its entries read in the owner's words (B60)", () => {
   const ask = (more: object = {}) =>
     act({ type: "ask", id, kind: "decide", decide: question("Which first?", more) }, asBuilder);
   const picked = ask();
-  expect([words(picked), entry()]).toEqual(["waiting on you", "Question"]);
+  expect([words(picked), entry()]).toEqual(["waiting for you", "Question"]);
   const answer = { type: "answer", id, outcome: "answered" } as const;
   act({ ...answer, request: picked, choice: 1, decision: { id: crypto.randomUUID() } });
   expect([words(picked), entry()]).toEqual(["you chose “Fastest”", "Answer"]);
@@ -3040,7 +3040,7 @@ test("a check says which concerns were reported, and by whom (B60)", () => {
   step("Migrate", ["skipped-tests"]);
   const review = (more: object = {}) =>
     act({ type: "review", id, note: "Ready", ...more }, asBuilder);
-  expect(said(review())).toBe("An agent task under it reported skipped tests.");
+  expect(said(review())).toBe("An agent's own issue under it reported skipped tests.");
   step("Measure", ["overrun"]);
   expect(said(review({ concerns: ["security"] }))).toBe(
     "Builder reported a security-sensitive change, and agent tasks under it reported skipped tests and a large overrun.",

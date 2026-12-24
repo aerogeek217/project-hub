@@ -311,7 +311,7 @@ test("Needs you only when reported; other sources show quiet time, never a guess
   expect(
     presence(session({ status: "needs-you", waitingReason: "permission" }), waits, now),
   ).toEqual({
-    text: "Needs you · permission",
+    text: "Waiting for you: permission",
     needsYou: true,
   });
   expect(presence(session({ statusSince: now - 600_000 }), waits, now).text).toBe(
@@ -419,7 +419,7 @@ test("the Sessions page orders waits, labels quiet sources and groups the rest (
   expect(groupRows(rows, "status", titles).map((g) => g.label)).toEqual([
     "Finished",
     "Idle",
-    "Needs you",
+    "Waiting for you",
     "Working",
   ]);
   const byHarness = groupRows(rows, "harness", titles);

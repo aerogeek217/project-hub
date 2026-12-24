@@ -132,7 +132,7 @@ export function noteSearch(projects: Project[], query: string, limit = 4): NoteH
 export const statusWords: Record<RequirementStatus, string> = {
   proposed: "Proposed",
   accepted: "Accepted",
-  inWork: "In work",
+  inWork: "Being worked on",
   delivered: "Delivered",
   verified: "Verified",
   deferred: "Deferred",

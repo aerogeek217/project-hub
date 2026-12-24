@@ -20,7 +20,7 @@ export const ready = (page: Page) =>
   expect(page.getByRole("heading", { name: "Inbox", exact: true, level: 1 })).toBeVisible();
 /** What the menu says about the Inbox when so many things need the owner. */
 export const needYou = (n: number) =>
-  n ? `Inbox, ${n} ${n === 1 ? "needs" : "need"} you` : "Inbox";
+  n ? `Inbox, ${n} waiting for you` : "Inbox";
 export const expectNeedYou = (page: Page, n: number) =>
   expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n));
 
@@ -40,7 +40,7 @@ export async function issuesView(page: Page, name: "Big picture" | "List") {
   await expect(button).toHaveAttribute("aria-pressed", "true");
 }
 
-type MoreItem = "Workflows" | "Revisit queue" | "Running work with agents";
+type MoreItem = "Workflows" | "Projects to come back to" | "Running work with agents";
 export const moreButton = (page: Page) =>
   menu(page).getByRole("button", { name: "More", exact: true });
 export async function more(page: Page, name: MoreItem) {
@@ -140,7 +140,7 @@ export async function unfold(page: Page) {
 /** Runs a command of the palette by its name. */
 export async function command(page: Page, name: string) {
   await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const palette = page.getByRole("dialog", { name: "Search" });
   await palette.getByRole("combobox").fill(name);
   await palette.getByRole("option", { name: new RegExp(`^${name}`) }).click();
 }

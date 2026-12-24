@@ -1016,7 +1016,7 @@ test("the owner makes an idea of planned work at every level, and only they plan
         answer: { outcome: "park", by: { actor: "Owner" }, note: "Not this year" },
       });
       expect(trailOf(p, id)?.away, what).toBeUndefined();
-      expect(awayWords(item())).toBe("Parked");
+      expect(awayWords(item())).toBe("Kept for later");
       expect(decidedWords(p, id), what).toMatchObject({
         words: "You parked this.",
         note: "Not this year",

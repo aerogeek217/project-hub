@@ -90,8 +90,8 @@ export function saidBy(list: readonly Told[], name: string, session: string | un
 /** `waits` has asked the owner and can't go on. `silent` had a claim or a run and says nothing. */
 export type CrewState = "waits" | "silent" | "working" | "idle";
 export const crewStates: Record<CrewState, string> = {
-  waits: "Waits for you",
-  silent: "Silent",
+  waits: "Waiting for you",
+  silent: "Stopped reporting",
   working: "Working",
   idle: "Idle",
 };

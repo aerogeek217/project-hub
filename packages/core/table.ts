@@ -9,12 +9,12 @@ import { blockedBy, localDay, revisit, workspace } from "./work";
 
 /** Why a project needs the owner, in the order the table names them (ADR 0031). */
 export const attentionReasons = {
-  waiting: "Waiting on a person",
-  session: "A session needs you",
+  waiting: "Waiting for a person",
+  session: "A chat is waiting for you",
   blocked: "Blocked work",
-  revisit: "Revisit due",
-  missing: "Missing location",
-  noNext: "No next action",
+  revisit: "Due for another look",
+  missing: "Folder missing",
+  noNext: "Nothing planned next",
 } as const;
 export type Attention = keyof typeof attentionReasons;
 
@@ -95,7 +95,7 @@ export type PortfolioRow = Static & {
 };
 /** Why a row needs attention, with the number when that is known (B88). */
 export const attentionLabel = (row: Pick<PortfolioRow, "needs">, reason: Attention) =>
-  reason === "waiting" && row.needs ? `${row.needs} waiting on you` : attentionReasons[reason];
+  reason === "waiting" && row.needs ? `${row.needs} waiting for you` : attentionReasons[reason];
 export type RowContext = {
   now: Date;
   rank: (priority: string) => number;
@@ -127,10 +127,10 @@ export function portfolioRow(p: Project, ctx: RowContext): PortfolioRow {
 export const builtInViews = [
   { id: "all", label: "All" },
   { id: "attention", label: "Needs attention" },
-  { id: "revisit", label: "Revisit due" },
-  { id: "agents", label: "Agents active" },
-  { id: "missing", label: "Missing locations" },
-  { id: "touched", label: "Touched this week" },
+  { id: "revisit", label: "Due for another look" },
+  { id: "agents", label: "Agents at work" },
+  { id: "missing", label: "Folder missing" },
+  { id: "touched", label: "Changed this week" },
 ] as const;
 export type BuiltInView = (typeof builtInViews)[number]["id"];
 

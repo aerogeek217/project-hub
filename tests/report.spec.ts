@@ -1001,7 +1001,7 @@ test("the palette reports for the open project, and asks for one when none is op
 }) => {
   const d = await desk();
   await open(page, d);
-  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const palette = page.getByRole("dialog", { name: "Search" });
   const command = async (name: string) => {
     await page.keyboard.press("Control+k");
     await palette.getByRole("combobox").fill(name);

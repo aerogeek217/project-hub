@@ -166,36 +166,38 @@ export function triageRows(projects: Project[], { standard, there }: Places): Tr
 export const waitsForOwner = (row: TriageRow) => row.kind === "proposal" || row.waits === "owner";
 const isEntry = (row: TriageRow): row is EntryRow => row.kind === "entry";
 
-/** How many of what: "1 report", "4 ideas" or "23 reports and ideas". */
+/** How many of what: "1 bug", "4 ideas" or "23 bugs and ideas". */
 export function entriesWords(rows: readonly EntryRow[]) {
   const n = rows.length;
   const ideas = rows.filter((row) => row.origin === "idea").length;
   const one = n === 1;
   if (ideas === n) return `${n} ${one ? "idea" : "ideas"}`;
-  return `${n} ${one ? "report" : "reports"}${ideas ? " and ideas" : ""}`;
+  return `${n} ${one ? "bug" : "bugs"}${ideas ? " and ideas" : ""}`;
 }
 /**
- * The one line for what nobody has put to the owner yet, such as "3 ideas nobody has sorted" or
- * "2 reports a coordinator sorts, 1 for more than a day" (B129). `late` is what `waitedLong` gives
- * of them. Undefined when there is none.
+ * The one line for what nobody has put to the owner yet, such as "3 ideas aren't sorted yet" or
+ * "2 bugs are waiting for your coordinator, 1 of them for over a day" (B129). `late` is what
+ * `waitedLong` gives of them. Undefined when there is none.
  */
 export function unsortedWords(rows: readonly TriageRow[], late: readonly EntryRow[] = []) {
-  const words = (who: WaitsFor, does: string) => {
+  const words = (who: WaitsFor) => {
     const some = rows.filter(isEntry).filter((row) => row.waits === who);
     const ideas = some.filter((row) => row.origin === "idea").length;
     const parts = [
       [ideas, ideas === 1 ? "idea" : "ideas"],
-      [some.length - ideas, some.length - ideas === 1 ? "report" : "reports"],
+      [some.length - ideas, some.length - ideas === 1 ? "bug" : "bugs"],
     ].flatMap(([n, what]) => (n ? [`${n} ${what}`] : []));
     const long = some.filter((row) => late.some(({ id }) => id === row.id)).length;
-    const most = long < some.length ? `${long} ` : long > 1 ? "all " : "";
-    const waited = long ? `, ${most}for more than a day` : "";
-    return parts.length ? [`${parts.join(" and ")} ${does}${waited}`] : [];
+    const one = some.length === 1;
+    const what = parts.join(" and ");
+    if (!what) return [];
+    if (who === "nobody") return [`${what} ${one ? "isn't" : "aren't"} sorted yet`];
+    if (long === some.length)
+      return [`${what} ${one ? "has" : "have"} been waiting for your coordinator for over a day`];
+    const which = long ? `, ${long} of them for over a day` : "";
+    return [`${what} ${one ? "is" : "are"} waiting for your coordinator${which}`];
   };
-  const told = [
-    ...words("coordinator", "a coordinator sorts"),
-    ...words("nobody", "nobody has sorted"),
-  ];
+  const told = [...words("coordinator"), ...words("nobody")];
   return told.length ? told.join(", and ") : undefined;
 }
 /**
@@ -241,7 +243,7 @@ export function waitedLong(rows: readonly TriageRow[], now: number): EntryRow[] 
 /** The quiet line for those. Undefined when there are none. */
 export const waitedWords = (rows: readonly EntryRow[]) =>
   rows.length
-    ? `${entriesWords(rows)} ${rows.length === 1 ? "has" : "have"} waited more than a day for a coordinator.`
+    ? `${entriesWords(rows)} ${rows.length === 1 ? "has" : "have"} been waiting for your coordinator for over a day.`
     : undefined;
 
 /** What an item goes by in a sentence: its key, else its title in quotation marks. */
@@ -1337,8 +1339,8 @@ export function triageEntryWords(
 }
 /** What an item outside the plan is called in a list. Undefined for planned work. */
 export function awayWords({ suggestion, into }: Item) {
-  if (suggestion === "open") return "In triage";
-  if (suggestion === "parked") return "Parked";
+  if (suggestion === "open") return "New";
+  if (suggestion === "parked") return "Kept for later";
   if (suggestion !== "dismissed") return undefined;
   if (into) return into.type === "item" ? "Merged" : "Now a requirement";
   return "Dropped";

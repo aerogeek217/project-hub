@@ -61,7 +61,7 @@ test("every idea is in the big picture once, with its project or none yet (B65, 
   await expect(listed(page)).toHaveCount(5);
   await expect(row(page, "Desk lamp")).toContainText("No project yet · from Scout");
   await expect(row(page, "Tape echo")).toContainText("SY-1 · Synth");
-  await expect(row(page, "Second voice")).toContainText("Waits for you");
+  await expect(row(page, "Second voice")).toContainText("Waiting for you");
   await shot(page, "list");
 
   // What was dropped is behind the fold, and can be put back.

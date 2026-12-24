@@ -68,7 +68,7 @@ describe("where a requirement stands", () => {
     expect(stands(b, own)).toMatchObject({ text: "Accepted", state: "open" });
     expect(stands(b, own)).not.toHaveProperty("mayCheck");
     const other = work(b, "Tune the oscillator", [own], "Doing");
-    expect(stands(b, own)).toMatchObject({ text: "In work", state: "inWork" });
+    expect(stands(b, own)).toMatchObject({ text: "Being worked on", state: "inWork" });
     b.deliver(piece);
     b.move(other, { stage: "Done" });
     // Every piece is Done or has its check open: one check answers all of it.
@@ -182,7 +182,7 @@ test("the demo has requirements to try, beside the question and the check it had
   const said = (chips = row?.open) => chips?.map((c) => [c.view.record.title, c.standing.text]);
   expect(said()).toEqual([
     // Its work has a question for the owner, which Needs you lists.
-    ["Scrub the timeline with the knob", "Waiting on you · decision"],
+    ["Scrub the timeline with the knob", "Waiting for your answer"],
     ["Keep the whole key map in one file", "Accepted, no work yet"],
   ]);
   expect(said(row?.folded)).toEqual([
@@ -343,7 +343,7 @@ describe("the map", () => {
     const ask = (on: string) =>
       b.act({ type: "ask", id: on, kind: "decide", decide } as WorkInput, asBuilder);
     ask(task);
-    expect(stands(b, id)).toMatchObject({ text: "Waiting on you · decision", state: "waiting" });
+    expect(stands(b, id)).toMatchObject({ text: "Waiting for your answer", state: "waiting" });
     ask(piece);
     expect(requirementCounts(b.state.p).waiting).toBe(2);
     // A step of the owner's own under linked work, sent by itself.
@@ -429,12 +429,12 @@ describe("work and requirements", () => {
     expect(list()).toEqual([
       [mine, "To do", false, undefined],
       [theirs, "To do", false, { did: "Linked", agent: "Coordinator" }],
-      [found, "In triage", false, undefined],
+      [found, "New", false, undefined],
     ]);
     b.cite(theirs, [id]);
     expect(list()[1]).toEqual([theirs, "To do", false, undefined]);
     b.deliver(mine);
-    expect(list()[0]).toEqual([mine, "Waiting on you", true, undefined]);
+    expect(list()[0]).toEqual([mine, "Waiting for you", true, undefined]);
     // The owner's own piece, taken out of Done by an agent.
     b.move(theirs, { stage: "Done" });
     b.move(theirs, { stage: "To do" }, asCoordinator);

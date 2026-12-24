@@ -150,7 +150,7 @@ export function checkText(p: Project, r: Request): CheckText {
 export function concernSentence(p: Project, r: Request) {
   const { review, tasks } = reportedOn(p, r.on);
   const under = concernText(tasks.flatMap((t) => t.concerns));
-  const from = tasks.length > 1 ? "agent tasks under it" : "an agent task under it";
+  const from = tasks.length > 1 ? "agents' own issues under it" : "an agent's own issue under it";
   const who = sentBy(p, r) ?? "The agent";
   if (review.length)
     return `${who} reported ${concernText(review)}${under ? `, and ${from} reported ${under}` : ""}.`;
@@ -543,7 +543,7 @@ export function settledWords(r: Request, p?: Project): string {
   const s = r.resolution;
   if (!s && isSpot(r)) return "picked for you to look at";
   if (!s && r.for?.kind === "Agent") return `with ${r.for.name}`;
-  if (!s) return r.for ? "waiting for a coordinator" : "waiting on you";
+  if (!s) return r.for ? "waiting for a coordinator" : "waiting for you";
   const by = s.by.agent ?? "you";
   // An agent's close is never told as a check, whichever request it settled.
   if (s.unchecked) return uncheckedWords(by, s.doneBy);

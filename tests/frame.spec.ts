@@ -54,7 +54,7 @@ test("the menu and the top bar stay beside every page, which has one heading and
     "Projects",
     "Messages",
   ]);
-  await expect(menu(page)).toContainText("Demo workspace");
+  await expect(menu(page)).toContainText("Demo");
   await expectNeedYou(page, 2);
   for (const name of pages) {
     await goTo(page, name);
@@ -133,7 +133,7 @@ test("Hub opens at the top also when its data comes late, and after a reload far
     portfolio.list = () => new Promise((done) => setTimeout(() => list().then(done), 700));
   });
   await page.reload();
-  await expect(page.getByText("Loading projects…")).toBeVisible();
+  await expect(page.getByText("Loading your projects…")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Inbox", level: 1 })).toBeInViewport();
   expect(await scrolled(page)).toBe(0);
   await goTo(page, "Projects");
@@ -324,7 +324,7 @@ test("a narrow window has the menu as one row, and every page fits at 360 pixels
   }
   await moreButton(page).click();
   await fits(page, 360);
-  await expect(menu(page).getByRole("button", { name: "Revisit queue" })).toBeInViewport({
+  await expect(menu(page).getByRole("button", { name: "Projects to come back to" })).toBeInViewport({
     ratio: 1,
   });
 });

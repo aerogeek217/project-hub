@@ -91,7 +91,7 @@ test("the big picture has a card for each epic, in its column, with what stands 
   await sign.click();
   await expect(sign).toHaveAttribute("aria-expanded", "true");
   await expect(play.locator(".epic-rows li")).toHaveText([
-    /SY-4 Tune the filter.*Waiting on you/,
+    /SY-4 Tune the filter.*Waiting for you/,
     /SY-5 Draw the panel.*Done/,
   ]);
   await expect(issue(page)).toHaveCount(0);
@@ -522,7 +522,7 @@ test("the panel says where an idea came from, and each thing it can become can b
   await open(page, d);
   await openPicture(page);
   await expect(idea(page, "A second voice")).toContainText("from Builder");
-  await expect(idea(page, "A second voice")).toContainText("Waits for you");
+  await expect(idea(page, "A second voice")).toContainText("Waiting for you");
   await button(ideas(page), "A second voice").click();
   const panel = issue(page);
   await expect(what(page)).toContainText("From Builder, 30 min ago.");
@@ -574,10 +574,10 @@ test("the panel says where an idea came from, and each thing it can become can b
   expect(d.item(voice)).toMatchObject({ parent: play, suggestion: "open" });
 
   await button(what(page), "Keep it as an idea").click();
-  await expect(idea(page, "A second voice")).not.toContainText("Waits for you");
+  await expect(idea(page, "A second voice")).not.toContainText("Waiting for you");
   await expect(bar(page)).toContainText(/Kept SY-\d+ as an idea\./);
   await button(bar(page), "Undo").last().click();
-  await expect(idea(page, "A second voice")).toContainText("Waits for you");
+  await expect(idea(page, "A second voice")).toContainText("Waiting for you");
 
   await button(what(page), "Drop it").click();
   await expect(idea(page, "A second voice")).toHaveCount(0);

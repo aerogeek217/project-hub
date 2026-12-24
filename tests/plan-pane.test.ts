@@ -421,7 +421,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
     const request = x.send();
     const { p: before } = x.b.state;
     expect(planSettled(before, x.read(request))).toBeUndefined();
-    expect(settledWords(x.read(request), before)).toBe("waiting on you");
+    expect(settledWords(x.read(request), before)).toBe("waiting for you");
     const named = (p: Project) => {
       const work = p.history.at(-1)?.work;
       return work && planEntry(work);

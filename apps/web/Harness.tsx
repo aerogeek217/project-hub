@@ -296,7 +296,7 @@ export function SessionsView({
         {board.needsYou.length > 0 && (
           <section aria-labelledby="needs-you-heading">
             <h3 id="needs-you-heading">
-              Needs you <span className="count wait">{board.needsYou.length}</span>
+              Waiting for you <span className="count wait">{board.needsYou.length}</span>
             </h3>
             <ul className="session-cards">{board.needsYou.map((r) => card(r, false))}</ul>
           </section>

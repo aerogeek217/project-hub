@@ -333,7 +333,7 @@ test("what is typed in the panel stays when it closes and when an agent writes (
     action: { type: "ownerCheck", id, on: true },
   });
   await button(issue(page), "Save item").click();
-  await expect(issue(page).getByRole("alert")).toContainText("The project changed.");
+  await expect(issue(page).getByRole("alert")).toContainText("Somebody changed this project just now, so nothing was saved.");
   await button(issue(page), "Reload work").click();
   await expect(issue(page).getByRole("alert")).toHaveCount(0);
   await expect(field(page, "Title")).toHaveValue("Filter sweep, slower");
@@ -666,14 +666,14 @@ test("an error in a folded field opens the fold and goes to the field (B127)", a
   await needs.getByRole("checkbox", { name: "Label the function row" }).check();
   await more.locator("summary").click();
   await save.click();
-  await expect(issue(page).getByRole("alert")).toContainText("Resolve dependencies");
+  await expect(issue(page).getByRole("alert")).toContainText("this issue waits for others that aren't done yet. Finish those first.");
   await expect(more).toHaveAttribute("open");
   await expect(needs.getByRole("checkbox").first()).toBeFocused();
   await needs.getByRole("checkbox").nth(1).uncheck();
   await field(page, "Due date").fill("2027-01-31");
   await more.locator("summary").click();
   await save.click();
-  await expect(issue(page).getByRole("alert")).toContainText("Check the fields, dates");
+  await expect(issue(page).getByRole("alert")).toContainText("Nothing was saved. Check the dates, the parent and the links.");
   await expect(field(page, "Due date")).toBeFocused();
   await field(page, "Due date").fill("");
   // A subtask can't do without the work it is part of, so that moves up beside its type.

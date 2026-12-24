@@ -705,7 +705,7 @@ test("a whole answered right after one of its pieces waits for that, and says so
   const { checks } = d.three();
   await open(page, d);
   await page.keyboard.press("Control+k");
-  await page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox").fill("sy-1");
+  await page.getByRole("dialog", { name: "Search" }).getByRole("combobox").fill("sy-1");
   await page.keyboard.press("Enter");
   await fold(page, "Requests and checks");
   const inspector = issue(page);
@@ -737,7 +737,7 @@ test("what goes out with a piece isn't in its whole, until the owner takes it ba
   d.three();
   await open(page, d);
   await page.keyboard.press("Control+k");
-  await page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox").fill("sy-1");
+  await page.getByRole("dialog", { name: "Search" }).getByRole("combobox").fill("sy-1");
   await page.keyboard.press("Enter");
   await fold(page, "Requests and checks");
   const inspector = issue(page);
@@ -970,16 +970,16 @@ test("a problem reported on a piece is read before the Pass that would close it 
   );
   await expect(button(bar(page), "Try again")).toHaveCount(0);
   await press(bar(page), "Read it again");
-  const told = "SY-2: An agent task under it reported failed tests.";
+  const told = "SY-2: An agent's own issue under it reported failed tests.";
   await expect(pane(page)).toContainText(told);
   await expect(pane(page)).toContainText("Changed since you read it");
   // And while they have it open.
   await meanwhile(page, () => d.trouble(trim, "Builder", 3));
-  await expect(moved(page)).toContainText("SY-1: An agent task under it reported failed tests.");
+  await expect(moved(page)).toContainText("SY-1: An agent's own issue under it reported failed tests.");
   await expect(pane(page).locator(".req-concerns")).toHaveText(told);
   await expect(button(pane(page), "Approve")).toHaveAttribute("aria-disabled", "true");
   await press(pane(page), "Show what changed");
-  await expect(changed(page)).toContainText("SY-1: An agent task under it reported failed tests.");
+  await expect(changed(page)).toContainText("SY-1: An agent's own issue under it reported failed tests.");
   await press(pane(page), "Approve");
   await wait(page);
   await expect(bar(page)).toContainText("SY-R1 is verified.");
@@ -1007,7 +1007,7 @@ test("a problem reported on work is read before its Pass, on its own page and on
     "Third reported a problem with SY-1 in the meantime, so your answer wasn't saved. What you wrote is kept.",
   );
   await press(bar(page), "Read it again");
-  await expect(changed(page)).toContainText("An agent task under it reported failed tests.");
+  await expect(changed(page)).toContainText("An agent's own issue under it reported failed tests.");
   await expect(ups).toHaveValue("Sand the edge");
   await shot(page, "problem");
   // Another one arrives under their hands. What they read stays, and so does the focus.
@@ -1015,10 +1015,10 @@ test("a problem reported on work is read before its Pass, on its own page and on
   await expect(add).toHaveAttribute("aria-disabled", "false");
   await add.focus();
   await meanwhile(page, () => d.trouble(jack, "Builder", 3));
-  const news = "Agent tasks under it reported failed tests.";
+  const news = "Agents' own issues under it reported failed tests.";
   await expect(add).toBeFocused();
   await expect(add).toHaveAccessibleDescription(news);
-  await expect(changed(page)).toContainText("An agent task under it reported failed tests.");
+  await expect(changed(page)).toContainText("An agent's own issue under it reported failed tests.");
   await shot(page, "problem-comes");
   await page.keyboard.press("Enter");
   await expect(bar(page)).not.toContainText("Saving in 5 seconds.");
@@ -1460,14 +1460,14 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   d.need("Quiet when idle", { ref: "H33" });
   const extra = d.issue("Calibrate it");
   await open(page, d);
-  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const palette = page.getByRole("dialog", { name: "Search" });
   const find = async (query: string) => {
     await page.keyboard.press("Control+k");
     await palette.getByRole("combobox").fill(query);
   };
   await find("h33");
   await expect(palette.getByRole("option").first()).toHaveText(
-    /H33 Quiet when idle\s*Requirement · Synth · Accepted/,
+    /H33 Quiet when idle\s*Requirement in Synth: Accepted/,
   );
   await palette.getByRole("combobox").fill("stay tune");
   await page.keyboard.press("Enter");

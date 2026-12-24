@@ -188,7 +188,7 @@ export function presence(
 ): Presence {
   if (s.status === "needs-you")
     return {
-      text: s.waitingReason ? `Needs you · ${s.waitingReason}` : "Needs you",
+      text: s.waitingReason ? `Waiting for you: ${s.waitingReason}` : "Waiting for you",
       needsYou: true,
     };
   const since = s.statusSince ?? s.startedAt;
@@ -345,7 +345,7 @@ export function sessionBoard(rows: SessionRow[], now: number) {
 export const sessionGroupings = ["project", "harness", "machine", "status"] as const;
 export type SessionGrouping = (typeof sessionGroupings)[number];
 const statusWords: Record<HarnessSession["status"], string> = {
-  "needs-you": "Needs you",
+  "needs-you": "Waiting for you",
   working: "Working",
   idle: "Idle",
   finished: "Finished",

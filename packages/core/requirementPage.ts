@@ -90,7 +90,7 @@ const waitsOf = perProject((p): ReadonlyMap<string, Waits> => {
 function waitWords({ pieces, asks, more }: Waits) {
   if (pieces.size && !asks && !more)
     return `${pieces.size} ${pieces.size === 1 ? "piece" : "pieces"} to check`;
-  return asks && !pieces.size && !more ? decisionWords : "Waiting on you";
+  return asks && !pieces.size && !more ? decisionWords : "Waiting for you";
 }
 
 /**
@@ -142,7 +142,7 @@ export function standing(p: Project, view: RequirementView): Standing {
   const going = view.status === "inWork" ? "inWork" : "open";
   if (view.failed) return says("Not met", going);
   if (view.reopened.length) return says(done ? "Reopened, done again" : "Reopened", going);
-  if (going === "inWork") return says("In work", going);
+  if (going === "inWork") return says("Being worked on", going);
   if (done) return says("Delivered, not checked by you", "folded");
   if (view.status === "delivered") return says("Delivered", going);
   return says(view.work.length ? "Accepted" : "Accepted, no work yet", going);
