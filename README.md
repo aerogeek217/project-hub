@@ -51,7 +51,7 @@ Hub opens on the **Inbox**, which lists what needs you across projects and opens
 
 Agents bring you two kinds of request. A **question** has options, the one the agent suggests and what happens if you don't answer. A **check** says what changed, how to test it and what you should see. Approve it, or send it back and Hub files a bug for it. You have five seconds to undo either. Mark an issue **I check this myself** and no agent can close it.
 
-Choose **how much you check**, for all projects, one project or one of its epics. In **Hands-on** agents send you a plan before they start, and you check everything. **Checkpoints** is what you get if you change nothing: finished work comes to you. In **Delegated** a coordinating agent checks what the others finish, and Hub picks some of it for you to look at. See [how much you check](GUIDE.md#how-much-you-check).
+Choose **how much you check**, for all projects, one project or one of its epics. In **Hands-on** agents send you a plan before they start, and you check everything. **Checkpoints** is what you get if you change nothing: finished work comes to you, or first to the coordinator you chose. In **Delegated** a coordinating agent checks what the others finish, and Hub picks some of it for you to look at. See [how much you check](GUIDE.md#how-much-you-check).
 
 What agents report waits under **New bugs and ideas**, and nobody works on it before it's accepted. A coordinating agent sorts it first and says why, so an idea reaches you only when one passes it on. Hands-on leaves every answer to you. In Checkpoints it drops what isn't needed, and in Delegated it also decides what gets done, but for ideas. A bug you report yourself it puts with the work it belongs to, in Checkpoints too.
 

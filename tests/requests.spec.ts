@@ -417,7 +417,7 @@ test("a superseded check says so and keeps the note (B60)", async ({ page }) => 
   const first = d.p;
   d.deliver(sweep, 1, { note: "Ready, with the fix" });
   const second = d.p;
-  d.act({ type: "close", id: sweep }, 2, "Coordinator");
+  d.act({ type: "close", id: sweep, note: "Heard it" }, 2, "Coordinator");
   const closed = d.p;
   // The write finds the project changed: Builder has sent the work again meanwhile.
   await openDesktop(page, [first, second, closed], [{ stage: 1, reason: "conflict" }]);
@@ -877,7 +877,7 @@ test("Agents says who closed work unchecked, and Show all lists the rest (B60, B
   const small = ["Fix the label", "Fix the typo", "A", "B", "C", "D", "E"].map((t) => d.issue(t));
   for (const [i, id] of small.entries()) {
     d.deliver(id, -200 + i);
-    d.act({ type: "close", id }, -190 + i, "Coordinator");
+    d.act({ type: "close", id, note: "Looked at it" }, -190 + i, "Coordinator");
   }
   // What the owner closed is no news to them, however late.
   for (let i = 1; i <= 9; i++) {
