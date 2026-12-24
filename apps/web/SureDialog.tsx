@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 
 /**
  * Asks the owner before Hub writes something that can't be put back as it was (B133). The focus is
@@ -6,11 +6,14 @@ import { useEffect, useId, useRef } from "react";
  */
 export function SureDialog({
   text,
+  more = [],
   yes,
   no,
   answer,
 }: {
   text: string;
+  /** What comes of it, a paragraph each, where the question alone doesn't say. */
+  more?: readonly ReactNode[];
   yes: string;
   no: string;
   answer: (sure: boolean) => void;
@@ -34,6 +37,7 @@ export function SureDialog({
       role="alertdialog"
       className="sure-dialog"
       aria-labelledby={id}
+      aria-describedby={more.length ? `${id}-more` : undefined}
       onClose={() => say(false)}
       onKeyDown={(e) => {
         // Said at once: the browser tells that it has closed later, and until then the next Escape
@@ -46,6 +50,13 @@ export function SureDialog({
       <p id={id}>
         <bdi>{text}</bdi>
       </p>
+      {more.length > 0 && (
+        <section id={`${id}-more`}>
+          {more.map((said, i) => (
+            <p key={i}>{said}</p>
+          ))}
+        </section>
+      )}
       <div>
         {/* biome-ignore lint/a11y/noAutofocus: a dialog that asks has the focus, on what changes nothing */}
         <button type="button" className="soft" autoFocus onClick={() => say(false)}>

@@ -5,7 +5,13 @@ import { gitStatus } from "../../packages/platform/git";
 
 const result =
   workerData.kind === "scan"
-    ? scan(workerData.root, workerData.exclusions, workerData.linked, workerData.ignored)
+    ? scan(
+        workerData.root,
+        workerData.exclusions,
+        workerData.linked,
+        workerData.ignored,
+        workerData.depth,
+      )
     : workerData.kind === "docs"
       ? indexDocs(workerData.projectId, workerData.locations, {
           synced: workerData.synced,

@@ -498,7 +498,7 @@ Where you find projects, tick up to 25 matches and expand **Sort what you select
 
 **Suggest a title** is in the form for a new bug or idea, and beside the title of the bug when you send work back. It needs **Suggest titles for issues** and a saved key. Here Hub doesn't ask first: pressing it sends what you typed, with the title of the issue or requirement it's about, and nothing goes out before you press. If you go on typing meanwhile, that stays. You can change the suggestion, or take it back with **Undo**.
 
-**Suggest details** is in **New project** and **Edit project**. It needs **Suggest a project's details** and a saved key. Hub shows you everything first: the title, what you've written, the names of your categories and tags, and the start of the project's readme if it has one. The suggestions stand beside the form. **Use this** puts one into its field, **Undo** takes it back, and nothing is saved until you save the project.
+**Suggest details** is in **New project** and **Edit project**. It needs **Suggest a project's details** and a saved key. Hub shows you everything first: the title, what you've written, the names of your categories and tags, and the start of the project's readme if it has one, also for a new project that starts from a folder. The suggestions stand beside the form. **Use this** puts one into its field, **Undo** takes it back, and nothing is saved until you save the project.
 
 Settings shows today's requests and an estimate of what they cost. The provider's bill is what counts, so set a limit there too. It is separate from any chat or coding subscription.
 

@@ -53,6 +53,8 @@ main:has(>.issues-page){max-width:none;padding:0}
 .issue-asked .text-link{font-size:14px}
 dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:1.5;color:#16211d}
 .sure-dialog p{margin:0;white-space:normal;overflow-wrap:anywhere}
+.sure-dialog p:has(+section){font-weight:600}
+.sure-dialog section{display:grid;gap:10px;margin-top:10px;padding:0;font-size:14px;color:#33433f}
 .sure-dialog div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px}
 .issue-none{margin:0;padding:24px 20px;font-size:14px;color:#55625c}
 .issue-loose{margin:0;padding:12px 20px}

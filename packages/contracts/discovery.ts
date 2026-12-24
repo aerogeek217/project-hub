@@ -257,6 +257,8 @@ export const discovery = z.discriminatedUnion("action", [
     action: z.literal("details"),
     /** The project, once there is one. Main reads the start of its readme. */
     projectId: id.optional(),
+    /** The folder the owner chose for a new one, which has a readme as well (B145). */
+    folder: id.optional(),
     title: z.string().trim().min(1).max(160),
     brief: z.string().max(1000),
     nextAction: z.string().max(1000),

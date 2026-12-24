@@ -29,6 +29,7 @@ import {
 } from "../../packages/core/boundaries";
 import { masked } from "../../packages/core/closing";
 import { duplicate } from "../../packages/core/locations";
+import { hadFolder } from "../../packages/core/projectFolder";
 import { titled } from "../../packages/core/pulls";
 import { untouched } from "../../packages/core/untouched";
 import { readPreview } from "../../packages/platform/discovery";
@@ -52,6 +53,8 @@ type Task =
       exclusions?: string[];
       linked?: Set<string>;
       ignored?: Set<string>;
+      /** How many levels below it. Ten without this. */
+      depth?: number;
     }
   | { kind: "status"; location: Location }
   /** Docs from linked folders (B66): one project's index, within the reader's own time budget. */
@@ -108,6 +111,8 @@ export function discoverySession(
   inspect = inspectTask,
   request: typeof fetch = fetch,
   options?: ProviderOptions,
+  /** The folder the owner chose for a new project, by its ID (B145). */
+  chosen: (id: string) => Location | undefined = () => undefined,
 ) {
   const watchFile = options && join(options.profile, "watch-v1.json");
   const getWatches = () => readWatches(watchFile);
@@ -166,8 +171,9 @@ export function discoverySession(
       suggesting = true;
       try {
         if (cmd.action === "title") return await askTitle(cmd, options, p, request);
-        const { title, brief, nextAction, projectId } = cmd;
-        const from = projectId ? store.get(projectId)?.locations : [];
+        const { title, brief, nextAction, projectId, folder } = cmd;
+        const picked = folder ? chosen(folder) : undefined;
+        const from = projectId ? store.get(projectId)?.locations : picked ? [picked] : [];
         if (!from) return { kind: "error", reason: "changed" };
         const { categories, tags } = store.preferences();
         const about = {
@@ -421,6 +427,7 @@ export function discoverySession(
             [
               item.location.path,
               describe(cmd.selection),
+              hadFolder(store.holders(item.location)),
               cmd.selection.cover
                 ? "It gets the cover you chose. Its files stay where they are."
                 : "It gets no cover. Its files stay where they are.",
@@ -469,7 +476,15 @@ export function discoverySession(
             [
               ...rows
                 .slice(0, 12)
-                .map((r) => `${titled(r.title)}: ${describe(r, prefs)}\n${r.location.path}`),
+                .map((r) =>
+                  [
+                    `${titled(r.title)}: ${describe(r, prefs)}`,
+                    r.location.path,
+                    hadFolder(store.holders(r.location)),
+                  ]
+                    .filter(Boolean)
+                    .join("\n"),
+                ),
               ...(rows.length > 12 ? [`And ${rows.length - 12} more that you selected.`] : []),
               "They get no covers, and all files stay where they are.",
             ].join("\n\n"),

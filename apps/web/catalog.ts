@@ -6,6 +6,8 @@ import {
   locationResult,
   type Portfolio,
   type Project,
+  project,
+  type Result,
   result,
   snapshot,
   type WorkResult,
@@ -39,6 +41,11 @@ import {
   planningResult,
 } from "../../packages/contracts/planning";
 import {
+  type ProjectsRequest,
+  type ProjectsResult,
+  projectsResult,
+} from "../../packages/contracts/projects";
+import {
   type GithubKeysRequest,
   githubKeysResult,
   type PullsRequest,
@@ -56,7 +63,7 @@ import { applyLocation } from "../../packages/core/locations";
 import { InvalidPlan, isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
 import { requests } from "../../packages/core/requests";
 import { joined, revisionsOf } from "../../packages/core/since";
-import { applyWork, WorkError } from "../../packages/core/work";
+import { applyWork, WorkError, workspace } from "../../packages/core/work";
 import { demoPicture, demoProjects, demoPulls, samples } from "./fixtures";
 
 declare global {
@@ -84,6 +91,8 @@ const browserData = snapshot.extend({
     .strictObject({ projectId: z.string(), entries: discussionEntry.array().min(1) })
     .array()
     .default([]),
+  /** The projects the owner removed, as they were, the last one first (B145). */
+  away: z.strictObject({ project, at: z.iso.datetime() }).array().default([]),
   /** Whether ideas in Later are kept as such, as the catalog does it once for schema 36 (B65). */
   sorted: z.literal(true).optional(),
 });
@@ -119,6 +128,7 @@ function readDemo(): BrowserData {
     projects: fresh,
     planning: [],
     discussions: [],
+    away: [],
     sorted: true,
   };
 }
@@ -131,13 +141,17 @@ export function demoSettings(input?: Preferences) {
   if (!input) return current;
   const updated = new Map<string, Project>();
   const write = (p: Project) => updated.set(p.id, p);
-  const definitions = configure(current, input, data.projects, write, undefined);
+  const now = (p: Project) => updated.get(p.id) ?? p;
+  // A removed project keeps up with the lists in Settings, so that it fits in when it is back.
+  const all = [...data.projects, ...data.away.map((one) => one.project)];
+  const definitions = configure(current, input, all, write, undefined);
   localStorage.setItem(
     key,
     JSON.stringify({
       ...data,
       definitions,
-      projects: data.projects.map((p) => updated.get(p.id) ?? p),
+      projects: data.projects.map(now),
+      away: data.away.map((one) => ({ ...one, project: now(one.project) })),
     }),
   );
   return definitions;
@@ -165,6 +179,7 @@ export async function discuss(request: DiscussionRequest): Promise<DiscussionRes
       shared: (id, only) =>
         rows().flatMap(({ projectId: home, entries }) =>
           home !== id &&
+          get(home) &&
           (!only || entries[0]?.id === only) &&
           entries.some((e) => e.type === "share" && e.guest.project === id)
             ? [{ home, entries }]
@@ -354,23 +369,41 @@ export async function askPicture(input: PictureRequest): Promise<PictureResult> 
 export async function coverData(id: string, digest: string) {
   return demo ? localStorage.getItem(`hub.cover.${digest}`) : window.portfolio?.cover(id, digest);
 }
-export async function submit(command: Change, jpeg?: string) {
+export async function submit(command: Change, jpeg?: string): Promise<Result> {
   if (!demo) return result.parse(await window.portfolio?.save(command, jpeg));
+  return submitDemo(command, jpeg);
+}
+/** The demo's own, with the folder the project starts from, if it has one. */
+async function submitDemo(command: Change, jpeg?: string, folder?: Location): Promise<Result> {
   const projects = await load();
   try {
     const existing = projects.find((p) => p.id === command.id);
-    const taken = takenPrefixes(projects, command.id);
+    // A removed project keeps its letters.
+    const all = [...projects, ...readDemo().away.map((one) => one.project)];
+    const taken = takenPrefixes(all, command.id);
     const key =
       command.fields.key ??
       existing?.key ??
       suggestPrefix(command.fields.title, (k) => taken.has(k));
     if (taken.has(key)) return { ok: false, reason: "taken" } as const;
-    const project = applyChange(
+    const at = new Date().toISOString();
+    const made = applyChange(
       existing,
       { ...command, fields: { ...command.fields, key } },
       crypto.randomUUID(),
-      new Date().toISOString(),
+      at,
     );
+    const project = folder
+      ? applyLocation(
+          made,
+          {
+            ...{ action: "attach", kind: folder.kind },
+            ...{ projectId: made.id, expectedRevision: made.revision },
+          },
+          folder,
+          at,
+        )
+      : made;
     if (jpeg && project.cover) localStorage.setItem(`hub.cover.${project.cover}`, jpeg);
     writeDemo([project, ...projects.filter((p) => p.id !== project.id)]);
     return { ok: true, project } as const;
@@ -634,4 +667,69 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
   } catch (error) {
     return { kind: "error", reason: error instanceof Conflict ? "changed" : "unsafe" };
   }
+}
+
+/** Whether this window can start a project from a folder and remove one: an older desktop can't. */
+export const wholeProjects = () => demo || !!window.portfolio?.projects;
+/** What the demo gives when a folder is chosen, one after the other. The last one is empty. */
+const demoFolders = ["Desk Lamp", "Orbit Planner", "Workbench"].flatMap(
+  (name) => examples.find(({ title }) => title === name) ?? [],
+);
+let demoChoice = -1;
+/** What only the window does with a whole project (B145). The demo has its own made-up folders. */
+export async function askProjects(input: ProjectsRequest): Promise<ProjectsResult> {
+  if (!demo) return projectsResult.parse(await window.portfolio?.projects?.(input));
+  const { projects, away, ...rest } = readDemo();
+  const keep = (next: Partial<BrowserData>) =>
+    localStorage.setItem(key, JSON.stringify({ ...rest, projects, away, ...next }));
+  function folder(): ProjectsResult {
+    const { location, title, signals } = demoFolders[demoChoice] as Directory;
+    const has = (p: Project) => p.locations.some((l) => duplicate(l, location));
+    const there = projects.filter(has).map(({ id, title }) => ({ id, title }));
+    const gone = away.filter((one) => has(one.project));
+    const holders = there.length
+      ? there
+      : gone.map(({ project: { id, title }, at }) => ({ id, title, removed: at }));
+    return {
+      type: "folder",
+      folder: { id: location.id, path: location.path, title, signals, holders },
+    };
+  }
+  if (input.type === "folder") {
+    demoChoice = (demoChoice + 1) % demoFolders.length;
+    return folder();
+  }
+  if (input.type === "start") {
+    const chosen = demoFolders[demoChoice];
+    if (chosen?.location.id !== input.folder) return { type: "problem", problem: "changed" };
+    const found = folder();
+    if (found.type === "folder" && found.folder.holders.some(({ removed }) => !removed))
+      return found;
+    return { type: "started", result: await submitDemo(input.change, input.jpeg, chosen.location) };
+  }
+  if (input.type === "removed")
+    return {
+      type: "removed",
+      projects: away.map(({ project: p, at }) => ({
+        ...{ id: p.id, title: p.title, at, issues: workspace(p).items.size },
+        ...(p.key ? { key: p.key } : {}),
+        folders: p.locations.map(({ path }) => path),
+      })),
+    };
+  const had = projects.find((p) => p.id === input.projectId);
+  const gone = away.find((one) => one.project.id === input.projectId);
+  if (input.type === "remove") {
+    if (!had) return gone ? { type: "gone" } : { type: "error", reason: "unknown" };
+    // As it is read, so an older demo's sample doesn't lose its first change with it.
+    const project = (await load()).find((p) => p.id === had.id) ?? had;
+    keep({
+      projects: projects.filter((p) => p !== had),
+      away: [{ project, at: new Date().toISOString() }, ...away],
+    });
+    return { type: "gone" };
+  }
+  const back = had ?? gone?.project;
+  if (!back) return { type: "error", reason: "unknown" };
+  if (gone) keep({ projects: [back, ...projects], away: away.filter((one) => one !== gone) });
+  return { type: "back", project: back };
 }

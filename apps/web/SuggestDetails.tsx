@@ -25,11 +25,14 @@ function joined(name: DetailName, now: string, suggested: string) {
  */
 export function SuggestDetails({
   projectId,
+  folder,
   title,
   read,
   write,
 }: {
   projectId?: string | undefined;
+  /** The folder a new project starts from. */
+  folder?: string | undefined;
   title: string;
   read: (name: DetailName) => string;
   write: (name: DetailName, value: string) => void;
@@ -50,6 +53,7 @@ export function SuggestDetails({
     const result = await discover({
       action: "details",
       ...(projectId ? { projectId } : {}),
+      ...(folder ? { folder } : {}),
       title: clip(title.trim(), 160).trim(),
       brief: clip(read("brief").trim(), 1000),
       nextAction: clip(read("nextAction").trim(), 1000),

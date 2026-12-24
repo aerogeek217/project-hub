@@ -223,6 +223,7 @@ import type { InboxRequest, InboxResult } from "./inbox";
 import type { LinksRequest, LinksState } from "./links";
 import { listing, type MoveCommand, moveError } from "./moves";
 import type { PictureRequest, PictureResult } from "./pictures";
+import type { ProjectsRequest, ProjectsResult } from "./projects";
 import type { GithubKeysRequest, GithubKeysResult, PullsRequest, PullsResult } from "./pulls";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
 export const moveResult = z.discriminatedUnion("kind", [
@@ -304,4 +305,9 @@ export interface Portfolio {
    * not a client method. When a link opens, main fires `linkEvent` on the page's window.
    */
   links?(input: LinksRequest): Promise<LinksState>;
+  /**
+   * Starts a project from a folder, takes one out of Hub and puts it back (B145, ADR 0072);
+   * desktop only, not a client method. Takes the ID of a folder that main read, never a path.
+   */
+  projects?(input: ProjectsRequest): Promise<ProjectsResult>;
 }

@@ -341,6 +341,35 @@ export async function preparePlan(
   }
   return { entry: planningEntry.parse(entry), versions };
 }
+/** What stands for an idea that an agent has no part in any more. */
+const gone = "This idea isn't here any more.";
+/**
+ * The journal as agents read it once an idea in it became a project that is out of Hub, or went
+ * into one (B145): that idea reads as a dropped one with nothing in it, and no project is named.
+ * Every entry keeps its place, since the next one is counted from there.
+ */
+export function journalFor(entries: PlanningEntry[], removed: (projectId: string) => boolean) {
+  const hidden = new Set(
+    entries.flatMap(({ action, projectId, into }) => {
+      const at = projectId ?? into?.projectId;
+      return at !== undefined && "ideaId" in action && removed(at) ? [action.ideaId] : [];
+    }),
+  );
+  return entries.map((entry): PlanningEntry => {
+    const { action: a, requestId, expected, at, by } = entry;
+    const ideaId = a.type === "idea" ? requestId : "ideaId" in a ? a.ideaId : undefined;
+    if (ideaId === undefined || !hidden.has(ideaId)) return entry;
+    const said = { requestId, expected, at, ...(by ? { by } : {}) };
+    if (a.type === "idea")
+      return {
+        ...said,
+        action: { type: "idea", title: gone, category: "General", prompt: "", text: gone },
+      };
+    if (a.type === "turn")
+      return { ...said, action: { type: "turn", ideaId, kind: a.kind, text: gone, source: "" } };
+    return { ...said, action: { type: a.type === "back" ? "back" : "drop", ideaId } };
+  });
+}
 export type Move = Command & { action: Extract<Action, { type: "move" }> };
 export const isMove = (cmd: Command): cmd is Move => cmd.action.type === "move";
 /**

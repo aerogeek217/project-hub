@@ -1,5 +1,6 @@
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -41,14 +42,14 @@ import { draftRequest } from "../../packages/contracts/inference";
 import { moveCommand } from "../../packages/contracts/moves";
 import type { PlanningResult } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
-import { Conflict, list } from "../../packages/core";
+import { list } from "../../packages/core";
 import { connectSetup } from "../../packages/core/connect";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
 import { linkSessions } from "../../packages/core/harness";
 import { Gate } from "../../packages/core/inbox";
 import { generate } from "../../packages/core/inference";
 import { linkPort } from "../../packages/core/issueLink";
-import { itemKeys, PrefixTaken } from "../../packages/core/keys";
+import { itemKeys } from "../../packages/core/keys";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
 import { listSince } from "../../packages/core/since";
@@ -68,6 +69,7 @@ import {
   type Caller,
   definitionsReply,
   type Handler,
+  planningReply,
   planReply,
   Sessions,
   workReply,
@@ -86,11 +88,14 @@ import { moveSession } from "./moves";
 import { newsTo } from "./news";
 import { placeDesk } from "./places";
 import { chooseProfile, profileTitle } from "./profile";
+import { projectsDesk, saveReply } from "./projects";
 import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
 import { workflowStore } from "./workflow";
 
 const smoke = process.argv.includes("--smoke");
+/** What a smoke run chooses in place of the system's window: a folder of its own (B145). */
+let smokeFolder: string | undefined;
 // A named profile keeps its data in its own folder (ADR 0045). This must run
 // before the app is ready, and a bad name stops Hub rather than falling back.
 const chosen = chooseProfile(process.argv, process.env);
@@ -473,6 +478,7 @@ app
       readOnly: smoke,
       project: store.get,
       projects: () => list(store).projects,
+      removed: store.isRemoved,
       record: store.recordRemote,
       // Sealed as the AI keys are, and never given to the window (B67).
       keys: githubKeys({
@@ -629,6 +635,7 @@ app
                 return key;
               },
             },
+        (id) => projects.folder(id),
       );
     const scans = new Map<string, ReturnType<typeof makeScanner>>();
     let interacting = false;
@@ -686,7 +693,7 @@ app
     register("planning", (event, ...args) => {
       event.authorize();
       if (args.length) throw Error("Invalid request");
-      return store.planning();
+      return planningReply(event, store);
     });
     register("plan", async (event, ...args): Promise<PlanningResult> => {
       event.authorize();
@@ -723,19 +730,8 @@ app
         (args[1] !== undefined && typeof args[1] !== "string")
       )
         return { ok: false, reason: "invalid" };
-      try {
-        return { ok: true, project: store.save(parsed.data, args[1], agentName(event)) };
-      } catch (error) {
-        return {
-          ok: false,
-          reason:
-            error instanceof Conflict
-              ? "conflict"
-              : error instanceof PrefixTaken
-                ? "taken"
-                : "storage",
-        };
-      }
+      const jpeg = args[1];
+      return saveReply(() => store.save(parsed.data, jpeg, agentName(event)));
     });
     register("cover", (event, ...args) => {
       event.authorize();
@@ -807,6 +803,33 @@ app
       workflow,
       links.opens,
     );
+    // Projects as a whole (B145, ADR 0072): one that starts from a folder, and one that goes out of
+    // Hub or comes back. Renderer only, not a client method, so no agent can do or read any of it.
+    // Access to a removed project ends, and its context pages go at once and not at the next look.
+    const projects = projectsDesk({
+      store,
+      changed: (id, away) => {
+        if (away) agents.leave(id);
+        void context.sync();
+      },
+    });
+    ipcMain.handle("portfolio:projects", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const reply = await projects.answer(args[0], {
+        authorize: () => authorize(event),
+        async choose() {
+          if (smoke) return smokeFolder;
+          const picked = await dialog.showOpenDialog(win, {
+            title: "Choose the project's folder",
+            properties: ["openDirectory", "dontAddToRecent"],
+          });
+          return picked.canceled ? undefined : picked.filePaths[0];
+        },
+      });
+      authorize(event);
+      return reply;
+    });
     coordinator = () => agents.coordinator();
     there = () => agents.there();
     // Remembered desktop apps reconnect at every start until revoked (ADR 0038).
@@ -1811,6 +1834,50 @@ app
             milliseconds: readerBudgetMs,
           }),
         );
+        // Projects as a whole (B145), over their own channel: one starts from a folder, which nothing
+        // changes, goes out of Hub and comes back whole. Meanwhile no agent finds it, and none can
+        // ask for the channel.
+        const garden = join(fixture, "Garden light");
+        mkdirSync(garden);
+        writeFileSync(join(garden, "light.ino"), "void setup() {}");
+        smokeFolder = garden;
+        const page = (body: string) =>
+          win.webContents.executeJavaScript(
+            `(async()=>{const ask=window.portfolio.projects,list=async()=>(await window.portfolio.list()).projects;${body}})()`,
+          ) as Promise<string>;
+        const wholeId = await page(`
+          const start={type:"start",folder:crypto.randomUUID(),change:{version:2,requestId:crypto.randomUUID(),expectedRevision:0,fields:{title:"Garden light"}}}
+          for(const input of [undefined,{type:"folder",path:"/"},{...start,path:"/"},{...start,folder:"/"},{type:"remove"},{type:"erase",projectId:"x"}])if(await ask(input).then(()=>true,()=>false))return "a malformed request was answered"
+          if((await ask(start)).problem!=="changed")return "a folder nobody chose was taken"
+          const {folder}=await ask({type:"folder"})
+          if(folder?.title!=="Garden light"||folder.signals.join()!=="Arduino"||folder.holders.length)return "what Hub read is wrong"
+          const {result}=await ask({...start,folder:folder.id})
+          if(!result?.ok||result.project.locations[0]?.path!==folder.path)return "it didn't start with its folder"
+          const p=result.project,again=await ask({type:"folder"})
+          if(again.folder?.holders[0]?.id!==p.id)return "it doesn't say who has the folder"
+          if((await ask({type:"remove",projectId:p.id})).type!=="gone"||(await list()).some(q=>q.id===p.id))return "it still shows"
+          const {projects}=await ask({type:"removed"})
+          return projects.length===1&&projects[0].folders[0]===folder.path?p.id:"the list of removed projects is wrong"`);
+        const seeker = await agents.open({ type: "session", name: "Smoke seeker" });
+        const seeks = from(seeker.secret);
+        const wholeAnswers = [
+          await seeks("projects", {}),
+          await seeks("project", { projectId: wholeId }),
+          await seeks("list", { projectId: wholeId }),
+          await seeks("desktop", { method: "projects", input: { type: "removed" } }),
+        ];
+        agents.close(seeker.id);
+        const wholeBack = await page(`
+          const {type,project}=await ask({type:"putBack",projectId:${JSON.stringify(wholeId)}})
+          return type==="back"&&project.revision===2&&(await list()).some(q=>q.id===project.id)&&!(await ask({type:"removed"})).projects.length?"back":"it isn't back"`);
+        if (
+          !store.get(wholeId) ||
+          wholeBack !== "back" ||
+          wholeAnswers.slice(1).some(({ ok }) => ok) ||
+          /Garden/.test(JSON.stringify(wholeAnswers)) ||
+          readdirSync(garden).join() !== "light.ino"
+        )
+          throw Error(`Projects smoke failed: ${wholeId}, ${wholeBack}`);
         // Windows always has a vault; macOS has one unless the Keychain is unavailable.
         const roundTrip = async () =>
           !!vault &&

@@ -87,6 +87,13 @@ import { checkRow } from "../../packages/core/issuesBoard";
 import { knownKeys } from "../../packages/core/keyText";
 import { amount } from "../../packages/core/now";
 import {
+  backWords,
+  leavesBehind,
+  notBack,
+  notRemoved,
+  removedWords,
+} from "../../packages/core/projectRemoval";
+import {
   type ReportKind,
   type SavedReport,
   savedAs,
@@ -99,8 +106,17 @@ import { newsIn } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
 import { nameOf, triageId } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
-import { demo, load, loadPlanning, storePlan, unreadProjects } from "./catalog";
+import {
+  askProjects,
+  demo,
+  load,
+  loadPlanning,
+  storePlan,
+  unreadProjects,
+  wholeProjects,
+} from "./catalog";
 import { Editor } from "./Editor";
+import { RemovedProjects, RemoveProject, useRemoved } from "./RemovedProjects";
 
 /** Catalog definitions, harness sessions, the owner's answers and the way to GitHub's settings. */
 function Providers({
@@ -200,7 +216,10 @@ function App() {
   const [planning, showPlanning] = useState<{ id?: string }>();
   const [discovering, showDiscovery] = useState<boolean | string>(false);
   const [queue, showQueue] = useState(false);
-  const { choice, choose, only, showAll } = useChoice(projects);
+  /** The projects the owner took out of Hub, and whether their list is open (B145). */
+  const removed = useRemoved(projects);
+  const [removing, showRemoved] = useState(false);
+  const { choice, choose, only, without, showAll } = useChoice(projects);
   /** The project whose page is open, or whose Details led here, whatever is chosen (B134). */
   const about = projects?.find((p) => p.id === projectOf(page));
   const alone = useMemo(() => about && new Set([about.id]), [about?.id]);
@@ -400,6 +419,39 @@ function App() {
     },
     restart: start,
   });
+  /** Puts a removed project back (B145), and says so in the bar, or gives what to say when Hub couldn't. */
+  async function putBack(id: string, title: string) {
+    const reply = await askProjects({ type: "putBack", projectId: id }).catch(() => undefined);
+    if (reply?.type !== "back") return notBack(title);
+    const p = reply.project;
+    adopt([p, ...latest.current.filter((one) => one.id !== p.id)]);
+    cards.made(p, choice);
+    answers.say({ id: `removed:${p.id}`, projectId: p.id, text: backWords(p) });
+    return undefined;
+  }
+  /**
+   * Takes a project out of Hub, which the owner was asked about (B145). What they answered here and
+   * still waits is saved first, so that none of it is lost.
+   */
+  async function takeOut(p: Project) {
+    const line = { id: `removed:${p.id}`, projectId: p.id };
+    await answers.saveNow();
+    const asked = askProjects({ type: "remove", projectId: p.id }).then(
+      (reply) => reply.type === "gone",
+      () => false,
+    );
+    answers.waitFor(asked);
+    if (!(await asked)) return answers.say({ ...line, text: notRemoved(p) });
+    const chosenAgain = without(p.id);
+    adopt(latest.current.filter((one) => one.id !== p.id));
+    nav.open("portfolio");
+    const undo = async () => {
+      const failed = await putBack(p.id, p.title);
+      if (failed) answers.say({ ...line, text: failed, undo: () => void undo() });
+      else chosenAgain();
+    };
+    answers.say({ ...line, text: removedWords(p), undo: () => void undo() });
+  }
   /**
    * One of the owner's writes to the journal of ideas (B65). Agents write there too, so what it
    * leaves is what the window shows from then on, also when it was refused.
@@ -493,13 +545,14 @@ function App() {
   );
   // Ctrl+K opens the palette, / focuses the search on Projects or else opens the palette, and
   // Escape goes Back (ADR 0031, B58).
-  const keys = useRef({ nav, page, editing, queue, planning, discovering });
-  keys.current = { nav, page, editing, queue, planning, discovering };
+  const lists = queue || removing;
+  const keys = useRef({ nav, page, editing, lists, planning, discovering });
+  keys.current = { nav, page, editing, lists, planning, discovering };
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       const k = keys.current;
       if (e.isComposing || document.querySelector("dialog[open]")) return;
-      if (k.editing || k.queue || k.planning || k.discovering) return;
+      if (k.editing || k.lists || k.planning || k.discovering) return;
       const target = e.target as HTMLElement | null;
       const typing = !!target?.closest?.("input, textarea, select, [contenteditable=true]");
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -630,6 +683,15 @@ function App() {
           also: "discover import",
           run: () => showDiscovery(true),
         },
+        ...(removed.length
+          ? [
+              {
+                label: "Removed projects",
+                also: "put back restore deleted",
+                run: () => showRemoved(true),
+              },
+            ]
+          : []),
         ...(entries ? [{ label: "Workflows", run: () => showPlanning({}) }] : []),
         ...(projects.length
           ? [
@@ -740,6 +802,15 @@ function App() {
                 openProposal={(id) => openInbox(triageId(current, id))}
                 edit={() => setEditing("current")}
                 update={put}
+                removal={
+                  wholeProjects() && (
+                    <RemoveProject
+                      project={current}
+                      leaves={leavesBehind(current, everyone, activity.state.grants)}
+                      remove={() => void takeOut(current)}
+                    />
+                  )
+                }
               />
             </Changes.Provider>
           ) : (
@@ -934,6 +1005,7 @@ function App() {
             openIdea={openIdea}
             newProject={() => setEditing("new")}
             find={() => showDiscovery(true)}
+            removed={removed.length ? () => showRemoved(true) : undefined}
             put={put}
           />
         )}
@@ -1078,6 +1150,13 @@ function App() {
           refresh={adopt}
         />
       )}
+      {removing && (
+        <RemovedProjects
+          rows={removed}
+          putBack={(id) => putBack(id, removed.find((one) => one.id === id)?.title ?? "")}
+          close={() => showRemoved(false)}
+        />
+      )}
       {suggestMove && (
         <MoveDialog project={suggestMove} close={() => suggest(undefined)} update={put} />
       )}
@@ -1104,6 +1183,19 @@ function App() {
             );
             if (editing === "new") cards.made(p, choice);
             setEditing(false);
+          }}
+          openProject={(id) => {
+            setEditing(false);
+            setFromSession(undefined);
+            openProject({ id });
+          }}
+          putBack={async (id, title) => {
+            const failed = await putBack(id, title);
+            if (failed) return failed;
+            setEditing(false);
+            setFromSession(undefined);
+            openProject({ id });
+            return undefined;
           }}
         />
       )}

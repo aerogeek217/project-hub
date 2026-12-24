@@ -68,6 +68,7 @@ test("review ignores instruction text and links, ranks images and imports only t
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { discoverySession } from "../apps/desktop/discovery";
+import type { Location } from "../packages/contracts/locations";
 import { cached } from "../packages/core/discovery";
 import { gitStatus } from "../packages/platform/git";
 import { inspectLocation } from "../packages/platform/locations";
@@ -841,6 +842,8 @@ test("a project's details are suggested from its form and its readme, once the o
   const asked: string[] = [];
   const sent: string[] = [];
   let yes = true;
+  /** The folder chosen for a new project. */
+  let picked: Location | undefined;
   let reply: unknown = {
     brief: "A synth\nyou can **pocket**.",
     nextAction: "Order the board",
@@ -873,6 +876,7 @@ test("a project's details are suggested from its form and its readme, once the o
         decrypt: async (bytes) => Buffer.from(bytes).reverse().toString(),
       },
     },
+    (id) => (id === picked?.id ? picked : undefined),
   );
   const form = { title: "Pocket Synth", brief: "", nextAction: "" };
   const details = (more: object = {}) => call({ action: "details", ...form, ...more }, p);
@@ -924,6 +928,12 @@ test("a project's details are suggested from its form and its readme, once the o
       details: { brief: "A synth.", nextAction: "", categories: [], tags: [] },
     });
     expect(JSON.parse(sent[1] ?? "").readme).toBe("");
+    // A new project that starts from a folder has the readme in there, unless they chose another since.
+    picked = await inspectLocation(root, "folder");
+    await details({ folder: picked.id });
+    await details({ folder: crypto.randomUUID() });
+    const readmes = sent.splice(2).map((one) => JSON.parse(one).readme);
+    expect(readmes).toEqual([expect.stringContaining("Fits a pocket."), ""]);
     reply = ["A synth."];
     expect(await details()).toEqual({ kind: "error", reason: "provider" });
     expect(await details({ projectId: crypto.randomUUID() })).toEqual({

@@ -244,6 +244,40 @@ test("unlinking or linking another repository ends the permission for good", asy
   }
 });
 
+test("a removed project keeps its permission for when it's put back, and reads nothing until then (B145)", async () => {
+  const [one, two] = [bench(), bench()];
+  const d = desk([one, two]);
+  const [away, here] = [one.state.p, two.state.p];
+  const removed = new Set<string>();
+  const source = d.start({
+    project: (id: string) =>
+      removed.has(id) ? undefined : [one, two].find(({ state }) => state.p.id === id)?.state.p,
+    projects: () => [one.state.p, two.state.p].filter((p) => !removed.has(p.id)),
+    removed: (id: string) => removed.has(id),
+  });
+  const ask = d.asker(source);
+  const itemIds = [one.file()];
+  for (const { id } of [away, here])
+    expect(await ask({ type: "allow", projectId: id }, yes)).toMatchObject({ access: "on" });
+  await ask({ type: "check", projectId: away.id, itemIds });
+  const before = d.saved().projects[away.id];
+  expect(before).toBeTruthy();
+  removed.add(away.id);
+  source.tidy();
+  // A write for another project looks at all of them, and leaves this one alone.
+  await ask({ type: "check", projectId: here.id, itemIds: [two.file()], refresh: true });
+  expect(d.saved().projects[away.id]).toEqual(before);
+  await expect(
+    ask({ type: "check", projectId: away.id, itemIds, refresh: true }),
+  ).rejects.toThrow();
+  expect(d.hub.calls).toEqual([]);
+  removed.clear();
+  expect(await ask({ type: "status", projectId: away.id, itemIds })).toMatchObject({
+    access: "on",
+    rows: [{ number: 41 }],
+  });
+});
+
 test("a link that went and came back unseen is a new link", async () => {
   for (const away of [null, "demo/other"]) {
     const { one, status } = await allowed();
