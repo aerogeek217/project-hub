@@ -399,7 +399,7 @@ test("a review is returned for corrections or accepted in one step (B73)", async
 
   // Sent back with a reason: Doing again, nobody holds it, and it says so.
   await d.getByLabel("Note").fill("The left channel is silent");
-  await press("Send back");
+  await press("Send back to fix");
   await expect(stage).toHaveValue("Doing");
   await expect(inspector).toContainText("You sent this back, and");
   await expect(inspector).toContainText("The left channel is silent");
@@ -1127,7 +1127,7 @@ test("desktop settings manage watch scope and provider permissions with a synthe
   page,
 }) => {
   const { defaults } = await import("../packages/contracts/preferences");
-  const { initialAI } = await import("../apps/desktop/housekeeping");
+  const { initialAI } = await import("../packages/contracts/discovery");
   await page.addInitScript(
     ({ prefs, ai }) => {
       const stored = { OpenAI: false, Claude: false };
@@ -1198,9 +1198,12 @@ test("desktop settings manage watch scope and provider permissions with a synthe
   await expect(page.getByLabel("Use AI")).not.toBeChecked();
   await page.getByLabel("Use AI").check();
   await page.getByLabel("Suggest covers").uncheck();
+  await expect(page.getByLabel("Suggest titles for issues")).not.toBeChecked();
+  await page.getByLabel("Suggest titles for issues").check();
   await page.getByLabel("Provider to start with").selectOption("Claude");
   await click("Save settings");
   await expect(page.getByText("The settings are saved.")).toBeVisible();
+  await expect(page.getByLabel("Suggest titles for issues")).toBeChecked();
   const claude = page.locator(".providers article").last();
   await claude.getByText("Save the key I copied").click();
   await expect(claude.getByText("Your key is saved")).toBeVisible();
@@ -3208,7 +3211,7 @@ test("notes dropped in the context folder wait on the Inbox as unverified handof
   await expect(
     page
       .getByRole("status")
-      .filter({ hasText: "You accepted the note. Its file is in the folder “done” now." }),
+      .filter({ hasText: "The note is an issue now. Its file is in the folder “done”." }),
   ).toBeVisible();
   await expect(row(page, "ideas.md")).toHaveCount(0);
   // The next one is open already.

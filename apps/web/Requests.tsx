@@ -85,6 +85,7 @@ import { AnswerFirst, AsksOf, Needed, toQuestion, useOwnerAsks } from "./OwnerAs
 import { BugPictures, FoldedPictures } from "./Pictures";
 import { useOpenPulls } from "./Pulls";
 import { Named, Parts, Said } from "./Said";
+import { SuggestTitle } from "./SuggestTitle";
 import { age, ago } from "./time";
 import { useStands } from "./useNow";
 import { NextStep } from "./WhatNext";
@@ -854,6 +855,13 @@ export function VerifyAnswer({
               onChange={(e) => update({ bug: e.target.value })}
             />
           </label>
+          <SuggestTitle
+            of="bug"
+            text={draft.wrong ?? ""}
+            about={item.title}
+            value={draft.bug}
+            take={(title) => update({ bug: title })}
+          />
           {returned && <NextStep next={returned} id={`${id}-back`} />}
           <div className="actions" ref={form}>
             <button

@@ -73,7 +73,7 @@ Track issues, dependencies, and who works on and checks each one. Keep decisions
 - **Agents one after another.** [Running work with agents](GUIDE.md#running-work-with-agents) says how a coordinator keeps your list in order and how an optional runner takes the next issue. It's all off until you choose it.
 - **Git** shows the configured remote and local changes. Compare the tracked branch with GitHub on demand, including private repositories with an optional read-only token.
 - **Shortcuts** open an application you choose, a program on Windows or an app on macOS, optionally with one linked folder. Every launch requires confirmation.
-- **Optional AI** can suggest categories, group related projects with tags or design a cover pattern using OpenAI or Claude. Each paid request requires approval. See [data shared and API key handling](GUIDE.md#optional-ai-for-housekeeping).
+- **Optional AI** can suggest titles for issues and categories, group related projects with tags or design a cover pattern using OpenAI or Claude. It is off at first, and each paid request requires approval, except that pressing **Suggest a title** is enough. See [data shared and API key handling](GUIDE.md#optional-ai-for-housekeeping).
 
 <details>
 <summary>See provider permissions and daily limits</summary>

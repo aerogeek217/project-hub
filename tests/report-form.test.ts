@@ -22,6 +22,7 @@ import {
   toFit,
   toldWith,
   tooLong,
+  typedText,
   undoReport,
   within,
 } from "../packages/core/report";
@@ -100,6 +101,26 @@ function page(kind: "bug" | "idea" = "bug", d = new FormDesk(at)) {
   }
   return { d, form, add, read, sends, stored, sent, replies, save, filled };
 }
+
+test("under a title of its own all the owner typed is in the description (B146)", () => {
+  const what = "It hums.\nOnly at night.";
+  expect(reported("bug", text({ what, title: " The lamp hums at night " }))).toEqual({
+    title: "The lamp hums at night",
+    description: `What goes wrong\n${what}`,
+  });
+  expect(reported("idea", text({ what, more: "Soon.", title: "Quiet lamp" }))).toEqual({
+    title: "Quiet lamp",
+    description: `${what}\n\nSoon.`,
+  });
+  // An empty one leaves it to the first line again.
+  expect(reported("idea", text({ what, title: " " }))).toEqual({
+    title: "It hums.",
+    description: "Only at night.",
+  });
+  expect(typedText("bug", text({ what, steps: " Wait. ", more: "Not in a bug" }))).toBe(
+    `${what}\n\nWait.`,
+  );
+});
 
 test("the first line is the title, and nothing the owner typed is lost (B64)", () => {
   expect(titleOf("\n\n  The app closes  \nIt was open for an hour.")).toEqual({

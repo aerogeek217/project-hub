@@ -16,6 +16,7 @@ import {
   view,
 } from "./fixtures/nav";
 import { chunk } from "./fixtures/pictures";
+import { suggestsTitles } from "./fixtures/titles";
 
 /* The form where the owner reports a bug or adds an idea (H37, B64). A stubbed desktop answers by
    the rules every write follows. Projects are synthetic, and every picture is made here. */
@@ -970,9 +971,84 @@ test("Undo keeps its line and the next bug's, and never drops what others went o
     d.decide(bug ?? "", { outcome: "accept", note: "It sticks here too" }, 2);
   });
   await button(bar(page), "Undo").click();
-  await expect(bar(page)).toContainText("SY-2 stays, because Coordinator accepted it meanwhile.");
+  await expect(bar(page)).toContainText(
+    "SY-2 stays, because Coordinator added it to the plan meanwhile.",
+  );
   await expect(button(bar(page), "Undo")).toHaveCount(0);
   await expect(button(bar(page), "Open SY-2")).toBeVisible();
+});
+
+test("a title is suggested for a bug, and stays the owner's to change or take back (B146)", async ({
+  page,
+}) => {
+  const d = await desk();
+  await open(page, d);
+  await openProject(page);
+  const suggest = button(form(page), "Suggest a title");
+  // Without an AI model to ask there is no such button.
+  await start(page);
+  await expect(what(page)).toBeFocused();
+  await expect(suggest).toHaveCount(0);
+  await save(page, "Cancel");
+  const title = { kind: "title", title: "The lamp hums at night" };
+  const ai = await suggestsTitles(page, [
+    title,
+    title,
+    { kind: "error", reason: "quota" },
+    { kind: "title", title: "Night hum" },
+  ]);
+  await start(page);
+  const line = form(page).locator(".suggest [role=status]");
+  await expect(suggest).toHaveAccessibleDescription("Sends this text to Claude.");
+  await expect(suggest).toHaveAttribute("aria-disabled", "true");
+  await suggest.click({ force: true });
+  await what(page).fill("It hums.\nOnly at night.");
+  await box(page, "What should happen instead? (optional)").fill("Quiet.");
+  await shots(page, "suggest");
+  expect(ai.asked).toEqual([]);
+  await suggest.click();
+  await expect(line).toHaveText("Asking Claude…");
+  await expect
+    .poll(() => ai.asked)
+    .toEqual([{ action: "title", of: "bug", text: "It hums.\nOnly at night.\n\nQuiet." }]);
+  await expect(box(page, "Title")).toHaveCount(0);
+  ai.answer();
+  await expect(line).toHaveText("Suggested by Claude.");
+  await expect(box(page, "Title")).toHaveValue("The lamp hums at night");
+  await expect(what(page)).toHaveAccessibleDescription("All of this goes into the description.");
+  await shots(page, "suggested");
+  // Undo leaves the title to the first line again.
+  await button(form(page), "Undo").click();
+  await expect(box(page, "Title")).toHaveCount(0);
+  await expect(what(page)).toHaveAccessibleDescription("The first line becomes the title.");
+  // What they typed since they pressed stays, and the line says what the suggestion was.
+  await suggest.click();
+  await expect.poll(() => ai.asked.length).toBe(2);
+  ai.answer();
+  await box(page, "Title").fill("Hum");
+  await expect(button(form(page), "Undo")).toHaveCount(0);
+  await suggest.click();
+  await expect.poll(() => ai.asked.length).toBe(3);
+  ai.answer();
+  await expect(line).toHaveText(/^Hub has reached your limit for today\./);
+  await suggest.click();
+  await expect.poll(() => ai.asked.length).toBe(4);
+  await box(page, "Title").fill("Hum at night");
+  ai.answer();
+  await expect(line).toHaveText(
+    "You typed a title meanwhile, so it stays. Claude's was “Night hum”.",
+  );
+  await expect(box(page, "Title")).toHaveValue("Hum at night");
+  await save(page);
+  await expect(bar(page)).toContainText("SY-1");
+  expect(d.sent).toMatchObject([
+    {
+      fields: {
+        title: "Hum at night",
+        description: "What goes wrong\nIt hums.\nOnly at night.\n\nWhat should happen\nQuiet.",
+      },
+    },
+  ]);
 });
 
 test("an idea is kept under Ideas, from the form and from the add box (B64, B132)", async ({
@@ -1017,7 +1093,7 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
   await everyIssue(page);
   const row = (name: string) => view(page).getByRole("row").filter({ hasText: name });
   await expect(row("A second voice")).toContainText("Kept for later");
-  await expect(row("Tape echo")).toContainText("Dropped");
+  await expect(row("Tape echo")).toContainText("Won't do");
 });
 
 test("the palette reports for the open project, and asks for one when none is open (B64)", async ({

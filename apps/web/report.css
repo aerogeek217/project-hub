@@ -5,6 +5,7 @@
 .report-dialog .levels-body [aria-invalid]{border-color:#a8442f}
 .report-dialog .hint{font-size:12.5px;line-height:1.5;color:#53635e}
 .report-dialog .levels-body>div>.hint{margin-top:4px}
+.report-dialog :is(.report-title,.suggest){margin-top:12px}
 .report-dialog input[hidden]{display:none}
 /* A box to tick beside its words, and what that means under them. */
 .report-dialog .report-first{display:flex;align-items:center;gap:9px;justify-self:start;font-size:13.5px;color:#22332f;cursor:pointer}

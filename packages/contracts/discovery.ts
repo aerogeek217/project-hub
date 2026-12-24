@@ -125,6 +125,8 @@ export const aiSettings = z.strictObject({
   categories: z.boolean(),
   tags: z.boolean(),
   covers: z.boolean(),
+  /** Titles for what the owner types (B146). Settings saved before this was there have it off. */
+  titles: z.boolean().default(false),
   preferred: provider,
   OpenAI: model,
   Claude: model,
@@ -132,6 +134,21 @@ export const aiSettings = z.strictObject({
   attempts: z.int().min(0).max(100),
 });
 export type AISettings = z.infer<typeof aiSettings>;
+/** How the AI settings start: off, with prices the owner has to check. */
+export function initialAI(): AISettings {
+  return {
+    enabled: false,
+    categories: true,
+    tags: true,
+    covers: true,
+    titles: false,
+    preferred: "OpenAI",
+    OpenAI: { model: "gpt-4.1-mini", input: 0.4, output: 1.6 },
+    Claude: { model: "claude-sonnet-4-6", input: 3, output: 15 },
+    dailyCents: 50,
+    attempts: 10,
+  };
+}
 export const usage = z.strictObject({
   day: z.iso.date(),
   count: z.int().nonnegative(),
@@ -153,6 +170,14 @@ export const design = z.strictObject({
   shape: z.enum(["orbit", "grid", "wave"]),
 });
 export const category = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 &-]{0,39}$/);
+/** What a model suggests as a title: one line, with nothing in it that doesn't show. */
+export const suggestedTitle = z
+  .string()
+  .min(1)
+  .max(160)
+  .regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u);
+/** The most text a window hands over for a title, in characters. */
+export const titleText = 8000;
 const target = { projectId: z.string().min(1), revision: z.int().positive() };
 const watchFields = {
   enabled: z.boolean(),
@@ -209,6 +234,13 @@ export const discovery = z.discriminatedUnion("action", [
     ids: id.array().min(1).max(25),
   }),
   z.strictObject({ action: z.literal("design"), provider, ...target }),
+  /** The owner pressed "Suggest a title". `about` is the title of the issue the text is about. */
+  z.strictObject({
+    action: z.literal("title"),
+    of: z.enum(["bug", "idea"]),
+    text: z.string().trim().min(1).max(titleText),
+    about: z.string().trim().min(1).max(160).optional(),
+  }),
   z.strictObject({ action: z.literal("discard") }),
   z.strictObject({
     action: z.literal("image"),

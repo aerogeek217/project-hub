@@ -19,6 +19,7 @@ import {
   status,
   view,
 } from "./fixtures/nav";
+import { suggestsTitles } from "./fixtures/titles";
 
 /* The owner's questions and checks (B60): the demo's samples, or a stubbed desktop. Synthetic data only. */
 const at = new Date(2026, 11, 21, 12);
@@ -289,6 +290,50 @@ test("the owner fails a Verify: the work goes back and a bug is filed (B60)", as
   expect(await verdicts(page, "failed")).toBe(1);
   await bar(page).getByRole("button", { name: "Open the bug" }).click();
   await expect(issue(page).locator(".panel-head .key")).toHaveText("MP-3");
+});
+
+test("a title is suggested for the bug when work goes back (B146)", async ({ page }) => {
+  const d = await desk();
+  d.deliver(d.issue("Filter sweep"), -30, { note: "Sweep is smooth" });
+  await openDesktop(page, [d.p], [], [], []);
+  const ai = await suggestsTitles(page, [
+    { kind: "title", title: "The sweep clicks in fast songs" },
+    { kind: "error", reason: "provider" },
+  ]);
+  await openRow(page, /Check.*Filter sweep/s);
+  await button(page, "Send back to fix…").click();
+  const bug = details(page).getByLabel("Title of the bug");
+  await details(page).getByLabel("What went wrong").fill("It clicks.\nOnly in fast songs.");
+  await expect(bug).toHaveValue("It clicks.");
+  await button(page, "Suggest a title").click();
+  // It says what the text is about, so the title can too.
+  await expect
+    .poll(() => ai.asked)
+    .toEqual([
+      {
+        action: "title",
+        of: "bug",
+        text: "It clicks.\nOnly in fast songs.",
+        about: "Filter sweep",
+      },
+    ]);
+  ai.answer();
+  await expect(bug).toHaveValue("The sweep clicks in fast songs");
+  await page.screenshot({ path: "test-results/request-title.png" });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await button(page, "Undo").scrollIntoViewIfNeeded();
+  await fits(page, 360);
+  await page.screenshot({ path: "test-results/request-title-360.png" });
+  await button(page, "Undo").click();
+  await expect(bug).toHaveValue("It clicks.");
+  // When nothing comes back, their own title stays.
+  await button(page, "Suggest a title").click();
+  await expect.poll(() => ai.asked.length).toBe(2);
+  ai.answer();
+  await expect(details(page).locator(".suggest [role=status]")).toHaveText(
+    "Claude gave no title that Hub can use. Try again, or write one yourself.",
+  );
+  await expect(bug).toHaveValue("It clicks.");
 });
 
 test("Pass with follow-ups adds them (B60)", async ({ page }) => {
@@ -616,7 +661,7 @@ test("a coordinator's review is only worth a look, and isn't counted (B60)", asy
     /Check by an agent.*Builder, 3 h ago, with Coordinator/s,
   );
   await expect(onItem(page).locator("[data-tone=wait]")).toHaveCount(0);
-  for (const name of ["Send back", "Approve and close"]) {
+  for (const name of ["Send back to fix", "Approve and close"]) {
     await expect(issue(page).getByRole("button", { name, exact: true })).toHaveCount(1);
     await expect(issue(page).getByRole("button", { name, exact: true })).toBeVisible();
   }

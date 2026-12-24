@@ -7,7 +7,7 @@ import {
   fixWords,
   withMoreWords,
 } from "../../packages/core/answerNames";
-import type { Draft } from "../../packages/core/answers";
+import { cleaned, type Draft } from "../../packages/core/answers";
 import {
   type Check,
   concernSentence,
@@ -82,6 +82,7 @@ import {
   useGive,
 } from "./Requests";
 import { Parts, Said } from "./Said";
+import { SuggestTitle } from "./SuggestTitle";
 import { useNow } from "./useNow";
 import { NextStep, whatId } from "./WhatNext";
 
@@ -462,6 +463,13 @@ export function WholeCheck({
                   onChange={(e) => update({ bug: e.target.value })}
                 />
               </label>
+              <SuggestTitle
+                of="bug"
+                text={cleaned(draft.wrong ?? "") || failTitle(project, current, draft)}
+                about={first?.record.title}
+                value={draft.bug}
+                take={(title) => update({ bug: title })}
+              />
               {maybe.length > 0 && (
                 <fieldset className="whole-back">
                   <legend>What goes back</legend>

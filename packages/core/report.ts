@@ -30,6 +30,8 @@ export type ReportText = {
   more: string;
   /** "This is a priority". */
   first: boolean;
+  /** A title of its own, once one was suggested (B146). Without it the first line is the title. */
+  title?: string | undefined;
   /**
    * Only for an idea that belongs to no project yet (B65): its category, the question it begins
    * with, and the earlier idea both were taken from.
@@ -71,8 +73,10 @@ export function reported(
   free = false,
 ): { title: string; description: string } {
   const what = text.what.trim();
-  const { title, cut } = titleOf(what);
-  const rest = cut ? what : what.slice(title.length).trim();
+  const own = text.title?.trim();
+  const { title, cut } = titleOf(own || what);
+  // Under a title of its own, all of what they typed is in the description.
+  const rest = own || cut ? what : what.slice(title.length).trim();
   const parts =
     kind === "idea"
       ? [rest, text.more.trim(), !free && asks(text) && `Opening question: ${asks(text)}`]
@@ -85,6 +89,12 @@ export function reported(
         ).map(([heading, said]) => said && `${heading}\n${said}`);
   return { title, description: parts.filter(Boolean).join("\n\n") };
 }
+/** All the owner typed about it, for a title to be made of (B146). */
+export const typedText = (kind: ReportKind, { what, should, steps, more }: ReportText) =>
+  (kind === "bug" ? [what, should, steps] : [what, more])
+    .map((one) => one.trim())
+    .filter(Boolean)
+    .join("\n\n");
 /** By how many characters the text is longer than Hub can hold. `free` is for an idea in no project. */
 export const tooLong = (kind: ReportKind, text: ReportText, free = false) =>
   Math.max(

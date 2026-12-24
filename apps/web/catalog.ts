@@ -540,6 +540,7 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
       case "testAI":
       case "group":
       case "design":
+      case "title":
       case "watches":
       case "configureWatch":
       case "watch":

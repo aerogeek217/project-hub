@@ -36,6 +36,7 @@ import {
   takesFiles,
   toFit,
   tooLong,
+  typedText,
   within,
 } from "../../packages/core/report";
 import type { Sends } from "../../packages/core/sends";
@@ -45,6 +46,7 @@ import { askPicture, demo, load } from "./catalog";
 import { firstClick } from "./press";
 import { onlySpace } from "./Requests";
 import { Named, Said } from "./Said";
+import { SuggestTitle } from "./SuggestTitle";
 
 /**
  * The form where the owner reports a bug or adds an idea (H37, B64). What is made of it, where it
@@ -370,10 +372,29 @@ export function ReportDialog({
                 <span role="alert">
                   {bug ? "Say what goes wrong first." : "Say what the idea is first."}
                 </span>
+              ) : text.title?.trim() ? (
+                "All of this goes into the description."
               ) : (
                 "The first line becomes the title."
               )}
             </p>
+            {text.title !== undefined && (
+              <label className="report-title">
+                Title
+                <input
+                  maxLength={160}
+                  value={text.title}
+                  placeholder="The first line becomes the title"
+                  onChange={(e) => form.write({ title: e.target.value })}
+                />
+              </label>
+            )}
+            <SuggestTitle
+              of={kind}
+              text={typedText(kind, text)}
+              value={text.title}
+              take={(title) => form.write({ title })}
+            />
           </div>
           {bug ? (
             <>

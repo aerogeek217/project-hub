@@ -34,7 +34,7 @@ import { readPreview } from "../../packages/platform/discovery";
 import { compareTip, github } from "../../packages/platform/github";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import type { openCatalog } from "../../packages/sqlite";
-import { ask, controlAI, type ProviderOptions, saveSetting } from "./housekeeping";
+import { ask, askTitle, controlAI, type ProviderOptions, saveSetting } from "./housekeeping";
 
 type Task =
   | {
@@ -146,10 +146,23 @@ export function discoverySession(
   let expires = 0;
   let busy = false;
   let polling = false;
+  let titling = false;
   return async (input: unknown, p: Prompts): Promise<DiscoveryResult> => {
     const parsed = discovery.safeParse(input);
     if (!parsed.success) return { kind: "error", reason: "invalid" };
     const cmd = parsed.data;
+    if (cmd.action === "title") {
+      // It touches nothing the others do, so it neither waits for a scan nor holds one up.
+      if (titling) return { kind: "error", reason: "changed" };
+      titling = true;
+      try {
+        return await askTitle(cmd, options, p, request);
+      } catch {
+        return { kind: "error", reason: "provider" };
+      } finally {
+        titling = false;
+      }
+    }
     const poll = cmd.action === "poll";
     if (busy || (poll && polling)) return { kind: "error", reason: "changed" };
     if (poll) polling = true;

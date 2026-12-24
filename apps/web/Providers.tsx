@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AIState, Discovery, Provider } from "../../packages/contracts/discovery";
 import { discover } from "./catalog";
+import { aiIs } from "./SuggestTitle";
 
 /** Millionths of a dollar as "0.00" or "0.0123": no more digits than it needs. */
 const dollars = (micros: number) =>
@@ -17,6 +18,7 @@ export function Providers() {
     const result = await discover(cmd);
     if (result.kind === "ai") {
       set(result);
+      aiIs(result);
       mark(false);
       if (cmd.action !== "ai")
         say(
@@ -52,8 +54,9 @@ export function Providers() {
     <fieldset className="workspace-body reading providers" disabled={busy}>
       <h3>AI providers</h3>
       <p>
-        An AI model can help you sort projects and draw covers. Hub asks you each time before it
-        sends anything. You don't need this for your agents.
+        An AI model can help you sort projects, choose covers and find titles for issues. Hub shows
+        you what it sends and asks first. Only for a title, pressing <b>Suggest a title</b> is
+        enough. You don't need this for your agents.
       </p>
       <form
         key={JSON.stringify(s)}
@@ -75,6 +78,7 @@ export function Providers() {
               categories: data.has("categories"),
               tags: data.has("tags"),
               covers: data.has("covers"),
+              titles: data.has("titles"),
               preferred: data.get("preferred") === "Claude" ? "Claude" : "OpenAI",
               attempts: Number(data.get("attempts")),
               dailyCents: Number(data.get("cents")),
@@ -85,7 +89,7 @@ export function Providers() {
         }}
       >
         <div className="actions">
-          {(["enabled", "categories", "tags", "covers"] as const).map((k) => (
+          {(["enabled", "categories", "tags", "covers", "titles"] as const).map((k) => (
             <label key={k} className="gate">
               <input name={k} type="checkbox" defaultChecked={s[k]} />
               {k === "enabled"
@@ -94,7 +98,9 @@ export function Providers() {
                   ? "Suggest categories"
                   : k === "tags"
                     ? "Suggest tags"
-                    : "Suggest covers"}
+                    : k === "covers"
+                      ? "Suggest covers"
+                      : "Suggest titles for issues"}
             </label>
           ))}
         </div>
@@ -205,8 +211,9 @@ export function Providers() {
           {secure
             ? "Hub keeps your keys encrypted for your user account."
             : "This computer can't keep a key safe, so Hub won't save one."}{" "}
-          Without a saved key, you copy the key for each request. Turn off the clipboard's history
-          and sync before you copy one. Testing the connection sends nothing about your projects.
+          Without a saved key, you copy the key for each request, and Hub can't suggest titles. Turn
+          off the clipboard's history and sync before you copy one. Testing the connection sends
+          nothing about your projects.
         </small>
         <footer>
           <small role="status">

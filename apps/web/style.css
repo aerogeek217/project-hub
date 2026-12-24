@@ -33,6 +33,10 @@ p{line-height:1.6}
 .danger:not(:disabled,[aria-disabled=true]):hover{background:#7d300d}
 .soft[aria-label^=Close]{flex:none;width:38px;padding:0}
 button:disabled{opacity:.55;cursor:default}
+/* "Suggest a title", with one line beside it that says what it does and what came of it (B146). */
+.suggest{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:#53635e}
+.suggest .soft[aria-disabled=true]{opacity:.55;cursor:default}
+.suggest>span{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
 dialog{max-height:92dvh}
 :is(dialog,.page) .art{aspect-ratio:2}
 .editor{width:min(550px,94%)}
