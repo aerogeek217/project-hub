@@ -106,7 +106,7 @@ main:has(>.issues-page){max-width:none;padding:0}
 .picture-end .text-link{padding:8px 0}
 
 /* What gets the focus isn't left below the head. */
-@media(min-width:900px){html:has(.issues-head){scroll-padding-top:calc(var(--top) + 112px)}}
+@media(min-width:900px){html:has(.issues-head):not(:has(:is(.topbar,.issues-head) :focus)){scroll-padding-top:calc(var(--top) + 112px)}}
 @media(max-width:899px){
 .issues-head{position:static;padding:12px}
 .issues-body,.big-picture{padding:12px 12px 32px}
