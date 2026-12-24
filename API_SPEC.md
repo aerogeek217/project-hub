@@ -23,9 +23,8 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 | `portfolio.draft(input)` | projectId, expectedRevision, `task` (`resume` or `nextAction`), `model` (`fake` or `anthropic-sim`) and 1 to 4 source IDs. Returns text and simulated usage, or `invalid`, `conflict`, `budget`, `interrupted` or `storage`. Saving it is a separate `save` |
 | `portfolio.usage()` | Simulated cents reserved or used today in UTC |
 | `portfolio.work(input)` | One action on a project's work (see below) |
-| `portfolio.launch(input)` | projectId, expectedRevision and `add` (`local` or `manifest`, locationId, source JSON), `remove` or `run`, by name. A run needs a new native approval. A result that wasn't recorded may still have run |
 | `portfolio.shortcut(input)` | On Windows and macOS: lists, adds with the native picker, removes or opens one by its stored ID. Takes no path and no arguments |
-| `portfolio.discover(command)`, `portfolio.operate(input)` | See Discovery and Operations |
+| `portfolio.discover(command)` | See Discovery |
 | `portfolio.access(input)` | A session or scoped grant, status, revoke (one or all), pause, `setup` for the app, one folder or one run (`reach`), and `workflow`, the owner's own switches. A native prompt copies the secret, and pausing needs none. Returns grants, events, a change counter, the client's path, whether agents are paused and when they were last (ADR 0033), the runs and switches of ADR 0065, and as `crew` what agents said of themselves (B130) |
 | `portfolio.backup()` | Writes a snapshot at a fixed place. Returns whether it worked. Restoring is only in the recovery CLI (README) |
 
@@ -118,11 +117,3 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 | `watch`, `watches`, `configureWatch`, `poll`, `watched`, `unwatch` | Saved roots: adding one asks, a poll gives only a summary, and `watched` opens a new review |
 | `batch`, `group`, `arrange`, `boundary`, `resetBoundaries` | Import 1 to 500 different IDs with status, priority, categories and tags. Group asks a provider about up to 25. Arrange corrects up to 3,000 directories, and undo takes an empty list. The app works out again which can be imported, and takes only those |
 | `ai`, `saveAI`, `storeKey`, `removeKey`, `testAI` | Settings, whether each provider has a key, whether it can be protected, and use in UTC. No reply has a key. The app checks the switch, feature, budget, provider and approval |
-
-## Operations
-
-`portfolio.operate` takes projectId, projectRevision, the operations revision that was read and one action from packages/contracts/operations.ts (ADR 0013).
-
-- `read` returns the project's operations. `register`, `validate`, `activate`, `start`, `advance`, `reconcile` and `cancel` need the current revision, but a cancel may be late and still stop its own run. The window can't supply an approval or an output.
-- `start` takes optional `steps`. `automate` runs a graph, `resume` goes on, and `evaluate` takes the exact digests of a baseline and a candidate.
-- `team` has `open`, `delegate`, `handoff`, `override`, `revoke` and `publish`. The app works out role, project, grant, remaining budget and stage. Publishing returns the project as well. Approvals stay native.

@@ -25,7 +25,7 @@ import { workspace } from "../../packages/core/work";
 
 /** A project's sub-pages, under its one-page overview (B58). */
 export type ProjectView =
-  "work" | "docs" | "discussions" | "history" | "details" | "plan" | "tools" | "release";
+  "work" | "docs" | "discussions" | "history" | "details" | "plan" | "release";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =

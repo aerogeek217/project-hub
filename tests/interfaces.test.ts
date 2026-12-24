@@ -6,11 +6,11 @@ import { buildSync } from "esbuild";
 import { expect, test, vi } from "vitest";
 import { inputs, Sessions } from "../apps/desktop/agents";
 import type { Project } from "../packages/contracts";
-import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
 import { dispatchAction, readyToDispatch, refusalText } from "../packages/core/control";
+import { preview } from "../packages/core/planning";
 import { isAgentTask } from "../packages/core/tiers";
-import { applyWork, leaseMs, reservedBy, sharing, workspace } from "../packages/core/work";
+import { leaseMs, reservedBy, sharing, workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 
@@ -629,38 +629,23 @@ test("an agent splits the issue it holds into tasks and closes them with review 
 test("an agent cannot overwrite the owner's work or add tasks under work the owner took back (B59)", async () => {
   const db = await openCatalog(":memory:");
   try {
-    const p = db.save({
-      version: 2,
-      requestId: crypto.randomUUID(),
-      expectedRevision: 0,
-      fields: { title: "Pocket Synth", key: "PS" },
+    // An idea made into a project saves its work with no request row: a milestone, then Tune.
+    const plan = (requestId: string, expected: number, action: object) =>
+      db.plan({ requestId, expected, action }, undefined);
+    const ideaId = crypto.randomUUID();
+    const said = { title: "Pocket Synth", category: "Audio", prompt: "", text: "Two knobs" };
+    await plan(ideaId, 0, { type: "idea", ...said });
+    const project = { ...preview(db.planning(), ideaId), issues: [{ title: "Tune", lane: "Now" }] };
+    const promoted = await plan(crypto.randomUUID(), 1, {
+      type: "promote",
+      ideaId,
+      draft: project,
     });
+    const p = db.get(promoted.projectId ?? "") as Project;
     const revision = () => db.get(p.id)?.revision ?? 0;
-    // Saved as team publish and plan promotion save work: an entry with no request row.
-    const publish = (action: WorkInput) => {
-      const current = db.get(p.id) as Project;
-      const requestId = crypto.randomUUID();
-      const cmd = workCommand.parse({
-        projectId: p.id,
-        requestId,
-        expectedRevision: current.revision,
-        action,
-      });
-      const ops = db.readOperations(p.id);
-      db.writeOperations(
-        p.id,
-        { ...ops, revision: ops.revision + 1 },
-        ops.revision,
-        applyWork(current, cmd, "desktop-owner", new Date()),
-      );
-      return requestId;
-    };
-    const tune = publish({ type: "create", fields: { kind: "Issue", title: "Tune" } });
-    const doc = publish({
-      type: "document",
-      fields: { kind: "Design", title: "Panel", body: "Two knobs", source: 1 },
-    });
-    const owner = (action: Record<string, unknown>, requestId = crypto.randomUUID()) => {
+    const tune = promoted.children?.at(-1) ?? "";
+    const doc = promoted.children?.[0] ?? "";
+    const owner = (action: Record<string, unknown>, requestId: string = crypto.randomUUID()) => {
       db.work({ projectId: p.id, requestId, expectedRevision: revision(), action }, "owner");
       return requestId;
     };
@@ -714,7 +699,7 @@ test("an agent cannot overwrite the owner's work or add tasks under work the own
     // Take over: Builder makes a task, holds it and lets the issue go; the owner takes the issue.
     const step = crypto.randomUUID();
     const made = task(wire, "Solder", step);
-    expect(made).toMatchObject({ ok: true, key: "PS-3", parent: "PS-2" });
+    expect(made).toMatchObject({ ok: true, key: "PS-4", parent: "PS-3" });
     const under = task(step, "Trim").id as string;
     expect(call("s1", "claim", { id: step, expectedRevision: revision() })).toMatchObject({
       ok: true,

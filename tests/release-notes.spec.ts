@@ -414,9 +414,7 @@ test("a project without requirements has no link to release notes (B68)", async 
   await start(page, [d]);
   await openProject(page, "Synth");
   await projectLinks(page).locator("details.project-more summary").click();
-  await expect(
-    projectLinks(page).getByRole("link", { name: "Tools & runs", exact: true }),
-  ).toBeVisible();
+  await expect(projectLinks(page).getByRole("link", { name: "Plan", exact: true })).toBeVisible();
   await expect(projectLinks(page).getByRole("link", { name: "Release notes" })).toHaveCount(0);
 });
 

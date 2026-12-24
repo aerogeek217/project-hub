@@ -19,7 +19,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 | See all projects, change covers, find paused ones | [All your projects](#all-your-projects) |
 | Link, move or discover folders, or use GitHub | [Link folders](#link-folders-and-repositories), [Move a folder](#move-a-project-folder), [Discover](#discover-projects), [GitHub](#git-and-github) |
 | Change statuses, priorities and stages | [Settings and All work](#settings-and-all-work) |
-| Use AI, checks, tools or drafts | [Optional AI](#optional-ai-for-housekeeping), [Extra tools](#extra-tools) |
+| Use AI or drafts | [Optional AI](#optional-ai-for-housekeeping), [Draft a brief or next action](#draft-a-brief-or-next-action) |
 | Back up, restore, or fix something that went wrong | [Catalog and recovery](#catalog-and-recovery) |
 | Install a build, or work on Hub itself | [Desktop builds](#desktop-builds-and-releases), [Setup](#setup) |
 
@@ -97,7 +97,7 @@ Everything about a project is on one page. At the top are the brief, the next ac
 - **In work** lists what is in progress, who has it, when an agent was last heard from and how many of its tasks are done.
 - **Up next** has the first five things to do. Drag a row or use its arrows to set the order. A link below leads to what is planned for later.
 - **Triage** is described below. **See its ideas in the big picture** leads to [Issues](#the-big-picture).
-- **Links** lead to Docs, All work, Discussions, History, and Details and locations. **More** has Plan, which compares areas, Release notes, and Tools & runs.
+- **Links** lead to Docs, All work, Discussions, History, and Details and locations. **More** has Plan, which compares areas, and Release notes.
 
 **To add something,** type in **Add to** beside the areas and choose **Idea** or **Planned**. It goes into the area you chose. If the project changed elsewhere, your text stays until you choose **Reload work** and add it again. Choose an area or a piece of work to see it in the panel. **Open** with its key shows all of it beside the page, where you can change it.
 
@@ -442,30 +442,9 @@ In Discover, tick up to 25 matches and expand **Optional AI**. Hub sends folder 
 
 Settings shows today's requests and an estimate of what they cost. The provider's bill is what counts, so set a limit there too. It is separate from any chat or coding subscription.
 
-## Extra tools
-
-### Named launches
-
-A named launch checks that certain files are there. In a project's Details, under **Named launches**, choose **Add launch**, a linked folder and the files, one per line. **Review and run** shows what it will do, and history has the result. Exit 0 means that all were found. You can have 64 for a project.
-
-To share them, choose **Import manifest** and paste JSON of up to 32 KiB. The demo can't run them.
-
-```json
-{"schemaVersion":1,"launches":[{"name":"Check docs","adapter":"builtin.check-files","cwd":".","argv":["README.md","LICENSE"]}]}
-```
-
-### Draft a brief or next action
+## Draft a brief or next action
 
 In a project's Details, expand **Draft a brief or next action**. Tick up to four pieces of text it may use, read exactly what would be sent, and choose **Generate draft**. Nothing is really sent: both choices work offline, and the prices are made up, with a limit of 100 cents a day. Saving replaces only that one field.
-
-### Supervised operations
-
-**More → Tools & runs** on a project's page has small tools that run under your eyes. Nothing from outside is ever run.
-
-- **Tools.** Propose a word or character counter, or paste a manifest. Hub puts it in quarantine, tests it, and uses it only after you approve that version.
-- **Runs.** Choose **Use in run**, enter up to 500 characters and approve each step. **Parallel review** has several steps that follow from each other, and **Run to next gate** goes on until it needs you. You can cancel, resume and retry a failed step.
-- **Evaluation** compares two versions of a tool and shows where the new one fails. See [ADR 0014](docs/adr/0014-automation.md).
-- **Team** has a planner draft one issue and a reviewer check it, for up to 30 minutes and as many steps as you allow. It follows fixed rules and costs nothing. You confirm before the issue is made, and can **Revoke** either at any time. See [ADR 0015](docs/adr/0015-team.md).
 
 ## Catalog and recovery
 
@@ -557,10 +536,10 @@ To change a dependency use pnpm, review versions and install scripts, and commit
 | pnpm benchmark | Measures search with 10,000 made-up projects ([ADR 0005](docs/adr/0005-portfolio.md)) |
 | pnpm exec biome check --write . | Formats and fixes |
 
-**Try a branch without touching your catalog.** Run `pnpm desktop --profile=preview`, or set `PROJECT_HUB_PROFILE=preview`. Hub then keeps everything in a folder of its own, says so in the title, and can run beside the installed app. Connect agents to it separately, and leave Claude Code approvals and Named launches off. Don't install a branch build, since it replaces the installed app. Delete the preview folder to start over ([ADR 0045](docs/adr/0045-named-profiles.md)).
+**Try a branch without touching your catalog.** Run `pnpm desktop --profile=preview`, or set `PROJECT_HUB_PROFILE=preview`. Hub then keeps everything in a folder of its own, says so in the title, and can run beside the installed app. Connect agents to it separately, and leave Claude Code approvals off. Don't install a branch build, since it replaces the installed app. Delete the preview folder to start over ([ADR 0045](docs/adr/0045-named-profiles.md)).
 
 **Chromium.** If /usr/bin/chromium is missing, run `pnpm exec playwright install chromium`, with `--with-deps` on a bare Linux runner.
 
 **The smoke test.** After a build, run `pnpm exec electron . --smoke`, on Linux without a screen with `--ozone-platform=headless` as well. Exit 0 means that creating, editing and history worked. Some sandboxes keep Chromium from starting. Use a computer that allows its sandbox, and never turn that off.
 
-**More to read:** [vision](VISION.md), [requirements](REQUIREMENTS.md), [roadmap](ROADMAP.md), [backlog](BACKLOG.md), [contributor guidance](AGENTS.md), [architecture](ARCHITECTURE.md), [data model](DATA_MODEL.md), [local API](API_SPEC.md), [screens](UX_SPEC.md), [security](SECURITY.md), [tools](TOOL_SPEC.md), [pipelines](PIPELINE_SPEC.md) and [decision records](docs/adr).
+**More to read:** [vision](VISION.md), [requirements](REQUIREMENTS.md), [roadmap](ROADMAP.md), [backlog](BACKLOG.md), [contributor guidance](AGENTS.md), [architecture](ARCHITECTURE.md), [data model](DATA_MODEL.md), [local API](API_SPEC.md), [screens](UX_SPEC.md), [security](SECURITY.md) and [decision records](docs/adr).
