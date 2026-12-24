@@ -5,6 +5,7 @@ import {
   type Message,
   type Resolution,
   readDiscussion,
+  reopeningsIn,
   wroteSince,
 } from "../../packages/core/discussions";
 import { quoted } from "../../packages/core/requests";
@@ -142,15 +143,21 @@ export function MessageOpen({
   const { projectId, discussion: id, message, event, who } = waiting;
   const found = topicIn(topics.talks ?? new Map(), projectId, id);
   // The list can be a moment ahead of the topics.
-  const whole = [...(found?.messages ?? []), ...(found?.resolutions ?? [])].some(
-    (one) => one.id === message,
-  )
-    ? found
-    : undefined;
+  const whole =
+    found &&
+    [...found.messages, ...found.resolutions, ...reopeningsIn(found)].some((x) => x.id === message)
+      ? found
+      : undefined;
   const thread = whole ?? (topics.failed ? null : undefined);
   const { end, opened = 0, to = 0, setTo } = useReadTo(thread);
   /** What closed a question of theirs, when that is what the row is about. */
   const closed = thread?.resolutions.find((r) => r.id === message);
+  /** What took that back, with the answer it had until then. */
+  const undone = thread?.resolutions.find(
+    (r) => r.ended?.how === "reopened" && r.ended.id === message,
+  );
+  /** When the row is about either, where it stands among the messages. */
+  const stands = closed ?? undone?.ended;
   const asks = asksIn(event);
   const [answers, setAnswers] = useKept(`message:${event}:answers`, true);
   const [error, setError] = useState("");
@@ -187,8 +194,8 @@ export function MessageOpen({
   // A reply that others can read is written where Hub says who they are.
   const wide = !!thread && (thread.shares.some((s) => !s.ended) || !!thread.guest);
   const messages = thread?.messages ?? [];
-  const at = closed
-    ? messages.filter((m) => m.revision < closed.revision).length
+  const at = stands
+    ? messages.filter((m) => m.revision < stands.revision).length
     : Math.max(
         messages.findIndex((m) => m.id === message),
         0,
@@ -202,7 +209,7 @@ export function MessageOpen({
     scroll.current = list.current?.closest<HTMLElement>(".ip-scroll") ?? null;
   });
   const goOn = useReads(
-    ...[scroll, waiting, written, closed?.id],
+    ...[scroll, waiting, written, stands?.id],
     (one) => early || !earlier.some((m) => m.id === one),
   );
   /** Folded, they aren't read. So it says when one of them is for the owner. */
@@ -241,6 +248,17 @@ export function MessageOpen({
       {at === messages.length && <i ref={end} aria-hidden="true" />}
     </li>
   );
+  const reopening = ({ text, ended }: Resolution, d: Discussion) =>
+    ended && (
+      <li data-entry={ended.id} data-message={ended.id}>
+        <small>
+          Reopened by <bdi>{nameIn(ended.by)}</bdi>, {agoFrom(Date.parse(ended.at), now)}
+        </small>
+        <PlainText text={ended.reason ?? ""} />
+        <PlainText text={`The ${outcomeName(d).toLowerCase()} until then: ${text}`} />
+        {at === messages.length && <i ref={end} aria-hidden="true" />}
+      </li>
+    );
   const write = async (requestId: string, action: Reply): Promise<Refused | undefined> => {
     const result = await discuss({
       type: "write",
@@ -294,6 +312,7 @@ export function MessageOpen({
       {thread && (
         <ol className="ip-messages" aria-label="Messages" ref={list}>
           {closed && outcome(closed, thread)}
+          {undone && reopening(undone, thread)}
           {messages.slice(at).map(said)}
         </ol>
       )}
@@ -322,7 +341,7 @@ export function MessageOpen({
                 sent.current = { requestId, seen };
                 const refused = await write(requestId, {
                   ...{ type: "reply", seen, body: text(data, "body") },
-                  to: closed || message === id ? null : message,
+                  to: stands || message === id ? null : message,
                   ...(asks && answers ? { answer: true } : {}),
                 });
                 // Without an answer it may have been saved, so it stays as it was sent.
@@ -389,7 +408,7 @@ export function MessageOpen({
                   data-refuse="focus"
                   onClick={firstClick(() => {
                     const seen = () => done(`You've seen ${quoted(waiting.subject)}.`);
-                    if (closed)
+                    if (stands)
                       void goOn().then((kept) => (kept ? seen() : setError(refusals.storage)));
                     else
                       void write(crypto.randomUUID(), { type: "acknowledge", message }).then(

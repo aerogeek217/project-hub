@@ -8,9 +8,9 @@ import {
   type Voice,
 } from "../contracts/discussions";
 import { hiddenIn } from "./clients";
-import { namesIn, notices, readerKey } from "./discussionInbox";
+import { type Notice, namesIn, notices, readerKey } from "./discussionInbox";
 import { type DiscussionShelf, dealtWith, readable } from "./discussionReading";
-import { DiscussionError, voiceName, whoFrom } from "./discussions";
+import { DiscussionError, reopeningsIn, voiceName, whoFrom } from "./discussions";
 import type { Thread } from "./discussionTools";
 import { Conflict, clip } from "./index";
 import { agentName } from "./requests";
@@ -52,7 +52,7 @@ function keptFor(store: DiscussionStore, projectId: string, all: readonly Thread
 export function discussionDesk(store: DiscussionStore) {
   /** The owner has read it up to a revision, or only these entries of it (PH-15, B148). */
   const markSeen = ({ d, home }: Thread, revision: number, entries?: readonly string[]) => {
-    const told = [...d.messages, ...d.resolutions].filter(
+    const told = [...d.messages, ...d.resolutions, ...reopeningsIn(d)].filter(
       (e) =>
         e.revision <= revision && e.by.kind !== "Owner" && (!entries || entries.includes(e.id)),
     );
@@ -104,6 +104,13 @@ export function discussionDesk(store: DiscussionStore) {
   };
 }
 
+/** The message, the outcome or the reopening a row is about, and what it says. */
+function aboutOf({ kind, message, resolution, discussion }: Notice) {
+  const ended = kind === "reopened" ? resolution?.ended : undefined;
+  if (ended) return { id: ended.id, text: ended.reason ?? "" };
+  if (message) return { id: message.id, text: message.body };
+  return { id: resolution?.id ?? discussion.id, text: resolution?.text ?? "" };
+}
 /** What waits in the discussions of a project, for as long as nothing changes in them. */
 type Waits = { of: string[]; talked: string; rows: (Omit<Row, "who"> & { by: Voice })[] };
 type Row = DiscussionsWaiting[number];
@@ -124,9 +131,9 @@ function waitsIn(store: DiscussionStore, projectId: string): Waits {
       projectId,
       event: n.event,
       discussion: n.discussion.id,
-      message: n.message?.id ?? n.resolution?.id ?? n.discussion.id,
+      message: aboutOf(n).id,
       subject: n.discussion.subject,
-      line: clip((n.message?.body ?? n.resolution?.text ?? "").replace(/\s+/g, " "), 200),
+      line: clip(aboutOf(n).text.replace(/\s+/g, " "), 200),
       by: n.by,
       since: n.at,
     }));
@@ -135,8 +142,7 @@ function waitsIn(store: DiscussionStore, projectId: string): Waits {
 /**
  * What waits on the owner in discussions: questions and decisions put to them, mentions, answers
  * for them to settle, and what came of a question of theirs until they have read it (PH-15, B148).
- * Oldest first. Only the
- * discussions of a project where something changed are read again (B141).
+ * Oldest first. Only the discussions of a project where something changed are read again (B141).
  */
 export function waitingForOwner(
   store: DiscussionStore,

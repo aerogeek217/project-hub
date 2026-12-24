@@ -105,8 +105,8 @@ export const discussionRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("read"), projectId: z.string().min(1) }),
   z.strictObject({ type: z.literal("write"), command: discussionCommand }),
   /**
-   * The owner has read these messages and outcomes in a discussion as it was at this revision, or
-   * without `entries` all of them up to there (PH-15, B148).
+   * The owner has read these messages, outcomes and reopenings in a discussion as it was at this
+   * revision, or without `entries` all of them up to there (PH-15, B148).
    */
   z.strictObject({
     type: z.literal("seen"),
@@ -116,7 +116,7 @@ export const discussionRequest = z.discriminatedUnion("type", [
     entries: id
       .array()
       .min(1)
-      .max(discussionLimits.messages + discussionLimits.resolutions)
+      .max(discussionLimits.messages + 2 * discussionLimits.resolutions)
       .optional(),
   }),
   z.strictObject({
@@ -155,7 +155,7 @@ export const discussionsWaiting = z
     projectId: z.string(),
     event: z.string(),
     discussion: id,
-    /** The message it is about, or the outcome of what the owner asked (B148). */
+    /** The message it is about, or what closed or reopened a question of the owner's (B148). */
     message: id,
     subject: z.string(),
     /** What was asked or answered, as one line. */
