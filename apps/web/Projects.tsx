@@ -14,23 +14,25 @@ import type { Project } from "../../packages/contracts";
 import { type Facets, indexPortfolio } from "../../packages/core";
 import { type Direction, nearest, type Patch, runBulk } from "../../packages/core/bulk";
 import type { Choice } from "../../packages/core/choice";
+import { asPlaced } from "../../packages/core/detailsPage";
 import { theirsWords } from "../../packages/core/picture";
 import {
+  type CardThere,
+  cardsNow,
   everyStatus,
   hiddenWords,
   lostWords,
   type Order,
   orders,
-  type ProjectCard,
   placesOf,
   placesWords,
   type ShelfFrom,
-  shapeOf,
   shelfOf,
   waitsThere,
 } from "../../packages/core/projectsPage";
 import { ChangeSeveral, noChange } from "./ChangeSeveral";
 import { submit } from "./catalog";
+import { KeepsSize } from "./KeepsSize";
 import { Config, Mark, Options } from "./Settings";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { age } from "./time";
@@ -99,8 +101,6 @@ type Props = Pick<ShelfFrom, "choice" | "entries" | "needs" | "triage" | "agents
   state: ProjectsState;
   projects: Project[];
   now: number;
-  /** The last try to read the projects failed. */
-  failed: boolean;
   crumbs: ReactNode;
   showAll: () => void;
   /** The search field, which / goes to. */
@@ -118,8 +118,8 @@ type Props = Pick<ShelfFrom, "choice" | "entries" | "needs" | "triage" | "agents
 
 /**
  * Projects (W21, B134): a card for each with what it is heading for and what waits, and the ideas
- * that belong to none. What a card says is always as it is now. Which cards there are, where they
- * stand and how high they are waits while the owner is in the page.
+ * that belong to none. What a card says is always as it is now. Which cards there are and where they
+ * stand waits while the owner is in the page, and each keeps its height until then (B141).
  */
 export function Projects(props: Props) {
   const { state, projects, choice, entries, needs, triage, agents, now, input } = props;
@@ -140,13 +140,14 @@ export function Projects(props: Props) {
   );
   const latest = useMemo(() => {
     const from = { projects, choice, made, found, status, order, statuses, lanes };
-    const shelf = shelfOf({ ...from, entries, needs, triage, agents });
+    const every = { ...from, entries, needs, triage, agents };
+    const shelf = shelfOf(every);
     const lost = shelf.cards.flatMap(({ project }) =>
       placesWords(project, health) ? project.id : [],
     );
     /** Hub has looked at every folder once. */
     const looked = shelf.cards.every(({ project }) => project.locations.every((l) => health[l.id]));
-    return { look, choice, turn, shelf, lost, looked };
+    return { look, choice, turn, from: every, shelf, lost, looked };
   }, [
     ...[projects, choice, look, made, found, statuses, lanes, entries, needs, triage, agents],
     ...[turn, health],
@@ -157,7 +158,14 @@ export function Projects(props: Props) {
     const list = at.current?.querySelector(".project-cards");
     return !list?.matches(":hover") && !list?.contains(document.activeElement);
   };
-  const { value, newer, show, within } = useStill(latest, {
+  const {
+    value,
+    newer,
+    reads,
+    turn: anew,
+    show,
+    within,
+  } = useStill(latest, {
     own: (had, is) =>
       had.look !== is.look ||
       had.choice !== is.choice ||
@@ -165,28 +173,22 @@ export function Projects(props: Props) {
       !had.shelf.cards.length ||
       (!had.looked && is.looked && catchesUp()),
     same: (had, is) =>
-      placesOf(had.shelf) === placesOf(is.shelf) && had.lost.join() === is.lost.join(),
+      placesOf(had.shelf) === placesOf(is.shelf) &&
+      (had.lost.join() === is.lost.join() || (!look.lost && !had.lost.length === !is.lost.length)),
   });
-  const { shelf, lost } = value;
+  const { shelf } = value;
+  const { lost } = look.lost ? value : latest;
   const box = within.ref;
   useEffect(() => {
     at.current = box.current;
   });
-  const live = useMemo(
-    () => new Map(latest.shelf.cards.map((card) => [card.project.id, card])),
-    [latest],
-  );
+  const there = useMemo(() => cardsNow(shelf.cards, latest.shelf, latest.from), [shelf, latest]);
   // The filter is off by itself once there is no such folder any more.
   const lostOnly = look.lost && lost.length > 0;
-  const cards = shelf.cards
-    .filter(({ project }) => !lostOnly || lost.includes(project.id))
-    .map((card) => {
-      const now = live.get(card.project.id);
-      // One with another line would push away those below it.
-      return now && shapeOf(now) === shapeOf(card) ? now : card;
-    });
+  const cards = there.filter(({ project }) => !lostOnly || lost.includes(project.id));
   const shown = cards.slice(0, limit);
   const all = latest.shelf.cards;
+  const live = new Set(all.map(({ project }) => project.id));
   const ids = all.map(({ project }) => project.id).join();
   useEffect(() => check(all.map(({ project }) => project)), [ids, projects]);
   useEffect(() => () => check([]), []);
@@ -249,10 +251,16 @@ export function Projects(props: Props) {
   }
   const menu = usePopup();
   const filters = Object.values(facets).filter(Boolean).length;
-  const hidden = hiddenWords(shelf);
+  // Whether it says something of them is as it was, and what it says is as it is now.
+  const hidden =
+    shelf.hidden.length > 0 &&
+    (hiddenWords(latest.shelf) ?? "None of your projects has another status now.");
   const [theirs, showTheirs] = useState(false);
   const theirsLine = theirsWords(shelf.theirs);
-  const ideas = theirs ? [...shelf.ideas, ...shelf.theirs] : shelf.ideas;
+  const ideas = asPlaced(theirs ? [...shelf.ideas, ...shelf.theirs] : shelf.ideas, [
+    ...latest.shelf.ideas,
+    ...latest.shelf.theirs,
+  ]);
   return (
     <section className="projects-page" aria-label="Projects" {...within}>
       <header className="projects-head">
@@ -358,13 +366,9 @@ export function Projects(props: Props) {
           }}
         />
       )}
-      {props.failed && (
-        <p className="projects-alert" role="alert">
-          Hub couldn't read your projects just now, so what you see may be out of date.
-        </p>
-      )}
-      <div className="projects-says">
-        {shelf.left && <LeftOutLine words={shelf.left} all={props.showAll} />}
+      <KeepsSize box={box} on={reads} turn={anew} />
+      <div className="projects-says" data-keeps>
+        {shelf.left && <LeftOutLine words={latest.shelf.left ?? shelf.left} all={props.showAll} />}
         {hidden && (
           <p>
             {hidden}{" "}
@@ -435,13 +439,13 @@ export function Projects(props: Props) {
             <OneCard
               key={card.project.id}
               card={card}
-              status={shelf.status === everyStatus}
+              status={shelf.status === everyStatus || card.project.status !== shelf.status}
               gone={placesWords(card.project, health)}
               ticked={ticked?.has(card.project.id)}
               select={() => select(card.project.id)}
-              open={() => open(card.project)}
-              count={(to) => props.count(card.project, to)}
-              details={() => details(card.project)}
+              open={() => !card.gone && open(card.project)}
+              count={(to) => !card.gone && props.count(card.project, to)}
+              details={() => !card.gone && details(card.project)}
               arrows={arrows}
             />
           ))}
@@ -478,7 +482,7 @@ export function Projects(props: Props) {
           )}
           <ul>
             {ideas.map((idea) => (
-              <li key={idea.id} data-row={idea.id}>
+              <li key={idea.id} data-row={idea.id} data-keeps>
                 <button
                   type="button"
                   data-pick
@@ -515,7 +519,7 @@ function OneCard({
   details,
   arrows,
 }: {
-  card: ProjectCard;
+  card: CardThere;
   /** Projects of every status show, so each says its own. */
   status: boolean;
   /** That Hub can't find its folders. */
@@ -530,6 +534,7 @@ function OneCard({
 }) {
   const prefs = useContext(Config);
   const { project, goal, now, ahead } = card;
+  const away = card.gone ? { "aria-disabled": true } : {};
   const { id, title } = project;
   const counts = [
     ["inbox", card.waits],
@@ -537,11 +542,18 @@ function OneCard({
     ["issues", card.open],
   ] as const;
   return (
-    <li className="project-card" data-row={id} data-ticked={ticked || undefined}>
+    <li className="project-card" data-row={id} data-ticked={ticked || undefined} data-keeps>
       <div className="project-card-head">
         <ProjectDot id={id} />
         <h2>
-          <button type="button" data-pick data-nav={`card:${id}`} onClick={open} onKeyDown={arrows}>
+          <button
+            type="button"
+            data-pick
+            data-nav={`card:${id}`}
+            {...away}
+            onClick={open}
+            onKeyDown={arrows}
+          >
             <bdi>{title}</bdi>
           </button>
         </h2>
@@ -551,6 +563,7 @@ function OneCard({
             className="text-link"
             aria-label={`Details of ${title}`}
             data-nav={`details:${id}`}
+            {...away}
             onClick={details}
           >
             Details…
@@ -559,7 +572,8 @@ function OneCard({
           <input
             type="checkbox"
             aria-label={`Change ${title}`}
-            checked={ticked}
+            checked={ticked && !card.gone}
+            disabled={card.gone}
             onChange={select}
           />
         )}
@@ -567,7 +581,13 @@ function OneCard({
           data-short={!!gone || undefined}
           data-folders={project.locations.length > 0 || undefined}
         >
-          {goal ? <bdi>{goal}</bdi> : "Nothing here yet about what it's for."}
+          {card.gone ? (
+            "This project isn't in Hub any more."
+          ) : goal ? (
+            <bdi>{goal}</bdi>
+          ) : (
+            "Nothing here yet about what it's for."
+          )}
         </p>
         {gone && (
           // It takes the second line of the summary, so the cards below stay where they are.
@@ -581,7 +601,7 @@ function OneCard({
           </small>
         )}
       </div>
-      {(now || ahead) && (
+      {!card.gone && (now || ahead) && (
         <button type="button" className="project-now" onClick={open}>
           {now && (
             <>
@@ -606,7 +626,7 @@ function OneCard({
           {ahead && <small>{ahead}</small>}
         </button>
       )}
-      {counts.some(([, n]) => n > 0) && (
+      {!card.gone && counts.some(([, n]) => n > 0) && (
         <div className="project-counts">
           {counts.map(
             ([to, n]) =>

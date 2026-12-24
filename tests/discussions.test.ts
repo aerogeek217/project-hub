@@ -359,7 +359,7 @@ test("only the owner's answer answers what was put to the owner (PH-15)", () => 
   act({ ...question, to: { kind: "Owner" } }, app);
   act({ type: "reply", body: "I would say knots", to: null, answer: true }, systems);
   expect(read()).toMatchObject({ answered: false, state: "open" });
-  act({ type: "reply", body: "Knots", to: null, answer: true }, owner);
+  act({ type: "reply", body: "Knots", to: null, answer: true, seen: 2 }, owner);
   expect(read().answered).toBe(true);
 });
 

@@ -1,0 +1,49 @@
+import type { Project } from "../contracts";
+import { type ItemEntry, ofItem } from "./activity";
+import { type Check, sentBy, wentWords } from "./checks";
+import { isPlan } from "./plans";
+import { forCoordinator, isSpot, type Request, requests } from "./requests";
+import { endedCheck } from "./wholeCheck";
+
+/**
+ * Why what the owner reads can't be answered any more, and the request that asks now, if there is
+ * one (B141, W21). An answer is for what was on the screen: what came after it is shown first.
+ */
+export type Stopped = { text: string; next?: string };
+
+/** What an agent sent in the place of a request that ended: a plan, or work to check. */
+function sentWords(p: Project, had: Request, next: string) {
+  const newer = requests(p).get(next);
+  if (!newer || had.resolution?.outcome !== "ended" || isSpot(newer)) return undefined;
+  // This time an agent may check it first, which says more.
+  if (forCoordinator(newer) && !forCoordinator(had)) return undefined;
+  const by = (isPlan(had) ? newer.by.agent : sentBy(p, newer)) ?? "An agent";
+  return `${by} sent a newer ${isPlan(had) ? "plan" : "version"}.`;
+}
+/** `check` is the check of whole requirements that the request was in, as the owner read it. */
+export function stoppedBy(p: Project, r: Request, check?: Check, now?: number): Stopped {
+  if (check?.requirements.length) return endedCheck(p, check);
+  const { text, next } = wentWords(p, r, false, now);
+  return { text: (next && sentWords(p, r, next)) || text, ...(next ? { next } : {}) };
+}
+
+/** The last thing written on some work, or the last that `is` true of. */
+export function lastOn(p: Project, item: string | undefined, is: (e: ItemEntry) => boolean) {
+  for (let i = p.history.length - 1; item && i >= 0; i--) {
+    const e = p.history[i];
+    if (e && ofItem(e) && e.work.item.id === item && is(e)) return e;
+  }
+  return undefined;
+}
+/** The last thing an agent wrote on some work. */
+export const lastByAgent = (p: Project, item: string | undefined) =>
+  lastOn(p, item, (e) => e.actor === "Agent");
+/** Its number, to tell later whether there is more. */
+export const agentWrote = (p: Project, item: string | undefined) => lastByAgent(p, item)?.revision;
+/** That some work changed since the owner read it, at that revision, and which agent did it. */
+export function changedBy(p: Project, item: string | undefined, read: number) {
+  const last = lastByAgent(p, item);
+  if (!last || last.revision <= read) return { text: "This has changed since you opened it." };
+  const by = last.agent;
+  return { text: `${by ?? "An agent"} changed this while you had it open.`, ...(by ? { by } : {}) };
+}

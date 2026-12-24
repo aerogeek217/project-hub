@@ -1,5 +1,7 @@
 import type { Project } from "../contracts";
+import { type Definition, display } from "../contracts/preferences";
 import type { Run } from "../contracts/runs";
+import type { Item } from "../contracts/work";
 import {
   type AgentAccess,
   type AgentOrder,
@@ -8,13 +10,16 @@ import {
   closedUnchecked,
   finishedToday,
   nextUp,
-  onLine,
+  workerName,
 } from "./agentsPage";
 import type { Choice } from "./choice";
 import { type Ready, readyToDispatch } from "./control";
 import { type CrewInput, silentRuns } from "./crew";
+import { claimed } from "./issuePanel";
+import { goneWords } from "./issuesPage";
 import { runsSince } from "./runs";
-import { decidedRows } from "./triagePage";
+import { type DecidedRow, decidedRows } from "./triagePage";
+import { workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
 
 /*
@@ -43,7 +48,8 @@ export type AgentsFrom = {
 export type AgentsAbout = {
   next: AgentWork[];
   finished: AgentWork[];
-  closed: ReturnType<typeof closedUnchecked>;
+  /** `left` says why one isn't in this list any more, while it still stands where it was. */
+  closed: (ReturnType<typeof closedUnchecked>[number] & { left?: string })[];
   /** Those that go, those that went silent, and those that ended since yesterday. */
   runs: { all: Run[]; going: Run[]; silent: Run[]; ended: Run[] };
   /** The projects with a work session that is open. */
@@ -92,6 +98,83 @@ export function showsAtOnce(had: AgentsFrom, now: AgentsFrom) {
     return p.history.slice(was.history.length).some((entry) => entry.actor === "Owner");
   });
 }
+/** Some work of a list as it is now, and why it left that list, if it did. */
+function workNow(
+  row: AgentWork,
+  now: readonly AgentWork[],
+  projects: readonly Project[],
+  why: (item: Item) => string | undefined,
+): AgentWork {
+  const { item, project } = row;
+  const same = now.find((one) => one.item.id === item.id);
+  if (same) return same;
+  const p = projects.find(({ id }) => id === project.id);
+  const is = p && workspace(p).items.get(item.id);
+  if (!is) return { ...row, gone: true, left: goneWords };
+  const left = why(is);
+  return { ...row, project: p, item: is, ...(left ? { left } : {}) };
+}
+/** Everything about all of them where it stood, with what each says as it is now (B141). */
+export function aboutNow(
+  had: AgentsAbout,
+  {
+    about,
+    now,
+    stages,
+    projects,
+  }: AgentsFrom & { stages: readonly Definition[]; projects: readonly Project[] },
+): AgentsAbout {
+  const is = about();
+  if (is === had) return had;
+  const moved = (item: Item) => `Moved to ${display([...stages], item.stageId ?? item.stage)}`;
+  const run = (one: Run) => is.runs.all.find((other) => other.run === one.run) ?? one;
+  return {
+    next: had.next.map((row) =>
+      workNow(row, is.next, projects, (item) => {
+        const { worker, stage } = item;
+        if (worker && claimed(item, now)) return `${workerName(worker)} has started on it`;
+        return stage === "To do" ? "No agent has this next any more" : moved(item);
+      }),
+    ),
+    finished: had.finished.map((row) =>
+      workNow(row, is.finished, projects, (item) =>
+        item.stage === "Done" ? undefined : moved(item),
+      ),
+    ),
+    closed: had.closed.map((row) => {
+      const p = projects.find(({ id }) => id === row.project.id);
+      const item = p && row.item && workspace(p).items.get(row.item.id);
+      const same = is.closed.find((one) => one.item?.id === row.item?.id);
+      if (same) return same;
+      if (!p || !item) return { ...row, left: goneWords };
+      const left = item.stage === "Done" ? undefined : moved(item);
+      return { ...row, project: p, item, ...(left ? { left } : {}) };
+    }),
+    runs: {
+      all: is.runs.all,
+      going: had.runs.going.map(run),
+      silent: had.runs.silent.map(run),
+      ended: had.runs.ended.map(run),
+    },
+    sessions: had.sessions,
+    ready: had.ready,
+  };
+}
+/** The same of what agents decided. What was decided again since can't go back from here. */
+export function decidedNow(
+  had: readonly DecidedRow[],
+  now: readonly DecidedRow[],
+  projects: readonly Project[],
+): DecidedRow[] {
+  return had.map((row) => {
+    const same = now.find(({ id }) => id === row.id);
+    if (same) return same;
+    const { undo: _undo, leaves: _leaves, ...stays } = row;
+    const p = projects.find(({ id }) => id === row.project.id);
+    const is = !!p && workspace(p).items.has(row.item.id);
+    return { ...stays, why: is ? "Somebody has changed that since." : `${goneWords}.` };
+  });
+}
 /** Which parts of the page show now, and how much of each. */
 export type AgentsShown = {
   list: boolean;
@@ -106,15 +189,15 @@ export type AgentsShown = {
   };
 };
 /**
- * All that has a place in what shows, so that two that look alike give the same text. How each agent
- * stands isn't in it, nor any count: those change where they are, and move nothing.
+ * All that has a place in what shows, so that two with everything in the same place give the same
+ * text. What any of it says isn't in it: that changes where it is, and moves nothing.
  */
 export function seenOf(from: AgentsFrom, { list, overview }: AgentsShown) {
   const { view, chosen, now } = from;
   const seen: unknown[] = [];
   if (list)
     seen.push(
-      view.groups.map(({ id, rows }) => [id, rows.map((row) => [row.id, onLine(row)])]),
+      view.groups.map(({ id, rows }) => [id, rows.map((row) => row.id)]),
       !!view.left,
     );
   if (overview) {
@@ -123,23 +206,17 @@ export function seenOf(from: AgentsFrom, { list, overview }: AgentsShown) {
     /** Those that show, and whether there are more. */
     const part = <T>(rows: readonly T[], of: (row: T) => unknown, shown: number) =>
       seen.push(rows.slice(0, shown).map(of), rows.length > rowsShown);
-    const work = ({ item, agent, back, noAccess }: AgentWork) => [
-      ...[item.id, item.title, agent, !!back, !!noAccess],
-    ];
+    const work = ({ item }: AgentWork) => item.id;
     /** A line that opens, with its rows only while it is open. */
     const fold = <T>(rows: readonly T[], of: (row: T) => unknown, on: boolean) =>
       seen.push(rows.length > 0, on && rows.map(of));
     seen.push(sessions, giving && ready().map(({ item }) => item.id));
     part(next, work, most("next"));
     part(finished, work, most("finished"));
-    fold(
-      decidedRows(chosen, new Date(now)),
-      ({ id, said, undo }) => [id, said.words, undo],
-      open("decided"),
-    );
+    fold(decidedRows(chosen, new Date(now)), ({ id }) => id, open("decided"));
     const picks = open("closed") ? closed.slice(0, most("closed")) : [];
     seen.push(closed.length > 0, open("closed") && closed.length > rowsShown);
-    seen.push(picks.map((row) => [row.item?.id, row.spot]));
+    seen.push(picks.map((row) => row.item?.id));
     const all = [...runs.going, ...runs.silent, ...runs.ended];
     fold(all, ({ run }) => run, open("runs"));
   }

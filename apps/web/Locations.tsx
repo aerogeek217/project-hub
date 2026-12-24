@@ -62,6 +62,8 @@ export function Locations({ project, update }: Props) {
   const kind = pending?.action === "attach" ? pending.kind : old?.kind;
   const sample = samples.find(([name]) => name === choice);
   const path = sample ? `${sample[1]}:\\Studio\\${sample[0]}` : "";
+  // Any other change to the project says nothing of its folders, which stay as they were found.
+  const linked = JSON.stringify(project.locations);
   useEffect(() => {
     if (demo || !project.locations.length) return;
     let active = true;
@@ -88,7 +90,7 @@ export function Locations({ project, update }: Props) {
       clearInterval(timer);
       window.removeEventListener("focus", check);
     };
-  }, [project, refresh]);
+  }, [project.id, linked, refresh]);
   async function submit(action: LocationAction, location?: Location) {
     setError("");
     setBusy(true);

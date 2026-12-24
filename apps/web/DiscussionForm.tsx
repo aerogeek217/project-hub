@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { nameList } from "../../packages/core/runningWork";
 
 /** Why a write was refused: the reason, and what to say of it. */
 export type Refused = { reason: string; why: string };
@@ -29,6 +30,11 @@ export const refusals: Partial<Record<string, string>> & { storage: string } = {
 /** Why this write was refused, in the owner's words. Hub names only what is wrong in their own text. */
 export const refusalWords = (reason: string, why?: string) =>
   (reason === "invalid" ? why : undefined) ?? refusals[reason] ?? refusals.storage;
+/** What came while the owner was writing a reply, which waits until they have read it (B141). */
+export const moreWords = (names: string[]) =>
+  names.length
+    ? `${nameList([...new Set(names)], 2)} wrote more while you were writing, so your reply isn't sent yet. Read it, then press Reply again.`
+    : "This topic was closed or reopened while you were writing, so your reply isn't sent yet. Have a look, then press Reply again.";
 export const text = (data: FormData, name: string) => String(data.get(name) ?? "");
 
 /**
@@ -270,7 +276,13 @@ export function WriteForm({
             Cancel
           </button>
         )}
-        <button type="submit" className="primary" disabled={busy}>
+        <button
+          type="submit"
+          className="primary"
+          disabled={busy}
+          // The second press of a double one is none for what the first one brought up.
+          onClick={(e) => e.detail > 1 && e.preventDefault()}
+        >
           {button}
         </button>
       </footer>

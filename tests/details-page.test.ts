@@ -1,11 +1,20 @@
 import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
 import { defaults } from "../packages/contracts/preferences";
+import type { Item } from "../packages/contracts/work";
 import { details } from "../packages/core";
 import { entrySaid, namesIn, ofItem, workSaid } from "../packages/core/activity";
-import { type DetailsOpen, detailsSeen, noneWanted, suggested } from "../packages/core/detailsPage";
+import {
+  type DetailsOpen,
+  detailsPlaces,
+  noneWanted,
+  placedIn,
+  rowsNow,
+  suggested,
+} from "../packages/core/detailsPage";
 import { focus } from "../packages/core/focus";
 import { changedIn, clashes, fieldText, isThere } from "../packages/core/projectFields";
+import { requirementRows } from "../packages/core/requirementPage";
 import { requirements } from "../packages/core/requirements";
 import { workspace } from "../packages/core/work";
 import { IdeaDesk } from "./fixtures/idea-desk";
@@ -14,30 +23,68 @@ import { IdeaDesk } from "./fixtures/idea-desk";
 
 const now = new Date("2026-12-24T12:00:00.000Z");
 const closed: DetailsOpen = { view: undefined, requirements: false, sessions: false };
-const seen = (project: Project, open: Partial<DetailsOpen> = {}, waits = 0) => {
-  const data = focus(project, () => 0);
-  return detailsSeen({ project, data, waits, needs: [] }, { ...closed, ...open }, now, undefined);
-};
+const areas = (project: Project) => focus(project, () => 0);
+const places = (project: Project, open: Partial<DetailsOpen> = {}, at = now) =>
+  detailsPlaces(
+    { project, data: areas(project), waits: 0, needs: [], now: at.getTime() },
+    { ...closed, ...open },
+    undefined,
+  );
 const wants = (title: string) => ({
   ...{ title, statement: "It does." },
   criteria: [{ text: "Yes" }],
 });
 
-test("what an agent writes shows in the Details only where something open has it", () => {
+test("what an agent writes waits in the Details only where something would move", () => {
   const d = new IdeaDesk(now);
   const id = d.issue("Tune the filter");
   d.claim(id, -8);
+  d.act({ type: "requirement", fields: wants("Stay in tune") }, -7);
   const before = d.p;
   d.act({ type: "progress", id, note: "Measured it" }, -1, "Builder");
-  expect(seen(d.p)).toBe(seen(before));
-  expect(seen(d.p, { requirements: true })).toBe(seen(before, { requirements: true }));
-  expect(seen(d.p, { view: "docs" })).toBe(seen(before, { view: "docs" }));
-  // Each change is a line of the history.
-  expect(seen(d.p, { view: "history" })).not.toBe(seen(before, { view: "history" }));
-  // One more open issue is in a link of every page.
   d.issue("Order the knobs");
-  for (const view of [undefined, "docs", "release"] as const)
-    expect(seen(d.p, { view })).not.toBe(seen(before, { view }));
+  const open = { requirements: true };
+  for (const at of [{}, { view: "docs" }, { view: "release" }] as const)
+    expect(places(d.p, at)).toBe(places(before, at));
+  // Each change is a line of the history.
+  expect(places(d.p, { view: "history" })).not.toBe(places(before, { view: "history" }));
+  // One more issue in no requirement is only a number in a row, or else a row of its own.
+  expect(places(d.p, open)).toBe(places(before, open));
+  d.propose(wants("Louder"), "Two asked.", undefined, 0);
+  expect(places(d.p)).toBe(places(before));
+  expect(places(d.p, open)).not.toBe(places(before, open));
+});
+
+test("a requirement stays in its row, and says how it stands by now", () => {
+  const d = new IdeaDesk(now);
+  d.act({ type: "requirement", fields: wants("Stay in tune") }, -7);
+  d.act({ type: "requirement", fields: wants("Louder") }, -6);
+  const [tune = ""] = [...requirements(d.p).keys()];
+  const rows = (p: Project) => requirementRows(p, areas(p).areas);
+  const had = rows(d.p);
+  d.act({ type: "requirement", id: tune, state: "deferred" }, -1);
+  d.propose(wants("Quieter"), "One asked.", undefined, 0);
+  const [row] = rowsNow(had, rows(d.p));
+  const text = (one: string) =>
+    row?.open.find(({ view }) => view.record.title === one)?.standing.text;
+  expect(row?.open).toHaveLength(2);
+  expect(text("Stay in tune")).toBe("Kept for later");
+  expect(row?.counts.total).toBe(1);
+  // Those that were put there anew have it folded away.
+  expect(rows(d.p)[0]?.folded).toHaveLength(1);
+});
+
+test("an issue stays in the group it was put in, and the group counts who is there by now", () => {
+  const item = (id: string) => ({ id }) as Item;
+  const row = (id: string, group: "a" | "b" | "c") => ({ item: item(id), group });
+  const had = [row("1", "a"), row("2", "a"), row("3", "b")];
+  const now = [row("1", "a"), row("2", "b"), row("4", "a"), row("5", "a")];
+  const put = placedIn(["a", "b", "c"] as const, (one) => one.group, had, now);
+  expect(put.map(({ group, count, rows }) => [group, count, rows.map((r) => r.moved)])).toEqual([
+    ["a", 3, [false, true]],
+    ["b", 1, [true]],
+  ]);
+  expect(put[1]?.rows[0]).toMatchObject({ id: "3", row: undefined });
 });
 
 test("a requirement that an agent suggests is said in the closed fold, by where it waits", () => {
@@ -47,7 +94,8 @@ test("a requirement that an agent suggests is said in the closed fold, by where 
   d.propose(wants("Shelves open from chat"), "Three asked.", undefined, -3);
   expect(noneWanted(d.p)).toBe("1 suggested, waiting in your Inbox");
   expect(suggested(d.p)).toHaveLength(1);
-  expect(seen(d.p)).not.toBe(seen(before));
+  // The closed fold has one line, and keeps its height whatever it says.
+  expect(places(d.p)).toBe(places(before));
   d.propose(wants("Louder"), "Two asked.", undefined, -2);
   expect(noneWanted(d.p)).toBe("2 suggested, waiting in your Inbox");
 });

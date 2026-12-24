@@ -16,6 +16,13 @@
 .req .key{font-size:12px;vertical-align:2px}
 .req .req-meta,.req .hint{font-size:12.5px;color:#63716d}
 .req .req-stopped{font-size:13.5px;font-weight:600;color:#22332f}
+/* Why the buttons beside it do nothing (B141), and the way to what is there now. */
+.stop-line{flex:1 0 100%;order:-1;min-width:0;margin:0;font-size:13.5px;font-weight:600;color:#22332f;overflow-wrap:anywhere}
+.stop-line:empty{display:none}
+.stop-line .text-link{text-decoration:underline}
+[data-stops]:has(.stop-line:not(:empty)) button[aria-disabled=true]{opacity:.55;cursor:default}
+.new-line{margin:0;font-size:13px;color:#46544d}
+.new-line b{color:#14513f}
 :is(.req,.item-requests) .req-concerns{margin:0;font-weight:600;background:#f3f5f3;border-radius:8px;padding:8px 12px}
 :is(.req,.item-requests) .req-news{display:grid;gap:8px}
 :is(.req,.item-requests) .req-news p{margin:0;font-size:13.5px;font-weight:600;color:#22332f}

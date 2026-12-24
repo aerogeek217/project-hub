@@ -73,11 +73,12 @@ export function Part({
 }
 /** Some work by its key and its title, which opens it. */
 export function WorkLink({
-  work: { project, item, key },
+  work: { project, item, key, gone },
   at,
   open,
 }: {
-  work: CrewWork;
+  /** With `gone` there is nothing left to open. */
+  work: CrewWork & { gone?: true };
   /** Where it stands, so that Back finds it again. */
   at: string;
   open: AgentsPageProps["open"];
@@ -87,7 +88,8 @@ export function WorkLink({
       type="button"
       className="agents-work"
       data-nav={`${at}:${item.id}`}
-      onClick={() => open(project, item.id)}
+      aria-disabled={gone}
+      onClick={() => gone || open(project, item.id)}
     >
       {key && <span className="agents-key">{key}</span>} <bdi>{item.title}</bdi>
     </button>

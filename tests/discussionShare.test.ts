@@ -652,7 +652,9 @@ test("someone with full access has it once in the queue, and the owner once on N
       },
     });
   expect(
-    own(sys, id, { type: "reply", to: null, body: "CAS", answer: true, audience: "shared" }).ok,
+    own(sys, id, {
+      ...{ type: "reply", to: null, body: "CAS", answer: true, seen: 3, audience: "shared" },
+    }).ok,
   ).toBe(true);
   expect(waits()).toEqual([]);
   // An agent's message from the other project says so on Now.

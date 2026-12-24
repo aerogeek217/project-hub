@@ -322,7 +322,8 @@ test("the page stays as it is while the owner is in it, and is current again onc
   // It says at once how each of them stands, where they are.
   await expect(agent(page, /^Tester/)).toContainText("Waiting for you", soon);
   await expect(count(page)).toHaveText("7 agents, 4 stuck", soon);
-  await expect(groups(page)).toHaveText(["Stuck (3)", "Working (3)"]);
+  await expect(groups(page)).toHaveText(["Stuck (4)", "Working (2)"]);
+  await expect(agent(page, /^Newcomer/)).toHaveCount(0);
   expect(await agent(page, /^Tester/).boundingBox()).toEqual(place);
   await expect(agent(page, /^Tester/)).toBeFocused();
   await expect(title(page)).toHaveText("Tester");
@@ -333,7 +334,7 @@ test("the page stays as it is while the owner is in it, and is current again onc
   // Reading what is open they are in the page as well.
   await title(page).click();
   await page.mouse.move(1200, 600);
-  await expect(groups(page)).toHaveText(["Stuck (3)", "Working (3)"]);
+  await expect(groups(page)).toHaveText(["Stuck (4)", "Working (2)"]);
   // They ask for it, and the focus stays in the page.
   await newer(page).click();
   await expect(groups(page)).toHaveText(["Stuck (4)", "Working (2)", "Idle (1)"]);
@@ -346,10 +347,13 @@ test("the page stays as it is while the owner is in it, and is current again onc
   hub.pad.asks(hub.ids.layer, "Planner", 0, "Which keys?");
   hub.changed();
   await expect(newer(page)).toBeVisible(soon);
-  await expect(groups(page)).toHaveText(["Stuck (4)", "Working (2)", "Idle (1)"]);
-  await leave(page);
   await expect(groups(page)).toHaveText(["Stuck (5)", "Working (1)", "Idle (1)"]);
+  const planner = agent(page, /^Planner/);
+  await expect(planner).toContainText("Waiting for you");
+  const there = (await planner.boundingBox())?.y ?? 0;
+  await leave(page);
   await expect(newer(page)).toBeHidden();
+  expect((await planner.boundingBox())?.y).toBeLessThan(there);
   await expect(title(page)).toHaveText("Tester");
 
   // Back in it, a minute without a move is as good as leaving.
@@ -357,9 +361,8 @@ test("the page stays as it is while the owner is in it, and is current again onc
   hub.notes.asks(hub.ids.draft, "Lead", 0, "Since when?");
   hub.changed();
   await expect(newer(page)).toBeVisible(soon);
-  await expect(groups(page).first()).toHaveText("Stuck (5)");
-  await page.clock.runFor(61_000);
   await expect(groups(page).first()).toHaveText("Stuck (6)");
+  await page.clock.runFor(61_000);
   await expect(newer(page)).toBeHidden();
 });
 
@@ -420,10 +423,11 @@ test("on a narrow page the list and the Overview each say that something is new 
   hub.orbit.asks(hub.ids.speed, "Tester", 0, "How slow?");
   hub.changed();
   await expect(newer(page)).toBeVisible(soon);
-  await expect(groups(page)).toHaveText(["Stuck (3)", "Working (3)"]);
+  const working = view(page).getByRole("list", { name: /^Working/ });
+  await expect(working).toContainText("Tester");
   expect(await fits(page)).toEqual([]);
   await newer(page).click();
-  await expect(groups(page)).toHaveText(["Stuck (4)", "Working (2)"]);
+  await expect(working).not.toContainText("Tester");
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   await openAgent(page, "Overview");
   await expect(newer(page)).toBeHidden();
@@ -829,7 +833,7 @@ test("the issue takes nothing over either that was delivered in the meantime (B3
   const { revision } = hub.notes.p;
   await take.click();
   await expect(issue(page).getByRole("alert")).toContainText(
-    "Somebody changed this project just now, so nothing was saved.",
+    "Scout changed this just now, so nothing was saved.",
   );
   expect(hub.notes.p.revision).toBe(revision);
 });

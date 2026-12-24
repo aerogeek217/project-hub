@@ -14,7 +14,7 @@ const api: Portfolio = {
   work: (input) => ipcRenderer.invoke("portfolio:work", input),
   manageLocation: (input) => ipcRenderer.invoke("portfolio:manageLocation", input),
   checkLocations: (id) => ipcRenderer.invoke("portfolio:checkLocations", id),
-  list: () => ipcRenderer.invoke("portfolio:list"),
+  list: (had) => ipcRenderer.invoke("portfolio:list", had),
   save: (input, jpeg) => ipcRenderer.invoke("portfolio:save", input, jpeg),
   cover: (id, key) => ipcRenderer.invoke("portfolio:cover", id, key),
   backup: () => ipcRenderer.invoke("portfolio:backup"),
@@ -33,6 +33,8 @@ const api: Portfolio = {
 };
 // Main asks once, with nothing in it, when a closing window has an answer to save (B60).
 ipcRenderer.on("portfolio:closing", () => window.dispatchEvent(new Event("portfolio:closing")));
+// Something was saved. The page reads what: nothing of it comes along (B141).
+ipcRenderer.on("portfolio:changed", () => window.dispatchEvent(new Event("portfolio:changed")));
 // A link in a chat names an issue, and main passes on its key and nothing else (B128).
 ipcRenderer.on("portfolio:link", (_event, key: unknown) => {
   if (typeof key === "string")

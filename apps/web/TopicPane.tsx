@@ -25,6 +25,7 @@ import {
   messageLink,
   type Share,
   sharedWith,
+  wroteSince,
 } from "../../packages/core/discussions";
 import { quoted } from "../../packages/core/requests";
 import {
@@ -45,6 +46,7 @@ import { discuss, load } from "./catalog";
 import { copyText } from "./copy";
 import {
   isKept,
+  moreWords,
   type Refused,
   refusals,
   refusalWords,
@@ -97,18 +99,9 @@ const readNow = (d: Discussion): HasRead => ({
   outcome: d.resolution?.id ?? null,
   readers: sharedWith(d).map((s) => `${s.project}/${fold(s.name ?? "")}`),
 });
-/** What others have written since, that is there to be read. */
-function since(d: Discussion, revision: number) {
-  const theirs = (x: { revision: number; by: Voice }) =>
-    x.revision > revision && x.by.kind !== "Owner";
-  return {
-    messages: d.messages.filter(theirs),
-    outcome: d.resolutions.some((r) => theirs(r) || (r.ended && theirs(r.ended))),
-  };
-}
 /** What a write goes by: all of it when nothing new is there to read, else what was read. */
 function goesBy(d: Discussion, read: HasRead): HasRead {
-  const { messages, outcome } = since(d, read.revision);
+  const { messages, outcome } = wroteSince(d, read.revision);
   return messages.length || outcome ? read : readNow(d);
 }
 const panels: Record<Panel, string> = {
@@ -264,6 +257,9 @@ export function TopicPane({
   const [caughtUp, setCaughtUp] = useState(0);
   const catchUp = useRef<() => void>(undefined);
   catchUp.current = () => {
+    const from = form?.read ?? begun;
+    const [first] = from ? wroteSince(d, from.revision).messages : [];
+    if (first) showEntry(scroll.current, first.id);
     if (form) setOpened({ ...form, read: readNow(d) });
     if (begun) setBegun(readNow(d));
   };
@@ -281,7 +277,17 @@ export function TopicPane({
 
   const write: Write = async ({ from = home.id, ...command }) => {
     const at = { entries: topic.entries.length, below: below[0] };
-    const result = await discuss({ type: "write", command: { projectId: from, ...command } });
+    const put = (one: typeof command) =>
+      discuss({ type: "write", command: { projectId: from, ...one } });
+    const newest = async () => (await load().catch((): Project[] => [])).find((p) => p.id === from);
+    let result = await put(command);
+    // A new issue goes to the project as it is now, whatever else was written in it (B141).
+    for (let tries = 1; tries < 3 && !result.ok && result.reason === "conflict"; tries++) {
+      const { item } = command;
+      const now = item && (await newest());
+      if (!now || now.revision === item.expectedRevision) break;
+      result = await put({ ...command, item: { ...item, expectedRevision: now.revision } });
+    }
     if (result.ok) {
       wrote.current = at;
       if (result.project) update(result.project);
@@ -289,8 +295,7 @@ export function TopicPane({
     }
     if (result.reason !== "invalid" && result.reason !== "storage") {
       await topics.readOne(home.id);
-      const rows = result.reason === "conflict" ? await load().catch(() => []) : [];
-      const latest = rows.find((p) => p.id === from);
+      const latest = result.reason === "conflict" ? await newest() : undefined;
       if (latest) update(latest);
     }
     return { reason: result.reason, why: refusalWords(result.reason, result.why) };
@@ -315,6 +320,12 @@ export function TopicPane({
     if (says && readNow(d).readers.some((who) => !had.readers.includes(who))) {
       setCaughtUp((n) => n + 1);
       return wider;
+    }
+    // Something came since they began to write, so it is read before an answer goes out (B141).
+    const news = action.type === "reply" && !again ? wroteSince(d, now.read.revision) : undefined;
+    if (news?.messages.length || news?.outcome) {
+      setCaughtUp((n) => n + 1);
+      return { reason: "changed", why: moreWords(news.messages.map((m) => nameIn(m.by))) };
     }
     sent.current = now;
     const { item, from } = more;
@@ -468,7 +479,8 @@ export function TopicPane({
       ? [{ label: muted ? "Stop muting this topic" : "Mute this topic", run: () => void mute() }]
       : []),
   ];
-  const newer = form && since(d, form.at);
+  const from = form ? form.at : begun?.revision;
+  const newer = from === undefined ? undefined : wroteSince(d, from);
   const [later, ...evenLater] = newer?.messages ?? [];
   /** What waits for the owner here and isn't a question: it goes once they have seen it. */
   const named = waiting.find((w) => waitsFor(w) !== "asks");
@@ -607,9 +619,16 @@ export function TopicPane({
             <p role="status" className="talk-since">
               {later ? (
                 <>
-                  <bdi>{nameIn(later.by)}</bdi> wrote something while you were writing
+                  <bdi>{nameIn(later.by)}</bdi> wrote more while you were writing
                   {evenLater.length > 0 && `, and there's ${evenLater.length} more`}.{" "}
-                  <button type="button" className="text-link" onClick={() => show(later.id)}>
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() => {
+                      show(later.id);
+                      catchUp.current?.();
+                    }}
+                  >
                     Show it
                   </button>
                 </>
@@ -642,13 +661,14 @@ export function TopicPane({
               missed={missed("reply")}
               save={async (data, requestId) => {
                 const refused = await submit(
-                  {
+                  ({ revision }) => ({
                     type: "reply",
+                    seen: revision,
                     body: text(data, "body"),
                     to: to?.id ?? null,
                     ...(data.get("answer") ? { answer: true } : {}),
                     ...known,
-                  },
+                  }),
                   begun ?? readNow(d),
                   requestId,
                 );

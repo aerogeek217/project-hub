@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { endedSessions } from "./closing";
+import { itemKeys } from "./keys";
 import { openWork } from "./levels";
 import { amount, type NeedKind, type NeedRow } from "./now";
 import { openWords, workName } from "./sessionStart";
@@ -98,6 +99,43 @@ export function sessionResult(
     waits,
     held,
     open: openWork(p, work.items, items).filter((i) => !told.has(i.id)).length,
+  };
+}
+
+/** One row of what came of it. What isn't in its list any more says how it stands by now. */
+export type CameRow = { id: string; key?: string | undefined; title: string; says: string } & (
+  | { need: string }
+  | { item: string }
+);
+/**
+ * Each list of that as it was put on the page, with what every row says now, so that nothing moves
+ * while the owner reads (B141). `had` is of the same session.
+ */
+export function cameRows(had: SessionResult, now: SessionResult) {
+  const { project: p } = now;
+  const keys = itemKeys(p);
+  const { items } = workspace(p);
+  const newest = new Map(now.waits.map((r) => [r.id, r]));
+  const waits = had.waits.map((was): CameRow => {
+    const { id, key, title, kind, itemId } = newest.get(was.id) ?? was;
+    if (newest.has(id) || !itemId) return { id, key, title, need: id, says: waitsAs[kind] };
+    return { id, key, title, item: itemId, says: "Doesn't wait for you any more" };
+  });
+  const rows = (all: readonly Item[], says: (item: Item) => string) =>
+    all.map((was): CameRow => {
+      const item = items.get(was.id) ?? was;
+      return {
+        id: was.id,
+        key: keys.get(was.id),
+        title: item.title,
+        item: was.id,
+        says: says(item),
+      };
+    });
+  return {
+    waits,
+    held: rows(had.held, (item) => item.hold || "Not on hold any more"),
+    finished: rows(had.finished, (item) => (item.stage === "Done" ? "" : "Open again")),
   };
 }
 

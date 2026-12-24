@@ -65,6 +65,7 @@ for (const size of [
     await expect(newer(page)).toBeVisible();
     expect(await spot(chip)).toEqual(was);
     await expect(wanted.locator(".req-chip")).toHaveCount(2);
+    await expect(wanted.locator("summary").first()).toContainText("3 waiting for you");
     expect(await sideways(page)).toBe(0);
     // It comes once the owner asks for it, and what has the focus stays then too.
     await newer(page).click();
@@ -82,6 +83,8 @@ for (const size of [
     await hears(page);
     await expect(newer(page)).toBeVisible();
     expect(await spot(git)).toEqual(at);
+    // How many there are is said at once.
+    await expect(wanted.locator("summary").first()).toContainText("4 waiting for you");
     // Once they have left, everything is as it is now.
     await page.evaluate(() => (document.activeElement as HTMLElement).blur());
     await expect(wanted).toContainText("It folds");
@@ -104,6 +107,7 @@ test("the history keeps its lines where they are, and new ones come when asked f
   await hears(page);
   await expect(newer(page)).toBeVisible();
   await expect(first).toContainText("Builder started on");
+  await expect(view(page).getByRole("heading", { name: /^Change history/ })).toContainText("(4)");
   await newer(page).click();
   await expect(first).toContainText("Builder reported on “Tune the filter”");
   // Another page of it starts with what is there now.

@@ -12,6 +12,7 @@ import type { WorkPackage } from "../../packages/contracts/levels";
 import type { Item } from "../../packages/contracts/work";
 import type { SessionInput, WorkSession } from "../../packages/contracts/workSession";
 import { moment, timeOf, zoneName } from "../../packages/core/dates";
+import { placedIn } from "../../packages/core/detailsPage";
 import { openWork } from "../../packages/core/levels";
 import {
   type Board,
@@ -52,6 +53,15 @@ const groupWords: Record<BoardGroup, string> = {
   review: "In review",
   done: "Done",
 };
+/** What a row says that stands in another group than it belongs to by now (B141). */
+const byNow: Record<BoardGroup, string> = {
+  lapsed: "Has stopped reporting by now",
+  working: "Being worked on now",
+  waiting: "Given to somebody else now",
+  free: "Nobody has it now",
+  review: "In review now",
+  done: "Done now",
+};
 /** A time on the session's own clock, with the day when it is another one than `day`. */
 export const clock = (instant: string, zone: string, day?: string) =>
   localTime(instant, zone).date === day
@@ -88,6 +98,8 @@ function Countdown({ end, over }: { end: string; over: () => void }) {
 export function OpenSession({
   project,
   board,
+  placed,
+  ended,
   keys,
   now,
   sync,
@@ -103,7 +115,11 @@ export function OpenSession({
 }: {
   project: Project;
   board: Board;
-  keys: Map<string, string>;
+  /** The one by which each issue was put in its place. */
+  placed: Board;
+  /** Its time is over, and it stands here only until the owner asks for what came of it. */
+  ended: boolean;
+  keys: ReadonlyMap<string, string>;
   now: number;
   sync?: Sync | undefined;
   /** How much in this project needs the owner, as the strip below counts it. */
@@ -120,6 +136,7 @@ export function OpenSession({
   open: (id: string) => void;
 }) {
   const { session, phase, rows, checkpoint, reassess } = board;
+  const { items } = workspace(project);
   const zone = session.timeZone;
   const today = dayOf(now, zone);
   const time = (at: string) => clock(at, zone, today);
@@ -132,7 +149,8 @@ export function OpenSession({
       data-control={which}
       aria-expanded={which === "extend" || which === "finish" ? form === which : undefined}
       disabled={busy}
-      onClick={() => control(which)}
+      aria-disabled={ended || undefined}
+      onClick={() => ended || control(which)}
     >
       {words}
       <span className="sr-only"> the work session</span>
@@ -161,8 +179,12 @@ export function OpenSession({
         <h2 id="project-session" tabIndex={-1}>
           Work session
         </h2>
-        <small className="session-phase" data-phase={phase}>
-          {phase === "paused" ? "Paused, but the clock keeps running." : "Running"}
+        <small className="session-phase" data-phase={ended ? "over" : phase}>
+          {ended
+            ? `Ended ${on(session.end)}. Show new changes says what came of it.`
+            : phase === "paused"
+              ? "Paused, but the clock keeps running."
+              : "Running"}
         </small>
         <span className="session-controls">
           {phase === "paused" ? button("resume", "Resume") : button("pause", "Pause")}
@@ -182,7 +204,7 @@ export function OpenSession({
           <li key={o}>{o}</li>
         ))}
       </ul>
-      <dl className="session-facts">
+      <dl className="session-facts" data-keeps>
         <Fact name="Time left">
           <Countdown end={session.end} over={over} />
         </Fact>
@@ -250,27 +272,29 @@ export function OpenSession({
         </p>
       )}
       <div className="session-groups">
-        {boardGroups.map((group) => {
-          const some = rows.filter((r) => r.group === group);
-          if (!some.length) return null;
+        {placedIn(boardGroups, (row) => row.group, placed.rows, rows).map((put) => {
+          const { group } = put;
           const list = (
             <ul className="handoff-rows">
-              {some.map((r) => (
-                <li key={r.item.id}>
+              {put.rows.map(({ id, row: r, moved }) => (
+                <li key={id} data-keeps>
                   <button
                     type="button"
                     className="text-link"
-                    data-nav={`session-item:${r.item.id}`}
-                    onClick={() => open(r.item.id)}
+                    data-nav={`session-item:${id}`}
+                    onClick={() => open(id)}
                   >
-                    <span className="key">{keys.get(r.item.id)}</span> {r.item.title}
+                    <span className="key">{keys.get(id)}</span> {(r?.item ?? items.get(id))?.title}
                   </button>
-                  <Lines project={project} row={r} now={now} time={time} at={on} keyOf={key} />
+                  {moved && <small>{r ? byNow[r.group] : "Not in this session any more"}</small>}
+                  {r && (
+                    <Lines project={project} row={r} now={now} time={time} at={on} keyOf={key} />
+                  )}
                 </li>
               ))}
             </ul>
           );
-          const words = `${groupWords[group]} (${some.length})`;
+          const words = `${groupWords[group]} (${put.count})`;
           return group === "done" ? (
             <details key={group}>
               <summary>{words}</summary>
@@ -358,8 +382,8 @@ function Lines({
 /** How often an agent has written, as the window last heard. */
 export const Changes = createContext(0);
 /**
- * The project as Hub has it now. A page with edits open is not read again while
- * agents write, and what it says of claims and reports would be wrong.
+ * The project as Hub has it now. The panel keeps an issue as the owner read it while they write
+ * about it, and what it says of claims and reports would be wrong.
  */
 function useLatest(project: Project) {
   const changes = useContext(Changes);
@@ -388,7 +412,7 @@ export function ItemSession({
   project: Project;
   item: Item;
   now: number;
-  keys: Map<string, string>;
+  keys: ReadonlyMap<string, string>;
 }) {
   const id = useId();
   const project = useLatest(shown);

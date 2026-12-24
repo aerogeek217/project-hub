@@ -12,7 +12,6 @@ import {
   type MenuPage,
   menu,
   moreButton,
-  needYou,
   openProject,
   projectIssues,
   projects,
@@ -404,30 +403,24 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await expect(view(page).getByRole("searchbox")).toHaveValue("e");
   await expectNeedYou(page, 1);
 
-  // With a form open the page waits: nothing typed is lost, and the save says what happened.
+  // With a form open the page goes on: nothing typed is lost, and it saves on what came (B141).
   await rows.filter({ hasText: "Filter sweep" }).getByRole("button").first().click();
   await issue(page).getByRole("button", { name: "Edit" }).click();
   const title = issue(page).getByLabel("Title", { exact: true });
   await title.fill("Filter sweep, slower");
   hub.report("Longer release");
-  await page.waitForTimeout(6_000);
-  await expect(title).toHaveValue("Filter sweep, slower");
-  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1));
-  await issue(page).getByRole("button", { name: "Save" }).click();
-  await expect(issue(page).getByRole("alert")).toContainText("changed");
-  await expect(title).toHaveValue("Filter sweep, slower");
-  await issue(page).locator("footer").getByRole("button", { name: "Cancel" }).click();
-  // The form is gone, so the page catches up.
   await expectNeedYou(page, 2);
+  await expect(title).toHaveValue("Filter sweep, slower");
+  await issue(page).getByRole("button", { name: "Save" }).click();
+  await expect(title).toHaveCount(0);
+  await expect(rows.filter({ hasText: "Filter sweep, slower" })).toHaveCount(1);
 
   // A note typed beside an item stays through a write as well, and is still there for the owner to send.
   const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Note" });
   await note.fill("Try 5 ms");
   hub.report("Warmer reverb");
-  await page.waitForTimeout(6_000);
-  await expect(note).toHaveValue("Try 5 ms");
-  await note.fill("");
   await expectNeedYou(page, 3);
+  await expect(note).toHaveValue("Try 5 ms");
   hub.close();
 });
 

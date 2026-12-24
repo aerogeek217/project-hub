@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { WorkInput } from "../../packages/contracts/work";
-import { load, openedAt, submitWork } from "./catalog";
+import type { DocField, DocFields } from "../../packages/core/onNewest";
 import { Knowledge } from "./Knowledge";
-import { messages, refusedWith } from "./refusals";
+import { useWrite } from "./useWrite";
 
 /** Hub's own notes on a project's Docs, with what they send and what went wrong with it. */
 export function Workspace({
@@ -24,46 +24,21 @@ export function Workspace({
   /** Opens the form for a requirement from this note, or one made from it (B62). */
   requirement?: (note: string, made?: string) => void;
 }) {
-  const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function send(action: WorkInput, opened?: number) {
+  const write = useWrite([project], update);
+  async function send(action: WorkInput, opened: DocFields | undefined) {
     setBusy(true);
-    const result = await submitWork(openedAt(project, opened), action);
+    const sent = await write(project, action, opened);
     setBusy(false);
-    if (!result.ok) {
-      setError(refusedWith(action, result));
-      return false;
-    }
-    update(result.project);
-    setError("");
-    return true;
+    const clash = !sent.ok && sent.clash;
+    setError(sent.ok || clash ? "" : sent.text);
+    return sent.ok || (clash ? { names: clash as DocField[], project: sent.project } : false);
   }
   return (
     <section className="work">
-      {error && (
-        <p role="alert">
-          {error}{" "}
-          <button
-            type="button"
-            className="text-link"
-            onClick={async () => {
-              try {
-                const p = (await load()).find((p) => p.id === project.id);
-                if (!p) throw Error();
-                update(p);
-                setReload((v) => v + 1);
-                setError("");
-              } catch {
-                setError(messages.storage);
-              }
-            }}
-          >
-            Reload work
-          </button>
-        </p>
-      )}
-      <fieldset key={reload} className="workspace-body" disabled={busy}>
+      {error && <p role="alert">{error}</p>}
+      <fieldset className="workspace-body" disabled={busy}>
         <Knowledge
           project={project}
           drawn={drawn}

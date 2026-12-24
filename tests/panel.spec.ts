@@ -338,13 +338,6 @@ test("what is typed in the panel stays when it closes and when an agent writes (
     action: { type: "ownerCheck", id, on: true },
   });
   await button(issue(page), "Save").click();
-  await expect(issue(page).getByRole("alert")).toContainText(
-    "Somebody changed this project just now, so nothing was saved.",
-  );
-  await button(issue(page), "Reload").click();
-  await expect(issue(page).getByRole("alert")).toHaveCount(0);
-  await expect(field(page, "Title")).toHaveValue("Filter sweep, slower");
-  await button(issue(page), "Save").click();
   await expect(heading(page)).toHaveText("Filter sweep, slower");
   // The other change is still there.
   await expect(issue(page).getByRole("checkbox", { name: "I check this myself" })).toBeChecked();

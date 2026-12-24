@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   type Change,
+  catalogNews,
   type LocationResult,
   locationResult,
   type Portfolio,
@@ -54,6 +55,7 @@ import { assignPrefixes, suggestPrefix, takenPrefixes } from "../../packages/cor
 import { applyLocation } from "../../packages/core/locations";
 import { InvalidPlan, isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
 import { requests } from "../../packages/core/requests";
+import { joined, revisionsOf } from "../../packages/core/since";
 import { applyWork, WorkError } from "../../packages/core/work";
 import { demoPicture, demoProjects, demoPulls, samples } from "./fixtures";
 
@@ -280,8 +282,33 @@ export async function storePlan(
     };
   }
 }
-export async function load(): Promise<Project[]> {
-  if (!demo) return snapshot.parse(await window.portfolio?.list()).projects;
+/** The catalog as it was read last. */
+let read: Project[] = [];
+/**
+ * The projects as they are now. Hub is told what was read before, and sends only the rest (B141).
+ * A big catalog comes in parts, and `heard` is called with each that isn't the last.
+ */
+let unread: { id: string; title: string }[] = [];
+/** The projects that couldn't be read the last time, and whether they show as they were. */
+export const unreadProjects = () =>
+  unread.map(({ id, title }) => ({ title, shows: read.some((p) => p.id === id) }));
+export async function load(heard?: () => void): Promise<Project[]> {
+  if (!demo) {
+    const from = async (had: Project[]): Promise<Project[] | undefined> => {
+      const news = catalogNews.parse(await window.portfolio?.list(revisionsOf(had)));
+      const rows = joined(news, had);
+      unread = news.unread ?? [];
+      if (unread.length && unread.length === news.order?.length)
+        throw Error("None of the projects can be read");
+      if (!rows || !news.more) return rows;
+      heard?.();
+      return from(rows);
+    };
+    const rows = (await from(read)) ?? (await from([]));
+    if (!rows) throw Error("The catalog didn't fit together");
+    read = rows;
+    return rows;
+  }
   // Older demo fixtures had no initial revision to cite.
   const projects = readDemo().projects.map((p) => {
     if (p.history.length || p.revision !== 1) return p;

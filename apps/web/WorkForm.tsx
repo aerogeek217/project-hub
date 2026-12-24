@@ -12,7 +12,16 @@ import { display } from "../../packages/contracts/preferences";
 import { requirementLimits } from "../../packages/contracts/requirements";
 import type { Item, Participant, WorkInput } from "../../packages/contracts/work";
 import { workFields } from "../../packages/contracts/work";
+import { fieldsOf } from "../../packages/core/control";
 import { epicsFor } from "../../packages/core/issuePanel";
+import {
+  type DocFields,
+  type IssueField,
+  type IssueFields,
+  issueFieldNames,
+  issueFieldText,
+  partOf as partOfIssue,
+} from "../../packages/core/onNewest";
 import { stageFields } from "../../packages/core/preferences";
 import {
   hubKey,
@@ -23,7 +32,6 @@ import {
 import { nameOf } from "../../packages/core/triagePage";
 import { ownName } from "../../packages/core/typeName";
 import { forget, useKept } from "./DiscussionForm";
-import { useRefreshHold } from "./refreshHold";
 import { Config, Options } from "./Settings";
 
 export function roleValue(data: FormData, name: string): Participant | null {
@@ -120,18 +128,57 @@ function Needs({
   );
 }
 /**
- * Send one work action, and say whether it was saved. A form that sends back
- * every field names the project revision it opened on: the project can change
- * under it, by one of the owner's own answers too, and fields read earlier must
- * not undo that (B60).
+ * Send one work action, and say whether it was saved. A form that sends back every field also says
+ * what each said when the owner began to change it. Hub writes only what they changed, on the
+ * newest state, and asks when the same field says something else by now (B60, B141).
  */
-export type Send = (action: WorkInput, opened?: number) => Promise<boolean>;
+export type Send = (action: WorkInput, opened?: IssueFields | DocFields) => Promise<boolean>;
 /**
  * What the owner changed in the form, by field, kept until it is saved or cancelled (B127). All
- * else is read anew, so that the form never undoes what others wrote since. `from` is the
- * revision it was begun on.
+ * else stays as it is now, so that the form never undoes what others wrote since. `from` is the
+ * revision it was begun on, and `was` what a field said as they began to change it.
  */
-type Draft = { from: number; fields: Record<string, string | boolean> };
+type Draft = {
+  from: number;
+  fields: Record<string, string | boolean>;
+  was?: Partial<Record<IssueField, Partial<IssueFields>>>;
+};
+/** What the owner has to choose between: these fields say something else by now. */
+export type Clash = { names: IssueField[]; now: IssueFields };
+/** The field of the issue that a field of the form is about. */
+function aboutField(name: string): IssueField | undefined {
+  if (name.startsWith("retest:")) return "dependencies";
+  if (name === "readOnly") return "resources";
+  const role = /^(Assignee|Worker|Reviewer)/.exec(name)?.[0].toLowerCase();
+  return (role ?? (name in issueFieldNames ? name : undefined)) as IssueField | undefined;
+}
+/** What a field of the form says while the owner hasn't changed it. */
+function saidIn(item: Item, { name, value }: Field): string | boolean | undefined {
+  const role = { Assignee: item.assignee, Worker: item.worker, Reviewer: item.reviewer };
+  for (const [of, who] of Object.entries(role))
+    if (name === of) return who?.name ?? "";
+    else if (name === `${of}Kind`) return who?.kind ?? "Human";
+  if (name.startsWith("retest:"))
+    return item.retests.find((r) => name === `retest:${r.dependency}`)?.candidate ?? "";
+  switch (name) {
+    case "title":
+    case "description":
+    case "lane":
+      return item[name];
+    case "milestone":
+    case "start":
+    case "due":
+      return item[name] ?? "";
+    case "dependencies":
+      return item.dependencies.includes(value);
+    case "resources":
+      return item.resources?.join("\n") ?? "";
+    case "readOnly":
+      return item.resources?.length === 0;
+    default:
+      return undefined;
+  }
+}
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 const isBox = (field: Element): field is HTMLInputElement =>
   field instanceof HTMLInputElement && field.type === "checkbox";
@@ -146,7 +193,7 @@ const linesOf = (text: FormDataEntryValue | null) =>
 type Refused = Extract<WorkResult, { ok: false }>["reason"];
 export function WorkForm({
   project,
-  item: current,
+  item,
   revision,
   items,
   send,
@@ -156,27 +203,47 @@ export function WorkForm({
   /** Whose requirements a new item can be for (B62). */
   project: Project;
   item?: Item;
-  /** The project's revision as the form opens. */
+  /** The project's revision now. */
   revision: number;
   items: Item[];
   send: Send;
   /** Why the last save was refused, anew for each. */
-  refused: { reason: Refused } | undefined;
+  refused: { reason?: Refused | undefined; clash?: Clash } | undefined;
   cancel: () => void;
 }) {
   const prefs = useContext(Config);
-  useRefreshHold(true);
-  // The item as it was when the form opened, which is what an edit is checked against.
-  const [{ item, opened }] = useState({ item: current, opened: revision });
   const name = item ? `${item.id}:form` : `${project.id}:new-item`;
   const [draft, setDraft] = useKept<Draft | undefined>(name, undefined);
   const form = useRef<HTMLFormElement>(null);
   const kindOf = (id: string) => prefs.kinds.find((row) => row.id === id)?.semantic;
-  const [kind, setKind] = useState<string>(
-    String(draft?.fields.kind ?? item?.kindId ?? item?.kind ?? "Issue"),
-  );
+  const typedKind = draft?.fields.kind;
+  const [own, setKind] = useState(typedKind === undefined ? undefined : String(typedKind));
+  const kind = own ?? item?.kindId ?? item?.kind ?? "Issue";
+  /** One the owner began before somebody else changed the issue. What comes from now on is said elsewhere. */
+  const [resumed] = useState(!!draft && !!item && item.revision > draft.from);
+  const [clash, setClash] = useState<Clash>();
+  const question = useRef<HTMLDivElement>(null);
   // One stored field, which two lists choose for a new issue: its epic, or other work it is part of.
-  const [chosen, setParent] = useState(String(draft?.fields.parent ?? item?.parent ?? ""));
+  const typedParent = draft?.fields.parent;
+  const [put, setParent] = useState(typedParent === undefined ? undefined : String(typedParent));
+  const chosen = put ?? item?.parent ?? "";
+  // What the owner hasn't changed keeps up with what others write.
+  useLayoutEffect(() => {
+    if (!item) return;
+    for (const one of form.current?.elements ?? []) {
+      const field = one as Field;
+      if (!field.name || draft?.fields[fieldId(field)] !== undefined) continue;
+      const is = saidIn(item, field);
+      if (is === undefined) continue;
+      if (isBox(field)) {
+        if (field.checked !== is) field.checked = !!is;
+      } else if (
+        field.value !== is &&
+        (!(field instanceof HTMLSelectElement) || [...field.options].some((o) => o.value === is))
+      )
+        field.value = String(is);
+    }
+  }, [item, draft]);
   useLayoutEffect(() => {
     for (const field of form.current?.elements ?? []) {
       const kept = draft?.fields[fieldId(field as Field)];
@@ -193,10 +260,31 @@ export function WorkForm({
     const field = target as Field;
     if (!field.name) return;
     const value = isBox(field) ? field.checked : field.value;
+    const about = item && aboutField(field.name);
     setDraft({
-      from: draft?.from ?? opened,
+      from: draft?.from ?? revision,
       fields: { ...draft?.fields, [fieldId(field)]: value },
+      was: {
+        ...(about ? { [about]: partOfIssue(fieldsOf(item), about) } : {}),
+        ...draft?.was,
+      },
     });
+  }
+  /** Takes over what is there now where they were asked, and keeps the rest of what they typed. */
+  function takeTheirs() {
+    if (!clash || !draft) return;
+    const theirs = (id: string) => {
+      const about = aboutField(id.split("=")[0] ?? "");
+      return !!about && clash.names.includes(about);
+    };
+    const fields = Object.entries(draft.fields).filter(([id]) => !theirs(id));
+    const was = { ...draft.was };
+    for (const one of clash.names) delete was[one];
+    setDraft({ ...draft, fields: Object.fromEntries(fields), was });
+    if (clash.names.includes("kind")) setKind(undefined);
+    if (clash.names.includes("parent")) setParent(undefined);
+    setClash(undefined);
+    form.current?.querySelector<HTMLElement>("button[type=submit]")?.focus();
   }
   function drop() {
     forget(name);
@@ -230,7 +318,9 @@ export function WorkForm({
     field.focus();
   }
   useEffect(() => {
+    setClash(refused?.clash);
     if (!refused || !form.current) return;
+    if (refused.clash) return;
     const data = new FormData(form.current);
     const [start, due] = [data.get("start"), data.get("due")];
     const fields: { [reason in Refused]?: string | undefined } = {
@@ -241,9 +331,12 @@ export function WorkForm({
       unscoped: "resources",
       started: `retest:${item?.retests[0]?.dependency}`,
     };
-    const name = fields[refused.reason];
+    const name = refused.reason && fields[refused.reason];
     if (name) goTo(name);
   }, [refused]);
+  useEffect(() => {
+    if (clash) question.current?.focus();
+  }, [clash]);
   // After each change, since every change is drawn: the draft holds it.
   useLayoutEffect(() => {
     if (!form.current) return;
@@ -379,7 +472,15 @@ export function WorkForm({
         }
         setError("");
         const sent = item
-          ? send({ type: "edit", id: item.id, fields: parsed.data }, opened)
+          ? send(
+              { type: "edit", id: item.id, fields: parsed.data },
+              Object.assign(
+                fieldsOf(item),
+                ...Object.values(draft?.was ?? {}),
+                // They have seen what these say now, and want theirs.
+                ...(clash?.names ?? []).map((one) => clash && partOfIssue(clash.now, one)),
+              ),
+            )
           : // A new item undoes nothing, so it needs no revision of its own.
             send({
               type: "create",
@@ -394,7 +495,7 @@ export function WorkForm({
       <h2 tabIndex={-1} id={`${errorId}-name`}>
         {item ? "Edit" : `New ${called}`}
       </h2>
-      {draft && item && item.revision > draft.from && (
+      {resumed && (
         <p role="status">
           Somebody changed this issue after you started. What you typed is still here, and
           everything else is up to date.
@@ -554,12 +655,33 @@ export function WorkForm({
         </div>
       </details>
       {error && <p role="alert">{error}</p>}
+      {clash && item && (
+        <div role="alert" className="editor-clash" tabIndex={-1} ref={question}>
+          <p>
+            {clash.names.length === 1 ? "This has" : "These have"} changed while you were editing,
+            so nothing is saved yet. What you typed is still here.
+          </p>
+          <dl>
+            {clash.names.map((one) => (
+              <div key={one}>
+                <dt>{issueFieldNames[one]}</dt>
+                <dd>
+                  Now: <bdi>{issueFieldText(project, prefs, clash.now, one) || "nothing"}</bdi>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <button type="button" className="soft" onClick={takeTheirs}>
+            Take what's there now
+          </button>
+        </div>
+      )}
       <footer>
         <button type="button" onClick={drop}>
           Cancel
         </button>
         <button type="submit" className="primary">
-          Save
+          {clash ? "Save mine" : "Save"}
         </button>
       </footer>
     </form>

@@ -545,7 +545,7 @@ test("the owner sees what needs them, apart from what waits on agents (PH-15)", 
   says(id, { type: "acknowledge", message: id });
   desk({ type: "seen", projectId: p, discussion: later, revision: 1 });
   expect(waits()).toHaveLength(2);
-  says(later, { type: "reply", to: null, body: "Later", answer: true });
+  says(later, { type: "reply", to: null, body: "Later", answer: true, seen: 1 });
   says(id, { type: "resolve", text: "CAN", rationale: "Known", seen: 2 });
   expect(waits()).toEqual([]);
   // A mention and an answer to the owner's own question wait too. A mention goes when seen.
@@ -717,7 +717,7 @@ test("an agent's answer to the owner's question leaves it with the owner (PH-15)
   expect(waits()).toHaveLength(1);
   reply("Systems/one", id, "I would say knots", { answer: true });
   expect(waits()).toHaveLength(1);
-  says(id, { type: "reply", to: null, body: "Knots", answer: true });
+  says(id, { type: "reply", to: null, body: "Knots", answer: true, seen: 2 });
   expect(waits()).toHaveLength(0);
 });
 

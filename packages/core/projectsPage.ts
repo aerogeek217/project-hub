@@ -220,16 +220,25 @@ export function placesWords(
 export const lostWords = (n: number) =>
   `${n === 1 ? "1 project has" : `${n} projects have`} a folder that Hub can't find.`;
 
-/** The lines a card has. One with nothing planned, or with nothing to count, is shorter. */
-export const shapeOf = ({ project, goal, now, ahead, waits, agents, open }: ProjectCard) =>
-  JSON.stringify([
-    ...[project.locations.length > 0, goal, !!now, !!now?.total, !!ahead],
-    waits + agents + open > 0,
-  ]);
-/** What moves something when it changes: which cards there are, in which order, and their lines. */
+/** What moves something when it changes: which cards there are, and in which order (B141). */
 export const placesOf = (shelf: Shelf) =>
   JSON.stringify([
-    shelf.cards.map((card) => [card.project.id, shapeOf(card)]),
+    shelf.cards.map(({ project }) => project.id),
     [...shelf.ideas, ...shelf.theirs].map(({ id }) => id),
-    [shelf.left, hiddenWords(shelf)],
+    [!!shelf.left, !!shelf.hidden.length],
   ]);
+/** A card where it was put, as its project is now. */
+export type CardThere = ProjectCard & {
+  /** Its project isn't in Hub any more, so the card opens nothing. */
+  gone?: true;
+};
+/** The cards where they were put, also those of projects that are on the shelf no more. */
+export function cardsNow(had: readonly ProjectCard[], shelf: Shelf, from: ShelfFrom): CardThere[] {
+  const here = new Map(shelf.cards.map((card) => [card.project.id, card]));
+  const left = had.some(({ project }) => !here.has(project.id));
+  const all = { choice: new Set<string>(), made: undefined, found: undefined, status: everyStatus };
+  if (left)
+    for (const card of shelfOf({ ...from, ...all }).cards)
+      if (!here.has(card.project.id)) here.set(card.project.id, card);
+  return had.map((card) => here.get(card.project.id) ?? { ...card, gone: true });
+}

@@ -1,8 +1,10 @@
 import { type KeyboardEvent, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
+import { decidedNow } from "../../packages/core/agentsStill";
 import { landed } from "../../packages/core/blockers";
 import { itemKeys } from "../../packages/core/keys";
+import { changedBy, lastByAgent } from "../../packages/core/newer";
 import { servedBy, stageText } from "../../packages/core/project";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
@@ -54,6 +56,7 @@ import { entryNext, otherAnswer } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
 import { InBar, More } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
+import { NewMark, StopLine } from "./asRead";
 import { AlsoShown } from "./CheckShown";
 import { BugPictures } from "./Pictures";
 import { firstClick } from "./press";
@@ -207,6 +210,8 @@ type ReadEntry = {
   passed: ReturnType<typeof passedOn>;
   text: string;
   withAdvice: string;
+  /** The project's revision then. */
+  at: number;
 };
 const readNow = (p: Project, item: Item): ReadEntry => ({
   item,
@@ -215,6 +220,7 @@ const readNow = (p: Project, item: Item): ReadEntry => ({
   passed: passedOn(p, item),
   text: readOfEntry(p, item.id),
   withAdvice: readOfEntry(p, item.id, true),
+  at: p.revision,
 });
 
 /** One entry: what it says, what an agent suggests, and the owner's answer. */
@@ -240,6 +246,8 @@ export function EntryPane({
   const answers = useAnswerDesk();
   const id = useId();
   const [read, setRead] = useState(() => readNow(project, row.item));
+  /** They asked for what changed since they opened it. */
+  const [again, showNew] = useState(false);
   const [typed, type] = useState(note);
   const write = (text: string, on: ReadEntry) => {
     const next = text ? { text, read: on.withAdvice } : undefined;
@@ -257,6 +265,8 @@ export function EntryPane({
   const { mine, who } = row;
   const { review } = useContext(Config);
   const changed = readOfEntry(project, item.id, true) !== read.withAdvice;
+  const news = changedBy(project, item.id, read.at);
+  const by = lastByAgent(project, item.id);
   const near = alikeRows(project, item, new Date(now));
   const stuck = stuckWords(project, item);
   const own = ownWords(project, item);
@@ -273,6 +283,7 @@ export function EntryPane({
   function look() {
     const next = readNow(project, row.item);
     setRead(next);
+    showNew(true);
     if (typed) write(typed.text, next);
     refuse(undefined);
     heading.current?.focus();
@@ -321,17 +332,9 @@ export function EntryPane({
           <Said text={words} />
         </p>
       ))}
-      {refused && (
+      {refused && !refused.changed && (
         <p className="req-spot entry-refused">
-          <Said text={refused.changed ? changedWords : refused.text} />
-          {refused.changed && (
-            <>
-              {" "}
-              <button type="button" className="text-link" onClick={look}>
-                Read it again
-              </button>
-            </>
-          )}
+          <Said text={refused.text} />
         </p>
       )}
       {saying && (
@@ -415,21 +418,11 @@ export function EntryPane({
       <h2 tabIndex={-1} ref={heading} aria-describedby={whatId}>
         <bdi>{item.title}</bdi>
       </h2>
-      {/* Once an answer was refused for it, that is said beside the buttons instead. */}
-      {refused?.changed ? null : changed ? (
+      {again && !changed && by && <NewMark by={by.agent} at={by.at} now={now} />}
+      {typed && !changed && !refused?.changed && typed.read !== read.withAdvice && (
         <p className="req-spot">
-          This has changed since you opened it.{" "}
-          <button type="button" className="text-link" onClick={look}>
-            Show it as it is now
-          </button>
+          This has changed since you wrote your reason. Check that it still fits.
         </p>
-      ) : (
-        typed &&
-        typed.read !== read.withAdvice && (
-          <p className="req-spot">
-            This has changed since you wrote your reason. Check that it still fits.
-          </p>
-        )
       )}
       {/* Who put it to them and why stays in view, whatever anyone has said since (B129). */}
       {passed ? (
@@ -489,6 +482,7 @@ export function EntryPane({
                 {one.merges && !under && one.id !== call?.into && (
                   <button
                     type="button"
+                    data-gives
                     className="text-link"
                     onClick={firstClick(() => void give({ outcome: "merge", into: one.id }))}
                   >
@@ -510,7 +504,20 @@ export function EntryPane({
             ),
         )}
       </More>
-      <InBar>{under ? saving : <div className="req-form">{rest}</div>}</InBar>
+      <InBar>
+        <StopLine
+          stop={
+            under
+              ? undefined
+              : refused?.changed
+                ? { text: changedWords, show: look }
+                : changed
+                  ? { text: <Named text={news.text} name={news.by} />, show: look }
+                  : undefined
+          }
+        />
+        {under ? saving : <div className="req-form">{rest}</div>}
+      </InBar>
     </div>
   );
 }
@@ -572,6 +579,7 @@ function MergeBox({
             <li key={one.id}>
               <button
                 type="button"
+                data-gives
                 className="item-row"
                 onKeyDown={leave}
                 onClick={firstClick(() => merge(one.id))}
@@ -668,6 +676,7 @@ const decidedShown = 10;
 export function DecidedFold({
   projects,
   now,
+  from = { chosen: projects, now },
   shown: [shown, show],
   under,
   undo,
@@ -675,6 +684,8 @@ export function DecidedFold({
 }: {
   projects: readonly Project[];
   now: number;
+  /** What the rows have their place by, while the owner reads (B141). */
+  from?: { chosen: readonly Project[]; now: number };
   /** Whether it is open. The page keeps that, so it stays open while the list around it changes. */
   shown: readonly [boolean, (on: boolean) => void];
   /** Whether taking this one back is on its way. */
@@ -684,7 +695,12 @@ export function DecidedFold({
 }) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLUListElement>(null);
-  const rows = useMemo(() => decidedRows(projects, new Date(now)), [projects, now]);
+  const { chosen: had, now: then } = from;
+  const rows = useMemo(() => {
+    const is = decidedRows(projects, new Date(now));
+    if (had === projects && then === now) return is;
+    return decidedNow(decidedRows(had, new Date(then)), is, projects);
+  }, [projects, now, had, then]);
   // The button that showed the rest is gone, so the focus goes on to the first of them.
   useEffect(() => {
     if (all) list.current?.querySelectorAll<HTMLElement>(".entry-title")[decidedShown]?.focus();
@@ -700,7 +716,7 @@ export function DecidedFold({
           const { said, project, title } = row;
           const back = row.undo === "restore" ? "Bring back" : "Put back";
           return (
-            <li key={row.id}>
+            <li key={row.id} data-keeps>
               <button type="button" className="text-link entry-title" onClick={() => open(row)}>
                 <bdi>{title}</bdi>
               </button>

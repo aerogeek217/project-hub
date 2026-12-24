@@ -65,6 +65,7 @@ import { trailOf } from "../../packages/core/trail";
 import { alsoReported, entryBecomes, nameOf, readOfEntry } from "../../packages/core/triagePage";
 import { checkIs, proposalIs, proposalNext } from "../../packages/core/whatNext";
 import { type AnswersApi, useAnswerDesk } from "./Answers";
+import { NewMark, StopLine, useAsRead } from "./asRead";
 import { load, submitWork } from "./catalog";
 import { firstClick } from "./press";
 import { Also, OwnText, onlySpace, PlainText, saving } from "./Requests";
@@ -257,7 +258,7 @@ function Chips({
   return (
     <ul className="chips" aria-label={label}>
       {chips.map(({ view: { record }, key, standing: s }) => (
-        <li key={record.id}>
+        <li key={record.id} data-keeps="size">
           <button
             type="button"
             className="chip req-chip"
@@ -307,7 +308,7 @@ export function RequirementLine({
   const pick = (id: string) => choose(chosen === id ? undefined : id);
   const { counts } = row;
   return (
-    <li className="map-row" ref={box}>
+    <li className="map-row" ref={box} data-keeps>
       <div className="map-area">
         {row.area ? (
           <button type="button" className="map-name" data-nav={`area:${row.id}`} onClick={openArea}>
@@ -335,6 +336,7 @@ export function RequirementLine({
                 <button
                   type="button"
                   className="text-link"
+                  data-more
                   onClick={() => {
                     setAll(true);
                     goTo(more[0] && spot.chip(more[0].view.record.id));
@@ -383,8 +385,8 @@ const kindLine = (kind: Requirement["for"]) => `${kindWords[kind].name} requirem
 
 /** The chosen requirement: what it asks, how far it is, its work, and what the owner can do now. */
 export function RequirementPanel({
-  project,
-  view,
+  project: latest,
+  view: newest,
   held,
   now,
   send,
@@ -404,6 +406,10 @@ export function RequirementPanel({
   /** Goes to the change proposed to it, in the Inbox. */
   toProposal: () => void;
 }) {
+  // What they answer of a suggestion stays as they read it, until they ask for a newer one (B141).
+  const waits = newest.record.state === "proposed" && newest.proposal;
+  const asRead = useAsRead({ project: latest, view: newest }, String(waits ? waits.revision : ""));
+  const { project, view } = asRead.value;
   const { record, proposal } = view;
   const { id } = record;
   const answers = useAnswerDesk();
@@ -515,6 +521,7 @@ export function RequirementPanel({
       className="work-detail req-panel"
       aria-labelledby="requirement"
       data-by={proposed ? "agent" : undefined}
+      data-stops
       ref={box}
       onKeyDown={(e) => {
         // Escape leaves the check before it closes the panel.
@@ -593,6 +600,9 @@ export function RequirementPanel({
             s.mayCheck &&
             view.work.length > 0 && <div className="actions">{checked(!!view.unchecked)}</div>
           )}
+          {proposal && proposed && asRead.again && (
+            <NewMark by={proposal.by} at={proposal.at} now={now} />
+          )}
           {proposal && proposed && <Reason by={proposal.by} why={proposal.why} />}
           <Asked record={record} met={(n) => criterionMet(view, n)} />
           {proposed && <p className="req-facts">{kindWords[record.for].means}</p>}
@@ -602,6 +612,23 @@ export function RequirementPanel({
               <Fragment key={action}>{buttons[action]()}</Fragment>
             ))}
           </div>
+          <StopLine
+            stop={
+              asRead.newer && waits
+                ? {
+                    text: (
+                      <>
+                        <bdi>{waits.by}</bdi> sent a newer version.
+                      </>
+                    ),
+                    show: () => {
+                      asRead.show();
+                      heading.current?.focus();
+                    },
+                  }
+                : undefined
+            }
+          />
           {error && <p role="alert">{error}</p>}
           {(record.state === "accepted" || rows.length > 0) && (
             <>

@@ -4,14 +4,15 @@ import type { AccessState } from "../../packages/contracts/clients";
 import type { DiscussionResult } from "../../packages/contracts/discussions";
 import { guestsOf, type Talk, takeIn, topicRows, type Waiting } from "../../packages/core/topics";
 import { type Discussed, demo, discuss, discussed } from "./catalog";
+import { besideMs, CatchUp } from "./keepUp";
 
-/** While another page is open, only the note in the menu needs them, which can wait a little. */
-const restMs = 15_000;
 /** Reading that takes longer than this is said. */
 const slowMs = 500;
 type Read = Extract<DiscussionResult, { ok: true }>;
-/** What agents changed: how often, and in which projects. */
-type Changes = Pick<AccessState, "changes" | "changedIn">;
+/** What agents changed and what was said, and in which projects that was last. */
+type Changes = Pick<AccessState, "changes" | "changedIn" | "talks">;
+/** The count of the last thing that was said anywhere. */
+const newest = (said: Changes["talks"]) => Math.max(0, ...Object.values(said ?? {}));
 /** Something about a topic that the owner has gone on from. */
 export type TopicNote = {
   /** The topic, or the form for a new one. */
@@ -32,16 +33,16 @@ export type TopicNote = {
 };
 
 /**
- * The topics of every project (B135, W21), read one project at a time. When an agent changes
- * something, only that project is read again, and the one whose topic is open. `open` says that
- * Messages shows, which then keeps up at once. A write of this window's brings its project along, so
- * that needs no other read.
+ * The topics of every project (B135, W21), read one project at a time. When something is said, only
+ * that project is read again, and the one whose topic is open. They keep up at once on every page,
+ * since the menu counts what is new and an issue names what is about it (B141), with a few reads a
+ * second at most. A write of this window's brings its project along, so that needs no other read.
  */
 export function useTopics(
   projects: Project[] | undefined,
   waiting: readonly Waiting[],
   {
-    state: { changes, changedIn },
+    state: { changes, changedIn, talks: said },
     look,
   }: { state: Changes; look: () => Promise<Changes | undefined> },
   open: boolean,
@@ -51,15 +52,15 @@ export function useTopics(
   const [reading, setReading] = useState(false);
   const [at, setAt] = useState(0);
   const [notes, setNotes] = useState<readonly TopicNote[]>([]);
-  const latest = useRef({ projects, changes, changedIn, talks });
-  latest.current = { projects, changes, changedIn, talks };
+  const latest = useRef({ projects, changes, changedIn, said, talks });
+  latest.current = { projects, changes, changedIn, said, talks };
   /** The project of the topic that is open. */
   const first = useRef<string>(undefined);
-  const state = useRef({ busy: false, again: false, look: false, at: 0, live: true, asked: 0 });
+  const state = useRef({ look: false, live: true, asked: 0 });
   /** What each project shows was asked for as this one, so a slow read puts back nothing older. */
   const shown = useRef(new Map<string, number>());
-  /** How often agents had changed something when each project was read last. */
-  const readAt = useRef(new Map<string, number>());
+  /** How often something had changed when each project was read last. */
+  const readAt = useRef(new Map<string, { changes: number; said: number }>());
   const take = useCallback((results: ReadonlyMap<string, { read: Read; asked: number }>) => {
     const fresh = [...results].filter(([id, { asked }]) => asked > (shown.current.get(id) ?? 0));
     for (const [id, { asked }] of fresh) shown.current.set(id, asked);
@@ -71,62 +72,59 @@ export function useTopics(
   }, []);
   /** The projects something has changed in since they were read, the one that is open first. */
   const due = useCallback(() => {
-    const { projects = [], changes, changedIn, talks } = latest.current;
-    const last = (id: string) => Math.max(changedIn?.[id] ?? 0, changedIn?.[""] ?? 0);
+    const { projects = [], changes, changedIn, said, talks } = latest.current;
+    // Without a count of what was said, any write of an agent's can be one.
+    const all = said ?? changedIn;
+    const last = (id: string) => Math.max(all?.[id] ?? 0, all?.[""] ?? 0);
     const old = ({ id }: Project) => {
       const had = readAt.current.get(id);
       if (had === undefined) return true;
       // Who read a message counts as no change, and shows only in the one that is open.
-      if (!changedIn || id === first.current) return changes > had;
+      if ((!all || id === first.current) && changes > had.changes) return true;
+      const read = said ? had.said : had.changes;
       const talk = talks?.get(id);
-      return [id, ...(talk ? guestsOf(talk) : [])].some((one) => last(one) > had);
+      return [id, ...(talk ? guestsOf(talk) : [])].some((one) => last(one) > read);
     };
     const ids = projects.filter(old).map((p) => p.id);
     return ids.sort((a, b) => Number(b === first.current) - Number(a === first.current));
   }, []);
-  const refresh = useCallback(async () => {
+  const read = useCallback(async () => {
     const s = state.current;
-    if (s.busy) {
-      s.again = true;
-      return;
+    const began = Date.now();
+    if (s.look) {
+      s.look = false;
+      const now = await look();
+      if (now) {
+        const { changes, changedIn, talks: said } = now;
+        Object.assign(latest.current, { changes, changedIn, said });
+      }
     }
-    s.busy = true;
-    const slow = setTimeout(() => setReading(true), slowMs);
-    do {
-      s.again = false;
-      if (s.look) {
-        s.look = false;
-        const now = await look();
-        if (now) Object.assign(latest.current, { changes: now.changes, changedIn: now.changedIn });
-      }
-      const next = new Map<string, { read: Read; asked: number }>();
-      let missed = false;
-      for (const id of due()) {
-        if (!s.live) break;
-        const { changes } = latest.current;
-        const asked = ++s.asked;
-        const read = await discuss({ type: "read", projectId: id });
-        if (!read.ok) {
-          missed = true;
-          continue;
-        }
-        readAt.current.set(id, changes);
-        // The one that is open shows at once, the others together, so that the list changes once.
-        const alone = id === first.current && shown.current.size;
-        if (!alone) next.set(id, { read, asked });
-        else if (s.live) take(new Map([[id, { read, asked }]]));
-      }
+    const next = new Map<string, { read: Read; asked: number }>();
+    let missed = false;
+    for (const id of due()) {
       if (!s.live) break;
-      s.at = Date.now();
+      const { changes, said } = latest.current;
+      const asked = ++s.asked;
+      const read = await discuss({ type: "read", projectId: id });
+      if (!read.ok) {
+        missed = true;
+        continue;
+      }
+      readAt.current.set(id, { changes, said: newest(said) });
+      // The one that is open shows at once, the others together, so that the list changes once.
+      const alone = id === first.current && shown.current.size;
+      if (!alone) next.set(id, { read, asked });
+      else if (s.live) take(new Map([[id, { read, asked }]]));
+    }
+    return () => {
       // What could not be read keeps what was shown.
       take(next);
       setFailed(missed);
-      if (!s.again) setAt(s.at);
-    } while (s.again);
-    clearTimeout(slow);
-    setReading(false);
-    s.busy = false;
+      setAt(began);
+    };
   }, [take, due, look]);
+  const catchUp = useRef<CatchUp>(undefined);
+  const refresh = useCallback(async () => catchUp.current?.again(), []);
   /** One project as it is now, for whoever has to see it before they go on. Undefined when it can't be read. */
   const readOne = useCallback(
     async (id: string) => {
@@ -139,16 +137,34 @@ export function useTopics(
   );
   const available = demo || !!window.portfolio?.discuss;
   const ids = projects?.map((p) => p.id).join(" ");
-  // What the page shows as it opens is what Hub has now, and not a few seconds ago.
+  const ready = available && !!ids;
   useEffect(() => {
-    if (open) state.current.look = true;
+    if (!ready) return;
+    const one = new CatchUp({
+      read: async () => {
+        const slow = setTimeout(() => setReading(true), slowMs);
+        return read().finally(() => {
+          clearTimeout(slow);
+          setReading(false);
+        });
+      },
+      tell: () => {},
+      rest: besideMs,
+    });
+    catchUp.current = one;
+    return () => {
+      one.stop();
+      catchUp.current = undefined;
+    };
+  }, [ready, read]);
+  // What the page shows as it opens is what Hub has now, and not a moment ago.
+  useEffect(() => {
+    if (!open) return;
+    state.current.look = true;
+    catchUp.current?.look();
   }, [open]);
-  useEffect(() => {
-    if (!available || !ids) return;
-    const wait = open ? 0 : Math.max(0, state.current.at + restMs - Date.now());
-    const timer = setTimeout(refresh, wait);
-    return () => clearTimeout(timer);
-  }, [available, ids, changes, open, refresh]);
+  const last = said && newest(said);
+  useEffect(() => catchUp.current?.look(), [ready, ids, changes, last]);
   useEffect(() => {
     if (!available) return;
     const s = state.current;
@@ -180,7 +196,7 @@ export function useTopics(
     rows,
     talks,
     failed,
-    /** When all of them were as they are in Hub last. */
+    /** When all of them were as they were in Hub. */
     at,
     loading: available && !!projects?.length && !talks,
     /** A read takes long enough to say so. */

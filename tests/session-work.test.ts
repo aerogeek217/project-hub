@@ -3,7 +3,7 @@ import type { WorkInput } from "../packages/contracts/work";
 import { type AnswerInput, acceptAction } from "../packages/core/answers";
 import { closingHandoff } from "../packages/core/closing";
 import { ownersNow } from "../packages/core/coordinatorPage";
-import { type DetailsFrom, detailsSeen } from "../packages/core/detailsPage";
+import { type DetailsFrom, detailsPlaces } from "../packages/core/detailsPage";
 import { focus } from "../packages/core/focus";
 import { inboxRows } from "../packages/core/inboxPage";
 import { checksLabel } from "../packages/core/levelPage";
@@ -266,13 +266,12 @@ test("the Details move only for what shows of it, and say what the session has o
   const { b, ids, start } = away();
   const label = () => checksLabel(b.state.p, b.state.standard, +b.state.now);
   const seen = (more: Partial<DetailsFrom> = {}, sessions = true) =>
-    detailsSeen(
+    detailsPlaces(
       {
         ...{ project: b.state.p, data: focus(b.state.p, () => 0), waits: 0 },
-        ...{ needs: needs(b), ...more },
+        ...{ needs: needs(b), now: +b.state.now, ...more },
       },
       { view: undefined, requirements: false, sessions },
-      b.state.now,
       b.state.standard,
     );
   expect(label()).toBe("You check finished work");

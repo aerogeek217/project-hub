@@ -122,7 +122,7 @@ export function reviewText(item: Item) {
 }
 
 /** Topmost epic ancestor, or the item itself when it is a top-level epic. */
-export function areaOf(item: Item, items: Map<string, Item>) {
+export function areaOf(item: Item, items: ReadonlyMap<string, Item>) {
   let area: Item | undefined = item.kind === "Epic" ? item : undefined;
   const seen = new Set<string>([item.id]);
   let parent = item.parent ? items.get(item.parent) : undefined;
@@ -179,7 +179,7 @@ const placesKept = perProject((p) => new Map(orderKept(p).map((id, i) => [id, i]
 export function nextUpCompare(
   p: Project,
   rank: (priority: string) => number,
-  order: Map<string, number>,
+  order: ReadonlyMap<string, number>,
 ) {
   const priority = (i: Item) => rank(i.priority ?? p.priority);
   const lane = (i: Item) => (i.lane === "Now" ? 0 : 1);

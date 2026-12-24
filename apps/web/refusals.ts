@@ -16,7 +16,7 @@ export const messages = {
     "Nothing was saved, because another issue that's being worked on changes the same files. Finish that one first.",
   unscoped:
     "Nothing was saved. This project wants to know first which files the issue changes. Edit the issue and fill them in under More.",
-  mismatch: "Nothing was saved, because there's a newer version to check. Reload to see it.",
+  mismatch: "Nothing was saved, because there's a newer version to check.",
   started:
     "Nothing was saved, because the work on this has started already. To check a newer version, make a new issue.",
   open: "Nothing was saved, because this project already has a work session. Finish that one first.",
@@ -24,11 +24,10 @@ export const messages = {
   sessionPaused:
     "Nothing was saved, because this issue belongs to a work session you paused. Resume the session first.",
   expired: "Nothing was saved, because nobody is working on this issue any more.",
-  conflict:
-    "Somebody changed this project just now, so nothing was saved. Reload it and try again.",
+  conflict: "Somebody changed this project just now, so nothing was saved. Try again.",
   invalid:
     "Nothing was saved. Check the dates, the parent and the links. A subtask needs a parent.",
-  storage: "Hub can't tell whether this was saved. Reload to see, before you try again.",
+  storage: "Hub can't tell whether this was saved. Look at it before you try again.",
   forbidden: "Hub doesn't allow this change, so nothing was saved.",
   limited:
     "Nothing was saved, because too much is waiting for you in this project already. Answer some of it first.",

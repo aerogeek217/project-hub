@@ -6,9 +6,10 @@ import { details } from "../../packages/core";
 import { namesIn } from "../../packages/core/activity";
 import { dayOf, moment } from "../../packages/core/dates";
 import {
+  asPlaced,
   type DetailsFrom,
   type DetailsOpen,
-  detailsSeen,
+  detailsPlaces,
   looseSessions,
   noneWanted,
   sessionNote,
@@ -33,6 +34,7 @@ import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
 import { Fold, FoldsOf } from "./Fold";
 import { SessionsPanel } from "./Harness";
+import { KeepsSize } from "./KeepsSize";
 import { entryLine } from "./Knowledge";
 import { ChecksButton } from "./Levels";
 import { Locations } from "./Locations";
@@ -40,7 +42,6 @@ import { Markdown } from "./Markdown";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { MapCounts } from "./Requirements";
 import { type ProjectPageState, RequirementsPart } from "./RequirementsPart";
-import { HoldRefresh } from "./refreshHold";
 import { Named } from "./Said";
 import { SessionPanel } from "./Session";
 import type { Sync } from "./SessionBoard";
@@ -59,8 +60,8 @@ export const unfoldSessions = (project: string) =>
 /**
  * What is known about a project and isn't work (W21, B134): what it is for, its folders, what
  * the owner wants of it and checks, and its records. Its work is in Issues. Everything but
- * what it is for is folded, and docs, release notes and history are pages of their own. While
- * the owner is in the page it is drawn as it was, and only forms and writes go by the newest.
+ * what it is for is folded, and docs, release notes and history are pages of their own. It says
+ * what is so now, and while the owner is in the page everything stays where it was put (B141).
  */
 export function ProjectDetails({
   project,
@@ -126,8 +127,8 @@ export function ProjectDetails({
   };
   const data = useFocus(project);
   const latest = useMemo(
-    () => ({ project, data, waits, needs, view, turn }),
-    [project, data, waits, needs, view, turn],
+    () => ({ project, data, waits, needs, now, view, turn }),
+    [project, data, waits, needs, now, view, turn],
   );
   const folds = `project:${project.id}`;
   const open: DetailsOpen = {
@@ -135,22 +136,30 @@ export function ProjectDetails({
     requirements: keptAs(`fold:${folds}:Requirements`, !!(page.requirement || page.write)),
     sessions: keptAs(`fold:${folds}:Work sessions`, false),
   };
-  const seen = (one: DetailsFrom) => detailsSeen(one, open, new Date(now), prefs.review);
-  const { value, newer, show, within } = useStill(latest, {
+  const places = (one: DetailsFrom) => detailsPlaces(one, open, prefs.review);
+  const {
+    value,
+    newer,
+    reads,
+    turn: anew,
+    show,
+    within,
+  } = useStill(latest, {
     own: (had, is) =>
       had.view !== is.view || had.turn !== is.turn || ownerWrote([had.project], [is.project]),
-    same: (had, is) => seen(had) === seen(is),
+    same: (had, is) => places(had) === places(is),
   });
   const drawn = value.project;
   // What a link shows of itself. Linked folders aren't counted: Hub reads them when Docs opens.
   const counts = useMemo(
     () => ({
-      docs: docsBridge() && drawn.locations.length ? "" : ` (${workspace(drawn).documents.size})`,
-      issues: openCount(drawn),
+      docs:
+        docsBridge() && project.locations.length ? "" : ` (${workspace(project).documents.size})`,
+      issues: openCount(project),
       // Release notes are made of requirements, so there are none without (B68).
       notes: mapsRequirements(drawn),
     }),
-    [drawn],
+    [project, drawn],
   );
   /** Back when Details is the page before, or else Details in place. */
   function start() {
@@ -165,8 +174,8 @@ export function ProjectDetails({
     else if (!view) nav.go({ kind: "project", id: project.id, view: next });
     else nav.replace({ kind: "project", id: project.id, view: next });
   }
-  const link = (label: string, press: () => void, to?: ProjectView | "details") => (
-    <li key={label}>
+  const link = (label: string, press: () => void, to?: ProjectView | "details" | "issues") => (
+    <li key={to ?? label} data-keeps="size">
       {/* biome-ignore lint/a11y/useSemanticElements: navigates in memory, with no URL */}
       <button
         type="button"
@@ -191,11 +200,12 @@ export function ProjectDetails({
         update={update}
       />
     ),
-    history: () => <History project={drawn} />,
+    history: () => <History project={project} drawn={drawn} />,
     release: () => <ReleaseNotes key={project.id} project={project} />,
   };
   return (
     <section className="project-page page" aria-label={project.title} {...within}>
+      <KeepsSize box={within.ref} on={reads} turn={anew} />
       <div className="project-bar">
         <Crumbs path={path} current={project.title} back={nav.back}>
           {project.key && <small className="prefix">{project.key}</small>}
@@ -213,7 +223,7 @@ export function ProjectDetails({
           {counts.notes && link("Release notes", () => turnTo("release"), "release")}
           {link("History", () => turnTo("history"), "history")}
           {link("Big picture", openPicture)}
-          {link(`Issues (${counts.issues} open)`, openIssues)}
+          {link(`Issues (${counts.issues} open)`, openIssues, "issues")}
           {link("Messages", openMessages)}
         </ul>
         <p role="status">
@@ -239,6 +249,8 @@ export function ProjectDetails({
           project={project}
           data={data}
           drawn={value}
+          waits={waits}
+          needs={needs}
           page={page}
           nav={nav}
           openWaits={openWaits}
@@ -311,6 +323,8 @@ function Details({
   project,
   data,
   drawn,
+  waits,
+  needs,
   page,
   nav,
   openWaits,
@@ -328,8 +342,10 @@ function Details({
 }: {
   project: Project;
   data: Focus;
-  /** All of it as the page draws it. */
+  /** The state by which everything was put in its place. */
   drawn: DetailsFrom;
+  waits: number;
+  needs: readonly NeedRow[];
   page: ProjectPageState;
   nav: Navigation;
   /** The Inbox, about this project alone. */
@@ -346,9 +362,12 @@ function Details({
   openProposal: (requirement: string) => void;
   update: (p: Project) => void;
 }) {
-  const had = drawn.project;
-  const keys = useMemo(() => itemKeys(had), [had]);
-  const counts = useMemo(() => requirementCounts(had), [had]);
+  const keys = useMemo(() => itemKeys(project), [project]);
+  const counts = useMemo(() => requirementCounts(project), [project]);
+  const from = useMemo(
+    () => ({ project, data, waits, needs, now }),
+    [project, data, waits, needs, now],
+  );
   const asked = useRef<HTMLDetailsElement>(null);
   // What leads to a requirement opens the fold it is in.
   const asks = !!(page.requirement || page.write);
@@ -360,7 +379,7 @@ function Details({
     <FoldsOf.Provider value={`project:${project.id}`}>
       <div className="project-details">
         <About
-          project={had}
+          project={project}
           promotion={promotion}
           openIdea={openIdea}
           openWorkflow={openWorkflow}
@@ -368,7 +387,7 @@ function Details({
         <div className="folds">
           <Fold
             name="Requirements"
-            note={counts.total ? <MapCounts counts={counts} /> : noneWanted(had)}
+            note={counts.total ? <MapCounts counts={counts} /> : noneWanted(project)}
             start={asks}
             at={asked}
           >
@@ -385,22 +404,26 @@ function Details({
               update={update}
             />
           </Fold>
-          <Fold name={sessionsFold} note={sessionNote(had, new Date(now))}>
+          <Fold name={sessionsFold} note={sessionNote(project, new Date(now))}>
             <SessionPanel
-              project={had}
+              project={project}
+              drawn={drawn}
               keys={keys}
               now={now}
               sync={sync}
-              waits={drawn.waits}
+              waits={waits}
               openWaits={openWaits}
-              needs={drawn.needs}
+              needs={needs}
               openNeed={openNeed}
               openItem={openItem}
               update={update}
             />
-            <SessionsPanel holds={looseSessions(drawn)} keys={keys} />
+            <SessionsPanel
+              holds={asPlaced(looseSessions(drawn), looseSessions(from))}
+              keys={keys}
+            />
           </Fold>
-          <Forms>
+          <div className="project-forms">
             <Fold
               name="Folders and repositories"
               note={folders ? `${folders} ${folders === 1 ? "folder" : "folders"}` : "none yet"}
@@ -416,7 +439,7 @@ function Details({
             {!demo && <Shortcuts project={project} />}
             {!demo && <CoverDesigner project={project} update={update} />}
             <Draft project={project} update={update} />
-          </Forms>
+          </div>
           <Fold name="For agents">
             <ForAgents rules={rulesFor(project)} access={agents} />
           </Fold>
@@ -493,7 +516,7 @@ function About({
     [fieldNames.tags, project.tags.length > 0 && marks(prefs.tags, project.tags)],
   ];
   return (
-    <section className="project-about" aria-label="About this project">
+    <section className="project-about" data-keeps aria-label="About this project">
       <div>
         {project.brief ? (
           <Markdown className="brief" text={project.brief} />
@@ -547,26 +570,6 @@ const marks = (rows: Parameters<typeof Mark>[0]["rows"], ids: readonly string[])
   </ul>
 );
 
-/** Parts with forms of their own. While one is open, nothing refreshes the page under what is typed. */
-function Forms({ children }: { children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const at = box.current;
-    // It doesn't bubble, but whoever stands above hears it on its way down.
-    const look = () => setOpen(!!at?.querySelector(":scope > details[open]"));
-    look();
-    at?.addEventListener("toggle", look, true);
-    return () => at?.removeEventListener("toggle", look, true);
-  }, []);
-  return (
-    <div className="project-forms" ref={box}>
-      {open && <HoldRefresh />}
-      {children}
-    </div>
-  );
-}
-
 /** What an entry changed in the project's own fields, each by the name it has in Edit project. */
 function changedFields({ before, after }: Project["history"][number], prefs: Preferences) {
   return (Object.keys(fieldNames) as FieldName[]).flatMap((field) => {
@@ -576,11 +579,11 @@ function changedFields({ before, after }: Project["history"][number], prefs: Pre
     return field === "cover" || now === was ? [] : [{ name, now, was }];
   });
 }
-/** Every change to the project, newest first. */
-function History({ project }: { project: Project }) {
+/** Every change to the project, newest first. What came while the owner is there waits (B141). */
+function History({ project, drawn }: { project: Project; drawn: Project }) {
   const prefs = useContext(Config);
   const [limit, setLimit] = useState(historyShown);
-  const entries = project.history.slice().reverse();
+  const entries = drawn.history.slice().reverse();
   const { items } = workspace(project);
   return (
     <section className="project-history" aria-labelledby="project-history">

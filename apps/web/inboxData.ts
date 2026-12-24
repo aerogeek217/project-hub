@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import type { AccessState } from "../../packages/contracts/clients";
 import {
   type ContextResult,
   contextResult,
@@ -23,13 +24,16 @@ import { triageRows, waitedLong } from "../../packages/core/triagePage";
 import { localDay } from "../../packages/core/work";
 import { discussed, loadDiscussionsWaiting } from "./catalog";
 import type { HarnessView } from "./Harness";
+import { besideMs, CatchUp, onReturn } from "./keepUp";
 import { useStandard } from "./useNow";
 
-const pollMs = 2000;
+const pollMs = 1000;
+/** What was there, as long as it is no different, so that nothing is worked out again for it. */
+const same = <T>(had: T, now: T) => (JSON.stringify(had) === JSON.stringify(now) ? had : now);
 
 /**
- * Agent requests held by the desktop (ADR 0032), polled while a window is open.
- * The demo has no agents, so it has no approvals.
+ * Agent requests held by the desktop (ADR 0032), polled while a window is open. A request is saved
+ * nowhere, so Hub says nothing when one comes. The demo has no agents, so it has no approvals.
  */
 export function useInbox() {
   const [pending, setPending] = useState<PendingRequest[]>([]);
@@ -43,7 +47,7 @@ export function useInbox() {
   ): Promise<ContextResult | undefined> {
     try {
       const result = contextResult.parse(await window.portfolio?.context?.(request));
-      setDrops(result.state.drops);
+      setDrops((had) => same(had, result.state.drops));
       return result;
     } catch {
       return undefined;
@@ -54,13 +58,19 @@ export function useInbox() {
   useEffect(() => {
     if (!folder) return;
     void noting.current({ type: "status" });
-    const timer = setInterval(() => void noting.current({ type: "status" }), pollMs * 2);
-    return () => clearInterval(timer);
+    const ask = () => void noting.current({ type: "status" });
+    const timer = setInterval(ask, pollMs * 4);
+    const off = onReturn(ask);
+    return () => {
+      clearInterval(timer);
+      off();
+    };
   }, [folder]);
   async function send(request: InboxRequest): Promise<InboxResult | undefined> {
     try {
       const result = inboxResult.parse(await window.portfolio?.inbox?.(request));
-      setPending(result.state.pending);
+      // Asked every second, it is mostly the same as before.
+      setPending((had) => same(had, result.state.pending));
       setError(false);
       return result;
     } catch {
@@ -73,8 +83,13 @@ export function useInbox() {
   useEffect(() => {
     if (!available) return;
     void sending.current({ type: "list" });
-    const timer = setInterval(() => void sending.current({ type: "list" }), pollMs);
-    return () => clearInterval(timer);
+    const ask = () => void sending.current({ type: "list" });
+    const timer = setInterval(ask, pollMs);
+    const off = onReturn(ask);
+    return () => {
+      clearInterval(timer);
+      off();
+    };
   }, [available]);
   return { pending, drops, error, send, note, available };
 }
@@ -90,21 +105,43 @@ export function useOwnerRows(projects: Project[] | undefined) {
 }
 
 const none: Project[] = [];
-/** What waits on the owner in discussions, read again when the catalog or an agent moves on (PH-15). */
-export function useDiscussionsWaiting(projects: Project[] | undefined, changes: number) {
+/**
+ * What waits on the owner in discussions (PH-15). It is read again when something changed in one,
+ * one read at a time and a few a second at most, however much agents write (B141).
+ */
+export function useDiscussionsWaiting(
+  projects: Project[] | undefined,
+  { changes, talks }: Pick<AccessState, "changes" | "talks">,
+) {
   const [waiting, setWaiting] = useState<DiscussionsWaiting>([]);
-  const turn = useRef(0);
+  const catchUp = useRef<CatchUp>(undefined);
   useEffect(() => {
-    const read = async () => {
-      const mine = ++turn.current;
+    const one = new CatchUp({
+      read: async () => {
+        const next = await loadDiscussionsWaiting();
+        return () => setWaiting((had) => same(had, next));
+      },
       // What could not be read keeps what was shown.
-      const next = await loadDiscussionsWaiting().catch(() => undefined);
-      if (next && mine === turn.current) setWaiting(next);
+      tell: () => {},
+      rest: besideMs,
+    });
+    catchUp.current = one;
+    // What the owner has just answered is out of the list at once.
+    const look = () => void one.again();
+    window.addEventListener(discussed, look);
+    return () => {
+      window.removeEventListener(discussed, look);
+      one.stop();
     };
-    void read();
-    window.addEventListener(discussed, read);
-    return () => window.removeEventListener(discussed, read);
-  }, [projects, changes]);
+  }, []);
+  // It says the names of the projects too. Without `talks` any write can be one in a discussion.
+  const moved = JSON.stringify([
+    talks ?? [changes, projects?.map((p) => p.revision)],
+    projects?.map((p) => [p.id, p.title]),
+  ]);
+  useEffect(() => {
+    if (moved) catchUp.current?.look();
+  }, [moved]);
   return waiting;
 }
 /**

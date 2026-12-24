@@ -18,7 +18,9 @@ import { Issues } from "./Issues";
 import { type IssuesView, issueViews } from "./IssuesHead";
 import { useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inboxData";
 import { useKeys } from "./KeyText";
+import { useKeepUp } from "./keepUp";
 import { LooseIdea } from "./LooseIdea";
+import { MayBeOld } from "./MayBeOld";
 import { Menu, type MenuNote, type MoreItem } from "./Menu";
 import { Messages } from "./Messages";
 import { MoveDialog } from "./Moves";
@@ -30,7 +32,6 @@ import { setPaused } from "./pause";
 import { Queue } from "./Queue";
 import { ReportDialog } from "./Report";
 import { formPlace, useSendAny } from "./Requirements";
-import { RefreshHold, useRefreshHolds } from "./refreshHold";
 import { Changes } from "./SessionBoard";
 import { Config, Settings, settings } from "./Settings";
 import {
@@ -49,7 +50,7 @@ import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
 import { useChoice } from "./useChoice";
 import { useCrew } from "./useCrew";
 import { useIssues } from "./useIssues";
-import { useNow } from "./useNow";
+import { useMoments, useNow } from "./useNow";
 import { useTopics } from "./useTopics";
 import { Checked, Connected, Leads } from "./Waiting";
 import { Watch } from "./Watches";
@@ -98,7 +99,7 @@ import { freshTopics } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
 import { nameOf, triageId } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
-import { demo, load, loadPlanning, storePlan } from "./catalog";
+import { demo, load, loadPlanning, storePlan, unreadProjects } from "./catalog";
 import { Editor } from "./Editor";
 
 /** Catalog definitions, harness sessions, the owner's answers and the way to GitHub's settings. */
@@ -111,7 +112,6 @@ function Providers({
   coordinator,
   there,
   leads,
-  hold,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
@@ -122,8 +122,6 @@ function Providers({
   coordinator: boolean | undefined;
   there: There | undefined;
   leads: readonly string[] | undefined;
-  /** How a form asks the refresh to wait. */
-  hold: () => () => void;
   children: React.ReactNode;
 }) {
   return (
@@ -134,11 +132,9 @@ function Providers({
             <Checked.Provider value={coordinator}>
               <Connected.Provider value={there}>
                 <Leads.Provider value={leads}>
-                  <RefreshHold.Provider value={hold}>
-                    <PictureHost>
-                      <BecomingOf value={becoming}>{children}</BecomingOf>
-                    </PictureHost>
-                  </RefreshHold.Provider>
+                  <PictureHost>
+                    <BecomingOf value={becoming}>{children}</BecomingOf>
+                  </PictureHost>
                 </Leads.Provider>
               </Connected.Provider>
             </Checked.Provider>
@@ -204,7 +200,6 @@ function App() {
   const [planning, showPlanning] = useState<{ id?: string }>();
   const [discovering, showDiscovery] = useState<boolean | string>(false);
   const [queue, showQueue] = useState(false);
-  const [failed, setFailed] = useState(false);
   const { choice, choose, only, showAll } = useChoice(projects);
   /** The project whose page is open, or whose Details led here, whatever is chosen (B134). */
   const about = projects?.find((p) => p.id === projectOf(page));
@@ -229,58 +224,35 @@ function App() {
   const [agentWork, showAgentWork] = useState(false);
   /** Create project… from an unlinked harness session: its name, then a manual link. */
   const [fromSession, setFromSession] = useState<HarnessSession>();
-  const activity = useActivity(page.kind === "agents");
+  const activity = useActivity();
   const harness = useHarnessSource(projects);
   const inbox = useInbox();
   const ownerRows = useOwnerRows(projects);
   /** One clock for the menu and the pages, so their counts agree. */
   const tick = useNow();
+  useMoments(projects, tick);
   const bridge = !demo && !!window.portfolio?.access;
   const settingsButton = useRef<HTMLButtonElement>(null);
   const current =
     page.kind === "project" ? projects?.find((item) => item.id === page.id) : undefined;
-  useEffect(() => {
-    Promise.all([load(), loadPlanning(), settings()])
-      .then(([projects, records, stored]) => {
-        setConfig(stored);
-        setProjects(projects);
-        showEntries(records);
-        setFailed(false);
-      })
-      .catch(() => setFailed(true));
-  }, []);
   const changes = activity.state.changes;
-  const synced = useRef(0);
-  /** Asked for by a form that is typed in or open for editing. Nothing else on a page holds it. */
-  const { held, take } = useRefreshHolds();
-  const blocked = !!(
-    held ||
-    editing ||
-    preferences ||
-    discovering ||
-    planning ||
-    queue ||
-    suggestMove
-  );
-  useEffect(() => {
-    if (blocked || changes === synced.current) return;
-    let live = true;
-    Promise.all([load(), loadPlanning(), settings()])
-      .then(([rows, records, stored]) => {
-        if (!live) return;
-        setConfig(stored);
-        adopt(rows);
+  const keep = useKeepUp(
+    async (heard) => {
+      const before = new Set(latest.current.map((p) => p.id));
+      const [rows, records, stored] = await Promise.all([load(heard), loadPlanning(), settings()]);
+      return () => {
+        // One the owner made while this was read is none that is gone.
+        const made = latest.current.filter(
+          (p) => !before.has(p.id) && !rows.some((row) => row.id === p.id),
+        );
+        setConfig((had) => (JSON.stringify(had) === JSON.stringify(stored) ? had : stored));
+        adopt([...rows, ...made]);
         showEntries(records);
-        setFailed(false);
-        synced.current = changes;
-      })
-      .catch(() => {
-        if (live) setFailed(true);
-      });
-    return () => {
-      live = false;
-    };
-  }, [changes, blocked, adopt]);
+      };
+    },
+    { ...activity, saved: activity.state.saved ?? changes },
+    unreadProjects,
+  );
   const input = useRef<HTMLInputElement>(null);
   // The ranking the backlog uses, from the order of the priorities in Settings.
   const rank = useMemo(() => {
@@ -289,7 +261,7 @@ function App() {
   }, [prefs.priorities]);
   const holds = useHoldsByProject(harness);
   // What needs the owner and who does what, once for the menu and the pages.
-  const discussions = useDiscussionsWaiting(projects, changes);
+  const discussions = useDiscussionsWaiting(projects, activity.state);
   const nowData = useNowData({
     projects,
     inbox,
@@ -495,8 +467,6 @@ function App() {
   }
   const chatLink = useChatLinks({
     ready: !!projects,
-    held,
-    known: (key) => !!keysOf.known(key),
     openKey,
   });
   const becoming = useBecoming({
@@ -684,7 +654,6 @@ function App() {
       coordinator={activity.coordinator}
       there={activity.there}
       leads={activity.leads}
-      hold={take}
     >
       <Menu
         loaded={!!projects}
@@ -709,6 +678,7 @@ function App() {
       ) : (
         <header className="topbar" />
       )}
+      <MayBeOld {...keep} />
       <Main keys={keysOf} covered={nav.beside.length > 0}>
         {/* Watched folders poll on every page, and show on Projects. */}
         {!demo && !discovering && !preferences && (
@@ -716,14 +686,14 @@ function App() {
             <Watch open={showDiscovery} />
           </div>
         )}
-        {failed && (!projects || page.kind === "inbox") && (
+        {!projects && keep.failed && (
           <p role="alert">
             Hub couldn't open your projects. Quit Hub and start it again. If that doesn't help,
             check that you have the latest version and some free disk space.
           </p>
         )}
         {!projects ? (
-          !failed && <p>Loading your projects…</p>
+          !keep.failed && <p>Loading your projects…</p>
         ) : page.kind === "project" ? (
           current ? (
             <Changes.Provider value={changes}>
@@ -736,12 +706,12 @@ function App() {
                 waits={amount(nowData.needs.filter((r) => r.projectId === current.id))}
                 now={tick}
                 sync={
-                  // Asked every four seconds, so half a minute without an answer is not chance.
+                  // Asked every second, so half a minute without an answer is not chance.
                   bridge
                     ? {
                         at: activity.at,
                         stale:
-                          failed ||
+                          !!keep.old ||
                           activity.error ||
                           (!!activity.asked && tick - activity.asked > 30_000),
                       }
@@ -776,7 +746,6 @@ function App() {
             choice={shows}
             showAll={about ? undefined : showAll}
             projects={projects}
-            failed={failed}
             beside={nav.beside.at(-1)}
             openItem={openItem}
             agentWork={agentWork}
@@ -825,6 +794,7 @@ function App() {
             drops={inbox.drops}
             sessions={nowData.sessions}
             discussions={discussions}
+            topics={topics}
             left={nowData.left}
             owners={nowData.owners}
             standard={prefs.review}
@@ -946,7 +916,6 @@ function App() {
             triage={nowData.triage}
             agents={agentsAt}
             now={tick}
-            failed={failed}
             crumbs={plain("Projects")}
             showAll={showAll}
             input={input}
@@ -966,6 +935,7 @@ function App() {
           nav={nav}
           keys={keysOf}
           changes={changes}
+          topics={topics}
           put={put}
           needs={nowData.needs}
           openNeed={(row) => openInbox(row.id)}
@@ -1053,7 +1023,8 @@ function App() {
           close={() => showDiscovery(false)}
           add={(project) => {
             cards.made(project, choice);
-            setProjects((old) => [project, ...(old ?? [])]);
+            // It can be here already, from a read since it was saved.
+            setProjects((old) => [project, ...(old ?? []).filter((p) => p.id !== project.id)]);
           }}
         />
       )}

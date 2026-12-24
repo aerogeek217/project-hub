@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { change, fields, type Project, project } from "../contracts";
+import { change, fields, type Had, type Project, project } from "../contracts";
 import type { Remote, Selection } from "../contracts/discovery";
 import {
   type DiscussionCommand,
@@ -24,6 +24,7 @@ import { ideaWrong, spotEvery } from "../core/levels";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
+import { Talks } from "../core/talks";
 import type { There } from "../core/trail";
 import { applyWork, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
@@ -33,16 +34,27 @@ import { saveBackup } from "./recovery";
 
 /** The draw for a spot check. It leaves no seed or count in the catalog, which agents can read (B63). */
 export const drawn = () => randomInt(spotEvery) === 0;
+/** How many projects keep what was read of them, so that a big catalog doesn't fill the memory. */
+const keptMost = 4;
+/** After how many entries the rest waits for the next question of a window that reads the catalog. */
+const entriesAtOnce = 10_000;
+/** Who hears of each write that was saved in a catalog (B141). */
+const listeners = new WeakMap<DatabaseSync, () => void>();
+const written = (db: DatabaseSync) => db.prepare("SELECT total_changes() n").get()?.n;
 function transaction<T>(db: DatabaseSync, run: () => T) {
+  const before = written(db);
   db.exec("BEGIN IMMEDIATE");
+  let result: T;
   try {
-    const result = run();
+    result = run();
     db.exec("COMMIT");
-    return result;
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
   }
+  // A request that was sent again writes nothing, so nobody hears of it.
+  if (written(db) !== before) listeners.get(db)?.();
+  return result;
 }
 const projectTable = `CREATE TABLE project (
  key INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL, revision INTEGER NOT NULL,
@@ -253,7 +265,7 @@ function migrate(db: DatabaseSync, version: number) {
 }
 // Aggregate ordered children in SQLite so loading the portfolio costs one
 // statement regardless of the number of projects. Validate at the boundary.
-const query = `
+const select = (entries = "") => `
       SELECT p.id, p.revision, p.title, p.status, p.brief, p.priority,
         (SELECT k.key FROM project_key k WHERE k.projectId=p.id AND k.current=1) key,
         p.nextAction, p.resumeConditions, p.revisitDate, p.cover,
@@ -266,7 +278,7 @@ const query = `
         (SELECT json_group_array(json_object('id',id,'path',path,'kind',kind,'platform',platform,'rootDevice',rootDevice,'device',device,'fileId',fileId) ORDER BY position)
           FROM project_location r WHERE r.projectId=p.id) locations,
         (SELECT json_group_array(json(record) ORDER BY revision)
-          FROM history h WHERE h.projectId=p.id) history
+          FROM history h WHERE h.projectId=p.id${entries}) history
       FROM project p`;
 function unpack(row: Record<string, unknown>) {
   return {
@@ -326,7 +338,7 @@ function sortIdeas(db: DatabaseSync) {
   for (const table of ["discussion", "planning", "operations"])
     read(`SELECT record,NULL home FROM ${table}`);
   const now = new Date();
-  const one = db.prepare(`${query} WHERE p.key=?`);
+  const one = db.prepare(`${select()} WHERE p.key=?`);
   // One at a time, so that no more than one project's history is in memory.
   for (const { key } of db.prepare("SELECT key FROM project ORDER BY key").all()) {
     const p = project.parse(unpack(one.get(Number(key)) ?? {}));
@@ -594,11 +606,39 @@ export async function openCatalog(
         return false;
       };
     }
-    const byId = db.prepare(`${query} WHERE p.id=?`);
-    const portfolio = db.prepare(`${query} ORDER BY p.title,p.id`);
-    function get(id: string) {
-      const row = byId.get(id);
-      return row ? project.parse(unpack(row)) : undefined;
+    const byId = db.prepare(`${select()} WHERE p.id=?`);
+    const portfolio = db.prepare(`${select()} ORDER BY p.title,p.id`);
+    const newer = db.prepare(`${select(" AND h.revision>?1")} WHERE p.id=?2`);
+    const revisions = db.prepare("SELECT id,title,revision FROM project ORDER BY title,id");
+    let saves = 0;
+    let told = () => {};
+    listeners.set(db, () => {
+      saves++;
+      told();
+    });
+    // It moves with the writes of others only, such as another program that has the file open.
+    const elsewhere = db.prepare("PRAGMA data_version");
+    let others = elsewhere.get()?.data_version;
+    const talks = new Talks(() => elsewhere.get()?.data_version);
+    /**
+     * What was read of the projects that were used last. An entry never changes once it is saved, so
+     * a write to a project with a long history reads and checks only what is new in it (B141).
+     */
+    const kept = new Map<string, Project["history"]>();
+    function get(id: string): Project | undefined {
+      const had = kept.get(id);
+      const row = had ? newer.get(had.length, id) : byId.get(id);
+      kept.delete(id);
+      if (!row) return undefined;
+      const p = project.parse(unpack(row));
+      const history = had ? [...had, ...p.history] : p.history;
+      // Every write adds one entry, so when these don't fit together it is read whole.
+      if (had && history.length !== p.revision) return get(id);
+      // What a write that is under way has added may still be taken back.
+      const keep = db.isTransaction ? had : history;
+      if (keep) kept.set(id, keep);
+      for (const oldest of kept.keys()) if (kept.size > keptMost) kept.delete(oldest);
+      return { ...p, history: [...history] };
     }
     /** `comparable` reduces a stored or new payload to what must match for a replay. */
     function replay(requestId: string, payload: string, comparable = (s: string) => s) {
@@ -850,6 +890,10 @@ export async function openCatalog(
             .all(projectId, only),
         );
       },
+      /** When something last changed in the discussions of each project, for who shows them (B141). */
+      talks: () => talks.all(),
+      /** Moves with anything that changed in those of these projects, also who read what. */
+      talked: (projects: Iterable<string>) => talks.of(projects),
       /** The projects that have discussions (PH-15). */
       discussedProjects: () =>
         db
@@ -959,6 +1003,8 @@ export async function openCatalog(
           if (next)
             // The same ID and command, so no other work write can take the ID.
             persist(db, next, cmd.requestId, payload, current.revision);
+          talks.changed(home);
+          if (cmd.action.type === "share") talks.changed(cmd.action.guest.project);
           return written;
         });
       },
@@ -995,6 +1041,7 @@ export async function openCatalog(
           const at = new Date().toISOString();
           for (const { entry, discussion, revision } of fresh)
             add.run(projectId, entry, reader, discussion, revision, at);
+          talks.read(projectId);
         });
       },
       /** What a reader follows and mutes in a project (PH-15). */
@@ -1043,6 +1090,7 @@ export async function openCatalog(
             db.prepare(
               "DELETE FROM discussion_watch WHERE projectId=? AND discussionId=? AND reader=?",
             ).run(projectId, discussion, reader);
+          talks.changed(projectId);
         });
       },
       /** Who has dealt with which events of a project's feed, in the order of the events (PH-7). */
@@ -1172,6 +1220,7 @@ export async function openCatalog(
             client,
             at,
           );
+          talks.changed(projectId);
           return { id, event, agent, at };
         });
       },
@@ -1228,6 +1277,46 @@ export async function openCatalog(
         });
       },
       all: () => portfolio.all().map(unpack),
+      /** Calls `run` after each write that was saved here. */
+      onSaved(run: () => void) {
+        told = run;
+      },
+      /** Moves with every write that was saved, also one that somebody else made in the file. */
+      saved() {
+        const now = elsewhere.get()?.data_version;
+        if (now !== others) saves++;
+        others = now;
+        return saves;
+      },
+      /**
+       * The projects that aren't as `had` says, each with the entries after that revision. A big
+       * catalog comes in several answers, so that Hub goes on doing other things in between.
+       */
+      since(had: Had, bad: ReadonlyMap<string, number> = new Map(), room = entriesAtOnce) {
+        let more = false;
+        const unread: { id: string; title: string }[] = [];
+        const rows = revisions.all().map((row) => ({
+          ...{ id: String(row.id), title: String(row.title), revision: Number(row.revision) },
+        }));
+        const projects = rows.flatMap(({ id, title, revision }) => {
+          const from = Object.hasOwn(had, id) ? had[id] : undefined;
+          if (from === revision) return [];
+          if (bad.get(id) === revision) {
+            unread.push({ id, title });
+            return [];
+          }
+          if (room <= 0) {
+            more = true;
+            return [];
+          }
+          // Whoever has more than there is, as after a backup was brought back, reads it whole.
+          const after = from !== undefined && from < revision ? from : 0;
+          room -= revision - after;
+          const row = newer.get(after, id);
+          return row ? [{ id, title, revision, read: () => unpack(row) }] : [];
+        });
+        return { projects, unread, order: rows.map(({ id }) => id), ...(more ? { more } : {}) };
+      },
       cover(id: string, key: string) {
         if (!db.prepare("SELECT 1 FROM project WHERE id=? AND cover=?").get(id, key)) return null;
         return readCover(path, key);

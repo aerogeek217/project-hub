@@ -16,6 +16,8 @@
 .agents-about .agents-model{flex-shrink:0;padding:0 5px;border:1px solid #d5ddd8;border-radius:4px;font-size:12px;line-height:16px}
 .agents-about .agents-model[data-long=true]{flex-shrink:1;min-width:66px}
 .agents-about .agents-model[data-long=true]~bdi{flex-shrink:0;max-width:calc(100% - 72px)}
+/* Where a row keeps its height and has work now, that takes the place of who coordinates it (B141). */
+[data-tight]>.inbox-row .agents-about{display:none}
 .agents-newer{flex:none}
 
 /* What is open. */
@@ -37,6 +39,11 @@
 .agents-key{margin-right:6px;font-weight:600;color:#14513f;text-decoration:underline;text-decoration-color:#8fb5a6;text-underline-offset:3px}
 .agents-work:hover .agents-key{text-decoration-color:currentcolor}
 .agents-by{flex:none;max-width:45%;font-size:13px;color:#55625c;overflow-wrap:anywhere}
+.agents-rows>li[data-tight]{overflow:hidden}
+.agents-rows>[data-tight] :is(.agents-by,p){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agents-rows>[data-tight] .agents-work{display:-webkit-box;overflow:hidden;padding:0;-webkit-box-orient:vertical;-webkit-line-clamp:calc((var(--kept) - 4) / 20 - .49)}
+.agents-rows>.agents-sorted[data-tight] .agents-work{-webkit-line-clamp:1}
+.agents-work[aria-disabled=true]{cursor:default}
 .agents .agents-all{padding:10px 0 0;font-size:13px}
 .agents-none{font-size:14px;color:#55625c}
 .agents .agents-rows>.agents-sorted{display:block;padding-bottom:10px}

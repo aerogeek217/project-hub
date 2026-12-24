@@ -29,10 +29,13 @@ export function workflowStore({
   profile,
   readOnly = false,
   now = Date.now,
+  saved = () => {},
 }: {
   profile: string;
   readOnly?: boolean;
   now?: () => number;
+  /** Hears of each of them that was saved (B141). */
+  saved?: () => void;
 }) {
   const settingsFile = join(profile, "workflow-v1.json");
   const runsFile = join(profile, "runs-v1.json");
@@ -57,6 +60,7 @@ export function workflowStore({
       rmSync(temp, { force: true });
       throw error;
     }
+    saved();
   };
   const found = workflowSettings.safeParse(read(settingsFile) ?? {});
   let settings: WorkflowSettings = found.success ? found.data : workflowSettings.parse({});

@@ -118,7 +118,7 @@ test("a topic isn't closed over a message that came while it was written (PH-12)
   await form.getByLabel("Why").fill("Nobody said otherwise");
   hub.agent("Systems", "discuss", says(discussion, "Calibrated, or the autopilot is off"));
   await expect(said(page, 2)).toContainText("Calibrated", soon);
-  await expect(t).toContainText("Systems wrote something while you were writing.");
+  await expect(t).toContainText("Systems wrote more while you were writing.");
   await form.getByRole("button", { name: "Close topic" }).click();
   await expect(form.getByRole("alert")).toContainText("Read what's new, then send it again");
   await expect(form.getByLabel("Answer", { exact: true })).toHaveValue("Indicated");
@@ -203,6 +203,28 @@ test("what couldn't be confirmed is sent again without a second copy (PH-12)", a
   await form.getByRole("button", { name: "Make issue" }).click();
   await expect(form).toHaveCount(0);
   await expect(t.getByText("made an issue from this topic")).toHaveCount(1);
+  hub.close();
+});
+
+test("an issue is made from a topic whatever agents save in that moment (B141)", async ({
+  page,
+}) => {
+  const hub = await openHub(page);
+  hub.agent("App", "discuss", start(question, "Indicated or calibrated?"));
+  await openTopic(page, question);
+  const { discuss } = hub;
+  let writes = 0;
+  // Just before it arrives, an agent reports something in the same project.
+  hub.discuss = (input) => {
+    if ((input as { type: string }).type === "write" && ++writes === 1) hub.report("Hum at 50 Hz");
+    return discuss(input);
+  };
+  await pick(page, "Make an issue from this…");
+  const form = topic(page).getByRole("form", { name: "Make an issue from this" });
+  await form.getByRole("button", { name: "Make issue" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(topic(page).getByText("made an issue from this topic")).toHaveCount(1);
+  expect(writes).toBe(2);
   hub.close();
 });
 

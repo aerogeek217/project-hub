@@ -385,8 +385,9 @@ test("a superseded check says so and keeps the note (B60)", async ({ page }) => 
   await page.evaluate(() => (window as unknown as { move: (to: number) => void }).move(2));
   await page.clock.runFor(5000);
   await expect(details(page)).toContainText("Closed by Coordinator, not checked by you.");
-  await expect(details(page)).toContainText("The sweep clicks at the top, still");
-  await expect(title(page)).toBeFocused();
+  await expect(wrong).toHaveValue("The sweep clicks at the top, still");
+  await expect(wrong).toBeFocused();
+  await expect(button(page, "Send back")).toBeDisabled();
   expect(await calls(page)).toHaveLength(1);
 });
 
@@ -969,15 +970,7 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("MP-2 is approved and closed.");
   await issue(page).getByRole("button", { name: "Save", exact: true }).click();
-  await expect(issue(page).getByRole("alert")).toContainText(
-    "Somebody changed this project just now, so nothing was saved.",
-  );
-  await expect(name).toHaveValue("Label the top row");
-  expect(await last("edit")).toEqual([]);
-  await issue(page).getByRole("button", { name: "Reload", exact: true }).click();
-  // What they typed stays, and it saves on top of what is true now.
-  await expect(name).toHaveValue("Label the top row");
-  await issue(page).getByRole("button", { name: "Save", exact: true }).click();
+  // It saves on top of what is true now.
   await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Label the top row");
   await expect(status(page)).toHaveValue("Done");
   expect((await last("edit")).map((w) => w.item?.stage)).toEqual(["Done"]);
@@ -1002,7 +995,9 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   await expect(status(page)).toHaveValue("Done");
 });
 
-test("a document's form keeps its document when an answer adds another (B60)", async ({ page }) => {
+test("a document's form saves to its document when an answer adds another (B60, B141)", async ({
+  page,
+}) => {
   await openDemo(page);
   await openProject(page, "Macro Pad");
   const docs = view(page)
@@ -1029,12 +1024,11 @@ test("a document's form keeps its document when an answer adds another (B60)", a
   await expect(bar(page)).toContainText("Your answer is saved. You can read it again in Docs.");
   await expect(view(page).getByLabel("Title")).toHaveValue("Key map");
   await view(page).getByRole("button", { name: "Save" }).click();
-  await expect(view(page).getByRole("alert")).toContainText(
-    "Somebody changed this project just now, so nothing was saved.",
-  );
-  await expect(body).toHaveValue("Four rows");
-  // The two are the first save and the answer's own document: the edit wrote nothing.
-  expect(((await stored(page)) ?? []).filter((w) => w.type === "document")).toHaveLength(2);
+  await expect(body).toHaveCount(0);
+  await expect(view(page)).toContainText("Four rows");
+  // The first save, the answer's own document, and the edit on the document it is about.
+  const saved = ((await stored(page)) ?? []).filter((w) => w.type === "document");
+  expect(saved).toHaveLength(3);
 });
 
 test("a refused answer is not sent again once the owner chose another, and lines tell apart (B60)", async ({

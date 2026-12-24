@@ -14,6 +14,7 @@ import type { EntryRow, GroupRow } from "../../packages/core/triagePage";
 import { useKept } from "./DiscussionForm";
 import { ProjectDot } from "./TopBar";
 import { age } from "./time";
+import { useKeepsPlace } from "./useKeepsPlace";
 
 /**
  * The list of the Inbox (B126, W22): what waits, what stops an agent first. What is only worth a
@@ -67,6 +68,9 @@ type ListProps = {
 export function InboxList(props: ListProps) {
   const { crumbs, view, all, words, kind, setKind, order, setOrder, looking, look, above, rest } =
     props;
+  const box = useRef<HTMLDivElement>(null);
+  // Rows come above others, and so does what came of a work session. The one they are on stays.
+  useKeepsPlace(box, `${kind ?? ""}/${order}`);
   return (
     <div className="ip-list">
       <div className="ip-list-head">
@@ -97,7 +101,7 @@ export function InboxList(props: ListProps) {
           </select>
         </div>
       </div>
-      <div className="ip-rows">
+      <div className="ip-rows ip-keeps" ref={box}>
         {above}
         {view.groups.map(
           ({ id, rows, count }) =>

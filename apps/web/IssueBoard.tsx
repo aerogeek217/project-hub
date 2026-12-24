@@ -8,7 +8,7 @@ import {
   opensOn,
   waitsForCheck,
 } from "../../packages/core/issuesBoard";
-import { type IssueRow, whoWords } from "../../packages/core/issuesPage";
+import { type Listed, stageOf, whoWords } from "../../packages/core/issuesPage";
 import { focusRow } from "./focusRow";
 import { IssueNotes, type Opens, PickIssue } from "./IssueList";
 import { IssueSign } from "./IssueSign";
@@ -53,9 +53,9 @@ export function IssueBoard({
   /** The projects and the filters. With others the board opens anew, unless the owner chose. */
   looksAt: string;
   /** The card the owner drags. */
-  held: IssueRow | undefined;
-  hold: (row: IssueRow | undefined) => void;
-  move: (row: IssueRow, to: Definition) => Promise<void>;
+  held: Listed | undefined;
+  hold: (row: Listed | undefined) => void;
+  move: (row: Listed, to: Definition) => Promise<void>;
   /** The list of all that is done, and of the bugs nobody has sorted yet. */
   toOlder: (column: string) => void;
   toFresh: () => void;
@@ -67,6 +67,7 @@ export function IssueBoard({
   const [over, setOver] = useState<string>();
   const follow = useFollow(box);
   const [first] = board.columns;
+  const { fresh } = board;
   // It stays on the one it opened on, also when the owner moves the last card out of it.
   const [opened, open] = useState<{ looksAt: string; id: string }>();
   let start = opened?.looksAt === looksAt ? opened.id : undefined;
@@ -80,7 +81,7 @@ export function IssueBoard({
   /** Wherever a card would go that waits for a check, that opens instead. */
   const checked = !!held && waitsForCheck(held.project, held.item);
   function onColumn({ id }: BoardColumn) {
-    const takes = !!held && !board.columns.find((one) => one.id === id)?.cards.includes(held);
+    const takes = !!held && !held.gone && (!!held.away || stageOf(held, stages) !== id);
     const review = stages.find((stage) => stage.id === id)?.semantic === "Review";
     return {
       "data-over": (over === id && takes) || undefined,
@@ -105,15 +106,15 @@ export function IssueBoard({
   return (
     <>
       <nav className="issue-one" aria-label="Status to show">
-        {board.columns.map(({ id, name, cards }) => (
+        {board.columns.map(({ id, name, count }) => (
           <button key={id} type="button" aria-pressed={id === alone} onClick={() => setColumn(id)}>
-            {name} <span>{cards.length}</span>
+            {name} <span>{count}</span>
           </button>
         ))}
       </nav>
       <div className="issue-board">
         {board.columns.map((one) => {
-          const { id, name, cards, done, older } = one;
+          const { id, name, cards, count, done, older } = one;
           const shown = cards.slice(0, most(id));
           return (
             <section
@@ -124,14 +125,16 @@ export function IssueBoard({
               {...onColumn(one)}
             >
               <h2>
-                {name} <span>{cards.length}</span>
+                {name} <span>{count}</span>
               </h2>
-              {one === first && board.fresh > 0 && (
+              {one === first && fresh !== undefined && (
                 <p className="dim">
-                  {freshWords(board.fresh)}.{" "}
-                  <button type="button" className="text-link" onClick={toFresh}>
-                    Show in the list
-                  </button>
+                  {freshWords(fresh)}.{" "}
+                  {fresh > 0 && (
+                    <button type="button" className="text-link" onClick={toFresh}>
+                      Show in the list
+                    </button>
+                  )}
                 </p>
               )}
               <ul>
@@ -140,9 +143,10 @@ export function IssueBoard({
                     key={row.id}
                     className="issue-card"
                     data-row={row.id}
+                    data-keeps
                     data-current={opens.isOpen(row) || undefined}
                     data-held={held?.id === row.id || undefined}
-                    draggable
+                    draggable={!row.gone}
                     onDragStart={(e) => {
                       e.dataTransfer.effectAllowed = "move";
                       // Without any text some systems don't start a drag at all.
@@ -160,8 +164,8 @@ export function IssueBoard({
                       </h3>
                       <MoveMenu
                         title={row.item.title}
-                        at={id}
-                        places={stages}
+                        at={row.away ? "" : stageOf(row, stages)}
+                        places={row.gone ? [] : stages}
                         move={(to) => {
                           const stage = stages.find((s) => s.id === to);
                           if (stage)
@@ -169,7 +173,9 @@ export function IssueBoard({
                         }}
                       />
                     </div>
-                    <IssueNotes row={row} today={today} asks={asks} />
+                    <div className="issue-card-says">
+                      <IssueNotes row={row} today={today} asks={asks} />
+                    </div>
                     <p className="dim">
                       <IssueSign row={row} />
                       <span className="key">{row.key}</span>

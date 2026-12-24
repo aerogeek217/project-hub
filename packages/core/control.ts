@@ -284,7 +284,7 @@ function reviewsFor(
   p: Project,
   agent: string,
   client: string,
-  items: Map<string, Item>,
+  items: ReadonlyMap<string, Item>,
   standard: Standard,
   there: There | undefined,
 ) {

@@ -12,7 +12,7 @@ import {
   steady,
 } from "../../packages/core/agentsPage";
 import { agentsFrom, rowsShown, seenOf, showsAtOnce } from "../../packages/core/agentsStill";
-import type { Choice } from "../../packages/core/choice";
+import { type Choice, nothingMore } from "../../packages/core/choice";
 import type { CrewInput } from "../../packages/core/crew";
 import type { SessionRow } from "../../packages/core/harness";
 import { inboxRows } from "../../packages/core/inboxPage";
@@ -22,6 +22,7 @@ import { foldKeys, Overview } from "./AgentsOverview";
 import { useAgentWork } from "./agentWork";
 import type { AgentView } from "./ClientAccess";
 import { keptAs, useKept } from "./DiscussionForm";
+import { KeepsSize } from "./KeepsSize";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
 import { Config } from "./Settings";
 import { LeftOutLine, ProjectDot } from "./TopBar";
@@ -115,10 +116,12 @@ export function AgentsPage(props: AgentsPageProps) {
     list: showsList,
     ...(showsPane && here === overview ? { overview: { ...overviewShows, giving } } : {}),
   };
-  // Nothing in the list or the Overview moves while the owner is here. One agent's page is live.
+  // What it all says is as it is now. Nothing in the list or the Overview moves while they are here.
   const {
     value,
     newer,
+    reads,
+    turn,
     show: showNewer,
     within,
   } = useStill(latest, {
@@ -126,7 +129,7 @@ export function AgentsPage(props: AgentsPageProps) {
     same: (had, now) => seenOf(had, shows) === seenOf(now, shows),
   });
   const box = within.ref;
-  const groups = steady(value.view.groups, view.all);
+  const groups = steady(value.view.groups, view);
   const row = rowAt(view.all, here);
   /** An agent that has a session by now is the one that Hub knew only by its name. */
   const known = (one: string) => rowAt(view.all, one)?.id ?? one;
@@ -188,11 +191,11 @@ export function AgentsPage(props: AgentsPageProps) {
         {groups.map((group) => (
           <div key={group.id}>
             <h2 id={`agents-${group.id}`}>
-              {group.name} ({group.rows.length})
+              {group.name} ({group.count ?? group.rows.length})
             </h2>
             <ul aria-labelledby={`agents-${group.id}`}>
               {group.rows.map((one) => (
-                <li key={one.id}>
+                <li key={one.id} data-keeps>
                   <ListRow row={rows.row(one.id)} state={one.state}>
                     <Agent row={one} now={now} />
                   </ListRow>
@@ -201,14 +204,15 @@ export function AgentsPage(props: AgentsPageProps) {
             </ul>
           </div>
         ))}
-        {value.view.left && <LeftOutLine words={value.view.left} all={showAll} />}
+        {value.view.left && <LeftOutLine words={view.left || nothingMore} all={showAll} />}
       </div>
     </div>
   );
 
   function pane() {
     const common = { ...props, chosen, today: crew.today, say, work, openRow };
-    if (here === overview) return <Overview {...common} from={value} giving={giving} give={give} />;
+    if (here === overview)
+      return <Overview {...common} from={value} latest={latest} giving={giving} give={give} />;
     if (!row) return <GonePane {...common} id={here} was={last.current} />;
     const place = answerPlace(row, { projects, pending, sessions: sessions ?? nobody });
     const within = {
@@ -261,6 +265,7 @@ export function AgentsPage(props: AgentsPageProps) {
         )}
         <AfterLine after={said ? { text: said } : undefined} undo={undefined} link={() => {}} />
       </div>
+      <KeepsSize box={box} on={reads} turn={turn} />
     </section>
   );
 }
@@ -272,7 +277,8 @@ const longModel = 12;
  * line, however long the words are, so that a row is as high whatever it says.
  */
 function Agent({ row, now }: { row: AgentRow; now: number }) {
-  const { name, mark, state, says, since, works, away, model, about, noAccess } = row;
+  const { name, mark, state, since, works, away, model, about, noAccess, gone } = row;
+  const says = gone ? "Not here any more" : row.says;
   const [work] = works;
   return (
     <>
@@ -283,7 +289,7 @@ function Agent({ row, now }: { row: AgentRow; now: number }) {
             <bdi>{name}</bdi>
           </b>{" "}
           {mark && <small>{mark} </small>}
-          <span data-tone={state === "waits" ? "wait" : undefined}>{says}</span>
+          <span data-tone={state === "waits" && !gone ? "wait" : undefined}>{says}</span>
           {noAccess && <small> no access to its work</small>}
         </span>{" "}
         {work ? (

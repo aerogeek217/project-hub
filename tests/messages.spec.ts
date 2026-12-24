@@ -18,7 +18,7 @@ import {
   topicRow,
   topics,
 } from "./fixtures/messages";
-import { choose, entry, goTo, openProject, projectLink, view } from "./fixtures/nav";
+import { choose, entry, goTo, needYou, openProject, projectLink, view } from "./fixtures/nav";
 
 /* Messages (B135, W21): the topics of all projects and one of them, with a synthetic catalog. */
 const soon = { timeout: 15_000 };
@@ -56,11 +56,13 @@ test("the topics of all projects are listed, the last written first, and one is 
   await unread(page, 1);
   await page.waitForTimeout(20);
   hub.agent("Nav", "discuss", start("Which map?", "Paper or none?", toOwner), air);
+  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
   await goTo(page, "Messages");
+  // The first is open beside them, so it is read.
   await expect(topics(page)).toHaveText(
     [
-      /1 new\. .*Which map\?.*Nav: Paper or none\?.*Air data.*Waiting for your answer/,
-      /Which bus\?.*App: CAN or ARINC\?.*Radio/,
+      /^Which map\?.*Nav: Paper or none\?.*Air data.*Waiting for your answer/,
+      /1 new\. .*Which bus\?.*App: CAN or ARINC\?.*Radio/,
     ],
     soon,
   );

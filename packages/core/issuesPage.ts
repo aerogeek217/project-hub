@@ -246,11 +246,11 @@ export type Let = {
   left: LeftOut;
   /** Said when the owner typed a key: why that issue is hidden, or that there is none. */
   asked?: { text: string; row?: IssueRow };
-  /** How many more have the words they look for, and what shows all of them. */
+  /** How many more have the words they look for, and what shows all of them, while there are any. */
   hidden?: {
     text: string;
     one: boolean;
-    show: Pick<IssuesInput, "filters" | "steps"> & { list: boolean };
+    show?: Pick<IssuesInput, "filters" | "steps"> & { list: boolean };
   };
 };
 /** What the filters let through, in every project, and of that what is chosen. */
@@ -347,7 +347,12 @@ export const isFiltered = ({ type, status, who, words }: Filters, board: boolean
 export type Listed = IssueRow & {
   /** It is there only because an agent's own issue under it is. */
   context?: true;
+  /** Its issue isn't in Hub any more, so there is nothing to open. */
+  gone?: true;
+  /** Where it belongs by now, while it still stands where it was. */
+  moved?: string;
 };
+export const goneWords = "This issue isn't in Hub any more";
 export type IssueList = Omit<Let, "rows"> & {
   rows: Listed[];
   /** How many fit, and how many of those are agents' own. */
@@ -457,6 +462,21 @@ export function noneWords(projects: number, any: boolean) {
 export const anyIssue = (projects: readonly Project[]) =>
   projects.some((p) => [...issueRows(p).values()].some((row) => !row.under));
 
+/** The newest state of each project, by its ID. */
+export const newestOf = (projects: readonly Project[]) => new Map(projects.map((p) => [p.id, p]));
+/** A row as it is now, wherever it stands. `fresh` has those that fit the filters. */
+export function asNow(
+  row: Listed,
+  newest: ReadonlyMap<string, Project>,
+  fresh?: ReadonlyMap<string, Listed>,
+): Listed {
+  const fits = fresh?.get(row.id);
+  if (fits) return fits;
+  const p = newest.get(row.project.id);
+  const now = p && issueRows(p).get(row.item.id);
+  if (!now) return { ...row, gone: true };
+  return row.context ? { ...now, context: true } : now;
+}
 /**
  * The list as the owner left it, with what is in each row as it is now. What they do themselves
  * shows at once, and still nothing jumps: a row they changed keeps its place although it would sort
@@ -469,12 +489,8 @@ export function settled(
   projects: readonly Project[],
 ): { rows: Listed[]; more: boolean } {
   const fresh = new Map(now.map((row) => [row.id, row]));
-  const newest = new Map(projects.map((p) => [p.id, p]));
-  const rows = had.flatMap((row): Listed[] => {
-    const p = newest.get(row.project.id);
-    const other = fresh.get(row.id) ?? (p && issueRows(p).get(row.item.id));
-    return other ? [other] : [];
-  });
+  const newest = newestOf(projects);
+  const rows = had.map((row) => asNow(row, newest, fresh));
   const known = new Set(had.map(({ id }) => id));
   let more = false;
   now.forEach((row, at) => {

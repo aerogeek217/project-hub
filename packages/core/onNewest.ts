@@ -1,0 +1,336 @@
+import type { Project, WorkResult } from "../contracts";
+import { display, historical, type Preferences } from "../contracts/preferences";
+import type { Item, Participant, WorkInput } from "../contracts/work";
+import { type ItemEntry, whoDid } from "./activity";
+import { workerName } from "./agentsPage";
+import { fieldsOf } from "./control";
+import { waitsForCheck } from "./issuesBoard";
+import { agentWrote, lastOn } from "./newer";
+import { listed, quoted } from "./requests";
+import type { Sends } from "./sends";
+import { nameOf, readOfEntry } from "./triagePage";
+import { workspace } from "./work";
+
+/*
+ * What the owner does on a page goes to the newest state of the project, whatever else agents
+ * wrote meanwhile (B141, W21). Of a form only what they changed is theirs to write. Hub asks when
+ * the very same thing says something else by now. The store stays as strict as it is. Pure.
+ */
+
+export type IssueFields = ReturnType<typeof fieldsOf>;
+/** What the owner sees as one field, with the stored fields it is made of. */
+const parts = {
+  title: ["title"],
+  description: ["description"],
+  kind: ["kind", "kindId"],
+  stage: ["stage", "stageId"],
+  priority: ["priority"],
+  parent: ["parent"],
+  milestone: ["milestone"],
+  lane: ["lane"],
+  start: ["start"],
+  due: ["due"],
+  dependencies: ["dependencies", "retests"],
+  resources: ["resources"],
+  assignee: ["assignee"],
+  worker: ["worker"],
+  reviewer: ["reviewer"],
+} as const satisfies Record<string, readonly (keyof IssueFields)[]>;
+export type IssueField = keyof typeof parts;
+const names = Object.keys(parts) as IssueField[];
+export const issueFieldNames: Record<IssueField, string> = {
+  title: "Title",
+  description: "Description",
+  kind: "Type",
+  stage: "Status",
+  priority: "Priority",
+  parent: "Part of",
+  milestone: "Milestone",
+  lane: "When",
+  start: "Start date",
+  due: "Due date",
+  dependencies: "Waits for",
+  resources: "Files it changes",
+  assignee: "Given to",
+  worker: "Worked on by",
+  reviewer: "Checked by",
+};
+/** A form has one kind of line ending, and drops what stands around a text. */
+const plain = (value: unknown) =>
+  typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim() : (value ?? null);
+const reads = (f: IssueFields, name: IssueField) =>
+  JSON.stringify(parts[name].map((key) => plain(f[key])));
+
+/** What an issue says in one field, to keep as it was when the owner began to change it. */
+export const partOf = (f: IssueFields, name: IssueField): Partial<IssueFields> =>
+  Object.fromEntries(parts[name].map((key) => [key, f[key]]));
+/** How a field reads. Nothing is an empty text. */
+export function issueFieldText(p: Project, prefs: Preferences, f: IssueFields, name: IssueField) {
+  const who = (one: Participant | null | undefined) => (one ? workerName(one) : "");
+  const issue = (id: string | null | undefined) => (id ? nameOf(p, id) : "");
+  switch (name) {
+    case "kind":
+      return display(prefs.kinds, f.kindId ?? f.kind);
+    case "stage":
+      return display(prefs.stages, f.stageId ?? f.stage ?? "");
+    case "priority":
+      return f.priority ? historical(prefs, "priorities", f.priority) : "";
+    case "lane":
+      return display(prefs.lanes, f.lane ?? "");
+    case "parent":
+    case "milestone":
+      return issue(f[name]);
+    case "dependencies":
+      return (f.dependencies ?? []).map(issue).join(", ");
+    case "resources":
+      return !f.resources ? "" : f.resources.length ? f.resources.join(", ") : "no files";
+    case "assignee":
+    case "worker":
+    case "reviewer":
+      return who(f[name]);
+    default:
+      return f[name] ?? "";
+  }
+}
+
+/** What goes to the store, or why it needs the owner first. */
+export type OnNewest =
+  /** Undefined when all of it is there already. */
+  | { action: WorkInput | undefined }
+  /** These fields say something else by now, and not what the owner chose. */
+  | { clash: (IssueField | DocField)[] }
+  /** What the owner did was about something that has changed itself. */
+  | { moved: true };
+
+const docParts = ["kind", "title", "body", "source"] as const;
+export type DocField = (typeof docParts)[number];
+export type DocFields = Extract<WorkInput, { type: "document" }>["fields"];
+/** The newest text of a document with what the owner changed in it. */
+function rewritten(opened: DocFields, typed: DocFields, now: DocFields): DocFields | DocField[] {
+  const as = (f: DocFields, name: DocField) => plain(f[name]);
+  const mine = docParts.filter((name) => as(opened, name) !== as(typed, name));
+  const clash = mine.filter(
+    (name) => as(now, name) !== as(opened, name) && as(now, name) !== as(typed, name),
+  );
+  if (clash.length) return clash;
+  const theirs = docParts.filter((name) => !mine.includes(name));
+  return { ...typed, ...Object.fromEntries(theirs.map((name) => [name, now[name]])) };
+}
+
+const edited = (
+  opened: IssueFields,
+  typed: IssueFields,
+  now: IssueFields,
+): OnNewest | IssueFields => {
+  const mine = names.filter((name) => reads(opened, name) !== reads(typed, name));
+  const clash = mine.filter(
+    (name) => reads(now, name) !== reads(opened, name) && reads(now, name) !== reads(typed, name),
+  );
+  if (clash.length) return { clash };
+  const write = mine.filter((name) => reads(now, name) !== reads(typed, name));
+  if (!write.length) return { action: undefined };
+  const next: Record<string, unknown> = { ...now };
+  for (const name of write)
+    for (const key of parts[name]) {
+      if (typed[key] === undefined) delete next[key];
+      else next[key] = typed[key];
+    }
+  // An edit without a list of files keeps the one there is.
+  if (!write.includes("resources")) delete next.resources;
+  return next as IssueFields;
+};
+
+/** Who works on it, whether anyone does, and why it waits: what these actions change. */
+const holding = (item: Item | undefined) =>
+  JSON.stringify([
+    item?.stage,
+    item?.worker ?? null,
+    item?.lease?.client ?? null,
+    item?.hold ?? null,
+    item?.heldFor ?? null,
+  ]);
+
+/**
+ * An action that was meant for `read`, for the project as it is `now`. `opened` is what a form said
+ * where the owner began. An answer to something, such as closing work, is only for what they read,
+ * so it never goes on when that has changed.
+ */
+export function onNewest(
+  read: Project,
+  now: Project,
+  action: WorkInput,
+  opened?: IssueFields | DocFields,
+): OnNewest {
+  const as = (p: Project, id: string) => workspace(p).items.get(id);
+  const same = (id: string, of: (item: Item | undefined, p: Project) => unknown): OnNewest =>
+    of(as(read, id), read) === of(as(now, id), now) ? { action } : { moved: true };
+  switch (action.type) {
+    // These add something, and undo nothing that others wrote.
+    case "create":
+    case "comment":
+    case "attach":
+    case "cite":
+    case "snooze":
+    case "scope":
+      return { action };
+    case "edit": {
+      const [had, is] = [as(read, action.id), as(now, action.id)];
+      if (!had || !is) return { moved: true };
+      const next = edited((opened as IssueFields) ?? fieldsOf(had), action.fields, fieldsOf(is));
+      if ("clash" in next || "action" in next || "moved" in next) return next as OnNewest;
+      // No status answers a check, and none ends it (B133).
+      const fields = next as IssueFields;
+      const moves = fields.stage !== is.stage && fields.stage !== "Review";
+      if (moves && waitsForCheck(now, is) && !waitsForCheck(read, had)) return { moved: true };
+      return { action: { ...action, fields } };
+    }
+    case "document": {
+      if (!action.id) return { action };
+      const [had, is] = [read, now].map((p) => workspace(p).documents.get(action.id ?? ""));
+      if (!had || !is) return { moved: true };
+      const fields = rewritten((opened as DocFields) ?? had, action.fields, is);
+      return Array.isArray(fields) ? { clash: fields } : { action: { ...action, fields } };
+    }
+    case "ownerCheck":
+      return same(action.id, (item) => !!item?.ownerCheck);
+    case "claim":
+    case "release":
+    case "handoff":
+    case "progress":
+    case "review":
+    case "hold":
+    case "unhold":
+    case "unreserve":
+      return same(action.id, holding);
+    case "triage":
+      // Bringing something back is about the answer it takes back, and else about what it says.
+      return same(
+        action.id,
+        (item, p) => `${item?.suggestion} ${item?.stage} ${readOfEntry(p, action.id, true)}`,
+      );
+    default:
+      // An answer, or anything that isn't known to be safe: only for exactly what they read.
+      return "id" in action && action.id
+        ? same(action.id, (item, p) => `${item?.revision} ${agentWrote(p, action.id)}`)
+        : read.revision === now.revision
+          ? { action }
+          : { moved: true };
+  }
+}
+
+/** Those that say too much for a line of their own. */
+const long = new Set<IssueField>(["description", "dependencies", "resources"]);
+/** The fields that an entry changed on an issue, and what they say since. */
+function changedIn(p: Project, entry: ItemEntry, words: Preferences) {
+  const { item } = entry.work;
+  const before = lastOn(p, item.id, ({ revision }) => revision < entry.revision);
+  if (!before) return [];
+  const [had, has] = [fieldsOf(before.work.item), fieldsOf(item)];
+  return names
+    .filter((name) => reads(had, name) !== reads(has, name))
+    .map((name) => ({ name, set: setWords(name, issueFieldText(p, words, has, name)) }));
+}
+const setWords = (name: string, says: string | undefined) => {
+  const called = name in issueFieldNames ? issueFieldNames[name as IssueField] : "the text";
+  return `${called} to ${says ? quoted(says) : "nothing"}`;
+};
+/** What an agent changed in the fields of an issue, such as Scout set Priority to High. */
+export function editSaid(p: Project, entry: ItemEntry, words: Preferences) {
+  if (entry.work.type !== "edit") return undefined;
+  const all = changedIn(p, entry, words);
+  const set = all.filter(({ name }) => !long.has(name)).map(({ set }) => set);
+  const rewrote = all.filter(({ name }) => long.has(name)).map(({ name }) => issueFieldNames[name]);
+  const did = [
+    ...(set.length ? [`set ${listed(set)}`] : []),
+    ...(rewrote.length ? [`changed ${listed(rewrote)}`] : []),
+  ];
+  return did.length ? `${whoDid(entry)} ${did.join(" and ")}` : undefined;
+}
+/** Who gave a field what it says now. */
+function whoSet(p: Project, id: string, name: IssueField, words: Preferences) {
+  const last = lastOn(p, id, (e) => changedIn(p, e, words).some((one) => one.name === name));
+  return last && whoDid(last);
+}
+/** Who wrote to an issue or a document last, in the owner's words. */
+function lastWriter(p: Project, id: string | undefined) {
+  const document = (e: Project["history"][number]) =>
+    e.work?.type === "document" && e.work.document.id === id;
+  const last = lastOn(p, id, () => true) ?? [...p.history].reverse().find(document);
+  return last ? whoDid(last) : "Somebody";
+}
+export type Wrote =
+  | { ok: true; project: Project; requestId: string }
+  | {
+      ok: false;
+      project: Project;
+      text: string;
+      reason?: Extract<WorkResult, { ok: false }>["reason"];
+      why?: string | undefined;
+      /** The fields the owner has to choose between, as they are now. */
+      clash?: (IssueField | DocField)[];
+    };
+/**
+ * Writes what the owner did on what they read, on the newest state of it. `latest` is what the
+ * page has. `words` names a status, a priority and the like as the owner does.
+ */
+export async function writeOn(
+  sends: Sends,
+  {
+    read,
+    latest,
+    action,
+    opened,
+    words,
+  }: {
+    read: Project;
+    latest: Project;
+    action: WorkInput;
+    opened?: IssueFields | DocFields | undefined;
+    words: Preferences;
+  },
+): Promise<Wrote> {
+  let why: { is: Exclude<OnNewest, { action: unknown }>; now: Project } | undefined;
+  const on = (p: Project) => {
+    const is = onNewest(read, p, action, opened);
+    why = "action" in is ? undefined : { is, now: p };
+    return is;
+  };
+  const refused = () => {
+    if (!why) return undefined;
+    const { is, now } = why;
+    const id = "id" in action ? action.id : undefined;
+    const who = lastWriter(now, id);
+    if ("moved" in is)
+      return {
+        ok: false as const,
+        project: now,
+        text: `${who} changed this just now, so nothing was saved. Look at what's there now, then do it again if you still want to.`,
+      };
+    const item = id ? workspace(now).items.get(id) : undefined;
+    const by = new Map<string, string[]>();
+    for (const one of is.clash) {
+      const name = one as IssueField;
+      const says = item && issueFieldText(now, words, fieldsOf(item), name);
+      const whose = (item && whoSet(now, item.id, name, words)) ?? who;
+      by.set(whose, [...(by.get(whose) ?? []), setWords(name, says)]);
+    }
+    const said = [...by].map(([whose, set]) => `${whose} just set ${listed(set)}`);
+    return {
+      ok: false as const,
+      project: now,
+      clash: is.clash,
+      text: `${listed(said)}, so nothing was saved. Choose again if you want it different.`,
+    };
+  };
+  on(latest);
+  const early = refused();
+  if (early) return early;
+  const sent = await sends.send(
+    (p) => {
+      const is = on(p);
+      return "action" in is ? is.action && { action: is.action } : { action };
+    },
+    (p) => "action" in on(p),
+  );
+  return sent.ok ? sent : (refused() ?? sent);
+}

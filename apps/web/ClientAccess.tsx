@@ -16,28 +16,49 @@ import type { SessionLink } from "../../packages/core/harness";
 import { type There, thereIn } from "../../packages/core/trail";
 import { SessionsView, SourcesView } from "./Harness";
 import { Help } from "./Help";
+import { onNews } from "./keepUp";
 import { RunningWork } from "./RunningWork";
 
-export function useActivity(open: boolean) {
+/**
+ * How often Hub is asked who is there. Whom finished work waits for goes by when Hub last heard
+ * from an agent, which no write says (B138, B141).
+ */
+const askMs = 1000;
+/** How exact the time of its last answer is, which a page only says in minutes. */
+const answeredMs = 4000;
+export function useActivity() {
   const [state, set] = useState<AccessState>({ grants: [], events: [], changes: 0 });
   const [error, report] = useState(false);
   /** When Hub last answered (PH-5). */
   const [at, setAt] = useState<number | null>(null);
   /** Since when a question to Hub is without an answer. A clock that slept says nothing of that. */
   const [asked, setAsked] = useState<number | null>(null);
+  /** The same from the moment it is asked: one that is answered at once draws nothing anew. */
+  const since = useRef<number | null>(null);
+  const said = useRef("");
   const seq = useRef(0);
+  /** The question whose answer shows. One that was asked before it doesn't take its place. */
+  const shown = useRef(0);
   const active = useRef(true);
   /** Asks Hub now, for whoever can't wait for the next time. */
   const look = useCallback(async () => {
     if (!window.portfolio?.access) return undefined;
     const id = ++seq.current;
-    setAsked((since) => since ?? Date.now());
+    const from = Date.now();
+    since.current ??= from;
+    if (from - since.current >= askMs) setAsked(since.current);
     try {
       const next = await window.portfolio.access({ type: "status" });
+      since.current = null;
       if (active.current) setAsked(null);
-      if (active.current && id === seq.current && next) {
-        set(next);
-        setAt(Date.now());
+      if (active.current && id > shown.current && next) {
+        shown.current = id;
+        // Most of the time nothing in it has changed.
+        const says = JSON.stringify(next);
+        if (says !== said.current) set(next);
+        said.current = says;
+        const at = Date.now();
+        setAt((had) => (had !== null && at >= had && at - had < answeredMs ? had : at));
         report(false);
       }
       return next;
@@ -50,13 +71,15 @@ export function useActivity(open: boolean) {
     if (!window.portfolio?.access) return;
     active.current = true;
     void look();
-    const timer = setInterval(look, open ? 1000 : 4000);
+    const timer = setInterval(look, askMs);
+    const off = onNews(look);
     return () => {
       active.current = false;
       clearInterval(timer);
+      off();
     };
-  }, [open, look]);
-  // Hub answers every few seconds, and most of the time the same are there.
+  }, [look]);
+  // Hub answers every second, and most of the time the same are there.
   const heard = at === null ? undefined : JSON.stringify(thereIn(state.grants));
   const there = useMemo(
     () => (heard === undefined ? undefined : (JSON.parse(heard) as There)),
@@ -83,7 +106,8 @@ export function useActivity(open: boolean) {
     leads,
     look,
     update: (next: AccessState) => {
-      seq.current++;
+      shown.current = ++seq.current;
+      said.current = "";
       set(next);
       report(false);
     },

@@ -27,7 +27,7 @@ export type Held = { wait: boolean; text: string };
  */
 export function chipState(
   item: Item,
-  items: Map<string, Item>,
+  items: ReadonlyMap<string, Item>,
   held?: Held,
   task = false,
 ): ChipState {
@@ -45,7 +45,7 @@ export function chipState(
  * agent's review says In review by that agent, and any other agent task
  * (`task`) in Review says In review.
  */
-export function stageText(item: Item, items: Map<string, Item>, held?: Held, task = false) {
+export function stageText(item: Item, items: ReadonlyMap<string, Item>, held?: Held, task = false) {
   if (item.stage === "Done") return "Done";
   const state = chipState(item, items, held, task);
   if (state === "held") return holdWords;

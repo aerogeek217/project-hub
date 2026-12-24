@@ -5,6 +5,7 @@ import { requestRowId, sentBy } from "./checks";
 import { asksFor, goesToCoordinator, namedGoes, waitsOn } from "./coordinators";
 import { itemKeys } from "./keys";
 import { closesItself, heard, noAgent, type Standard, whoAt } from "./levels";
+import { perMoment } from "./moments";
 import {
   agentMayClose,
   forCoordinator,
@@ -111,17 +112,20 @@ export function ownersNow(
     now,
   }: { standard: ReviewSetting | undefined; there: There | undefined; now: number },
 ): OwnersNow[] {
-  const rows: OwnersNow[] = [];
-  for (const project of projects) {
-    const { items } = workspace(project);
-    for (const item of items.values()) {
-      if (item.hold) continue;
-      const waits = waitsOn(project, item, items, { review: standard, now }, there);
-      if (waits && onOwner(waits)) rows.push(rowOf(project, item, waits));
-    }
-  }
+  const by = JSON.stringify([standard, there]);
+  const rows = projects.flatMap((project) =>
+    keptOwners(project, now, by, () => {
+      const { items } = workspace(project);
+      return [...items.values()].flatMap((item) => {
+        if (item.hold) return [];
+        const waits = waitsOn(project, item, items, { review: standard, now }, there);
+        return waits && onOwner(waits) ? [rowOf(project, item, waits)] : [];
+      });
+    }),
+  );
   return rows.sort((a, b) => (a.since ?? "").localeCompare(b.since ?? ""));
 }
+const keptOwners = perMoment<OwnersNow[]>();
 /**
  * Epics and milestones with everything in them done that other work comes before, where they would
  * wait for the agent the owner chose, or for the owner in its place (B138). Nobody can finish one
@@ -131,16 +135,21 @@ export const wholesLater = (
   projects: Project[],
   standard: Standard,
   there: There | undefined,
-): OwnersNow[] =>
-  projects.flatMap((p) => {
-    const { items } = workspace(p);
-    return [...items.values()].flatMap((item) => {
-      const { kind, stage, dependencies } = item;
-      if ((kind !== "Epic" && kind !== "Milestone") || stage === "Done") return [];
-      const waits = dependencies.length ? waitsOn(p, item, items, standard, there) : undefined;
-      return waits?.kind === "work" ? [rowOf(p, item, waits)] : [];
-    });
-  });
+): OwnersNow[] => {
+  const by = JSON.stringify([standard.review, there]);
+  return projects.flatMap((p) =>
+    keptLater(p, standard.now, by, () => {
+      const { items } = workspace(p);
+      return [...items.values()].flatMap((item) => {
+        const { kind, stage, dependencies } = item;
+        if ((kind !== "Epic" && kind !== "Milestone") || stage === "Done") return [];
+        const waits = dependencies.length ? waitsOn(p, item, items, standard, there) : undefined;
+        return waits?.kind === "work" ? [rowOf(p, item, waits)] : [];
+      });
+    }),
+  );
+};
+const keptLater = perMoment<OwnersNow[]>();
 /**
  * Who checks work that names an agent, while it isn't the owner's: that agent, or the one the owner
  * chose where that has it by now. Where Hub doesn't hear from the one it names, it can be any that

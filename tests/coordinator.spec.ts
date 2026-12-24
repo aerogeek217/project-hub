@@ -1,12 +1,9 @@
-import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
-import { runnerImport } from "vite";
-import type { CoordinatorDesk } from "./fixtures/coordinator-desk";
+import { coordinatorDesk as desk, meanwhile, openShop as open } from "./fixtures/coordinator-page";
 import { expectNeedYou, goTo, openPart, openProject, settingsButton, view } from "./fixtures/nav";
 
 /* The one agent that finishes what others did (B138, W25), on screen. A stubbed desktop answers by
    the rules every write follows, on a synthetic project. */
-const at = new Date(2026, 11, 22, 12);
 const only = "Only Planner may finish what other agents did. What Planner did itself comes to you.";
 const gone = "Planner isn't connected, so finished work comes to you.";
 /** With access, and silent since five hours before the page opens (B89). */
@@ -14,49 +11,6 @@ const quiet = "Planner hasn't been heard from since 7:00 AM";
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/coordinator-${name}.png` });
 
-async function desk() {
-  const { module } = await runnerImport<typeof import("./fixtures/coordinator-desk")>(
-    fileURLToPath(new URL("./fixtures/coordinator-desk.ts", import.meta.url)),
-    { configFile: false, logLevel: "error" },
-  );
-  return new module.CoordinatorDesk(at);
-}
-async function open(page: Page, d: CoordinatorDesk, size = { width: 1280, height: 740 }) {
-  await page.clock.install({ time: at });
-  await page.exposeFunction("hubProjects", () => d.projects());
-  await page.exposeFunction("hubWork", (cmd: unknown) => d.work(cmd));
-  await page.exposeFunction("hubGrants", () => d.grants());
-  await page.exposeFunction("hubSettings", (input?: unknown) => d.settings(input ?? undefined));
-  await page.addInitScript(() => {
-    const hub = window as unknown as Record<string, (input?: unknown) => Promise<unknown>>;
-    let changes = 0;
-    Object.assign(window, {
-      changed: () => {
-        changes++;
-      },
-      portfolio: {
-        list: async () => ({ version: 2, projects: await hub.hubProjects?.() }),
-        work: (cmd: unknown) => hub.hubWork?.(cmd),
-        planning: async () => [],
-        preferences: (input?: unknown) => hub.hubSettings?.(input),
-        checkLocations: async () => ({}),
-        usage: async () => 0,
-        discover: async () => ({ kind: "watches", roots: [] }),
-        inbox: async () => ({ state: { pending: [] } }),
-        access: async () => ({ grants: await hub.hubGrants?.(), events: [], changes }),
-        images: async () => ({ type: "read", problem: "gone" }),
-      },
-    });
-  });
-  await page.setViewportSize(size);
-  await page.goto("/");
-}
-/** Something else writes while the page is open, and the page sees it at its next look. */
-async function meanwhile(page: Page, write: () => void) {
-  write();
-  await page.evaluate(() => (window as unknown as { changed: () => void }).changed());
-  await page.clock.runFor(5000);
-}
 const checks = (page: Page) => view(page).locator(".checks-button");
 const dialog = (page: Page) => page.getByRole("dialog", { name: "How much you check in Synth" });
 const starting = (page: Page) =>

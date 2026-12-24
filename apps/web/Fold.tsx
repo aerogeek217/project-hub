@@ -43,7 +43,7 @@ export function Fold({
   if (fold.open) opened.current = true;
   return (
     <details className="fold" data-fold={name} ref={at} {...fold}>
-      <summary>
+      <summary data-keeps>
         {name}
         {note && <span> ({note})</span>}
       </summary>

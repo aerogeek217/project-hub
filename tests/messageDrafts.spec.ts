@@ -375,6 +375,8 @@ test("what can't be done is said in the owner's words (PH-12)", async ({ page })
   // Seen in the Inbox in the meantime, so it is as they want it.
   await said(page, 1).hover();
   await said(page, 1).getByRole("button", { name: "More for this message" }).click();
+  // The page can't read that before they press.
+  const read = hub.hold("read");
   hub.discuss({
     type: "write",
     command: {
@@ -383,6 +385,7 @@ test("what can't be done is said in the owner's words (PH-12)", async ({ page })
     },
   });
   await said(page, 1).getByRole("button", { name: "Mark as seen" }).click();
+  read();
   await expect(note(page)).toContainText("Marked as seen.");
 
   // An agent wrote while the answer was on its way: no word of revisions or of what agents do.

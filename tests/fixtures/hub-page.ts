@@ -9,15 +9,22 @@ type Hub = Awaited<ReturnType<typeof import("./discussions")["hub"]>>;
 /** Hub's window on a synthetic catalog with the real rules, which agents and the test write to. */
 export async function openHub(
   page: Page,
-  { size = { width: 1280, height: 900 }, before }: Opening = {},
+  { size = { width: 1280, height: 900 }, before, also = {} }: Opening = {},
 ) {
   const hub = await (await load<typeof import("./discussions")>("./discussions.ts")).hub();
   const { defaults } = await load<typeof import("../../packages/contracts/preferences")>(
     "../../packages/contracts/preferences.ts",
   );
+  const { changedEvent } = await load<typeof import("../../packages/contracts")>(
+    "../../packages/contracts/index.ts",
+  );
   before?.(hub);
+  hub.onSaved(() => {
+    // The page can be gone by then.
+    page.evaluate((name) => dispatchEvent(new Event(name)), changedEvent).catch(() => {});
+  });
   const calls = {
-    hubList: () => hub.list(),
+    hubList: (had?: unknown) => hub.list(had),
     hubDiscuss: async (input: unknown) => {
       const { type, projectId } = input as { type: string; projectId: string };
       await hub.held[type];
@@ -40,14 +47,18 @@ export async function openHub(
       crew: hub.told,
       events: [],
       ...hub.changes(),
+      saved: hub.saved(),
     }),
   };
   for (const [name, run] of Object.entries(calls)) await page.exposeFunction(name, run);
-  await page.addInitScript((prefs) => {
+  for (const [name, run] of Object.entries(also))
+    await page.exposeFunction(`also_${name}`, (input: unknown) => run(input));
+  const given = { prefs: defaults(), names: Object.keys(also) };
+  await page.addInitScript(({ prefs, names }) => {
     const hub = window as unknown as Record<string, (input?: unknown) => Promise<unknown>>;
     Object.assign(window, {
       portfolio: {
-        list: () => hub.hubList?.(),
+        list: (had: unknown) => hub.hubList?.(had),
         planning: async () => [],
         preferences: async () => prefs,
         checkLocations: async () => ({}),
@@ -58,11 +69,19 @@ export async function openHub(
         discuss: (input: unknown) => hub.hubDiscuss?.(input),
         discussionsWaiting: () => hub.hubWaiting?.(),
         work: (input: unknown) => hub.hubWork?.(input),
+        ...Object.fromEntries(
+          names.map((name) => [name, (input: unknown) => hub[`also_${name}`]?.(input)]),
+        ),
       },
     });
-  }, defaults());
+  }, given);
   await page.setViewportSize(size);
   await page.goto("/");
   return hub;
 }
-type Opening = { size?: { width: number; height: number }; before?: (hub: Hub) => void };
+type Opening = {
+  size?: { width: number; height: number };
+  before?: (hub: Hub) => void;
+  /** Parts of the desktop that aren't in the catalog, by the name the window calls them by. */
+  also?: Record<string, (input: unknown) => unknown>;
+};

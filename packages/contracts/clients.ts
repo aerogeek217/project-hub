@@ -488,6 +488,13 @@ export type AccessState = {
    * reads only those again. Under "" is the last change that names no project.
    */
   changedIn?: Record<string, number>;
+  /**
+   * When something last changed in the discussions of each project, whoever wrote it, in a count of
+   * their own. Under "" is what can be in any of them (B141).
+   */
+  talks?: Record<string, number>;
+  /** Moves with every write to the catalog that was saved, whoever made it (B141). */
+  saved?: number;
   script?: string;
   /** Hub's own executable, which runs the client with ELECTRON_RUN_AS_NODE=1 (ADR 0038). */
   runtime?: string;

@@ -147,7 +147,7 @@ export function imageKeys(
   p: Project,
   operation: "review" | "decide",
   id: string,
-  items: Map<string, Item>,
+  items: ReadonlyMap<string, Item>,
 ): string[] {
   const item = items.get(id);
   const agent = agentTasks(p);

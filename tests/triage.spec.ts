@@ -39,7 +39,6 @@ async function reason(page: Page) {
   return why(page);
 }
 /** Why the last answer wasn't saved, beside the buttons. */
-const refused = (page: Page) => pane(page).locator(".entry-refused");
 const changed = "This has changed since you read it, so nothing was saved.";
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
 const shot = (page: Page, name: string) =>
@@ -294,16 +293,13 @@ test("one press does what an agent advised, unless it says something else by the
     d.decide(buzz, { outcome: "accept", note: "I hear it as well." }, 1, "Tester"),
   );
   await expect(pane(page)).toContainText("Scout suggests dropping this.");
-  await expect(pane(page)).toContainText("This has changed since you opened it.");
-  // It keeps what the owner read, so a second press isn't an answer to something else.
-  for (const _ of [1, 2]) {
-    await button(pane(page), "Drop").click();
-    await expect(refused(page)).toContainText(changed);
-    await expect(pane(page)).toContainText("Scout suggests dropping this.");
-    await expect(pane(page)).not.toContainText("Tester");
-  }
+  await expect(pane(page)).toContainText("Tester changed this while you had it open.");
+  await expect(pane(page)).not.toContainText("Tester suggests");
+  // It keeps what the owner read, so a press isn't an answer to something else.
+  await expect(button(pane(page), "Drop")).toBeDisabled();
+  await button(pane(page), "Drop").click({ force: true });
   expect(d.sent).toHaveLength(1);
-  await button(pane(page), "Read it again").click();
+  await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText("Tester suggests accepting this.");
   await button(pane(page), "Accept").click();
   await expect(after(page)).toContainText("Accepted. SY-3 is in the backlog.");
@@ -381,6 +377,9 @@ test("in the panel a suggestion has its name and a way to say no (W26, B139)", a
   await expect(what).toContainText("Scout suggests merging this into SY-1.");
   await expect(button(what, "Merge into SY-1")).toBeVisible();
   await meanwhile(page, () => d.decide(hum, { outcome: "drop", note: "It is gone." }, 1, "Tester"));
+  await expect(what).toContainText("Tester changed this while you had it open.");
+  await expect(button(what, "Merge into SY-1")).toBeDisabled();
+  await button(what, "Show it").click();
   await expect(what).toContainText("Tester suggests dropping this.");
   await expect(what).toContainText(
     "Not what you want? Choose another answer. Tester and Builder can see what you chose.",
@@ -393,9 +392,11 @@ test("in the panel a suggestion has its name and a way to say no (W26, B139)", a
   await meanwhile(page, () =>
     d.decide(hum, { outcome: "accept", note: "I hear it." }, 2, "Tester"),
   );
-  await expect(what).toContainText("Tester suggests accepting this.");
+  await expect(what).toContainText("Tester changed this while you had it open.");
   await page.mouse.up();
   expect(d.sent).toEqual([]);
+  await button(what, "Show it").click();
+  await expect(what).toContainText("Tester suggests accepting this.");
   await button(what, "Accept").click();
   await expect.poll(() => d.item(hum).suggestion).toBe("accepted");
 });
@@ -416,7 +417,7 @@ test("who passed it on and why stays in view, whatever is said after that (B129)
   await meanwhile(page, () =>
     d.decide(voice, { outcome: "accept", note: "Everybody wants this" }, 0, "Builder"),
   );
-  await button(pane(page), "Show it as it is now").click();
+  await button(pane(page), "Show it").click();
   await expect(pane(page).locator(".entry-advice")).toHaveText([
     `Coordinator left this to you.${reason}`,
     /^Builder suggests accepting this\.Everybody wants this/,
@@ -433,43 +434,36 @@ test("an answer goes only for what the owner read (B64)", async ({ page }) => {
   await (await reason(page)).fill("Not ours");
   await meanwhile(page, () => d.retell(hum, "It hums, and the case gets hot."));
   await expect(pane(page)).not.toContainText("gets hot");
-  await expect(pane(page)).toContainText("This has changed since you opened it.");
-  // It is said beside the buttons and stays there, and the text the owner read stays too.
+  // It is said beside the buttons, which answer nothing, and the text the owner read stays.
+  await expect(pane(page)).toContainText("Builder changed this while you had it open.");
   for (const name of ["Drop", "Accept"]) {
-    await button(pane(page), name).click();
-    await expect(after(page)).toContainText(changed);
-    await expect(refused(page)).toContainText(changed);
-    await expect(pane(page)).not.toContainText("gets hot");
-    // Once is enough: what the top of the pane said gives way to it.
-    await expect(pane(page)).not.toContainText("since you opened it");
+    await expect(button(pane(page), name)).toBeDisabled();
+    await button(pane(page), name).click({ force: true });
   }
+  await expect(pane(page)).not.toContainText("gets hot");
   await shot(page, "refused");
   await expect(why(page)).toHaveValue("Not ours");
   expect(d.sent).toEqual([]);
   // They read it again, from the top.
-  await button(pane(page), "Read it again").click();
+  await button(pane(page), "Show it").click();
   await expect(title(page)).toBeFocused();
   await expect(pane(page)).toContainText("It hums, and the case gets hot.");
-  await expect(refused(page)).toHaveCount(0);
-  await expect(pane(page)).not.toContainText("This has changed");
+  await expect(pane(page)).toContainText("New from Builder");
   await expect(why(page)).toHaveValue("Not ours");
 
   // Changed again just before the press, which the page hasn't seen.
   d.retell(hum, "It hums, and the case smokes.", 2);
-  for (const _ of [1, 2]) {
-    await button(pane(page), "Drop").click();
-    await expect(refused(page)).toContainText(changed);
-    await expect(pane(page)).not.toContainText("the case smokes");
-  }
+  await button(pane(page), "Drop").click();
+  await expect(after(page)).toContainText(changed);
+  await expect(pane(page)).toContainText(changed);
+  await expect(button(pane(page), "Drop")).toBeDisabled();
+  await expect(pane(page)).not.toContainText("the case smokes");
   expect(d.item(hum).suggestion).toBe("open");
-  await button(pane(page), "Read it again").click();
+  await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText("the case smokes");
-  // Seen before they answer, it can be read at once.
   await meanwhile(page, () => d.retell(hum, "It hums, and the case glows.", 3));
-  await expect(pane(page)).toContainText("This has changed since you opened it.");
-  await button(pane(page), "Show it as it is now").click();
+  await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText("the case glows");
-  await expect(pane(page)).not.toContainText("This has changed");
   await button(pane(page), "Accept").click();
   await expect(after(page)).toContainText("Accepted. SY-1 is in the backlog.");
   expect(d.item(hum)).toMatchObject({ suggestion: "accepted" });
@@ -523,6 +517,8 @@ test("an entry an agent settled while it was open says so, and can go back (B64)
   await meanwhile(page, () => d.decide(hum, { outcome: "drop", note: "The lamp does it." }, 1));
   await expect(title(page)).toHaveText(/Hum at 50 Hz/);
   await expect(pane(page)).toContainText("Coordinator dropped this.");
+  await expect(button(pane(page), "Drop")).toBeDisabled();
+  await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText("The lamp does it.");
   await expect(button(pane(page), "Drop")).toHaveCount(0);
   await expect(rows(page)).toHaveText([/It buzzes/]);
@@ -548,6 +544,7 @@ test("an entry accepted while it was open says what putting it back leaves waiti
   await openRow(page, "Hum at 50 Hz");
   await meanwhile(page, () => d.decide(hum, { outcome: "accept", note: "It is loud." }, 1));
   await expect(pane(page)).toContainText("Coordinator accepted this.");
+  await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText(
     "If you put this back, nobody can work on SY-2, which waits for it, until you accept or merge this again, or take that link away.",
   );

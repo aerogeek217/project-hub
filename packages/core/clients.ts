@@ -371,7 +371,7 @@ function lastLeaseEvents(p: Project) {
  * Who holds an item and until when, whether a lease lapsed, and who it was
  * handed to, so agents need no clock arithmetic or history reads (B51).
  */
-function holding(item: Item, client: string, last: Map<string, string>, now = Date.now()) {
+function holding(item: Item, client: string, last: ReadonlyMap<string, string>, now = Date.now()) {
   const { lease, worker } = item;
   const live = !!lease && Date.parse(lease.until) > now;
   return {
@@ -387,7 +387,7 @@ function holding(item: Item, client: string, last: Map<string, string>, now = Da
   };
 }
 /** Where an item sits (B59): the owner's work, or an agent's task, and the key of its parent. */
-function placing(p: Project, item: Item, numbers: Map<string, number>) {
+function placing(p: Project, item: Item, numbers: ReadonlyMap<string, number>) {
   return {
     tier: agentTasks(p).has(item.id) ? ("agent" as const) : ("owner" as const),
     parent: item.parent ? formatKey(p.key, numbers.get(item.parent), item.parent) : null,
@@ -434,8 +434,8 @@ export function claimLost(p: Project, id: string, client: string) {
 function readiness(
   p: Project,
   item: Item,
-  items: Map<string, Item>,
-  numbers: Map<string, number>,
+  items: ReadonlyMap<string, Item>,
+  numbers: ReadonlyMap<string, number>,
   sentBack: Map<string, Returned>,
 ) {
   const open = item.stage !== "Done";
@@ -486,7 +486,7 @@ function readiness(
 function canStart(
   p: Project,
   item: Item,
-  items: Map<string, Item>,
+  items: ReadonlyMap<string, Item>,
   standard: Standard,
   { blockedBy: unmet, hold, reservedBy: taken, timeGate: closed }: ReturnType<typeof readiness>,
 ) {
@@ -505,8 +505,8 @@ function closedGate(p: Project, item: Item | undefined, items = workspace(p).ite
 function reservations(
   p: Project,
   taken: Reservation[],
-  items: Map<string, Item>,
-  numbers: Map<string, number>,
+  items: ReadonlyMap<string, Item>,
+  numbers: ReadonlyMap<string, number>,
 ) {
   return taken.slice(0, 8).map(({ id, resource, yours }) => {
     const other = items.get(id);
@@ -523,8 +523,8 @@ function reservations(
 function prerequisite(
   p: Project,
   id: string,
-  items: Map<string, Item>,
-  numbers: Map<string, number>,
+  items: ReadonlyMap<string, Item>,
+  numbers: ReadonlyMap<string, number>,
   dependent?: Item,
 ) {
   const dep = items.get(id);
@@ -546,8 +546,8 @@ function prerequisite(
 function settled(
   p: Project,
   r: Request,
-  items: Map<string, Item>,
-  documents?: Map<string, DocumentEntry>,
+  items: ReadonlyMap<string, Item>,
+  documents?: ReadonlyMap<string, DocumentEntry>,
 ) {
   const s = r.resolution;
   if (!s) return {};
@@ -581,7 +581,7 @@ function settled(
   };
 }
 /** One request in a list: who asked what on which item, and how it stands (B60). */
-function requestRow(p: Project, r: Request, items: Map<string, Item>) {
+function requestRow(p: Project, r: Request, items: ReadonlyMap<string, Item>) {
   return {
     ...requestRef(r),
     on: keyOf(p, r.on),
@@ -601,8 +601,8 @@ function requestRow(p: Project, r: Request, items: Map<string, Item>) {
 function wholeRequest(
   p: Project,
   r: Request,
-  items: Map<string, Item>,
-  documents: Map<string, DocumentEntry>,
+  items: ReadonlyMap<string, Item>,
+  documents: ReadonlyMap<string, DocumentEntry>,
 ) {
   const item = items.get(r.on);
   const d = r.raise.decide;
@@ -651,7 +651,7 @@ function closedUnchecked(p: Project, id: string) {
     : undefined;
 }
 /** The Decide whose question holds an item or the work above it with this hold (B60). */
-function decisionHolding(item: Item | undefined, items: Map<string, Item>, hold: string) {
+function decisionHolding(item: Item | undefined, items: ReadonlyMap<string, Item>, hold: string) {
   if (!item) return undefined;
   return [item, ...workAbove(item, items)].find((i) => i.hold === hold && i.heldFor)?.heldFor;
 }
@@ -770,8 +770,8 @@ function wholeAssignment(p: Project, item: Item | undefined, standard: Standard,
 function feedRow(
   p: Project,
   e: FeedEvent,
-  items: Map<string, Item>,
-  numbers: Map<string, number>,
+  items: ReadonlyMap<string, Item>,
+  numbers: ReadonlyMap<string, number>,
   acknowledged: Acknowledgement[],
   delivery: Delivery,
 ) {
@@ -802,8 +802,8 @@ function feedRow(
 function itemRow(
   p: Project,
   e: ItemEvent,
-  items: Map<string, Item>,
-  numbers: Map<string, number>,
+  items: ReadonlyMap<string, Item>,
+  numbers: ReadonlyMap<string, number>,
   acknowledged: Acknowledgement[],
   delivery: Delivery,
 ) {
@@ -857,7 +857,7 @@ type Delivery = (all: { agent: string }[]) => "acknowledged" | "queued" | "unava
 function alertRow(
   p: Project,
   a: Alert,
-  items: Map<string, Item>,
+  items: ReadonlyMap<string, Item>,
   acknowledged: AlertAcknowledgement[],
   delivery: Delivery,
 ) {

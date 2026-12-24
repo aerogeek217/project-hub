@@ -1,9 +1,9 @@
-import type { Project } from "../../packages/contracts";
 import type { Told } from "../../packages/contracts/crew";
 import type { WorkInput } from "../../packages/contracts/work";
 import { Conflict } from "../../packages/core";
 import { dispatch } from "../../packages/core/clients";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
+import { listSince } from "../../packages/core/since";
 import { WorkError } from "../../packages/core/work";
 import { openCatalog } from "../../packages/sqlite";
 
@@ -42,25 +42,33 @@ export async function hub() {
   }
   return {
     id,
+    store,
     close: () => store.close(),
+    /** Calls back once for each write that was saved, whoever made it, as the desktop does. */
+    onSaved: store.onSaved,
+    /** How often anything was saved. */
+    saved: store.saved,
     add(title: string, key: string) {
       const other = add(title, key);
       others.push(other);
       return other;
     },
-    list: () => ({
-      version: 2,
-      projects: [id, ...others]
-        .filter((one) => !gone.has(one))
-        .map((one) => store.get(one) as Project),
-    }),
+    /** The catalog, or what a window that says what it has still needs, as the desktop answers. */
+    list(had: unknown = {}) {
+      const { projects, order = [], ...rest } = listSince(store, had);
+      const there = (one: string) => !gone.has(one);
+      return { ...rest, projects: projects.filter((p) => there(p.id)), order: order.filter(there) };
+    },
     /** Projects that aren't in the catalog any more. */
     gone,
     discuss: (input: unknown) => run(input),
-    /** The owner's own write, refused as the desktop refuses it. */
-    work(input: unknown) {
+    /**
+     * The owner's own write, or one by an agent with full access, refused as the desktop refuses it.
+     */
+    work(input: unknown, name?: string) {
       try {
-        return { ok: true, project: store.work(input, "desktop-owner") };
+        const client = name ? `g-${name}/s1` : "desktop-owner";
+        return { ok: true, project: store.work(input, client, name) };
       } catch (error) {
         const reason = error instanceof WorkError ? error.reason : "conflict";
         if (!(error instanceof WorkError || error instanceof Conflict)) throw error;
@@ -102,7 +110,7 @@ export async function hub() {
     },
     /** The projects whose discussions the window has read, in order. */
     reads: [] as string[],
-    changes: () => ({ changes, changedIn: { ...changedIn } }),
+    changes: () => ({ changes, changedIn: { ...changedIn }, talks: store.talks() }),
     agent,
     /** An idea an agent brings. Nobody has sorted it while no agent with full access is there. */
     idea: (title: string, projectId = id) =>

@@ -1,46 +1,34 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { WorkInput } from "../../packages/contracts/work";
-import { load, submitWork } from "./catalog";
-import { messages } from "./refusals";
+import { useSend } from "./Requirements";
 
-/** Sends one change to work. When it fails, `alert` says why and offers to reload. */
+/**
+ * Sends one change to a project, as it is by then (B141). `gone` is what `alert` says when the
+ * project as it is has nothing to change any more. It also says why one was refused.
+ */
 export function useAct(project: Project, update: (p: Project) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function act(action: WorkInput) {
+  const sends = useSend(project, update);
+  async function act(of: (p: Project) => WorkInput | undefined, gone = "") {
+    if (!of(project)) return setError(gone);
     setBusy(true);
-    const result = await submitWork(project, action);
+    const sent = await sends.send(
+      (p) => {
+        const action = of(p);
+        return action && { action };
+      },
+      (p) => !!of(p),
+    );
     setBusy(false);
-    if (!result.ok) {
-      setError((action.type === "groom" && result.why) || messages[result.reason]);
-      return false;
-    }
-    update(result.project);
-    setError("");
-    return true;
+    setError(sent.ok ? "" : of(sent.project) ? sent.text : gone);
   }
   const alert = error ? (
     <p role="alert" className="focus-alert">
-      {error}{" "}
-      <button
-        type="button"
-        className="text-link"
-        onClick={async () => {
-          try {
-            const p = (await load()).find((row) => row.id === project.id);
-            if (!p) throw Error();
-            update(p);
-            setError("");
-          } catch {
-            setError(messages.storage);
-          }
-        }}
-      >
-        Reload
-      </button>
+      {error}
     </p>
   ) : null;
-  return { act, busy, alert, fail: setError };
+  return { act, busy, alert };
 }
 export type Act = ReturnType<typeof useAct>;

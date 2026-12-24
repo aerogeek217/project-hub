@@ -1,0 +1,584 @@
+import { expect, type Page, test } from "@playwright/test";
+import { openHub } from "./fixtures/hub-page";
+import { leave } from "./fixtures/idea-page";
+import { pane as inboxPane, rows as inboxRows, openRow } from "./fixtures/inbox";
+import { says, start } from "./fixtures/messages";
+import {
+  entry,
+  expectNeedYou,
+  fold,
+  goTo,
+  issue,
+  issueRow,
+  needYou,
+  openPart,
+  openProject,
+  projectLink,
+  projectLinks,
+  ready,
+  status,
+  view,
+} from "./fixtures/nav";
+
+/* The display keeps up with what is saved, whoever saves it (B141, W21). */
+
+/** About a second, with room for a busy machine. The question every four seconds is slower. */
+const soon = { timeout: 1500 };
+const toOwner = { to: { kind: "Owner" } };
+type Hub = Awaited<ReturnType<typeof openHub>>;
+/** With nobody connected to sort them, reports come to the owner (B129). */
+const alone = (hub: Hub) => {
+  hub.grants = [];
+  hub.issue("Filter sweep");
+};
+/** An agent takes work and says how far it is. */
+function progress(hub: Hub, id: string, note: string, agent = "Scout") {
+  const revision = () => hub.list().projects[0]?.revision;
+  const item = hub
+    .list()
+    .projects[0]?.history.slice()
+    .reverse()
+    .find((e) => {
+      return e.work && "item" in e.work && e.work.item.id === id;
+    })?.work;
+  const free = !(item && "item" in item && item.item.lease);
+  if (free) hub.agent(agent, "claim", { id, expectedRevision: revision() });
+  hub.agent(agent, "progress", { id, note, expectedRevision: revision() });
+}
+/** The title in the form for a new requirement, on the open project. */
+async function requirement(page: Page) {
+  const wants = await openPart(page, "Requirements");
+  await wants.getByRole("button", { name: "Add requirement", exact: true }).click();
+  return view(page).getByRole("textbox", { name: "Title" });
+}
+/** What a page offers while the owner is in it, where a row that came by itself would move others. */
+const newer = (page: Page) => view(page).getByRole("button", { name: "Show new changes" });
+const until = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+test("what an agent saves is on screen within about a second, on every page", async ({ page }) => {
+  const hub = await openHub(page, { before: alone });
+  await ready(page);
+  // Several in a row, so that none is there by luck, just as Hub asked.
+  for (const [n, title] of ["Softer attack", "Longer release", "Warmer reverb"].entries()) {
+    hub.report(title);
+    await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n + 1), soon);
+    await expect(inboxRows(page).filter({ hasText: title })).toBeVisible(soon);
+    await until(700);
+  }
+  await goTo(page, "Issues");
+  await leave(page);
+  for (const title of ["Hum at 50 Hz", "Click on start"]) {
+    hub.report(title);
+    await expect(issueRow(page, title)).toBeVisible(soon);
+    await until(700);
+  }
+  await openProject(page, "Radio");
+  await leave(page);
+  for (const n of [6, 7]) {
+    hub.report(`Report ${n}`);
+    await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n), soon);
+    await expect(projectLinks(page)).toContainText(`Issues (${n + 1} open)`, soon);
+    await until(700);
+  }
+  hub.close();
+});
+
+test("what is said in Messages is in the menu, and with the issue it is about, as soon", async ({
+  page,
+}) => {
+  let topic = "";
+  let id = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      id = hub.issue("Filter sweep");
+      topic = hub.agent("App", "discuss", start("Which bus?", "CAN or ARINC?")).discussion;
+    },
+  });
+  await ready(page);
+  const menu = entry(page, "Messages");
+  await expect(menu).toHaveAccessibleName("Messages, 1 new");
+  for (const n of [2, 3]) {
+    hub.agent("Nav", "discuss", says(topic, `Thought ${n}`));
+    await expect(menu).toHaveAccessibleName(`Messages, ${n} new`, soon);
+  }
+
+  await goTo(page, "Issues");
+  await issueRow(page, "Filter sweep").click();
+  const messages = issue(page).locator("summary", { hasText: "Messages" });
+  await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeVisible();
+  await expect(messages).toHaveCount(0);
+  hub.agent("App", "discuss", { discussion: topic, action: { type: "link", item: id } });
+  await expect(messages).toBeVisible(soon);
+  await messages.click();
+  const list = issue(page).getByRole("list", { name: "Topics about this" });
+  await expect(list).toContainText("Which bus?");
+  // How it stands there shows as well, which changes nothing in the project.
+  const requestId = crypto.randomUUID();
+  const action = { type: "resolve", text: "CAN", rationale: "It fits", seen: 4 };
+  const command = { requestId, projectId: hub.id, discussion: topic, action };
+  expect(hub.discuss({ type: "write", command })).toMatchObject({ ok: true });
+  await expect(list).toContainText("Closed", soon);
+  hub.close();
+});
+
+test("what is said is read a few times a second at most, and only where something was", async ({
+  page,
+}) => {
+  let other = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      other = hub.add("Air data", "AD");
+      hub.issue("Filter sweep");
+    },
+  });
+  const { waiting } = hub;
+  let asked = 0;
+  hub.waiting = () => {
+    asked++;
+    return waiting();
+  };
+  await ready(page);
+  await until(1200);
+  asked = 0;
+  hub.reads.length = 0;
+  // Writes that say nothing in Messages ask for nothing there.
+  for (let n = 0; n < 15; n++) {
+    hub.report(`Report ${n}`);
+    await until(100);
+  }
+  await until(600);
+  expect(asked).toBe(0);
+  expect(hub.reads).toEqual([]);
+  for (let n = 0; n < 20; n++) {
+    hub.agent("App", "discuss", start(`Topic ${n}`, "Which one?", toOwner));
+    await until(100);
+  }
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 20 new", soon);
+  await expectNeedYou(page, 35);
+  expect(asked).toBeLessThan(12);
+  expect(hub.reads.length).toBeLessThan(12);
+  expect(hub.reads).not.toContain(other);
+  hub.close();
+});
+
+test("what the owner answers in Hub's own window, which no agent wrote, shows as soon", async ({
+  page,
+}) => {
+  const hub = await openHub(page, { before: alone });
+  await ready(page);
+  await goTo(page, "Issues");
+  await leave(page);
+  hub.issue("From another window");
+  await expect(issueRow(page, "From another window")).toBeVisible(soon);
+  hub.close();
+});
+
+test("a load that is under way is shown, however often something is saved meanwhile", async ({
+  page,
+}) => {
+  const reads: number[] = [];
+  let slow = 0;
+  const hub = await openHub(page, {
+    before: (hub) => {
+      alone(hub);
+      const list = hub.list;
+      hub.list = ((had?: unknown) => {
+        reads.push(Date.now());
+        const read = list(had);
+        return slow ? until(slow).then(() => read) : read;
+      }) as typeof list;
+    },
+  });
+  await ready(page);
+  await goTo(page, "Agents");
+  slow = 1500;
+  const before = reads.length;
+  const from = Date.now();
+  let made = 0;
+  const writes = setInterval(() => hub.report(`Report ${++made}`), 300);
+  // All of this goes on while agents write three times a second.
+  await expect(entry(page, "Inbox")).not.toHaveAccessibleName("Inbox", { timeout: 6000 });
+  await until(4000);
+  // One follows the other, and none waits in a row.
+  expect(reads.length - before).toBeLessThanOrEqual(Math.ceil((Date.now() - from) / slow) + 1);
+  clearInterval(writes);
+  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(made), { timeout: 5000 });
+  hub.close();
+});
+
+test("a window that comes back looks at once", async ({ page }) => {
+  const hub = await openHub(page, { before: alone });
+  await ready(page);
+  // Nothing tells the page, as when it was hidden and its clock slowed down.
+  await page.evaluate(() =>
+    addEventListener("portfolio:changed", (e) => e.stopImmediatePropagation(), true),
+  );
+  for (const n of [1, 2, 3]) {
+    hub.report(`Report ${n}`);
+    await page.evaluate(() => dispatchEvent(new Event("focus")));
+    await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n), soon);
+  }
+  hub.close();
+});
+
+test("a form stops nothing outside it, and keeps what is typed, the focus and the cursor", async ({
+  page,
+}) => {
+  const hub = await openHub(page, { before: alone });
+  await ready(page);
+  await goTo(page, "Issues");
+  await issueRow(page, "Filter sweep").click();
+  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Note" });
+  await note.fill("Try 5 ms");
+  await note.press("ArrowLeft");
+  await note.press("ArrowLeft");
+  hub.report("Softer attack");
+  await expect(newer(page)).toBeVisible(soon);
+  await expectNeedYou(page, 1);
+  await expect(note).toBeFocused();
+  expect(await note.evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBe(6);
+  await expect(note).toHaveValue("Try 5 ms");
+  // Nobody changed this issue, so it can be sent.
+  await issue(page).getByRole("button", { name: "Comment" }).click();
+  await expect(note).toHaveValue("");
+  await expect(issue(page).locator("article").first()).toContainText("Try 5 ms");
+  hub.close();
+});
+
+test("a part of Details that is left open stops nothing, and stays open as it was", async ({
+  page,
+}) => {
+  const hub = await openHub(page, { before: alone });
+  await ready(page);
+  await openProject(page, "Radio");
+  const part = await openPart(page, "Folders and repositories");
+  const title = await requirement(page);
+  await title.fill("Stay in tu");
+  for (const n of [1, 2]) {
+    hub.report(`Report ${n}`);
+    await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n), soon);
+    await expect(part).toHaveAttribute("open", "");
+    await expect(title).toBeFocused();
+    await expect(title).toHaveValue("Stay in tu");
+  }
+  // It opens again as they come back, and stops nothing then either.
+  await projectLink(page, "History");
+  hub.report("Report 3");
+  await newer(page).click();
+  await expect(view(page)).toContainText("Report 3");
+  await projectLink(page, "Details");
+  await expect(part).toHaveAttribute("open", "");
+  hub.report("Report 4");
+  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(4), soon);
+  hub.close();
+});
+
+test("an issue shows at once what an agent changes, also while the owner writes in it", async ({
+  page,
+}) => {
+  let id = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      id = hub.issue("Filter sweep");
+      hub.issue("Hiss");
+    },
+  });
+  await ready(page);
+  await goTo(page, "Issues");
+  await issueRow(page, "Filter sweep").click();
+  progress(hub, id, "Halfway there");
+  const activity = await fold(page, "Activity");
+  await expect(activity.locator("article").first()).toContainText("Halfway there", soon);
+  await expect(status(page)).toHaveValue(/.+/);
+  const note = activity.getByRole("textbox", { name: "Note" });
+  await note.fill("Try 5 ms");
+  const before = await note.boundingBox();
+  progress(hub, id, "Nearly done");
+  const news = issue(page).locator(".panel-news");
+  await expect(news).toContainText("Scout changed this while you were writing:", soon);
+  await expect(news).toContainText("Nearly done");
+  await expect(activity.locator("article").first()).toContainText("Nearly done");
+  await expect(note).toBeFocused();
+  await expect(note).toHaveValue("Try 5 ms");
+  expect(await note.boundingBox()).toEqual(before);
+  // It is said once, and what they wrote is sent as it is.
+  await news.getByRole("button", { name: "Close this message" }).click();
+  await expect(news).toBeHidden();
+  progress(hub, id, "Done, I think");
+  await expect(news).toContainText("Done, I think", soon);
+  await expect(news).not.toContainText("Nearly done");
+  await issue(page).getByRole("button", { name: "Comment" }).click();
+  await expect(activity.locator("article").first()).toContainText("Try 5 ms");
+  await expect(news).toBeHidden();
+  await expect(issue(page).getByRole("alert")).toHaveCount(0);
+  hub.close();
+});
+
+/** An agent changes some fields of an issue, as it was last saved. */
+function changes(hub: Hub, id: string, fields: object, agent = "Scout") {
+  const [project] = hub.list().projects;
+  const now = project?.history
+    .map((e) => e.work)
+    .filter((w) => w && "item" in w && w.item.id === id)
+    .at(-1);
+  if (!project || !now || !("item" in now)) throw Error("No such issue");
+  const { kind, kindId, title, description, priority, stage, stageId, lane } = now.item;
+  const had = { kind, kindId, title, description, priority, stage, stageId, lane };
+  const action = { type: "edit", id, fields: { ...had, ...fields } };
+  const { id: projectId, revision: expectedRevision } = project;
+  hub.work({ projectId, requestId: crypto.randomUUID(), expectedRevision, action }, agent);
+}
+
+test("the form for an issue saves what the owner changed on what agents wrote, and asks for the same", async ({
+  page,
+}) => {
+  let id = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      id = hub.issue("Filter sweep");
+    },
+  });
+  await ready(page);
+  await goTo(page, "Issues");
+  await issueRow(page, "Filter sweep").click();
+  const edit = issue(page).getByRole("button", { name: "Edit" });
+  const save = issue(page).getByRole("button", { name: "Save", exact: true });
+  const title = issue(page).getByLabel("Title", { exact: true });
+  const description = issue(page).getByRole("textbox", { name: "Description" });
+  const news = issue(page).locator(".panel-news");
+  await edit.click();
+  await title.fill("Filter sweep, slower");
+  // Something else in the project, and another field of the same issue.
+  hub.report("Hum at 50 Hz");
+  changes(hub, id, { description: "From low to high" });
+  await expect(news).toContainText("Scout changed this while you were writing:", soon);
+  await expect(news).toContainText("Scout changed Description.");
+  await expect(description).toHaveValue("From low to high");
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue("Filter sweep, slower");
+  await save.click();
+  const heading = issue(page).getByRole("heading", { level: 2 });
+  await expect(heading).toHaveText("Filter sweep, slower");
+  await expect(issue(page)).toContainText("From low to high");
+
+  // The same field: both are shown, and the owner says which.
+  await edit.click();
+  await title.fill("Filter sweep, half as fast");
+  await description.fill("From high to low");
+  changes(hub, id, { title: "Filter sweep, twice as fast" });
+  await expect(news).toBeVisible(soon);
+  await expect(title).toHaveValue("Filter sweep, half as fast");
+  await save.click();
+  const asks = issue(page).getByRole("alert");
+  await expect(asks).toContainText("This has changed while you were editing");
+  await expect(asks).toContainText("Now: Filter sweep, twice as fast");
+  await expect(asks).toBeFocused();
+  await asks.getByRole("button", { name: "Take what's there now" }).click();
+  await expect(title).toHaveValue("Filter sweep, twice as fast");
+  await expect(description).toHaveValue("From high to low");
+  await expect(save).toBeFocused();
+  await title.fill("Filter sweep, half as fast");
+  changes(hub, id, { title: "Filter sweep, three times as fast" });
+  await expect(news).toContainText("three times", soon);
+  await save.click();
+  await expect(asks).toContainText("Now: Filter sweep, three times as fast");
+  await issue(page).getByRole("button", { name: "Save mine" }).click();
+  await expect(heading).toHaveText("Filter sweep, half as fast");
+  await expect(issue(page)).toContainText("From high to low");
+  hub.close();
+});
+
+/** Agents ask about work of the owner, and each question is a row of its own in the Inbox. */
+function asks(hub: Hub, projects: string[], n: number) {
+  const project = projects[n % projects.length];
+  const id = hub.issue(`Part ${n}`, project);
+  const { revision: expectedRevision } =
+    hub.list().projects.find((p) => p.id === (project ?? hub.id)) ?? {};
+  const options = [{ title: "Low-pass" }, { title: "Band-pass" }];
+  const question = { question: `Which filter for ${n}?`, options, default: "Low-pass" };
+  hub.agent(`Scout ${n % 7}`, "decide", { id, expectedRevision, ...question }, project);
+}
+
+test("a document that an agent changes while the owner writes in it says so in its form", async ({
+  page,
+}) => {
+  let id = "";
+  const write = (hub: Hub, body: string, name?: string) => {
+    const [project] = hub.list().projects.filter((p) => p.title === "Radio");
+    const fields = { kind: "Decision", title: "Filter", body, source: 1 };
+    const requestId = crypto.randomUUID();
+    const action = { type: "document", ...(id ? { id } : {}), fields };
+    const [projectId, expectedRevision] = [project?.id, project?.revision];
+    hub.work({ requestId, projectId, expectedRevision, action }, name);
+    id ||= requestId;
+  };
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      write(hub, "Two poles");
+    },
+  });
+  await ready(page);
+  await openProject(page, "Radio");
+  await projectLink(page, "Docs");
+  await view(page).getByRole("button", { name: "Edit", exact: true }).click();
+  const text = view(page).getByLabel("Text");
+  await text.fill("Three poles");
+  write(hub, "Four poles", "Scout");
+  const news = view(page).locator(".document-news");
+  await expect(news).toContainText("Scout changed this while you were writing. Now it says:", soon);
+  await expect(news).toContainText("Four poles");
+  await expect(text).toBeFocused();
+  // Another part of it goes with what Scout wrote, and the same part asks.
+  const save = view(page).getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  const asks = view(page).getByRole("alert");
+  await expect(asks).toContainText("Now: Four poles");
+  await expect(text).toHaveValue("Three poles");
+  await asks.getByRole("button", { name: "Take what's there now" }).click();
+  await expect(text).toHaveValue("Four poles");
+  await view(page).getByLabel("Title", { exact: true }).fill("Which filter");
+  hub.report("Hum at 50 Hz");
+  await save.click();
+  await expect(text).toHaveCount(0);
+  await expect(view(page)).toContainText("Which filter");
+  await expect(view(page)).toContainText("Four poles");
+  hub.close();
+});
+
+test("nothing the owner reads in the Inbox moves when rows come in above it", async ({ page }) => {
+  const projects: string[] = [];
+  const hub = await openHub(page, {
+    before: (hub) => {
+      projects.push(hub.id, hub.add("Synth", "SY"), hub.add("Cockpit", "CO"));
+      for (let n = 1; n <= 30; n++) asks(hub, projects, n);
+    },
+  });
+  await ready(page);
+  await expect(inboxRows(page)).toHaveCount(30);
+  const at = await openRow(page, "Which filter for 15?").then(() =>
+    inboxRows(page).filter({ hasText: "Which filter for 15?" }),
+  );
+  await at.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await until(200);
+  const top = async () => Math.round((await at.boundingBox())?.y ?? -1);
+  // How many there are in all is the one thing that goes on.
+  const says = async () => (await inboxPane(page).innerText()).replace(/\d+ of \d+/, "");
+  const text = await says();
+  const was = await top();
+  for (const n of [31, 32, 33]) asks(hub, projects, n);
+  hub.report("Hum at 50 Hz");
+  await expect(inboxRows(page)).toHaveCount(34, soon);
+  await until(200);
+  expect(Math.abs((await top()) - was)).toBeLessThanOrEqual(1);
+  expect(await says()).toBe(text);
+  hub.close();
+});
+
+test("nothing the owner reads in a long list of issues moves, nor in the panel beside it", async ({
+  page,
+}) => {
+  let id = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      for (let n = 1; n <= 60; n++) id = hub.issue(`Part ${n}`);
+      for (let n = 1; n <= 12; n++) progress(hub, id, `Step ${n}`);
+    },
+  });
+  await ready(page);
+  await goTo(page, "Issues");
+  await issueRow(page, "Part 60").click();
+  const activity = await fold(page, "Activity");
+  const entryAt = activity.locator("article", { hasText: "Step 6" });
+  const rowAt = issueRow(page, "Part 30");
+  await entryAt.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await rowAt.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  await until(200);
+  const top = async (one: typeof rowAt) => Math.round((await one.boundingBox())?.y ?? -1);
+  const was = [await top(rowAt), await top(entryAt)];
+  hub.report("Hum at 50 Hz");
+  hub.report("Click on start");
+  progress(hub, id, "Step 13");
+  await expect(activity).toContainText("Step 13", soon);
+  await expect(newer(page)).toBeVisible(soon);
+  await until(200);
+  const now = [await top(rowAt), await top(entryAt)];
+  expect(now.map((y, n) => Math.abs(y - (was[n] ?? 0)) <= 1)).toEqual([true, true]);
+  hub.close();
+});
+
+test("a project that can't be read is named, and everything else keeps up", async ({ page }) => {
+  let air = "";
+  let broken = false;
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      air = hub.add("Air data", "AD");
+      hub.issue("Filter sweep");
+      const { list } = hub;
+      hub.list = (had) => {
+        const news = list(had);
+        const { projects } = news;
+        if (!broken) return news;
+        const unread = [{ id: air, title: "Air data" }];
+        return { ...news, projects: projects.filter((p) => p.id !== air), unread };
+      };
+    },
+  });
+  await ready(page);
+  await goTo(page, "Issues");
+  await expect(issueRow(page, "Filter sweep")).toBeVisible();
+  broken = true;
+  hub.report("Knob squeaks", air);
+  const box = page.locator(".may-be-old");
+  await expect(box).toHaveText(
+    "Hub can't read Air data right now, so what you see of it may be old. All your other projects are up to date.Try again",
+    soon,
+  );
+  // The others go on.
+  const { id, revision } = hub.list().projects.find((p) => p.title === "Radio") ?? {};
+  const action = { type: "create", fields: { kind: "Issue", title: "Softer attack" } };
+  const command = { requestId: crypto.randomUUID(), projectId: id, expectedRevision: revision };
+  expect(hub.work({ ...command, action })).toMatchObject({ ok: true });
+  await expect(issueRow(page, "Softer attack")).toBeVisible(soon);
+  broken = false;
+  await expect(box).toBeEmpty({ timeout: 8000 });
+  hub.close();
+});
+
+test("when Hub can't read for ten seconds, a line says that this may be old, with Try again", async ({
+  page,
+}) => {
+  let down = false;
+  const hub = await openHub(page, {
+    before: (hub) => {
+      alone(hub);
+      const list = hub.list;
+      hub.list = ((had?: unknown) => {
+        if (down) throw Error("Down");
+        return list(had);
+      }) as typeof list;
+    },
+  });
+  await ready(page);
+  const line = page.getByText(/may be old/);
+  down = true;
+  hub.report("Softer attack");
+  await until(6000);
+  await expect(line).toHaveCount(0);
+  await expect(line).toBeVisible({ timeout: 9000 });
+  await expect(line).toContainText(/\d:\d\d/);
+  // What was there stays there.
+  await expect(view(page)).toHaveAccessibleName(/Inbox/);
+  await expect(page.getByText("Hub couldn't open your projects")).toHaveCount(0);
+  down = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
+  await expect(line).toHaveCount(0);
+  hub.close();
+});

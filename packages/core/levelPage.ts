@@ -491,7 +491,12 @@ export function closedLine(p: Project, now: number) {
  * Undefined where that tick says it already, and for anything but open work of the
  * owner's: an area, an idea or an agent's own step.
  */
-export function itemLine(p: Project, item: Item, items: Map<string, Item>, standard: Standard) {
+export function itemLine(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: Standard,
+) {
   if ((item.kind !== "Issue" && item.kind !== "Subtask") || !takenIn(item)) return undefined;
   if (item.stage === "Done" || item.ownerCheck || agentTasks(p).has(item.id)) return undefined;
   if (item.hold) return "Nobody can finish this while it's on hold.";

@@ -51,6 +51,7 @@ import { linkPort } from "../../packages/core/issueLink";
 import { itemKeys, PrefixTaken } from "../../packages/core/keys";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
+import { listSince } from "../../packages/core/since";
 import type { There } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
@@ -82,6 +83,7 @@ import { harnessSource } from "./harness";
 import { linkDesk, linksToPage } from "./links";
 import { manageLocation } from "./locations";
 import { moveSession } from "./moves";
+import { newsTo } from "./news";
 import { placeDesk } from "./places";
 import { chooseProfile, profileTitle } from "./profile";
 import { pullsSource } from "./pulls";
@@ -120,8 +122,14 @@ app
     // Known once the agents' channels are open, further down (B63).
     let coordinator = () => false;
     let there: () => There = () => [];
+    // Known once there is a window, further down (B141).
+    let news = () => {};
     // Runs that are reported, and what the owner switched on for agents: never in the catalog (ADR 0065).
-    const workflow = workflowStore({ profile: app.getPath("userData"), readOnly: smoke });
+    const workflow = workflowStore({
+      profile: app.getPath("userData"),
+      readOnly: smoke,
+      saved: () => news(),
+    });
     const store = await openCatalog(
       smoke ? ":memory:" : path,
       process.platform,
@@ -160,6 +168,9 @@ app
         nodeIntegration: false,
       },
     });
+    // The page hears that something was saved, and then reads what (B141, W21).
+    news = newsTo(win.webContents);
+    store.onSaved(() => news());
     // The page's own title would hide which profile this window shows.
     win.on("page-title-updated", (event) => event.preventDefault());
     app.on("second-instance", () => {
@@ -283,8 +294,8 @@ app
     }
     ipcMain.handle("portfolio:list", (event, ...args) => {
       authorize(event);
-      if (args.length) throw Error("Invalid request");
-      return list(store);
+      if (args.length > 1) throw Error("Invalid request");
+      return args[0] === undefined ? list(store) : listSince(store, args[0]);
     });
     // Agent requests for gated actions wait here, in memory only (ADR 0032).
     const gate = new Gate(Date.now, (request) => {
@@ -829,7 +840,13 @@ app
       if (args.length !== 1 || !parsed.success) throw Error("Invalid request");
       const action = parsed.data;
       const script = join(app.isPackaged ? process.resourcesPath : __dirname, "client.cjs");
-      const status = () => ({ ...agents.status(), script, runtime: process.execPath });
+      const status = () => ({
+        ...agents.status(),
+        saved: store.saved(),
+        talks: store.talks(),
+        script,
+        runtime: process.execPath,
+      });
       if (action.type === "status") return status();
       // Pause never waits on a dialog, so it works while a grant prompt is open.
       if (action.type === "pause") {
@@ -903,7 +920,8 @@ app
         });
         authorize(event);
         if (choice.response !== 1) return status();
-        if (p && store.get(p.id)?.revision !== p.revision) throw Error("Changed");
+        // The question named the project, and agents write in it all the time (B141).
+        if (p && store.get(p.id)?.title !== p.title) throw Error("Changed");
         if (action.type === "remember") {
           const r = remembered.add(action.name);
           try {
@@ -1989,6 +2007,39 @@ app
       if (!linkPage.includes(`Hub is opening ${linkKey}.`)) throw Error("Links smoke failed: page");
       if (linkShown !== true) throw Error(`Links smoke failed: ${linkShown}`);
       if (!win.isVisible()) throw Error("Links smoke failed: the window stayed hidden");
+      // The page hears that something was saved and nothing of it, reads what is new, and shows it
+      // in the open panel (B141). It says what it has, and gets nothing else for that.
+      const reads = await win.webContents.executeJavaScript(
+        `(async()=>{const {projects:[p],order}=await window.portfolio.list({})
+        for(const input of [null,1,"all",[1],{[p.id]:0},{[p.id]:"1"}])
+          if(await window.portfolio.list(input).then(()=>true,()=>false))return "takes "+JSON.stringify(input)
+        const same=await window.portfolio.list({[p.id]:p.revision})
+        if(order.length!==1||same.projects.length||same.order[0]!==p.id)return "reads what it has"
+        const last=(await window.portfolio.list({[p.id]:p.revision-1})).projects[0].history
+        if(last.length!==1||last[0].revision!==p.revision)return "reads more than is new"
+        window.addEventListener("portfolio:changed",e=>{window.smokeTold=e instanceof CustomEvent?"with a detail":"told"},{once:true})
+        return true})()`,
+      );
+      if (reads !== true) throw Error(`Keeping up smoke failed: ${reads}`);
+      const savedBefore = store.saved();
+      const holds = (action: object) =>
+        store.work(
+          {
+            requestId: crypto.randomUUID(),
+            projectId,
+            expectedRevision: revisionNow(),
+            action: { id: issueId, ...action },
+          },
+          "desktop-owner",
+        );
+      holds({ type: "hold", reason: "Kept up" });
+      if (store.saved() !== savedBefore + 1) throw Error("Keeping up smoke failed: not counted");
+      const keptUp = await win.webContents.executeJavaScript(
+        `(async()=>{for(let i=0;i<30;i++){if(window.smokeTold==="told"&&document.querySelector(".issue-panel")?.textContent.includes("Kept up"))return true
+        await new Promise(resolve=>setTimeout(resolve,50))}return window.smokeTold??"nothing told"})()`,
+      );
+      if (keptUp !== true) throw Error(`Keeping up smoke failed: ${keptUp}`);
+      holds({ type: "unhold" });
       // Also with an answer that still waits: it is saved, and the window hides (B118).
       const [kept, reloaded, closing] = [
         put("Keep which?"),

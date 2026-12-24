@@ -31,6 +31,8 @@ Hub opens on the **Inbox**, which lists what needs you.
 - **The bar above every page** has the projects to show, the search and **New issue**. On the pages of one project it says **Only Pocket Synth** instead, and what you chose is back when you leave them.
 - **Back** or Escape takes you to where you were.
 - **Amber** always means that something waits on you. Blocked work is red-brown and says Blocked.
+- **Every page keeps up by itself** while agents work, also while you write. If an agent changes the issue you're writing about, the end of its panel says who changed what. What you save goes on top of that, and Hub asks you only if the same field was changed. If Hub can't read your projects for ten seconds, a box says how old what you see is, with **Try again**. If it's one project, the box names it.
+- **You never answer something you haven't seen.** If an agent sends a newer version while you're reading, the buttons wait until you press **Show it**. If it writes more while you type a reply, Hub shows you that first, and you press **Reply** again.
 
 **Search from anywhere** with **Ctrl+K** or **Cmd+K**. Type a project's name, an issue's number such as `PS-12`, words from a requirement, a doc or a note, or a command such as Settings.
 
@@ -65,7 +67,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **An approval** waits for ten minutes. If you cancel the last prompt, it keeps waiting. If nobody decides, the agent hears that it expired.
 
-**You have five seconds to undo** an answer to a question, a check or a plan, on any page. Nothing is saved before that, and closing Hub saves it first. An answer to a report or an idea is saved at once, and **Undo** takes it back. Everything else is saved at once and has no Undo. If an answer can't be saved, Hub says why and keeps it for **Try again**. If you were editing something at that moment, Hub asks you to reload first, so copy what you typed.
+**You have five seconds to undo** an answer to a question, a check or a plan, on any page. Nothing is saved before that, and closing Hub saves it first. An answer to a report or an idea is saved at once, and **Undo** takes it back. Everything else is saved at once and has no Undo. If an answer can't be saved, Hub says why and keeps it for **Try again**.
 
 **Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good. After your answer they are still in the issue's panel, under **Pictures**.
 
@@ -198,7 +200,7 @@ With the keyboard, **j** and **k** go up and down in the list and the backlog, *
 
 **To move an epic,** drag its card to another column, or use the menu on it. **Undo** puts it back.
 
-**Nothing moves while you are in it.** What agents change shows once you leave the page, or after a minute in which you touch nothing. **Show new changes** at the top shows it at once. The list, the board and the backlog do the same.
+**Nothing moves while you are in it.** What a card or a row says is always up to date, but it stays where it is, also when its status no longer fits there. New ones wait too. Everything goes to its place once you leave the page, or after a minute in which you touch nothing. **Show new changes** at the top does it at once. The list, the board and the backlog do the same.
 
 **At the end** are folded lines, such as the issues that belong to no epic. Open one to see them. A project without any epic shows its issues in the open.
 
@@ -340,7 +342,7 @@ Hub gives every agent that you connect the same rules for working on issues. To 
 
 **Agents** lists them, those that are stuck first. Each row says what an agent works on, its model and who coordinates it, and **Model unknown** or **no coordinator** when Hub doesn't know. Choose one to see its last reports, what comes next and what it finished today. What an agent wrote is in quotation marks. Order the list **By coordinator** to see each team together.
 
-While you are on the page nothing moves. **Show new changes** appears when there is something new, and shows it. It also shows once you leave the page, do something yourself or touch nothing for a minute.
+While you are on the page nothing moves, though what each row says is up to date. **Show new changes** appears when agents would stand elsewhere, and puts them there. That also happens once you leave the page, do something yourself or touch nothing for a minute.
 
 - **Waiting for you** means that it asked you something. **Answer now** opens the question in the Inbox.
 - **Stopped reporting** means that Hub has heard nothing from it for a while. The time beside it goes back to the last sign of it. Look whether it still runs. **Take over** makes the work yours. If somebody has it by then, or it was sent to review or finished, Hub says so and changes nothing. If another issue is changing its files, Hub names that.

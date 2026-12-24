@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import type { Project } from "../packages/contracts";
 import { defaults } from "../packages/contracts/preferences";
 import { needsYou } from "../packages/core/now";
 import {
@@ -17,11 +18,11 @@ import {
   theirsWords,
   worksWords,
 } from "../packages/core/picture";
+import { countsOf, pictureNow, placesOfPicture, type Stands } from "../packages/core/pictureNow";
 import {
   type PictureFolds,
   type PictureFrom,
   pictureView,
-  seenOf,
   showsAtOnce,
 } from "../packages/core/pictureView";
 import { requirementKey, requirements } from "../packages/core/requirements";
@@ -435,7 +436,7 @@ test("what the owner did shows at once while they read, and what an agent did wa
   expect(showsAtOnce(from({ projects: [] }), from())).toBe(false);
 });
 
-test("a change that can't be seen isn't one, folded as the page is (W21, B132)", () => {
+test("only what moves something is new, folded as the page is (W21, B132, B141)", () => {
   const d = new IdeaDesk(now);
   const sound = epic(d, "Sound", { lane: "Now" });
   const filter = d.issue("Tune the filter", { parent: sound });
@@ -451,7 +452,7 @@ test("a change that can't be seen isn't one, folded as the page is (W21, B132)",
       doing: new Map(),
     };
     const folds = { cards: new Set<string>(), lists: new Map(), theirs: false, told: false };
-    return seenOf(pictureView(from), { ...folds, ...more }, from);
+    return placesOfPicture(pictureView(from), { ...folds, ...more }, from);
   };
   const open = {
     cards: new Set([pictureId(d.p, sound)]),
@@ -468,15 +469,79 @@ test("a change that can't be seen isn't one, folded as the page is (W21, B132)",
     false,
     false,
   ]);
-  expect(shows(() => d.reword(filter, "Tune the low filter"))).toEqual([false, true]);
-  expect(shows(() => d.reword(order, "Order two cases"))).toEqual([false, true]);
-  expect(shows(() => d.move(filter, "Done"))).toEqual([true, true]);
-  // One more from an agent is one more in the line that counts them.
+  // Another name, and how far it is, move nothing.
+  expect(shows(() => d.reword(filter, "Tune the low filter"))).toEqual([false, false]);
+  expect(shows(() => d.reword(order, "Order two cases"))).toEqual([false, false]);
+  expect(shows(() => d.move(filter, "Done"))).toEqual([false, false]);
+  // The first from an agent brings the line that counts them, and another changes only its number.
   expect(shows(() => d.idea("A second voice"))).toEqual([true, true]);
-  expect(shows(() => d.issue("Draw the panel"))).toEqual([true, true]);
-  // Of what a list hasn't shown yet there is only the number.
+  expect(shows(() => d.idea("A third voice"))).toEqual([false, true]);
+  expect(shows(() => d.issue("Draw the panel"))).toEqual([false, true]);
+  expect(shows(() => d.issue("Mind the gap", { parent: sound }))).toEqual([false, true]);
+  // What a list hasn't shown yet moves nothing either.
   const [first, both] = [1, 2].map((n) => see({ lists: new Map([["loose", n]]) }));
   expect(first).not.toBe(both);
+});
+
+test("everything stands where it was, and says what is so now (W21, B132, B141)", async () => {
+  const d = new IdeaDesk(now);
+  const sound = epic(d, "Sound", { lane: "Now" });
+  const box = epic(d, "Box", { lane: "Next" });
+  const paint = epic(d, "Paint", { lane: "Next" });
+  const filter = d.issue("Tune the filter", { parent: sound });
+  const hinge = d.issue("Print a hinge", { parent: sound });
+  const order = d.issue("Order the case");
+  const voice = d.idea("A second voice");
+  d.decide(voice, { leave: true, note: "worth keeping" });
+  const lamp = d.other.issue("Desk lamp");
+  await d.loose("Plant shelf");
+  const from = (projects = [d.p, d.other.p]): PictureFrom => ({
+    ...{ projects, choice: new Set<string>(), entries: [...d.entries], needs: [], moves: [] },
+    ...{
+      triage: triageRows(projects, { standard: { review: undefined, now: +now }, there: [] }),
+      lanes,
+    },
+    doing: new Map(),
+  });
+  const had = pictureView(from());
+  const see = (projects?: Project[]) => {
+    const is = from(projects);
+    return pictureNow(had, pictureView(is), is);
+  };
+  const says = (rows: readonly ({ title: string } & Stands)[]) =>
+    rows.map(({ title, gone, moved }) => [title, gone ? "gone" : (moved ?? "")]);
+  expect(see()).toMatchObject({ cards: had.cards, loose: had.loose });
+
+  d.change(sound, { title: "Sound and light", lane: "Later" }, 1, "Coordinator");
+  d.change(filter, { stage: "Done" }, 1);
+  d.change(hinge, { parent: box }, 2, "Coordinator");
+  d.act({ type: "create", fields: { kind: "Issue", title: "New", parent: sound } } as never, 2);
+  d.change(paint, { stage: "Done" }, 3);
+  d.change(order, { parent: box, stage: "Doing" }, 3);
+  d.decide(voice, { outcome: "accept" }, 4, "");
+  const now2 = see([d.p]);
+  expect(says(now2.cards)).toEqual([
+    ["Sound and light", "Under Later now"],
+    ["Box", ""],
+    ["Paint", "Done now"],
+  ]);
+  const [first] = now2.cards;
+  expect(first).toMatchObject({ column: "Now", lane: "Later", done: 1 });
+  expect(first?.rows?.map(({ item, moved }) => [item.title, item.stage, moved])).toEqual([
+    ["Tune the filter", "Done", undefined],
+    ["Print a hinge", "To do", "Not in this epic any more"],
+  ]);
+  expect(says(now2.loose)).toEqual([
+    ["Desk lamp", "gone"],
+    ["Order the case", "In an epic now"],
+  ]);
+  expect(says(now2.ideas).filter(([title]) => title === "A second voice")).toEqual([
+    ["A second voice", "An issue now"],
+  ]);
+  // The heads count what is there now.
+  const count = countsOf(pictureView(from([d.p])), false);
+  expect([count.columns.get("Next"), count.cards, count.loose, count.ideas]).toEqual([1, 2, 1, 1]);
+  expect(lamp).toBeTruthy();
 });
 
 test("the head counts the ideas that show (W21, B132)", () => {
@@ -484,8 +549,9 @@ test("the head counts the ideas that show (W21, B132)", () => {
   d.decide(d.idea("A second voice"), { leave: true, note: "worth keeping" });
   d.idea("Tape echo");
   const { cards, ideas, theirs } = look(d);
-  expect(sizeWords({ cards, ideas })).toBe("0 epics, 1 idea");
-  expect(sizeWords({ cards, ideas: [...ideas, ...theirs] })).toBe("0 epics, 2 ideas");
+  const [n, all] = [ideas.length, ideas.length + theirs.length];
+  expect(sizeWords({ cards: cards.length, ideas: n })).toBe("0 epics, 1 idea");
+  expect(sizeWords({ cards: cards.length, ideas: all })).toBe("0 epics, 2 ideas");
 });
 
 test("the goal is the first line of the brief that says something (B132)", () => {

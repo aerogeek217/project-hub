@@ -1,15 +1,14 @@
 import { X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { Item } from "../../packages/contracts/work";
-import { itemKeys } from "../../packages/core/keys";
 import { amount, type NeedRow } from "../../packages/core/now";
 import {
+  type CameRow,
+  cameRows,
   endedLately,
   resultWords,
   type SessionResult,
   stillWords,
-  waitsAs,
 } from "../../packages/core/sessionWork";
 import { useKept } from "./DiscussionForm";
 import { Said } from "./Said";
@@ -88,54 +87,43 @@ const shown = 6;
  */
 export function SessionCame({
   result,
+  placed,
   open,
   openNeed,
 }: {
   result: SessionResult;
+  /** The one by which each row was put in its place. */
+  placed: SessionResult;
   open: (item: string) => void;
   /** Its row in the Inbox. */
   openNeed: (row: string) => void;
 }) {
-  const { project, coordinator, finished, waits, held } = result;
-  const keys = itemKeys(project);
-  const link = (id: string, key: string | undefined, title: string, go: () => void) => (
-    <button type="button" className="text-link" data-nav={id} onClick={go}>
-      {key && <span className="key">{key}</span>} <bdi>{title}</bdi>
-    </button>
+  const { coordinator, finished, waits, held } = result;
+  const rows = useMemo(() => cameRows(placed, result), [placed, result]);
+  const row = (r: CameRow) => (
+    <li key={r.id} data-keeps>
+      <button
+        type="button"
+        className="text-link"
+        data-nav={`came:${r.id}`}
+        onClick={() => ("need" in r ? openNeed(r.need) : open(r.item))}
+      >
+        {r.key && <span className="key">{r.key}</span>} <bdi>{r.title}</bdi>
+      </button>
+      {r.says && <small>{r.says}</small>}
+    </li>
   );
   return (
     <div className="handoff session-came">
       <p>
         <Said text={`${resultWords(result)} ${stillWords(result)}`} />
       </p>
-      <Some
-        name={`Waiting for you (${amount(waits)})`}
-        all={waits}
-        row={(r) => (
-          <li key={r.id}>
-            {link(`came:${r.id}`, r.key, r.title, () => openNeed(r.id))}
-            <small>{waitsAs[r.kind]}</small>
-          </li>
-        )}
-      />
-      <Some
-        name={`On hold (${held.length})`}
-        all={held}
-        row={(item: Item) => (
-          <li key={item.id}>
-            {link(`came:${item.id}`, keys.get(item.id), item.title, () => open(item.id))}
-            <small>{item.hold}</small>
-          </li>
-        )}
-      />
+      <Some name={`Waiting for you (${amount(waits)})`} all={rows.waits} row={row} />
+      <Some name={`On hold (${held.length})`} all={rows.held} row={row} />
       <Some
         name={`Finished by ${coordinator} (${finished.length})`}
-        all={finished}
-        row={(item: Item) => (
-          <li key={item.id}>
-            {link(`came:${item.id}`, keys.get(item.id), item.title, () => open(item.id))}
-          </li>
-        )}
+        all={rows.finished}
+        row={row}
       />
     </div>
   );
