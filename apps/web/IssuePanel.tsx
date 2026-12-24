@@ -54,8 +54,7 @@ export function Main({
   );
 }
 /** The pages that give the panel room beside their list. The big picture needs all of its own. */
-const hasRoom = (page: Page) =>
-  page.kind === "issues" || (page.kind === "project" && page.view === "work");
+const hasRoom = (page: Page) => page.kind === "issues";
 
 const fields = "textarea, input:not([type=checkbox], [type=radio], [type=file])";
 /** Whether something in the panel is typed and not saved. */

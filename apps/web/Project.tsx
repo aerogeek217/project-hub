@@ -18,7 +18,6 @@ import {
   areaRows,
   chipState,
   type Held,
-  type InWorkRow,
   inWork,
   ownerTasksOf,
   servedBy,
@@ -46,8 +45,7 @@ import { CoverDesigner, Repository } from "./Discovery";
 import { DiscussionsPage } from "./Discussions";
 import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
-import { type Act, type Adding, AreaPanel, NextUp, PlanView, QuickAdd, useAct } from "./Focus";
-import { Groomed } from "./Groomed";
+import { type Act, type Adding, AreaPanel, QuickAdd, useAct } from "./Focus";
 import { SessionsPanel } from "./Harness";
 import { entryLine } from "./Knowledge";
 import { describeLaunch, Launches } from "./Launches";
@@ -73,21 +71,11 @@ import { HoldRefresh } from "./refreshHold";
 import { SessionPanel } from "./Session";
 import { ItemSession, type Sync } from "./SessionBoard";
 import { Config, Mark } from "./Settings";
-import {
-  AgentWorkSwitch,
-  type Crumb,
-  Crumbs,
-  type Navigation,
-  type Page,
-  type ProjectView,
-  startOf,
-} from "./Shell";
+import { type Crumb, Crumbs, type Navigation, type Page, type ProjectView, startOf } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
 import { TriageSection } from "./Triage";
-import { agoFrom } from "./time";
 import { useFocus } from "./useFocus";
 import { LeftLine } from "./Waiting";
-import { Workspace } from "./Workspace";
 
 type ProjectPageState = Extract<Page, { kind: "project" }>;
 /** Chips shown per area before "n more" opens the whole area. */
@@ -99,9 +87,9 @@ const historyShown = 50;
 /**
  * One scrolling page per project (B58, ADR 0044): what needs you here, the
  * requirements (B62), or the areas with their open work while there are none,
- * what is in work, Up next, Triage and Ideas, then links to Docs, All work,
- * History and Details. What is open beside the map is part of the page, so Back
- * keeps it; Escape closes it before going Back.
+ * Triage and Ideas, then links to Docs, its issues, History and Details. What
+ * is open beside the map is part of the page, so Back keeps it; Escape closes
+ * it before going Back.
  */
 export function ProjectPage({
   project,
@@ -121,12 +109,12 @@ export function ProjectPage({
   projects,
   sync,
   agentWork,
-  showAgentWork,
   agents,
   promotion,
   openIdea,
   openWorkflow,
   openPicture,
+  openIssues,
   edit,
   report,
   update,
@@ -158,9 +146,8 @@ export function ProjectPage({
   projects: readonly Project[];
   /** When Hub last answered this window, in the app (PH-5). */
   sync?: Sync | undefined;
-  /** Show agent work: off by default, kept for the session. */
+  /** Agents' own issues show too: off by default, kept for the session. */
   agentWork: boolean;
-  showAgentWork: (shown: boolean) => void;
   agents: () => void;
   promotion?: PlanningEntry;
   /** The idea a project was made from, and its workflow. */
@@ -168,6 +155,8 @@ export function ProjectPage({
   openWorkflow: (id: string) => void;
   /** Issues with this project chosen, as the big picture (B132). */
   openPicture: () => void;
+  /** The list of this project's issues (B133). */
+  openIssues: () => void;
   edit: () => void;
   /** Opens the form to report a bug here or add an idea (B64). */
   report: (kind: ReportKind) => void;
@@ -210,22 +199,7 @@ export function ProjectPage({
       document.querySelector<HTMLElement>("[data-page-focus]")?.focus({ preventScroll: true });
   }, [view]);
   let sub: ReactNode = null;
-  if (view === "work")
-    sub = (
-      <Workspace
-        key="work"
-        project={project}
-        initial="Work"
-        lanes={page.lanes}
-        agentWork={agentWork}
-        showAgentWork={showAgentWork}
-        beside={nav.beside.at(-1)}
-        openItem={openItem}
-        create={() => nav.show({ project: project.id })}
-        update={update}
-      />
-    );
-  else if (view === "discussions")
+  if (view === "discussions")
     sub = (
       <DiscussionsPage
         key="discussions"
@@ -251,14 +225,6 @@ export function ProjectPage({
       />
     );
   else if (view === "history") sub = <History project={project} />;
-  else if (view === "plan")
-    sub = (
-      <PlanView
-        project={project}
-        openItem={openItem}
-        openArea={(area) => nav.go({ kind: "project", id: project.id, area })}
-      />
-    );
   else if (view === "tools")
     sub = <OperationsView project={project} update={update} back={overview} />;
   else if (view === "release") sub = <ReleaseNotes key={project.id} project={project} />;
@@ -303,7 +269,7 @@ export function ProjectPage({
         <>
           {/* Their forms are in many places, so these two hold it for as long as they are open. */}
           {(view === "details" || view === "tools") && <HoldRefresh />}
-          <ProjectLinks top current={view} counts={counts} show={show} />
+          <ProjectLinks top current={view} counts={counts} show={show} issues={openIssues} />
           <div className="project-sub">{sub}</div>
         </>
       ) : (
@@ -323,10 +289,9 @@ export function ProjectPage({
           openItem={openItem}
           sync={sync}
           agentWork={agentWork}
-          showAgentWork={showAgentWork}
           openPicture={openPicture}
           update={update}
-          links={<ProjectLinks counts={counts} show={show} />}
+          links={<ProjectLinks counts={counts} show={show} issues={openIssues} />}
         />
       )}
     </section>
@@ -349,7 +314,6 @@ function Overview({
   openItem,
   sync,
   agentWork,
-  showAgentWork,
   openPicture,
   update,
   links,
@@ -369,7 +333,6 @@ function Overview({
   openItem: (item: string) => void;
   sync?: Sync | undefined;
   agentWork: boolean;
-  showAgentWork: (shown: boolean) => void;
   openPicture: () => void;
   update: (p: Project) => void;
   links: ReactNode;
@@ -504,17 +467,6 @@ function Overview({
     openNeed(row);
   }
 
-  const next = (
-    <NextUp
-      key="next"
-      data={data}
-      keys={keys}
-      work={work}
-      openLater={() => nav.go({ kind: "project", id: project.id, view: "work", lanes: true })}
-    >
-      <Groomed project={project} work={work} />
-    </NextUp>
-  );
   return (
     <div className="project-overview">
       <div className="project-summary">
@@ -632,7 +584,7 @@ function Overview({
               </ul>
             ) : (
               <p className="quiet map-empty">
-                No work yet. Create epics in All work to group work into areas, or add an idea here.
+                No issues yet. Use New issue at the top to plan the first one, or add an idea here.
               </p>
             )}
             <NotesLine
@@ -731,21 +683,9 @@ function Overview({
           </aside>
         </div>
       </section>
-      <InWork
-        project={project}
-        rows={progress}
-        items={items}
-        keys={keys}
-        loose={<SessionsPanel holds={loose} keys={keys} />}
-        agentWork={agentWork}
-        showAgentWork={showAgentWork}
-        now={now}
-        open={openItem}
-      />
+      <SessionsPanel holds={loose} keys={keys} />
       {work.alert}
       <div className="project-next">
-        {/* Proposals are read whole, so Triage takes a row of its own, first, while there are any. */}
-        {proposals.length === 0 && next}
         <TriageSection
           key="triage"
           project={project}
@@ -775,7 +715,6 @@ function Overview({
             />
           )}
         />
-        {proposals.length > 0 && next}
       </div>
       <p className="to-picture">
         <button type="button" className="text-link" data-nav="picture" onClick={openPicture}>
@@ -866,8 +805,8 @@ function AreaLine({
 
 /**
  * The chosen chip: its stage, the owner's hold, description, tasks and
- * blockers, with a way into All work. Its tasks are the owner's own subtasks,
- * then its agent tasks with Show agent work on; the roll-up of its agent tasks
+ * blockers, with a way into the issue. Its tasks are the owner's own subtasks,
+ * then its agent tasks while agents' own issues show; the roll-up of its agent tasks
  * shows either way (B59). The hold is set and lifted here as in the issue panel (B70).
  */
 function WorkDetail({
@@ -1085,113 +1024,19 @@ function WorkDetail({
   );
 }
 
-/** Top-level work in progress: who holds it, its tasks, when it was last heard from and its state. */
-function InWork({
-  project,
-  rows,
-  items,
-  keys,
-  loose,
-  agentWork,
-  showAgentWork,
-  now,
-  open,
-}: {
-  project: Project;
-  rows: InWorkRow[];
-  items: Map<string, Item>;
-  keys: Map<string, string>;
-  loose: ReactNode;
-  agentWork: boolean;
-  showAgentWork: (shown: boolean) => void;
-  now: number;
-  open: (id: string) => void;
-}) {
-  return (
-    <section className="project-inwork" aria-labelledby="project-inwork">
-      <div className="section-head">
-        <h2 id="project-inwork">In work</h2>
-        <AgentWorkSwitch shown={agentWork} show={showAgentWork} />
-      </div>
-      {rows.length ? (
-        <ul className="inwork-rows">
-          {rows.map((r) => {
-            const total = r.tasks.length;
-            return (
-              <li key={r.item.id}>
-                <div className="inwork-row">
-                  <span className="inwork-main">
-                    <button
-                      type="button"
-                      className="text-link"
-                      data-nav={`inwork:${r.item.id}`}
-                      onClick={() => open(r.item.id)}
-                    >
-                      {r.key && <span className="key">{r.key}</span>} {r.item.title}
-                    </button>
-                    {(r.area || r.serves) && (
-                      <small>
-                        {[r.area, r.serves && `for ${r.serves.join(", ")}`]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </small>
-                    )}
-                  </span>
-                  <span className="inwork-who">
-                    {r.who ? `${r.who}${r.agent ? " (agent)" : ""}` : "Unclaimed"}{" "}
-                    {r.session && <small>session {r.session.slice(0, 8)}</small>}
-                  </span>
-                  <span className="inwork-tasks">
-                    {total > 0 && (
-                      <span className="taskbar" aria-hidden="true">
-                        <span style={{ width: `${(r.done / total) * 100}%` }} />
-                      </span>
-                    )}
-                    <small>{rollupWords(r.rollup) ?? "No agent tasks"}</small>
-                  </span>
-                  <small className="inwork-heard">
-                    {r.heard ? `Heard ${agoFrom(Date.parse(r.heard), now)}` : ""}
-                  </small>
-                  <span className="inwork-state" data-tone={r.wait ? "wait" : undefined}>
-                    {r.text}
-                  </span>
-                </div>
-                {agentWork && total > 0 && (
-                  <ul className="agent-tasks" aria-label={`Tasks under ${r.item.title}`}>
-                    {r.tasks.map((t) => (
-                      <li key={t.id}>
-                        <span className="key">{keys.get(t.id)}</span>{" "}
-                        <span className="agent-task">{t.title}</span>{" "}
-                        <small className="agent-mark">{agentMark(project, t)}</small>{" "}
-                        {/* An agent task waits on nobody, so it is never amber (B59). */}
-                        <small>{stageText(t, items, undefined, true)}</small>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="quiet">Nothing is in work right now.</p>
-      )}
-      {loose}
-    </section>
-  );
-}
-
 /** Links to the rest of the project. Sub-pages show them at the top with the current one marked. */
 function ProjectLinks({
   top,
   current,
   counts,
   show,
+  issues,
 }: {
   top?: boolean;
   current?: ProjectView;
   counts: { docs: number; work: number; linked: boolean; notes: boolean };
   show: (view?: ProjectView) => void;
+  issues: () => void;
 }) {
   const link = (view: ProjectView | undefined, label: string) => (
     <li key={label}>
@@ -1207,7 +1052,7 @@ function ProjectLinks({
       </button>
     </li>
   );
-  const more = current === "plan" || current === "tools" || current === "release";
+  const more = current === "tools" || current === "release";
   return (
     <nav
       className={top ? "project-links top" : "project-links"}
@@ -1217,7 +1062,12 @@ function ProjectLinks({
       <ul>
         {top && link(undefined, "Overview")}
         {link("docs", counts.linked ? "Docs" : `Docs (${counts.docs})`)}
-        {link("work", `All work (${counts.work} open)`)}
+        <li>
+          {/* biome-ignore lint/a11y/useSemanticElements: navigates in memory, with no URL */}
+          <button type="button" role="link" data-nav="project-link:issues" onClick={issues}>
+            Issues ({counts.work} open)
+          </button>
+        </li>
         {link("discussions", "Discussions")}
         {link("history", "History")}
         {link("details", "Details and locations")}
@@ -1225,7 +1075,6 @@ function ProjectLinks({
           <details className="project-more" open={more}>
             <summary>More</summary>
             <ul>
-              {link("plan", "Plan")}
               {link("tools", "Tools & runs")}
               {counts.notes && link("release", "Release notes")}
             </ul>

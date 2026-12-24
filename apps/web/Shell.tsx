@@ -24,8 +24,7 @@ import { awayWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 
 /** A project's sub-pages, under its one-page overview (B58). */
-export type ProjectView =
-  "work" | "docs" | "discussions" | "history" | "details" | "plan" | "tools" | "release";
+export type ProjectView = "docs" | "discussions" | "history" | "details" | "tools" | "release";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =
@@ -38,8 +37,6 @@ export type Page =
       view?: ProjectView;
       /** The chosen work: a chip on the overview. */
       item?: string;
-      /** All work opens by lane, where what is planned for later has its own (B65). */
-      lanes?: true;
       /** The chosen area on the overview. */
       area?: string;
       /** The chosen requirement on the overview (B62). With an `item` as well, that work shows and closes back to it. */

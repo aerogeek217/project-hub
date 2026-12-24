@@ -14,7 +14,7 @@ import { InboxPage } from "./InboxPage";
 import { useIssueMoves } from "./IssueMoves";
 import { IssuePanel, Main } from "./IssuePanel";
 import { Issues, useIssues } from "./Issues";
-import { issueViews } from "./IssuesHead";
+import { type IssuesView, issueViews } from "./IssuesHead";
 import { useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inboxData";
 import { useKeys } from "./KeyText";
 import { LooseIdea } from "./LooseIdea";
@@ -151,7 +151,7 @@ function Providers({
 
 /** What else finds a view of Issues. */
 const alsoCalled = {
-  picture: "ideas epics roadmap goals",
+  picture: "ideas epics roadmap goals plan",
   board: "status to do doing review done",
   backlog: "up next order priority",
 };
@@ -334,7 +334,7 @@ function App() {
     else nav.go({ kind: "project", id: p.id, view });
   }
   const openProject = useCallback((p: Project) => open(p), [nav.go]);
-  const openItem = useCallback((p: Project, item: string) => open(p, "work", item), [nav.go]);
+  const openItem = useCallback((p: Project, item: string) => open(p, undefined, item), [nav.go]);
   const keysOf = useKeys(projects, openItem);
   // The palette opens a doc or a note on the project's Docs page, as one Back step (B66).
   const openDoc = useCallback(
@@ -360,10 +360,10 @@ function App() {
   const openAgentView = (view: AgentView) => nav.go({ kind: "agents", view });
   /** An idea that belongs to no project, in the panel as an issue (B132). */
   const openIdea = (idea: string) => nav.show({ project: "", idea });
-  /** The big picture of one project, or of what is chosen. */
-  const openPicture = (of?: string) => {
+  /** Issues in one of its views, of one project or of what is chosen. */
+  const openIssues = (view: IssuesView, of?: string) => {
     if (of) choose(new Set([of]));
-    issues.show("picture");
+    issues.show(view);
     nav.go({ kind: "issues" });
   };
   const showInbox = (id: string | undefined) => {
@@ -726,12 +726,12 @@ function App() {
                     : undefined
                 }
                 agentWork={agentWork}
-                showAgentWork={showAgentWork}
                 agents={() => nav.go({ kind: "agents", projectId: current.id, view: "access" })}
                 promotion={entries?.find((e) => e.projectId === current.id)}
                 openIdea={openIdea}
                 openWorkflow={(id) => showPlanning({ id })}
-                openPicture={() => openPicture(current.id)}
+                openPicture={() => openIssues("picture", current.id)}
+                openIssues={() => openIssues("list", current.id)}
                 project={current}
                 update={put}
                 edit={() => setEditing("current")}
@@ -790,7 +790,7 @@ function App() {
             showAll={showAll}
             refresh={adopt}
             update={put}
-            open={(p, item) => open(p, item ? "work" : undefined, item)}
+            open={(p, item) => open(p, undefined, item)}
             openRequirement={openRequirement}
             openDiscussion={(id, discussion, message) =>
               nav.go({ kind: "project", id, view: "discussions", discussion, message })
@@ -878,7 +878,7 @@ function App() {
                 go={(view) => nav.go({ ...page, view })}
                 openLinked={(link) => {
                   const p = projects.find((item) => item.id === link.projectId);
-                  if (p) open(p, link.itemId ? "work" : undefined, link.itemId);
+                  if (p) open(p, undefined, link.itemId);
                 }}
                 createProject={(session) => {
                   setFromSession(session);
@@ -902,7 +902,7 @@ function App() {
               suggest={suggest}
               newProject={() => setEditing("new")}
               discover={() => showDiscovery(true)}
-              picture={() => openPicture()}
+              picture={() => openIssues("picture")}
               workflows={() => showPlanning({})}
               revisits={() => showQueue(true)}
             />
