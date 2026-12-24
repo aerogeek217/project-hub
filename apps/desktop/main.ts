@@ -1069,6 +1069,22 @@ app
         return r.stopped==="missing"&&r.repo==="demo/sample"})()`,
       );
       linkRepository();
+      // The owner's rules for agents over the real channel (B156): made-up ones, in the memory of
+      // this run. A wrong call and an old version change nothing, and earlier versions stay.
+      const ruled = await win.webContents.executeJavaScript(
+        `(async()=>{const ask=(input)=>window.portfolio.rules(input)
+        const about={kind:"shared"},requestId=()=>crypto.randomUUID()
+        const text=(never)=>({never,ask:"",may:"",also:""})
+        const save=(never,read)=>({type:"save",requestId:requestId(),about,text:text(never),read})
+        for(const input of [undefined,{},{type:"save"},{...save("- Smoke",0),by:"Builder"},{type:"suggest",about,text:text("x")}]){
+          const r=await ask(input)
+          if(r.ok||r.reason!=="invalid")return false}
+        if((await ask({type:"read"})).state.texts.length)return false
+        const first=await ask(save("- Never smoke",0)),late=await ask(save("- Always",0)),next=await ask(save("- Never fire",1))
+        if(!first.ok||late.ok||late.reason!=="changed"||!next.ok)return false
+        const now=(await ask({type:"read"})).state.texts,old=await ask({type:"version",about,n:1})
+        return now.length===1&&now[0].n===2&&!now[0].waits&&now[0].text.never==="- Never fire"&&old.version.text.never==="- Never smoke"})()`,
+      );
       // The Docs reader formats Markdown in a bundled worker: it must start under the
       // page's CSP in the sandboxed window and answer with tokens.
       const worker = readdirSync(join(__dirname, "web", "assets")).find((name) =>
@@ -2173,7 +2189,7 @@ app
       if (left[0] !== once) throw broke(`closing left ${left[0]}`);
       if (left[1] !== once) throw broke(`closing changed the first answer to ${left[1]}`);
       endSmokeHome();
-      app.exit(ok && documented && pulled && !contacted && formats && checked ? 0 : 1);
+      app.exit(ok && documented && pulled && ruled && !contacted && formats && checked ? 0 : 1);
     }
   })
   .catch((error) => {
