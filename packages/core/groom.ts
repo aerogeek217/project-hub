@@ -217,7 +217,8 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
         id,
         key: keys.get(id) ?? id,
         title: item.title,
-        says: said,
+        // Agents know it by the name it has among their tools.
+        says: said.replace("Up next", "the backlog"),
         ...(why.length ? { note: why.join("\n\n") } : {}),
         ...(places(w.ids) === current
           ? { back: { type: "order", ids: kept } }

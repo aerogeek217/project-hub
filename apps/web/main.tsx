@@ -758,6 +758,7 @@ function App() {
             showAgentWork={showAgentWork}
             moves={moves}
             update={put}
+            holds={holds}
             now={tick}
             picture={{
               entries,

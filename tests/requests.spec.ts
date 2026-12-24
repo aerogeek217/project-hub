@@ -9,9 +9,12 @@ import {
   fold,
   goTo,
   issue,
+  issueRow,
+  issuesView,
   moreFields,
+  newTask,
   openProject,
-  projectLink,
+  projectIssues,
   status,
   view,
 } from "./fixtures/nav";
@@ -141,7 +144,7 @@ const strays = (scope: Locator) =>
 /** The page never scrolls sideways. */
 const fits = async (page: Page, width: number) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-const allWork = (page: Page) => projectLink(page, "All work");
+const allWork = (page: Page) => projectIssues(page);
 const onItem = (page: Page) => issue(page).getByRole("region", { name: "Requests on this item" });
 const press = (page: Page, name: string) =>
   issue(page).getByRole("button", { name, exact: true }).click();
@@ -595,7 +598,7 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
   const label = async () => {
     await openProject(page, "Macro Pad");
     await allWork(page);
-    await view(page).locator(".ticket", { hasText: "Label the function row" }).click();
+    await issueRow(page, "Label the function row").click();
     await fold(page, "Requests and checks");
     await fold(page, "Activity");
   };
@@ -637,7 +640,7 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
   expect(await verdicts(page, "failed")).toBe(1);
 
   // Work moved into Review by hand has no check, as before B60, so it keeps the older buttons.
-  await view(page).getByRole("button", { name: "New item", exact: true }).click();
+  await newTask(page);
   await issue(page).getByLabel("Title", { exact: true }).fill("Paint the case");
   await moreFields(page);
   await status(page).selectOption("Review");
@@ -654,7 +657,7 @@ test("I check this myself is set when filing and switched in the panel (B60)", a
   await openDemo(page);
   await openProject(page, "Macro Pad");
   await allWork(page);
-  await view(page).getByRole("button", { name: "New item", exact: true }).click();
+  await newTask(page);
   await issue(page).getByLabel("Title", { exact: true }).fill("New key map");
   const mark = issue(page).getByRole("checkbox", { name: "I check this myself", exact: true });
   await expect(mark).toHaveAccessibleDescription("Agents can't close it.");
@@ -708,7 +711,7 @@ test("an agent's own task has no mark, and a branch name copies without the clip
   await openProject(page, "Synth");
   await allWork(page);
   const mark = issue(page).getByRole("checkbox", { name: "I check this myself" });
-  await view(page).locator(".ticket", { hasText: "Filter sweep" }).click();
+  await issueRow(page, "Filter sweep").click();
   await expect(mark).toBeVisible();
   await fold(page, "Details");
   await press(page, "Copy branch name");
@@ -719,8 +722,8 @@ test("an agent's own task has no mark, and a branch name copies without the clip
   await expect(
     issue(page).getByRole("button", { name: "Copy branch name", exact: true }),
   ).toBeFocused();
-  await view(page).getByRole("checkbox", { name: "Show agent work" }).check();
-  await view(page).locator(".ticket", { hasText: "Measure" }).click();
+  await view(page).getByRole("checkbox", { name: "Show agents' own issues" }).check();
+  await issueRow(page, "Measure").click();
   await expect(issue(page)).toContainText("Agent task · Builder");
   await expect(mark).toHaveCount(0);
 });
@@ -766,7 +769,7 @@ test("Agents says who closed work unchecked, and Show all lists the rest (B60, B
   await expect(rows).toHaveCount(5);
 });
 
-test("the project page and board show a decision in amber, and so does everywhere else (B60)", async ({
+test("the project page and Issues show a decision in amber, and so does everywhere else (B60)", async ({
   page,
 }) => {
   const d = await desk();
@@ -774,8 +777,8 @@ test("the project page and board show a decision in amber, and so does everywher
   await openDesktop(page, [d.p]);
   const words = "Waiting on you · decision";
   /** Every mention in a place, all amber, and never as an ordinary hold. */
-  const said = async (scope: Locator, count: number, color = amber) => {
-    const marks = scope.getByText(words);
+  const said = async (scope: Locator, count: number, color = amber, text = words) => {
+    const marks = scope.getByText(text);
     await expect(marks).toHaveCount(count);
     for (const mark of await marks.all()) await expect(mark).toHaveCSS("color", color);
     await expect(scope).not.toContainText("On hold");
@@ -788,11 +791,9 @@ test("the project page and board show a decision in amber, and so does everywher
   await expectNeedYou(page, 2);
   await goTo(page, "Inbox");
 
-  // The project page: chips, In work and Up next.
+  // The project page: its chips.
   await openProject(page, "Synth");
   await said(view(page).getByRole("region", { name: "Areas" }).locator(".chips"), 2);
-  await said(view(page).getByRole("region", { name: "In work" }), 2);
-  await said(view(page).getByRole("region", { name: "Up next" }), 1);
   expect(await strays(view(page))).toEqual([]);
   // The area's panel says it in its heading and on each row. A decision is nobody else's.
   await view(page).getByRole("button", { name: "Sound", exact: true }).click();
@@ -821,10 +822,19 @@ test("the project page and board show a decision in amber, and so does everywher
   await page.keyboard.press("Escape");
   await expect(panel.getByRole("button", { name: "Answer", exact: true })).toBeFocused();
 
-  // The board, and the item's panel there.
+  // The backlog, the board and the list, and the item's panel there.
   await allWork(page);
-  await said(view(page).locator(".columns"), 2);
-  await view(page).locator(".ticket", { hasText: "Pick knobs" }).click();
+  const answer = ["rgb(138, 75, 0)", "Waiting for your answer"] as const;
+  for (const [name, count] of [
+    ["Backlog", 1],
+    ["Board", 2],
+    ["List", 2],
+  ] as const) {
+    await issuesView(page, name);
+    await said(view(page).locator(`.issue-${name.toLowerCase()}`), count, ...answer);
+    expect(await strays(view(page))).toEqual([]);
+  }
+  await issueRow(page, "Pick knobs").click();
   await fold(page, "Requests and checks");
   await expect(issue(page).locator(".decision-hold")).toContainText("Metal or plastic?");
   await expect(issue(page)).toContainText("On hold until you answer “Metal or plastic?”");
@@ -835,7 +845,7 @@ test("the project page and board show a decision in amber, and so does everywher
 
   // All issues, and Projects' cards and table.
   await goTo(page, "Issues");
-  await said(view(page).locator("tbody"), 2);
+  await said(view(page).locator("tbody"), 2, ...answer);
   await goTo(page, "Projects");
   await said(page.locator(".card"), 1);
   await page.getByRole("button", { name: "Table view" }).click();
@@ -889,8 +899,8 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   // An item: its form still says Review when the answer closes it.
   await pass();
   await openProject(page, "Macro Pad");
-  await projectLink(page, "All work");
-  await view(page).locator(".ticket", { hasText: "Label the function row" }).click();
+  await projectIssues(page);
+  await issueRow(page, "Label the function row").click();
   await press(page, "Edit");
   const name = issue(page).getByLabel("Title", { exact: true });
   await name.fill("Label the top row");

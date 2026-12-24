@@ -58,7 +58,7 @@ export type IssueRow = {
   open: boolean;
   /** The owner's issue that an agent's own one belongs to. */
   under?: string;
-  /** Who has it, or who did it last once it was sent off. */
+  /** Who has it or works on something of their own for it, or who did it last once it was sent off. */
   who?: Participant;
   priority: string;
   changed: string;
@@ -102,6 +102,12 @@ export const issueRows = perProject((p): ReadonlyMap<string, IssueRow> => {
       changed: lastTouched(p, item) ?? "",
       ...(close ? { closed: Date.parse(close) } : {}),
     });
+  }
+  // Nobody has it, but an agent works on something of its own for it: then it is theirs.
+  const steps = [...rows.values()].filter((row) => row.under && row.item.stage === "Doing");
+  for (const { under = "", who } of steps.sort((a, b) => (a.changed < b.changed ? 1 : -1))) {
+    const above = rows.get(under);
+    if (above?.open && !above.who && who) above.who = who;
   }
   return rows;
 });
@@ -181,7 +187,7 @@ function whyAway(row: IssueRow, input: IssuesInput, board: boolean) {
     return leaves(item.suggestion === "open" ? "is new and isn't sorted yet" : "is kept for later");
   if (!board && !ofStatus(row, filters.status, today)) {
     const at = stages.find(({ id }) => id === row.stage)?.name ?? item.stage;
-    return leaves(item.stage === "Done" ? "is done" : `is under ${at}`);
+    return leaves(item.stage === "Done" ? "is done" : `has the status ${at}`);
   }
   if (!ofWho(row, filters.who))
     return leaves(

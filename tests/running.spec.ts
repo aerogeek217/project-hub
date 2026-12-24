@@ -5,7 +5,16 @@ import type { WorkInput } from "../packages/contracts/work";
 import { agents, lineOf, overview } from "./fixtures/agents";
 import { moreAbout, openRow } from "./fixtures/inbox";
 import type { LevelsDesk } from "./fixtures/levels-desk";
-import { command, issue, more, openProject, ready, view } from "./fixtures/nav";
+import {
+  command,
+  issue,
+  issuesView,
+  more,
+  openProject,
+  projectIssues,
+  ready,
+  view,
+} from "./fixtures/nav";
 
 /* Working with agents, on screen (B114 to B121). A stubbed desktop answers by the rules every write
    follows, on synthetic projects. No agent and no runner is started. */
@@ -87,15 +96,22 @@ const app = (name: string) => ({
   grantFile: `${folder}/${name.toLowerCase()}-1a2b3c4d.grant`,
 });
 
-test("without agents nothing of this shows on a project, on Agents or in a check (B115, B116, B117)", async ({
+/** The backlog of the one project, where what agents changed about it stands. */
+async function backlog(page: Page) {
+  await openProject(page);
+  await projectIssues(page);
+  await issuesView(page, "Backlog");
+}
+
+test("without agents nothing of this shows in the backlog, on Agents or in a check (B115, B116, B117)", async ({
   page,
 }) => {
   const d = await desk();
   const id = d.issue("Trim the oscillator");
   d.move(id, "Doing", -20);
   await open(page, d);
-  await openProject(page);
-  await expect(view(page).getByRole("heading", { name: "Up next" })).toBeVisible();
+  await backlog(page);
+  await expect(view(page).getByRole("region", { name: "Backlog" })).toBeVisible();
   await expect(view(page).locator(".groomed")).toHaveCount(0);
   await overview(page);
   await expect(view(page)).toContainText("No agent is connected yet.");
@@ -112,13 +128,13 @@ test("the owner reads what a coordinator changed, and puts one back (B115)", asy
   groom(second, { place: "top" }, -30);
   groom(first, { change: { field: "priority", from: null, to: "Low" } }, -20);
   await open(page, d);
-  await openProject(page);
-  const next = view(page).getByRole("region", { name: "Up next" });
+  await backlog(page);
+  const next = view(page).getByRole("region", { name: "Backlog" });
   await expect(next.getByRole("listitem").first()).toContainText("Write the manual");
-  const line = next.getByText("Coordinator changed 2 items today");
+  const line = next.getByText("Coordinator changed 2 issues today");
   await line.click();
   await expect(next).toContainText("Priority: none → Low · Coordinator · 20 min ago");
-  await expect(next).toContainText("Moved to the top of Up next. · Coordinator · 30 min ago");
+  await expect(next).toContainText("Moved to the top of the backlog. · Coordinator · 30 min ago");
   await expect(next).toContainText(why);
   await shot(page, "groomed");
   await next.getByRole("button", { name: /^Put back .*Priority/ }).click();
@@ -129,7 +145,7 @@ test("the owner reads what a coordinator changed, and puts one back (B115)", asy
   await expect(next.getByRole("button", { name: /^Put back/ })).toHaveCount(0);
   await expect(next.getByText("Changed since")).toHaveCount(2);
   await expect(next.getByRole("listitem").first()).toContainText("Trim the oscillator");
-  await expect(next).toContainText("Coordinator changed 2 items today");
+  await expect(next).toContainText("Coordinator changed 2 issues today");
 });
 
 test("Agents shows runs, one gone quiet and a usage limit (B116)", async ({ page }) => {

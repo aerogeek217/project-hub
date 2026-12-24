@@ -164,7 +164,7 @@ export async function moveIssue(
       return {
         ok: false,
         project: p,
-        text: `${nameOf(p, id)} is under ${nameAt(item)} by now, so Hub didn't move it.`,
+        text: `Somebody has moved ${nameOf(p, id)} to ${nameAt(item)} since, so it stays there.`,
       };
     return { ok: false, project: p, text: (reason && refusalText(p, id, reason)) || text };
   };

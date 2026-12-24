@@ -1,14 +1,4 @@
-import { ChevronDown, ChevronUp } from "lucide-react";
-import {
-  type Dispatch,
-  type ReactNode,
-  type SetStateAction,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type Dispatch, type SetStateAction, useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item, WorkInput } from "../../packages/contracts/work";
 import {
@@ -17,24 +7,18 @@ import {
   awaitingDecision,
   bucket,
   buckets,
-  type Focus as FocusData,
-  holdText,
   holdWords,
   inAgentReview,
   onHold,
   quickAdd,
-  reorder,
   returnedWords,
   reviewText,
   waiting,
 } from "../../packages/core/focus";
-import { itemKeys } from "../../packages/core/keys";
-import { blockedBy, workspace } from "../../packages/core/work";
+import { blockedBy } from "../../packages/core/work";
 import { Avatar } from "./Avatar";
 import { load, submitWork } from "./catalog";
-import { HoldMark } from "./Hold";
 import { messages } from "./refusals";
-import { useFocus } from "./useFocus";
 
 // For Report.tsx, which still asks for it here.
 export { firstClick } from "./press";
@@ -78,7 +62,7 @@ export function status(area: Area) {
   return { text: parts.join(" · ") || "Empty", tone: area.blocked ? ("blocked" as const) : "" };
 }
 
-/** Send one work action from the project page; a failure shows Reload work like All work. */
+/** Send one work action from the project page; a failure shows Reload work. */
 export function useAct(project: Project, update: (p: Project) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -115,101 +99,9 @@ export function useAct(project: Project, update: (p: Project) => void) {
       </button>
     </p>
   ) : null;
-  return { act, busy, alert };
+  return { act, busy, alert, fail: setError };
 }
 export type Act = ReturnType<typeof useAct>;
-
-export function NextUp({
-  data,
-  keys,
-  work,
-  openLater,
-  children,
-}: {
-  data: FocusData;
-  keys: Map<string, string>;
-  work?: Act;
-  /** Opens All work by lane, where the rest of what is planned stands. */
-  openLater: () => void;
-  /** Shown under the list, such as what a coordinator changed in it (B115). */
-  children?: ReactNode;
-}) {
-  const areaTitle = new Map<string, string>();
-  for (const a of data.areas) for (const i of a.items) areaTitle.set(i.id, a.title);
-  const ids = data.nextUp.map((i) => i.id);
-  const [dragged, setDragged] = useState<string>();
-  // Record the order shown, so reordering never changes priority (ADR 0027).
-  const move = (order: string[]) => {
-    if (work && order.join() !== ids.join()) void work.act({ type: "order", ids: order });
-  };
-  return (
-    <section className="next-up-section" aria-labelledby="next-up">
-      <h2 id="next-up">Up next</h2>
-      {data.nextUp.length ? (
-        <ol className="next-up">
-          {data.nextUp.map((item, index) => (
-            <li
-              key={item.id}
-              draggable={!!work && !work.busy}
-              className={dragged === item.id ? "dragging" : undefined}
-              onDragStart={(e) => {
-                setDragged(item.id);
-                e.dataTransfer.effectAllowed = "move";
-              }}
-              onDragEnd={() => setDragged(undefined)}
-              onDragOver={(e) => {
-                if (dragged) e.preventDefault();
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (dragged) move(reorder(ids, dragged, index - ids.indexOf(dragged)));
-                setDragged(undefined);
-              }}
-            >
-              <span className="next-main">
-                <span>{item.title}</span>
-                <small>
-                  <span className="key">{keys.get(item.id)}</span> · {areaTitle.get(item.id)}
-                  <HoldMark hold={holdText(item)} title={item.hold} />
-                </small>
-              </span>
-              {item.assignee && <Avatar who={item.assignee} queued />}
-              {work && (
-                <span className="move">
-                  <button
-                    type="button"
-                    aria-label={`Move ${item.title} up`}
-                    disabled={work.busy || index === 0}
-                    onClick={() => move(reorder(ids, item.id, -1))}
-                  >
-                    <ChevronUp size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Move ${item.title} down`}
-                    disabled={work.busy || index === ids.length - 1}
-                    onClick={() => move(reorder(ids, item.id, 1))}
-                  >
-                    <ChevronDown size={14} />
-                  </button>
-                </span>
-              )}
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p className="quiet">Nothing is planned to come next.</p>
-      )}
-      {data.later > 0 && (
-        <button type="button" className="text-link" data-nav="later" onClick={openLater}>
-          {data.later}
-          {data.nextUp.length ? " more" : ""} planned for later
-        </button>
-      )}
-      {children}
-    </section>
-  );
-}
 
 /** One work item as a row: title, holder and the marks that need attention. */
 function ItemRow({
@@ -441,83 +333,5 @@ export function QuickAdd({
         {done}
       </p>
     </form>
-  );
-}
-
-/** Areas against Ideas, Planned, In work and Done (ADR 0027). */
-export function PlanView({
-  project,
-  openArea,
-  openItem,
-}: {
-  project: Project;
-  openArea: (id: string) => void;
-  openItem?: (id: string) => void;
-}) {
-  const data = useFocus(project);
-  const { items } = useMemo(() => workspace(project), [project]);
-  const keys = useMemo(() => itemKeys(project), [project]);
-  const limit = 5;
-  if (!data.areas.length)
-    return (
-      <div className="focus-main">
-        <div className="empty">
-          <h3>No work yet</h3>
-          Plan compares areas once work exists. Create epics in All work or add ideas on the project
-          page.
-        </div>
-      </div>
-    );
-  return (
-    <div className="focus-main plan-wrap">
-      <table className="plan">
-        <caption className="sr-only">Areas by stage</caption>
-        <thead>
-          <tr>
-            <th scope="col">Area</th>
-            {buckets.map((b) => (
-              <th key={b.id} scope="col">
-                {b.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {data.areas.map((a) => (
-            <tr key={a.id}>
-              <th scope="row">
-                <button type="button" className="text-link" onClick={() => openArea(a.id)}>
-                  {a.title}
-                </button>
-                <StageBar area={a} />
-              </th>
-              {buckets.map((b) => {
-                const list = a.items.filter((i) => bucket(i) === b.id);
-                return (
-                  <td key={b.id} data-label={b.label}>
-                    <ul className="item-rows">
-                      {list.slice(0, limit).map((item) => (
-                        <ItemRow
-                          key={item.id}
-                          item={item}
-                          items={items}
-                          keys={keys}
-                          openItem={openItem}
-                        />
-                      ))}
-                    </ul>
-                    {list.length > limit && (
-                      <button type="button" className="text-link" onClick={() => openArea(a.id)}>
-                        {list.length - limit} more
-                      </button>
-                    )}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }

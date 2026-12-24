@@ -360,7 +360,7 @@ test("an item closes, and Back returns, to the closing handoff as it was (PH-9)"
   await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(item).toBeFocused();
-  await projectLink(page, "All work");
+  await projectLink(page, "Issues");
   await expect(panel).toHaveCount(0);
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(item).toBeVisible();

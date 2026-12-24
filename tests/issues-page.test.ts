@@ -10,6 +10,7 @@ import {
   placeIssue,
   planFor,
 } from "../packages/core/backlog";
+import type { SessionHold } from "../packages/core/harness";
 import {
   type BoardInput,
   issueBoard,
@@ -36,6 +37,7 @@ import {
   whoWords,
 } from "../packages/core/issuesPage";
 import {
+  asksOf,
   drawnNext,
   type IssuesFrom,
   issuesAtOnce,
@@ -157,6 +159,27 @@ test("who has an issue is the owner, an agent or nobody, and who did it once it 
   expect(noteOf(row(d, sent))).toEqual({ text: "Waiting for you", wait: true });
 });
 
+test("an issue nobody has is with the agent that works on something of its own for it (H34, B133)", () => {
+  const d = new IdeaDesk(now);
+  const free = d.issue("Free");
+  const step = d.task(free, "Read the datasheet", -99);
+  const next = d.task(free, "Measure it", -98);
+  const who = () => whoWords(row(d, free).who);
+  expect(who()).toBe("Nobody");
+  d.claim(step, -80);
+  expect(who()).toBe("Builder");
+  expect(titles(list(d, { filters: { who: "Agent:Builder" } }).rows)).toEqual(["Free"]);
+  expect(list(d, { filters: { who: "nobody" } }).rows).toEqual([]);
+  // The one that was taken up last counts, and none that is done.
+  const scout = { kind: "Agent", name: "Scout" } as const;
+  d.act({ type: "claim", id: next, worker: scout }, -60, "Scout");
+  expect(who()).toBe("Scout");
+  d.change(next, { stage: "Done" }, -5);
+  expect(who()).toBe("Builder");
+  d.change(step, { stage: "Done" }, -4);
+  expect(who()).toBe("Nobody");
+});
+
 test("the choice of projects narrows it down, and it says how much that leaves out (W21, B133)", () => {
   const d = new IdeaDesk(now);
   some(d);
@@ -187,7 +210,7 @@ test("a key finds its issue, and one line says why the filters hide it (B133)", 
   expect(asked("SY-8")?.text).toBe("SY-8 is an idea, so the filters leave it out.");
   expect(asked("SY-5")?.text).toBe("SY-5 is one of the agents' own issues, and those are hidden.");
   expect(asked("SY-2", { filters: { status: "To do" } })?.text).toBe(
-    "SY-2 is under Doing, so the filters leave it out.",
+    "SY-2 has the status Doing, so the filters leave it out.",
   );
   expect(asked("SY-2", { filters: { who: "nobody" } })?.text).toBe(
     "SY-2 is with Builder, so the filters leave it out.",
@@ -425,7 +448,7 @@ test("an issue an agent moved meanwhile stays where it is, and the move says whe
   const moved = await moveIssue(sends, seen, panel, stage("Review"), prefs, { from: "To do" });
   expect(moved).toMatchObject({
     ok: false,
-    text: "SY-1 is under Doing by now, so Hub didn't move it.",
+    text: "Somebody has moved SY-1 to Doing since, so it stays there.",
   });
 });
 
@@ -448,6 +471,7 @@ const backlog = (d: IdeaDesk, more: Partial<BacklogInput> = {}) =>
     statuses: prefs.statuses,
     doing: new Map(),
     most: () => 100,
+    now: now.getTime(),
     ...more,
   });
 function queue(d: IdeaDesk) {
@@ -456,6 +480,20 @@ function queue(d: IdeaDesk) {
   );
   return { one, two, three, later: d.issue("Some day", { lane: "Later" }) };
 }
+
+test("a project with nothing to take shows on its own, or for what an agent changed (B115, B133)", () => {
+  const d = new IdeaDesk(now);
+  d.other.issue("Hear stations at night");
+  const [first, id] = [d.issue("Write the manual"), d.issue("Trim the oscillator")];
+  d.act({ type: "groom", id, note: "It drifts", place: "top" }, -20, "Coordinator");
+  d.change(first, { stage: "Done" }, -15);
+  const shown = () => backlog(d).groups.map(({ project }) => project.title);
+  d.change(id, { stage: "Doing" }, -10);
+  expect(shown()).toEqual(["Radio", "Synth"]);
+  const nextWeek = backlog(d, { now: now.getTime() + 8 * 24 * 3_600_000 });
+  expect(nextWeek.groups.map(({ project }) => project.title)).toEqual(["Radio"]);
+  expect(backlog(d, { choice: only(d.p) }).groups).toMatchObject([{ ids: [], later: [] }]);
+});
 
 test("the backlog has what agents take next, in their order, by project (W17, W21, B133)", () => {
   const d = new IdeaDesk(now);
@@ -492,6 +530,12 @@ test("the backlog says in a few words why something can't be taken yet (W17, B13
   expect(says(second)?.text).toBe("On hold, waiting for SY-1");
   const third = d.issue("Third", { assignee: { kind: "Agent", name: "Scout" } });
   expect(says(third)?.text).toBe("For Scout");
+  // What waits for the owner is all that is said, whoever has it.
+  const asks = d.issue("Asks");
+  d.claim(asks, -4);
+  expect(says(asks)?.text).toBe("Builder is working on this");
+  d.ask(asks, "Mono or stereo?", -3, true);
+  expect(says(asks)).toEqual({ text: "Waiting for your answer", wait: true });
   const mine = d.issue("Fourth", { assignee: { kind: "Human", name: "Owner" } });
   expect(says(mine)?.text).toBe("For you");
   d.handsOn();
@@ -555,11 +599,27 @@ const from = (d: IdeaDesk, more: Partial<IssuesFrom> = {}): IssuesFrom => ({
   tab: "list",
   sort: firstSort,
   prefs,
+  asks: new Map(),
   ...more,
 });
 const noDoing = new Map<string, string>();
 const noPlacing = new Map<string, string[]>();
 const ten = () => 10;
+
+test("an issue says what its session asks of the owner, and a new question waits its turn (B29, B133)", () => {
+  const d = new IdeaDesk(now);
+  const { panel } = some(d);
+  const at = { id: "s1", name: "Sweep agent", itemId: panel, text: "Working", needsYou: false };
+  const asks = (...sessions: SessionHold[]) => new Map(asksOf(new Map([[d.p.id, sessions]])));
+  expect(asks(at, { ...at, needsYou: true, itemId: undefined })).toEqual(new Map());
+  const asked = asks({ ...at, needsYou: true, text: "Needs you · permission" });
+  expect(asked).toEqual(new Map([[row(d, panel).id, "Needs you · permission"]]));
+  const [had, then] = [from(d), from(d, { asks: asked })];
+  expect(issuesAtOnce(had, then)).toBe(false);
+  const see = (one: IssuesFrom) => seenOfIssues(issuesView(one), { rows: 100, asks: one.asks });
+  for (const tab of ["list", "board"] as const)
+    expect(see({ ...had, tab }), tab).not.toBe(see({ ...then, tab }));
+});
 
 test("what an agent does waits while the owner reads, and what they do themselves doesn't (B133)", () => {
   const d = new IdeaDesk(now);

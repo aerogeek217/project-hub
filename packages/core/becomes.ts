@@ -12,6 +12,7 @@ import {
   answerEntry,
   backEntry,
   changedWords,
+  droppedWords,
   nameOf,
   newerWords,
   readOfEntry,
@@ -66,7 +67,7 @@ function madeText(p: Project, id: string, to: Becomes, laneName: (lane: string) 
   const name = nameOf(p, id);
   if (to.to === "epic") return `${name} is now an epic under ${laneName(to.lane)}.`;
   if (to.to === "idea") return `Kept ${name} as an idea.`;
-  if (to.to === "drop") return `Dropped ${name}. You'll find it in All work.`;
+  if (to.to === "drop") return droppedWords(name);
   const epic = to.epic && itemOf(p, to.epic);
   return epic
     ? `${name} is now an issue in ${quoted(epic.title, titleShown)}.`

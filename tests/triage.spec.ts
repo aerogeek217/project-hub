@@ -5,12 +5,14 @@ import type { WorkInput } from "../packages/contracts/work";
 import { overview } from "./fixtures/agents";
 import { moreAbout, notSorted, openRow, pane, row, rows, title, waits } from "./fixtures/inbox";
 import {
+  everyIssue,
   expectNeedYou,
   fold,
   goTo,
   issue,
+  issueRow,
   openProject,
-  projectLink,
+  projectIssues,
   ready,
   topBar,
   view,
@@ -190,7 +192,7 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
     await expect(title(page)).toHaveText(/Hum at 50 Hz/);
   };
   await button(pane(page), "Accept").click();
-  await expect(after(page).getByRole("status")).toHaveText("Accepted. SY-2 is in Up next.");
+  await expect(after(page).getByRole("status")).toHaveText("Accepted. SY-2 is in the backlog.");
   await expect(rows(page)).toHaveCount(2);
   // The one that takes its place comes up, and not what was just answered.
   await expect(title(page)).toHaveText(/A second voice/);
@@ -204,7 +206,9 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
   await (await reason(page)).fill("The lamp does it");
   await expect(pane(page)).toContainText("Builder will read this.");
   await button(pane(page), "Drop").click();
-  await expect(after(page)).toContainText("Dropped SY-2. You'll find it in All work.");
+  await expect(after(page)).toContainText(
+    "Dropped SY-2. You can still find it in Issues by its number.",
+  );
   expect(d.sent.at(-1)).toEqual({
     type: "triage",
     id: hum,
@@ -262,7 +266,7 @@ test("one press does what an agent advised, unless it says something else by the
   await button(pane(page), "Read it again").click();
   await expect(pane(page)).toContainText("Tester would accept this.");
   await button(pane(page), "Do that").click();
-  await expect(after(page)).toContainText("Accepted. SY-3 is in Up next.");
+  await expect(after(page)).toContainText("Accepted. SY-3 is in the backlog.");
 });
 
 test("who passed it on and why stays in view, whatever is said after that (B129)", async ({
@@ -336,7 +340,7 @@ test("an answer goes only for what the owner read (B64)", async ({ page }) => {
   await expect(pane(page)).toContainText("the case glows");
   await expect(pane(page)).not.toContainText("This has changed");
   await button(pane(page), "Accept").click();
-  await expect(after(page)).toContainText("Accepted. SY-1 is in Up next.");
+  await expect(after(page)).toContainText("Accepted. SY-1 is in the backlog.");
   expect(d.item(hum)).toMatchObject({ suggestion: "accepted" });
 });
 
@@ -394,7 +398,7 @@ test("a project's row that had changed is read again before it is answered (B64)
   await expect(button(list, "Hum at 50 Hz")).toBeFocused();
   await expect(list).not.toContainText("It has changed.");
   await button(list, "Accept Hum at 50 Hz").click();
-  await expect(onProject(page).getByRole("status")).toHaveText("Accepted. SY-1 is in Up next.");
+  await expect(onProject(page).getByRole("status")).toHaveText("Accepted. SY-1 is in the backlog.");
 });
 
 test("an entry an agent settled while it was open says so, and can go back (B64)", async ({
@@ -473,7 +477,7 @@ test("the list works by keyboard, and a key alone answers nothing (B64)", async 
   await expect(button(pane(page), "Accept")).toBeFocused();
   expect(d.sent).toEqual([]);
   await page.keyboard.press("Enter");
-  await expect(after(page)).toContainText("Accepted. SY-2 is in Up next.");
+  await expect(after(page)).toContainText("Accepted. SY-2 is in the backlog.");
   await expect(title(page)).toHaveText(/Hiss at night/);
   // Merged by keyboard alone. Escape closes the box, not the page.
   await rows(page).first().focus();
@@ -562,7 +566,7 @@ test("a project page has the first three, and the Inbox has them all (B64)", asy
   await shot(page, "project");
   await button(onProject(page), "Do that with Hum 5").click();
   await expect(onProject(page).getByRole("status")).toHaveText(
-    "Dropped SY-6. You'll find it in All work.",
+    "Dropped SY-6. You can still find it in Issues by its number.",
   );
   // The next one moves up, and focus stays in the list, on its title.
   await expect(list.getByRole("listitem")).toHaveText([/Hum 1/, /Hum 2/, /Hum 3/]);
@@ -572,7 +576,7 @@ test("a project page has the first three, and the Inbox has them all (B64)", asy
   // Put back, it has no advice any more: what Scout said was answered.
   await button(list, "Drop Hum 5").click();
   await button(list, "Accept Hum 1").click();
-  await expect(onProject(page).getByRole("status")).toHaveText("Accepted. SY-2 is in Up next.");
+  await expect(onProject(page).getByRole("status")).toHaveText("Accepted. SY-2 is in the backlog.");
   await expect(list.getByRole("listitem")).toHaveText([/Hum 2/, /Hum 3/, /Hum 4/]);
   await expect(button(onProject(page), /^See all/)).toHaveCount(0);
   await meanwhile(page, () => d.bug("Hum 6", "", { minutes: 1 }));
@@ -703,8 +707,8 @@ test("an item's panel says where it stands, and brings it back (B64)", async ({ 
   d.decide(hum, { outcome: "merge", into: power }, -10, "");
   await open(page, d);
   await openProject(page);
-  await projectLink(page, "All work");
-  const ticket = (name: string) => view(page).locator(".ticket").filter({ hasText: name });
+  await projectIssues(page, true);
+  const ticket = (name: string) => issueRow(page, name);
   const idea = issue(page).getByRole("region", { name: "What should become of it" });
   const stands = issue(page).locator(".suggestion-row");
   await expect(ticket("A strap")).toContainText("Parked");
@@ -747,7 +751,7 @@ test("a proposed requirement is read and answered on the Inbox like the rest (B6
   await expect(after(page).getByRole("status")).toContainText("SY-R1 accepted.");
   await expect(title(page)).toHaveText("Hum at 50 Hz");
   await button(pane(page), "Accept").click();
-  await expect(after(page).getByRole("status")).toHaveText("Accepted. SY-1 is in Up next.");
+  await expect(after(page).getByRole("status")).toHaveText("Accepted. SY-1 is in the backlog.");
   await expectNeedYou(page, 0);
 });
 
@@ -1297,14 +1301,14 @@ for (const width of [1280, 360])
     const next = issue(page).locator("details.fold:has([data-also]) + details.fold");
     const below = (await next.boundingBox()) as { y: number };
     expect(below.y - last.y - last.height).toBeGreaterThanOrEqual(12);
-    // What was merged is no longer work to do, but it can still be found on the board.
+    // What was merged is no longer work to do, but it can still be found in the list.
     await issue(page).getByRole("button", { name: "Close" }).click();
     await goTo(page, "Inbox");
     await openProject(page);
-    await projectLink(page, "All work");
-    const todo = view(page).locator(".lane").filter({ hasText: "To do" });
-    await expect(todo.locator("h3")).toHaveText("To do0");
-    await expect(todo.locator(".ticket")).toHaveCount(2);
+    await projectIssues(page);
+    await expect(issueRow(page, /./)).toHaveText([/Quiet the supply/]);
+    await everyIssue(page);
+    await expect(issueRow(page, "Merged")).toHaveCount(2);
     await fits(page, width);
     await shot(page, `also-panel-${width}`);
     expect(d.item(buzz).suggestion).toBe("dismissed");
@@ -1552,11 +1556,8 @@ test("work above and below says what is stuck, before and after it goes back (B6
   );
   await goTo(page, "Inbox");
   await openProject(page);
-  await projectLink(page, "All work");
-  const ticket = view(page)
-    .locator(".ticket")
-    .filter({ hasText: d.item(record).title });
-  await ticket.click();
+  await projectIssues(page);
+  await issueRow(page, d.item(record).title).click();
   await expect(panel).toContainText(
     "This waits for SY-2, which is still in triage. It can only go on once that is accepted, or if you take that link away.",
   );

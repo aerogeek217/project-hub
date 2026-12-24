@@ -77,7 +77,7 @@ export function Runs({
                   <code>{at.key}</code> {item.title}
                 </button>
               ) : (
-                <span className="muted">Up next and the backlog</span>
+                <span className="muted">The backlog</span>
               )}
               <small>
                 {runSays(r, now)} ·{" "}

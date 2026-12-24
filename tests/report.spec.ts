@@ -3,7 +3,15 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { FormDesk } from "./fixtures/form-desk";
-import { issue, openProject, projectLink, ready, view } from "./fixtures/nav";
+import {
+  everyIssue,
+  issue,
+  issuesView,
+  openProject,
+  projectIssues,
+  ready,
+  view,
+} from "./fixtures/nav";
 import { chunk } from "./fixtures/pictures";
 
 /* The form where the owner reports a bug or adds an idea (H37, B64). A stubbed desktop answers by
@@ -400,7 +408,7 @@ test("the owner reports a bug on the project's page, and can take it back (B64)"
   await meanwhile(page, () => d.connect());
   await goes("It waits for an agent that finds the work it belongs to.");
   await priority(page).check();
-  await goes("It's accepted at once and stands first in Up next.");
+  await goes("It's accepted at once and stands first in the backlog.");
   await priority(page).uncheck();
   await save(page);
 
@@ -423,7 +431,9 @@ test("the owner reports a bug on the project's page, and can take it back (B64)"
   await shots(page, "saved");
 
   await button(bar(page), "Undo").click();
-  await expect(bar(page)).toContainText("Dropped SY-2. You'll find it in All work.");
+  await expect(bar(page)).toContainText(
+    "Dropped SY-2. You can still find it in Issues by its number.",
+  );
   await expect(button(bar(page), "Undo")).toHaveCount(0);
   await button(bar(page), "Open SY-2").click();
   await expect(issue(page).getByRole("heading", { name: "The lamp hums" })).toBeFocused();
@@ -436,7 +446,7 @@ test("the owner reports a bug on the project's page, and can take it back (B64)"
   await expect(what(page)).toHaveValue("");
 });
 
-test("a priority stands first in Up next, and Undo takes it out (B64)", async ({ page }) => {
+test("a priority stands first in the backlog, and Undo takes it out (B64)", async ({ page }) => {
   const d = await desk();
   d.issue("Quiet the supply");
   await open(page, d);
@@ -451,8 +461,10 @@ test("a priority stands first in Up next, and Undo takes it out (B64)", async ({
   await expect(priority(page)).toBeChecked();
   await button(form(page), "Report bug").focus();
   await page.keyboard.press("Enter");
-  await expect(bar(page)).toContainText("Added SY-2 to Up next.");
-  const rows = view(page).locator(".next-up li .next-main > span:first-child");
+  await expect(bar(page)).toContainText("Added SY-2 to the backlog.");
+  await projectIssues(page);
+  await issuesView(page, "Backlog");
+  const rows = view(page).locator("[data-row] .pick");
   await expect(rows).toHaveText(["Smoke from the plug", "Quiet the supply"]);
   expect(d.sent).toMatchObject([{ first: true, origin: "report" }]);
   await button(bar(page), "Undo").click();
@@ -974,7 +986,6 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
   await view(page).getByLabel("Add to project").fill("Tape echo");
   await button(view(page), "Add").click();
   await expect(view(page).getByLabel("Add to project")).toHaveValue("");
-  await expect(onProject(page, "Up next")).not.toContainText("Tape echo");
   // Both are in the big picture, where the page of the project leads (B132).
   await button(view(page), "See its ideas in the big picture").click();
   const ideas = onProject(page, "Ideas");
@@ -985,12 +996,15 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
     { fields: { title: "Tape echo" }, suggest: "park", origin: "idea" },
   ]);
   await button(bar(page), "Undo").click();
-  await expect(bar(page)).toContainText("Dropped SY-1. You'll find it in All work.");
+  await expect(bar(page)).toContainText(
+    "Dropped SY-1. You can still find it in Issues by its number.",
+  );
   await expect(ideas).not.toContainText("A second voice");
-  await openProject(page);
-  // The table says so as well, whatever their stage is.
-  await projectLink(page, "All work");
-  await button(view(page), "Table").click();
+  // It is planned nowhere, and the list says what became of both, whatever their stage is.
+  await issuesView(page, "Backlog");
+  await expect(view(page)).toContainText("There's nothing to take next.");
+  await issuesView(page, "List");
+  await everyIssue(page);
   const row = (name: string) => view(page).getByRole("row").filter({ hasText: name });
   await expect(row("Tape echo")).toContainText("Parked");
   await expect(row("A second voice")).toContainText("Dropped");

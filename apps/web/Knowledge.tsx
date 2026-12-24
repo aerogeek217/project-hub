@@ -38,7 +38,7 @@ export function summary(e: Entry) {
         : e.after.title;
   if (w.type === "document") return `${w.document.kind} · ${w.document.title}`;
   if (w.type === "snooze") return `Revisit · ${w.date}`;
-  if (w.type === "order") return `Next up reordered · ${w.ids.length}`;
+  if (w.type === "order") return "Backlog put in another order";
   if (w.type === "scope")
     return w.required ? "Work must declare what it writes" : "Work may start without a scope";
   if (w.type === "session") return sessionLine(w);

@@ -30,12 +30,23 @@ const heads: { by: SortBy; name: string }[] = [
 const dayOf = (date: string) =>
   new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: "long", day: "numeric" });
 
-/** What a row waits for, and that it is late, in a few words. */
-export function IssueNotes({ row, today }: { row: IssueRow; today: string }) {
+/** What a row waits for, what its session asks and that it is late, in a few words. */
+export function IssueNotes({
+  row,
+  today,
+  asks,
+}: {
+  row: IssueRow;
+  today: string;
+  /** What agents' sessions ask of the owner, by row. */
+  asks: ReadonlyMap<string, string>;
+}) {
   const note = noteOf(row);
+  const asked = asks.get(row.id);
   return (
     <>
       {note && <small data-tone={note.wait && "wait"}>{note.text}</small>}
+      {asked && <small data-tone="wait">{asked}</small>}
       {overdue(row, today) && row.item.due && (
         <small data-tone="wait">Was due {dayOf(row.item.due)}</small>
       )}
@@ -68,6 +79,7 @@ export function IssueList({
   setSort,
   now,
   today,
+  asks,
   ...opens
 }: {
   rows: readonly Listed[];
@@ -78,6 +90,7 @@ export function IssueList({
   setSort: (sort: Sort) => void;
   now: number;
   today: string;
+  asks: ReadonlyMap<string, string>;
 } & Opens) {
   const { stages, priorities } = useContext(Config);
   /** The one that matters most is told apart. */
@@ -123,7 +136,7 @@ export function IssueList({
               </td>
               <th scope="row">
                 <PickIssue row={row} {...opens} />
-                <IssueNotes row={row} today={today} />
+                <IssueNotes row={row} today={today} asks={asks} />
               </th>
               <td>
                 <span className="issue-state" data-stage={row.away ? "away" : row.item.stage}>

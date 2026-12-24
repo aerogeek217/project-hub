@@ -186,14 +186,14 @@ test("a priority is planned at once and first in Up next, and an idea is parked 
   const places = { standard: undefined, there: another };
   bug.form.write({ what: "The lamp hums", first: true });
   expect(goesTo(bug.d.p, "bug", true, places)).toBe(
-    "It's accepted at once and stands first in Up next.",
+    "It's accepted at once and stands first in the backlog.",
   );
   const first = await bug.save();
   if (!first) throw Error("Not saved");
   const next = focus(first.project, () => 0, at).nextUp.map((i) => i.title);
   expect(next).toEqual(["The lamp hums", "Quiet the supply"]);
   expect(triageRows([first.project], places)).toEqual([]);
-  expect(savedAs(first.project, first.id, "bug")).toBe("Added SY-2 to Up next.");
+  expect(savedAs(first.project, first.id, "bug")).toBe("Added SY-2 to the backlog.");
 
   const idea = page("idea", bug.d);
   idea.form.write({ what: "Dark colours", more: "For the night." });
@@ -241,7 +241,7 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
     [urgent, "SY-2"],
     [idea, "SY-3"],
   ] as const) {
-    const dropped = { text: `Dropped ${name}. You'll find it in All work.` };
+    const dropped = { text: `Dropped ${name}. You can still find it in Issues by its number.` };
     expect(await undo(id)).toEqual(dropped);
     expect(d.item(id).suggestion).toBe("dismissed");
     // Dropped already, which is all the owner wanted.
@@ -257,7 +257,9 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
   d.down = 0;
   // Saved, though nobody says so: what is there now does.
   d.lost = 2;
-  expect((await undo(quiet)).text).toBe("Dropped SY-4. You'll find it in All work.");
+  expect((await undo(quiet)).text).toBe(
+    "Dropped SY-4. You can still find it in Issues by its number.",
+  );
   // A refusal that says why is no answer that got lost.
   const other = add("Buzz");
   const { desk } = sends as unknown as { desk: { submit: () => Promise<unknown> } };

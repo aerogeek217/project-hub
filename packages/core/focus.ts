@@ -41,8 +41,6 @@ export type Area = {
 export type Focus = {
   areas: Area[];
   nextUp: Item[];
-  /** How much is planned for later, which Up next never shows (B65). */
-  later: number;
   ideas: Item[];
   done: number;
   total: number;
@@ -226,7 +224,7 @@ function holder(
 }
 
 /**
- * Read projection behind the project page and Plan. Pure: derives everything from the
+ * Read projection behind the project page. Pure: derives everything from the
  * project's work events, adds no fields and writes nothing. Counts, areas, Next up
  * and ideas hold the owner's work only; agent tasks never appear (B59).
  * `rank` orders priority IDs, lower first, and receives the project's
@@ -291,7 +289,6 @@ export function focus(
   return {
     areas: list,
     nextUp,
-    later: work.filter((i) => bucket(i) === "planned" && i.lane === "Later").length,
     ideas: work.filter((i) => bucket(i) === "ideas" && !waitsInTriage(i)),
     done: work.filter((i) => i.stage === "Done").length,
     total: work.length,
@@ -321,16 +318,6 @@ export function nextUpCompare(
     priority(a) - priority(b) ||
     (a.due ?? "9999-12-31").localeCompare(b.due ?? "9999-12-31") ||
     (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0);
-}
-
-/** Move one Next up item by `step` places and return the order to record. */
-export function reorder(ids: string[], id: string, step: number) {
-  const from = ids.indexOf(id);
-  const to = Math.max(0, Math.min(ids.length - 1, from + step));
-  if (from < 0 || from === to) return ids;
-  const next = ids.slice();
-  next.splice(to, 0, ...next.splice(from, 1));
-  return next;
 }
 
 /** An idea of the owner's, parked from the start: it is under Ideas and planned nowhere (B64). */

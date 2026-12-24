@@ -276,24 +276,6 @@ export function sessionViews(
     );
 }
 
-export type HolderLane = "sessions" | "agents" | "people" | "open";
-export const holderLanes: { id: HolderLane; label: string }[] = [
-  { id: "people", label: "People" },
-  { id: "agents", label: "Agents" },
-  { id: "sessions", label: "Harness sessions" },
-  { id: "open", label: "Unassigned" },
-];
-/** Board rows by who holds an item: a linked session first, then worker or assignee. */
-export function holderLane(
-  item: { id: string; worker: { kind: string } | null; assignee: { kind: string } | null },
-  withSessions: Set<string>,
-): HolderLane {
-  if (withSessions.has(item.id)) return "sessions";
-  const who = item.worker ?? item.assignee;
-  if (!who) return "open";
-  return who.kind === "Agent" ? "agents" : "people";
-}
-
 /** A working session from a source that cannot report waits counts as quiet after this. */
 export const quietAfterMs = 10 * 60_000;
 /** One row of the Sessions page (ADR 0030): every session, linked or not. */

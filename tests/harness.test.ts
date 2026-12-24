@@ -16,7 +16,6 @@ import { focus } from "../packages/core/focus";
 import {
   groupRows,
   HarnessInvalid,
-  holderLane,
   holdsFor,
   inside,
   linkCounts,
@@ -628,7 +627,7 @@ test("the desktop source is opt-in, keeps the snapshot in memory and prunes manu
   }
 });
 
-test("work items show their linked sessions and group by holder (B29)", () => {
+test("work items show their linked sessions (B29)", () => {
   const read = readSnapshot(
     lookoutSnapshot([
       lookoutSession({ id: "a", surface: "vscode", statusSince: now - 120_000 }),
@@ -648,11 +647,4 @@ test("work items show their linked sessions and group by holder (B29)", () => {
     ["a", "Claude Code", false],
   ]);
   expect(sessionViews("q", read, links, now)[0]?.harness).toBe("Codex");
-  const agent = { kind: "Agent", name: "Builder" };
-  const person = { kind: "Human", name: "Alex" };
-  const held = new Set(["i1"]);
-  expect(holderLane({ id: "i1", worker: person, assignee: null }, held)).toBe("sessions");
-  expect(holderLane({ id: "i2", worker: null, assignee: agent }, held)).toBe("agents");
-  expect(holderLane({ id: "i3", worker: person, assignee: agent }, held)).toBe("people");
-  expect(holderLane({ id: "i4", worker: null, assignee: null }, held)).toBe("open");
 });

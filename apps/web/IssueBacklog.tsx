@@ -5,6 +5,7 @@ import { display } from "../../packages/contracts/preferences";
 import type { Backlog, BacklogGroup } from "../../packages/core/backlog";
 import { barWords, laterWords } from "../../packages/core/backlog";
 import type { IssueRow } from "../../packages/core/issuesPage";
+import { scopeRequired } from "../../packages/core/work";
 import { useAct } from "./Focus";
 import { Groomed } from "./Groomed";
 import { type Opens, PickIssue } from "./IssueList";
@@ -13,6 +14,9 @@ import { IssueSign } from "./IssueSign";
 import { Config } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { useFollow } from "./useFollow";
+
+export const nothingNext =
+  "There's nothing to take next. Use New issue at the top to plan something.";
 
 type Props = {
   /** The page, where the focus follows a row that was moved. */
@@ -48,13 +52,43 @@ export function IssueBacklog({
   );
 }
 
-/** Puts back what a coordinator changed in a project, and says when that didn't go through. */
-function Changes({ project, update }: { project: Project; update: (p: Project) => void }) {
-  const work = useAct(project, update);
+/**
+ * What a coordinator changed in a project, with the way back, and whether agents have to say which
+ * files an issue changes before they start on it. Among several projects that is only there where
+ * it is on, since it can be why nothing starts.
+ */
+function Changes({
+  project,
+  latest,
+  update,
+  several,
+}: {
+  project: Project;
+  /** The same as it is now, which a write goes by. */
+  latest: Project;
+  update: (p: Project) => void;
+  several: boolean;
+}) {
+  const work = useAct(latest, update);
+  const asked = scopeRequired(project);
   return (
     <>
       {work.alert}
-      <Groomed project={project} work={work} />
+      <Groomed project={project} latest={latest} work={work} />
+      {(asked || !several) && (
+        <label
+          className="issue-files"
+          title="An agent can't start an issue here before it has said."
+        >
+          <input
+            type="checkbox"
+            checked={asked}
+            disabled={work.busy}
+            onChange={(e) => void work.act({ type: "scope", required: e.target.checked })}
+          />
+          Ask which files an issue changes
+        </label>
+      )}
     </>
   );
 }
@@ -94,7 +128,6 @@ function Group({
         </h2>
       )}
       {still && <p className="dim">{still}</p>}
-      <Changes project={today(project)} update={update} />
       {rows.length > 0 && (
         <ol
           onDragLeave={(e) => {
@@ -185,7 +218,9 @@ function Group({
           })}
         </ol>
       )}
-      {!rows.length && <p className="dim">Nothing is ready to be taken next.</p>}
+      {!rows.length && (
+        <p className="dim">{later.length ? "Nothing is ready to be taken next." : nothingNext}</p>
+      )}
       {ids.length > rows.length && (
         <button type="button" className="issue-more" onClick={() => all(project.id)}>
           Show all {ids.length}
@@ -221,6 +256,7 @@ function Group({
           </ul>
         </details>
       )}
+      <Changes project={project} latest={today(project)} update={update} several={several} />
     </section>
   );
 }

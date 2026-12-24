@@ -9,7 +9,17 @@ import type {
   SavedPull,
 } from "../packages/contracts/pulls";
 import { row as listed, openRow, pane, rows, title } from "./fixtures/inbox";
-import { fold, goTo, issue, openProject, projectLink, ready, view } from "./fixtures/nav";
+import {
+  fold,
+  goTo,
+  issue,
+  issueRow,
+  openProject,
+  projectIssues,
+  projectLink,
+  ready,
+  view,
+} from "./fixtures/nav";
 
 /* Pull requests beside work and their settings (B67): the demo's sample, or a stubbed desktop that
    answers as a test says. Synthetic data only, and nothing is ever contacted. */
@@ -826,8 +836,8 @@ test("a check with none says so, and an issue shows nothing until there is one (
   await chip.click();
   await expect(pulls(panel)).toContainText("Pull request 41 · Merged · Checks passed (3)");
   await shot(page, "project-panel");
-  await projectLink(page, "All work");
-  await view(page).locator(".ticket", { hasText: "Sort items" }).click();
+  await projectIssues(page);
+  await issueRow(page, "Sort items").click();
   await fold(page, "Pull requests");
   await expect(pulls(issue(page))).toContainText("Pull request 41 · Merged");
   await shot(page, "issue-panel");

@@ -110,7 +110,7 @@ for (const [name, make] of Object.entries(kinds)) {
           epic: `${named} is now an epic under Later.`,
           issue: `${named} is now an issue in “Sound”.`,
           alone: `${named} is now an issue.`,
-          drop: `Dropped ${named}. You'll find it in All work.`,
+          drop: `Dropped ${named}. You can still find it in Issues by its number.`,
         }[to],
       );
       const is = d.item(id);

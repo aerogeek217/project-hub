@@ -33,6 +33,7 @@ export function IssueBoard({
   toOlder,
   toFresh,
   today,
+  asks,
   ...opens
 }: {
   board: Board;
@@ -54,6 +55,8 @@ export function IssueBoard({
   toOlder: (column: string) => void;
   toFresh: () => void;
   today: string;
+  /** What agents' sessions ask of the owner, by row. */
+  asks: ReadonlyMap<string, string>;
 } & Opens) {
   const { stages } = useContext(Config);
   const [over, setOver] = useState<string>();
@@ -150,7 +153,7 @@ export function IssueBoard({
                         }}
                       />
                     </div>
-                    <IssueNotes row={row} today={today} />
+                    <IssueNotes row={row} today={today} asks={asks} />
                     <p className="dim">
                       <IssueSign row={row} />
                       <span className="key">{row.key}</span>

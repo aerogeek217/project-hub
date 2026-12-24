@@ -1,7 +1,16 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { IdeaDesk } from "./fixtures/idea-desk";
 import { desk, drawn, hears, leave, open, openPicture, sideways } from "./fixtures/idea-page";
-import { choose, issue, issuesView, openProject, projectLink, topBar, view } from "./fixtures/nav";
+import {
+  choose,
+  issue,
+  issueRow,
+  issuesView,
+  openProject,
+  projectIssues,
+  topBar,
+  view,
+} from "./fixtures/nav";
 
 /* The big picture of the chosen projects on Issues (W21, W23, H37, H38, B132): epics in columns,
    ideas below, and what belongs to no epic. A stubbed desktop answers by the store's rules.
@@ -233,8 +242,8 @@ test("the panel lies over the big picture alone, and beside every list (W21, B13
   await expect(issue(page)).not.toHaveAttribute("data-beside", "true");
   // The project's own list has room for it, also after the big picture was looked at.
   await openProject(page);
-  await projectLink(page, "All work");
-  await view(page).getByRole("button", { name: "Follow a clock" }).first().click();
+  await projectIssues(page, true);
+  await issueRow(page, "Follow a clock").click();
   await expect(issue(page)).toHaveAttribute("data-beside", "true");
 });
 
@@ -565,7 +574,9 @@ test("the panel says where an idea came from, and each thing it can become can b
 
   await button(what(page), "Drop it").click();
   await expect(idea(page, "A second voice")).toHaveCount(0);
-  await expect(bar(page)).toContainText(/Dropped SY-\d+\. You'll find it in All work\./);
+  await expect(bar(page)).toContainText(
+    /Dropped SY-\d+\. You can still find it in Issues by its number\./,
+  );
   await button(bar(page), "Undo").last().click();
   await expect(idea(page, "A second voice")).toBeVisible();
 });

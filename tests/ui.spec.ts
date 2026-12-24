@@ -23,12 +23,15 @@ import {
 import {
   agentsPage,
   both,
+  choose,
   command,
   entry,
+  everyIssue,
   expectNeedYou,
   fold,
   goTo,
   issue,
+  issueRow,
   issuesView,
   menu,
   more,
@@ -37,6 +40,7 @@ import {
   needYou,
   newTask,
   openProject,
+  projectIssues,
   projectLink,
   projects,
   settingsButton,
@@ -315,8 +319,7 @@ test("a hold removes Claim and refuses Done until the owner lifts it (B70)", asy
   const d = both(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
   const claim = d.getByRole("button", { name: "Claim", exact: true });
-  await projectLink(page, "All work");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Wire the jack");
   await press("Save item");
   await unfold(page);
@@ -347,7 +350,7 @@ test("an item reserves what it writes until the reservation is released (B72)", 
   const claim = d.getByRole("button", { name: "Claim", exact: true });
   const inspector = issue(page);
   const add = async (title: string, writes?: string) => {
-    await press("New item");
+    await newTask(page);
     await d.getByLabel("Title", { exact: true }).fill(title);
     if (writes) {
       await moreFields(page);
@@ -356,7 +359,7 @@ test("an item reserves what it writes until the reservation is released (B72)", 
     await press("Save item");
     await unfold(page);
   };
-  await projectLink(page, "All work");
+  await projectIssues(page);
   await add("Rework the filter", "./firmware/filter/");
   await expect(inspector).toContainText("Writes · firmware/filter");
   await press("Claim");
@@ -379,13 +382,14 @@ test("an item reserves what it writes until the reservation is released (B72)", 
   await press("Release reservation");
   await expect(inspector).toContainText("Writes · firmware/filter");
   await expect(inspector).not.toContainText("reserved");
-  await d.locator(".ticket").filter({ hasText: "Tune the cutoff" }).click();
+  await issueRow(page, "Tune the cutoff").click();
   await unfold(page);
   await press("Claim");
   await expect(status(page)).toHaveValue("Doing");
 
   // With the project rule on, work says what it writes before it starts.
-  await d.getByLabel("Require Writes").check();
+  await issuesView(page, "Backlog");
+  await d.getByLabel("Ask which files an issue changes").check();
   await add("Check the manual");
   await press("Claim");
   await expect(d.getByText("This project needs to know what the work writes")).toBeVisible();
@@ -406,8 +410,7 @@ test("a review is returned for corrections or accepted in one step (B73)", async
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
   const inspector = issue(page);
   const stage = status(page);
-  await projectLink(page, "All work");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Wire the jack");
   await moreFields(page);
   await d.getByLabel("Writes", { exact: true }).fill("board/jack");
@@ -447,12 +450,11 @@ test("a retest is tied to the candidate its prerequisite's review delivered (B74
   const d = both(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
   const inspector = issue(page);
-  const ticket = (title: string) => d.locator(".ticket").filter({ hasText: title });
-  await projectLink(page, "All work");
-  await press("New item");
+  const ticket = (title: string) => issueRow(page, title);
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Shared core");
   await press("Save item");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Retest the pads");
   await moreFields(page);
   await d.getByRole("checkbox", { name: "Shared core" }).check();
@@ -470,7 +472,7 @@ test("a retest is tied to the candidate its prerequisite's review delivered (B74
   });
   await page.reload();
   await openProject(page, "Pocket Synth");
-  await projectLink(page, "All work");
+  await projectIssues(page);
 
   // The provider's review says what it delivers.
   await ticket("Shared core").click();
@@ -511,12 +513,11 @@ test("work views share selection and claims, notes and sources survive reload", 
   await openProject(page, "Pocket Synth");
   const d = both(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
-  await projectLink(page, "All work");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Prototype");
   await d.getByRole("combobox", { name: "Type", exact: true }).selectOption("Epic");
   await press("Save item");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Assemble kit");
   await d.getByRole("combobox", { name: "Epic", exact: true }).selectOption({ label: "Prototype" });
   await moreFields(page);
@@ -532,9 +533,16 @@ test("work views share selection and claims, notes and sources survive reload", 
   await d.getByLabel("Move to lane").selectOption("Later");
   await press("Claim");
   await expect(status(page)).toHaveValue("Doing");
-  await press("Table");
-  await expect(d.getByRole("row").filter({ hasText: "Assemble kit" })).toContainText("Later");
-  await press("Hierarchy");
+  // The list, the board and the backlog mark the issue that is open in the panel.
+  await projectIssues(page);
+  await issueRow(page, "Assemble kit").click();
+  const marked = view(page).locator("[data-row][data-current]");
+  await expect(marked).toHaveText(/Assemble kit.*Doing.*Builder/s);
+  await issuesView(page, "Board");
+  await expect(
+    view(page).getByRole("region", { name: "Doing" }).locator("[data-current]"),
+  ).toHaveCount(1);
+  await expect(marked).toContainText("Assemble kit");
   await expect(
     issue(page).getByRole("combobox", { name: "Epic" }).locator("option:checked"),
   ).toHaveText("Prototype");
@@ -542,6 +550,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   await press("Progress");
   await expect(issue(page)).toContainText("Tested on fixture");
   await press("Release");
+  await openProject(page, "Pocket Synth");
   await projectLink(page, "Docs");
   await press("New document");
   await d.getByLabel("Document title").fill("Test plan");
@@ -554,11 +563,12 @@ test("work views share selection and claims, notes and sources survive reload", 
   await press("Save document");
   await page.reload();
   await openProject(page, "Pocket Synth");
-  await projectLink(page, "All work");
-  await d.getByText("Assemble kit", { exact: true }).first().click();
+  await projectIssues(page);
+  await issueRow(page, "Assemble kit").click();
   await fold(page, "Details");
   await expect(issue(page)).toContainText("Builder · Agent");
   await expect(d.getByLabel("Move to lane")).toHaveValue("Later");
+  await openProject(page, "Pocket Synth");
   await projectLink(page, "Docs");
   await d.getByLabel("Search knowledge").fill("depth");
   await d.getByText("Test plan", { exact: true }).first().click();
@@ -572,19 +582,18 @@ test("dependency controls, inert attachments and a narrow revisit queue", async 
   await openProject(page, "Pocket Synth");
   const d = both(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
-  await projectLink(page, "All work");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("First release");
   await d.getByRole("combobox", { name: "Type", exact: true }).selectOption("Milestone");
   await press("Save item");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Measure");
   await moreFields(page);
   await d
     .getByRole("combobox", { name: "Milestone", exact: true })
     .selectOption({ label: "First release" });
   await press("Save item");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Verify");
   await d.getByRole("combobox", { name: "Type", exact: true }).selectOption("Subtask");
   await d
@@ -606,7 +615,8 @@ test("dependency controls, inert attachments and a narrow revisit queue", async 
   await press("Save item");
   await status(page).selectOption("Done");
   await expect(status(page)).toHaveValue("Done");
-  await d.locator(".ticket").filter({ hasText: "Verify" }).click();
+  await projectIssues(page);
+  await issueRow(page, "Verify").click();
   await unfold(page);
   await press("Claim");
   await d.getByLabel("Activity note").fill("Needs a second pass");
@@ -630,10 +640,14 @@ test("dependency controls, inert attachments and a narrow revisit queue", async 
   await page.setViewportSize({ width: 360, height: 720 });
   for (const part of [view(page), issue(page)])
     await expect.poll(() => part.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
-  // The panel first. All work is one step past the overview, and Projects is the page before it.
+  // The panel first. Issues is one step past the project, which comes back with its panel as it was
+  // left, and Projects is the page before it.
   await page.keyboard.press("Escape");
   await expect(issue(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(view(page)).toHaveAccessibleName("Pocket Synth");
+  await page.keyboard.press("Escape");
+  await expect(issue(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(projects(page)).toBeVisible();
   await more(page, "Revisit queue");
@@ -752,8 +766,9 @@ test("independent conversation, editable promotion and linked project survive re
   await click("Create project");
   const project = view(page);
   await expect(project).toHaveAccessibleName("Window garden");
-  await projectLink(page, "All work");
-  await expect(project.locator(".ticket")).toHaveCount(4);
+  await projectIssues(page, true);
+  await expect(issueRow(page, /./)).toHaveCount(4);
+  await openProject(page, "Window garden");
   await projectLink(page, "Docs");
   await expect(project).toContainText("Check moisture");
   await projectLink(page, "Details and locations");
@@ -959,8 +974,8 @@ test("owner gates two scoped agents and publishes exactly one reviewed issue", a
   await expect(page.getByText("Issue created. Find it in Work.")).toBeVisible();
   await page.reload();
   await openProject(page, "Pocket Synth");
-  await projectLink(page, "All work");
-  await expect(page.locator(".ticket").filter({ hasText: "Inspect the new panel" })).toHaveCount(1);
+  await projectIssues(page);
+  await expect(issueRow(page, "Inspect the new panel")).toHaveCount(1);
 });
 
 test("review offline categories and import a selection once", async ({ page }) => {
@@ -1036,15 +1051,18 @@ test("configure a workflow, triage shared issues and retain owner edits offline"
     await expect(form.getByRole("heading", { level: 2 })).toHaveText(title);
   }
   await page.screenshot({ path: "test-results/issues.png" });
-  await click("Blocked");
-  await expect(issues.locator("tbody tr")).toHaveCount(1);
-  await click("Blocked");
-  await click("Awaiting review");
-  // Two of these, and the demo's sample check on Macro Pad.
-  await expect(issues.locator("tbody tr")).toHaveCount(3);
-  await click("Overdue");
-  await expect(issues.locator("tbody tr")).toHaveCount(1);
-  await click("Align knobs");
+  // A status and a type the owner made are among the filters.
+  const only = (filter: string, label: string) =>
+    issues.getByRole("combobox", { name: filter, exact: true }).selectOption({ label });
+  await only("Status", "Waiting for another issue");
+  await expect(issueRow(page, /./)).toHaveText([/Order capacitors/]);
+  await only("Status", "Inspection");
+  await expect(issueRow(page, /./)).toHaveCount(2);
+  await only("Type", "Repair");
+  await expect(issueRow(page, /./)).toHaveCount(2);
+  await only("Status", "Past the due date");
+  await expect(issueRow(page, /./)).toHaveCount(1);
+  await issueRow(page, "Align knobs").click();
   await click("Edit");
   await moreFields(page);
   await issue(page).getByLabel("Assignee name").fill("Sam");
@@ -1052,17 +1070,18 @@ test("configure a workflow, triage shared issues and retain owner edits offline"
   await status(page).selectOption("Done");
   await expect(status(page)).toHaveValue("Done");
   await click("Open Pocket Synth");
-  await projectLink(page, "All work");
-  await issues.getByRole("button", { name: /Align knobs/ }).click();
+  await projectIssues(page, true);
+  await issueRow(page, "Align knobs").click();
   await unfold(page);
   await expect(issue(page)).toContainText("Sam");
   await expect(issue(page)).toContainText("Inspection");
   await context.setOffline(false);
   await page.reload();
   await goTo(page, "Issues");
-  await issues.getByRole("combobox", { name: "Assignee", exact: true }).selectOption("Sam · Human");
-  await expect(issues.locator("tbody tr")).toHaveCount(1);
-  await expect(issues.locator("tbody")).toContainText("Done");
+  await everyIssue(page);
+  await only("Who", "Sam");
+  await expect(issueRow(page, /./)).toHaveCount(1);
+  await expect(issueRow(page, "Align knobs")).toContainText("Done");
 });
 
 test("folder selection preserves broader assignments through overrides and atomic review", async ({
@@ -1648,7 +1667,7 @@ test("briefs, next actions and descriptions render Markdown as inert elements (B
   await expect(view(page).locator(".project-summary b", { hasText: "escapement" })).toBeVisible();
 });
 
-test("the project page maps areas and next up, leads to its ideas, and closes back to Projects (B58)", async ({
+test("the project page maps areas, leads to its ideas and issues, and closes back to Projects (B58)", async ({
   page,
 }) => {
   await page.goto("/");
@@ -1659,10 +1678,9 @@ test("the project page maps areas and next up, leads to its ideas, and closes ba
   const press = async (name: string) =>
     both(page).getByRole("button", { name, exact: true }).click();
   await expect(d.getByRole("heading", { level: 2, name: "Areas" })).toBeVisible();
-  await expect(d.locator(".map-empty")).toContainText("No work yet");
-  await projectLink(page, "All work");
+  await expect(d.locator(".map-empty")).toContainText("No issues yet");
   const add = async (title: string, parent?: string) => {
-    await press("New item");
+    await newTask(page);
     await issue(page).getByLabel("Title", { exact: true }).fill(title);
     if (parent)
       await issue(page)
@@ -1677,7 +1695,6 @@ test("the project page maps areas and next up, leads to its ideas, and closes ba
   await fold(page, "Claim and hold");
   await press("Claim");
   await add("Resonance", "Filter");
-  await projectLink(page, "Overview");
   await d.getByLabel("Add to project").fill("Case sketch");
   await d.getByLabel("Add to project").press("Enter");
   const filter = d.locator(".map-row").filter({ hasText: "Filter" });
@@ -1688,11 +1705,13 @@ test("the project page maps areas and next up, leads to its ideas, and closes ba
   await expect(filter).toContainText("0 done");
   await expect(d.locator(".map-row")).toHaveCount(1);
   await expect(d.locator(".project-map .section-head")).toContainText("0 of 2 done");
-  // Owner-held work is in work too; an idea is not a chip.
-  await expect(d.getByRole("region", { name: "In work" })).toContainText("Cutoff knob");
-  await expect(d.locator(".next-up")).toContainText("Resonance");
-  await expect(d.locator(".next-up")).not.toContainText("Case sketch");
-  await expect(d.getByRole("link", { name: "All work (2 open)" })).toBeVisible();
+  // Its issues say who has what, and the backlog what comes next. An idea is in neither.
+  await d.getByRole("link", { name: "Issues (2 open)" }).click();
+  await expect(issueRow(page, "Cutoff knob")).toContainText(/Doing.*You/s);
+  await expect(issueRow(page, "Case sketch")).toHaveCount(0);
+  await issuesView(page, "Backlog");
+  await expect(issueRow(page, /./)).toHaveText([/Resonance/]);
+  await openProject(page, "Pocket Synth");
   await page.setViewportSize({ width: 360, height: 740 });
   const overflow = await d.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -1709,7 +1728,7 @@ test("the project page maps areas and next up, leads to its ideas, and closes ba
   await expect(d.locator(".map-row")).toHaveCount(1);
 });
 
-test("areas open beside the map, quick add survives a conflict and Plan opens items", async ({
+test("areas open beside the map, quick add survives a conflict and Issues has what was added", async ({
   page,
   context,
 }) => {
@@ -1718,18 +1737,16 @@ test("areas open beside the map, quick add survives a conflict and Plan opens it
   const d = view(page);
   const press = async (name: string) =>
     both(page).getByRole("button", { name, exact: true }).click();
-  await projectLink(page, "All work");
-  await press("New item");
+  await newTask(page);
   await issue(page).getByLabel("Title", { exact: true }).fill("Filter");
   await issue(page).getByRole("combobox", { name: "Type", exact: true }).selectOption("Epic");
   await press("Save item");
-  await press("New item");
+  await newTask(page);
   await issue(page).getByLabel("Title", { exact: true }).fill("Cutoff knob");
   await issue(page)
     .getByRole("combobox", { name: "Epic", exact: true })
     .selectOption({ label: "Filter" });
   await press("Save item");
-  await projectLink(page, "Overview");
   const area = d.getByRole("button", { name: "Filter", exact: true });
   await area.click();
   await expect(area).toHaveAttribute("aria-pressed", "true");
@@ -1743,7 +1760,6 @@ test("areas open beside the map, quick add survives a conflict and Plan opens it
   await d.getByLabel("Add to Filter").fill("Wire jack");
   await press("Add");
   await expect(d.getByRole("region", { name: "Filter · Planned" })).toContainText("Wire jack");
-  await expect(d.locator(".next-up")).toContainText("Wire jack");
   // Escape clears the area and returns to it; the next Escape goes Back.
   await d.getByRole("button", { name: "Close", exact: true }).focus();
   await page.keyboard.press("Escape");
@@ -1764,20 +1780,20 @@ test("areas open beside the map, quick add survives a conflict and Plan opens it
   await press("Reload work");
   await expect(d.getByRole("alert")).toBeHidden();
   await press("Add");
-  await expect(d.locator(".next-up")).toContainText("Write manual");
-  await projectLink(page, "Plan");
-  const row = d.getByRole("row").filter({ hasText: "Filter" });
-  await expect(row.getByRole("cell").nth(0)).toContainText("Notch mode");
-  await expect(row.getByRole("cell").nth(1)).toContainText("Wire jack");
-  await expect(d.getByRole("row").filter({ hasText: "Other" })).toContainText("Write manual");
-  await expect(d.getByRole("row").filter({ hasText: "Other" })).toContainText("From elsewhere");
-  await row.getByRole("button", { name: "Wire jack" }).click();
-  await expect(d.getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
+  await expect(d.getByLabel("Add to project")).toHaveValue("");
+  // What was planned is in the backlog, and what was an idea is under Ideas.
+  await projectIssues(page);
+  await d.getByRole("combobox", { name: "Type", exact: true }).selectOption({ label: "Ideas" });
+  await expect(issueRow(page, /./)).toHaveCount(2);
+  for (const idea of ["Notch mode", "From elsewhere"])
+    await expect(issueRow(page, idea)).toHaveCount(1);
+  await issuesView(page, "Backlog");
+  await expect(issueRow(page, /./)).toHaveText([/Cutoff knob/, /Wire jack/, /Write manual/]);
+  const pick = d.getByRole("button", { name: "Wire jack", exact: true });
+  await pick.click();
   await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Wire jack");
   await issue(page).getByRole("button", { name: "Close" }).click();
-  await expect(row.getByRole("button", { name: "Wire jack" })).toBeFocused();
-  await row.getByRole("button", { name: "Filter" }).click();
-  await expect(d.getByRole("heading", { name: "Filter" })).toBeFocused();
+  await expect(pick).toBeFocused();
   await page.setViewportSize({ width: 360, height: 740 });
   expect(await d.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
@@ -1796,16 +1812,17 @@ test("issue keys show on work, copy as a branch, search and survive a prefix cha
   await page.getByRole("button", { name: /Studio clock/ }).click();
   const d = view(page);
   await expect(d.locator(".project-bar .prefix")).toHaveText("SC");
-  await projectLink(page, "All work");
-  await click("New item");
+  await projectIssues(page);
+  await newTask(page);
   await issue(page).getByLabel("Title", { exact: true }).fill("Gear train");
   await click("Save item");
   await fold(page, "Details");
-  await expect(d.locator(".ticket").first()).toContainText("SC-1");
+  await expect(issueRow(page, "Gear train")).toContainText("SC-1");
   await expect(issue(page).locator(".panel-head .key")).toHaveText("SC-1");
   await click("Copy branch name");
   await expect(issue(page)).toContainText("Copied sc-1-gear-train");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("sc-1-gear-train");
+  await openProject(page, "Studio clock");
   await projectLink(page, "Details and locations");
   await click("Edit project");
   await page.getByLabel("Key prefix").fill("clk");
@@ -1813,8 +1830,11 @@ test("issue keys show on work, copy as a branch, search and survive a prefix cha
   await expect(d.locator(".project-bar .prefix")).toHaveText("CLK");
   await projectLink(page, "History");
   await expect(d).toContainText("Key prefix · SC → CLK");
-  await projectLink(page, "All work");
-  await expect(d.locator(".ticket").first()).toContainText("CLK-1");
+  await projectIssues(page);
+  await expect(issueRow(page, "Gear train")).toContainText("CLK-1");
+  await openProject(page, "Studio clock");
+  await projectLink(page, "Details and locations");
+  await projectLink(page, "History");
   // Sub-pages replace each other, so Escape returns to the overview, then Projects.
   await page.keyboard.press("Escape");
   await expect(d.getByRole("heading", { level: 1, name: "Studio clock" })).toBeVisible();
@@ -1834,11 +1854,11 @@ test("issue keys show on work, copy as a branch, search and survive a prefix cha
   );
   await page.getByLabel("Key prefix").fill("");
   await click("Create project");
-  await page.getByRole("button", { name: /Spare clock/ }).click();
+  await page.getByRole("button", { name: "Spare clock", exact: true }).click();
   await expect(d.locator(".project-bar .prefix")).toHaveText("SCP");
 });
 
-test("owner accepts or drops what agents report and reorders Next up without changing priority", async ({
+test("owner accepts or drops what agents report and reorders the backlog without changing priority", async ({
   page,
 }) => {
   await page.goto("/");
@@ -1855,7 +1875,13 @@ test("owner accepts or drops what agents report and reorders Next up without cha
   for (const title of ["Cut panel", "Drill jacks", "Paint case"]) await add(title);
   await d.getByRole("radio", { name: "Idea" }).check();
   for (const title of ["Notch mode", "Wavefolder"]) await add(title);
-  const rows = d.locator(".next-up li .next-main > span:first-child");
+  const backlog = async () => {
+    await openProject(page, "Pocket Synth");
+    await projectIssues(page);
+    await issuesView(page, "Backlog");
+  };
+  const rows = d.locator("[data-row] .pick");
+  await backlog();
   await expect(rows).toHaveText(["Cut panel", "Drill jacks", "Paint case"]);
   await d.getByRole("button", { name: "Move Paint case up" }).focus();
   await page.keyboard.press("Enter");
@@ -1874,19 +1900,22 @@ test("owner accepts or drops what agents report and reorders Next up without cha
     localStorage.setItem("hub.demo.v2", JSON.stringify(data));
   });
   await page.reload();
-  await openProject(page, "Pocket Synth");
+  await backlog();
   await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks"]);
+  await openProject(page, "Pocket Synth");
   await expect(d.locator(".review-count")).toHaveText("2 to review");
   await expect(d.locator(".suggestions li").first()).toContainText("Reported by Builder");
   await press("Accept Notch mode");
-  await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks", "Notch mode"]);
   await press("Drop Wavefolder");
   await expect(d.locator(".suggestions")).toHaveCount(0);
   await expect(d.locator(".project-triage").getByRole("status")).toHaveText(
-    /^Dropped PS-\d+\. You'll find it in All work\.$/,
+    /^Dropped PS-\d+\. You can still find it in Issues by its number\.$/,
   );
-  await projectLink(page, "All work");
-  const ticket = d.locator(".ticket").filter({ hasText: "Wavefolder" });
+  await backlog();
+  await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks", "Notch mode"]);
+  await issuesView(page, "List");
+  await everyIssue(page);
+  const ticket = issueRow(page, "Wavefolder");
   await expect(ticket).toContainText("Dropped");
   await ticket.click();
   await expect(issue(page).locator(".suggestion-row")).toContainText("You dropped this.");
@@ -1894,10 +1923,11 @@ test("owner accepts or drops what agents report and reorders Next up without cha
   await expect(ticket).toContainText("In triage");
   await press("Plan it");
   await expect(ticket).not.toContainText("In triage");
-  await d.locator(".ticket").filter({ hasText: "Drill jacks" }).click();
+  await issueRow(page, "Drill jacks").click();
   await expect(issue(page)).toContainText("Normal");
-  await projectLink(page, "Overview");
+  await backlog();
   await expect(rows.last()).toHaveText("Wavefolder");
+  await openProject(page, "Pocket Synth");
   await expect(d.locator(".suggestions")).toHaveCount(0);
 });
 
@@ -1964,11 +1994,10 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
 
   // Items are found by key, and the palette offers no destructive command.
   await synth.click();
-  await projectLink(page, "All work");
-  await view(page).getByRole("button", { name: "New item" }).click();
+  await newTask(page);
   await issue(page).getByLabel("Title", { exact: true }).fill("Gear train");
   await issue(page).getByRole("button", { name: "Save item" }).click();
-  await expect(view(page).locator(".ticket").first()).toContainText("PS-1");
+  await expect(issue(page).locator(".panel-head .key")).toHaveText("PS-1");
   await projectLink(page, "Details and locations");
   await page.keyboard.press("Control+k");
   await expect(input).toBeFocused();
@@ -1999,7 +2028,7 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
   await expect(view(page)).toHaveAccessibleName("Issues");
   await expect(view(page).getByRole("heading", { level: 1, name: "Issues" })).toBeFocused();
   await expect(crumbs).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Back\b/ })).toHaveCount(0);
   await goTo(page, "Projects");
   await synth.click();
   await expect(view(page)).toHaveAccessibleName("Pocket Synth");
@@ -2479,7 +2508,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
 
   await openProject(page, "Pocket Synth");
   const p = page.getByRole("region", { name: "Pocket Synth" });
-  // The session that needs you is in the strip, and its work's chip and In work row agree, both amber.
+  // The session that needs you is in the strip, and its work's chip says so too, in amber.
   await expect(p.getByRole("region", { name: "1 needs you here" })).toContainText(
     "Session PS-2 Sweep agent",
   );
@@ -2487,32 +2516,23 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await expect(sweep).toHaveText([/PS-2.*Filter sweep.*Needs you · permission/]);
   await expect(sweep).toHaveAttribute("data-state", "waiting");
   await expect(sweep.locator("[data-tone=wait]")).toHaveText("Needs you · permission");
-  const held = p.locator(".inwork-row", { hasText: "Filter sweep" });
-  await expect(held).toContainText("Audio");
-  await expect(held).toContainText("Sweep agent (agent)");
-  await expect(held.locator("[data-tone=wait]")).toHaveText("Needs you · permission");
   // A linked session is shown on its work, not again as a loose session.
   await expect(p.getByRole("region", { name: "Sessions" })).toHaveCount(0);
   await page.screenshot({ path: "test-results/harness-project.png" });
-  await held.getByRole("button", { name: /Filter sweep/ }).click();
-  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Filter sweep");
-  await projectLink(page, "All work");
-  // B29: the linked session shows on its card and, read-only, in the inspector.
-  const card = p.locator(".ticket", { hasText: "Filter sweep" });
-  await expect(card.locator(".session-chip.wait")).toHaveText(
-    "Claude Code · Needs you · permission",
-  );
+  await projectIssues(page);
+  // B29: what the linked session asks shows in the list and on its card and, read-only, in the inspector.
+  const card = issueRow(page, "Filter sweep");
+  await expect(card.locator("[data-tone=wait]")).toHaveText("Needs you · permission");
+  await issuesView(page, "Board");
+  await expect(card.locator("[data-tone=wait]")).toHaveText("Needs you · permission");
   await card.click();
+  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Filter sweep");
   const inspector = await fold(page, "Sessions");
   await expect(inspector).toContainText("ps-2-filter-sweep");
   await expect(inspector).toContainText("Because its branch or name contains the item key");
   await expect(inspector).toContainText("Run: npm test");
   await expect(inspector).toContainText("Answer it in VS Code.");
   await expect(inspector.getByRole("link")).toHaveCount(0);
-  await p.getByRole("combobox", { name: "Rows" }).selectOption("holder");
-  await expect(
-    p.locator(".swimlane", { hasText: "Harness sessions" }).locator(".ticket"),
-  ).toHaveText([/Filter sweep/]);
   await page.screenshot({ path: "test-results/harness-work.png" });
 });
 
@@ -3955,36 +3975,14 @@ test("the project page shows what needs you here, its areas, what is in work and
   await expect(detail).toHaveCount(0);
   await expect(map.getByLabel("Add to project")).toBeVisible();
 
-  // In work: agent and owner work with who holds it, tasks, last heard and state.
-  const work = d.getByRole("region", { name: "In work" });
-  await expect(work.locator(".inwork-row")).toHaveText([
-    /SY-2 Filter sweep.*Sound.*Builder \(agent\).*session s1.*No agent tasks.*Heard 10 min ago.*Waiting on you/s,
-    /SY-3 Tune resonance.*Sound.*Builder \(agent\).*session s1.*0 of 1 agent tasks done.*Heard 3 min ago.*Working/s,
-    /SY-7 Paint case.*Other.*Sam.*No agent tasks.*In work/s,
-  ]);
-  // Show agent work is off by default and stays as set for the session.
-  const toggle = work.getByRole("checkbox", { name: "Show agent work" });
-  await expect(toggle).not.toBeChecked();
-  await expect(work.locator(".agent-tasks")).toHaveCount(0);
-  await toggle.check();
-  await expect(
-    work.getByRole("list", { name: "Tasks under Tune resonance" }).locator("li"),
-  ).toHaveText([/SY-10.*Measure.*Agent task · Builder.*In work/]);
-  // Log readings is the owner's own subtask, not an agent task (B59).
-  await expect(work).not.toContainText("Log readings");
-  await d.getByRole("button", { name: "Back", exact: true }).click();
-  await openProject(page, "Synth");
-  await expect(work.getByRole("checkbox", { name: "Show agent work" })).toBeChecked();
-
-  // Up next, Triage and the way to its ideas; then links to the rest of the project.
-  await expect(d.getByRole("region", { name: "Up next" })).toContainText("Pick knobs");
+  // Triage and the way to its ideas; then links to the rest of the project.
   await expect(d.getByRole("region", { name: /Triage/ })).toContainText("Ladder variant");
   const ideas = d.getByRole("button", { name: "See its ideas in the big picture" });
   await expect(ideas).toBeVisible();
   const links = d.getByRole("navigation", { name: "More about this project" });
   await expect(links.getByRole("link")).toHaveText([
     "Docs (0)",
-    "All work (6 open)",
+    "Issues (6 open)",
     "Discussions",
     "History",
     "Details and locations",
@@ -4027,11 +4025,30 @@ test("the project page shows what needs you here, its areas, what is in work and
   const rows = await map.locator(".map-rows").boundingBox();
   const side = await map.locator(".map-detail").boundingBox();
   expect(side?.x).toBe(rows?.x);
-  const next = await d.getByRole("region", { name: "Up next" }).boundingBox();
-  expect((await ideas.boundingBox())?.x).toBeLessThan((next?.x ?? 0) + 20);
+  const areas = await map.boundingBox();
+  expect((await ideas.boundingBox())?.x).toBeLessThan((areas?.x ?? 0) + 20);
   await page.screenshot({ path: "test-results/project-narrow.png", fullPage: true });
   await page.keyboard.press("Escape");
   await expect(projects(page)).toBeVisible();
+
+  // Its issues say who has what, and the agent's own task shows with its switch (B59, B133).
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openProject(page, "Synth");
+  await projectIssues(page);
+  await expect(issueRow(page, "Filter sweep")).toHaveText(/Waiting for you.*Review.*Builder/s);
+  await expect(issueRow(page, "Tune resonance")).toHaveText(/To do.*Builder/s);
+  await expect(issueRow(page, "Paint case")).toHaveText(/Doing.*Sam/s);
+  const toggle = view(page).getByRole("checkbox", { name: "Show agents' own issues" });
+  await expect(toggle).not.toBeChecked();
+  await expect(issueRow(page, "Measure")).toHaveCount(0);
+  await toggle.check();
+  await expect(issueRow(page, "Measure")).toHaveText(/SY-10.*Doing.*Builder/s);
+  // It stays as set, on the way to other pages and back.
+  await openProject(page, "Synth");
+  await goTo(page, "Issues");
+  await expect(toggle).toBeChecked();
+  await issuesView(page, "Backlog");
+  await expect(issueRow(page, "Pick knobs")).toBeVisible();
 });
 
 test("Show agent work reveals agent tasks in every view and changes no count (B59)", async ({
@@ -4066,24 +4083,22 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   const detailTasks = detail.getByRole("list", { name: "Tasks under Tune resonance" });
   await expect(detail.locator(".work-rollup")).toHaveText("0 of 1 agent tasks done");
   await expect(detailTasks.getByRole("listitem")).toHaveText([/SY-4.*Log readings.*To do/s]);
-  const work = d.getByRole("region", { name: "In work" });
-  await expect(work.getByRole("checkbox", { name: "Show agent work" })).not.toBeChecked();
-  await expect(work.locator(".agent-tasks")).toHaveCount(0);
-  await expect(work).toContainText("0 of 1 agent tasks done");
-  const upNext = await d.getByRole("region", { name: "Up next" }).textContent();
   const areas = await map.locator(".section-head").textContent();
+  await expect(d.getByRole("link", { name: "Issues (6 open)" })).toBeVisible();
 
-  // All work on the project: the issue carries the roll-up and its owner subtask shows; the task does not.
-  await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (6 open)" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await expect(d.getByRole("checkbox", { name: "Show agent work" })).not.toBeChecked();
-  const tickets = d.locator(".ticket");
-  await expect(tickets.filter({ hasText: "SY-3 ·" })).toContainText("0 of 1 agent tasks done");
-  await expect(tickets.filter({ hasText: "SY-4 ·" })).toContainText("Log readings");
-  await expect(tickets.filter({ hasText: "Measure" })).toHaveCount(0);
+  // Its issues: the owner's subtask shows, and the agent's task doesn't, in no view.
+  await projectIssues(page);
+  const all = page.getByRole("region", { name: "Issues" });
+  const own = all.getByRole("checkbox", { name: "Show agents' own issues" });
+  await expect(own).not.toBeChecked();
+  await expect(issueRow(page, "SY-4")).toContainText("Log readings");
+  await expect(issueRow(page, "Measure")).toHaveCount(0);
+  await issuesView(page, "Backlog");
+  const next = await issueRow(page, /./).allTextContents();
+  await issuesView(page, "Board");
+  await expect(issueRow(page, "Tune resonance")).toHaveCount(1);
+  await expect(issueRow(page, "Measure")).toHaveCount(0);
+  await issuesView(page, "List");
 
   // The palette finds a hidden task by its exact key only, and opens it marked as Builder's.
   await page.keyboard.press("Control+k");
@@ -4098,17 +4113,19 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   await input.press("Enter");
   await expect(issue(page).locator(".panel-head .key")).toHaveText("SY-10");
   await expect(issue(page).locator(".panel-head")).toContainText("Agent task · Builder");
-  await expect(tickets.filter({ hasText: "Measure" })).toHaveCount(0);
+  await expect(issueRow(page, "Measure")).toHaveCount(0);
 
   // The cross-project list: the same.
   await page.keyboard.press("Control+k");
   await input.fill("all work");
   await input.press("Enter");
-  const all = page.getByRole("region", { name: "Issues" });
-  const rows = all.locator("tbody tr");
-  await expect(all.locator("th").first()).toHaveText("Work item · 10");
-  await expect(rows.filter({ hasText: "SY-3 ·" })).toContainText("0 of 1 agent tasks done");
-  await expect(rows.filter({ hasText: "Measure" })).toHaveCount(0);
+  // Of every project again: the link on the project's page had chosen it.
+  await choose(page, "Synth");
+  await everyIssue(page);
+  const many = await issueRow(page, /./).count();
+  const size = all.locator(".issues-size");
+  await expect(size).toHaveText(`${many} issues`);
+  await expect(issueRow(page, "Measure")).toHaveCount(0);
 
   // On Builder's page the task stays under the issue.
   await goTo(page, "Agents");
@@ -4117,7 +4134,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   const listed = await agents(page).allTextContents();
 
   // On: the task shows itself there, with who does it. The list stays as it was.
-  const toggle = works.getByRole("checkbox", { name: "Show agent work" });
+  const toggle = works.getByRole("checkbox", { name: "Show agents' own issues" });
   await toggle.check();
   await expect(
     works.getByRole("list", { name: "Agent tasks of SY-3" }).getByRole("listitem"),
@@ -4150,27 +4167,24 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   await expect(home).toHaveAccessibleName(needYou(3));
   expect(await synthCard.textContent()).toBe(before);
   await openProject(page, "Synth");
-  await expect(work.getByRole("checkbox", { name: "Show agent work" })).toBeChecked();
-  await expect(
-    work.getByRole("list", { name: "Tasks under Tune resonance" }).getByRole("listitem"),
-  ).toHaveText([/SY-10.*Measure.*Agent task · Builder.*In work/s]);
   await map.getByRole("button", { name: /Tune resonance/ }).click();
   await expect(detail.locator(".work-rollup")).toHaveText("0 of 1 agent tasks done");
   await expect(detailTasks.getByRole("listitem")).toHaveText([
     /SY-4.*Log readings.*To do/s,
     /SY-10.*Measure.*Agent task · Builder.*In work/s,
   ]);
-  expect(await d.getByRole("region", { name: "Up next" }).textContent()).toBe(upNext);
   expect(await map.locator(".section-head").textContent()).toBe(areas);
-  await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (6 open)" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await expect(d.getByRole("checkbox", { name: "Show agent work" })).toBeChecked();
-  await expect(tickets.filter({ hasText: "Measure" })).toContainText("Agent task · Builder");
-  await d.getByRole("button", { name: "Hierarchy", exact: true }).click();
-  await expect(tickets.filter({ hasText: "Measure" })).toHaveCount(1);
+  await expect(d.getByRole("link", { name: "Issues (6 open)" })).toBeVisible();
+  // In the list it stands right under the issue it belongs to, and the count says that it is there.
+  await projectIssues(page, true);
+  await expect(own).toBeChecked();
+  await expect(size).toHaveText(`${many + 1} issues, 1 of them agents' own`);
+  const keys = await issueRow(page, /./).locator(".key").allTextContents();
+  expect(keys[keys.indexOf("SY-10") - 1]).toBe("SY-3");
+  await issuesView(page, "Backlog");
+  expect(await issueRow(page, /./).allTextContents()).toEqual(next);
+  await issuesView(page, "Board");
+  await expect(issueRow(page, "Measure")).toHaveCount(1);
   await page.keyboard.press("Control+k");
   await input.fill("measure");
   await expect(palette.getByRole("option", { name: /SY-10 Measure/ })).toHaveCount(1);
@@ -4191,7 +4205,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   });
   await input.press("Escape");
   await expect(palette).toHaveCount(0);
-  await expect(d.getByRole("button", { name: "Hierarchy", exact: true })).toBeFocused();
+  await expect(d.getByRole("button", { name: "Board", exact: true })).toBeFocused();
   await page.keyboard.press("Control+k");
   await expect(input).toBeFocused();
   await page.evaluate(() => {
@@ -4203,17 +4217,19 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   await expect(input).toBeFocused();
   await input.fill("all work");
   await input.press("Enter");
-  await expect(all.locator("th").first()).toHaveText("Work item · 11");
-  await expect(rows.filter({ hasText: "Measure" })).toContainText(
-    "SY-10 · Subtask · Agent task · Builder",
-  );
+  await issuesView(page, "List");
+  await expect(size).toHaveText(`${many + 1} issues, 1 of them agents' own`);
+  await expect(issueRow(page, "Measure")).toHaveText(/SY-10.*Doing.*Builder/s);
   await page.screenshot({ path: "test-results/agent-work.png", fullPage: true });
 
   // One column at 360 pixels, with the tasks shown.
   await page.setViewportSize({ width: 360, height: 740 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
-  await openProject(page, "Synth");
-  await expect(work.locator(".agent-tasks")).toBeVisible();
+  await issuesView(page, "Board");
+  await view(page)
+    .getByRole("button", { name: /^Doing/ })
+    .click();
+  await expect(issueRow(page, "Measure")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await page.screenshot({ path: "test-results/agent-work-narrow.png", fullPage: true });
 });
@@ -4255,22 +4271,22 @@ test("an agent task in review waits on nobody, and a long roll-up wraps at 360 p
   await expect(home).toHaveAccessibleName(needYou(3));
   await openProject(page, "Synth");
   const d = view(page);
-  const work = d.getByRole("region", { name: "In work" });
-  await expect(work).toContainText("2 of 12 agent tasks done, 3 blocked");
-  await work.getByRole("checkbox", { name: "Show agent work" }).check();
-  const tasks = work.getByRole("list", { name: "Tasks under Tune resonance" });
-  await expect(tasks.getByRole("listitem").filter({ hasText: "Calibrate" })).toContainText(
-    "In review",
-  );
-  await expect(tasks.locator("[data-tone=wait]")).toHaveCount(0);
+  await projectIssues(page);
+  const own = d.getByRole("checkbox", { name: "Show agents' own issues" });
+  await own.check();
+  await expect(issueRow(page, "Calibrate")).toHaveText(/Review/);
+  await expect(issueRow(page, "Calibrate").locator("[data-tone=wait]")).toHaveCount(0);
+  await openProject(page, "Synth");
   const map = d.getByRole("region", { name: "Areas" });
   await map.getByRole("button", { name: /Tune resonance/ }).click();
   const detail = map.getByRole("region", { name: "SY-3 Tune resonance" });
+  await expect(detail.locator(".work-rollup")).toHaveText("2 of 12 agent tasks done, 3 blocked");
   await expect(
     detail.getByRole("listitem").filter({ hasText: "Calibrate" }).locator(".tile-status"),
   ).toHaveText("In review");
   await expect(detail.locator("ul [data-tone=wait]")).toHaveCount(0);
-  await work.getByRole("checkbox", { name: "Show agent work" }).uncheck();
+  await goTo(page, "Issues");
+  await own.uncheck();
 
   // Builder's page at 360 pixels: the roll-up under the issue wraps inside the page.
   await goTo(page, "Agents");
@@ -4284,7 +4300,7 @@ test("an agent task in review waits on nobody, and a long roll-up wraps at 360 p
   await page.screenshot({ path: "test-results/agent-narrow.png", fullPage: true });
 });
 
-test("an agent's review isn't counted for the owner and shows quietly on Agents and in In work (B58)", async ({
+test("an agent's review isn't counted for the owner and shows quietly on Agents and in Issues (B58)", async ({
   page,
 }) => {
   const at = new Date(2026, 2, 14, 12);
@@ -4354,28 +4370,25 @@ test("an agent's review isn't counted for the owner and shows quietly on Agents 
   await expect(review).not.toHaveAttribute("data-tone", "wait");
   await expect(review).not.toHaveCSS("color", amber);
 
-  // The project page: not in the strip, and In work says who reviews it, without amber.
+  // The project page: not in the strip, and its chip says who reviews it, without amber.
   await openProject(page, "Synth");
   const d = view(page);
   const strip = d.getByRole("region", { name: "3 need you here" });
   await expect(strip).not.toContainText("Pick knobs");
-  const work = d.getByRole("region", { name: "In work" });
-  const held = work.locator(".inwork-row", { hasText: "Pick knobs" });
-  await expect(held).toHaveText(/SY-6 Pick knobs.*Builder \(agent\).*In review by Coordinator/s);
-  await expect(held.locator("[data-tone=wait]")).toHaveCount(0);
   const map = d.getByRole("region", { name: "Areas" });
   const chip = map.getByRole("button", { name: /Pick knobs/ });
   await expect(chip).toContainText("In review by Coordinator");
   await expect(chip.locator("[data-tone=wait]")).toHaveCount(0);
 
-  // Builder's own task under review stays hidden until Show agent work is on.
-  await expect(work).not.toContainText("Calibrate");
-  await work.getByRole("checkbox", { name: "Show agent work" }).check();
-  const tasks = work.getByRole("list", { name: "Tasks under Tune resonance" });
-  await expect(tasks.getByRole("listitem").filter({ hasText: "Calibrate" })).toContainText(
-    "In review by Coordinator",
-  );
-  await expect(tasks.locator("[data-tone=wait]")).toHaveCount(0);
+  // In the list it is in review, and Builder's own task only shows with its switch.
+  await projectIssues(page);
+  await expect(issueRow(page, "Pick knobs")).toHaveText(/Review.*Builder/s);
+  await expect(issueRow(page, "Pick knobs").locator("[data-tone=wait]")).toHaveCount(0);
+  await expect(issueRow(page, "Calibrate")).toHaveCount(0);
+  const own = d.getByRole("checkbox", { name: "Show agents' own issues" });
+  await own.check();
+  await expect(issueRow(page, "Calibrate")).toHaveText(/Review/);
+  await expect(issueRow(page, "Calibrate").locator("[data-tone=wait]")).toHaveCount(0);
   await expect(home).toHaveAccessibleName(needYou(3));
 
   // Amber marks only what waits on a person.
@@ -4393,7 +4406,7 @@ test("an agent's review isn't counted for the owner and shows quietly on Agents 
   expect(strays).toEqual([]);
 
   // A long review line wraps on Agents at 360 pixels.
-  await work.getByRole("checkbox", { name: "Show agent work" }).uncheck();
+  await own.uncheck();
   await page.setViewportSize({ width: 360, height: 740 });
   await goTo(page, "Agents");
   await expect(opened(page)).toHaveText("Builder");

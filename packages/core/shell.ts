@@ -13,9 +13,9 @@ import { agentTasks, takenIn } from "./tiers";
 import { workspace } from "./work";
 
 /**
- * The owner's issues and subtasks that are not Done: the All work count (B58).
+ * The owner's issues and subtasks that are not Done, as a project counts them (B58).
  * What waits in triage, is parked or was put away is not open work (B64), and
- * agent tasks never count, whatever Show agent work says (B59).
+ * agents' own issues never count, whether or not they show (B59).
  */
 export function openWork(p: Project) {
   const agent = agentTasks(p);

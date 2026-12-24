@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { project } from "../packages/contracts";
+import { defaults } from "../packages/contracts/preferences";
 import type { Item, WorkInput } from "../packages/contracts/work";
 import { details } from "../packages/core";
 import { comesNext } from "../packages/core/agentsPage";
@@ -12,6 +13,7 @@ import { closingHandoff } from "../packages/core/closing";
 import { contextPages } from "../packages/core/context";
 import { queueFor, readyToDispatch } from "../packages/core/control";
 import { bucket, focus } from "../packages/core/focus";
+import { firstSort, issueList, noFilters } from "../packages/core/issuesPage";
 import { areaChoices, itemLine } from "../packages/core/levelPage";
 import { checkComes, levelSays, levelWords, planOn } from "../packages/core/levels";
 import { needsYou, projectLines } from "../packages/core/now";
@@ -26,7 +28,7 @@ import { sessionBoard } from "../packages/core/sessionBoard";
 import { openWork, paletteSearch } from "../packages/core/shell";
 import { portfolioRow } from "../packages/core/table";
 import { takenIn, waitsInTriage } from "../packages/core/tiers";
-import { triageRows } from "../packages/core/triagePage";
+import { awayWords, triageRows } from "../packages/core/triagePage";
 import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { crewRow } from "./fixtures/crew";
@@ -132,7 +134,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
     parked: "ideas",
   });
 
-  // Counts: All work, Portfolio, the areas, the bar and the line on Now.
+  // Counts: open issues, Portfolio, the areas, the bar and the line on Now.
   expect(openWork(p)).toBe(2);
   expect(row).toMatchObject({ open: 2, waiting: 0, next: { text: "Knob none" } });
   expect(audio?.counts).toEqual({ ideas: 2, planned: 2, inWork: 0, done: 0 });
@@ -506,26 +508,42 @@ test("only an epic that was taken in is an area to set how much is checked, or a
   ).toEqual(planned);
 });
 
-test("a card in All work says what is in triage, parked or dropped (B64)", async () => {
+test("the list of issues says what is new, kept for later or dropped (B64, B133)", async () => {
   // The page reads the window as it loads.
   vi.stubGlobal("location", { protocol: "file:" });
   vi.stubGlobal("window", {});
-  const { Workspace } = await import("../apps/web/Workspace");
+  const { IssueList } = await import("../apps/web/IssueList");
   const b = bench();
   const ids = five(b, (title) => issue(title));
   sort(b, ids);
-  const props = { project: b.state.p, update: () => {}, initial: "Work" } as const;
-  const cards = renderToStaticMarkup(createElement(Workspace, props)).split('class="ticket"');
-  const says = (s: State) => {
-    const card = cards.find((one) => one.includes(`Knob ${s}`)) ?? "";
-    return /<em>([^<]+)/.exec(card)?.[1];
+  const { p } = b.state;
+  const list = issueList(
+    {
+      ...{ projects: [p], choice: new Set<string>(), steps: false, today: "2026-01-01" },
+      filters: { ...noFilters, type: "all", status: "any" },
+      stages: defaults().stages,
+      priorities: defaults().priorities,
+    },
+    firstSort,
+  );
+  const props = {
+    ...{ rows: list.rows, most: 50, sort: firstSort, now: now.getTime(), today: "2026-01-01" },
+    ...{ more: () => {}, setSort: () => {}, isOpen: () => false, open: () => {} },
+    asks: new Map(),
   };
+  const rows = renderToStaticMarkup(createElement(IssueList, props)).split("<tr").slice(2);
+  const says = (s: State) => {
+    const row = rows.find((one) => one.includes(`Knob ${s}`)) ?? "";
+    return /class="issue-state"[^>]*>([^<]+)/.exec(row)?.[1];
+  };
+  const away = (s: State) => awayWords(workspace(p).items.get(ids[s]) as Item);
   expect(Object.fromEntries(states.map((s) => [s, says(s)]))).toEqual({
-    none: undefined,
-    open: "In triage",
-    accepted: undefined,
+    none: "To do",
+    open: away("open"),
+    accepted: "To do",
     dismissed: "Dropped",
-    parked: "Parked",
+    parked: away("parked"),
   });
-  expect(cards).toHaveLength(6);
+  expect(new Set(states.map(says)).size).toBe(4);
+  expect(rows).toHaveLength(5);
 });

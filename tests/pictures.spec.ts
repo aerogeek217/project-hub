@@ -6,7 +6,7 @@ import type { KeepProblem, PictureProblem, ShownPicture } from "../packages/cont
 import type { PullsResult } from "../packages/contracts/pulls";
 import type { WorkInput } from "../packages/contracts/work";
 import { folded, openRow, pane, rows, title, worthALook } from "./fixtures/inbox";
-import { fold, goTo, issue, openProject, projectLink, view } from "./fixtures/nav";
+import { fold, goTo, issue, issueRow, openProject, projectIssues } from "./fixtures/nav";
 
 /* An agent's pictures beside its questions and checks (B61): the demo's two, or a stubbed desktop
    that answers as a test says. Synthetic projects, and pictures drawn in the page. */
@@ -1311,8 +1311,8 @@ test("an agent's review shows them too, and an item's panel reads them once unfo
   done.one.act({ type: "return", id: done.id, note, request: done.request } as WorkInput, -50);
   await openDesktop(page, [done.one.p], [twoPages[0] as Sent, { problem: "gone" }]);
   await openProject(page, "Synth");
-  await projectLink(page, "All work");
-  await view(page).locator(".ticket", { hasText: "Settings page" }).click();
+  await projectIssues(page);
+  await issueRow(page, "Settings page").click();
   const panel = issue(page);
   await fold(page, "Requests and checks");
   const shut = panel.getByText("Pictures (2)");

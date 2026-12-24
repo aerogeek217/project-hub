@@ -9,16 +9,26 @@ import { age, ago } from "./time";
 import "./running.css";
 
 /**
- * What a coordinator changed about the owner's plans, under Up next (B115, ADR 0065): one quiet
+ * What a coordinator changed about the owner's plans, in the backlog (B115, ADR 0065): one quiet
  * line that opens the list, with why, and a button that puts each change back. Without a
- * coordinator there is nothing here.
+ * coordinator there is nothing here. `latest` is the project as it is now, which can be further on
+ * than what the owner reads: a change goes back only as it stands there.
  */
-export function Groomed({ project, work }: { project: Project; work: Act }) {
+export function Groomed({
+  project,
+  latest,
+  work,
+}: {
+  project: Project;
+  latest: Project;
+  work: Act;
+}) {
   const { lanes, priorities } = useContext(Config);
-  const rows = useMemo(() => {
+  const rowsOf = (p: Project) => {
     const names = new Map([...lanes, ...priorities].map((r) => [r.id, r.name]));
-    return groomedRows(project, Date.now(), (id) => names.get(id) ?? id);
-  }, [project, lanes, priorities]);
+    return groomedRows(p, Date.now(), (id) => names.get(id) ?? id);
+  };
+  const rows = useMemo(() => rowsOf(project), [project, lanes, priorities]);
   if (!rows.length) return null;
   const today = localDay(new Date());
   const now = Date.now();
@@ -31,7 +41,7 @@ export function Groomed({ project, work }: { project: Project; work: Act }) {
     <details className="groomed">
       <summary>
         <bdi>{names.length === 1 ? names[0] : `${names.length} agents`}</bdi> changed {items}{" "}
-        {items === 1 ? "item" : "items"} {when}
+        {items === 1 ? "issue" : "issues"} {when}
       </summary>
       <ul>
         {rows.map((row) => (
@@ -50,7 +60,11 @@ export function Groomed({ project, work }: { project: Project; work: Act }) {
                 disabled={work.busy}
                 aria-label={`Put back ${row.key}: ${row.says}`}
                 onClick={firstClick(() => {
-                  if (row.back) void work.act(row.back);
+                  const now = rowsOf(latest).find(
+                    ({ revision, says }) => revision === row.revision && says === row.says,
+                  );
+                  if (now?.back) void work.act(now.back);
+                  else work.fail("Somebody has changed this since, so it stays as it is.");
                 })}
               >
                 Put back

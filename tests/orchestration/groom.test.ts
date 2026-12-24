@@ -199,7 +199,7 @@ test("a move is kept as an order and a comment that says why, by that agent (B11
     agent: "Coordinator",
     key: "PS-2",
     title: "Second",
-    says: "Moved to the top of Up next.",
+    says: "Moved to the top of the backlog.",
     note: "The demo needs it",
   });
   // Put back, it is as it was, and the row has nothing more to put back.

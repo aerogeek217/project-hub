@@ -10,6 +10,7 @@ import {
 import type { Project } from "../../packages/contracts";
 import { barWords } from "../../packages/core/backlog";
 import { type Choice, leftOutWords, nothingMore } from "../../packages/core/choice";
+import type { SessionHold } from "../../packages/core/harness";
 import {
   anyIssue,
   boardType,
@@ -22,6 +23,7 @@ import {
   type Sort,
 } from "../../packages/core/issuesPage";
 import {
+  asksOf,
   type Drawn,
   drawnNext,
   type IssuesFrom,
@@ -33,7 +35,7 @@ import {
 } from "../../packages/core/issuesView";
 import { localDay } from "../../packages/core/work";
 import { load } from "./catalog";
-import { IssueBacklog } from "./IssueBacklog";
+import { IssueBacklog, nothingNext } from "./IssueBacklog";
 import { boardStep, IssueBoard } from "./IssueBoard";
 import { IssueFilters } from "./IssueFilters";
 import { IssueList, listStep } from "./IssueList";
@@ -99,6 +101,8 @@ type Props = {
   showAgentWork: (shown: boolean) => void;
   moves: IssueMoves;
   update: (p: Project) => void;
+  /** Agents' sessions by project, for what they ask of the owner. */
+  holds: ReadonlyMap<string, readonly SessionHold[]>;
   now: number;
   crumbs: ReactNode;
 };
@@ -156,6 +160,7 @@ function Views({
   showAgentWork,
   moves,
   update,
+  holds,
   now,
   crumbs,
 }: Props & { tab: Exclude<IssuesView, "picture">; failed: ReactNode }) {
@@ -170,9 +175,13 @@ function Views({
       whole.has(project) ? Number.POSITIVE_INFINITY : several ? backlogFew : backlogMost,
     [whole],
   );
+  // Sessions are read every few seconds, and what they ask is mostly the same.
+  const said = JSON.stringify(asksOf(holds));
+  const asks = useMemo(() => new Map<string, string>(JSON.parse(said)), [said]);
   const latest = useMemo(() => {
     const from: IssuesFrom = {
       ...{ tab, projects, choice, filters, sort, steps, shown, today, now, doing, placing, most },
+      asks,
       prefs: { stages, priorities, statuses },
     };
     return { from, view: issuesView(from) };
@@ -189,20 +198,22 @@ function Views({
     doing,
     placing,
     most,
+    asks,
     stages,
     priorities,
     statuses,
   ]);
   /** Only what is drawn, since nothing further down can move what the owner reads. */
   const depth = tab === "board" ? Math.max(boardStep, ...cards.values()) : rows;
-  const seen = (one: IssuesShown) =>
-    seenOfIssues(one, {
+  const seen = ({ view, from }: { view: IssuesShown; from: IssuesFrom }) =>
+    seenOfIssues(view, {
       rows: depth,
+      asks: from.asks,
       words: (row) => barWords(row, { standard: review, now })?.text,
     });
   const { value, newer, reads, show, within } = useStill(latest, {
     own: (had, next) => issuesAtOnce(had.from, next.from),
-    same: (had, next) => seen(had.view) === seen(next.view),
+    same: (had, next) => seen(had) === seen(next),
     busy: !!held,
     also: ".issue-panel",
   });
@@ -217,6 +228,7 @@ function Views({
   useRows(box);
 
   const { view } = value;
+  const drawnAsks = value.from.asks;
   const list = view.tab === "list" ? view.list : undefined;
   const board = view.tab === "board" ? view.board : undefined;
   const backlog = view.tab === "backlog" ? view.backlog : undefined;
@@ -310,6 +322,7 @@ function Views({
             setSort={state.setSort}
             now={now}
             today={today}
+            asks={drawnAsks}
             {...opens}
           />
         ) : (
@@ -333,6 +346,7 @@ function Views({
           toOlder={(status) => toList({ status })}
           toFresh={() => toList({ type: "bug", status: "triage" })}
           today={today}
+          asks={drawnAsks}
           {...opens}
         />
       )}
@@ -352,11 +366,7 @@ function Views({
             {...opens}
           />
         ) : (
-          <p className="issue-none">
-            {projects.length
-              ? "There's nothing to take next. Use New issue at the top to plan something."
-              : noneWords(0, false)}
-          </p>
+          <p className="issue-none">{projects.length ? nothingNext : noneWords(0, false)}</p>
         ))}
     </section>
   );

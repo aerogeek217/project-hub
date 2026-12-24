@@ -1,6 +1,7 @@
 import type { Preferences } from "../contracts/preferences";
 import { type Backlog, type BacklogInput, backlogOf } from "./backlog";
 import { nothingLeft } from "./choice";
+import type { SessionHold } from "./harness";
 import { type Board, type BoardInput, issueBoard } from "./issuesBoard";
 import {
   type Filters,
@@ -13,6 +14,7 @@ import {
   settled,
   whoWords,
 } from "./issuesPage";
+import { pictureId } from "./picture";
 import { ownerWrote, sameChoice } from "./pictureView";
 
 /*
@@ -28,11 +30,21 @@ export type IssuesFrom = Omit<BoardInput, "stages" | "priorities"> &
     /** Orders of the backlog that Hub is still saving, by project. */
     placing: ReadonlyMap<string, readonly string[]>;
     prefs: Pick<Preferences, "stages" | "priorities" | "statuses">;
+    /** What an agent's session asks of the owner about an issue, by row. */
+    asks: ReadonlyMap<string, string>;
   };
 export type IssuesView =
   | { tab: "list"; list: IssueList }
   | { tab: "board"; board: Board }
   | { tab: "backlog"; backlog: Backlog };
+
+/** What the linked sessions wait for the owner with, by the row each belongs to (B29). */
+export const asksOf = (holds: ReadonlyMap<string, readonly SessionHold[]>) =>
+  [...holds].flatMap(([project, sessions]) =>
+    sessions.flatMap(({ needsYou, itemId, text }): [string, string][] =>
+      needsYou && itemId ? [[pictureId({ id: project }, itemId), text]] : [],
+    ),
+  );
 
 export function issuesView(from: IssuesFrom): IssuesView {
   const { tab, prefs, placing, sort } = from;
@@ -113,15 +125,24 @@ const rowSeen = (row: IssueRow) => [
 /** All that can be seen of a view, so that two that look the same are the same text. */
 export function seenOfIssues(
   view: IssuesView,
-  { rows, words }: { rows: number; words?: (row: IssueRow) => string | undefined },
+  {
+    rows,
+    words,
+    asks,
+  }: {
+    rows: number;
+    words?: (row: IssueRow) => string | undefined;
+    asks?: IssuesFrom["asks"];
+  },
 ) {
+  const seen = (row: IssueRow) => [...rowSeen(row), asks?.get(row.id)];
   const { others, none } = leftOf(view);
   if (view.tab === "list") {
     const { list } = view;
     const shown = list.rows.slice(0, rows);
     return JSON.stringify([
       [others, none, list.count, list.steps, list.asked?.text],
-      shown.map((row) => [...rowSeen(row), row.changed]),
+      shown.map((row) => [...seen(row), row.changed]),
     ]);
   }
   if (view.tab === "board")
@@ -131,7 +152,7 @@ export function seenOfIssues(
         id,
         older,
         cards.length,
-        cards.slice(0, rows).map(rowSeen),
+        cards.slice(0, rows).map(seen),
       ]),
     ]);
   return JSON.stringify([

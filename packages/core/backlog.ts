@@ -5,7 +5,7 @@ import type { Made } from "./becomes";
 import type { Choice } from "./choice";
 import { fieldsOf } from "./control";
 import { awaitingDecision, bucket, counted } from "./focus";
-import { orderWith } from "./groom";
+import { groomedRows, orderWith } from "./groom";
 import { owner } from "./issuePanel";
 import { type IssueRow, issueRows, waitsForText } from "./issuesPage";
 import { planWaits } from "./levels";
@@ -40,6 +40,7 @@ export type BacklogInput = {
   doing: ReadonlyMap<string, readonly string[]>;
   /** How many rows of a project show, where the owner asked for more. */
   most: (project: string, several: boolean) => number;
+  now: number;
 };
 export type Backlog = { groups: BacklogGroup[]; count: number; others: number };
 
@@ -59,7 +60,7 @@ export function backlogIds(
   return [...first, ...ids.filter((id) => !placed.has(id))];
 }
 export function backlogOf(input: BacklogInput): Backlog {
-  const { projects, choice, priorities, statuses, doing, most } = input;
+  const { projects, choice, priorities, statuses, doing, most, now } = input;
   const rank = rankBy(priorities);
   const chosen = byPriority(projects, rank).filter((p) => !choice.size || choice.has(p.id));
   const inactive = inactiveStatuses(statuses);
@@ -78,7 +79,9 @@ export function backlogOf(input: BacklogInput): Backlog {
         i.lane !== "Now" &&
         i.lane !== "Next",
     );
-    if (!ids.length && !later.length) return [];
+    // One project says that it has nothing, and among several one shows for what an agent changed.
+    const empty = !ids.length && !later.length;
+    if (empty && chosen.length > 1 && !groomedRows(project, now).length) return [];
     const still = inactive.has(project.status)
       ? `Agents don't take anything from here while the project is ${display([...statuses], project.status).toLowerCase()}.`
       : undefined;
@@ -98,7 +101,10 @@ export function backlogOf(input: BacklogInput): Backlog {
   return { groups, others, count: groups.reduce((sum, { ids }) => sum + ids.length, 0) };
 }
 
-/** Why one of them can't be taken yet, in a few words, or undefined when it can. */
+/**
+ * Why one of them can't be taken yet, in a few words, or undefined when it can. When it waits for
+ * the owner nothing else is said, since nobody goes on before they answered.
+ */
 export function barWords(
   row: IssueRow,
   { standard, now }: { standard: ReviewSetting | undefined; now: number },
@@ -130,12 +136,15 @@ export function barWords(
           : { text: "Needs a plan first" };
     }
   };
-  const [first, ...more] = barsOn(p, item, { now, ...(standard ? { standard } : {}) }).map(say);
+  const bars = barsOn(p, item, { now, ...(standard ? { standard } : {}) }).map(say);
+  const [first, ...more] = bars;
   if (!first) return undefined;
+  const asks = bars.find(({ wait }) => wait);
+  if (asks) return asks;
   const rest = more.map(({ text }) =>
     /^[A-Z][a-z]/.test(text) ? text[0]?.toLowerCase() + text.slice(1) : text,
   );
-  return { ...first, text: [first.text, ...rest].join(", ") };
+  return { text: [first.text, ...rest].join(", ") };
 }
 
 /** The order with one of them put before another, or at the end. */

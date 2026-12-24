@@ -62,23 +62,41 @@ export const projectLinks = (page: Page) =>
 type ProjectLink =
   | "Overview"
   | "Docs"
-  | "All work"
+  | "Issues"
   | "Discussions"
   | "History"
   | "Details and locations"
-  | "Plan"
   | "Tools & runs"
   | "Release notes";
 /** Opens a page of the open project. */
 export async function projectLink(page: Page, name: ProjectLink) {
   const links = projectLinks(page);
-  if (name === "Plan" || name === "Tools & runs" || name === "Release notes") {
+  if (name === "Tools & runs" || name === "Release notes") {
     const rest = links.locator("details.project-more");
     if (!(await rest.evaluate((d) => (d as HTMLDetailsElement).open)))
       await rest.locator("summary").click();
   }
   await links.getByRole("link", { name: new RegExp(`^${name}( \\(\\d+( open)?\\))?$`) }).click();
 }
+
+/**
+ * The issues of the open project as a list, by the link on its page (B133). With `all` it has what
+ * is done, kept for later or dropped as well.
+ */
+export async function projectIssues(page: Page, all = false) {
+  await projectLink(page, "Issues");
+  await issuesView(page, "List");
+  if (all) await everyIssue(page);
+}
+/** Takes every filter off the list, those that are there at first included. */
+export async function everyIssue(page: Page) {
+  const filter = (name: string) => view(page).getByRole("combobox", { name, exact: true });
+  await filter("Type").selectOption({ label: "Everything" });
+  await filter("Status").selectOption({ label: "Every status" });
+}
+/** An issue in the list, on the board or in the backlog, by some of its words. */
+export const issueRow = (page: Page, words: string | RegExp) =>
+  view(page).locator("[data-row]").filter({ hasText: words });
 
 /** The panel with one issue, or with the form for a new one, beside any page (B127). */
 export const issue = (page: Page) => page.locator(".issue-panel");

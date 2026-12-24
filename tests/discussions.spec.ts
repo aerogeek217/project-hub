@@ -1,5 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
-import { fold, issue, openProject, projectLink, projectLinks, view } from "./fixtures/nav";
+import {
+  fold,
+  issue,
+  issueRow,
+  openProject,
+  projectIssues,
+  projectLinks,
+  view,
+} from "./fixtures/nav";
 
 /* Discussions in a project (PH-12), in the browser demo with synthetic data. */
 const visit = (page: Page, name: string) => projectLinks(page).getByRole("link", { name }).click();
@@ -166,8 +174,8 @@ test("a follow-up is made once and leads back to its discussion (PH-12)", async 
   await expect(issue(page)).toHaveCount(0);
   await expect(thread(page, subject)).toBeVisible();
   // From another page it leads there too, and Back returns to the item as it was.
-  await projectLink(page, "All work");
-  await view(page).locator(".ticket", { hasText: "Publish airspeed" }).click();
+  await projectIssues(page);
+  await issueRow(page, "Publish airspeed").click();
   await fold(page, "Discussions");
   await from.getByRole("button", { name: subject }).click();
   await expect(issue(page)).toHaveCount(0);
@@ -210,8 +218,8 @@ test("a save that could not be confirmed is sent again without a second copy (PH
   await form.getByRole("button", { name: "Create item" }).click();
   await expect(form).toHaveCount(0);
   await expect(t.getByRole("region", { name: "Linked work" }).getByRole("listitem")).toHaveCount(1);
-  await projectLinks(page).getByRole("link", { name: "All work (1 open)" }).click();
-  await expect(view(page).locator(".ticket")).toHaveCount(1);
+  await projectLinks(page).getByRole("link", { name: "Issues (1 open)" }).click();
+  await expect(issueRow(page, /./)).toHaveCount(1);
 });
 
 test("search, filters and a message link find a message again (PH-12)", async ({ page }) => {

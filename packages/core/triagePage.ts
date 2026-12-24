@@ -5,14 +5,14 @@ import type { Image } from "../contracts/requests";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { alike } from "./alike";
 import { landed } from "./blockers";
-import { forNextUp, nextUpLimit } from "./focus";
+import { forNextUp } from "./focus";
 import { picturesOn, pictureWords } from "./images";
 import { itemKeys } from "./keys";
 import { agentName, listed, quoted } from "./requests";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
-import { agentTasks, perProject, sortedByHub, takenIn, waitsInTriage } from "./tiers";
+import { perProject, sortedByHub, takenIn, waitsInTriage } from "./tiers";
 import {
   type Advice,
   byAgent,
@@ -896,12 +896,9 @@ export async function backEntry(
 /** What is said once several answers were taken back, with why the others weren't. */
 export const undoneWords = (back: number, of: number, left: readonly string[]) =>
   [`${back} of ${of} are back in triage.`, ...some(left, "aren't.")].join(" ");
-/** Whether Up next shows it for certain: it can stand there, and no more stand there than fit. */
-function inNextUp(p: Project, item: Item) {
-  const tasks = agentTasks(p);
-  const all = [...workspace(p).items.values()].filter((i) => forNextUp(i) && !tasks.has(i.id));
-  return all.length <= nextUpLimit && all.includes(item);
-}
+/** What became of one that was dropped, and how the owner still gets to it. */
+export const droppedWords = (name: string) =>
+  `Dropped ${name}. You can still find it in Issues by its number.`;
 /** What an answer did, and where the entry is now. */
 function answeredText(p: Project, id: string, { outcome, into, under, kind }: TriageCall) {
   const name = nameOf(p, id);
@@ -912,12 +909,12 @@ function answeredText(p: Project, id: string, { outcome, into, under, kind }: Tr
       : `${name} is back in triage.`;
   if (outcome === "merge" && into) return `Merged ${name} into ${nameOf(p, into)}.`;
   if (outcome === "park") return `Kept ${name} for later. You'll find it under Ideas.`;
-  if (outcome === "drop") return `Dropped ${name}. You'll find it in All work.`;
+  if (outcome === "drop") return droppedWords(name);
   if (kind === "Epic")
     return `Accepted. ${name} is an epic now${under ? `, under ${nameOf(p, under)}` : ""}.`;
   if (under) return `Accepted. ${name} is under ${nameOf(p, under)} now.`;
   if (item?.stage !== "To do") return `Accepted ${name}.`;
-  return `Accepted. ${name} is ${inNextUp(p, item) ? "in Up next" : "planned now"}.`;
+  return `Accepted. ${name} is ${forNextUp(item) ? "in the backlog" : "planned now"}.`;
 }
 function stuckAfter(
   p: Project,
