@@ -76,7 +76,7 @@ test("those that are stuck stand first, each with what it is on and who coordina
     ["Waiting for you", "PS-1", "Opus 5.6", "coordinated by Planner"],
     ["Stopped reporting", "FN-2", "Haiku 5.5", "coordinated by Lead"],
     ["Working", "MP-1", "Opus 5.6", "coordinates Builder"],
-    ["Working", "OS-1", undefined, "model not said · coordinated by you"],
+    ["Working", "OS-1", undefined, "Model unknown, no coordinator"],
     ["Working", "FN-4", "Opus 5.6", "coordinates Fixer and Scout"],
   ]);
 });
@@ -104,16 +104,24 @@ test("the menu says how many are stuck, or else how many work", () => {
 });
 
 test("by coordinator each team is together, then those the owner coordinates, then sessions", () => {
-  const view = see(agentsHub(at), {
-    order: "coordinator",
-    sessions: [session("Sketch", false)],
-  });
+  const hub = agentsHub(at);
+  const by = { order: "coordinator" as const, sessions: [session("Sketch", false)] };
+  const view = see(hub, by);
   expect(read(view)).toEqual([
     ["Planner's team", "Planner", "Builder"],
     ["Lead's team", "Lead", "Fixer", "Scout"],
+    ["No coordinator", "Tester"],
+    ["Sessions", "Sketch"],
+  ]);
+  expect(row(view, "Tester").about).toBe("Model unknown, no coordinator");
+  // It is the owner only once something says so.
+  hub.tells("Tester", "Opus 5.6", "Owner");
+  const told = see(hub, by);
+  expect(read(told).slice(2)).toEqual([
     ["Coordinated by you", "Tester"],
     ["Sessions", "Sketch"],
   ]);
+  expect(row(told, "Tester").about).toBe("coordinated by you");
 });
 
 test("the choice of projects leaves nobody out without a word, and says who waits (W21)", () => {
@@ -126,7 +134,7 @@ test("the choice of projects leaves nobody out without a word, and says who wait
     ["Working", "Planner"],
   ]);
   expect(view.count).toBe("2 agents, 1 stuck");
-  expect(view.left).toBe("4 more in other projects. 1 of them waits for you");
+  expect(view.left).toBe("4 more in other projects. 1 of them is waiting for you");
   expect(row(view, "Builder")).toMatchObject({ works: [], elsewhere: 3 });
   expect(keys(row(view, "Builder").agent?.finished ?? [])).toEqual(["MP-2"]);
   const both = see(hub, { chosen: [synth.p.id, notes.p.id] });
@@ -341,7 +349,7 @@ test("an agent's reports are its last few, with what others did with its work", 
     "Asked you: “Which filter comes first?”",
     "“Measured the noise, see PS-2”",
     "“Read how two other synths do it.”",
-    "Took it",
+    "Started on it",
     "Planner gave it to Builder",
   ]);
   expect(on(2)).toHaveLength(2);
@@ -363,7 +371,7 @@ test("one that isn't listed any more is known by its ID, with what it did last",
   if (!who) throw Error("nobody");
   expect(lastOf(projectsOf(hub), who).map((r) => [r.key, asRead(r)])).toEqual([
     ["FN-2", "“Moving the first page over.”"],
-    ["FN-2", "Took it"],
+    ["FN-2", "Started on it"],
   ]);
 });
 
@@ -441,7 +449,7 @@ test("whoever writes on silent work, it stays silent on every page (H27)", () =>
     const hub = agentsHub(at);
     write(hub);
     expect([name, ...says(hub)]).toEqual([name, "Stopped reporting", "lapsed"]);
-    expect(row(see(hub), "Scout")).toMatchObject({ since: now - 50 * minute });
+    expect(row(see(hub), "Scout")).toMatchObject({ since: now - 80 * minute });
     expect(see(hub).count).toBe("6 agents, 3 stuck");
   }
   // Nobody went silent on what an agent put back, or what the owner took over.

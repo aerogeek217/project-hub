@@ -14,7 +14,7 @@ import {
 import { holdWords, onHold, reviewText, waiting } from "./focus";
 import { planWaits } from "./levels";
 import type { PlanState } from "./plans";
-import { openOn } from "./requests";
+import { listed, openOn } from "./requests";
 import { agentTasks, setAside } from "./tiers";
 import { blockedBy, gateOf, reservedBy, sharing, workspace } from "./work";
 import { openSession, projectSessions, sessionClock } from "./workSession";
@@ -206,15 +206,17 @@ export function countdown(ms: number) {
 /** `open` is something nobody has answered for, `wait` waits on the owner. */
 export type BoardLine = { text: string; tone?: "open" | "wait" };
 type Names = {
-  /** An instant on the session's own clock. */
+  /** An instant on the session's own clock: "12:20 PM", with its day for any but today. */
   time: (instant: string) => string;
+  /** The same in a sentence: "at 12:20 PM". */
+  at: (instant: string) => string;
   /** An item by its key. */
   key: (id: string) => string;
 };
 const planLines: Record<Exclude<PlanState, "approved">, string> = {
-  needed: "Needs a plan you've approved",
-  waiting: "Its plan waits for your answer",
-  "turned-down": "Needs a new plan, as you sent back the last one",
+  needed: "Needs a plan that you've approved",
+  waiting: "Its plan is waiting for your answer",
+  "turned-down": "Needs a new plan, because you sent the last one back",
 };
 /** Whether an agent could start an item now, or the first thing in its way. */
 export function startWords(
@@ -225,26 +227,29 @@ export function startWords(
   plan: PlanState | null | undefined,
 ) {
   const { items } = workspace(p);
-  const names = (ids: string[]) => ids.map(key).join(", ");
+  const names = (ids: string[]) => listed(ids.map(key));
   if (item.lease && Date.parse(item.lease.until) > now.getTime())
-    return `Claimed by ${item.worker?.name}`;
+    return `${item.worker?.name ?? "Somebody"} is working on this`;
   if (item.hold) return `${holdWords}: ${item.hold}`;
   const unmet = blockedBy(item, items);
-  if (unmet.length) return `Waits for ${names(unmet)}`;
+  if (unmet.length) return `Waiting for ${names(unmet)}`;
   const taken = reservedBy(item, items, sharing(p, now.getTime()));
-  if (taken.length) return `Its files are in use by ${names([...new Set(taken.map((t) => t.id))])}`;
+  if (taken.length) {
+    const others = [...new Set(taken.map((t) => t.id))];
+    return `${names(others)} ${others.length === 1 ? "is" : "are"} changing the same files`;
+  }
   const gate = gateOf(p, item, items, now);
-  if (gate?.reason === "sessionPaused") return "Its work session is paused";
-  if (gate) return "Needs a new work session and a new assignment";
+  if (gate?.reason === "sessionPaused") return "The work session is paused";
+  if (gate) return "Needs a new work session, and has to be given out again";
   if (plan && plan !== "approved") return planLines[plan];
-  return "Can start";
+  return "Ready to start";
 }
 /** What a row says of its work, below the title. */
 export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): BoardLine[] {
   const { item, clock, group } = row;
-  const { time, key } = names;
+  const { time, at: on, key } = names;
   const last = row.holds.at(-1);
-  const who = last?.worker?.name ?? "Its worker";
+  const who = last?.worker?.name ?? "Somebody";
   const out: BoardLine[] = [];
   /** When it was last delivered, or last left Review for corrections. */
   const changed = (to: "Review" | "Doing") =>
@@ -260,75 +265,77 @@ export function boardLines(p: Project, row: BoardRow, now: Date, names: Names): 
   const allowed = item.assignment && clock ? span(item.assignment.minutes * minute) : "";
   if (group === "waiting") {
     const to = item.assignee?.name;
-    const since = item.assignment ? ` ${time(item.assignment.assigned)}` : "";
+    const since = item.assignment ? ` ${on(item.assignment.assigned)}` : "";
     out.push({
-      text: `${to ? `Given to ${to}${since}, not claimed yet` : "For anyone, not claimed yet"}${allowed && ` · ${allowed} once started`}`,
+      text: to
+        ? `Given to ${to}${since}${allowed && `, with ${allowed} to do it`}, but not started yet`
+        : `Any agent can take this${allowed && `, with ${allowed} to do it`}`,
     });
   } else if (last && group === "free") {
     const how = last.ended?.how;
     const back = how === "reviewed" || how === "returned" ? changed("Doing") : null;
-    const at = time(back ?? last.ended?.at ?? last.last.at);
+    const at = on(back ?? last.ended?.at ?? last.last.at);
     out.push({
       text:
         how === "released"
-          ? `Released by ${who} ${at}`
+          ? `${who} gave this back ${at}`
           : how === "handedOff"
-            ? `Handed over ${at} to ${last.ended?.to ?? "anyone"}, not claimed yet`
+            ? `Handed over to ${last.ended?.to ?? "anyone"} ${at}, but not started again yet`
             : how === "reviewed" || how === "returned"
-              ? `Sent back ${at} for corrections`
-              : `Taken out of work ${at}`,
+              ? `Sent back ${at}`
+              : `${who} was taken off this ${at}`,
       ...(how === "ended" ? { tone: "open" as const } : {}),
     });
   } else if (last && group === "lapsed")
     out.push({
-      text: `The claim of ${who} ran out ${time(last.ended?.at ?? last.last.at)}, no word since ${time(last.last.at)}`,
+      text: `${who} hasn't reported since ${time(last.last.at)}`,
       tone: "open",
     });
   else if (last && group === "working") {
     const over = timeGate(p, item, now)?.reason === "over";
     const left = clock?.cutoff ? Date.parse(clock.cutoff) - now.getTime() : 0;
-    const by = clock?.cutoffBy === "session" ? ", until the session ends" : "";
+    const by = clock?.cutoffBy === "session" ? ", because the session ends then" : "";
     out.push(
       over
         ? {
             // Without a clock here, the limit is that of a session that has ended.
-            text: `${who} still holds it. Its time ended ${clock?.cutoff ? time(clock.cutoff) : "with an earlier work session"}`,
+            text: `${who} is still working on this, but the time for it ended ${clock?.cutoff ? on(clock.cutoff) : "with an earlier work session"}`,
             tone: "open",
           }
         : {
             text: clock?.cutoff
-              ? `${who} · ${span(left)} left of ${allowed}${by}`
-              : `${who} · no time limit`,
+              ? `${who} has ${span(left)} left of ${allowed}${by}`
+              : `${who} has no time limit`,
           },
     );
   } else if (last && group === "review")
-    out.push({ text: `Delivered ${time(changed("Review") ?? last.last.at)} by ${who}` });
+    out.push({ text: `${who} finished this ${on(changed("Review") ?? last.last.at)}` });
   if (group === "waiting" || group === "free") {
     const start = startWords(p, item, now, key, row.plan);
     // It was freed only when nothing at all stands in its way (ADR 0056).
-    const text = row.freed ? `Free to start since ${time(row.freed)}` : start;
+    const text = row.freed ? `Ready to start since ${time(row.freed)}` : start;
     out.push({ text, ...(text === planLines.waiting ? { tone: "wait" as const } : {}) });
   }
   if (group === "working" || group === "lapsed") {
     const { checkpoint, reassess } = clock ?? {};
     if (group === "working" && last && last.last.type !== "claim")
-      out.push({ text: `Last report ${time(last.last.at)}` });
+      out.push({ text: `Last report ${on(last.last.at)}` });
     if (checkpoint?.next)
       out.push(
         checkpoint.overdue
-          ? { text: `Report due since ${time(checkpoint.next)}`, tone: "open" }
-          : { text: `Next report ${time(checkpoint.next)}` },
+          ? { text: `A report has been due since ${time(checkpoint.next)}`, tone: "open" }
+          : { text: `The next report is due ${on(checkpoint.next)}` },
       );
     if (reassess?.at)
       out.push(
         reassess.due
-          ? { text: `Plan to be looked at since ${time(reassess.at)}`, tone: "open" }
-          : { text: `Look at the plan again ${time(reassess.at)}` },
+          ? { text: `The plan has needed another look since ${time(reassess.at)}`, tone: "open" }
+          : { text: `The plan needs another look ${on(reassess.at)}` },
       );
   }
   // Once is enough where the plan's own line has said it.
   const asked = out.some((l) => l.text === planLines.waiting);
-  if (row.owner === "answer" && !asked) out.push({ text: "Waits for your answer", tone: "wait" });
+  if (row.owner === "answer" && !asked) out.push({ text: "Waiting for your answer", tone: "wait" });
   else if (group === "review" && !onHold(item))
     out.push({ text: reviewText(item), ...(row.owner ? { tone: "wait" as const } : {}) });
   if (onHold(item) && group !== "waiting" && group !== "free")

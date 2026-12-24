@@ -67,13 +67,13 @@ export function RunningWork({
   const seen = runningNow(projects, state, standard, (at) => ago(age(at, now)));
   const access = (
     <button type="button" className="text-link" onClick={() => go("access")}>
-      Access
+      Agent access
     </button>
   );
   return (
     <section className="running-work" aria-label="How to run work with agents">
       <p>
-        This is how to let agents work through your list one item after another, with one checking
+        This is how to let agents work through your list one issue after another, with one checking
         what another did. <b>It's optional.</b> Hub works the same without it, and nothing here
         starts by itself.
       </p>
@@ -96,24 +96,24 @@ export function RunningWork({
       <Step n={2} title="Give each role its own name">
         <p>
           Hub tells agents apart by name, and nobody can close their own work. So a worker, a
-          reviewer and a coordinator each need a name. Add one for each under {access}, as
-          remembered. In its setup, choose <b>One folder</b> or <b>One run</b> when the same app has
-          more than one of them. With <b>This app</b>, every session of the app has that name.
+          reviewer and a coordinator each need a name. Add one for each under {access}, and let it
+          stay connected. In its setup, choose <b>One folder</b> or <b>One run</b> when the same app
+          has more than one of them. With <b>This app</b>, every session of the app has that name.
         </p>
         <Now seen={seen.names} />
       </Step>
 
       <Step n={3} title="Set the order">
         <p>
-          Agents take the first item in <b>Up next</b> that can start. You set that order on each
-          project's page, and projects go by their priority. Work that is on hold, blocked, assigned
-          to somebody or still in Later is left alone.
+          Agents take the first issue in <b>Up next</b> that's ready. You set that order on each
+          project's page, and the priority of a project says which one comes first. Agents leave
+          alone what's on hold, waits for something else, is given to somebody or comes later.
         </p>
         <p>
-          A coordinator may move items in Up next, and set a lane, a priority, a due date, what an
-          item belongs to and what it waits for. Each change has a reason. You find them under Up
-          next, where <b>Put back</b> undoes one. If you'd rather keep the order to yourself, tell
-          the coordinator to leave it.
+          A coordinator may move issues in Up next. It may also change when an issue comes, its
+          priority, its due date, what it belongs to and what it waits for. It gives a reason for
+          each change. You find the changes under Up next, where <b>Put back</b> undoes one. If
+          you'd rather keep the order to yourself, tell the coordinator to leave it.
         </p>
       </Step>
 
@@ -121,12 +121,12 @@ export function RunningWork({
         <p>
           That's <b>Your checks</b> at the top of each project. On Hands-on and Checkpoints the work
           soon waits for you. <b>Delegated</b> keeps it going: another agent checks it first, and
-          closes it or sends it back. Questions, concerns and the last piece of a user requirement
-          still come to you.
+          closes it or sends it back. Questions, concerns and the last issue of a requirement still
+          come to you.
         </p>
         <Now seen={seen.levels} />
         <p>
-          Two agents can send the same work back and forth for a long time. You can have it come to
+          Two agents can send the same issue back and forth for a long time. You can have it come to
           you instead:
         </p>
         <Returns projects={projects} state={state} update={update} />
@@ -135,7 +135,7 @@ export function RunningWork({
       <Step n={5} title="Or let the runner start the agents">
         <p>
           The runner is a small program that comes with Hub. You start it in a terminal, and it runs
-          until you stop it. It starts one fresh session for each item, in a separate copy of the
+          until you stop it. It starts one fresh session for each issue, in a separate copy of the
           project's folder, so no session gets too long. It uses the Claude Code and Codex programs
           you have signed in to, and your plans' limits. It merges and sends nothing.
         </p>
@@ -143,7 +143,8 @@ export function RunningWork({
         <Now seen={seen.runs} />
         <ul>
           <li>
-            <b>To stop it,</b> press Ctrl-C once. It stops its sessions and lets go of their items.
+            <b>To stop it,</b> press Ctrl-C once. It ends its sessions, and their issues are free
+            again.
             <b> Pause all agents</b> on Agents keeps it from starting anything.
           </li>
           <li>
@@ -152,7 +153,7 @@ export function RunningWork({
           </li>
           <li>
             <b>What an agent may do</b> is set in Claude Code and Codex. The runner refuses to start
-            one with its permissions switched off. Allow only what the work needs, because an item
+            one with its permissions switched off. Allow only what the work needs, because an issue
             can hold text that somebody else wrote.
           </li>
         </ul>
@@ -163,15 +164,15 @@ export function RunningWork({
         <ul>
           <li>
             <b>Nothing starts.</b> Look at the start of Up next. The runner's dry run says why each
-            item isn't started. Often it's a hold, a missing prerequisite, or a plan that waits for
-            you.
+            issue isn't started. Often it's on hold, it waits for another issue, or its plan is
+            waiting for you.
           </li>
           <li>
-            <b>Everything waits for you.</b> Look at the Inbox, and at step 4.
+            <b>Everything is waiting for you.</b> Look at the Inbox, and at step 4.
           </li>
           <li>
-            <b>An agent went quiet.</b> Its claim ends by itself after 30 minutes, and the item can
-            be taken again. Agents shows it as stuck.
+            <b>An agent stopped reporting.</b> After 30 minutes without a word from it, another
+            agent can take its issue. You see the agent under Stuck on Agents.
           </li>
           <li>
             <b>Heavy jobs get in each other's way,</b> such as two full test runs at once. Put this
@@ -219,7 +220,7 @@ function useChange(update: (next: AccessState) => void) {
       setBusy(false);
     }
   }
-  const alert = failed && <p role="alert">Couldn't save that. Try again.</p>;
+  const alert = failed && <p role="alert">That wasn't saved. Try again.</p>;
   return { change, busy, alert };
 }
 
@@ -252,7 +253,7 @@ function Returns({
         </select>
       </label>
       <label>
-        Work comes to me after agents sent it back
+        Bring an issue to me after agents have sent it back
         <select
           value={returns[id] ?? ""}
           disabled={busy}
@@ -270,7 +271,7 @@ function Returns({
       </label>
       {set.length > 0 && (
         <p>
-          On for{" "}
+          Switched on for{" "}
           {set
             .map((p) => `${p.title} (${returns[p.id] === 1 ? "once" : `${returns[p.id]} times`})`)
             .join(", ")}
@@ -321,7 +322,7 @@ function Runner({ projects, state }: { projects: Project[]; state: AccessState }
     return (
       <p className="note">
         {projects.length
-          ? "Add a remembered name for the worker first, in step 2. Then its settings file appears here."
+          ? "First add a name for the worker that stays connected, in step 2. Then its settings file appears here."
           : "Add a project first. Then its settings file appears here."}
       </p>
     );
@@ -401,8 +402,8 @@ function Runner({ projects, state }: { projects: Project[]; state: AccessState }
       )}
       {worker.service === "codex" && (
         <p role="note">
-          By its documentation, Codex's sandbox can't commit in a folder like the runner's. Claude
-          Code as the worker and Codex as the reviewer should work.
+          Codex's documentation says that its sandbox can't commit in a folder like the runner's.
+          Claude Code as the worker and Codex as the reviewer should work.
         </p>
       )}
       <p>

@@ -402,12 +402,16 @@ test("Agents has one row per agent, from work events and sessions (B35, B131)", 
     expect(builder?.agent && titles(comesNext(builder.agent))).toEqual(["Queued"]);
     const reports = (id: string, name: string) =>
       reportsOn(fresh(p), item(p, id), { name }).map(asRead);
-    expect(reports(running, "Builder")).toEqual(["“Halfway”", "Took it", "You gave it to Builder"]);
+    expect(reports(running, "Builder")).toEqual([
+      "“Halfway”",
+      "Started on it",
+      "You gave it to Builder",
+    ]);
     expect(rev?.agent && titles(comesNext(rev.agent))).toEqual([]);
     expect(reports(sent, "Reviewer")).toEqual([
       "You asked for changes: “add a test”",
       "Sent it to you to check: “Done”",
-      "Took it",
+      "Started on it",
       "You gave it to Reviewer",
     ]);
     // Long after, what it has to do is still there, and what it let go of says so.

@@ -11,27 +11,17 @@ import { setAside } from "../../packages/core/tiers";
 import { nameOf } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { useSendAny } from "./Requirements";
+import { messages } from "./refusals";
 
 /* What the owner does with agents' work on Agents (H27): gives it to one, or takes it over. */
 
-const errors: Partial<Record<string, string>> = {
-  conflict: "This project changed just now, so nothing was saved. Try again.",
-  claimed: "An agent holds this item.",
-  invalid: "This item can no longer be changed that way.",
-  blocked: "This item waits for others first. Open it to see which.",
-  held: "This item is on hold. Open it to lift the hold first.",
-  reserved: "Another item holds the files this one writes. Open it to see which.",
-  unscoped: "This project needs to know what the work writes. Open the item and fill in Writes.",
-  expired: "The claim has expired. Try again.",
-  over: "This item's time has ended. Give it more time before starting it.",
-  sessionPaused: "This item belongs to a paused work session. Resume the session first.",
-  forbidden: "Hub wouldn't accept this change. Nothing was saved.",
-  limited: "Too many requests are open in this project. Nothing was saved.",
-};
-const unsure = "Couldn't confirm this. Look at the work as it is now before you try again.";
+const unsure = "Hub can't tell whether this was saved. Look at the issue before you try again.";
 const reasonOf = ({ reason }: Extract<WorkResult, { ok: false }>) => reason;
-const clock = (at: string) =>
-  new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+/** The same as anywhere, where the next press already goes by what this page has read since. */
+const words: Partial<Record<string, string>> = {
+  ...messages,
+  conflict: "Somebody changed this project just now, so nothing was saved. Try again.",
+};
 
 /**
  * What became of work that stood still when the owner saw it, or undefined while it still does.
@@ -43,7 +33,7 @@ export function movedOn(p: Project, seen: Item, agent: string, now = Date.now())
   const name = itemKeys(p).get(seen.id) ?? quoted(seen.title);
   const nothing = "Nothing was saved.";
   if (!item) return `${name} isn't in this project any more. ${nothing}`;
-  if (item.stage === "Done") return `${name} is done by now, so there's nothing to take over.`;
+  if (item.stage === "Done") return `${name} is done already, so there's nothing to take over.`;
   if (setAside(item)) return `${name} isn't planned any more, so there's nothing to take over.`;
   const { worker } = item;
   const who = worker && workerName(worker);
@@ -52,15 +42,14 @@ export function movedOn(p: Project, seen: Item, agent: string, now = Date.now())
   );
   if (holds?.worker && holds.lease) {
     const has = workerName(holds.worker);
-    if (has === "you") return `You hold ${name} already.`;
-    const until = clock(holds.lease.until);
+    if (has === "you") return `You're working on ${name} already.`;
     return holds.worker.name === agent
-      ? `${has} works on ${name} again and has it until ${until}. ${nothing}`
-      : `${has} works on ${name} now and has it until ${until}. ${nothing}`;
+      ? `${has} is working on ${name} again. ${nothing}`
+      : `${has} is working on ${name} now. ${nothing}`;
   }
   if (item.stage === "Review" && seen.stage !== "Review")
-    return `${who ?? "Somebody"} sent ${name} to review in the meantime. ${nothing}`;
-  if (item.stage !== seen.stage) return `${name} is in ${item.stage} by now. ${nothing}`;
+    return `${who ?? "Somebody"} has finished ${name} in the meantime, and it's waiting for a check. ${nothing}`;
+  if (item.stage !== seen.stage) return `${name} is in ${item.stage} now. ${nothing}`;
   if (worker?.kind !== seen.worker?.kind || worker?.name !== seen.worker?.name)
     return who ? `${name} is with ${who} now. ${nothing}` : `Nobody has ${name} now. ${nothing}`;
   return undefined;
@@ -75,7 +64,7 @@ export function useAgentWork(
   const sends = useSendAny(projects, update, reasonOf);
   const [busy, setBusy] = useState(false);
   const refused = (p: Project, item: string, reason: string) =>
-    say(refusalText(p, item, reason) ?? errors[reason] ?? unsure);
+    say(refusalText(p, item, reason) ?? words[reason] ?? unsure);
   async function run<T>(work: () => Promise<T>) {
     setBusy(true);
     try {
@@ -102,10 +91,10 @@ export function useAgentWork(
           taken = !row;
           return row && { action: dispatchAction(row.item, agent) };
         });
-        if (taken) say(`${name} is no longer free. Nothing was saved.`);
+        if (taken) say(`${name} isn't free any more, so nothing was saved.`);
         else if (sent.ok)
           say(
-            `Gave ${name} to ${agentName(agent)}. It takes it up when it next asks Hub for work.`,
+            `${name} is ${agentName(agent)}'s now. ${agentName(agent)} gets it the next time it asks Hub for work.`,
           );
         else refused(sent.project, id, sent.text);
         return sent.ok && !taken;
@@ -131,8 +120,8 @@ export function useAgentWork(
         else
           say(
             tasks
-              ? `You hold ${name} now. ${who} can add no more tasks under it. Tasks it has claimed stay its own to finish.`
-              : `You hold ${name} now. ${who} can no longer change it.`,
+              ? `${name} is yours now. ${who} can still finish the issues of its own that it has started under it, but can't add any more.`
+              : `${name} is yours now, and ${who} can't change it any more.`,
           );
       }),
   };

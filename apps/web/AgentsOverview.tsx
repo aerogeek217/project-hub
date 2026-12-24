@@ -16,10 +16,10 @@ import { useKept } from "./DiscussionForm";
 import { Fold, FoldsOf } from "./Fold";
 import { setPaused } from "./pause";
 import { useHere, useSendAny } from "./Requirements";
-import { limitWords, Runs } from "./Runs";
-import { Parts } from "./Said";
+import { Runs, runWords } from "./Runs";
+import { Parts, Said } from "./Said";
 import { useSession } from "./Session";
-import { clock, dayOf, ExtendForm, FinishForm } from "./SessionBoard";
+import { atClock, clock, dayOf, ExtendForm, FinishForm } from "./SessionBoard";
 import { Config } from "./Settings";
 import { touchedLabel } from "./Table";
 import { ProjectDot } from "./TopBar";
@@ -29,7 +29,7 @@ import { DecidedFold, takeBack, unsaved } from "./Triage";
 export const foldKeys = {
   decided: "agents:decided",
   closed: "fold:agents:Closed without your check",
-  runs: "fold:agents:Runs",
+  runs: "fold:agents:Agent runs",
 };
 type Giving = { giving: boolean; give: (on: boolean) => void };
 /**
@@ -61,7 +61,10 @@ export function Overview({ from, ...live }: PaneProps & Giving & { from: AgentsF
             <p>The agent here is a sample. Your own agents connect to the desktop app.</p>
           )}
           {access?.state.paused && (
-            <p>Agents are paused. They can still read, but what they write or ask waits for you.</p>
+            <p>
+              Agents are paused. They can read, but they can't change anything until you resume
+              them.
+            </p>
           )}
         </div>
         {access && (access.state.grants.length > 0 || rows.length > 0 || access.state.paused) && (
@@ -89,9 +92,7 @@ export function Overview({ from, ...live }: PaneProps & Giving & { from: AgentsF
           {closed.length > 0 && (
             <Fold
               name="Closed without your check"
-              note={[`${closed.length}`, picked && `${picked} picked for you to look at`]
-                .filter(Boolean)
-                .join(" · ")}
+              note={`${closed.length}${picked ? `, ${picked} worth a look` : ""}`}
             >
               <Rows name="closed" rows={closed}>
                 {(row) =>
@@ -110,11 +111,14 @@ export function Overview({ from, ...live }: PaneProps & Giving & { from: AgentsF
                       <p>
                         <Parts
                           parts={[
-                            chosen.length > 1 && row.project.title,
-                            uncheckedWords(agentName(row.unchecked ?? row.by), row.doneBy),
                             touchedLabel(row.at, new Date(now)),
-                            row.spot && "Picked for you to look at",
+                            chosen.length > 1 && row.project.title,
+                            row.spot && "worth a look",
                           ]}
+                        />
+                        .{" "}
+                        <Said
+                          text={uncheckedWords(agentName(row.unchecked ?? row.by), row.doneBy)}
                         />
                       </p>
                     </li>
@@ -124,17 +128,7 @@ export function Overview({ from, ...live }: PaneProps & Giving & { from: AgentsF
             </Fold>
           )}
           {going.length + silent.length + ended.length > 0 && (
-            <Fold
-              name="Runs"
-              note={[
-                going.length && `${going.length} going`,
-                silent.length && `${silent.length} silent`,
-                !going.length && !silent.length && `${ended.length} since yesterday`,
-                limitWords(runs.all, now),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            >
+            <Fold name="Agent runs" note={runWords(runs, now)}>
               <Runs {...{ runs, index, now }} open={(p, item) => item && open(p, item)} />
             </Fold>
           )}
@@ -145,8 +139,8 @@ export function Overview({ from, ...live }: PaneProps & Giving & { from: AgentsF
           {(
             [
               ["access", "Agent access"],
-              ["sessions", "Agent sessions"],
-              ["sources", "Session sources"],
+              ["sessions", "Claude Code and Codex sessions"],
+              ["sources", "Where sessions come from"],
             ] as const
           ).map(([view, words]) => (
             <button
@@ -199,9 +193,9 @@ function PauseAll({
     setBusy(true);
     const ok = await setPaused(!paused, update).catch(() => false);
     setBusy(false);
-    if (!ok) say("Couldn't change the pause. Try again.");
-    else if (paused) say("Agents resumed.");
-    else say("Agents paused.");
+    if (!ok) say(`Hub couldn't ${paused ? "resume" : "pause"} your agents. Try again.`);
+    else if (paused) say("Your agents can go on.");
+    else say("Your agents are paused.");
   }
   return (
     <button
@@ -246,6 +240,7 @@ function OpenSession({
   const { session, phase, rows, counts } = board;
   const zone = session.timeZone;
   const time = (at: string) => clock(at, zone, dayOf(now, zone));
+  const at = (instant: string) => atClock(instant, zone, dayOf(now, zone));
   const button = (which: Parameters<typeof control>[0], words: string) => (
     <button
       type="button"
@@ -266,17 +261,16 @@ function OpenSession({
           <p id={id} data-session tabIndex={-1}>
             <b>
               Work session until {time(session.end)}
-              {phase === "paused" && ", paused"}
+              {phase === "paused" && ", paused"}.
             </b>{" "}
-            ·{" "}
             {projects.length > 1 && (
               <>
-                <bdi>{project.title}</bdi> ·{" "}
+                <bdi>{project.title}</bdi>:{" "}
               </>
             )}
             {rows.length
               ? `${counts.done} of ${rows.length} ${rows.length === 1 ? "issue" : "issues"} done`
-              : "no issues in it yet"}
+              : `${projects.length > 1 ? "no" : "No"} issues in it yet`}
           </p>
           {rows.length > 0 && (
             <div className="agents-bar" aria-hidden="true">
@@ -291,12 +285,19 @@ function OpenSession({
         </div>
       </div>
       {form === "extend" && (
-        <ExtendForm session={session} now={now} time={time} cancel={close} change={change} />
+        <ExtendForm
+          session={session}
+          now={now}
+          time={time}
+          at={at}
+          cancel={close}
+          change={change}
+        />
       )}
       {form === "finish" && (
         <FinishForm
-          {...{ project, board, now, time, change }}
-          keyOf={(one) => itemKeys(project).get(one) ?? "an item that is gone"}
+          {...{ project, board, now, time, at, change }}
+          keyOf={(one) => itemKeys(project).get(one) ?? "an issue that's gone"}
           cancel={close}
         />
       )}
@@ -322,7 +323,7 @@ function ComesNext({
   const { access, open, openSettings } = props;
   const connected = !access || access.state.grants.length > 0;
   const free = access ? ready() : [];
-  let why: ReactNode = "Nothing yet. Agents take the top of the backlog.";
+  let why: ReactNode = "Nothing yet. Agents take the first issue in Up next that's ready.";
   if (none && !connected)
     why = (
       <>
@@ -414,7 +415,7 @@ function GiveOut({
   // It can go while this is open. The next one isn't picked for the owner then.
   const gone =
     !agent && picked
-      ? `${agentName(picked)} ${grants.some((g) => g.name === picked) ? "can't take work any more" : "has gone"}.${takers.length ? " Pick another." : ""}`
+      ? `${agentName(picked)} ${grants.some((g) => g.name === picked) ? "can't take work any more" : "has no access any more"}.${takers.length ? " Pick another." : ""}`
       : undefined;
   const select = "agents-give-to";
   async function giveTo({ project, item }: Ready) {
@@ -471,7 +472,7 @@ function GiveOut({
                 </span>
               ) : agent && !canTake(agent, project.id) ? (
                 <span className="agents-by">
-                  Not for <bdi>{agentName(agent.name)}</bdi>
+                  <bdi>{agentName(agent.name)}</bdi> can't take this one
                 </span>
               ) : (
                 <button
@@ -496,7 +497,7 @@ function GiveOut({
         }}
       </Rows>
       <p className="agents-none">
-        An agent takes it up when it next asks Hub for work. Hub doesn't start agents.
+        The agent gets it the next time it asks Hub for work. Hub doesn't start agents.
       </p>
     </div>
   );
@@ -505,11 +506,11 @@ function GiveOut({
 function NotFree({ project, id }: { project: Project | undefined; id: string }) {
   const item = project && workspace(project).items.get(id);
   const { worker, assignee } = item ?? {};
-  if (item?.stage === "Done") return "Done by now";
+  if (item?.stage === "Done") return "Already done";
   if (item && worker && claimed(item, Date.now()))
     return (
       <>
-        Taken by <bdi>{workerName(worker)}</bdi>
+        <bdi>{workerName(worker)}</bdi> has started on it
       </>
     );
   if (assignee?.kind === "Agent" && item?.stage === "To do")
@@ -518,7 +519,7 @@ function NotFree({ project, id }: { project: Project | undefined; id: string }) 
         Given to <bdi>{agentName(assignee.name)}</bdi>
       </>
     );
-  return "No longer free";
+  return "Not free any more";
 }
 
 /** What agents decided on reports and ideas this week, with the way to take each back (B64). */

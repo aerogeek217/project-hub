@@ -80,7 +80,7 @@ export function runSays(r: Run, now: number): string {
   const stands = runStands(r, now);
   if (stands === "silent")
     return r.ended === undefined ? "Stopped reporting" : "Stopped without reporting";
-  if (stands === "limited") return "Waiting for a usage limit";
+  if (stands === "limited") return "Stopped at its usage limit";
   return { running: "Running", finished: "Finished", stopped: "Stopped", failed: "Failed" }[stands];
 }
 /**

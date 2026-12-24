@@ -99,7 +99,7 @@ test("without agents nothing of this shows on a project, on Agents or in a check
   await expect(view(page).locator(".groomed")).toHaveCount(0);
   await overview(page);
   await expect(view(page)).toContainText("No agent is connected yet.");
-  await expect(lineOf(page, "Runs")).toHaveCount(0);
+  await expect(lineOf(page, "Agent runs")).toHaveCount(0);
   expect(await asked(page)).toEqual([]);
 });
 
@@ -161,19 +161,19 @@ test("Agents shows runs, one gone quiet and a usage limit (B116)", async ({ page
   ];
   await open(page, d, { runs, grants: [app("Runner")] });
   await overview(page);
-  const list = lineOf(page, "Runs");
+  const list = lineOf(page, "Agent runs");
   await expect(list.locator("summary")).toHaveText(
-    /^Runs · 1 going · 1 silent · Codex waits for its usage limit until/,
+    /^Agent runs \(1 running, 1 stopped reporting, Codex at its usage limit until [^)]+\)$/,
   );
   await list.locator("summary").click();
   await expect(list.getByRole("listitem")).toHaveText([
-    /Worker · Claude.*Trim the oscillator.*Running · started 12 min ago/,
-    /Reviewer · Claude.*Silent · started 60 min ago|Reviewer · Claude.*Silent · started 1 h ago/,
-    /Coordinator · Claude.*Finished · 30 min ago/,
-    /Worker · Codex.*Waiting for a usage limit · 5 min ago/,
-    /Worker · Claude.*Write the manual.*Silent/,
+    /Worker on Claude.*Trim the oscillator.*Running, started 12 min ago/,
+    /Reviewer on Claude.*Stopped reporting, started 1 h ago/,
+    /Coordinator on Claude.*Finished 30 min ago/,
+    /Worker on Codex.*Stopped at its usage limit 5 min ago/,
+    /Worker on Claude.*Write the manual.*Stopped reporting/,
   ]);
-  await expect(list).toContainText("Codex waits for its usage limit until");
+  await expect(list).toContainText("Codex at its usage limit until");
   await expect(agents(page).filter({ hasText: "Sam" })).toHaveCount(0);
   await shot(page, "runs");
   await list
@@ -200,7 +200,7 @@ test("a check says how often agents sent the work back (B117)", async ({ page })
   await open(page, d);
   await openRow(page, "Trim the oscillator");
   await moreAbout(page);
-  const line = page.getByText("Agents sent this back once before");
+  const line = page.getByText("Agents have sent this back once before");
   await line.click();
   await expect(page.locator(".sent-back")).toContainText("Coordinator");
   await expect(page.locator(".sent-back")).toContainText("It still clicks at the top");
@@ -215,7 +215,7 @@ test("the page says how to run work with agents, and its settings are off at fir
   await more(page, "Running work with agents");
   const guide = page.getByRole("region", { name: "Running work with agents" });
   await expect(guide).toContainText("It's optional.");
-  await expect(guide).toContainText("Connected with full access now: Worker, Reviewer and Coord");
+  await expect(guide).toContainText("Worker, Reviewer and Coordinator have full access now.");
   await expect(guide).toContainText("No project is on Delegated now.");
   await expect(guide).toContainText("No runner has reported yet.");
   // Looking changes nothing.
@@ -227,12 +227,12 @@ test("the page says how to run work with agents, and its settings are off at fir
   await expect(stay).not.toBeChecked();
   await stay.check();
   await expect(stay).toBeChecked();
-  const times = guide.getByRole("combobox", { name: /Work comes to me after/ });
+  const times = guide.getByRole("combobox", { name: /Bring an issue to me after/ });
   await expect(times).toHaveValue("");
   await times.selectOption("2");
-  await expect(guide).toContainText("On for Synth (2 times).");
+  await expect(guide).toContainText("Switched on for Synth (2 times).");
   await times.selectOption("");
-  await expect(guide).not.toContainText("On for Synth");
+  await expect(guide).not.toContainText("Switched on for Synth");
   expect(await asked(page)).toEqual([
     { type: "workflow", change: { stayOpen: true } },
     { type: "workflow", change: { projectId: d.p.id, returns: 2 } },
@@ -254,8 +254,8 @@ test("the page says how to run work with agents, and its settings are off at fir
     "runner.cjs' --settings /Users/sam/hub-runner/settings.json --dry-run",
   );
   await shot(page, "page");
-  await guide.getByRole("button", { name: "Access", exact: true }).first().click();
-  await expect(page.getByText("CLI and MCP access")).toBeVisible();
+  await guide.getByRole("button", { name: "Agent access", exact: true }).first().click();
+  await expect(page.getByText("Agents that can get into Hub")).toBeVisible();
 });
 
 test("the page fits a narrow window, and the palette finds it (B121)", async ({ page }) => {

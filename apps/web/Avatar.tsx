@@ -8,7 +8,7 @@ export function Avatar({ who, queued }: { who: Participant | null; queued?: bool
   return (
     <span
       className={`who ${agent ? "agent" : "person"}${queued ? " queued" : ""}`}
-      title={`${who.name} · ${agent ? "agent" : "person"}`}
+      title={`${who.name}, ${agent ? "agent" : "person"}`}
       role="img"
       aria-label={`${who.name}, ${agent ? "agent" : "person"}`}
     >
