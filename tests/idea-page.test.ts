@@ -1,11 +1,22 @@
 import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
 import type { Action, Idea, PlanningEntry } from "../packages/contracts/planning";
+import { defaults } from "../packages/contracts/preferences";
 import { author } from "../packages/core";
-import { becameWords, longest, PlanIds, sendPlan, sortedWords } from "../packages/core/ideaPage";
+import { callOf } from "../packages/core/becomes";
+import {
+  becameWords,
+  longest,
+  PlanIds,
+  putWords,
+  sendPlan,
+  sortedWords,
+} from "../packages/core/ideaPage";
 import { sortLater } from "../packages/core/ideas";
+import { rankBy } from "../packages/core/next";
 import { plannedLater } from "../packages/core/picture";
 import {
+  asPutIn,
   conversation,
   messagesIn,
   preview,
@@ -22,6 +33,8 @@ import {
   tooLong,
   undoFree,
 } from "../packages/core/report";
+import { entryNext } from "../packages/core/whatNext";
+import { workspace } from "../packages/core/work";
 import { FormDesk } from "./fixtures/form-desk";
 import { IdeaDesk } from "./fixtures/idea-desk";
 import { goesBy } from "./fixtures/levels";
@@ -324,6 +337,33 @@ test("Undo drops an idea without a project, unless it went on meanwhile (B65)", 
     text: "Hub couldn't take that back. Try again.",
     again: true,
   });
+});
+
+test("what a yes would do for an idea with no project is worked out as if it were there (B153)", async () => {
+  const j = new Journal();
+  const lamp = await j.write(opening);
+  await j.write(note(lamp, "In brass"), scout);
+  j.d.issue("Light");
+  const { p } = j.d;
+  const had = JSON.stringify([p, j.entries]);
+  const there = asPutIn(j.entries, lamp, p, now);
+  if (!there) throw Error("It can't go there");
+  const { project, item } = there;
+  expect(item).toMatchObject({ title: "Lamp", suggestion: "parked" });
+  expect(workspace(project).items.get(item.id)).toEqual(item);
+  const yes = callOf(project, item.id, { to: "issue", epic: null });
+  const rank = rankBy(defaults().priorities);
+  expect(entryNext(project, item, yes, { level: "checkpoints" }, rank, now).text).toBe(
+    "It'll be 2nd in the backlog. Agents can start on it then.",
+  );
+  // Nothing of that is kept, and it is what the move makes of it by then.
+  expect(JSON.stringify([j.d.p, j.entries])).toBe(had);
+  const sent = await j.send(j.entries, { type: "move", ideaId: lamp, projectId: p.id });
+  const { into } = (sent.ok && sent.entry) || {};
+  const made = workspace(j.d.p).items.get(into?.item ?? "");
+  expect(made).toMatchObject({ title: item.title, description: item.description });
+  expect(putWords(j.d.p, into?.item ?? "")).toBe("This is an idea in Synth now, as SY-2.");
+  expect(asPutIn(j.entries, "gone", j.d.p, now)).toBeUndefined();
 });
 
 test("the form says for which project it kept the words, when that is another one (B65)", () => {

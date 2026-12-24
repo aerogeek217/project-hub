@@ -53,6 +53,7 @@ import { useChoice } from "./useChoice";
 import { useCrew } from "./useCrew";
 import { useIssues } from "./useIssues";
 import { useMoments, useNow } from "./useNow";
+import { lineOf } from "./useSaving";
 import { useTopics } from "./useTopics";
 import { Checked, Connected, Leads } from "./Waiting";
 import { Watch } from "./Watches";
@@ -82,9 +83,10 @@ import { createRoot, type Root } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
 import { agentsByProject, agentsView, menuWords } from "../../packages/core/agentsPage";
 import { freshest } from "../../packages/core/answers";
+import type { Becomes } from "../../packages/core/becomes";
 import { rowOf } from "../../packages/core/checks";
 import { chosenOnly, type LeftOut, leftOutWords, nothingMore } from "../../packages/core/choice";
-import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
+import { longest, PlanIds, putWords, sendPlan } from "../../packages/core/ideaPage";
 import { checkRow } from "../../packages/core/issuesBoard";
 import { knownKeys } from "../../packages/core/keyText";
 import { amount } from "../../packages/core/now";
@@ -500,6 +502,21 @@ function App() {
     if (!p && kind !== "idea") ask(kind);
     else if (kind !== "task") report({ project: p?.id, kind });
     else if (p) nav.show({ project: p.id });
+  }
+  /** Puts an idea in a project, where it is what the owner says from then on (B153). */
+  async function putThere(ideaId: string, projectId: string, to?: Becomes) {
+    const done = await plan({ type: "move", ideaId, projectId });
+    const { into } = done.ok ? done.entry : {};
+    const p = latest.current.find((one) => one.id === into?.projectId);
+    if (!into) return done;
+    if (!p || !workspace(p).items.has(into.item)) {
+      const text = "It's in the project now, but Hub couldn't read it back. Load the page again.";
+      return { ok: false as const, entries: done.entries, text };
+    }
+    sendsFor(p).see(p);
+    if (to) await becoming.become(p, into.item, to);
+    else answers.say({ ...lineOf(p, into.item), text: putWords(p, into.item) });
+    return done;
   }
   /** The same for an idea that belongs to no project. */
   function keptFree({ id, title }: { id: string; title: string }) {
@@ -1064,6 +1081,7 @@ function App() {
                 projects={projects}
                 now={tick}
                 plan={plan}
+                put={(projectId, to) => putThere(id, projectId, to)}
                 openMade={openMade}
                 openProject={openProject}
                 openItem={openItem}

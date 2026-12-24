@@ -197,10 +197,13 @@ export function IssuePanel({
   }, [open]);
   if (!shown) return null;
   const { rest = [] } = shown.work ?? {};
-  /** What comes once an idea is answered, unless the owner has gone somewhere else since. */
-  function done() {
-    const next = shown && nextIdea(rest);
-    if (next) latest.current.turn(next, shown);
+  /**
+   * What comes once an idea is answered, unless the owner has gone somewhere else since. One that
+   * had no project goes on `at` the one it was put in.
+   */
+  function done(at?: Beside) {
+    const next = nextIdea(rest) ?? at;
+    if (next && shown) latest.current.turn(next, shown);
   }
   // On this page an issue takes the place of the list where there is no room for both (W21).
   const back = nav.page.kind === "issues" && (

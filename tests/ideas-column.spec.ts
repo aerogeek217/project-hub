@@ -340,7 +340,12 @@ test("the Inbox has one row for them that nothing counts, and closing the panel 
   await button(pane, "Look at them one by one").click();
   await button(ideaIn(page), "Keep for later").click();
   await expect(title(page)).toHaveText("A box for the stage");
-  await button(ideaIn(page), "Keep for later").click();
+  // The last one gets a project first, and the panel goes on with it there.
+  await ideaIn(page).getByRole("combobox", { name: "Project" }).selectOption("Synth");
+  await button(ideaIn(page), "Add to backlog").click();
+  await expect(bar(page)).toContainText(/SY-\d+ is in the backlog now\./);
+  await expect(title(page)).toHaveText("A box for the stage");
+  await expect(ideaIn(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(pane).toContainText("You've been through all of these.");
 });

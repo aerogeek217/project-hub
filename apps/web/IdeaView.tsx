@@ -37,9 +37,12 @@ export const whoseId = "whose-idea";
 export type CameBy = {
   /** The epic they dropped it on. */
   epic?: string | undefined;
-  /** How many more ideas they go through after this one, and what comes once it is answered. */
+  /**
+   * How many more ideas they go through after this one, and what comes once it is answered. `at` is
+   * where one that had no project is by then.
+   */
   left?: number;
-  done?: (() => void) | undefined;
+  done?: ((at?: { project: string; item: string }) => void) | undefined;
 };
 type Props = {
   project: Project;

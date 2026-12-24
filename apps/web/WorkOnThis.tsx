@@ -38,6 +38,8 @@ import { Config, Options } from "./Settings";
 import { usePopup } from "./usePopup";
 import { Line, NextStep } from "./WhatNext";
 
+/** What the step asks. */
+export const askWords = "Work on this?";
 /** What an agent suggests, as the answer the owner would give. A yes is the one they have ready. */
 const becomesOf = ({ outcome, into }: TriageCall, yes: Becomes): Becomes | undefined =>
   outcome === "accept"
@@ -68,6 +70,11 @@ type Props = {
   more?: MoreItem[];
   /** What the owner has to know first, such as work that waits for it. */
   notes?: ReactNode;
+  /**
+   * The step that has this in it, for an idea in no project yet (B153): it asks the question, and
+   * `says` is the ID of what a yes does besides.
+   */
+  within?: { says: string };
   /** The field for a reason, above the buttons, and the way to it, below them. */
   reason?: { field: ReactNode; open: ReactNode };
 };
@@ -77,6 +84,7 @@ type Props = {
  */
 export function WorkOnThis(props: Props) {
   const { project, item, now, advice, theirs, busy, give, more = [], notes, reason } = props;
+  const { within } = props;
   const id = useId();
   const answers = useAnswerDesk();
   const { priorities, review } = useContext(Config);
@@ -128,8 +136,11 @@ export function WorkOnThis(props: Props) {
   const menuItems: MoreItem[] = [
     ...(idea ? [{ label: "Make it an epic…", run: () => setBox("epic") }] : []),
     { label: "Merge into another issue…", run: () => setBox("merge") },
-    about("Make it a requirement…", "requirementFrom"),
-    ...(demo || window.portfolio?.discuss ? [about("Ask something first…", "askAbout")] : []),
+    // These two are written from what is stored, which one with no project isn't yet.
+    ...(within ? [] : [about("Make it a requirement…", "requirementFrom")]),
+    ...(!within && (demo || window.portfolio?.discuss)
+      ? [about("Ask something first…", "askAbout")]
+      : []),
     ...more,
   ];
   /** What stands ready, which is first: what is suggested, else a yes. */
@@ -146,7 +157,8 @@ export function WorkOnThis(props: Props) {
     const first = to.to === ready.to;
     const by = first && same && suggested && advice ? advice.by : undefined;
     const refuses = to.to === (ready.to === "drop" ? "issue" : "drop");
-    const told = [by && `${id}-by`, (other ? first : to.to === "issue") && `${id}-next`];
+    const yes = to.to === "issue";
+    const told = [by && `${id}-by`, yes && within?.says, (other ? first : yes) && `${id}-next`];
     const press = (
       <button
         key={to.to}
@@ -173,12 +185,8 @@ export function WorkOnThis(props: Props) {
       </span>
     );
   };
-  return (
-    <section className="work-on" aria-labelledby={`${id}-ask`} aria-busy={busy}>
-      <h3 id={`${id}-ask`} tabIndex={-1}>
-        Work on this?
-      </h3>
-      {notes}
+  const step = (
+    <>
       <div className="work-rows">
         <label>
           <span>Priority</span>
@@ -258,6 +266,16 @@ export function WorkOnThis(props: Props) {
           {no && <Line is={no} />} {reason?.open}
         </p>
       )}
+    </>
+  );
+  if (within) return step;
+  return (
+    <section className="work-on" aria-labelledby={`${id}-ask`} aria-busy={busy}>
+      <h3 id={`${id}-ask`} tabIndex={-1}>
+        {askWords}
+      </h3>
+      {notes}
+      {step}
     </section>
   );
 }

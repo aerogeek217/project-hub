@@ -237,13 +237,12 @@ If the column is in your way, fold it to the side with the arrows at its top. It
 
 It stays the same issue with the same number. **Undo** takes it back, and later **Put back** under **…** does the same.
 
-**An idea without a project** is a conversation you can come back to, under **Conversation** when you open it. Add alternatives and compare them side by side, and note what you found with its source. When you add it with **New issue**, you can give it a category and an opening question. **Start from** fills in both, and keeps a question you typed yourself. Hub asks fixed follow-up questions. It never opens links or uses AI for this. It can go three ways, and only you decide that:
+**An idea without a project** asks the same, and first which **Project** it goes to. Agents that work there can then read all of it, and it can't be taken out again. **Undo** only makes it an idea in that project. To put it there without planning it, choose **Put it there as an idea** under **…**.
 
-- **Make it a project…** first shows everything it would start with, such as its requirements, notes and issues. Change what you like, then choose **Create project**. What you change is kept until you do, or until you choose **Cancel**.
-- **Put it there** makes it an idea in a project you have, with every message. Agents that work there can then read all of it.
+- **Make it a project…** first shows everything it would start with, such as its requirements, notes and issues. Change what you like, then choose **Create project**. What you change is kept until you do, or until you choose **Cancel**. This can't be undone.
 - **Won't do** when nothing should come of it. **Undo** takes that back, and later you find it at the end of the big picture under **What became of…**, with **Put back**.
 
-The first two can't be undone, and the conversation stays here to read. A project's Details has **The idea it came from** and **Its workflow**, which open the originals.
+It's also a conversation you can come back to, under **Conversation** when you open it. Add alternatives and compare them side by side, and note what you found with its source. When you add it with **New issue**, you can give it a category and an opening question. **Start from** fills in both, and keeps a question you typed yourself. Hub asks fixed follow-up questions. It never opens links or uses AI for this. All of it stays there to read once something came of the idea. A project's Details has **The idea it came from** and **Its workflow**, which open the originals.
 
 ## Workflows
 
