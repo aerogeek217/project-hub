@@ -30,6 +30,20 @@
 .epic-top .pick:after,.idea-card .pick:after{content:"";position:absolute;inset:0;border-radius:8px}
 .big-picture :is(.epic-top,.idea-card) .pick:focus-visible{outline:none}
 .big-picture :is(.epic-top,.idea-card) .pick:focus-visible:after{outline:3px solid #329681;outline-offset:1px}
+/* Its parts are lines of the card, until it keeps its height and holds more than it has room for
+   (B141). Then what waits for the owner is in one line with the rest that is said of it. */
+.epic-says,.epic-stands{display:contents}
+.big-picture .moved{font-size:13px;color:#55625c}
+.epic-card[data-tight]{gap:0;line-height:16px}
+.epic-card[data-tight]>.epic-top h3 bdi{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:calc((var(--kept) - 108) / 21 + .01)}
+.epic-card[data-tight] .move-menu{margin-block:-6px}
+.epic-card[data-tight] .epic-says{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:0;overflow:hidden}
+.epic-card[data-tight] .epic-stands{display:flex;flex:none;order:-1;gap:10px;max-width:100%}
+.epic-card[data-tight] .epic-stands .waits{order:-1;flex:none}
+.epic-card[data-tight] :is(.epic-stands p,.epic-where span){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.epic-card[data-tight] .epic-says>:not(.epic-rows){flex:none;max-width:100%}
+.epic-card[data-tight] .epic-fold{min-height:20px;margin:auto 0 0}
+.epic-card[data-tight] .epic-rows{min-height:0;overflow:auto}
 .epic-done{display:flex;align-items:center;gap:10px;width:100%;font-size:13px}
 .epic-done span{flex:none}
 .epic-bar{flex:1;height:8px;overflow:hidden;border-radius:4px;background:#dde4df}
@@ -67,6 +81,13 @@
 .idea-card[draggable=true]{cursor:grab}
 .idea-card .pick{font-weight:500;cursor:inherit}
 .idea-card svg,.idea-mark svg{flex:none;margin-top:2px;color:#8a5a00}
+.idea-card[data-tight]>div{gap:0;overflow:hidden;line-height:18px}
+.idea-card[data-tight]>div>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.idea-card[data-tight] .dim>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.big-picture :is(.epic-rows,.end-rows) li[data-tight]{overflow:hidden;flex-wrap:nowrap}
+.big-picture li[data-tight]>:is(.pick,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.big-picture li[data-tight]>small{flex-shrink:1}
+.big-picture [aria-disabled=true]{cursor:default}
 .idea-card>div{display:grid;flex:1;align-content:start;gap:3px;min-width:0}
 
 .picture-end,.picture-loose{display:grid;gap:4px;max-width:720px}

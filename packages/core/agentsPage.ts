@@ -61,6 +61,8 @@ export type AgentRow = {
   asks?: SessionRow;
   /** It has work, and access to no project that is in. */
   noAccess?: true;
+  /** It isn't in the list any more, and still stands where it was. */
+  gone?: true;
 };
 /** Who may connect, and to which project. Left out where Hub doesn't know. */
 export type AgentAccess = readonly {
@@ -70,7 +72,13 @@ export type AgentAccess = readonly {
 /** Whether an agent that has work in a project has no access to it, so that it can't go on. */
 export const cutOff = (access: AgentAccess | undefined, name: string, projectId: string) =>
   !!access && !access.some((g) => g.name === name && (!g.scope || g.scope.projectId === projectId));
-export type AgentGroup = { id: string; name: string; rows: AgentRow[] };
+export type AgentGroup = {
+  id: string;
+  name: string;
+  rows: AgentRow[];
+  /** How many belong here now, once that can differ from those that stand here. */
+  count?: number;
+};
 export type AgentsView = {
   /** Every row, whatever is chosen, so that one of them can open. */
   all: AgentRow[];
@@ -362,19 +370,20 @@ export function rowAt(rows: readonly AgentRow[], id: string): AgentRow | undefin
     .filter(({ whole }) => whole?.name === who.name)
     .sort((a, b) => lately(b) - lately(a))[0];
 }
-/** Whether a row has a line for what it is on. */
-export const onLine = ({ works, away }: AgentRow) => works.length > 0 || away;
 /**
- * The same rows where they stood, for while the owner is in the list: each says what is so now,
- * where that takes as much room, and nothing comes or goes.
+ * The same rows where they stood, for while the owner is in the list: each says what is so now, also
+ * that it isn't in the list any more, and nothing comes or goes (B141).
  */
-export function steady(had: readonly AgentGroup[], all: readonly AgentRow[]): AgentGroup[] {
+export function steady(
+  had: readonly AgentGroup[],
+  { groups, all }: Pick<AgentsView, "groups" | "all">,
+): AgentGroup[] {
   return had.map((group) => ({
     ...group,
+    count: groups.find(({ id }) => id === group.id)?.rows.length ?? 0,
     rows: group.rows.map((row) => {
-      const { id, works, away } = row;
-      const now = rowAt(all, id) ?? row;
-      return { ...now, id, ...(onLine(now) === onLine(row) ? {} : { works, away }) };
+      const now = rowAt(all, row.id);
+      return now ? { ...now, id: row.id } : { ...row, works: [], away: false, gone: true };
     }),
   }));
 }
@@ -418,7 +427,15 @@ const sessionPlace = ({ session, link }: SessionRow) => ({
 });
 
 /** A piece of work with the agent that has it, as the owner reads its name. */
-export type AgentWork = CrewWork & { row: string; agent: string; noAccess?: boolean };
+export type AgentWork = CrewWork & {
+  row: string;
+  agent: string;
+  noAccess?: boolean;
+  /** Why it isn't in this list any more, while it still stands where it was. */
+  left?: string;
+  /** Its issue isn't in Hub any more, so there is nothing to open. */
+  gone?: true;
+};
 const once = (list: AgentWork[]) => {
   const seen = new Set<string>();
   return list.filter(({ item }) => !seen.has(item.id) && seen.add(item.id));

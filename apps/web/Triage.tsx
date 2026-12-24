@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
+import { decidedNow } from "../../packages/core/agentsStill";
 import { landed } from "../../packages/core/blockers";
 import { itemKeys } from "../../packages/core/keys";
 import { servedBy, stageText } from "../../packages/core/project";
@@ -668,6 +669,7 @@ const decidedShown = 10;
 export function DecidedFold({
   projects,
   now,
+  from = { chosen: projects, now },
   shown: [shown, show],
   under,
   undo,
@@ -675,6 +677,8 @@ export function DecidedFold({
 }: {
   projects: readonly Project[];
   now: number;
+  /** What the rows have their place by, while the owner reads (B141). */
+  from?: { chosen: readonly Project[]; now: number };
   /** Whether it is open. The page keeps that, so it stays open while the list around it changes. */
   shown: readonly [boolean, (on: boolean) => void];
   /** Whether taking this one back is on its way. */
@@ -684,7 +688,12 @@ export function DecidedFold({
 }) {
   const [all, setAll] = useState(false);
   const list = useRef<HTMLUListElement>(null);
-  const rows = useMemo(() => decidedRows(projects, new Date(now)), [projects, now]);
+  const { chosen: had, now: then } = from;
+  const rows = useMemo(() => {
+    const is = decidedRows(projects, new Date(now));
+    if (had === projects && then === now) return is;
+    return decidedNow(decidedRows(had, new Date(then)), is, projects);
+  }, [projects, now, had, then]);
   // The button that showed the rest is gone, so the focus goes on to the first of them.
   useEffect(() => {
     if (all) list.current?.querySelectorAll<HTMLElement>(".entry-title")[decidedShown]?.focus();
@@ -700,7 +709,7 @@ export function DecidedFold({
           const { said, project, title } = row;
           const back = row.undo === "restore" ? "Bring back" : "Put back";
           return (
-            <li key={row.id}>
+            <li key={row.id} data-keeps>
               <button type="button" className="text-link entry-title" onClick={() => open(row)}>
                 <bdi>{title}</bdi>
               </button>

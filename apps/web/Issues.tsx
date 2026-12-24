@@ -8,18 +8,20 @@ import {
   useState,
 } from "react";
 import type { Project } from "../../packages/contracts";
-import { barWords } from "../../packages/core/backlog";
 import { type Choice, leftOutWords, nothingMore } from "../../packages/core/choice";
 import type { SessionHold } from "../../packages/core/harness";
 import { ideaList } from "../../packages/core/ideas";
 import { freshFilters } from "../../packages/core/issuesBoard";
 import {
   anyIssue,
+  asNow,
   boardType,
   countWords,
   type Filters,
   type IssueRow,
+  type Listed,
   looseWords,
+  newestOf,
   noneWords,
   openCount,
 } from "../../packages/core/issuesPage";
@@ -28,12 +30,11 @@ import {
   type Drawn,
   drawnNext,
   type IssuesFrom,
-  type IssuesView as IssuesShown,
   issuesAtOnce,
   issuesView,
   leftOf,
+  placesOfIssues,
   sameFilters,
-  seenOfIssues,
 } from "../../packages/core/issuesView";
 import { localDay } from "../../packages/core/work";
 import { focusRow } from "./focusRow";
@@ -43,6 +44,7 @@ import { IssueFilters } from "./IssueFilters";
 import { IssueList } from "./IssueList";
 import type { IssueMoves } from "./IssueMoves";
 import { IssuesHead, type IssuesView, issueViews } from "./IssuesHead";
+import { KeepsSize } from "./KeepsSize";
 import { Picture, type PictureDesk } from "./Picture";
 import { Config } from "./Settings";
 import { AgentWorkSwitch, type Beside } from "./Shell";
@@ -101,7 +103,10 @@ export function Issues({
   );
 }
 
-/** The list, the board and the backlog, which share their head and stay still while the owner reads. */
+/**
+ * The list, the board and the backlog, which share their head. What they say is always so now, and
+ * while the owner reads every row and card keeps its place and its height (B141).
+ */
 function Views({
   tab,
   entries,
@@ -123,10 +128,11 @@ function Views({
   /** The ideas that belong to no project, which are kept apart from the issues. */
   entries: PictureDesk["entries"];
 }) {
-  const { stages, priorities, statuses, kinds, review } = useContext(Config);
+  const { stages, priorities, statuses, kinds } = useContext(Config);
   const { filters, sort, shown, reached, cards, rows } = state;
   /** The card or the row the owner drags. */
-  const [held, hold] = useState<IssueRow>();
+  const [grabbed, hold] = useState<Listed>();
+  const held = useMemo(() => grabbed && asNow(grabbed, newestOf(projects)), [grabbed, projects]);
   const today = localDay(new Date(now));
   const { doing, placing } = moves;
   const most = useCallback(
@@ -164,22 +170,20 @@ function Views({
   ]);
   /** Only what is drawn, since nothing further down can move what the owner reads. */
   const depth = tab === "board" ? Math.max(boardStep, ...cards.values()) : rows;
-  const seen = ({ view, from }: { view: IssuesShown; from: IssuesFrom }) =>
-    seenOfIssues(view, {
-      rows: depth,
-      asks: from.asks,
-      words: (row) => barWords(row, { standard: review, now })?.text,
-    });
   const { value, newer, reads, show, within } = useStill(latest, {
     own: (had, next) => issuesAtOnce(had.from, next.from),
-    same: (had, next) => seen(had) === seen(next),
+    same: (had, next) => placesOfIssues(had.view, depth) === placesOfIssues(next.view, depth),
     busy: !!held,
     also: ".issue-panel",
   });
   const looseIn = useMemo(() => ideaList([], entries ?? []).ideas.length, [entries]);
   const drawn = useRef<Drawn>(undefined);
   const anew = useRef(false);
-  const next = drawnNext(drawn.current, value, { reads, anew: anew.current });
+  const next = drawnNext(drawn.current, value, latest, { reads, anew: anew.current });
+  const showNew = () => {
+    anew.current = true;
+    show();
+  };
   useEffect(() => {
     drawn.current = next;
     anew.current = false;
@@ -187,15 +191,15 @@ function Views({
   const box = within.ref;
   useRows(box);
 
-  const { view } = value;
-  const drawnAsks = value.from.asks;
+  const { view } = next;
   const list = view.tab === "list" ? view.list : undefined;
   const board = view.tab === "board" ? view.board : undefined;
   const backlog = view.tab === "backlog" ? view.backlog : undefined;
   const { asked, hidden } = list ?? board ?? {};
   const ideasToo = filters.type === "idea" || filters.type === "all";
   const loose = list && !asked && !choice.size && ideasToo ? looseIn : 0;
-  const several = (choice.size || projects.length) > 1;
+  // The rows name their projects for as long as they stand as they do.
+  const several = (value.from.choice.size || value.from.projects.length) > 1;
   /** The project as it is now, and not as it was when the page was drawn. */
   const latestOf = (p: Project) => projects.find(({ id }) => id === p.id) ?? p;
   const opens = {
@@ -257,10 +261,7 @@ function Views({
         }
         newer={{
           on: newer || next.more,
-          show: () => {
-            anew.current = true;
-            show();
-          },
+          show: showNew,
         }}
         actions={!backlog && <AgentWorkSwitch shown={steps} show={showAgentWork} />}
       />
@@ -303,20 +304,23 @@ function Views({
       {hidden && (
         <p className="issue-asked">
           <span role="status">{hidden.text}</span>{" "}
-          <button
-            type="button"
-            className="text-link"
-            onClick={() =>
-              focusRow(box, () => {
-                const { show } = hidden;
-                state.filter(show.filters);
-                if (show.list) state.show("list");
-                if (show.steps !== steps) showAgentWork(show.steps);
-              })
-            }
-          >
-            Show {hidden.one ? "it" : "them"}
-          </button>
+          {hidden.show && (
+            <button
+              type="button"
+              className="text-link"
+              onClick={() =>
+                focusRow(box, () => {
+                  const { show } = hidden;
+                  if (!show) return;
+                  state.filter(show.filters);
+                  if (show.list) state.show("list");
+                  if (show.steps !== steps) showAgentWork(show.steps);
+                })
+              }
+            >
+              Show {hidden.one ? "it" : "them"}
+            </button>
+          )}
         </p>
       )}
       {list &&
@@ -331,7 +335,7 @@ function Views({
             setSort={state.setSort}
             now={now}
             today={today}
-            asks={drawnAsks}
+            asks={asks}
             {...opens}
           />
         ) : (
@@ -358,13 +362,13 @@ function Views({
           held={held}
           hold={hold}
           move={async ({ project, item }, to) => {
-            show();
+            showNew();
             await moves.move(latestOf(project), item.id, to, item.stageId ?? item.stage);
           }}
           toOlder={(status) => toList({ ...filters, type: boardType(filters.type), status })}
           toFresh={() => toList(freshFilters(filters))}
           today={today}
-          asks={drawnAsks}
+          asks={asks}
           {...opens}
         />
       )}
@@ -390,6 +394,7 @@ function Views({
       {moves.asks && (
         <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />
       )}
+      <KeepsSize box={box} on={reads} turn={next.turn} />
     </section>
   );
 }

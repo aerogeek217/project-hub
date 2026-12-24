@@ -12,6 +12,7 @@ import {
   type IssuesInput,
   issueRows,
   type Let,
+  type Listed,
   letThrough,
   stageOf,
 } from "./issuesPage";
@@ -35,7 +36,9 @@ export type BoardColumn = {
   id: string;
   name: string;
   done: boolean;
-  cards: IssueRow[];
+  cards: Listed[];
+  /** How many belong here now, which a card that still stands where it was doesn't. */
+  count: number;
   /** How many were done before that. */
   older: number;
 };
@@ -43,8 +46,8 @@ export type Board = Omit<Let, "rows"> & {
   columns: BoardColumn[];
   count: number;
   steps: number;
-  /** New bugs nobody has sorted yet, which have no column. */
-  fresh: number;
+  /** New bugs nobody has sorted yet, which have no column. The line about them is there with any. */
+  fresh?: number | undefined;
 };
 export type BoardInput = IssuesInput & {
   now: number;
@@ -96,7 +99,8 @@ export function issueBoard(input: BoardInput): Board {
         : done
           ? (a: IssueRow, b: IssueRow) => (b.closed ?? now) - (a.closed ?? now) || newest(a, b)
           : newest;
-    return { id, name, done, cards: recent.sort(order), older: all.length - recent.length };
+    const cards = recent.sort(order);
+    return { id, name, done, cards, count: cards.length, older: all.length - cards.length };
   });
   const bugs = ["work", "bug"].includes(boardType(filters.type));
   const fresh = bugs
@@ -107,13 +111,13 @@ export function issueBoard(input: BoardInput): Board {
     columns,
     count: columns.reduce((sum, { cards }) => sum + cards.length, 0),
     steps: columns.reduce((sum, { cards }) => sum + cards.filter((row) => row.under).length, 0),
-    fresh,
+    ...(fresh ? { fresh } : {}),
   };
 }
 export const olderWords = (n: number) =>
   `${n} more ${n === 1 ? "was" : "were"} done over ${doneDays} days ago`;
 export const freshWords = (n: number) =>
-  `${n} new ${n === 1 ? "bug isn't" : "bugs aren't"} sorted yet`;
+  n ? `${n} new ${n === 1 ? "bug isn't" : "bugs aren't"} sorted yet` : "Every new bug is sorted";
 
 /**
  * Whether an agent's finished work waits for a check: one it asked for, whoever that is up to, or

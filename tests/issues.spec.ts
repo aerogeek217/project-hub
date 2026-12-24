@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { IdeaDesk } from "./fixtures/idea-desk";
-import { desk, drawn, hears, leave, open, sideways } from "./fixtures/idea-page";
+import { desk, hears, leave, open, placed, sideways } from "./fixtures/idea-page";
 import {
   choose,
   command,
@@ -354,17 +354,19 @@ for (const name of ["List", "Board", "Backlog"] as const)
     await openIssues(page, name);
     await row(page, "Wire the jack").hover();
     await expect(newer(page)).toBeHidden();
-    const was = await drawn(page);
+    const was = await placed(page);
     const fields = { kind: "Issue", title: "Cut the holes", lane: "Now" };
     d.act({ type: "create", fields } as never, 2, "Coordinator");
     const rename = { kind: "Issue", title: "Wire the audio jack", lane: "Now", priority: "High" };
     d.act({ type: "edit", id: jack, fields: rename } as never, 3, "Coordinator");
     await hears(page);
     await expect(newer(page)).toBeVisible();
-    expect(await drawn(page)).toEqual(was);
+    // It has its new name at once, in its place.
+    await expect(row(page, "Wire the audio jack")).toBeVisible();
+    await expect(row(page, "Cut the holes")).toHaveCount(0);
+    expect(await placed(page)).toEqual(was);
     await newer(page).click();
     await expect(row(page, "Cut the holes")).toBeVisible();
-    await expect(row(page, "Wire the audio jack")).toBeVisible();
     await expect(newer(page)).toBeHidden();
     await expect(button(view(page), name)).toBeFocused();
 

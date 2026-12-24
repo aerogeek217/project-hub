@@ -8,7 +8,7 @@ import { awaitingDecision, bucket, counted } from "./focus";
 import { groomedRows, orderWith } from "./groom";
 import { owner } from "./issuePanel";
 import { leftWords } from "./issuesBoard";
-import { type IssueRow, issueRows, waitsForText } from "./issuesPage";
+import { type IssueRow, issueRows, type Listed, waitsForText } from "./issuesPage";
 import { planWaits } from "./levels";
 import { type Bar, barsOn, byPriority, inactiveStatuses, plannedWork, rankBy } from "./next";
 import { listed } from "./requests";
@@ -27,10 +27,17 @@ import { nameOf } from "./triagePage";
 export type BacklogGroup = {
   project: Project;
   /** The first of them, and the IDs of all, in the order agents take them. */
-  rows: IssueRow[];
+  rows: Listed[];
   ids: readonly string[];
+  /**
+   * How many there are now, the project as it was when all this was put in its place, and which of
+   * those above are still in the backlog, once that isn't all of them.
+   */
+  count: number;
+  drawn: Project;
+  now?: readonly string[];
   /** What the owner planned for later, which no agent takes, and what each of it waits for. */
-  later: (IssueRow & { waits?: string })[];
+  later: (Listed & { waits?: string })[];
   /** Why agents take nothing from this project. */
   still?: string;
 };
@@ -90,7 +97,7 @@ export function backlogOf(input: BacklogInput): Backlog {
       : undefined;
     return [
       {
-        project,
+        ...{ project, drawn: project, count: ids.length },
         rows: rowsOf(project, ids.slice(0, most(project.id, chosen.length > 1))),
         ids,
         later: rowsOf(

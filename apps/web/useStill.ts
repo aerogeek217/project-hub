@@ -59,7 +59,8 @@ export const stillOf = <T>(had: T, now: T, reads: boolean, { own, same }: StillB
  * `value` is what to draw. `newer` says that there is something else by now, and `show` shows it.
  * `within` goes on the element that is the page, and `also` names what counts as a part of it, such
  * as the panel beside a list. `busy` holds it whatever else is so, as while they drag something, and
- * `reads` says whether they are there. A write goes by the newest state, never by `value`.
+ * `reads` says whether they are there. A write goes by the newest state, never by `value`. `turn`
+ * changes each time everything is put in its place anew, for `KeepsSize`.
  */
 export function useStill<T>(
   now: T,
@@ -75,8 +76,13 @@ export function useStill<T>(
   const within = () => isIn(box.current) || (!!also && isIn(document.querySelector(also)));
   const reads = busy || (!!awake.current?.now && within());
   const value = stillOf(had.current, now, reads, by);
+  // While they read, what only says something else leaves everything where it is.
+  const anew = had.current !== now && value === now && !(reads && by.same(had.current, now));
+  const turns = useRef(0);
+  const turn = turns.current + Number(anew);
   useEffect(() => {
     had.current = value;
+    turns.current = turn;
   });
   useEffect(() => {
     const on = new Awake(look);
@@ -97,8 +103,10 @@ export function useStill<T>(
     value,
     newer: value !== now,
     reads,
+    turn,
     show: () => {
       had.current = now;
+      turns.current += 1;
       look();
     },
     within: { ref: box, onPointerLeave: leaves, onBlur: leaves },

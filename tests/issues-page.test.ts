@@ -42,11 +42,13 @@ import {
 } from "../packages/core/issuesPage";
 import {
   asksOf,
+  type Drawn,
   drawnNext,
   type IssuesFrom,
   issuesAtOnce,
   issuesView,
-  seenOfIssues,
+  liveView,
+  placesOfIssues,
 } from "../packages/core/issuesView";
 import { withLabels } from "../packages/core/preferences";
 import { openSaved, readSaved, type SavedIssues, withSaved } from "../packages/core/savedIssues";
@@ -291,13 +293,13 @@ test("words say how many more have them, and what shows those (B133)", () => {
   const wide = hidden({ words: "e" });
   expect(wide?.text).toBe("3 more have this word, but the filters leave them out.");
   expect(wide?.show).toMatchObject({ steps: true, filters: { type: "all", status: "any" } });
-  const all = list(d, { steps: true, filters: wide?.show.filters ?? {} });
+  const all = list(d, { steps: true, filters: wide?.show?.filters ?? {} });
   expect(all.count).toBe(list(d, { filters: { words: "e" } }).count + 3);
   expect(all.hidden).toBeUndefined();
   expect(hidden({ words: "tune the", who: "nobody" })?.text).toBe(
     "1 issue has these words, but the filters leave it out.",
   );
-  expect(hidden({ words: "tune the", who: "nobody" })?.show.filters.who).toBe("anyone");
+  expect(hidden({ words: "tune the", who: "nobody" })?.show?.filters.who).toBe("anyone");
   // Another project that isn't chosen has a line of its own.
   d.other.issue("Tune the dial", { stage: "Done" });
   expect(hidden({ words: "tune the" })?.text).toMatch(/^1 more has/);
@@ -348,12 +350,12 @@ test("the list, the project page and a link count the same issues (B133)", () =>
   d.bug("The knobs stick");
   for (const filters of [{}, { words: "knobs" }, { words: "zither" }, { who: "nobody" }] as const) {
     const narrow = freshFilters({ ...noFilters, ...filters });
-    expect(board(d, { filters }).fresh, JSON.stringify(filters)).toBe(
+    expect(board(d, { filters }).fresh ?? 0, JSON.stringify(filters)).toBe(
       list(d, { filters: narrow }).count,
     );
   }
   expect(board(d, { filters: { words: "knobs" } }).fresh).toBe(1);
-  expect(board(d, { filters: { who: "Agent:Builder" } }).fresh).toBe(0);
+  expect(board(d, { filters: { who: "Agent:Builder" } }).fresh).toBeUndefined();
 });
 
 test("a status the owner took out of Settings leaves its issues under the one it was made from (B133)", () => {
@@ -998,26 +1000,31 @@ test("an issue says what its session asks of the owner, and a new question waits
   expect(asked).toEqual(new Map([[row(d, panel).id, "Needs you · permission"]]));
   const [had, then] = [from(d), from(d, { asks: asked })];
   expect(issuesAtOnce(had, then)).toBe(false);
-  const see = (one: IssuesFrom) => seenOfIssues(issuesView(one), { rows: 100, asks: one.asks });
+  // It is said in its row at once, and moves nothing.
+  const places = (one: IssuesFrom) => placesOfIssues(issuesView(one), 100);
   for (const tab of ["list", "board"] as const)
-    expect(see({ ...had, tab }), tab).not.toBe(see({ ...then, tab }));
+    expect(places({ ...had, tab }), tab).toBe(places({ ...then, tab }));
 });
 
-test("what an agent does waits while the owner reads, and what they do themselves doesn't (B133)", () => {
+test("only what would move something waits while the owner reads, and nothing they do themselves (B133, B141)", () => {
   const d = new IdeaDesk(now);
   const { panel } = some(d);
   const had = from(d);
-  const see = (one: IssuesFrom, rows = 100) => seenOfIssues(issuesView(one), { rows });
+  const places = (one: IssuesFrom, rows = 100) => placesOfIssues(issuesView(one), rows);
   // The choice is made anew whenever a project changes, and means the same.
   expect(issuesAtOnce(had, from(d, { choice: new Set() }))).toBe(false);
   d.claim(panel, 1);
   const then = from(d);
   expect(issuesAtOnce(had, then)).toBe(false);
   for (const tab of ["list", "board", "backlog"] as const)
-    expect(see({ ...had, tab }), tab).not.toBe(see({ ...then, tab }));
+    expect(places({ ...had, tab }), tab).not.toBe(places({ ...then, tab }));
+  // Sorted by its number the row stays where it is, whatever it says now.
+  const byKey = { sort: { by: "key", down: false } } as const;
+  expect(places({ ...had, ...byKey })).toBe(places({ ...then, ...byKey }));
   // Nothing says so when it is further down than what shows.
-  const far = { sort: { by: "key", down: false } } as const;
-  expect(see({ ...had, ...far }, 1)).toBe(see({ ...then, ...far }, 1));
+  const byWho = { sort: { by: "who", down: true } } as const;
+  expect(places({ ...had, ...byWho })).not.toBe(places({ ...then, ...byWho }));
+  expect(places({ ...had, ...byWho }, 0)).toBe(places({ ...then, ...byWho }, 0));
   expect(issuesAtOnce(then, from(d, { filters: { ...noFilters, who: "nobody" } }))).toBe(true);
   expect(issuesAtOnce(then, from(d, { steps: true }))).toBe(true);
   expect(issuesAtOnce(then, from(d, { choice: only(d.p) }))).toBe(true);
@@ -1030,29 +1037,89 @@ test("the list keeps its order while the owner reads, and is sorted anew after t
   const { panel } = some(d);
   const drawn = (one: IssuesFrom) => ({ from: one, view: issuesView(one) });
   const reading = { reads: true, anew: false };
-  const first = drawnNext(undefined, drawn(from(d)), reading);
+  const next = (had: Drawn | undefined, now: ReturnType<typeof drawn>, how: typeof reading) =>
+    drawnNext(had, now, now, how);
+  const first = next(undefined, drawn(from(d)), reading);
   d.change(panel, { stage: "Done" }, 1);
   const after = drawn(from(d));
-  const kept = drawnNext(first, after, reading);
+  const kept = next(first, after, reading);
   expect(titles(kept.rows)).toEqual(titles(first.rows));
   expect(kept.more).toBe(false);
-  expect(drawnNext(kept, after, reading)).toBe(kept);
+  expect(next(kept, after, reading)).toBe(kept);
   // An agent's own new one waits, and the page can say so.
   d.bug("The lamp flickers", "", { minutes: 2 });
-  const more = drawnNext(kept, drawn(from(d)), reading);
+  const more = next(kept, drawn(from(d)), reading);
   expect(titles(more.rows)).toEqual(titles(first.rows));
   expect(more.more).toBe(true);
   // Asked for, left alone or asked for something else, all of it is as it is now.
-  for (const [next, how] of [
+  for (const [to, how] of [
     [from(d), { reads: true, anew: true }],
     [from(d), { reads: false, anew: false }],
     [from(d, { sort: sortOn(firstSort, "title") }), reading],
   ] as const) {
-    const fresh = drawnNext(more, drawn(next), how);
+    const fresh = next(more, drawn(to), how);
     expect(titles(fresh.rows)).toContain("The lamp flickers");
     expect(titles(fresh.rows)).not.toContain("Draw the panel");
     expect(fresh.more).toBe(false);
+    expect(fresh.turn).toBe(more.turn + 1);
   }
+});
+
+test("where everything stood, each row, card and count is as it is now (B141, W21)", () => {
+  const d = new IdeaDesk(now);
+  const { panel, jack } = some(d);
+  const night = d.other.issue("Hear stations at night");
+  const saved = (tab: IssuesFrom["tab"], more: Parameters<typeof from>[1] = {}) => {
+    const one = { ...from(d, more), tab };
+    return { from: one, view: issuesView(one) };
+  };
+  const had = { list: saved("list"), board: saved("board"), backlog: saved("backlog") };
+  const mine = "Agent:Builder";
+  const nobody = saved("list", { filters: { ...noFilters, who: "nobody" } });
+  const asked = saved("list", { filters: { ...noFilters, words: "SY-99" } });
+  d.change(panel, { title: "Draw the front panel" }, 1);
+  d.act({ type: "claim", id: panel, worker: { kind: "Agent", name: "Builder" } }, 2, "Builder");
+  const gone = { projects: d.projects().filter((p) => p.id === d.p.id) };
+  const texts = (rows: readonly Listed[]) =>
+    Object.fromEntries(rows.map((one) => [one.item.title, one.gone ? "gone" : (one.moved ?? "")]));
+
+  const list = liveView(had.list.view, saved("list", gone));
+  if (list.tab !== "list" || had.list.view.tab !== "list") throw Error("No list");
+  const before = had.list.view.list;
+  expect(list.list.rows.map((one) => one.id)).toEqual(before.rows.map((one) => one.id));
+  expect(list.list.rows.find((one) => one.item.id === panel)?.stage).toBe("Doing");
+  expect(texts(list.list.rows)["Hear stations at night"]).toBe("gone");
+  expect(list.list.count).toBe(before.count - 1);
+
+  const board = liveView(had.board.view, saved("board", gone));
+  if (board.tab !== "board") throw Error("No board");
+  const toDo = board.board.columns[0];
+  expect(texts(toDo?.cards ?? [])).toMatchObject({
+    ...{ "Draw the front panel": "Moved to Doing", "Hear stations at night": "gone" },
+    "Wire the jack": "",
+  });
+  // The head counts what belongs there now, whatever still stands there.
+  expect(toDo?.count).toBe((toDo?.cards.length ?? 0) - 2);
+
+  const backlog = liveView(had.backlog.view, saved("backlog"));
+  if (backlog.tab !== "backlog") throw Error("No backlog");
+  const group = backlog.backlog.groups.find(({ project }) => project.id === d.p.id);
+  expect(texts(group?.rows ?? [])["Draw the front panel"]).toBe("Moved to Doing");
+  expect(group?.ids).toContain(panel);
+  expect(group?.now).not.toContain(panel);
+  expect(group?.now).toContain(jack);
+  expect(group?.count).toBe((group?.ids.length ?? 0) - 1);
+  expect(night).toBeTruthy();
+
+  // One that fits no more stays where it was, with who has it now.
+  const still = liveView(nobody.view, saved("list", { filters: { ...noFilters, who: "nobody" } }));
+  if (still.tab !== "list") throw Error("No list");
+  const it = still.list.rows.find((one) => one.item.id === panel);
+  expect(it?.who && `${it.who.kind}:${it.who.name}`).toBe(mine);
+  // A line above the rows stays as well, and says what is so now.
+  const there = saved("list", { filters: { ...noFilters, words: "SY-2" } });
+  const line = liveView(asked.view, there);
+  expect(line.tab === "list" && line.list.asked?.text).toBe("SY-2 fits your filters now.");
 });
 
 test("settings that say the same aren't something new (B133)", () => {

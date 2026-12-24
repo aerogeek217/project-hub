@@ -80,6 +80,16 @@ export async function leave(page: Page) {
 export const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 /** Where everything on the page stands, and what it says. */
+/** Where each row and card and each heading stands and how high it is, whatever it says. */
+export const placed = (page: Page) =>
+  view(page)
+    .locator("[data-keeps],h1,h2")
+    .evaluateAll((all) =>
+      all.map((one) => {
+        const { x, y, height } = one.getBoundingClientRect();
+        return [one.tagName, ...[x, y, height].map(Math.round)].join(" ");
+      }),
+    );
 export const drawn = (page: Page) =>
   view(page).evaluate((on) => {
     const all = on.querySelectorAll<HTMLElement>(

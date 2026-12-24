@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { IdeaDesk } from "./fixtures/idea-desk";
-import { desk, drawn, hears, leave, open, openPicture, sideways } from "./fixtures/idea-page";
+import { desk, hears, leave, open, openPicture, placed, sideways } from "./fixtures/idea-page";
 import {
   choose,
   issue,
@@ -335,7 +335,7 @@ function busy(d: IdeaDesk, box: string, minutes = 2) {
 }
 const newer = (page: Page) => button(view(page), "Show new changes");
 
-test("nothing at all moves while the owner is in the page, and it is all there once they leave (W21, B132)", async ({
+test("nothing moves while the owner is in the page, and what it says is so now (W21, B132, B141)", async ({
   page,
 }) => {
   const d = await desk();
@@ -351,14 +351,19 @@ test("nothing at all moves while the owner is in the page, and it is all there o
   // Back in the page, with the panel open.
   await card(page, "Play a tune").hover();
   await expect(newer(page)).toBeHidden();
-  const was = await drawn(page);
+  const was = await placed(page);
   busy(d, box);
   d.reword(clock, "Follow a clock or a phone");
   await hears(page);
   await expect(newer(page)).toBeVisible();
-  // Not a row, a height or a word of it, also not in the lists at the end or in the head.
-  expect(await drawn(page)).toEqual(was);
-  // The panel beside it is never held.
+  // Not a row or a height of it, also not in the lists at the end.
+  expect(await placed(page)).toEqual(was);
+  // One that is in another lane by now says so where it stands, and the heads count what is there.
+  await expect(cards(page, "Later")).toHaveText(["Print the case"]);
+  await expect(card(page, "Print the case")).toContainText("Under Now now");
+  await expect(column(page, "Now").getByRole("heading", { level: 2 })).toHaveText("Now 3");
+  await expect(card(page, "Louder")).toHaveCount(0);
+  await expect(card(page, "Follow a clock or a phone")).toBeVisible();
   await expect(
     issue(page).getByRole("heading", { name: "Follow a clock or a phone" }),
   ).toBeVisible();
@@ -517,7 +522,7 @@ test("what the owner drags goes by how it is now, and they hear what changed (W2
   await button(bar(page), "Undo").last().click();
   await expect(cards(page, "Now")).toHaveText(["Play a tune", "Print the case", "Louder"]);
 
-  // An idea that says something else by now stays one until they have read it.
+  // An idea says at once what it says by now, and is that when they drag it.
   await ideas(page).getByRole("checkbox").check();
   await idea(page, "A second voice").hover();
   d.act(
@@ -526,12 +531,25 @@ test("what the owner drags goes by how it is now, and they hear what changed (W2
     "Builder",
   );
   await hears(page);
-  await expect(idea(page, "A second voice")).toBeVisible();
-  await idea(page, "A second voice").dragTo(card(page, "Play a tune"));
+  // What changes once it is in their hand they haven't read, so it stays one.
+  const third = await idea(page, "A third voice").boundingBox();
+  const tune = await card(page, "Play a tune").boundingBox();
+  if (!third || !tune) throw Error("Nothing to drag");
+  await page.mouse.move(third.x + 60, third.y + third.height - 8);
+  await page.mouse.down();
+  await page.mouse.move(tune.x + 60, tune.y + 30, { steps: 8 });
+  d.act(
+    { type: "edit", id: voice, fields: { kind: "Issue", title: "A fourth voice" } } as never,
+    7,
+    "Builder",
+  );
+  await hears(page);
+  await page.mouse.move(tune.x + 70, tune.y + 34, { steps: 3 });
+  await page.mouse.up();
   await expect(bar(page)).toContainText(
     "This has changed since you read it, so nothing was saved.",
   );
-  await expect(idea(page, "A third voice")).toBeVisible();
+  await expect(idea(page, "A fourth voice")).toBeVisible();
   expect(d.item(voice)).toMatchObject({ suggestion: "open", parent: null });
   expect(d.item(play).lane).toBe("Now");
 });

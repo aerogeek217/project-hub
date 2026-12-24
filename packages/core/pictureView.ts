@@ -1,29 +1,21 @@
 import type { Project } from "../contracts";
 import { type Definition, display } from "../contracts/preferences";
-import type { Item } from "../contracts/work";
 import type { Choice } from "./choice";
-import { becameWords, sortedWords } from "./ideaPage";
+import { sortedWords } from "./ideaPage";
 import { ideaList } from "./ideas";
 import {
   ahead,
-  columnsOf,
   type Doing,
   goalOf,
-  ideaWords,
   leftOutHere,
   type PictureInput,
   pictureOf,
   plannedLater,
-  sizeWords,
-  theirsWords,
 } from "./picture";
-import { stageText } from "./project";
-import { workspace } from "./work";
 
 /*
- * What the owner sees of the big picture (B132). While they are in the page it is drawn from one
- * state of everything, so that nothing in it moves, and this says when a newer one takes its place
- * at once, and whether that would look any different. Pure.
+ * What the owner sees of the big picture (B132), and when all of it is put in its place anew. While
+ * they are in the page everything stands where it was (`pictureNow.ts`). Pure.
  */
 
 /** Everything the page is drawn from. */
@@ -92,8 +84,8 @@ export const sameChoice = (a: Choice, b: Choice) =>
   a.size === b.size && [...a].every((id) => b.has(id));
 
 /**
- * Whether what is new shows at once, also while the owner reads: they did it themselves, in this
- * window or another, or they chose other projects. What an agent did waits.
+ * Whether everything is put in its place at once, also while the owner reads: they did something
+ * themselves, in this window or another, or they chose other projects. For an agent it waits.
  */
 export function showsAtOnce(had: PictureFrom, now: PictureFrom) {
   if (!sameChoice(had.choice, now.choice)) return true;
@@ -101,44 +93,4 @@ export function showsAtOnce(had: PictureFrom, now: PictureFrom) {
   if (ownerWrote(had.projects, now.projects)) return true;
   const read = new Set(had.entries?.map(({ requestId }) => requestId));
   return !!now.entries?.some((e) => e.by?.actor === "Owner" && !read.has(e.requestId));
-}
-
-const itemSeen = (p: Project, item: Item) => [
-  item.id,
-  item.title,
-  stageText(item, workspace(p).items),
-];
-/** All that can be seen of a view, folded as it is, so that two that look the same are the same text. */
-export function seenOf(
-  view: PictureView,
-  { cards, lists, theirs, told }: PictureFolds,
-  { lanes, projects }: Pick<PictureFrom, "lanes" | "projects">,
-) {
-  const { several } = view;
-  const shown = theirs ? [...view.ideas, ...view.theirs] : view.ideas;
-  const list = <Row>(name: string, rows: readonly Row[], seen: (row: Row) => unknown) => [
-    rows.length,
-    rows.slice(0, lists.get(name) ?? 0).map(seen),
-  ];
-  const whose = (p: Project | undefined) => several && p?.title;
-  return JSON.stringify([
-    view.hint,
-    view.left,
-    sizeWords({ cards: view.cards, ideas: shown }),
-    !told && view.sorted,
-    columnsOf(view.cards, lanes).map((column) => [
-      column.name,
-      column.cards.map((card) => [
-        ...[card.id, card.key, card.title, whose(card.project), card.part, card.met],
-        ...[card.done, card.issues.length, card.waits, card.agents],
-        cards.has(card.id) && card.issues.map((i) => itemSeen(card.project, i)),
-      ]),
-    ]),
-    shown.map((one) => [one.id, one.title, ideaWords(one), one.waits, whose(one.project)]),
-    theirsWords(view.theirs),
-    list("over", view.over, (row) => [itemSeen(row.project, row.item), whose(row.project)]),
-    list("without", view.without, (row) => [row.id, row.title, row.met, whose(row.project)]),
-    list("ended", view.ended, (row) => [row.id, row.title, becameWords(row.ended, projects).short]),
-    list("loose", view.loose, (row) => [itemSeen(row.project, row.item), whose(row.project)]),
-  ]);
 }

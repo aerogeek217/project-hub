@@ -3,6 +3,7 @@ import { type MouseEvent, type RefObject, useContext } from "react";
 import { display } from "../../packages/contracts/preferences";
 import { dayOf } from "../../packages/core/dates";
 import {
+  goneWords,
   type IssueRow,
   type Listed,
   noteOf,
@@ -20,6 +21,12 @@ import { agoFrom } from "./time";
 
 /** How the page opens a row, and which one is open in the panel. */
 export type Opens = { isOpen: (row: IssueRow) => boolean; open: (row: IssueRow) => void };
+/** Something so small beside a title that it says it all when it is pointed at, where it was cut. */
+export const Note = ({ text, wait }: { text: string; wait?: boolean | undefined }) => (
+  <small data-tone={wait ? "wait" : undefined} title={text}>
+    {text}
+  </small>
+);
 
 const heads: { by: SortBy; name: string }[] = [
   { by: "key", name: "Issue" },
@@ -40,30 +47,35 @@ export function DueNote({ row, today, alone }: { row: IssueRow; today: string; a
   if (overdue(row, today)) return <small data-tone="wait">Was due {dayNamed(due, today)}</small>;
   return alone && <small>Due {dayNamed(due, today)}</small>;
 }
-/** What a row waits for, what its session asks and when it is due, in a few words. */
+/**
+ * What a row waits for, what its session asks and when it is due, in a few words. Where a row still
+ * stands although it belongs elsewhere by now, that comes after what waits for the owner.
+ */
 export function IssueNotes({
   row,
   today,
   asks,
 }: {
-  row: IssueRow;
+  row: Listed;
   today: string;
   /** What agents' sessions ask of the owner, by row. */
   asks: ReadonlyMap<string, string>;
 }) {
+  if (row.gone) return <Note text={goneWords} />;
   const note = noteOf(row);
   const asked = asks.get(row.id);
   return (
     <>
-      {note && <small data-tone={note.wait && "wait"}>{note.text}</small>}
-      {asked && <small data-tone="wait">{asked}</small>}
+      {note && <Note {...note} />}
+      {asked && <Note text={asked} wait />}
+      {row.moved && <Note text={row.moved} />}
       <DueNote row={row} today={today} alone={!note && !asked} />
       {row.inText && <small>Found in the description</small>}
     </>
   );
 }
 /** The title of an issue, which opens it. The whole row or card is the place to press. */
-export function PickIssue({ row, isOpen, open }: { row: IssueRow } & Opens) {
+export function PickIssue({ row, isOpen, open }: { row: Listed } & Opens) {
   return (
     <button
       type="button"
@@ -72,7 +84,9 @@ export function PickIssue({ row, isOpen, open }: { row: IssueRow } & Opens) {
       data-nav={`item:${row.item.id}`}
       title={row.item.title}
       aria-current={isOpen(row) || undefined}
-      onClick={() => open(row)}
+      // It can have the focus as its issue goes, so it stays a button.
+      aria-disabled={row.gone}
+      onClick={() => row.gone || open(row)}
     >
       <bdi>{row.item.title}</bdi>
     </button>
@@ -146,6 +160,7 @@ export function IssueList({
             <tr
               key={row.id}
               data-row={row.id}
+              data-keeps
               data-current={opens.isOpen(row) || undefined}
               data-own={!row.under || undefined}
               data-context={row.context}
@@ -164,8 +179,10 @@ export function IssueList({
                 </span>
               </td>
               <th scope="row">
-                <PickIssue row={row} {...opens} />
-                <IssueNotes row={row} today={today} asks={asks} />
+                <div className="issue-says">
+                  <PickIssue row={row} {...opens} />
+                  <IssueNotes row={row} today={today} asks={asks} />
+                </div>
               </th>
               <td>
                 <span className="issue-state" data-stage={row.away ? "away" : row.item.stage}>

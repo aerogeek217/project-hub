@@ -2,9 +2,10 @@ import { Pause, Play } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { type AgentWork, workerName } from "../../packages/core/agentsPage";
-import type { AgentsFrom } from "../../packages/core/agentsStill";
+import { type AgentsFrom, aboutNow } from "../../packages/core/agentsStill";
 import { canTake, type Ready, readyToDispatch } from "../../packages/core/control";
 import { claimed } from "../../packages/core/issuePanel";
+import { goneWords } from "../../packages/core/issuesPage";
 import { itemKeys } from "../../packages/core/keys";
 import { agentName, uncheckedWords } from "../../packages/core/requests";
 import { sessionBoard } from "../../packages/core/sessionBoard";
@@ -34,18 +35,25 @@ export const foldKeys = {
 type Giving = { giving: boolean; give: (on: boolean) => void };
 /**
  * All agents at a glance (B131, H27): the open work session, what comes next and what they
- * finished today. What is only looked up now and then is a line that opens in place. It is drawn
- * from `from`, which stays as it was while the owner reads. What they write goes by `projects`.
+ * finished today. What is only looked up now and then is a line that opens in place. Everything has
+ * the place it has in `from`, which stays as it was while the owner reads, and says what is so in
+ * `latest` (B141).
  */
-export function Overview({ from, ...live }: PaneProps & Giving & { from: AgentsFrom }) {
-  const { access, say, open, openRequest, openSettings } = live;
-  const { now } = from;
-  const chosen = from.chosen as Project[];
-  const props = { ...live, chosen, now };
-  const rows = from.view.groups.flatMap((group) => group.rows);
-  const { next, finished, closed, runs, sessions, ready } = from.about();
+export function Overview({
+  from,
+  latest,
+  ...props
+}: PaneProps & Giving & { from: AgentsFrom; latest: AgentsFrom }) {
+  const { access, say, open, openRequest, openSettings, projects, chosen } = props;
+  const { stages } = useContext(Config);
+  const { now } = latest;
+  const rows = latest.view.groups.flatMap((group) => group.rows);
+  const is = latest.about();
+  const { next, finished, closed, runs, sessions, ready } = aboutNow(from.about(), {
+    ...{ ...latest, stages, projects },
+  });
   const { going, silent, ended } = runs;
-  const picked = closed.filter((row) => row.spot).length;
+  const picked = is.closed.filter((row) => row.spot).length;
   const index = useMemo(() => {
     const at = new Map<string, { project: Project; key?: string }>();
     for (const project of chosen)
@@ -88,21 +96,22 @@ export function Overview({ from, ...live }: PaneProps & Giving & { from: AgentsF
       </div>
       <FoldsOf.Provider value="agents">
         <div className="folds agents-folds">
-          <Decided {...props} />
+          <Decided {...props} from={from} />
           {closed.length > 0 && (
             <Fold
               name="Closed without your check"
-              note={`${closed.length}${picked ? `, ${picked} worth a look` : ""}`}
+              note={`${is.closed.length}${picked ? `, ${picked} worth a look` : ""}`}
             >
               <Rows name="closed" rows={closed}>
                 {(row) =>
                   row.item && (
-                    <li key={row.item.id} className="agents-sorted">
+                    <li key={row.item.id} className="agents-sorted" data-keeps>
                       <WorkLink
                         work={{
                           project: row.project,
                           item: row.item,
                           ...(row.key ? { key: row.key } : {}),
+                          ...(row.left === goneWords ? { gone: true as const } : {}),
                         }}
                         at="agents-closed"
                         // One that is picked has its check in the Inbox (B63).
@@ -111,6 +120,7 @@ export function Overview({ from, ...live }: PaneProps & Giving & { from: AgentsF
                       <p>
                         <Parts
                           parts={[
+                            row.left,
                             touchedLabel(row.at, new Date(now)),
                             chosen.length > 1 && row.project.title,
                             row.spot && "worth a look",
@@ -128,7 +138,7 @@ export function Overview({ from, ...live }: PaneProps & Giving & { from: AgentsF
             </Fold>
           )}
           {going.length + silent.length + ended.length > 0 && (
-            <Fold name="Agent runs" note={runWords(runs, now)}>
+            <Fold name="Agent runs" note={runWords(is.runs, now)}>
               <Runs {...{ runs, index, now }} open={(p, item) => item && open(p, item)} />
             </Fold>
           )}
@@ -172,9 +182,9 @@ function Work({
   return (
     <Rows name={name} rows={rows}>
       {(work) => (
-        <li key={work.item.id}>
+        <li key={work.item.id} data-keeps>
           <WorkLink work={work} at={`agents-${name}`} open={open} />
-          <Beside parts={[work.agent, ...workNotes(work)]} />
+          <Beside parts={work.left ? [work.left] : [work.agent, ...workNotes(work)]} />
         </li>
       )}
     </Rows>
@@ -236,7 +246,21 @@ function OpenSession({
     open: board?.session.id,
     say,
   });
-  if (!board) return null;
+  if (!board)
+    return (
+      <section className="agents-session" data-keeps aria-labelledby={id}>
+        <p id={id} data-session tabIndex={-1}>
+          The work session
+          {projects.length > 1 && (
+            <>
+              {" "}
+              in <bdi>{project.title}</bdi>
+            </>
+          )}{" "}
+          is over.
+        </p>
+      </section>
+    );
   const { session, phase, rows, counts } = board;
   const zone = session.timeZone;
   const time = (at: string) => clock(at, zone, dayOf(now, zone));
@@ -255,7 +279,7 @@ function OpenSession({
     </button>
   );
   return (
-    <section ref={panel} className="agents-session" aria-labelledby={id}>
+    <section ref={panel} className="agents-session" data-keeps aria-labelledby={id}>
       <div className="agents-session-line">
         <div>
           <p id={id} data-session tabIndex={-1}>
@@ -444,10 +468,11 @@ function GiveOut({
       </span>
       <Rows name="ready" rows={rows}>
         {(row) => {
-          const { project, item } = row;
+          const project = projects.find((p) => p.id === row.project.id) ?? row.project;
+          const item = workspace(project).items.get(row.item.id) ?? row.item;
           const to = given.get(item.id);
           return (
-            <li key={item.id}>
+            <li key={item.id} data-keeps>
               <span className="agents-ready">
                 <WorkLink
                   work={{ project, item, ...(row.key ? { key: row.key } : {}) }}
@@ -487,7 +512,7 @@ function GiveOut({
                     if (document.hasFocus() && !e.target.matches(":disabled"))
                       aimed.current = undefined;
                   }}
-                  onClick={() => void giveTo(row)}
+                  onClick={() => void giveTo({ ...row, project, item })}
                 >
                   Give<span className="sr-only"> {key(project, item)}</span>
                 </button>
@@ -523,7 +548,15 @@ function NotFree({ project, id }: { project: Project | undefined; id: string }) 
 }
 
 /** What agents decided on reports and ideas this week, with the way to take each back (B64). */
-function Decided({ chosen, projects, now, update, open, say }: PaneProps) {
+function Decided({
+  chosen,
+  projects,
+  now,
+  update,
+  open,
+  say,
+  from,
+}: PaneProps & { from: AgentsFrom }) {
   const answers = useAnswerDesk();
   const { triage: desk } = answers;
   const [under, setUnder] = useState<ReadonlySet<string>>(new Set());
@@ -548,6 +581,7 @@ function Decided({ chosen, projects, now, update, open, say }: PaneProps) {
   return (
     <DecidedFold
       projects={chosen}
+      from={from}
       now={now}
       shown={shown}
       under={(row) => under.has(triageId(row.project, row.item.id))}

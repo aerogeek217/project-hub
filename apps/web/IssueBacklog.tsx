@@ -4,13 +4,13 @@ import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Backlog, BacklogGroup } from "../../packages/core/backlog";
 import { barWords, laterWords } from "../../packages/core/backlog";
-import type { IssueRow } from "../../packages/core/issuesPage";
+import { goneWords, type IssueRow } from "../../packages/core/issuesPage";
 import { pictureId } from "../../packages/core/picture";
 import { scopeRequired } from "../../packages/core/work";
 import { useAct } from "./Focus";
 import { focusRow } from "./focusRow";
 import { Groomed } from "./Groomed";
-import { DueNote, type Opens, PickIssue } from "./IssueList";
+import { DueNote, Note, type Opens, PickIssue } from "./IssueList";
 import type { IssueMoves } from "./IssueMoves";
 import { IssueSign } from "./IssueSign";
 import { Config } from "./Settings";
@@ -66,6 +66,7 @@ function Changes({
   update,
   several,
 }: {
+  /** As it was when everything was put in its place, so that no line comes or goes. */
   project: Project;
   /** The same as it is now, which a write goes by. */
   latest: Project;
@@ -73,12 +74,12 @@ function Changes({
   several: boolean;
 }) {
   const work = useAct(latest, update);
-  const asked = scopeRequired(project);
+  const asked = scopeRequired(latest);
   return (
     <>
       {work.alert}
       <Groomed project={project} latest={latest} work={work} />
-      {(asked || !several) && (
+      {(scopeRequired(project) || !several) && (
         <label className="issue-files" title="Agents have to say it before they start.">
           <input
             type="checkbox"
@@ -94,7 +95,7 @@ function Changes({
 }
 
 function Group({
-  group: { project, rows, ids, later, still },
+  group: { project, drawn, rows, ids, now: next = ids, count, later, still },
   several,
   box,
   held,
@@ -127,7 +128,7 @@ function Group({
     <section aria-label={several ? project.title : "Backlog"}>
       {several && (
         <h2>
-          <ProjectDot id={project.id} /> {title} <span>{ids.length}</span>
+          <ProjectDot id={project.id} /> {title} <span>{count}</span>
         </h2>
       )}
       {still && <p className="dim">{still}</p>}
@@ -139,12 +140,16 @@ function Group({
           onDrop={drop}
         >
           {rows.map((row, i) => {
-            const bar = barWords(row, { standard: review, now });
-            const next = ids[i + 1];
+            const at = next.indexOf(row.item.id);
+            const bar = at < 0 ? undefined : barWords(row, { standard: review, now });
+            /** Those around it that are in the backlog now, which it goes before or after. */
+            const above = at < 0 ? undefined : next[at - 1];
+            const below = next.find((id) => ids.indexOf(id) > i);
             return (
               <li
                 key={row.id}
                 data-row={row.id}
+                data-keeps
                 data-current={opens.isOpen(row) || undefined}
                 data-held={mine?.id === row.id || undefined}
                 data-over={
@@ -152,11 +157,11 @@ function Group({
                     ? undefined
                     : over.before === row.item.id
                       ? "before"
-                      : over.before === next && i === rows.length - 1
+                      : over.before === below && i === rows.length - 1
                         ? "after"
                         : undefined
                 }
-                draggable
+                draggable={at >= 0}
                 onDragStart={(e) => {
                   e.dataTransfer.effectAllowed = "move";
                   e.dataTransfer.setData("text/plain", row.item.title);
@@ -170,7 +175,7 @@ function Group({
                   if (!mine) return;
                   e.preventDefault();
                   const { top, height } = e.currentTarget.getBoundingClientRect();
-                  const before = e.clientY > top + height / 2 ? next : row.item.id;
+                  const before = at < 0 || e.clientY > top + height / 2 ? below : row.item.id;
                   if (!over || over.before !== before) setOver({ before });
                 }}
               >
@@ -181,8 +186,10 @@ function Group({
                 </span>
                 <div>
                   <PickIssue row={row} {...opens} />
-                  {bar && <small data-tone={bar.wait && "wait"}>{bar.text}</small>}
-                  <DueNote row={row} today={day} alone={!bar} />
+                  {bar && <Note {...bar} />}
+                  {row.gone && <Note text={goneWords} />}
+                  {row.moved && <Note text={row.moved} />}
+                  <DueNote row={row} today={day} alone={!bar && !row.moved} />
                 </div>
                 <span className="issue-priority" data-top={row.priority === priorities[0]?.id}>
                   {display(priorities, row.priority)}
@@ -193,10 +200,10 @@ function Group({
                     data-way="up"
                     aria-label={`Move ${row.item.title} up`}
                     title="Move up"
-                    disabled={i === 0}
+                    disabled={!above}
                     onClick={() =>
                       void follow(row.id, ["[data-way=up]", "[data-way=down]"], () =>
-                        place(row, ids[i - 1]),
+                        place(row, above),
                       )
                     }
                   >
@@ -207,12 +214,12 @@ function Group({
                     data-way="down"
                     aria-label={`Move ${row.item.title} down`}
                     title="Move down"
-                    disabled={i === ids.length - 1}
+                    disabled={at < 0 || !below}
                     onClick={() => {
                       // Below the last one that shows it would be out of sight.
                       if (i + 1 === rows.length) reach(project.id, i + 2);
                       void follow(row.id, ["[data-way=down]", "[data-way=up]"], () =>
-                        place(row, ids[i + 2]),
+                        place(row, next[at + 2]),
                       );
                     }}
                   >
@@ -243,16 +250,23 @@ function Group({
           <summary>{laterWords(later.length, ids.length > 0)}</summary>
           <ul>
             {later.map((row) => (
-              <li key={row.id} data-row={row.id} data-current={opens.isOpen(row) || undefined}>
+              <li
+                key={row.id}
+                data-row={row.id}
+                data-keeps
+                data-current={opens.isOpen(row) || undefined}
+              >
                 <span className="issue-no">
                   <IssueSign row={row} />
                   <span className="key">{row.key}</span>
                 </span>
                 <div>
                   <PickIssue row={row} {...opens} />
-                  {row.waits && <small>{row.waits}</small>}
+                  {row.waits && <Note text={row.waits} />}
+                  {row.gone && <Note text={goneWords} />}
+                  {row.moved && <Note text={row.moved} />}
                 </div>
-                {!row.waits && (
+                {!row.waits && !row.gone && !row.moved && (
                   <button
                     type="button"
                     className="text-link"
@@ -276,7 +290,7 @@ function Group({
           </ul>
         </details>
       )}
-      <Changes project={project} latest={today(project)} update={update} several={several} />
+      <Changes project={drawn} latest={today(project)} update={update} several={several} />
     </section>
   );
 }

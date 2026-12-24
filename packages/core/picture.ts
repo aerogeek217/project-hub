@@ -467,8 +467,8 @@ export function columnsOf(cards: readonly Card[], lanes: readonly Definition[]):
 
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 /** "3 epics, 3 ideas", for what shows now. */
-export const sizeWords = ({ cards, ideas }: Pick<Picture, "cards" | "ideas">) =>
-  `${many(cards.length, "epic")}, ${many(ideas.length, "idea")}`;
+export const sizeWords = ({ cards, ideas }: { cards: number; ideas: number }) =>
+  `${many(cards, "epic")}, ${many(ideas, "idea")}`;
 export const issuesWords = (n: number) => many(n, "issue");
 export const doneWords = ({ done, issues }: Pick<Card, "done" | "issues">) =>
   `${done} of ${issues.length} done`;
