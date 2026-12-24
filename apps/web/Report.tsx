@@ -28,8 +28,11 @@ import {
   type ReportKind,
   type ReportText,
   type SavedReport,
+  type Start,
   saveLabel,
   smallerWords,
+  startShown,
+  startWith,
   takesFiles,
   toFit,
   tooLong,
@@ -507,9 +510,9 @@ function Beginning({
   form: ReportForm<File>;
   entries: readonly PlanningEntry[];
 }) {
-  const { category = "", question = "", template } = form.text;
-  const all = [
-    ...starters.map((one) => ({ ...one, template: undefined })),
+  const { category = "", question = "" } = form.text;
+  const starts: Start[] = [
+    ...starters,
     ...entries.flatMap(({ requestId, action: a }) =>
       a.type === "idea"
         ? [
@@ -523,24 +526,19 @@ function Beginning({
         : [],
     ),
   ];
-  const at = all.findIndex((one) =>
-    template
-      ? one.template === template
-      : one.category === (category || plainCategory) && one.question === question,
-  );
   return (
     <details className="report-more">
       <summary>Category and opening question</summary>
       <label>
         Start from
         <select
-          value={Math.max(at, 0)}
+          value={startShown(form.text, starts)}
           onChange={(e) => {
-            const { name: _name, ...picked } = all[e.target.selectedIndex] ?? {};
-            form.write(picked);
+            const start = starts[e.target.selectedIndex];
+            if (start) form.write(startWith(start, form.text, starts));
           }}
         >
-          {all.map((one, i) => (
+          {starts.map((one, i) => (
             <option key={one.template ?? one.name} value={i}>
               {one.name}
             </option>
