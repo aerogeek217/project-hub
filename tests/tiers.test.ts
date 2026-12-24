@@ -478,8 +478,8 @@ test("Agents rolls an agent's own tasks up to the owner's work above them (B59)"
   expect(said).toEqual([
     "“Halfway”",
     "“Split into tasks”",
-    "Handed a task to Sam: “Needs an iron”",
-    "Took it",
+    "Handed one of its own issues to Sam: “Needs an iron”",
+    "Started on it",
   ]);
   // A lapsed claim on a task shows the issue as one that stopped, once.
   const later = crewRow([b.p], "Builder", ms(120));
@@ -502,7 +502,7 @@ test("context pages list the owner's work with agent tasks as a count (B59)", ()
   const pages = contextPages([b.p], { now: at(0) });
   const now = pages.get("NOW.md") ?? "";
   expect(now).toMatch(
-    /## In work\n\n- \*\*SY-2\*\* Tune resonance · Synth · held by agent Builder · Agents' own issues: 1 of 5 done\n\n/,
+    /## In work\n\n- \*\*SY-2\*\* Tune resonance · Synth · held by agent Builder · 1 of 5 agent tasks done\n\n/,
   );
   expect(now).toContain("Handoff: **SY-6** Solder");
   const page = pages.get("projects/SY/context.md") ?? "";

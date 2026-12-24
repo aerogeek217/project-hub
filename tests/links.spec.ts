@@ -147,7 +147,7 @@ test("a link never takes what the owner is writing (W24)", async ({ page }) => {
   await expect(said(page)).toHaveText(waits);
   await page.waitForTimeout(700);
   await expect(title).toHaveValue("Draw the front panel");
-  await issue(page).getByRole("button", { name: "Save item" }).click();
+  await issue(page).getByRole("button", { name: "Save" }).click();
   await expect(item(page, "Tune the filter")).toBeVisible();
   await expect(line(page)).toHaveCount(0);
   // Saved, and the page still has what was typed there.
@@ -162,7 +162,7 @@ test("a link never takes what the owner is writing (W24)", async ({ page }) => {
   await expect(said(page)).toHaveText(waits);
   await line(page).getByRole("button", { name: "Close this message" }).click();
   await expect(line(page)).toHaveCount(0);
-  await issue(page).getByRole("button", { name: "Save item" }).click();
+  await issue(page).getByRole("button", { name: "Save" }).click();
   await expect(item(page, "Order the case")).toBeVisible();
   await page.waitForTimeout(500);
   await expect(item(page, "Order the case")).toBeVisible();

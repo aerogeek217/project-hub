@@ -2,7 +2,7 @@ import type { holdText } from "../../packages/core/focus";
 
 /**
  * How held work reads in a row, everywhere the same (B60, B70): "On hold", or in
- * amber "Waiting on you · decision" when an agent's question holds it. `dot`
+ * amber "Waiting for your answer" when an agent's question holds it. `dot`
  * puts it after other words.
  */
 export function HoldMark({
@@ -18,7 +18,7 @@ export function HoldMark({
   if (!hold) return null;
   return (
     <span className="hold-mark" data-tone={hold.wait ? "wait" : undefined} title={title}>
-      {dot && " · "}
+      {dot && ", "}
       {hold.text}
     </span>
   );
