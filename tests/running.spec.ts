@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { WorkInput } from "../packages/contracts/work";
-import { lineOf, overview } from "./fixtures/agents";
+import { agents, lineOf, overview } from "./fixtures/agents";
 import { moreAbout, openRow } from "./fixtures/inbox";
 import type { LevelsDesk } from "./fixtures/levels-desk";
 import { command, issue, more, openProject, ready, view } from "./fixtures/nav";
@@ -135,6 +135,8 @@ test("the owner reads what a coordinator changed, and puts one back (B115)", asy
 test("Agents shows runs, one gone quiet and a usage limit (B116)", async ({ page }) => {
   const d = await desk();
   const id = d.issue("Trim the oscillator");
+  const done = d.issue("Write the manual");
+  d.move(done, "Done", -18);
   const minutes = (n: number) => at.getTime() + n * 60_000;
   const run = (more: object) => ({
     run: crypto.randomUUID(),
@@ -154,12 +156,14 @@ test("Agents shows runs, one gone quiet and a usage limit (B116)", async ({ page
     run({ role: "reviewer", started: minutes(-60), seen: minutes(-20) }),
     run({ role: "coordinator", item: undefined, state: "finished", ended: minutes(-30) }),
     run({ service: "codex", state: "limited", until, ended: minutes(-5) }),
+    // What this one was for is done, so nobody waits for it.
+    run({ by: "Sam", item: done, started: minutes(-60), seen: minutes(-20) }),
   ];
   await open(page, d, { runs, grants: [app("Runner")] });
   await overview(page);
   const list = lineOf(page, "Runs");
   await expect(list.locator("summary")).toHaveText(
-    /^Runs · 2 going · Codex waits for its usage limit until/,
+    /^Runs · 1 going · 1 silent · Codex waits for its usage limit until/,
   );
   await list.locator("summary").click();
   await expect(list.getByRole("listitem")).toHaveText([
@@ -167,8 +171,10 @@ test("Agents shows runs, one gone quiet and a usage limit (B116)", async ({ page
     /Reviewer · Claude.*Silent · started 60 min ago|Reviewer · Claude.*Silent · started 1 h ago/,
     /Coordinator · Claude.*Finished · 30 min ago/,
     /Worker · Codex.*Waiting for a usage limit · 5 min ago/,
+    /Worker · Claude.*Write the manual.*Silent/,
   ]);
   await expect(list).toContainText("Codex waits for its usage limit until");
+  await expect(agents(page).filter({ hasText: "Sam" })).toHaveCount(0);
   await shot(page, "runs");
   await list
     .getByRole("button", { name: /Trim the oscillator/ })

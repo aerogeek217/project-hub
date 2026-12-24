@@ -8,6 +8,7 @@ import { applyWork, leaseMs, reserved, returned, workspace } from "../packages/c
 import { openCatalog } from "../packages/sqlite";
 import { crewRow } from "./fixtures/crew";
 import { noDefault } from "./fixtures/levels";
+import { asRead } from "./fixtures/reports";
 import { acceptAll } from "./fixtures/requirements";
 
 const now = new Date(2026, 11, 21, 12);
@@ -215,9 +216,9 @@ test("a returned review comes next for its worker, with what is wrong with it (B
   });
   const row = crewRow([p], "Builder", at + 1000);
   expect(row).toMatchObject({ state: "idle", works: [], lapsed: [], next: { item: { id } } });
-  expect(reportsOn(p, item(id) as never, { name: "Builder" }).map((r) => r.text)).toEqual([
-    "You sent it back: add a test",
-    "Sent it to you to check: Ready",
+  expect(reportsOn(p, item(id) as never, { name: "Builder" }).map(asRead)).toEqual([
+    "You sent it back: “add a test”",
+    "Sent it to you to check: “Ready”",
     "Took it",
   ]);
 });

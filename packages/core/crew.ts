@@ -1,15 +1,16 @@
 import type { Project } from "../contracts";
+import type { AgentPause } from "../contracts/clients";
 import { type Me, type Told, toldKept, toldKeptMs, toldPerName } from "../contracts/crew";
 import type { Run } from "../contracts/runs";
 import type { Item } from "../contracts/work";
-import { entriesOf, stints } from "./assignments";
+import { entriesOf, ownEntries, runsOut, stints } from "./assignments";
 import { holderSession } from "./index";
 import { itemKeys } from "./keys";
 import { plannedWork, rankBy } from "./next";
-import { requests, spelled } from "./requests";
+import { agentName, isOwner, requests, spelled } from "./requests";
 import { runStands } from "./runs";
 import { agentTasks, ownerOf, perProject, setAside, takenIn } from "./tiers";
-import { returned, workspace } from "./work";
+import { leaseMs, returned, workspace } from "./work";
 import { openSession, projectSessions } from "./workSession";
 
 /*
@@ -94,7 +95,15 @@ export const crewStates: Record<CrewState, string> = {
   working: "Working",
   idle: "Idle",
 };
-export type CrewWork = { project: Project; item: Item; key?: string };
+/** Why an agent that had work rests, which is no silence: it is what the owner did. */
+export type Rest = "paused" | "held";
+const restWords: Record<Rest, string> = { paused: "Paused", held: "On hold" };
+/** `back` marks what was sent back from review, for whoever puts it right. */
+export type CrewWork = { project: Project; item: Item; key?: string; back?: true };
+/** What stopped without a word: a claim that ran out, or a run that was last heard from then. */
+export type Lapsed = CrewWork & { at: number; by: "claim" | "run" };
+/** Work whose claim ran out through what the owner did: they paused all agents, or put it on hold. */
+export type Resting = CrewWork & { at: number; why: Rest };
 /** Who coordinates an agent: the owner, or an agent by name, with its row when it has one. */
 export type Lead = { owner: true } | { owner?: never; name: string; row?: string };
 export type CrewRow = {
@@ -105,11 +114,21 @@ export type CrewRow = {
   model?: { text: string; by: "agent" | "run" };
   /** Where it works, or else where it was heard last. */
   project?: Project;
-  /** What it has a claim on. A step of its own shows as the owner's work it is for. */
+  /**
+   * What it has a claim on, or else what it stopped on. A step of its own shows as the owner's
+   * work it is for.
+   */
   works: CrewWork[];
-  /** Claims and runs of its that stopped without a word, also while it works on something else. */
-  lapsed: (CrewWork & { at: number })[];
+  /**
+   * The owner's work on which something of its stopped without a word, also while it works on
+   * something else. Each once, and never while it holds that work or a step of it.
+   */
+  lapsed: Lapsed[];
+  /** The same where the owner stopped it, so that nobody is stuck. */
+  rests: Resting[];
   state: CrewState;
+  /** Why it is idle, when that is what the owner did. */
+  rest?: Rest;
   /** Since when it is in that state. Undefined when nobody knows. */
   since?: number;
   /** What it does after that: corrections first, then what follows, then what is assigned to it. */
@@ -126,7 +145,10 @@ export type CrewRow = {
 };
 /** "Claude Opus 5.6" as the agent said it, or that nobody did. */
 export const modelWords = ({ model }: Pick<CrewRow, "model">) => model?.text ?? "not said";
-export const leadWords = (lead: Lead) => (lead.owner ? "You" : lead.name);
+export const leadWords = (lead: Lead) => (lead.owner ? "You" : agentName(lead.name));
+/** Its state in a word or two. */
+export const crewSays = ({ state, rest }: Pick<CrewRow, "state" | "rest">) =>
+  rest ? restWords[rest] : crewStates[state];
 
 export type CrewInput = {
   projects: readonly Project[];
@@ -136,6 +158,10 @@ export type CrewInput = {
   grants?: readonly { name: string; scope?: { projectId: string } | undefined }[];
   /** What agents have waiting for the owner's approval, or for their answer in a session. */
   held?: readonly { agent: string; session?: string | undefined; created: number }[];
+  /** Agents whose program works now, and on what when Hub can tell. */
+  busy?: readonly { agent: string; session?: string | undefined; since: number; on?: CrewWork }[];
+  /** When agents were paused last. */
+  pause?: AgentPause | undefined;
   now: number;
   /** When the owner's day began. */
   today: number;
@@ -164,8 +190,11 @@ type Read = {
   sessions: ReturnType<typeof projectSessions>;
   /** Who wrote in it, those that wrote last first, with what each finished. */
   wrote: (Who & { last: number; finished: (Work & { at: number })[] })[];
-  /** Claims that nobody ended, with when they began and run out. */
-  claims: (Who & { work: Work; doing: boolean; began: number; until: number })[];
+  /**
+   * Claims that nobody ended, with when they began and run out. `lapses` marks those that then
+   * stop without a word, and `held` says since when the work is on hold.
+   */
+  claims: (Who & { work: Work; lapses: boolean; held?: number; began: number; until: number })[];
   /** What was sent back to somebody, and what waits for whom it is assigned to. */
   sent: (Who & { work: Work })[];
   given: { name: string; work: Work; id: string; until: number }[];
@@ -219,13 +248,20 @@ const readIn = perProject((p): Read => {
     const { id, worker, lease, assignee } = item;
     const until = lease ? Date.parse(lease.until) : 0;
     const sent = back.get(id);
-    if (worker?.kind === "Agent" && lease && !sent)
+    // Whether that time has come is for `crew` to say.
+    const end = worker?.kind === "Agent" && !sent ? runsOut(p, item) : undefined;
+    if (worker?.kind === "Agent" && (end || (lease && !sent))) {
+      const work = workOf(item);
+      const held = [item, work.item].find((one) => one.hold);
       read.claims.push({
-        ...{ name: worker.name, session: holderSession(lease.client), work: workOf(item), until },
-        doing: item.stage === "Doing",
-        // The moment only says whether the last one has run out, which is for `crew` to say.
-        began: Date.parse(stints(p, id, new Date(until)).at(-1)?.from ?? "") || until,
+        name: worker.name,
+        session: (lease ? holderSession(lease.client) : end?.session) ?? undefined,
+        ...{ work, until: end?.at ?? until, lapses: !!end },
+        ...(held ? { held: heldFrom(p, held) } : {}),
+        began:
+          end?.from ?? (Date.parse(stints(p, id, new Date(until)).at(-1)?.from ?? "") || until),
       });
+    }
     if (sent?.to.worker && worker?.kind === "Agent")
       read.sent.push({
         name: sent.to.worker,
@@ -258,6 +294,16 @@ function orderIn(p: Project, priorities: readonly { id: string }[]) {
   kept.at = new Map(plannedWork(p, rankBy(priorities)).map((item, i) => [item.id, i]));
   return kept.at;
 }
+/** Since when some work is on hold, for the reason it has now. */
+function heldFrom(p: Project, { id }: Item) {
+  let from = 0;
+  let was: string | undefined;
+  for (const { at, work } of ownEntries(p, id)) {
+    if (work.item.hold && work.item.hold !== was) from = Date.parse(at);
+    was = work.item.hold ?? undefined;
+  }
+  return from;
+}
 const idOf = (name: string, session?: string) => JSON.stringify(session ? [name, session] : [name]);
 
 /** A row while it is worked out. */
@@ -287,12 +333,55 @@ function gaveIt(p: Project, item: Item, name: string) {
 }
 /** How many agents another one hears of at most. */
 const crewMost = 50;
-const ownerNames = new Set(["you", "user", "the user", "human", "the human"]);
-/** A name that means the owner, whoever says it, so that no agent passes for them. */
-const isOwner = (name: string) => {
-  const read = spelled(name);
-  return ownerNames.has(read) || read.split(" ").includes("owner");
-};
+
+/** Whether what a silent run was for is over, on hold or somebody else's, so nobody waits for it. */
+function runOver(r: Run, on: Item | undefined) {
+  if (!on) return false;
+  if (on.stage === "Done" || setAside(on) || on.hold) return true;
+  // A check is always of somebody else's work. That work is back with them once it is in Doing.
+  if (r.role === "reviewer") return on.stage === "Doing";
+  const has = on.worker ?? on.assignee;
+  return r.role === "worker" && !!has && !(has.kind === "Agent" && has.name === r.by);
+}
+/**
+ * The runs whose silence counts. It doesn't when nobody waits for it, or when its agent has
+ * written or said something since: that session, or one of the name that gave none.
+ */
+export function silentRuns({
+  runs = [],
+  projects,
+  told,
+  now,
+}: Pick<CrewInput, "runs" | "projects" | "told" | "now">): Run[] {
+  const there = new Map(projects.map((p) => [p.id, p]));
+  const silent = runs.filter(
+    (r) => there.has(r.projectId) && r.ended === undefined && runStands(r, now) === "silent",
+  );
+  if (!silent.length) return [];
+  const spoke = new Map<string, number>();
+  const said = (name: string, session: string | undefined, at: number) => {
+    const id = idOf(name, session);
+    spoke.set(id, Math.max(spoke.get(id) ?? 0, at));
+  };
+  for (const p of projects)
+    for (const { name, session, last } of readIn(p).wrote) said(name, session, last);
+  for (const { by, session, from, at } of told) if (!from) said(by, session, at);
+  return silent.filter((r) => {
+    const on = r.item ? readIn(there.get(r.projectId) as Project).items.get(r.item) : undefined;
+    const last = Math.max(spoke.get(idOf(r.by, r.run)) ?? 0, spoke.get(idOf(r.by)) ?? 0);
+    return last <= r.seen && !runOver(r, on);
+  });
+}
+/** Each of the owner's work once, with what stopped on it last, and a claim before a run. */
+function onceEach(list: Lapsed[]): Lapsed[] {
+  const found = new Map<string, Lapsed>();
+  for (const one of list) {
+    const had = found.get(one.item.id);
+    const first = !had || (had.by === one.by ? one.at > had.at : one.by === "claim");
+    if (first) found.set(one.item.id, one);
+  }
+  return [...found.values()];
+}
 
 /**
  * One row for each agent, those that are stuck first, or each below the one that coordinates it.
@@ -307,7 +396,8 @@ const isOwner = (name: string) => {
  * counts before what an agent says, for all of them, so a circle breaks at the weaker word.
  */
 export function crew(input: CrewInput): CrewRow[] {
-  const { projects, told, runs = [], grants = [], held = [], now, today } = input;
+  const { projects, told, runs = [], grants = [], held = [], busy = [], pause, now } = input;
+  const { today } = input;
   const drafts = new Map<string, Draft>();
   const of = (name: string, session?: string) => {
     const id = idOf(name, session);
@@ -315,7 +405,7 @@ export function crew(input: CrewInput): CrewRow[] {
     if (!row) {
       row = {
         ...{ id, name, ...(session ? { session } : {}), works: [], later: [], last: 0 },
-        ...{ finished: new Map(), lapsed: [], asked: [] },
+        ...{ finished: new Map(), lapsed: [], rests: [], asked: [] },
       };
       drafts.set(id, row);
     }
@@ -341,20 +431,23 @@ export function crew(input: CrewInput): CrewRow[] {
         if (at >= today && !row.finished.has(work.item.id))
           row.finished.set(work.item.id, { project, ...work, at });
     }
-    for (const { name, session, work, doing, began, until } of read.claims) {
+    for (const { name, session, work, lapses, held, began, until } of read.claims) {
+      if (until <= now && !lapses) continue;
       const row = of(name, session);
+      heard(row, project, began);
       if (until > now) {
         if (!row.works.some((had) => had.item.id === work.item.id))
           row.works.push({ project, ...work });
         row.from = Math.min(row.from ?? began, began);
-        heard(row, project, began);
-      } else if (doing) {
-        row.lapsed.push({ project, ...work, at: until });
-        heard(row, project, began);
-      }
+      } else if (held !== undefined) {
+        row.rests.push({ project, ...work, at: held, why: "held" });
+      } else if (pause && until >= pause.from && now < (pause.to ?? now) + leaseMs) {
+        // It has its usual time again once the pause is over.
+        row.rests.push({ project, ...work, at: until, why: "paused" });
+      } else row.lapsed.push({ project, ...work, at: until, by: "claim" });
     }
     for (const { work, ...to } of read.sent)
-      given.push({ ...to, work: { project, ...work }, at: -1 });
+      given.push({ ...to, work: { project, ...work, back: true }, at: -1 });
     const free = read.given.filter(({ until }) => until <= now);
     const order = free.length ? orderIn(project, input.priorities ?? []) : undefined;
     for (const { name, work, id } of free)
@@ -365,24 +458,24 @@ export function crew(input: CrewInput): CrewRow[] {
       row.asked.push({ at, stops });
     }
   }
+  const silent = new Set(silentRuns(input));
   for (const r of runs) {
     const project = projects.find((p) => p.id === r.projectId);
-    const stands = runStands(r, now);
-    if (!project || (stands !== "running" && stands !== "silent")) continue;
-    if (stands === "silent" && r.ended !== undefined) continue;
+    const goes = runStands(r, now) === "running";
+    if (!project || !(goes || silent.has(r))) continue;
     const known = [...drafts.values()].find((row) => row.session === r.run);
     const row = known ?? of(r.by, r.run);
     heard(row, project, r.seen);
-    if (stands === "silent") row.quiet = r.seen;
-    else row.running = true;
+    if (goes) row.running = true;
+    else row.quiet = r.seen;
     // A check claims nothing, so only the run says what it is on.
     const { items, keys } = readIn(project);
     const on = r.item ? items.get(r.item) : undefined;
-    if (on && !row.works.length) {
+    if (on) {
       const key = keys.get(on.id);
       const work = { project, item: on, ...(key ? { key } : {}) };
-      if (stands === "running") row.works.push(work);
-      else row.lapsed.push({ ...work, at: r.seen });
+      if (!goes) row.lapsed.push({ ...work, at: r.seen, by: "run" });
+      else if (!row.works.length) row.works.push(work);
     }
     row.from ??= r.started;
   }
@@ -398,9 +491,15 @@ export function crew(input: CrewInput): CrewRow[] {
     const row = of(name);
     if (project) row.project = project;
   }
-  for (const { agent, session, created } of held) {
-    const row = session ? of(agent, session) : (newest(agent) ?? of(agent));
-    row.asked.push({ at: created, stops: true });
+  const rowOf = ({ agent, session }: { agent: string; session?: string | undefined }) =>
+    session ? of(agent, session) : (newest(agent) ?? of(agent));
+  for (const one of held) rowOf(one).asked.push({ at: one.created, stops: true });
+  for (const { on, since, ...who } of busy) {
+    const row = rowOf(who);
+    row.running = true;
+    row.from ??= since;
+    const stopped = [...row.lapsed, ...row.rests].some((one) => one.item.id === on?.item.id);
+    if (on && (stopped || !row.works.length)) row.works.push(on);
   }
   /** Who of a name was heard last, looked up once for each name. */
   const heardLast = new Map<string, Draft>();
@@ -414,7 +513,16 @@ export function crew(input: CrewInput): CrewRow[] {
   }
 
   const rows = [...drafts.values()].map((d): CrewRow => {
-    const { last, finished, lapsed, asked, from: began, quiet, running, ...row } = d;
+    const { last, finished, asked, from: began, quiet, running, ...row } = d;
+    const holds = (one: CrewWork) => d.works.some(({ item }) => item.id === one.item.id);
+    const lapsed = onceEach(d.lapsed).filter((one) => !holds(one));
+    const stopped = new Set(lapsed.map(({ item }) => item.id));
+    const rests = d.rests.filter(
+      (one, i, all) =>
+        !holds(one) &&
+        !stopped.has(one.item.id) &&
+        all.findIndex(({ item }) => item.id === one.item.id) === i,
+    );
     const said = saidBy(told, d.name, d.session);
     const [work] = d.works;
     // What was sent back comes first. After that, what the assignment says comes next.
@@ -437,20 +545,30 @@ export function crew(input: CrewInput): CrewRow[] {
         : gone.length
           ? "silent"
           : "idle";
+    const paused = pause && pause.to === undefined && rests.some(({ why }) => why === "paused");
+    const put = rests.filter(({ why }) => why === "held");
+    const rest: Rest | undefined =
+      state !== "idle" ? undefined : paused ? "paused" : put.length ? "held" : undefined;
     const since = {
       waits: Math.min(...stops),
       working: began,
       silent: Math.min(...gone),
-      idle: last || undefined,
+      idle:
+        rest === "paused"
+          ? pause?.from
+          : rest
+            ? Math.max(...put.map(({ at }) => at))
+            : last || undefined,
     }[state];
     const project = work?.project ?? d.project;
     return {
       ...row,
       ...(project ? { project } : {}),
-      works: works ? d.works : lapsed,
-      lapsed,
+      works: works ? d.works : [...lapsed, ...rests],
+      ...{ lapsed, rests },
       ...(said.model ? { model: { text: said.model, by: said.by ?? "agent" } } : {}),
       state,
+      ...(rest ? { rest } : {}),
       ...(since === undefined ? {} : { since }),
       finished: [...finished.values()],
       ...{ coordinator: { owner: true }, coordinates: [], depth: 0 },
@@ -549,7 +667,7 @@ function leads(rows: CrewRow[], { told, runs = [], now }: CrewInput) {
  * The agents of one project, for another agent that can read it: only those the project itself
  * shows, with what they said of themselves. Whatever else such an agent works on stays unsaid.
  */
-export function crewIn(p: Project, o: Pick<CrewInput, "told" | "runs" | "now">) {
+export function crewIn(p: Project, o: Pick<CrewInput, "told" | "runs" | "pause" | "now">) {
   const runs = (o.runs ?? []).filter((r) => r.projectId === p.id);
   const rows = crew({ ...o, projects: [p], runs, today: o.now - day });
   return rows.slice(0, crewMost).map((row) => ({

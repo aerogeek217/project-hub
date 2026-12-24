@@ -3,6 +3,7 @@ import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Item, ReviewSetting } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
+import { ranOut } from "../../packages/core/assignments";
 import { entryWords } from "../../packages/core/checks";
 import { fieldsOf } from "../../packages/core/control";
 import { awaitingDecision } from "../../packages/core/focus";
@@ -253,7 +254,7 @@ const planWaits = (p: Project, item: Item, review: ReviewSetting | undefined) =>
 /** What can go wrong with it, one line each. Nothing when all is well. */
 function Troubles({ project, item, now, send, select }: Props) {
   const prefs = useContext(Config);
-  const { id, lease } = item;
+  const { id } = item;
   const { items } = workspace(project);
   const blocked = blockedBy(item, items);
   // Sent back from review, and nobody has claimed it since (B73).
@@ -264,7 +265,7 @@ function Troubles({ project, item, now, send, select }: Props) {
   // Retests that name another candidate than their prerequisite delivered (B74).
   const again = recheck(item, items);
   const link = (one: string) => <ItemLink key={one} project={project} id={one} select={select} />;
-  const ranOut = lease && item.stage === "Doing" && !item.hold && !claimed(item, now);
+  const stopped = item.hold ? undefined : ranOut(project, item, now);
   const lines: [string, ReactNode][] = [];
   if (item.hold && awaitingDecision(item))
     lines.push(["hold", <Said key="hold" text={heldLine(project, item) ?? ""} />]);
@@ -283,9 +284,9 @@ function Troubles({ project, item, now, send, select }: Props) {
       </>,
     ]);
   if (blocked.length) lines.push(["blocked", <>Blocked by {blocked.map(link)}</>]);
-  if (ranOut) {
+  if (stopped) {
     const who = item.worker?.name ?? "Somebody";
-    const words = `${who}'s claim ran out ${agoFrom(Date.parse(lease.until), now)}, and nobody works on it.`;
+    const words = `${who}'s claim ran out ${agoFrom(stopped.at, now)}, and nobody works on it.`;
     lines.push([
       "claim",
       <>

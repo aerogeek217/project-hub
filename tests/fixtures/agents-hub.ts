@@ -1,3 +1,4 @@
+import type { AgentPause } from "../../packages/contracts/clients";
 import type { Told } from "../../packages/contracts/crew";
 import type { HarnessSession } from "../../packages/contracts/harness";
 import { defaults } from "../../packages/contracts/preferences";
@@ -62,6 +63,8 @@ export function agentsHub(
   const time = at.getTime();
   let changes = 0;
   let paused: boolean | undefined;
+  let pause: AgentPause | undefined;
+  let clock = time;
   let failing = false;
   const crew: Told[] = [];
   const runs: Run[] = [];
@@ -147,6 +150,10 @@ export function agentsHub(
     leave: (...names: string[]) => {
       grants = grants.filter(({ name }) => !names.includes(name));
     },
+    /** How late it is for Hub by now, which the page has its own clock for. */
+    later: (minutes: number) => {
+      clock = time + minutes * minute;
+    },
     /** Whether Hub still answers. */
     fail: (on = true) => {
       failing = on;
@@ -158,7 +165,10 @@ export function agentsHub(
       preferences: () => defaults(),
       access: (cmd: { type: string; paused?: boolean }) => {
         if (failing) throw Error("Nothing answers");
-        if (cmd.type === "pause") paused = !!cmd.paused;
+        if (cmd.type === "pause") {
+          paused = !!cmd.paused;
+          pause = paused ? { from: clock } : pause && { ...pause, to: clock };
+        }
         return {
           grants,
           events: [],
@@ -166,6 +176,7 @@ export function agentsHub(
           crew,
           runs,
           ...(paused === undefined ? {} : { paused }),
+          ...(pause ? { pause } : {}),
         };
       },
       inbox: () => ({ state: { pending } }),

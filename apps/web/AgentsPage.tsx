@@ -4,27 +4,29 @@ import type { Project } from "../../packages/contracts";
 import type { AccessState } from "../../packages/contracts/clients";
 import type { PendingRequest } from "../../packages/contracts/inbox";
 import {
-  type AgentGroup,
   type AgentOrder,
   type AgentRow,
-  type AgentsView,
   agentsView,
   answerPlace,
+  rowAt,
   steady,
 } from "../../packages/core/agentsPage";
+import { agentsFrom, rowsShown, seenOf, showsAtOnce } from "../../packages/core/agentsStill";
 import type { Choice } from "../../packages/core/choice";
 import type { CrewInput } from "../../packages/core/crew";
 import type { SessionRow } from "../../packages/core/harness";
 import { AgentPane, GonePane, SessionPane } from "./AgentPane";
-import { Overview } from "./AgentsOverview";
+import { foldKeys, Overview } from "./AgentsOverview";
 import { useAgentWork } from "./agentWork";
 import type { AgentView } from "./ClientAccess";
-import { useKept } from "./DiscussionForm";
+import { keptAs, useKept } from "./DiscussionForm";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { AfterLine } from "./Triage";
 import { age } from "./time";
+import { useSame } from "./useCrew";
 import { useInSight } from "./useInSight";
 import { useNarrow } from "./useNarrow";
+import { useStill } from "./useStill";
 import "./agentsPage.css";
 
 /**
@@ -67,68 +69,66 @@ export type AgentsPageProps = {
 /** The first row, which is about all of them. */
 const overview = "overview";
 const typing = "input:not([type=checkbox],[type=radio]),textarea,select";
-/** How long the pointer counts as in the list after it last moved there. */
-const restMs = 20_000;
 const nobody: readonly never[] = [];
-
-/**
- * The groups as the owner has them before them: while they are in the list its rows stay where
- * they are, whatever agents do, and say what is so now. It is sorted again once they leave it, or
- * when they order or filter it another way.
- */
-function useSteady(view: AgentsView, sorting: string) {
-  const list = useRef<HTMLDivElement>(null);
-  const moved = useRef(Number.NEGATIVE_INFINITY);
-  const shown = useRef<{ sorting: string; groups: AgentGroup[] }>(undefined);
-  const [, again] = useState(0);
-  const { current: at } = list;
-  const inIt =
-    Date.now() - moved.current < restMs ||
-    (document.hasFocus() && !!at?.contains(document.activeElement));
-  const had = shown.current;
-  const groups =
-    at?.isConnected && inIt && had?.sorting === sorting
-      ? steady(had.groups, view.groups)
-      : view.groups;
-  shown.current = { sorting, groups };
-  const leave = () => requestAnimationFrame(() => again((n) => n + 1));
-  return {
-    groups,
-    inList: {
-      ref: list,
-      onPointerMove: () => {
-        moved.current = Date.now();
-      },
-      onPointerLeave: () => {
-        moved.current = Number.NEGATIVE_INFINITY;
-        leave();
-      },
-      onBlur: leave,
-    },
-  };
-}
+const overviewShows = {
+  most: (list: string) =>
+    keptAs(`agents:all:${list}`, false) ? Number.POSITIVE_INFINITY : rowsShown,
+  open: (fold: "decided" | "closed" | "runs") => keptAs(foldKeys[fold], false),
+};
 
 export function AgentsPage(props: AgentsPageProps) {
   const { crumbs, projects, choice, showAll, access, crew, pending, sessions, now } = props;
-  const { priorities, keep, id } = props;
+  const { priorities, rank, keep, id } = props;
   const narrow = useNarrow();
   const [order, setOrder] = useKept<AgentOrder>("agents:order", "stuck");
   const [here, show] = useState(id ?? overview);
   /** In one column, whether the pane stands in the place of the list. */
   const [up, setUp] = useState(!!id);
   const [said, say] = useState("");
-  const box = useRef<HTMLElement>(null);
+  /** Whether the owner is giving out work, on the Overview. */
+  const [giving, give] = useState(false);
   const right = useRef<HTMLDivElement>(null);
+  // Every app that may connect counts here, also one that Hub hasn't heard for a while.
+  const grants = useSame(
+    access?.state.grants.map(({ name, scope }) => ({
+      name,
+      ...(scope ? { scope: { projectId: scope.projectId } } : {}),
+    })),
+  );
   const view = useMemo(
-    () => agentsView({ ...crew, order, priorities }, sessions ?? nobody, choice),
-    [crew, sessions, order, choice, priorities],
+    () => agentsView({ ...crew, order, priorities, access: grants }, sessions ?? nobody, choice),
+    [crew, sessions, order, choice, priorities, grants],
   );
   const chosen = useMemo(
     () => projects.filter((p) => !choice.size || choice.has(p.id)),
     [projects, choice],
   );
-  const { groups, inList } = useSteady(view, `${order}/${[...choice].sort().join()}`);
-  const row = view.all.find((one) => one.id === here);
+  const showsPane = !narrow || up;
+  const showsList = !narrow || !up;
+  const paused = !!access?.state.paused;
+  const latest = useMemo(
+    () => agentsFrom({ view, crew, chosen, choice, order, access: grants, rank, paused, now }),
+    [view, crew, chosen, choice, order, grants, rank, paused, now],
+  );
+  const shows = {
+    list: showsList,
+    ...(showsPane && here === overview ? { overview: { ...overviewShows, giving } } : {}),
+  };
+  // Nothing in the list or the Overview moves while the owner is here. One agent's page is live.
+  const {
+    value,
+    newer,
+    show: showNewer,
+    within,
+  } = useStill(latest, {
+    own: showsAtOnce,
+    same: (had, now) => seenOf(had, shows) === seenOf(now, shows),
+  });
+  const box = within.ref;
+  const groups = steady(value.view.groups, view.all);
+  const row = rowAt(view.all, here);
+  /** An agent that has a session by now is the one that Hub knew only by its name. */
+  const known = (one: string) => rowAt(view.all, one)?.id ?? one;
   /** The row as it was last, for when it goes while the owner has it open. */
   const last = useRef<AgentRow>(undefined);
   if (row) last.current = row;
@@ -144,8 +144,13 @@ export function AgentsPage(props: AgentsPageProps) {
     reading.current = false;
     title()?.focus();
   });
-  function openRow(next: string, read = narrow) {
-    if (next !== here) say("");
+  function openRow(row: string, read = narrow) {
+    // The page of an agent that has a session by now stays the one it was opened as.
+    const next = known(row) === known(here) ? here : row;
+    if (next !== here) {
+      say("");
+      give(false);
+    }
     show(next);
     setUp(true);
     if (!read) return;
@@ -157,10 +162,14 @@ export function AgentsPage(props: AgentsPageProps) {
     backTo.current = here;
     setUp(false);
   }
+  const line = [overview, ...groups.flatMap((group) => group.rows).map((one) => one.id)];
+  const placeOf = (one: string) => line.findIndex((id) => known(id) === known(one));
   const rowOf = (one: string | undefined) =>
-    one
-      ? box.current?.querySelector<HTMLElement>(`.ip-rows [data-nav="${CSS.escape(one)}"]`)
-      : undefined;
+    one === undefined
+      ? undefined
+      : box.current?.querySelector<HTMLElement>(
+          `.ip-rows [data-nav="${CSS.escape(line[placeOf(one)] ?? one)}"]`,
+        );
   useEffect(() => {
     if (!backTo.current || up) return;
     const place = rowOf(backTo.current);
@@ -180,22 +189,21 @@ export function AgentsPage(props: AgentsPageProps) {
    * What had the focus keeps it: a button that was off while its write was on its way, a row that is
    * drawn anew where it is sorted to, or else what is open.
    */
-  const within = useRef<{ on: HTMLElement; row: string | undefined }>(undefined);
+  const focused = useRef<{ on: HTMLElement; row: string | undefined }>(undefined);
   useEffect(() => {
-    if (!within.current || reading.current || work.busy) return;
+    if (!focused.current || reading.current || work.busy) return;
     if (document.activeElement && document.activeElement !== document.body) return;
-    const { on, row } = within.current;
+    const { on, row } = focused.current;
     if (on.isConnected) {
       if (!on.matches(":disabled")) on.focus({ preventScroll: true });
     } else (rowOf(row) ?? title())?.focus({ preventScroll: true });
   });
 
-  const line = [overview, ...groups.flatMap((group) => group.rows).map((one) => one.id)];
   function rowKeys(event: KeyboardEvent<HTMLButtonElement>, one: string) {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const by = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[event.key];
     // Focus opens the row.
-    if (by) rowOf(line[line.indexOf(one) + by])?.focus();
+    if (by) rowOf(line[placeOf(one) + by])?.focus();
     else if (event.key === "Enter") openRow(one, true);
     else return;
     event.preventDefault();
@@ -208,7 +216,7 @@ export function AgentsPage(props: AgentsPageProps) {
     if (key === "Escape" && narrow) back();
     else if (target.closest(typing)) return;
     else if (key === "j" || key === "k") {
-      const next = line[line.indexOf(here) + (key === "j" ? 1 : -1)];
+      const next = line[placeOf(here) + (key === "j" ? 1 : -1)];
       if (next) openRow(next, true);
     } else return;
     event.preventDefault();
@@ -220,12 +228,28 @@ export function AgentsPage(props: AgentsPageProps) {
     open: (one: string) => openRow(one),
     // On the row that shows already the focus can be Hub's, or the window's as it comes back.
     reach: (one: string) => {
-      if (!narrow && one !== here) openRow(one, false);
+      if (!narrow && known(one) !== known(here)) openRow(one, false);
     },
-    current: narrow ? undefined : here,
-    first: narrow ? undefined : id && here,
+    current: narrow ? undefined : line[placeOf(here)],
+    first: narrow || !id ? undefined : line[placeOf(here)],
   };
-  const list = (!narrow || !up) && (
+  const changed = (
+    <span role="status" className="agents-newer">
+      {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
+      <button
+        type="button"
+        data-on={newer}
+        onClick={() => {
+          showNewer();
+          // It is gone then, and the focus stays in the page.
+          (showsPane ? title() : box.current?.querySelector<HTMLElement>("h1"))?.focus();
+        }}
+      >
+        Changed since. Show
+      </button>
+    </span>
+  );
+  const list = showsList && (
     <div className="ip-list">
       <div className="ip-list-head">
         <div className="ip-title">
@@ -241,9 +265,10 @@ export function AgentsPage(props: AgentsPageProps) {
             <option value="stuck">Stuck agents first</option>
             <option value="coordinator">By coordinator</option>
           </select>
+          {changed}
         </div>
       </div>
-      <div className="ip-rows" {...inList}>
+      <div className="ip-rows">
         <Row {...rowProps} id={overview}>
           <span className="ip-main">
             <b>Overview</b>
@@ -265,15 +290,14 @@ export function AgentsPage(props: AgentsPageProps) {
             </ul>
           </div>
         ))}
-        {view.left && <LeftOutLine words={view.left} all={showAll} />}
+        {value.view.left && <LeftOutLine words={value.view.left} all={showAll} />}
       </div>
     </div>
   );
 
   function pane() {
     const common = { ...props, chosen, today: crew.today, say, work, openRow };
-    if (here === overview)
-      return <Overview {...common} rows={view.groups.flatMap((g) => g.rows)} />;
+    if (here === overview) return <Overview {...common} from={value} giving={giving} give={give} />;
     if (!row) return <GonePane {...common} id={here} was={last.current} />;
     const answer = answerPlace(row, { projects, pending, sessions: sessions ?? nobody });
     if (row.session)
@@ -281,7 +305,6 @@ export function AgentsPage(props: AgentsPageProps) {
     if (!row.agent) return null;
     return <AgentPane {...common} row={row} agent={row.agent} all={view.all} answer={answer} />;
   }
-  const showsPane = !narrow || up;
   return (
     <section
       className="page ip agents"
@@ -290,18 +313,25 @@ export function AgentsPage(props: AgentsPageProps) {
       ref={box}
       onFocus={(e) => {
         const row = e.target.closest<HTMLElement>(".ip-rows [data-nav]");
-        within.current = { on: e.target, row: row?.dataset.nav };
+        focused.current = { on: e.target, row: row?.dataset.nav };
       }}
       onBlur={(e) => {
         // The window can be left with the focus where it is, and a button goes off for its write.
-        if (document.hasFocus() && !e.target.matches(":disabled")) within.current = undefined;
+        if (document.hasFocus() && !e.target.matches(":disabled")) focused.current = undefined;
+        within.onBlur();
       }}
+      onPointerLeave={within.onPointerLeave}
       onKeyDown={paneKeys}
     >
       {list || <h1 className="sr-only">Agents</h1>}
       {showsPane && (
         <div className="ip-right" tabIndex={-1} ref={right}>
-          <Pane key={here} nav={here} back={narrow ? back : undefined}>
+          <Pane
+            key={here}
+            nav={here}
+            back={narrow ? back : undefined}
+            beside={narrow && here === overview && changed}
+          >
             {pane()}
           </Pane>
         </div>
@@ -353,9 +383,14 @@ function Row({
     </button>
   );
 }
-/** Who it is and how it stands, what it is on, and what it is with who coordinates it. */
+/** A model's name with more letters is cut where there is no room for it. */
+const longModel = 12;
+/**
+ * Who it is and how it stands, what it is on, and what it is with who coordinates it. Each is one
+ * line, however long the words are, so that a row is as high whatever it says.
+ */
 function Agent({ row, now }: { row: AgentRow; now: number }) {
-  const { name, mark, state, says, since, works, elsewhere, about } = row;
+  const { name, mark, state, says, since, works, away, model, about, noAccess } = row;
   const [work] = works;
   return (
     <>
@@ -367,6 +402,7 @@ function Agent({ row, now }: { row: AgentRow; now: number }) {
           </b>{" "}
           {mark && <small>{mark} </small>}
           <span data-tone={state === "waits" ? "wait" : undefined}>{says}</span>
+          {noAccess && <small> no access</small>}
         </span>{" "}
         {work ? (
           <span className="ip-where agents-what">
@@ -377,9 +413,16 @@ function Agent({ row, now }: { row: AgentRow; now: number }) {
             {works.length > 1 && <span>+{works.length - 1}</span>}
           </span>
         ) : (
-          elsewhere > 0 && state !== "idle" && <span className="ip-where">in another project</span>
+          away && <span className="ip-where">in another project</span>
         )}{" "}
-        <span className="ip-where">
+        <span className="ip-where agents-about">
+          {model && (
+            <>
+              <bdi className="agents-model" data-long={model.length > longModel}>
+                {model}
+              </bdi>{" "}
+            </>
+          )}
           <bdi>{about}</bdi>
         </span>
       </span>{" "}
@@ -392,11 +435,13 @@ function Agent({ row, now }: { row: AgentRow; now: number }) {
 function Pane({
   nav,
   back,
+  beside,
   children,
 }: {
   nav: string;
-  /** In one column, the way to the list. */
+  /** In one column, the way to the list, and what stands beside it. */
   back: (() => void) | undefined;
+  beside: ReactNode;
   children: ReactNode;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
@@ -410,6 +455,7 @@ function Pane({
               <button type="button" className="soft ip-back" onClick={back}>
                 <ArrowLeft size={16} aria-hidden="true" /> Back to the list
               </button>
+              {beside}
             </div>
           )}
           {children}

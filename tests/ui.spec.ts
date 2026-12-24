@@ -3738,8 +3738,9 @@ test("the Inbox shows what needs you, and Agents who works on what and who is st
   await expect(groups(page)).toHaveText(["Stuck · 2"]);
   await expect(agents(page)).toHaveText([
     "Overview",
-    /Builder Waits for you SY-1 Filter sweep\s*\+1 .*3 min/s,
-    /Planner Silent SY-4 Wire jack .*1 h/s,
+    // Neither is connected here, so neither can go on.
+    /Builder Waits for you no access SY-1 Filter sweep\s*\+1 .*3 min/s,
+    /Planner Silent no access SY-4 Wire jack .*1 h/s,
   ]);
   const amber = "rgb(122, 70, 0)";
   const onAgents = "rgb(138, 75, 0)";

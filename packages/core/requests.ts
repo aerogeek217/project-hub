@@ -715,6 +715,14 @@ export const spelled = (name: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+const ownerNames = new Set(["you", "user", "the user", "human", "the human"]);
+/** A name that means the owner, whoever says it, so that no agent passes for them. */
+export const isOwner = (name: string) => {
+  const read = spelled(name);
+  return ownerNames.has(read) || read.split(" ").includes("owner");
+};
+/** An agent's name as the owner reads it. One that calls itself what the owner is called says so. */
+export const agentName = (name: string) => (isOwner(name) ? `${name} (agent)` : name);
 const notHelpers = new Set(["i", "self"]);
 /** Words that mean Hub, the owner, an agent that coordinates or the reader, anywhere in a name. */
 const notInNames = new Set(["hub", "owner", "coordinator", "you", "me", "myself"]);

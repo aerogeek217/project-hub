@@ -5,6 +5,7 @@ import {
   type Access,
   type AccessState,
   type Activity,
+  type AgentPause,
   agentEnvelope,
   type Method,
   operations,
@@ -57,7 +58,7 @@ import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
 import { thereIn } from "../../packages/core/trail";
 import { stageSaid, triageReply } from "../../packages/core/triageTools";
-import { WorkError, workspace } from "../../packages/core/work";
+import { leaseMs, WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
 import type { WorkflowStore } from "./workflow";
 
@@ -322,6 +323,7 @@ export class Sessions {
   private recent: Activity[] = [];
   private changes = 0;
   private paused = false;
+  private lastPause?: AgentPause;
   constructor(
     private db: Owner & Catalog,
     private invoke: Invoke,
@@ -343,6 +345,7 @@ export class Sessions {
       events: [...this.running.keys(), ...this.recent],
       changes: this.changes,
       paused: this.paused,
+      ...(this.lastPause ? { pause: this.lastPause } : {}),
       ...(this.workflow
         ? {
             runs: this.workflow.runs(),
@@ -388,9 +391,16 @@ export class Sessions {
   /**
    * Pause or resume every agent (ADR 0033). Reads stay answered; writes and
    * gated requests fail with `paused`, and held requests end now. Leases keep
-   * their expiry. Pause lives in memory and ends when Hub exits.
+   * their expiry. Pause lives in memory and ends when Hub exits. When it was is
+   * for display: a claim that runs out in it makes nobody silent (`crew`). One
+   * that begins while the last still counts there goes on with it.
    */
   pause(on: boolean) {
+    const at = this.now();
+    const had = this.lastPause;
+    if (on && !this.paused)
+      this.lastPause = { from: had?.to && at - had.to < leaseMs ? had.from : at };
+    else if (!on && this.paused && had) this.lastPause = { ...had, to: at };
     this.paused = on;
     if (on) this.gate.close(undefined, "paused");
   }
@@ -579,7 +589,10 @@ export class Sessions {
         if (said.model !== undefined || said.coordinator !== undefined)
           this.workflow.tell(who, said);
         const { by: _by, ...words } = saidBy(this.workflow.crew(), info.name, session);
-        const seen = { told: this.workflow.crew(), runs: this.workflow.runs(), now: this.now() };
+        const seen = {
+          ...{ told: this.workflow.crew(), runs: this.workflow.runs(), now: this.now() },
+          pause: this.lastPause,
+        };
         return {
           ok: true,
           requestId,

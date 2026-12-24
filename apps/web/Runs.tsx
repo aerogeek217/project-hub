@@ -29,12 +29,6 @@ const clock = (at: number, now: number) => {
       });
 };
 
-/** Those that go on, and those that ended or were last heard from since then. */
-export function runsSince(runs: readonly Run[], since: number) {
-  const going = runs.filter((r) => r.ended === undefined);
-  const ended = runs.filter((r) => r.ended !== undefined && r.ended >= since);
-  return { going, ended };
-}
 /** Which services wait for their usage limit, and until when. Empty when none does. */
 export const limitWords = (runs: readonly Run[], now: number) =>
   [...new Set(runs.map((r) => r.service))]
@@ -47,23 +41,21 @@ export const limitWords = (runs: readonly Run[], now: number) =>
     .join(" ");
 /** Agent runs as whatever starts them reports them (B116, ADR 0065), those that go on first. */
 export function Runs({
-  runs,
+  runs: { going, silent, ended },
   index,
-  since,
   now,
   open,
 }: {
-  runs: readonly Run[];
+  runs: { going: readonly Run[]; silent: readonly Run[]; ended: readonly Run[] };
   /** Each item's project and key, by its ID. */
   index: ReadonlyMap<string, { project: Project; key?: string }>;
-  since: number;
   now: number;
   open: (p: Project, item?: string) => void;
 }) {
   const [all, setAll] = useState(false);
-  const { going, ended } = runsSince(runs, since);
-  const rows = [...going, ...ended];
-  const shown = all ? rows : rows.slice(0, Math.max(shownAtFirst, going.length));
+  const first = [...going, ...silent];
+  const rows = [...first, ...ended];
+  const shown = all ? rows : rows.slice(0, Math.max(shownAtFirst, first.length));
   return (
     <div className="runs">
       <ul aria-label="Agent runs">

@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
+import { putBack } from "./assignments";
 import {
   type Area,
   bucket,
@@ -193,7 +194,7 @@ export function inWork(
   for (const item of f.items.values()) {
     if (rows.has(item.id) || !isTop(item, f.items, f.agent)) continue;
     if (item.stage !== "Doing" && item.stage !== "Review") continue;
-    const holder = item.worker ?? item.assignee;
+    const holder = putBack(p, item) ? null : (item.worker ?? item.assignee);
     rows.set(item.id, {
       ...base(item),
       who: holder?.name ?? null,

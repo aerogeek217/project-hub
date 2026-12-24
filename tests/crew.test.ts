@@ -12,6 +12,7 @@ import {
   leadWords,
   modelWords,
   saidBy,
+  silentRuns,
   toldAlready,
   withTold,
 } from "../packages/core/crew";
@@ -458,6 +459,83 @@ test("a run says that it works and on what, and one that says nothing is silent"
   // One that has ended is no row by itself, and nor is one of a project that is gone.
   expect(see(d, { runs: [run({ ...one, state: "finished", ended: at })] })).toEqual([]);
   expect(see(d, { runs: [run({ ...one, projectId: "gone" })] })).toEqual([]);
+});
+
+test("what an agent stopped on is told once for each of the owner's issues, and not while it goes on", () => {
+  const d = desk();
+  const hum = d.item("Hum");
+  const step = (title: string, minutes: number) =>
+    d.act({ type: "create", fields: { kind: "Subtask", title, parent: hum } }, minutes, amy);
+  d.claim(hum, amy, -100);
+  const steps = [step("One", -99), step("Two", -98), step("Three", -97)] as const;
+  d.act({ type: "release", id: hum, note: "Only steps" }, -96, amy);
+  d.claim(steps[0], amy, -60);
+  d.claim(steps[1], amy, -50);
+  const a = row(see(d), "Amy");
+  // It was at it until the last one ran out.
+  expect(a.lapsed.map((one) => [one.key, one.at, one.by])).toEqual([
+    ["SY-1", at - 20 * minute, "claim"],
+  ]);
+  expect([a.state, keys(a.works), a.since]).toEqual(["silent", ["SY-1"], at - 20 * minute]);
+  // A run says it as well, and the claim is what can be taken over.
+  const [seen, started] = [at - 18 * minute, at - 70 * minute];
+  const both = row(see(d, { runs: [run({ run: "s-amy", item: hum, seen, started })] }), "Amy");
+  expect(both.lapsed.map((one) => [one.key, one.by])).toEqual([["SY-1", "claim"]]);
+  // While it has another step in hand nothing of that issue is left behind.
+  d.claim(steps[2], amy, -5);
+  expect(row(see(d), "Amy")).toMatchObject({ state: "working", lapsed: [] });
+});
+
+test("a run that went silent is no news once its work is over or its agent has written", () => {
+  const d = desk();
+  const [done, taken, away, held, open] = ["Hum", "Knob", "Tape", "Dial", "Lid"].map((t) =>
+    d.item(t),
+  ) as [string, string, string, string, string];
+  const started = at - 5 * hour;
+  const seen = at - 3 * hour;
+  const quiet = (by: string, item?: string, more: Partial<Run> = {}) =>
+    run({ run: `r-${by}`, by, started, seen, ...(item ? { item } : {}), ...more });
+  const runs = [
+    ...[quiet("Ann", done), quiet("Bea", taken), quiet("Cay", away), quiet("Dee", held)],
+    // Nobody has this one, and a check is of somebody else's work.
+    ...[quiet("Eve", open), quiet("Fay", held, { role: "reviewer" }), quiet("Gus")],
+  ];
+  const silent = () =>
+    silentRuns({ projects: [d.state.p], told: [], runs, now: at }).map((r) => r.by);
+  const stuck = () =>
+    see(d, { runs })
+      .filter((r) => r.state === "silent")
+      .map((r) => [r.name, r.lapsed.map((one) => one.by)]);
+  expect(silent()).toHaveLength(7);
+  const check = d.act(
+    { type: "claim", id: done, worker: { kind: "Agent", name: "Cid" } },
+    -100,
+    cid,
+  );
+  expect(check).toBeTruthy();
+  const verify = d.send(done, cid, -95);
+  d.act({ type: "close", id: done, request: verify }, -90);
+  d.act({ type: "claim", id: taken, worker: { kind: "Human", name: "Owner" } }, -20);
+  d.act({ type: "dismiss", id: away }, -20);
+  d.claim(held, bo, -10);
+  expect(silent()).toEqual(["Eve", "Gus"]);
+  expect(stuck()).toEqual([
+    ["Eve", ["run"]],
+    ["Gus", []],
+  ]);
+  // Nobody waits for it either while the owner holds the work.
+  d.act({ type: "hold", id: open, reason: "Not yet" }, -8);
+  expect(silent()).toEqual(["Gus"]);
+  d.act({ type: "unhold", id: open }, -7);
+  expect(silent()).toEqual(["Eve", "Gus"]);
+  // One that has written since, or said what it is, is there.
+  d.act({ type: "comment", id: open, note: "Looking" }, -2, { name: "Eve", session: "r-Eve" });
+  expect(silent()).toEqual(["Gus"]);
+  const told = [says({ name: "Gus" }, { model: "Opus" })];
+  expect(silentRuns({ projects: [d.state.p], told, runs, now: at })).toEqual([]);
+  // Another session of its name is another agent.
+  const other = [says({ name: "Gus", session: "s-2" }, { model: "Opus" })];
+  expect(silentRuns({ projects: [d.state.p], told: other, runs, now: at })).toHaveLength(1);
 });
 
 test("whoever is connected has a row, also before it does anything", () => {

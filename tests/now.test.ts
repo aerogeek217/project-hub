@@ -234,6 +234,28 @@ test("work states: waiting, working until 10 quiet minutes, lapsed and a person'
   expect(workState(b.item(todo), undefined, ms(0))).toBeNull();
 });
 
+test("work an agent put back is unclaimed, and no claim that ran out (B58, H27)", () => {
+  const b = new Build("Synth");
+  const id = b.add({ title: "Filter" });
+  const opts = { client: "g1/s1", by: "Builder" };
+  b.run({ type: "claim", id, worker: agent("Builder") }, { ...opts, min: 0 });
+  b.run({ type: "release", id, note: "Not for me" }, { ...opts, min: 5 });
+  expect(b.item(id).stage).toBe("Doing");
+  expect(moving([b.p], ms(6))).toEqual([]);
+  const [row] = inWork(b.p, [], ms(6));
+  expect(row).toMatchObject({ who: null, agent: false, text: "In work" });
+  // Given to somebody it is theirs, though nobody has claimed it.
+  const fields = { ...fieldsOf(b.item(id)), worker: agent("Tester"), assignee: agent("Tester") };
+  b.run({ type: "edit", id, fields }, { min: 7 });
+  expect(moving([b.p], ms(8))).toEqual([]);
+  expect(inWork(b.p, [], ms(8))[0]).toMatchObject({ who: "Tester", agent: true });
+  // A claim that ran out stays so, whoever writes on the work.
+  b.run({ type: "claim", id, worker: agent("Builder") }, { ...opts, min: 10 });
+  b.run({ type: "comment", id, note: "How is it going?" }, { min: 60 });
+  expect(b.item(id).lease).toBeNull();
+  expect(moving([b.p], ms(61)).map((r) => [r.agent, r.state])).toEqual([["Builder", "lapsed"]]);
+});
+
 test("moving rolls agent tasks up into top-level work, waiting first, with agent and session (B58, B59)", () => {
   const b = new Build("Synth");
   const builder = { client: "g1/s1", by: "Builder" };

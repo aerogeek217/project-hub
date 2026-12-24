@@ -27,6 +27,7 @@ import { agentTasks, isAgentTask } from "../packages/core/tiers";
 import { applyWork, blockedBy, workspace } from "../packages/core/work";
 import { crewRow, titles as worksOf } from "./fixtures/crew";
 import { noDefault } from "./fixtures/levels";
+import { asRead } from "./fixtures/reports";
 
 /* Synthetic projects only; agents are names on history entries (B59, ADR 0044). */
 const base = new Date(2026, 2, 14, 12).getTime();
@@ -473,11 +474,11 @@ test("Agents rolls an agent's own tasks up to the owner's work above them (B59)"
   expect(row?.lapsed).toEqual([]);
   expect(row?.state).toBe("working");
   // Its reports have what it said on its tasks and to whom it handed one, not each it took.
-  const said = reportsOn(b.p, b.item(ids.tune), { name: "Builder" }).map((r) => r.text);
+  const said = reportsOn(b.p, b.item(ids.tune), { name: "Builder" }).map(asRead);
   expect(said).toEqual([
-    "Halfway",
-    "Split into tasks",
-    "Handed a task to Sam: Needs an iron",
+    "“Halfway”",
+    "“Split into tasks”",
+    "Handed a task to Sam: “Needs an iron”",
     "Took it",
   ]);
   // A lapsed claim on a task shows the issue as one that stopped, once.

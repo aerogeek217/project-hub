@@ -19,6 +19,7 @@ import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 import { crewRow, titles } from "./fixtures/crew";
+import { asRead } from "./fixtures/reports";
 
 /* Synthetic projects and agents only; nothing here starts a process (B35). */
 const rank = (p: string) => ({ High: 0, Normal: 1, Low: 2 })[p] ?? 1;
@@ -327,6 +328,39 @@ test("pausing ends held requests as paused and leaves leases running (B35)", asy
   expect(sessions.status().paused).toBe(false);
 });
 
+test("Hub says when agents were paused last, so that nobody is silent for it (B35, B131)", () => {
+  const nothing = { get: () => undefined, all: () => [], preferences: () => ({}) };
+  let now = 1_000_000;
+  const minute = 60_000;
+  const work = () => {
+    throw Error("unexpected");
+  };
+  const sessions = new Sessions(
+    { ...nothing, work },
+    () => undefined,
+    () => now,
+  );
+  const pause = () => sessions.status().pause;
+  expect(pause()).toBeUndefined();
+  sessions.pause(true);
+  now += 5 * minute;
+  // Pressed twice, it is still the same pause.
+  sessions.pause(true);
+  expect(pause()).toEqual({ from: 1_000_000 });
+  sessions.pause(false);
+  const to = now;
+  expect(pause()).toEqual({ from: 1_000_000, to });
+  // Claims have their usual time again after it. One that begins before that is over goes on with it.
+  now += 29 * minute;
+  sessions.pause(true);
+  expect(pause()).toEqual({ from: 1_000_000 });
+  sessions.pause(false);
+  sessions.pause(false);
+  now += 30 * minute;
+  sessions.pause(true);
+  expect(pause()).toEqual({ from: now });
+});
+
 test("Agents has one row per agent, from work events and sessions (B35, B131)", async () => {
   const { db, make, act, add, item, fresh } = await fixture();
   try {
@@ -367,12 +401,12 @@ test("Agents has one row per agent, from work events and sessions (B35, B131)", 
     expect(titles(builder?.works)).toEqual(["Running"]);
     expect(builder?.agent && titles(comesNext(builder.agent))).toEqual(["Queued"]);
     const reports = (id: string, name: string) =>
-      reportsOn(fresh(p), item(p, id), { name }).map((r) => r.text);
-    expect(reports(running, "Builder")).toEqual(["Halfway", "Took it", "You gave it to Builder"]);
+      reportsOn(fresh(p), item(p, id), { name }).map(asRead);
+    expect(reports(running, "Builder")).toEqual(["“Halfway”", "Took it", "You gave it to Builder"]);
     expect(rev?.agent && titles(comesNext(rev.agent))).toEqual([]);
     expect(reports(sent, "Reviewer")).toEqual([
-      "You asked for changes: add a test",
-      "Sent it to you to check: Done",
+      "You asked for changes: “add a test”",
+      "Sent it to you to check: “Done”",
       "Took it",
       "You gave it to Reviewer",
     ]);
