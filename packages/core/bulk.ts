@@ -92,13 +92,13 @@ export async function runBulk(
 export function summarize(outcomes: Outcome[]) {
   const count = (r: Outcome["result"]) => outcomes.filter((o) => o.result === r).length;
   const parts = [
-    `Saved ${count("saved")} of ${outcomes.length}`,
-    count("unchanged") && `${count("unchanged")} already set`,
-    count("limit") && `${count("limit")} at the 32-label limit`,
-    count("conflict") && `${count("conflict")} changed elsewhere`,
-    count("failed") && `${count("failed")} could not be saved`,
+    `Saved ${count("saved")} of ${outcomes.length}.`,
+    count("unchanged") && `${count("unchanged")} had this already.`,
+    count("limit") && `${count("limit")} can't have more than 32.`,
+    count("conflict") && `Somebody changed ${count("conflict")} in the meantime.`,
+    count("failed") && `Hub couldn't save ${count("failed")}.`,
   ];
-  return `${parts.filter(Boolean).join(", ")}.`;
+  return parts.filter(Boolean).join(" ");
 }
 
 export type Direction = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown";

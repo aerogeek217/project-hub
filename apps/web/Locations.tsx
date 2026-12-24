@@ -12,25 +12,29 @@ import { Help } from "./Help";
 import { MoveDialog } from "./Moves";
 
 const states: Record<Availability, string> = {
-  available: "Available",
-  missing: "Folder missing",
-  offline: "Drive offline",
-  changed: "Identity changed",
-  inaccessible: "Access unavailable",
-  unsafe: "Unsafe path",
-  "invalid-git": "Git root missing",
+  available: "available",
+  missing: "not found",
+  offline: "its drive isn't connected",
+  changed: "a different one is there now",
+  inaccessible: "Hub can't open it",
+  unsafe: "Hub can't use this path",
+  "invalid-git": "not a Git repository any more",
 };
 const messages = {
-  ...states,
+  available: "",
   cancelled: "",
-  conflict: "This project changed. Reload before trying again.",
-  duplicate: "This location is already linked.",
-  storage: "Unable to save. Check local storage.",
-  limit: "A project can have up to 64 links.",
-  invalid: "Invalid request.",
-  "invalid-git": "Select the root of an ordinary Git working tree with its own .git directory.",
-  unsafe: "Select a direct local path without symbolic links, junctions or network shares.",
-  changed: "The selection changed. Review the location again.",
+  missing: "Hub can't find that folder.",
+  offline: "The drive isn't connected.",
+  inaccessible: "Hub can't open that folder.",
+  conflict: "This project has just changed, so nothing was saved. Try again.",
+  duplicate: "This folder is linked already.",
+  storage: "Nothing was saved. Check that there's enough free disk space, then try again.",
+  limit: "A project can have up to 64 folders and repositories.",
+  invalid: "Hub couldn't do that. Try again.",
+  "invalid-git": "Choose the main folder of a Git repository, the one with its own .git folder.",
+  unsafe:
+    "Choose a folder on this computer. Hub can't use symbolic links, junctions or network shares.",
+  changed: "The folder has changed since you chose it. Choose it again.",
 };
 
 const samples = [
@@ -96,7 +100,7 @@ export function Locations({ project, update }: Props) {
         setPending(undefined);
       } else setError(messages[result.reason]);
     } catch {
-      setError("Unable to update the link. Reload to check the catalog.");
+      setError("Hub couldn't confirm the change. Open the project again to see what's linked.");
     } finally {
       setBusy(false);
     }
@@ -138,15 +142,16 @@ export function Locations({ project, update }: Props) {
       )}
       <div className="row">
         <h3>
-          Linked locations{" "}
-          <Help label="About linked locations">
-            Link a folder or Git repository. Linking and unlinking leave files in place.
+          Folders and repositories{" "}
+          <Help label="About folders and repositories">
+            Link the folders and Git repositories this project lives in. Your files stay where they
+            are, whether you link or unlink them.
           </Help>
         </h3>
         {!demo && project.locations.length > 0 && (
           <button
             type="button"
-            aria-label="Refresh locations"
+            aria-label="Check the folders again"
             onClick={() => setRefresh(refresh + 1)}
           >
             <RefreshCw size={16} />
@@ -162,9 +167,9 @@ export function Locations({ project, update }: Props) {
             <div>
               <bdi>{r.path}</bdi>
               <small>
-                {r.kind === "git" ? "Git repository" : "Folder"} ·{" "}
+                {r.kind === "git" ? "Git repository" : "Folder"},{" "}
                 <span className={state === "available" ? "online" : "unavailable"}>
-                  {state ? states[state] : "Checking…"}
+                  {state ? states[state] : "checking…"}
                 </span>
               </small>
             </div>
@@ -179,14 +184,14 @@ export function Locations({ project, update }: Props) {
                 disabled={busy || !!pending}
                 onClick={() => begin({ ...target, action: "relink", locationId: r.id })}
               >
-                Relink
+                Change link
               </button>
               <button
                 type="button"
                 disabled={busy || !!pending}
                 onClick={() => begin({ ...target, action: "detach", locationId: r.id })}
               >
-                Detach
+                Remove link
               </button>
             </div>
           </div>
@@ -196,20 +201,20 @@ export function Locations({ project, update }: Props) {
         <div className="sample-picker">
           <b>
             {pending.action === "detach"
-              ? "Detach link"
+              ? "Remove this link?"
               : pending.action === "relink"
-                ? "Relink location"
-                : "Attach sample location"}
+                ? "Link a different folder"
+                : "Link a sample folder"}
           </b>
           {old && <p>{old.path}</p>}
           {pending.action === "detach" ? (
-            <p>Only the link will be removed. Files stay in place.</p>
+            <p>Only the link goes. Your files stay where they are.</p>
           ) : (
             <>
               <label>
-                Sample location
+                Sample folder
                 <select value={choice} onChange={(e) => setChoice(e.target.value)}>
-                  <option value="">Choose a location</option>
+                  <option value="">Choose a folder</option>
                   {samples
                     .filter((s) => s[2] === kind)
                     .map(([name, drive]) => (
@@ -221,9 +226,7 @@ export function Locations({ project, update }: Props) {
               </label>
               {sample && <p>{path}</p>}
               {old && sample && sample[0] !== old.fileId && (
-                <p>
-                  The directory identity differs. Confirm only if you recognize this replacement.
-                </p>
+                <p>This isn't the folder that was linked. Only go on if you know this one.</p>
               )}
             </>
           )}
@@ -243,7 +246,7 @@ export function Locations({ project, update }: Props) {
               disabled={busy || (pending.action !== "detach" && !choice)}
               onClick={confirmSample}
             >
-              Confirm {pending.action === "attach" ? "attachment" : pending.action}
+              {pending.action === "detach" ? "Remove link" : "Link this folder"}
             </button>
           </footer>
         </div>

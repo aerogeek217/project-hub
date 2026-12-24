@@ -197,10 +197,12 @@ export function presence(
     s.status as "working"
   ];
   if (!source?.reportsWaits && (s.status === "working" || s.status === "idle") && last !== null)
-    return { text: `${label} · quiet ${duration(now - last)}`, needsYou: false };
+    return { text: `${label}, quiet for ${duration(now - last)}`, needsYou: false };
   if (!label) return { text: "Status unknown", needsYou: false };
+  const ago = since === null ? "" : duration(now - since);
+  const over = s.status === "finished" || s.status === "failed";
   return {
-    text: since !== null ? `${label} · ${duration(now - since)}` : label,
+    text: since === null ? label : over ? `${label} ${ago} ago` : `${label} for ${ago}`,
     needsYou: false,
   };
 }
@@ -280,7 +282,7 @@ export type HolderLane = "sessions" | "agents" | "people" | "open";
 export const holderLanes: { id: HolderLane; label: string }[] = [
   { id: "people", label: "People" },
   { id: "agents", label: "Agents" },
-  { id: "sessions", label: "Harness sessions" },
+  { id: "sessions", label: "Claude Code and Codex" },
   { id: "open", label: "Unassigned" },
 ];
 /** Board rows by who holds an item: a linked session first, then worker or assignee. */

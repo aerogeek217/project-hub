@@ -3,6 +3,8 @@ import type { Action, Instructions, PlanningEntry } from "../../packages/contrac
 import type { Definition } from "../../packages/core/planning";
 
 export type SavePlan = (action: Action) => Promise<PlanningEntry | undefined>;
+/** "2" for the version that is stored as 2.0.0. */
+const short = (version: string) => version.replace(/\.0\.0$/, "");
 const blank = () => ({ instruction: "", gate: false, evidence: "" });
 export function Steps({
   value,
@@ -31,7 +33,7 @@ export function Steps({
   return (
     <>
       <label>
-        {kind} title
+        Title of the {kind.toLowerCase()}
         <input
           required
           maxLength={160}
@@ -40,7 +42,7 @@ export function Steps({
         />
       </label>
       <label>
-        Purpose
+        What it's for
         <textarea
           required
           maxLength={4000}
@@ -52,7 +54,7 @@ export function Steps({
         <fieldset className="plan-step" key={index}>
           <legend>Step {index + 1}</legend>
           <label>
-            Instruction {index + 1}
+            What to do in step {index + 1}
             <textarea
               required
               maxLength={4000}
@@ -61,7 +63,7 @@ export function Steps({
             />
           </label>
           <label>
-            Expected evidence {index + 1}
+            What shows that step {index + 1} is done
             <input
               required
               maxLength={1000}
@@ -71,7 +73,7 @@ export function Steps({
           </label>
           {kind === "Workflow" && (
             <label>
-              Pin skill {index + 1}
+              Skill for step {index + 1}
               <select
                 value={step.skillId ?? ""}
                 onChange={(e) => update(index, { skillId: e.target.value || undefined })}
@@ -81,7 +83,7 @@ export function Steps({
                   .filter((d) => d.kind === "Skill")
                   .map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.content.title} · {d.version}
+                      {d.content.title}, version {short(d.version)}
                     </option>
                   ))}
               </select>
@@ -94,7 +96,7 @@ export function Steps({
                 checked={step.gate}
                 onChange={(e) => update(index, { gate: e.target.checked })}
               />
-              Human approval required
+              You have to approve this step
             </label>
             <div className="actions">
               {index > 0 && (
@@ -198,7 +200,7 @@ export function Library({
             onClick={() => select(d.id)}
           >
             <small>
-              {d.kind} · {d.version}
+              {d.kind}, version {short(d.version)}
             </small>
             <b>{d.content.title}</b>
           </button>
@@ -207,13 +209,13 @@ export function Library({
       {current ? (
         <div className="reading">
           <div className="row">
-            <small>{current.kind} · Written instructions only</small>
+            <small>{current.kind}. Hub keeps the instructions and never runs them.</small>
             <label>
               Version
               <select value={current.id} onChange={(e) => select(e.target.value)}>
                 {versions.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.version}
+                    {short(d.version)}
                   </option>
                 ))}
               </select>
@@ -226,25 +228,21 @@ export function Library({
             return (
               <article key={i}>
                 <small>
-                  Step {i + 1} {s.gate && " · Human approval required"}
+                  Step {i + 1}
+                  {s.gate && ", which you have to approve"}
                 </small>
                 <p>{s.instruction}</p>
                 <p>
-                  <b>Expected evidence</b> · {s.evidence}
+                  <b>What shows that it's done:</b> {s.evidence}
                 </p>
                 {skill && (
                   <button type="button" className="text-link" onClick={() => select(skill.id)}>
-                    Open {skill.content.title} · {skill.version}
+                    Open {skill.content.title}, version {short(skill.version)}
                   </button>
                 )}
               </article>
             );
           })}
-          <details>
-            <summary>Publication details</summary>
-            <p>Owner · {current.owner}</p>
-            <p>SHA-256 · {current.digest}</p>
-          </details>
           <div className="actions">
             {versions.at(-1)?.id === current.id && (
               <button
@@ -268,8 +266,8 @@ export function Library({
         </div>
       ) : (
         <div className="blank">
-          Document a skill or combine steps into a workflow. Versions preserve instructions,
-          approval gates and evidence without running them.
+          Write down how something is done as a skill, or put several steps together as a workflow.
+          Hub keeps every version and never runs them.
         </div>
       )}
     </div>

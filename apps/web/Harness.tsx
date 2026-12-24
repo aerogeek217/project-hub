@@ -10,6 +10,7 @@ import {
   harnessPollMs,
   surfaceLabel,
 } from "../../packages/contracts/harness";
+import { lately } from "../../packages/core/dates";
 import { initials } from "../../packages/core/focus";
 import {
   groupRows,
@@ -141,23 +142,37 @@ export function useSessionViews(projectId: string): SessionView[] {
 }
 
 const describe: Record<HarnessState["state"], (port: number) => string> = {
-  off: () => "Off. Hub reads nothing until you turn it on.",
-  starting: (port) => `Checking port ${port}…`,
+  off: () => "This is off. Hub reads nothing until you switch it on.",
+  starting: (port) => `Hub is trying port ${port}…`,
   ok: (port) => `Port ${port}`,
-  absent: (port) => `Nothing answers on port ${port}. Start Agent Lookout or check the port.`,
+  absent: (port) => `Nothing answers on port ${port}. Start Agent Lookout, or check the port.`,
   slow: (port) => `Port ${port} took longer than 2 seconds to answer.`,
-  oversized: (port) => `Port ${port} sent more than 1 MiB. Nothing was shown.`,
-  invalid: (port) => `Port ${port} did not answer like Agent Lookout. Nothing was shown.`,
+  oversized: (port) => `Port ${port} sent more than Hub takes, so nothing is shown.`,
+  invalid: (port) =>
+    `Something other than Agent Lookout answers on port ${port}, so nothing is shown.`,
 };
-const clock = (t: number) => new Date(t).toLocaleTimeString();
+const clock = (t: number) => lately(t);
+/** Whether a source can be read. Those of another program come in its own words. */
+const sourceWords: Record<string, string> = {
+  ok: "Works",
+  "not found": "Not found",
+  unreadable: "Can't be read",
+};
 const reportWords = { yes: "Yes", no: "No", partly: "Partly", unknown: "Not reported" } as const;
 const ruleWords: Record<SessionLink["by"], string> = {
-  key: "Item key in the branch or name",
-  id: "Item ID in the branch or name",
-  folder: "Folder inside a linked location",
-  manual: "Linked by you",
+  key: "By the issue number in the branch or the name",
+  id: "By the start of the issue's ID in the branch or the name",
+  folder: "By a folder that belongs to a project",
+  manual: "By you",
 };
 
+/** What the sessions can be grouped by. */
+const groupingWords: Record<SessionGrouping, string> = {
+  project: "Project",
+  harness: "Program",
+  machine: "Computer",
+  status: "Status",
+};
 /** Project and open-item choices for linking a session by hand. */
 function useLinkChoices(projects: Project[]) {
   return useMemo(
@@ -193,7 +208,7 @@ function LinkPicker({
         if (projectId) link(itemId ? { projectId, itemId } : { projectId });
       }}
     >
-      <option value="">Link to a project or item…</option>
+      <option value="">Link to a project or an issue…</option>
       {choices.map(({ project: p, items, keys }) => (
         <optgroup key={p.id} label={p.title}>
           <option value={p.id}>{p.title}</option>
@@ -216,7 +231,7 @@ function useSend() {
     wait(true);
     tell("");
     const ok = await view.send(request);
-    tell(ok ? done : "Could not change harness settings.");
+    tell(ok ? done : "Hub couldn't change this. Try again.");
     wait(false);
     return ok;
   }
@@ -252,7 +267,7 @@ export function SessionsView({
   const board = useMemo(() => sessionBoard(rows, now), [rows, now]);
   const groups = useMemo(() => groupRows(rows, by, titles), [rows, by, titles]);
   if (!state)
-    return <p role="status">{error ? "Harness sessions are unavailable." : "Loading…"}</p>;
+    return <p role="status">{error ? "Hub can't read the sessions at the moment." : "Loading…"}</p>;
   if (!state.local.enabled && (!state.enabled || state.state !== "ok"))
     return (
       <section className="sessions-view" aria-label="Sessions">
@@ -261,16 +276,21 @@ export function SessionsView({
           <p className={`harness-state ${state.state}`}>{describe[state.state](state.port)}</p>
         )}
         <button type="button" className="soft" onClick={openSources}>
-          Open Sources
+          Choose where sessions come from
         </button>
       </section>
     );
   const current = rows.find((r) => r.session.id === selected);
   const linkedTo = (link?: SessionLink) =>
     link
-      ? `${link.itemId ? `${keys.get(link.projectId)?.get(link.itemId) ?? "Item"} · ` : ""}${titles.get(link.projectId) ?? "Project"}`
+      ? [
+          link.itemId && (keys.get(link.projectId)?.get(link.itemId) ?? "an issue"),
+          titles.get(link.projectId) ?? "a project",
+        ]
+          .filter(Boolean)
+          .join(", ")
       : notLinked;
-  const card = (r: SessionRow, quiet: boolean) => (
+  const card = (r: SessionRow) => (
     <li key={r.session.id}>
       <button
         type="button"
@@ -279,12 +299,9 @@ export function SessionsView({
         onClick={() => select(r.session.id)}
       >
         <b>{r.session.name}</b>
-        <small>
-          {r.harness}
-          {r.session.machine ? ` · ${r.session.machine}` : ""} · {linkedTo(r.link)}
-        </small>
+        <small>{[r.harness, r.session.machine, linkedTo(r.link)].filter(Boolean).join(", ")}</small>
         <span className={`tile-status${r.presence.needsYou ? " wait" : ""}`}>
-          {quiet ? `${r.presence.text} · cannot report waits` : r.presence.text}
+          {r.presence.text}
         </span>
         {r.session.waitingText && <small className="waiting-text">{r.session.waitingText}</small>}
       </button>
@@ -298,50 +315,49 @@ export function SessionsView({
             <h3 id="needs-you-heading">
               Waiting for you <span className="count wait">{board.needsYou.length}</span>
             </h3>
-            <ul className="session-cards">{board.needsYou.map((r) => card(r, false))}</ul>
+            <ul className="session-cards">{board.needsYou.map((r) => card(r))}</ul>
           </section>
         )}
         {board.quiet.length > 0 && (
           <section aria-labelledby="quiet-heading">
             <h3 id="quiet-heading">Quiet for 10 minutes or more</h3>
             <p className="note">
-              These sources cannot report when a session waits for you. A quiet session may be busy,
-              stuck or waiting; Hub cannot tell which.
+              Hub can't see whether one of these is busy, stuck or waiting for you.
             </p>
-            <ul className="session-cards">{board.quiet.map((r) => card(r, true))}</ul>
+            <ul className="session-cards">{board.quiet.map((r) => card(r))}</ul>
           </section>
         )}
         <div className="row">
-          <h3>All sessions · {rows.length}</h3>
+          <h3>All sessions ({rows.length})</h3>
           <label className="rows-choice">
             Group by
             <select value={by} onChange={(e) => group(e.target.value as SessionGrouping)}>
               {sessionGroupings.map((g) => (
                 <option key={g} value={g}>
-                  {g[0]?.toUpperCase() + g.slice(1)}
+                  {groupingWords[g]}
                 </option>
               ))}
             </select>
           </label>
         </div>
         {!rows.length ? (
-          <p>No sessions reported.</p>
+          <p>There are no sessions.</p>
         ) : (
           <table className="sessions-table" aria-label="All sessions">
             <thead>
               <tr>
                 <th>Session</th>
-                <th>Harness</th>
-                <th>Machine</th>
-                <th>State</th>
-                <th>Linked</th>
+                <th>Program</th>
+                <th>Computer</th>
+                <th>Status</th>
+                <th>Linked to</th>
               </tr>
             </thead>
             {groups.map((g) => (
               <tbody key={g.label}>
                 <tr className="group">
                   <th colSpan={5} scope="rowgroup">
-                    {g.label} · {g.rows.length}
+                    {g.label} ({g.rows.length})
                   </th>
                 </tr>
                 {g.rows.map((r) => (
@@ -365,7 +381,7 @@ export function SessionsView({
                     <td>{r.harness}</td>
                     <td>{r.session.machine ?? "This computer"}</td>
                     <td className={r.presence.needsYou ? "wait" : ""}>
-                      {r.session.stale ? `${r.presence.text} · stale` : r.presence.text}
+                      {r.session.stale ? `${r.presence.text}, may be out of date` : r.presence.text}
                     </td>
                     <td>{linkedTo(r.link)}</td>
                   </tr>
@@ -375,8 +391,8 @@ export function SessionsView({
           </table>
         )}
         <small>
-          As reported at {clock(state.generatedAt ?? now)}. Hub only reads: it never starts, stops,
-          answers or jumps to a session.
+          This is how things stood at {clock(state.generatedAt ?? now)}. Hub only shows sessions
+          here. It never starts, stops or answers one.
         </small>
       </div>
       <aside className="sessions-detail" aria-label="Session details">
@@ -386,7 +402,7 @@ export function SessionsView({
             <div className="actions">
               {current.link && (
                 <button type="button" onClick={() => current.link && openLinked(current.link)}>
-                  {current.link.itemId ? "Open item" : "Open project"}
+                  {current.link.itemId ? "Open issue" : "Open project"}
                 </button>
               )}
               {current.link?.by === "manual" && (
@@ -394,15 +410,15 @@ export function SessionsView({
                   type="button"
                   className="soft"
                   disabled={busy}
-                  aria-label={`Unlink ${current.session.name}`}
+                  aria-label={`Remove the link of ${current.session.name}`}
                   onClick={() =>
                     void send(
                       { type: "link", sessionId: current.session.id, link: null },
-                      "Link removed.",
+                      "The link is removed.",
                     )
                   }
                 >
-                  Unlink
+                  Remove link
                 </button>
               )}
               {!current.link && (
@@ -414,7 +430,7 @@ export function SessionsView({
                     link={(link) =>
                       void send(
                         { type: "link", sessionId: current.session.id, link },
-                        "Linked on this computer.",
+                        "The session is linked.",
                       )
                     }
                   />
@@ -445,10 +461,10 @@ function Answering({ answering }: { answering: NonNullable<HarnessState["answeri
       <h3>
         Permission requests{" "}
         <Help label="About permission requests">
-          With the Project Hub plugin installed in Claude Code, each permission request also waits
-          in Inbox › Approvals. Allow opens a confirmation naming the command; Deny can add a note.
-          Requests stay in memory for at most nine minutes, and whichever answer comes first wins,
-          here or in Claude Code. Codex is not covered.
+          Once you've installed Hub's plugin, what Claude Code asks you to allow also comes to your
+          Inbox. You can answer here or in Claude Code, and the first answer counts. Before Hub
+          allows a command, it shows you the command in a separate window. A request goes after nine
+          minutes at the most. This doesn't work for Codex.
         </Help>
       </h3>
       <label className="check">
@@ -460,26 +476,26 @@ function Answering({ answering }: { answering: NonNullable<HarnessState["answeri
             void send(
               { type: "answering", enabled: e.target.checked },
               e.target.checked
-                ? "Answering from the inbox."
-                : "Stopped answering. Claude Code asks as usual.",
+                ? "Claude Code's permission requests now come to your Inbox."
+                : "They don't come to your Inbox any more. Claude Code asks you as usual.",
             )
           }
         />
-        Answer Claude Code permission requests from the inbox
+        Answer Claude Code's permission requests in the Inbox
       </label>
       {answering.problem && <p className="harness-state invalid">{answering.problem}</p>}
       {answering.enabled && (
         <>
           <p className="note">
-            {answering.listening ? "Listening while Hub is open. " : ""}Install the plugin once by
-            running these in a terminal. Hub never runs them.
+            {answering.listening ? "This works while Hub is open. " : ""}Install the plugin once.
+            Copy these commands and run them in a terminal, since Hub never does that for you.
           </p>
-          <figure className="commands" aria-label="Install commands">
+          <figure className="commands" aria-label="Commands that install the plugin">
             <pre>{answering.install.join("\n")}</pre>
           </figure>
           <details>
-            <summary>Uninstall</summary>
-            <figure className="commands" aria-label="Uninstall commands">
+            <summary>Remove the plugin</summary>
+            <figure className="commands" aria-label="Commands that remove the plugin">
               <pre>{answering.uninstall.join("\n")}</pre>
             </figure>
           </details>
@@ -510,7 +526,12 @@ function LocalNotice() {
         <button
           type="button"
           disabled={busy}
-          onClick={() => void send({ type: "local", enabled: true }, "Reading this computer.")}
+          onClick={() =>
+            void send(
+              { type: "local", enabled: true },
+              "Hub reads the sessions on this computer now.",
+            )
+          }
         >
           Turn on
         </button>
@@ -518,7 +539,7 @@ function LocalNotice() {
           type="button"
           className="soft"
           disabled={busy}
-          onClick={() => void send({ type: "local", enabled: false }, "Left off.")}
+          onClick={() => void send({ type: "local", enabled: false }, "Hub won't read them.")}
         >
           Not now
         </button>
@@ -536,7 +557,9 @@ export function SourcesView({ projects }: { projects: Project[] }) {
   const [port, setPort] = useState(String(state?.port ?? defaultHarnessPort));
   const titles = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
   if (!state)
-    return <p role="status">{view.error ? "Harness sessions are unavailable." : "Loading…"}</p>;
+    return (
+      <p role="status">{view.error ? "Hub can't read the sessions at the moment." : "Loading…"}</p>
+    );
   const number = Number(port);
   const validPort = Number.isInteger(number) && number >= 1024 && number <= 65535;
   const machines = state.sources.filter((s) => s.machine);
@@ -548,9 +571,8 @@ export function SourcesView({ projects }: { projects: Project[] }) {
       <h3>
         This computer{" "}
         <Help label="About this computer">
-          Hub reads the session files Claude Code and Codex keep on this computer. It only reads: it
-          never starts, stops or answers a session, and never runs a program. Sessions stay in
-          memory.
+          Hub reads the files that Claude Code and Codex keep about their sessions. It saves nothing
+          it reads.
         </Help>
       </h3>
       {!state.local.decided ? (
@@ -566,15 +588,15 @@ export function SourcesView({ projects }: { projects: Project[] }) {
                 void send(
                   { type: "local", enabled: e.target.checked },
                   e.target.checked
-                    ? "Reading Claude Code and Codex on this computer."
-                    : "Stopped reading this computer.",
+                    ? "Hub reads the sessions on this computer now."
+                    : "Hub has stopped reading them.",
                 )
               }
             />
-            Read Claude Code and Codex on this computer
+            Show Claude Code and Codex sessions from this computer
           </label>
           {state.local.enabled && state.local.checkedAt !== undefined && (
-            <small>Read {clock(state.local.checkedAt)}</small>
+            <small>Last read at {clock(state.local.checkedAt)}</small>
           )}
         </div>
       )}
@@ -585,7 +607,9 @@ export function SourcesView({ projects }: { projects: Project[] }) {
             .map((s) => (
               <li key={s.id}>
                 <b>{s.label}</b>
-                <span className={`tile-status${s.state === "ok" ? "" : " wait"}`}>{s.state}</span>
+                <span className={`tile-status${s.state === "ok" ? "" : " wait"}`}>
+                  {sourceWords[s.state] ?? s.state}
+                </span>
                 {s.detail && <small>{s.detail}</small>}
               </li>
             ))}
@@ -594,10 +618,9 @@ export function SourcesView({ projects }: { projects: Project[] }) {
       {state.answering && <Answering answering={state.answering} />}
       <h3>
         Agent Lookout{" "}
-        <Help label="About harness sessions">
-          Read sessions from Agent Lookout, for harnesses and machines Hub does not read itself. Hub
-          only reads: it never starts, stops or answers a session. Names, folders and branches come
-          from other programs and stay in memory. Off by default.
+        <Help label="About Agent Lookout">
+          Agent Lookout is another program. It can tell Hub about sessions in other programs and on
+          other computers. Hub saves nothing it reads from it.
         </Help>
       </h3>
       <form
@@ -607,7 +630,7 @@ export function SourcesView({ projects }: { projects: Project[] }) {
           if (!validPort || busy) return;
           void send(
             { type: "configure", enabled: state.enabled, port: number },
-            "Port saved on this computer.",
+            "The port is saved.",
           );
         }}
       >
@@ -619,11 +642,13 @@ export function SourcesView({ projects }: { projects: Project[] }) {
             onChange={(e) =>
               void send(
                 { type: "configure", enabled: e.target.checked, port: number },
-                e.target.checked ? "Watching Agent Lookout." : "Stopped reading Agent Lookout.",
+                e.target.checked
+                  ? "Hub reads from Agent Lookout now."
+                  : "Hub has stopped reading from it.",
               )
             }
           />
-          Read Agent Lookout
+          Show sessions from Agent Lookout
         </label>
         <label>
           Port
@@ -645,27 +670,29 @@ export function SourcesView({ projects }: { projects: Project[] }) {
           type="button"
           className="soft"
           disabled={busy || !harnessOn(state)}
-          onClick={() => void send({ type: "refresh" }, "Read just now.")}
+          onClick={() => void send({ type: "refresh" }, "This is up to date.")}
         >
           Read now
         </button>
       </form>
       <p className={`harness-state ${state.state}`}>
         {state.state === "ok"
-          ? `Agent Lookout ${state.version ?? ""} · port ${state.port} · read ${clock(state.checkedAt ?? now)}`
+          ? `Agent Lookout${state.version ? ` ${state.version}` : ""} answers on port ${state.port}. Hub last read from it at ${clock(state.checkedAt ?? now)}.`
           : describe[state.state](state.port)}
-        {!validPort && " Use a port from 1024 to 65535."}
+        {!validPort && " A port is a number from 1024 to 65535."}
       </p>
       <div role="status">{message}</div>
       {machines.length > 0 && (
         <>
-          <h3>Machines</h3>
+          <h3>Other computers</h3>
           <div className="machine-cards">
             {machines.map((s) => (
-              <article key={s.id} aria-label={`${s.machine} · ${s.label}`}>
+              <article key={s.id} aria-label={`${s.machine}, ${s.label}`}>
                 <div className="row">
                   <b>{s.machine}</b>
-                  <span className={`tile-status${s.state === "ok" ? "" : " wait"}`}>{s.state}</span>
+                  <span className={`tile-status${s.state === "ok" ? "" : " wait"}`}>
+                    {sourceWords[s.state] ?? s.state}
+                  </span>
                 </div>
                 <small>{s.label}</small>
                 {s.detail && <p>{s.detail}</p>}
@@ -677,11 +704,11 @@ export function SourcesView({ projects }: { projects: Project[] }) {
       )}
       {state.sources.length > 0 && (
         <>
-          <h3>What each harness reports</h3>
-          <table className="capabilities" aria-label="What each harness reports">
+          <h3>What Hub can see of each program</h3>
+          <table className="capabilities" aria-label="What Hub can see of each program">
             <thead>
               <tr>
-                <th>Harness</th>
+                <th>Program</th>
                 {harnessCapabilities.map((c) => (
                   <th key={c.id}>{c.label}</th>
                 ))}
@@ -692,7 +719,7 @@ export function SourcesView({ projects }: { projects: Project[] }) {
                 <tr key={s.id}>
                   <th scope="row">
                     {s.label}
-                    {s.machine ? <small> · {s.machine}</small> : null}
+                    {s.machine ? <small> on {s.machine}</small> : null}
                   </th>
                   {harnessCapabilities.map((c) => {
                     const level = s.capabilities[c.id];
@@ -709,7 +736,7 @@ export function SourcesView({ projects }: { projects: Project[] }) {
           </table>
         </>
       )}
-      <h3>Link rules</h3>
+      <h3>How sessions are linked</h3>
       <dl className="link-rules">
         {(Object.keys(ruleWords) as SessionLink["by"][]).map((by) => (
           <div key={by}>
@@ -718,20 +745,23 @@ export function SourcesView({ projects }: { projects: Project[] }) {
           </div>
         ))}
       </dl>
-      <h3>Your links</h3>
+      <h3>Sessions you linked</h3>
       {!manual.length ? (
-        <p className="note">No links made by hand. Link a session from its details on Sessions.</p>
+        <p className="note">
+          You haven't linked any yourself. Choose a session on the page with all of them, and you
+          can link it there.
+        </p>
       ) : (
-        <ul className="manual-links" aria-label="Your links">
+        <ul className="manual-links" aria-label="Sessions you linked">
           {manual.map(([id, l]) => {
             const project = titles.get(l.projectId);
             const key = l.itemId && project ? itemKeys(project).get(l.itemId) : undefined;
-            const name = names.get(id) ?? "Session no longer listed";
+            const name = names.get(id) ?? "A session that isn't there any more";
             return (
               <li key={id}>
                 <span>
-                  <b>{name}</b> → {key ? `${key} · ` : ""}
-                  {project?.title ?? "Unknown project"}
+                  <b>{name}</b> is linked to {key ? `${key}, ` : ""}
+                  {project?.title ?? "a project that isn't in Hub any more"}
                 </span>
                 <button
                   type="button"
@@ -739,7 +769,7 @@ export function SourcesView({ projects }: { projects: Project[] }) {
                   disabled={busy || !names.has(id)}
                   aria-label={`Remove link for ${name}`}
                   onClick={() =>
-                    void send({ type: "link", sessionId: id, link: null }, "Link removed.")
+                    void send({ type: "link", sessionId: id, link: null }, "The link is removed.")
                   }
                 >
                   Remove
@@ -750,8 +780,8 @@ export function SourcesView({ projects }: { projects: Project[] }) {
         </ul>
       )}
       <p className="note">
-        Any agent can appear here: Agent Lookout also reads status files that other tools write in
-        its folder. Hub shows them the same way and still only reads.
+        Other agents can show up here too, because Agent Lookout also reads what other programs
+        write into its folder.
       </p>
     </section>
   );
@@ -794,7 +824,7 @@ export function SessionsPanel({
                   className="text-link"
                   onClick={() => openItem(h.itemId as string)}
                 >
-                  {keys.get(h.itemId) ?? "Open item"}
+                  {keys.get(h.itemId) ?? "Open issue"}
                 </button>
               ) : (
                 <small className="key">{keys.get(h.itemId)}</small>
@@ -807,10 +837,10 @@ export function SessionsPanel({
 }
 
 const linkReason: Record<SessionLink["by"], (branch?: string) => string> = {
-  key: () => "its branch or name contains the item key",
-  id: () => "its branch or name contains the item ID",
-  folder: () => "its folder is inside a linked location",
-  manual: () => "you linked it on this computer",
+  key: () => "its branch or name has the issue number in it",
+  id: () => "its branch or name has the start of the issue's ID in it",
+  folder: () => "its folder belongs to the project",
+  manual: () => "you linked it",
 };
 /**
  * Read-only details of one harness session. Every value is text from another
@@ -824,7 +854,7 @@ export function SessionDetails({
   now: number;
 }) {
   const { session: s, link, presence: p, harness } = view;
-  const clockOrDash = (t: number | null | undefined) => (t ? clock(t) : "—");
+  const clockOrDash = (t: number | null | undefined) => (t ? clock(t) : "Unknown");
   return (
     <div className={`session-details${p.needsYou ? " waiting" : ""}`}>
       <div className="row">
@@ -832,9 +862,9 @@ export function SessionDetails({
         <span className={`tile-status${p.needsYou ? " wait" : ""}`}>{p.text}</span>
       </div>
       <dl>
-        <dt>Harness</dt>
+        <dt>Program</dt>
         <dd>{harness}</dd>
-        <dt>Machine</dt>
+        <dt>Computer</dt>
         <dd>{s.machine ?? "This computer"}</dd>
         {s.cwd && (
           <>
@@ -849,27 +879,32 @@ export function SessionDetails({
           </>
         )}
         <dt>Linked</dt>
-        <dd>{link ? `Because ${linkReason[link.by]()}` : "Not linked"}</dd>
+        <dd>{link ? `Yes, because ${linkReason[link.by]()}` : "No"}</dd>
         <dt>Started</dt>
-        <dd>
-          {clockOrDash(s.startedAt)} · status since {clockOrDash(s.statusSince)}
-          {s.lastWriteAt && now - s.lastWriteAt > 60_000
-            ? ` · last wrote ${clock(s.lastWriteAt)}`
-            : ""}
-        </dd>
+        <dd>{clockOrDash(s.startedAt)}</dd>
+        {s.statusSince && (
+          <>
+            <dt>Like this since</dt>
+            <dd>
+              {clock(s.statusSince)}
+              {s.lastWriteAt && now - s.lastWriteAt > 60_000
+                ? `, last wrote something at ${clock(s.lastWriteAt)}`
+                : ""}
+            </dd>
+          </>
+        )}
       </dl>
       {s.waitingText && (
         <>
-          <small>What it asks · text from the harness, shown as is</small>
+          <small>What it asks, in the words of {harness}</small>
           <pre className="waiting-text">{s.waitingText}</pre>
         </>
       )}
-      <small className="quiet">
-        {p.needsYou
-          ? `Answer it in ${s.surface ? surfaceLabel[s.surface] : "the harness"}${s.machine ? ` on ${s.machine}` : ""}. `
-          : ""}
-        Read only. Hub never starts, stops, answers or jumps to a harness session.
-      </small>
+      {p.needsYou && (
+        <small className="quiet">
+          {`Answer it in ${s.surface ? surfaceLabel[s.surface] : harness}${s.machine ? ` on ${s.machine}` : ""}.`}
+        </small>
+      )}
     </div>
   );
 }
