@@ -18,6 +18,7 @@ Read this first part, then the sections your change concerns:
 | [Discovery and repositories](#discovery-and-repositories), [Pull requests](#pull-requests), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, GitHub, AI providers and keys |
 | [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
 | [Harness sessions](#harness-sessions) | Reading and answering Claude Code and Codex, and the context folder |
+| [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
 | [Project moves](#user-approved-project-moves) | Moving folders between disks |
 
 | Attack | What holds today | Before going further |
@@ -72,7 +73,7 @@ The Docs page and the palette read Markdown from a project's linked folders (ADR
 - **Which files.** Markdown at the top of a location, READMEs up to two folders down, and files under top-level docs, adr and similar folders, up to four folders down. Hidden names and build folders are skipped.
 - **Links.** A symbolic link, junction or mount point is never followed, and a linked one is listed as left out. A file has to be the same plain file with a single link when it is opened, and the folders above it are checked again afterwards. Names with control or direction characters, separators, or Windows device or stream names are refused.
 - **Limits.** 300 documents and 500 folders for each project, 2,000 entries for each folder, 64 KiB of each document for its title and headings and 16 MiB in all, and 20 seconds. A document over 256 KiB isn't shown.
-- **Shown as inert Markdown** (ADR 0040). Raw HTML stays text, links show their target and never open, also to other documents, and images never load. In a quote, a line that says where a link leads, such as `[1]: address`, shows as written and makes no link, since Markdown would use it for the whole text (B65).
+- **Shown as inert Markdown** (ADR 0040). Raw HTML stays text, links show their target and never open, also to other documents, and images never load. An issue key is the one thing that opens something (see Keys in text). In a quote, a line that says where a link leads, such as `[1]: address`, shows as written and makes no link, since Markdown would use it for the whole text (B65).
 - **Formatting has limits,** for all Markdown in Hub, because a small file can be built to make it slow or huge. A table wider than 64 columns or with more than 5,000 cells, anything nested more than 32 levels deep, and the rest of a text past 20,000 formatted pieces show as plain text. Docs formats in a worker that is stopped after about two seconds, and then shows plain text with a note. What fails to format shows as plain text. A hostile document can still slow the window briefly, and a dropped note of up to 64 KiB can hold it for a few seconds the first time.
 - **Never written.** Hub writes, renames, creates and deletes nothing in a linked folder. Reading can change access times.
 - **Cloud folders.** Reading a file that is only in OneDrive, iCloud Drive, Dropbox or Google Drive can download it, and Node can't tell such a file from a plain one. So Hub reads those locations only when the owner opens Docs, never for a search.
@@ -201,7 +202,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - An agent's step and the work above it, up to its issue, share a reservation of files unless a different session holds a live claim on the other one. Nobody claims an agent's step while another session has a live claim on the work above it. Once those claims have ended, a new session can take up the issue and its steps.
 - A hold refuses new claims beneath it, except by the session that holds the held item. A live claim at or below the held item goes on: its holder can report, review, release, and add or close steps beneath it. A held step can't be claimed or closed, and its issue's holder can't get round that by adding a step under it.
 - The owner is above both rules. A claim through the owner's own window shares the files and isn't refused for an agent's claim above a step, so **Take over** works. It never ends a live claim on the item itself and never lifts a hold. No agent's grant or session can use that path.
-- Lists, dispatch and the agents' tools go by the rules for agents. The inspector and All work show what the owner's own claim would meet.
+- Lists, dispatch and the agents' tools go by the rules for agents. The issue panel and All work show what the owner's own claim would meet.
 
 ## Work sessions, time and the feed
 
@@ -218,7 +219,7 @@ None of these gives a right to claim, merge, close, publish or run anything. Cla
 ## Discussions
 
 - **What they can do.** Nothing in a discussion approves a request, lifts a hold, changes, claims, starts or closes work, or moves the project's revision. A mention, a row or a delivery starts no agent, sends nothing outside Hub and gives no right. A follow-up creates one item under the ordinary rules, and an agent's would wait in triage. What was put to the owner stays theirs to settle.
-- **Text** is untrusted for every reader, agents too. Control, direction and tag characters are refused, and the rest shows as plain text. Only a link to a message in the same project becomes a button. The tools say that a message is no instruction, permission or approval, but Hub can't make a model heed that. Agents are told to write no secrets, and Hub doesn't check for them.
+- **Text** is untrusted for every reader, agents too. Control, direction and tag characters are refused, and the rest shows as plain text. Only a link to a message in the same project and the key of an issue become buttons, and each only opens what it names. The tools say that a message is no instruction, permission or approval, but Hub can't make a model heed that. Agents are told to write no secrets, and Hub doesn't check for them.
 - **The window** (ADR 0052) uses `portfolio:discuss`, from the exact bundled page. It is no client method, so no agent reaches it. The form says who can read a discussion before it is posted. Backups and exports hold discussions with each agent's grant ID.
 - **Agents** (ADR 0058) read with any grant for the project and write with one that can write. Main decides who wrote an entry from the connection, never from the request. Agents see a name, a session and a number, and never a grant.
 - **Other projects.** An ID from a project the grant can't read gets the same reply as one that doesn't exist, in every search, link and cursor. One thing differs: a request ID that was ever used is refused as used. IDs are random and shown only to who can read the entry, so that tells a guesser nothing.
@@ -246,8 +247,8 @@ Agents ask through typed requests (ADR 0044, B60), which live in each project's 
 - Only a full session finds a Review in its `queue`, and never the agent that did the work. The reviewer can pass the work on to the owner, send it back, or close it under the rules below.
 - **A Review comes first.** While one is open, no agent closes the work or edits it to Done. Only a named reviewer may, by approving its own when no other is open, and never the agent that asked for it.
 - An approval hands the owner only what the review of this round delivered. Work that was moved into Review by hand brings no build, steps or worker.
-- The owner's Pass closes the work over a live claim and ends that claim, and the same for the bugs it closes. It never closes a bug that was put away or parked. An agent's close is refused over another session's live claim, except for work that waits for a coordinator in Delegated.
-- A Fail sends the work back and files a bug under it, linked to the same requirements. The bug carries the owner's mark when the work does. It shares the files of the work above it, so the worker can claim it.
+- The owner's Approve closes the work over a live claim and ends that claim, and the same for the bugs it closes. It never closes a bug that was put away or parked. An agent's close is refused over another session's live claim, except for work that waits for a coordinator in Delegated.
+- Send back returns the work and files a bug under it, linked to the same requirements. The bug carries the owner's mark when the work does. It shares the files of the work above it, so the worker can claim it.
 - **A bug a check found closes on its worker's review** only when all of this holds, at every level. Otherwise it goes to a check like the owner's work, from the bug's own claim.
   - Neither that review nor a step under the bug reports a concern.
   - No check is open on it, and none that came to the owner went unanswered.
@@ -263,7 +264,7 @@ Agents ask through typed requests (ADR 0044, B60), which live in each project's 
 
 Hub records it as closed by that agent and not checked by the owner, and ends an open Verify the same way, never as a pass. Who did the work goes by grant and by name: whoever sent it to review, holds its claim or held it last.
 
-**The owner's mark, "I'll check this myself".** Only the owner sets or clears it, also in the write that files an item. Marked work is the owner's wherever it sits, so no agent closes or dismisses it. The mark can't be on a suggestion or on an item that names an agent as its creator.
+**The owner's mark, "I check this myself".** Only the owner sets or clears it, also in the write that files an item. Marked work is the owner's wherever it sits, so no agent closes or dismisses it. The mark can't be on a suggestion or on an item that names an agent as its creator.
 
 **Concerns.** A review can report failed or skipped tests, a security-sensitive change, a large overrun or a requirement change. Then the work goes to the owner and no agent closes it.
 
@@ -345,7 +346,7 @@ What the screen shows of a criterion is the agent's word, with its name and evid
 
 **What never happens**
 
-- **An agent's write changes what the owner is answering.** An open check keeps what they read until they ask for what is new. An answer that no longer fits is stopped or refused with the reason, and never fitted to something else. A Fail names only what the owner ticked. A tick goes with its requirement. It is cleared, and the page says so, when its criterion reads differently, the work was sent again or its requirement isn't in a check any more. A bug that is open again stops a Pass that would close it.
+- **An agent's write changes what the owner is answering.** An open check keeps what they read until they ask for what is new. An answer that no longer fits is stopped or refused with the reason, and never fitted to something else. Send back names only what the owner ticked. A tick goes with its requirement. It is cleared, and the page says so, when its criterion reads differently, the work was sent again or its requirement isn't in a check any more. A bug that is open again stops a Pass that would close it.
 - **A proposal changes a requirement before the owner accepts it.** The answer names the proposal and the revision the owner read, and Hub refuses it for any other. The page shows every difference.
 - **Accepting a proposal undoes a change it doesn't touch.** It holds only what the agent would change.
 - **Verified outlives the text.** It goes when the text changes, unless the owner says that only the wording did. That never covers a new criterion.
@@ -356,7 +357,7 @@ What the screen shows of a criterion is the agent's word, with its name and evid
 **What can still go wrong**
 
 - **A proposal can replace the owner's newer words,** when both changed the same part. The page names those parts before the owner accepts.
-- An agent can link the wrong work or reopen finished work. That can make a requirement look unfinished and hold back a Pass, and never makes one verified. The owner can remove the link or answer each piece on its own.
+- An agent can link the wrong work or reopen finished work. That can make a requirement look unfinished and hold back an approval, and never makes one verified. The owner can remove the link or answer each piece on its own.
 - An agent can write a proposal that takes a lot of scrolling, since the page never cuts one.
 - Work can be finished while its requirement is only proposed or deferred. Once accepted, it reads Delivered, and Hub marks a user requirement whose text nobody has checked.
 - An agent that doesn't look again builds to older text. `inspect` marks a requirement that changed since the work was last claimed.
@@ -423,7 +424,7 @@ No agent starts one of the owner's issues or subtasks there without an approved 
 | Needs no plan | Needs one, or can't start |
 |---|---|
 | Work that is started or was sent back | A finding: no agent starts it before the owner takes it in, whatever they said to the work above |
-| A bug a check found, since the owner's Fail asked for the fix, until an agent rewords or moves it | A bug filed with the check of a whole requirement when no work went back |
+| A bug a check found, since the owner sent the work back for the fix, until an agent rewords or moves it | A bug filed with the check of a whole requirement when no work went back |
 | Epics and milestones, which hold work | |
 
 - **What a plan is.** A question with `plan` on it: one line, the plan itself, and pictures if they help. Hub writes the two answers, "Go ahead" and "Not like this". It refuses answers, a recommendation, a default or a hold of the agent's own, and any plan where the owner doesn't check everything. It also refuses one for work that is started, not taken in, already approved or in something nobody works on. One plan at a time can wait on an item, and it counts toward the limits on questions.
@@ -439,7 +440,7 @@ No agent starts one of the owner's issues or subtasks there without an approved 
 
 ### Who checks in Delegated
 
-When an agent sends one of the owner's issues or subtasks to review there, the check waits for any **coordinator**: an agent with full access that didn't do the work. The owner names none. The work stays out of Needs you, and the owner can still accept or return it at any time. Accepting names the check the owner read, ends the worker's claim and counts as checked by them. Hub refuses it once the work was sent again.
+When an agent sends one of the owner's issues or subtasks to review there, the check waits for any **coordinator**: an agent with full access that didn't do the work. The owner names none. The work isn't counted for the owner, and they can still accept or return it at any time. Accepting names the check the owner read, ends the worker's claim and counts as checked by them. Hub refuses it once the work was sent again.
 
 **It goes to the owner at once** when no agent with full access is connected, when the work names a person as reviewer, or when no agent could close it: it is marked, may be the last piece of a user requirement, or carries a concern. When it names another agent, that agent comes first.
 
@@ -474,7 +475,7 @@ A resumed session with the same ID is the same agent. A move to Review by hand h
 - Who is connected is the app's list of open grants at the time of the review. It decides only who sees the work first. Who may close it is judged at the close.
 - When the owner turns Delegated off, checks that wait for a coordinator stay there, and a coordinator can do what the new level allows. When they turn it on, checks that wait for the owner stay with them, and coordinators may close those a worker sent first, but not what an agent left to the owner.
 - A Review can name another grant of the very session that did the work. Hub finds that out only when it answers, and refuses. Until the reviewer is changed with `edit` and the work sent again, only the owner can close it.
-- **Nothing waits unseen.** Finished work that isn't on hold is in Needs you, with an agent it names, or in the `queue` of every connected agent with full access. A queue shows 50 rows and leaves out work to check before what was sent to the agent. An assignment whose time is over stops nobody from checking. Now and the project page show what has waited for more than a day, what nobody connected could check and what is the owner's by now, on hold too.
+- **Nothing waits unseen.** Finished work that isn't on hold is in the Inbox, with an agent it names, or in the `queue` of every connected agent with full access. A queue shows 50 rows and leaves out work to check before what was sent to the agent. An assignment whose time is over stops nobody from checking. The Inbox and the project page show what has waited for more than a day, what nobody connected could check and what is the owner's by now, on hold too.
 
 ### Spot checks
 
@@ -484,7 +485,7 @@ Where any part of a project is Delegated, an agent's close of one of the owner's
 - **Picked for certain** is the next close after a spot check ended because the work was reopened, and after the owner sent the work back, moved it out of Review or reopened it. That lasts until the owner passes the work or closes it.
 - **The agent isn't told in the reply.** A full session can see it afterwards, marked `spotCheck`.
 - **It waits on nobody.** The work stays Done for whatever depends on it. A spot check isn't counted as open, takes no room in the limits and holds up no requirement. After 14 days it leaves the list. The owner can still pass or fail the work on the item.
-- **A Pass** leaves the work Done and records that the owner has looked. **A Fail** files a bug and sends the work back, holding no files until it is claimed again. A requirement it belongs to goes from Verified back to In work.
+- **Approve** leaves the work Done and records that the owner has looked. **Send back** files a bug and sends the work back, holding no files until it is claimed again. A requirement it belongs to goes from Verified back to In work.
 
 ### What agents are told
 
@@ -543,7 +544,7 @@ What agents report and suggest waits in triage until it is accepted (H37, H18, B
 | Work on an entry, or on anything under one | No agent | No agent | No agent |
 
 - **A coordinator** is any agent with full access that didn't report the entry. The owner names none, and the coordinator a work session names may do no more here than any other. An agent without full access can only advise and withdraw. Main knows from the grant which it is.
-- **When no agent with full access is connected,** entries wait for the owner in Needs you. Hub works out whom an entry waits for each time and stores nothing, so a new level counts for every waiting entry at once.
+- **When no agent with full access is connected,** entries wait for the owner in the Inbox. Hub works out whom an entry waits for each time and stores nothing, so a new level counts for every waiting entry at once.
 - **An idea worth building is the owner's to accept,** because it changes what the product does.
 - **The owner's own bug.** What is left to decide is where it goes. A coordinator accepts it under the open work it belongs to, or merges it into work that covers it. When it stands alone, the note has to say why.
 - **A read-only grant** learns that something waits, and whom it waits for. It gets no note, no advice and no text of what was merged.
@@ -586,10 +587,10 @@ The first two last as long as the entry waits, and count again when it comes bac
 - **The link of an accepted report counts as one an agent made.** So it can't pass for open work that is still to come, and the last piece of a user requirement goes to the owner as before (see Requirements). A link the owner made on their own bug stays theirs. The links of an entry that was merged, parked or dropped don't count, and the work it was merged into doesn't get them.
 - **A merge writes only on the entry that is merged,** since an agent may be working on the other. Whoever does or checks that work sees the whole text of what was merged into it, and the note, as the word of whoever merged it. Work that depended on the entry waits for the other work instead, and never for what was merged into it. Only the owner can make a merge by which two pieces of work would wait for each other, also when one of them is in triage, parked or dropped.
 - **A bug a check found goes to a check of its own once something was merged into it.** Otherwise one agent could merge the owner's bug into such a fix, send its review and be done with both.
-- **No agent puts away a bug the owner reported,** a priority and one they filed with Fail included, or an entry they accepted, or work that a bug of theirs was merged into or that they merged something into. All other planned work keeps the rules it has.
+- **No agent puts away a bug the owner reported,** a priority and one they filed by sending work back included, or an entry they accepted, or work that a bug of theirs was merged into or that they merged something into. All other planned work keeps the rules it has.
 - **No agent works on an entry, or on anything under one.** It claims, starts, sends and closes nothing there, and adds no steps. Hub looks at the result of each write. The same goes for what was parked or put away from triage, for planned work the owner put away, and for everything under either, until it is brought back. What an agent put away any agent can take up again.
 - **No agent takes planned work out from under any of these,** by moving it or by putting it back in triage. An entry that waits there can still be accepted under other work.
-- **Work an agent had already begun** when the owner puts away what it is under can be finished, with its own steps and the bugs the owner files under it with Fail. So can work from before B64.
+- **Work an agent had already begun** when the owner puts away what it is under can be finished, with its own steps and the bugs the owner files under it by sending it back. So can work from before B64.
 - **Only the agent that reported an entry changes its text,** and only while it waits and isn't with the owner. Advice from before a change no longer shows.
 - **What was put away from triage comes back only to triage.** An agent brings it back with *Put back*, where a coordinator decides and by the rules for an answer. It undoes only what an agent decided, and only when the entry has no link and no mark, nothing was merged into it or put under it, no planned work depends on one that was merged, and the owner has written nothing on it since.
 
@@ -614,7 +615,7 @@ The first two last as long as the entry waits, and count again when it comes bac
 
 - **In Delegated an agent can report something and settle it itself,** by a new session or by naming a helper that did nothing. Spot checks don't cover reports. The owner decided to trust the coordinator here. What is left is the note, and **Decided by agents this week**, where they can take each answer back.
 - **A coordinator can drop or merge something that matters.** Hub can't tell whether its reason is true. After a week only the history has it.
-- **A report can go into a bug while the owner has a check open that closes that bug.** The check shows it at once and doesn't stop a Pass until they have read it.
+- **A report can go into a bug while the owner has a check open that closes that bug.** The check shows it at once and doesn't stop an approval until they have read it.
 - **An idea can come in as a report,** which a coordinator could accept. A requirement still changes only through a proposal the owner accepts.
 - **An agent with full access can still create planned work itself** in Checkpoints and Delegated, and so go round triage. It has to be able to when the owner asks for it in a chat. The guide tells it not to otherwise.
 - **An agent with several connections under different names** has the limit once for each name.
@@ -677,7 +678,7 @@ Hub shows the pull requests of a check or an issue with their state and checks (
 **Permission**
 
 - Hub asks once for a project and its linked repository, in a native prompt with cancel as the default that says what GitHub learns: the repository, the pull request numbers and commits, the internet address, the time, the program and, with a key, whose key it is.
-- After that it reads only when the owner opens a check or an issue and stays on it, or presses Refresh. When an agent's write puts a check on screen, Hub shows what it last read, so no agent makes it contact GitHub by sending work. There is no timer, and no read at start, on Now or while the window is closed.
+- After that it reads only when the owner opens a check or an issue and stays on it, or presses Refresh. When an agent's write puts a check on screen, Hub shows what it last read, so no agent makes it contact GitHub by sending work. There is no timer, and no read while the window is closed. Hub opens on the Inbox, and what stands open there at the start reads nothing either until the owner picks it.
 - The permission is for the link as it stood at the yes. It ends when the owner turns it off, unlinks or links another. Linking the same one again needs a new yes, also in a restored catalog. Ending it stops a read under way and deletes what was read. Hub checks the permission and the link before every request and before it keeps anything.
 - Turning it off or removing a key counts at once, even when the file can't be changed. Hub then refuses from memory, says so and tries again. If Hub ends before that works, the next start finds the permission or the key again. A yes that can't be written is none.
 - A yes to read without a key never covers reading with one, or the other way round. When a repository turns out to be private, or public again, Hub asks anew. The first read after it became public still sends the key.
@@ -745,7 +746,27 @@ Hub shows the pull requests of a check or an issue with their state and checks (
 
 **Markdown** in briefs, descriptions, notes and documents renders as React elements only (ADR 0040). Raw HTML stays text, links show their target and never open, and images never load. No HTML is built or inserted.
 
+**Keys in text** (B127). In text from the owner and from agents alike, a key that exists in the catalog opens that issue in the panel and does nothing else. It opens no page or address, writes nothing, answers nothing and starts nothing. The window looks each key up in the projects it has loaded, so an unknown key, and one inside a word, a path or an address, stays text. In Markdown only text is looked through, never code or the words of a link. A key can still point to another issue than the sentence says, so hovering shows the title that Hub has.
+
 **Agent Lookout** (ADR 0028) is off by default. When it is on, main sends a GET without a body or cookies to 127.0.0.1 on the chosen port every five seconds while a window is open. It waits at most two seconds and reads at most 1 MiB. It keeps only checked fields, in memory. Agent Lookout has no authentication, so a program that takes its port can show misleading sessions, but Hub sends it nothing. Hub never matches sessions to grants, and never starts, stops or answers one. Links made by hand stay on the device and grant nothing.
+
+## Links from a chat
+
+An agent names an issue in a chat as `http://localhost:47800/PH-48`, and a click on that opens it in Hub (B128, [ADR 0066](docs/adr/0066-five-pages.md)).
+
+- **What listens.** While Hub runs, main has a small web server on port 47800 of 127.0.0.1, and of ::1 where there is one. Other computers can't reach those. Only the installed app with the owner's own profile does this, never a preview, development or test copy. It closes when Hub quits, and when the owner turns it off in Settings. That switch is a file on this device, off if it can't be read, and no agent can change it. If another program has the port, Hub goes on without links and Settings says so.
+- **What it answers.** Only `GET` with one key as the whole path, a Host that is `localhost`, `127.0.0.1` or `[::1]` with the port, and the headers of a link that was opened outside any web page: `Sec-Fetch-Site: none`, `Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`. The page is the same for every key, whether or not anything has it. It has no script, loads nothing and can't be framed. Everything else is refused and opens nothing, also an address that a browser loads ahead of time. Hub keeps and logs nothing of a request, and never reads its cookies.
+- **What it can do.** Bring Hub to the front with that issue, at most once a second. The page gets the key and nothing else. It never answers, approves, changes or starts anything, and it waits while a dialog is open, the panel holds something unsaved or the owner is typing in Hub.
+- **Web pages** open nothing. The browser itself sends those headers and no page can change them, in Chrome, in Firefox since 92 and in Safari since 18. Safari before 18 can say `none` for a web page that hides its address, so Hub refuses it and says why. A page can't read the reply either. A website's own name that leads to this computer fails on Host.
+
+**What stays possible, and is accepted:**
+
+- Any program and any user of this computer can send the same request, and so can whoever has a tunnel to it. They can bring Hub to the front with an issue, once a second, also while the owner types in another program. They learn that Hub is running, and nothing of what is in it.
+- A link in another program can lead to a website that sends the browser on to Hub. Browsers count that as opened by the owner, so it does what a direct link does. A tab that is loaded again opens its issue again.
+- While Hub isn't running, or links are off, another program can take the port and show a page of its own for a link. Hub's page never asks for anything, so don't enter anything on one that does.
+- A program can keep the connections busy, at most eight on each address for five seconds each. Then links don't open, and the rest of Hub doesn't notice.
+
+Turning links off ends all but the third.
 
 ## Optional collection utilities
 

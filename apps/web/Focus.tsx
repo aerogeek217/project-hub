@@ -1,7 +1,6 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import {
   type Dispatch,
-  type MouseEvent,
   type ReactNode,
   type SetStateAction,
   useContext,
@@ -13,7 +12,7 @@ import {
 } from "react";
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
-import type { Item, Participant, WorkInput } from "../../packages/contracts/work";
+import type { Item, WorkInput } from "../../packages/contracts/work";
 import {
   type AddAs,
   type Area,
@@ -21,11 +20,9 @@ import {
   bucket,
   buckets,
   type Focus as FocusData,
-  focus,
   holdText,
   holdWords,
   inAgentReview,
-  initials,
   onHold,
   quickAdd,
   reorder,
@@ -36,48 +33,15 @@ import {
 import { sortedWords } from "../../packages/core/ideaPage";
 import { itemKeys } from "../../packages/core/keys";
 import { blockedBy, workspace } from "../../packages/core/work";
+import { Avatar } from "./Avatar";
 import { load, submitWork } from "./catalog";
-import { useHolds } from "./Harness";
 import { HoldMark } from "./Hold";
+import { messages } from "./refusals";
 import { Config } from "./Settings";
-import { messages } from "./Workspace";
+import { useFocus } from "./useFocus";
 
-/**
- * A press on an answer. When one goes, the next can slide under the pointer, and the second
- * half of a double-click would answer that one unread. So only the first click counts.
- */
-export const firstClick = (press: () => void) => (e: MouseEvent) => {
-  if (e.detail <= 1) press();
-};
-
-export function useFocus(project: Project): FocusData {
-  const prefs = useContext(Config);
-  const holds = useHolds(project.id);
-  return useMemo(() => {
-    const order = prefs.priorities.map((r) => r.id);
-    const rank = (id: string) => {
-      const i = order.indexOf(id);
-      return i < 0 ? order.length : i;
-    };
-    return focus(project, rank, new Date(), holds);
-  }, [project, prefs, holds]);
-}
-
-/** Agents are squares, people are circles. The name is always in the label. */
-export function Avatar({ who, queued }: { who: Participant | null; queued?: boolean }) {
-  if (!who) return null;
-  const agent = who.kind === "Agent";
-  return (
-    <span
-      className={`who ${agent ? "agent" : "person"}${queued ? " queued" : ""}`}
-      title={`${who.name} · ${agent ? "agent" : "person"}`}
-      role="img"
-      aria-label={`${who.name}, ${agent ? "agent" : "person"}`}
-    >
-      {initials(who.name)}
-    </span>
-  );
-}
+// For Report.tsx, which still asks for it here.
+export { firstClick } from "./press";
 
 /** Done, in work and planned as one bar. Counts are also given as text. */
 export function StageBar({ area }: { area: Pick<Area, "counts"> }) {

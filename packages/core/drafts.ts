@@ -194,6 +194,7 @@ export function keptWords(draft: Draft) {
 
 export class Drafts {
   private kept = new Map<string, Draft>();
+  private readonly panes = new Map<string, Set<(draft: Draft) => void>>();
   /**
    * `sent` says whether an answer about a request or a requirement is on its way. `taken` hears of
    * each one whose words went elsewhere, so that a refused answer isn't sent again besides.
@@ -207,7 +208,18 @@ export class Drafts {
   peek(id: string) {
     return this.kept.get(id);
   }
-  keep(id: string, draft: Draft) {
+  /** Tells a pane what is typed for the same in another one, such as the Inbox and an issue's panel. */
+  follow(id: string, hear: (draft: Draft) => void) {
+    const all = this.panes.get(id) ?? new Set();
+    this.panes.set(id, all.add(hear));
+    return () => {
+      all.delete(hear);
+      if (!all.size && this.panes.get(id) === all) this.panes.delete(id);
+    };
+  }
+  /** `from` is the pane it was typed in, which has it already. */
+  keep(id: string, draft: Draft, from?: (draft: Draft) => void) {
+    for (const hear of this.panes.get(id) ?? []) if (hear !== from) hear(draft);
     const { cleared: _said, went, ...rest } = draft;
     if (blank(rest)) this.kept.delete(id);
     // Where the words went is told for as long as there are no others here.

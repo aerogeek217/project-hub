@@ -1,0 +1,1471 @@
+import { ArrowDown, ArrowLeft, ArrowUp, CircleCheck } from "lucide-react";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import type { Project } from "../../packages/contracts";
+import type { ContextResult } from "../../packages/contracts/context";
+import type { InboxRequest, InboxResult } from "../../packages/contracts/inbox";
+import type { WorkInput } from "../../packages/contracts/work";
+import { type Check, spotChecks } from "../../packages/core/checks";
+import { type Choice, chosenOnly, leftOutWords } from "../../packages/core/choice";
+import { changesRequested } from "../../packages/core/control";
+import {
+  after,
+  type InboxInput,
+  type InboxOrder,
+  type InboxRow,
+  type InboxView,
+  type InboxWord,
+  inboxCount,
+  inboxRows,
+  inboxView,
+  inboxWords,
+} from "../../packages/core/inboxPage";
+import { nearIn, stopWords } from "../../packages/core/inboxPane";
+import { itemKeys } from "../../packages/core/keys";
+import { waitLine } from "../../packages/core/levelPage";
+import { amount } from "../../packages/core/now";
+import { forCoordinator, quoted, type Request, requests } from "../../packages/core/requests";
+import { requirementKey } from "../../packages/core/requirements";
+import type { Sends } from "../../packages/core/sends";
+import {
+  answerMany,
+  type EntryAnswered,
+  type EntryRow,
+  type GroupRow,
+  type Many,
+  manyCalls,
+  notedBefore,
+  readAgainWords,
+  tickOf,
+  triageId,
+  undoneWords,
+} from "../../packages/core/triagePage";
+import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCheck";
+import { localDay, workspace } from "../../packages/core/work";
+import { Slots } from "./AnswerForm";
+import { aboutOf, focusPlace, useAnswerDesk } from "./Answers";
+import { askedWords, useAsked } from "./AskFirst";
+import { load, submitWork } from "./catalog";
+import { forget, typedText, useKept } from "./DiscussionForm";
+import { InboxList } from "./InboxList";
+import {
+  AgentsOpen,
+  ApproveOpen,
+  DecideOpen,
+  HandoffOpen,
+  MessageOpen,
+  NoteOpen,
+  noteOf,
+  PlanOpen,
+  ProposalOpen,
+  ReviewOpen,
+  RevisitOpen,
+  replyTo,
+  SessionOpen,
+  VerifyOpen,
+} from "./InboxPanes";
+import { OwnerOpened } from "./Pulls";
+import { alone, CopyText, EndedPane, Section } from "./Requests";
+import { useSendAny } from "./Requirements";
+import { Said } from "./Said";
+import { LeftOutLine } from "./TopBar";
+import {
+  AfterLine,
+  EntryPane,
+  linkOn,
+  ManyBar,
+  putBack,
+  SettledPane,
+  settle,
+  telling,
+  type Undo,
+  unsaved,
+} from "./Triage";
+import { age, ago } from "./time";
+import { useInSight } from "./useInSight";
+import { useNow } from "./useNow";
+import { WholeCheck } from "./WholeCheck";
+
+/**
+ * The Inbox (B126, W22, ADR 0066): one list of everything that waits for the owner, and beside it
+ * what is open, with its answer in a bar that stays. An answer opens the next one. An agent's
+ * write never puts another in the place of the open one, and loses nothing the owner typed.
+ */
+
+/** What the desktop holds for the owner: calls of agents, and notes left in a folder. */
+export type InboxDesk = {
+  error: boolean;
+  send: (request: InboxRequest) => Promise<InboxResult | undefined>;
+  note: (request: { type: "accept" | "dismiss"; id: string }) => Promise<ContextResult | undefined>;
+};
+export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
+  /** The page's name, with a way back when something on another page led here. */
+  crumbs: ReactNode;
+  inbox: InboxDesk;
+  /** The projects of the bar above, which filter this page as any other. */
+  choice: Choice;
+  showAll: () => void;
+  refresh: (projects: Project[]) => void;
+  /** One project as a write left it. */
+  update: (p: Project) => void;
+  open: (p: Project, item?: string) => void;
+  openRequirement: (p: Project, requirement: string) => void;
+  openDiscussion: (projectId: string, discussion: string, message?: string) => void;
+  openSessions: () => void;
+  openAgents: () => void;
+  newProject: () => void;
+  /** The row that shows now, which Back opens again after the owner has been elsewhere. */
+  keep: (id: string | undefined) => void;
+  /** Hub opened on this page by itself, so for the row that shows then it asks GitHub nothing (B67). */
+  start: boolean;
+  /** The row to open with. */
+  id?: string | undefined;
+  /** Changes when something opens a row on the page that is open already. */
+  again?: number | undefined;
+};
+
+const oneColumn = "(max-width: 899px)";
+/** Whether the list and what is open stand in one place, one at a time. */
+function useNarrow() {
+  return useSyncExternalStore(
+    useCallback((tell) => {
+      const query = window.matchMedia(oneColumn);
+      query.addEventListener("change", tell);
+      return () => query.removeEventListener("change", tell);
+    }, []),
+    () => window.matchMedia(oneColumn).matches,
+  );
+}
+
+const said = {
+  approved: "Approved. The agent's request goes ahead.",
+  cancelled: "Cancelled at the confirmation. The request is still waiting.",
+  denied: "Denied. The agent was told.",
+  gone: "This request is no longer waiting.",
+} as const;
+const noted = {
+  accepted: "Accepted. The note is recorded and its file moved to done/.",
+  dismissed: "Dismissed. Its file was moved to done/ and nothing was recorded.",
+  gone: "This note changed or is no longer in the folder. Hub reads it again shortly.",
+  failed: "Could not record the note. It is still waiting.",
+} as const;
+const workErrors: Record<string, string> = {
+  claimed: "An agent holds this item. Open it to release the claim, or wait for its lease to end.",
+  conflict: "This project changed. It has been reloaded. Try again.",
+  invalid: "This item can no longer be changed that way.",
+  held: "This item is on hold. Open it to lift the hold first.",
+  reserved: "Another item holds the files this one writes. Open it to see which.",
+  unscoped: "This project needs to know what the work writes. Open the item and fill in Writes.",
+  forbidden: "Hub wouldn't accept this change. Nothing was saved.",
+  limited: "Too many requests are open in this project. Nothing was saved.",
+  mismatch: "The retest names another candidate now. Open the item to see it.",
+  started: "This check has started. Record a new retest for another candidate.",
+};
+const unreached = "Could not reach Hub. Try again.";
+
+/** The check a row asks for. A spot check is one of one piece of work. */
+function checkOf({ opens }: InboxRow): Check | undefined {
+  if (opens.pane === "spot") return alone(opens.row.request);
+  return opens.pane === "verify" ? opens.row.check : undefined;
+}
+/** What the outbox calls the answer to a row, and the requests it settles. */
+function asksOf(row: InboxRow): { about: string; all: string[]; whole: boolean } | undefined {
+  const { opens } = row;
+  const check = checkOf(row);
+  if (check)
+    return {
+      about: aboutOf(check).request,
+      all: check.requests.map((r) => r.id),
+      whole: check.requirements.length > 0,
+    };
+  if (!("row" in opens) || !("request" in opens.row) || !opens.row.request) return undefined;
+  const { id } = opens.row.request;
+  return { about: id, all: [id], whole: false };
+}
+/** Everything the list goes through: each row, and in place of a group its entries. */
+const lineUp = ({ groups }: InboxView) =>
+  groups.flatMap((g) =>
+    g.rows.flatMap((row) =>
+      (row.opens.pane === "group" ? row.opens.row.entries.map((e) => e.id) : [row.id]).map(
+        (id) => ({ id, look: g.id === "look" }),
+      ),
+    ),
+  );
+const groupsIn = ({ groups }: InboxView) =>
+  groups.flatMap((g) => g.rows).flatMap(({ opens }) => (opens.pane === "group" ? opens.row : []));
+const inGroup = (view: InboxView, id: string) =>
+  groupsIn(view).find((g) => g.entries.some((entry) => entry.id === id));
+const typing = "input:not([type=checkbox],[type=radio]),textarea,select";
+
+type Held = { id: string; turn: number; check: Check; read: Read; was?: Read };
+
+export function InboxPage({
+  crumbs,
+  projects,
+  owner,
+  triage,
+  pending,
+  drops,
+  sessions,
+  discussions,
+  left,
+  standard,
+  inbox,
+  choice,
+  showAll,
+  refresh,
+  update,
+  open,
+  openRequirement,
+  openDiscussion,
+  openSessions,
+  openAgents,
+  newProject,
+  keep,
+  start,
+  id,
+  again,
+}: InboxPageProps) {
+  const answers = useAnswerDesk();
+  const { triage: desk } = answers;
+  const now = useNow();
+  const narrow = useNarrow();
+  const [kind, setKind] = useKept<InboxWord | undefined>("inbox:kind", undefined);
+  const [order, setOrder] = useKept<InboxOrder>("inbox:order", "stops");
+  const [unfolded, setUnfolded] = useKept<readonly string[]>("inbox:unfolded", []);
+  const [looking, look] = useKept("inbox:looking", false);
+  const [openId, setOpenId] = useState(id);
+  /** In one column, whether the pane stands in the place of the list. */
+  const [up, setUp] = useState(!!id);
+  /** Rows that were answered here and are in the list until Hub has read it again. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  /** The row that was just answered, so the next one opens. A new object each time it is. */
+  const [leaving, setLeaving] = useState<{ id: string }>();
+  const leave = (id: string) => setLeaving({ id });
+  /** Where the focus goes once that shows, unless the owner has it somewhere by then. */
+  const [turning, turn] = useState<{ taken: boolean }>();
+  /** The row the owner brought up. Of what an agent put there Hub asks GitHub nothing (B67). */
+  const [mine, setMine] = useState(id);
+  const [busy, setBusy] = useState(false);
+  const [{ ticks, under, running, line: told }, showDesk] = useState(desk.state);
+  const say = (text: string, wait?: boolean) => desk.say({ text, ...(wait ? { wait } : {}) });
+  useEffect(() => {
+    const show = () => showDesk(desk.state());
+    // One of many can have been answered between drawing this and listening.
+    show();
+    return desk.listen(show);
+  }, [desk]);
+  // What the owner has seen goes as they leave. What comes of an answer after that waits for them.
+  useEffect(
+    () => () => {
+      desk.settled.clear();
+      desk.say(undefined);
+    },
+    [desk],
+  );
+  const sends = useSendAny(projects, update);
+  const box = useRef<HTMLElement>(null);
+  const right = useRef<HTMLDivElement>(null);
+  const within = useRef(false);
+
+  const every = useMemo(
+    () =>
+      inboxRows({
+        projects,
+        owner,
+        triage,
+        pending,
+        drops,
+        sessions,
+        discussions,
+        left,
+        standard,
+        now,
+        open: openId,
+      }),
+    [projects, owner, triage, pending, drops, sessions, discussions, left, standard, now, openId],
+  );
+  /** Whether the owner answered it in this window, and it isn't undone. */
+  const answered = (row: InboxRow) => {
+    const asks = asksOf(row);
+    if (!asks) return false;
+    const state = answers.of(asks.about)?.state;
+    if (state === "waiting" || state === "sending") return true;
+    return asks.whole
+      ? answers.wholeHere(asks.all)
+      : asks.all.some((one) => answers.savedHere(one));
+  };
+  const rows = every.filter((row) => !answered(row) && !gone.has(row.id));
+  const view = inboxView(rows, { projects: [...choice], kind, order });
+  const line = lineUp(view);
+  const all = inboxCount(rows);
+
+  /**
+   * The check in the pane, as it was when the owner opened its row (B62). Work that is linked,
+   * sent or closed later joins or splits the row, and the pane says so instead of changing. It is
+   * taken afresh only when the owner opens the row again, and `was` is what they had read by then.
+   */
+  const held = useRef<Held>(undefined);
+  const renew = useRef(false);
+  const kept = held.current?.id === openId ? held.current?.check : undefined;
+  /** A row by its ID, one of a group's entries, or the one that asks about the same work now. */
+  const find = (one: string): InboxRow | undefined => {
+    const own = every.find((r) => r.id === one);
+    if (own) return own;
+    for (const { opens } of every) {
+      const entry = opens.pane === "group" && opens.row.entries.find((e) => e.id === one);
+      if (entry) return inboxRows({ projects: [], owner: [], triage: [entry], now })[0];
+    }
+    if (!kept || one !== openId) return undefined;
+    return every.find((r) => {
+      const check = checkOf(r);
+      return !!check && shares(check, kept);
+    });
+  };
+  const first = line.find((one) => !one.look)?.id;
+  // What shows is open, also the first row when the owner opened none. They may be reading it
+  // without touching anything, and an agent's write must not put another under their hands.
+  const here = openId ?? (narrow ? undefined : first);
+  const found = here ? find(here) : undefined;
+  /** The row as it was last, for when it goes while the owner has it open. */
+  const last = useRef<{ id: string; row: InboxRow }>(undefined);
+  if (here && found) last.current = { id: here, row: found };
+  const row = found ?? (last.current?.id === here ? last.current?.row : undefined);
+  const live = found && checkOf(found);
+  const at = found && projects.find((p) => p.id === found.projectId);
+  if (here && live && at) {
+    const had = held.current?.id === here ? held.current : undefined;
+    const fresh = () => ({ id: here, check: live, read: readOf(at, live) });
+    if (!had) held.current = { ...fresh(), turn: 0 };
+    else if (renew.current) {
+      const next = fresh();
+      if (!sameRead(had.read, next.read))
+        held.current = { ...next, turn: had.turn + 1, was: had.read };
+    }
+  }
+  renew.current = false;
+  const pane = held.current?.id === here ? held.current : undefined;
+
+  /**
+   * The list as it was while the open row was in it, for what comes after that once it is
+   * answered or ends.
+   */
+  const had = useRef(view);
+  const isIn = (list: InboxView, id: string) => lineUp(list).some((one) => one.id === id);
+  /** What opens once a row is answered: the next one in its group, or in the list. */
+  const follows = (one: string) => {
+    const group = inGroup(had.current, one);
+    const others = group?.entries.map((entry) => entry.id) ?? [];
+    const near = nearIn(others, others.indexOf(one), (other) => isIn(view, other));
+    if (near) return near;
+    return after(had.current, group?.id ?? one, view)?.id;
+  };
+  /** Answers on their way, by what the outbox calls them, with the row that Undo opens again. */
+  const sent = useRef(new Map<string, { id: string; all: string[]; whole: boolean }>());
+  const show = (next: string | undefined, by: "owner" | "agent" = "owner") => {
+    late.current = undefined;
+    setOpenId(next);
+    if (by === "owner") setMine(next);
+  };
+  const away = !!found && answered(found);
+  // Before anything is drawn, so the next row comes up at once and nothing flashes between.
+  useLayoutEffect(() => {
+    const asks = found && asksOf(found);
+    if (!away || !here || !asks) return;
+    sent.current.set(asks.about, { id: here, all: asks.all, whole: asks.whole });
+    leave(here);
+  }, [away, here]);
+  useLayoutEffect(() => {
+    if (!leaving || leaving.id !== here) return;
+    const next = follows(here);
+    turn({ taken: false });
+    show(next && unfoldedAt(next));
+    if (!next) setUp(false);
+  }, [leaving]);
+  useLayoutEffect(() => {
+    for (const [about, { id, all, whole }] of sent.current) {
+      const entry = answers.of(about);
+      if (entry?.state === "waiting" || entry?.state === "sending") continue;
+      sent.current.delete(about);
+      const done = whole ? answers.wholeHere(all) : all.some((one) => answers.savedHere(one));
+      // Undone, it is open again. A refused one is in the list, and the bar says so. With a
+      // picture open the owner looks at that, so then it is only in the list.
+      if (entry || done || document.querySelector("dialog[open]")) continue;
+      // An agent can have split or joined the check since, so it asks what it would ask now.
+      held.current = undefined;
+      show(id);
+      setUp(true);
+      turn({ taken: true });
+    }
+  }, [answers.list]);
+  useEffect(() => {
+    if (here && isIn(had.current, here) && !isIn(view, here)) return;
+    had.current = view;
+  });
+  useEffect(() => {
+    if (openId || !here) return;
+    // Nothing was open, so this came with the page, a filter or an answer. Or it is there as Hub
+    // starts, or an agent sent it.
+    show(here, turned.current ? "owner" : "agent");
+  }, [openId, here]);
+  const turned = useRef(!start);
+  useEffect(() => {
+    turned.current = false;
+  });
+  // A spot check past its time is here only for as long as the owner stays with it (B63).
+  const lapsed =
+    row?.opens.pane === "spot" &&
+    !spotChecks([row.opens.row.project], now).some((one) => one.id === here);
+  useEffect(() => keep((narrow && !up) || lapsed ? undefined : here));
+  // Answered and out of the list by now, so one of the same ID is a new one.
+  useEffect(() => {
+    if (![...gone].some((one) => !every.some((r) => r.id === one))) return;
+    setGone(new Set([...gone].filter((one) => every.some((r) => r.id === one))));
+  }, [every, gone]);
+  // With other filters the owner looks for something else, so the first of those opens.
+  const filters = `${[...choice].sort().join()}/${kind ?? ""}`;
+  const filtered = useRef(filters);
+  useEffect(() => {
+    if (filtered.current === filters) return;
+    filtered.current = filters;
+    if (!here || line.some((one) => one.id === here)) return;
+    turned.current = true;
+    show(undefined);
+    setUp(false);
+  });
+
+  /** The group's first entry, with the group unfolded. */
+  function unfoldedAt(group: string) {
+    const { opens } = every.find((r) => r.id === group) ?? {};
+    if (opens?.pane !== "group") return group;
+    if (!unfolded.includes(group)) setUnfolded([...unfolded, group]);
+    return opens.row.entries[0]?.id ?? group;
+  }
+  /** Focus goes to the title of what opens, where the list is gone or the owner asked to read it. */
+  const reading = useRef(false);
+  const [, setTurn] = useState(0);
+  function read() {
+    reading.current = true;
+    setTurn((n) => n + 1);
+  }
+  useEffect(() => {
+    if (!reading.current) return;
+    const title = box.current?.querySelector<HTMLElement>(".inbox-detail h2");
+    if (!title) return;
+    reading.current = false;
+    title.focus();
+  });
+  function openRow(next: string) {
+    // Opened again, it shows what the row asks now.
+    renew.current = next === here;
+    show(next);
+    setUp(true);
+    if (narrow) read();
+    else setTurn((n) => n + 1);
+  }
+  const shows = useRef(here);
+  shows.current = here;
+  const place = line.findIndex((one) => one.id === here);
+  const aside = line[place]?.look ?? !!row?.look;
+  const near = (step: 1 | -1) => {
+    if (place < 0) return step > 0 && here ? follows(here) : undefined;
+    const next = line[place + step];
+    return next && next.look === aside ? next.id : undefined;
+  };
+  function step(by: 1 | -1) {
+    const next = near(by);
+    if (!next) return false;
+    const group = inGroup(view, next);
+    if (group && !unfolded.includes(group.id)) setUnfolded([...unfolded, group.id]);
+    // What had the focus goes with what was open. The next key is heard all the same.
+    if (right.current?.contains(document.activeElement)) right.current.focus();
+    show(unfoldedAt(next));
+    setUp(true);
+    return true;
+  }
+  const backTo = useRef<string>(undefined);
+  function back() {
+    backTo.current = here;
+    setUp(false);
+  }
+  useEffect(() => {
+    if (!backTo.current || up) return;
+    const place = box.current?.querySelector<HTMLElement>(
+      `[data-nav="${CSS.escape(backTo.current)}"]`,
+    );
+    backTo.current = undefined;
+    (place ?? box.current?.querySelector<HTMLElement>("h1"))?.focus();
+  });
+
+  // The page opening on a row focuses it by itself. Opened again, it does so here.
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    const opened = mounted.current;
+    mounted.current = true;
+    if (!id) return;
+    // Back where the owner was, and gone since without a word to say about it.
+    if (!opened && !found && !recordOf(projects, id)) {
+      show(undefined);
+      setUp(false);
+      return;
+    }
+    const to = unfoldedAt(id);
+    const group = inGroup(inboxView(rows), to);
+    if (group && !unfolded.includes(group.id)) setUnfolded([...unfolded, group.id]);
+    // What leads here shows the row, whatever kind the list was left with.
+    if (kind && find(to)?.word !== kind) setKind(undefined);
+    if (opened) openRow(to);
+    else {
+      show(to);
+      // One that ended has no row to take the focus.
+      if (narrow || !found) read();
+    }
+    if (opened && !narrow) requestAnimationFrame(focusPlace);
+  }, [id, again]);
+  // What the owner answered takes the focus with it, or the bar has put it back in the list already.
+  useEffect(() => {
+    if (!turning) return;
+    const frame = requestAnimationFrame(() => {
+      const on = document.activeElement;
+      if (!on || on === document.body || (turning.taken && on.matches(".inbox-row"))) focusPlace();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [turning]);
+  /** What the pane has drawn. Its bar is there a moment before the rest, and the title with that. */
+  const drawn = useRef<string>(undefined);
+  const late = useRef<"answer" | "refuse">(undefined);
+  useEffect(() => {
+    if (late.current && drawn.current === key) reach(late.current);
+  });
+  // A row or a button that goes takes focus with it, without a blur: put it where the owner is.
+  useEffect(() => {
+    if (!within.current || reading.current || (showsPane && drawn.current !== key)) return;
+    if (!document.activeElement || document.activeElement === document.body) focusPlace();
+  });
+
+  /** It was answered, so it leaves the list and the next one opens. */
+  function finish(one: string) {
+    forget(noteOf(one));
+    forget(`denying:${one}`);
+    setGone((had) => new Set(had).add(one));
+    leave(one);
+  }
+  const act = async (job: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await job();
+    } finally {
+      setBusy(false);
+    }
+  };
+  async function work(p: Project, action: WorkInput, done: string) {
+    try {
+      const result = await submitWork(p, action);
+      if (result.ok) {
+        update(result.project);
+        say(done);
+        return true;
+      }
+      say(workErrors[result.reason] ?? "Could not save. Check available storage.");
+      if (result.reason === "conflict") refresh(await load());
+    } catch {
+      say("Could not save. Reload to check the catalog.");
+    }
+    return false;
+  }
+  const settleCall = (one: string, request: Extract<InboxRequest, { id: string }>) =>
+    act(async () => {
+      if (request.type === "approve") say("Waiting for the confirmation…");
+      const result = await inbox.send(request);
+      say(result?.outcome ? said[result.outcome] : unreached);
+      if (result?.outcome && result.outcome !== "cancelled") finish(one);
+    });
+  /** Accept records the note with the ordinary work commands. Dismiss records nothing. */
+  const settleNote = (one: string, note: string, accept: boolean) =>
+    act(async () => {
+      const result = await inbox.note({ type: accept ? "accept" : "dismiss", id: note });
+      say(result?.outcome ? noted[result.outcome] : unreached);
+      if (!result?.outcome || result.outcome === "failed") return;
+      finish(one);
+      // The next load shows it, if this one doesn't.
+      if (result.outcome === "accepted") refresh(await load().catch(() => projects));
+    });
+  const settleWork = (one: string, p: Project, action: WorkInput, done: string) =>
+    act(async () => {
+      if (await work(p, action, done)) finish(one);
+    });
+  const snooze = (one: string, p: Project) => {
+    const today = localDay(new Date());
+    const from =
+      p.revisitDate && p.revisitDate > today ? new Date(`${p.revisitDate}T12:00:00`) : new Date();
+    const words = `Snoozed ${p.title} for 7 days.`;
+    void settleWork(one, p, { type: "snooze", date: localDay(from, 7) }, words);
+  };
+
+  /**
+   * Sends what the owner does with one entry, and says what came of it. `back` puts it in the list
+   * again. `quiet` is for one of many, which are told together.
+   */
+  async function sendOn(
+    project: Project,
+    item: string,
+    write: (sends: Sends) => ReturnType<typeof settle>,
+    { back = false, quiet = false } = {},
+  ): Promise<EntryAnswered | undefined> {
+    const entry = triageId(project, item);
+    if (desk.state().under.has(entry)) return undefined;
+    const tell = telling(desk);
+    desk.onWay([entry], true);
+    const { sent, after } = await write(sends(project));
+    if (sent.ok && !back) {
+      desk.settled.add(entry);
+      desk.done(entry);
+      leave(entry);
+    } else if (sent.ok || !back) desk.settled.delete(entry);
+    desk.onWay([entry], false);
+    if (quiet) return sent;
+    // The pane says it while it is there. Else the line has to name what it was about.
+    if (sent.ok || back || (desk.watched && shows.current === entry)) tell(after);
+    else answers.tell(unsaved(sent.project, item, sent.text));
+    return sent;
+  }
+  /**
+   * Answers all that is ticked. What was refused, and what Do what's advised skips, stays ticked,
+   * but for what has changed: that is read again before it is ticked again.
+   */
+  async function answerAll(ticked: EntryRow[], what: Many) {
+    const ids = manyCalls(ticked, what).map(({ row }) => row.id);
+    if (running || !ids.length) return;
+    let done = 0;
+    const tell = telling(desk);
+    desk.run({ done, of: ids.length });
+    desk.onWay(ids, true);
+    let refused: { project: Project; item: string } | undefined;
+    try {
+      const { text, saved } = await answerMany(
+        sends,
+        ticked,
+        ticks,
+        what,
+        (row, sent) => {
+          if (sent.ok) {
+            desk.settled.add(row.id);
+            desk.done(row.id);
+          } else refused ??= { project: sent.project, item: row.item.id };
+          desk.onWay([row.id], false);
+          done += 1;
+          desk.run({ done, of: ids.length });
+        },
+        desk.notes,
+      );
+      const undo = saved.map(({ row, answer }) => ({
+        project: row.project.id,
+        item: row.item.id,
+        answer,
+      }));
+      tell({ text, ...(undo.length ? { undo } : {}) });
+      if (refused && !desk.watched) answers.tell(unsaved(refused.project, refused.item, text));
+    } finally {
+      desk.run(undefined);
+    }
+  }
+  // One of several that were answered together was open.
+  const settled = !!here && !found && !running && desk.settled.has(here);
+  useLayoutEffect(() => {
+    if (settled) leave(here);
+  }, [settled, here]);
+  /** Hub answers or takes back one lot of several at a time. A single answer can go back meanwhile. */
+  const canUndo = !running || told?.undo?.length === 1;
+  async function undoIn(all: Undo[]) {
+    const many = all.length > 1;
+    const tell = telling(desk);
+    if (many) desk.run({ done: 0, of: all.length });
+    const back: string[] = [];
+    const left: string[] = [];
+    try {
+      for (const [i, one] of all.entries()) {
+        const project = projects.find((p) => p.id === one.project);
+        const sent =
+          project &&
+          (await sendOn(project, one.item, (to) => putBack(to, project, one), {
+            back: true,
+            quiet: many,
+          }));
+        if (sent?.ok) back.push(triageId(sent.project, one.item));
+        else if (sent) left.push(sent.text);
+        if (many) desk.run({ done: i + 1, of: all.length });
+      }
+    } finally {
+      if (many) desk.run(undefined);
+    }
+    if (many) tell({ text: undoneWords(back.length, all.length, left) });
+    // Back where the owner can see it, and answer it another way.
+    if (!back[0]) return;
+    show(back[0]);
+    setUp(true);
+    turn({ taken: true });
+  }
+
+  const asked = useAsked(every, discussions);
+  const notes = (one: string) => {
+    if (under.has(one)) return "Saving…";
+    const own = every.find((r) => r.id === one);
+    const question = own && asked(own);
+    if (question) return askedWords(question, now);
+    if (own?.opens.pane === "agents") {
+      const { project, item, request, reviewer } = own.opens.row;
+      if (!request || !forCoordinator(request)) return `In review by ${reviewer}`;
+      return waitLine(project, item, own.opens.why);
+    }
+    const entry =
+      own?.opens.pane === "entry"
+        ? own.opens.row
+        : groupsIn(view)
+            .flatMap((g) => g.entries)
+            .find((e) => e.id === one);
+    if (!entry) return undefined;
+    const tick = tickOf(ticks, entry);
+    // Ticked, or given a reason, for what it said before.
+    if (tick === "changed" || (!tick && notedBefore(desk.notes.get(one), entry)))
+      return readAgainWords;
+    return entry.waits === "coordinator" ? "Waits for a coordinator" : undefined;
+  };
+
+  /**
+   * `a` goes to the answer and `d` opens the form of a no, or goes to it where there is none. One
+   * key never answers.
+   */
+  function reach(what: "answer" | "refuse") {
+    setMine(here);
+    // Pressed as it opens, so the answer isn't there yet.
+    late.current = drawn.current === key ? undefined : what;
+    if (late.current) return;
+    const detail = box.current?.querySelector<HTMLElement>(".inbox-detail");
+    const button = detail?.querySelector<HTMLElement>(`[data-${what}]`);
+    if (button) reading.current = false;
+    if (what === "answer" || button?.dataset.refuse === "focus") button?.focus();
+    else if (button) button.click();
+    // Its form is open already.
+    else detail?.querySelector<HTMLElement>('.ip-foot textarea,[data-place="note"]')?.focus();
+  }
+  function move(from: HTMLElement, by: number) {
+    const buttons = [...(box.current?.querySelectorAll<HTMLElement>(".inbox-row") ?? [])].filter(
+      (one) => one.checkVisibility(),
+    );
+    // Focus opens the row.
+    buttons[buttons.indexOf(from) + by]?.focus();
+  }
+  function rowKeys(event: KeyboardEvent<HTMLButtonElement>, one: string) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const { key } = event;
+    const group = groupsIn(view).find((g) => g.id === one);
+    if (key === "j" || key === "ArrowDown") move(event.currentTarget, 1);
+    else if (key === "k" || key === "ArrowUp") move(event.currentTarget, -1);
+    // On a group the pane shows something else, so only Enter does anything there.
+    else if (group) return;
+    else if (key === "a" || key === "d") reach(key === "a" ? "answer" : "refuse");
+    else if (key === "x") {
+      const entry = inGroup(view, one)?.entries.find((e) => e.id === one);
+      if (!entry) return;
+      if (!event.repeat && !running) desk.tick([entry], tickOf(ticks, entry) !== "on");
+    } else if (key === "e") {
+      const opens = find(one)?.opens;
+      if (opens?.pane !== "revisit") return;
+      snooze(one, opens.row.project);
+    } else if (key === "Enter") {
+      openRow(one);
+      read();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  /**
+   * The same keys where the pane has the focus, but for those that something there needs. Undo has
+   * it after an answer, in a bar outside this page, so they work from there as well.
+   */
+  function paneKeys(event: KeyboardEvent<HTMLElement> | globalThis.KeyboardEvent) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    const { key, target } = event;
+    if (!(target instanceof HTMLElement)) return;
+    const bar = !!target.closest(".answers");
+    if (!bar && !target.closest(".ip-right")) return;
+    // On a narrow page an issue covers this one, and nobody would see what a key did here.
+    if (bar && box.current?.closest("[inert]")) return;
+    if (key === "Escape" && narrow && !bar) back();
+    else if (target.closest(typing)) return;
+    else if (key === "j" || key === "k") {
+      if (!step(key === "j" ? 1 : -1)) return;
+      if (narrow) read();
+      else
+        requestAnimationFrame(() => {
+          if (bar || document.activeElement === right.current) focusPlace();
+        });
+    } else if (key === "a" || key === "d") reach(key === "a" ? "answer" : "refuse");
+    else return;
+    event.preventDefault();
+  }
+  const barKeys = useRef(paneKeys);
+  barKeys.current = paneKeys;
+  useEffect(() => {
+    const heard = (event: globalThis.KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest(".answers"))
+        barKeys.current(event);
+    };
+    document.addEventListener("keydown", heard);
+    return () => document.removeEventListener("keydown", heard);
+  }, []);
+  // The row that is open stays in sight, however it came to be. An agent's write moves nothing.
+  useEffect(() => {
+    const row = box.current?.querySelector<HTMLElement>('.ip-rows [aria-current="true"]');
+    const rows = row?.closest<HTMLElement>(".ip-rows");
+    if (!row || !rows) return;
+    const [one, all] = [row.getBoundingClientRect(), rows.getBoundingClientRect()];
+    if (one.top < all.top) rows.scrollTop -= all.top - one.top + 8;
+    else if (one.bottom > all.bottom) rows.scrollTop += one.bottom - all.bottom + 8;
+  }, [here, narrow, up]);
+
+  const outside = view.outside.projects + view.outside.kind;
+  const showRest = () => {
+    turned.current = true;
+    setKind(undefined);
+    if (view.outside.projects) showAll();
+  };
+  const leftOut = leftOutWords(
+    chosenOnly(
+      rows.filter((r) => !r.look),
+      choice,
+      (r) => r.projectId,
+      (r) => amount([r]),
+    ).left,
+  );
+  const words = inboxWords.filter((word) => word === kind || rows.some((r) => r.word === word));
+  const listed = !narrow || !up || !row;
+  const list = listed && (
+    <InboxList
+      crumbs={crumbs}
+      view={view}
+      all={all}
+      words={words}
+      kind={kind}
+      setKind={setKind}
+      order={order}
+      setOrder={setOrder}
+      now={now}
+      current={narrow ? undefined : here}
+      first={narrow ? undefined : id && here}
+      open={openRow}
+      reach={(one) => {
+        // On the row that shows already the focus can be Hub's, or the window's as it comes back.
+        if (!narrow && one !== here) show(one);
+      }}
+      keys={rowKeys}
+      notes={notes}
+      unfolded={unfolded}
+      unfold={(group: GroupRow) => {
+        if (unfolded.includes(group.id)) {
+          setUnfolded(unfolded.filter((one) => one !== group.id));
+          return;
+        }
+        setUnfolded([...unfolded, group.id]);
+        const [entry] = group.entries;
+        if (!narrow && entry && !group.entries.some((e) => e.id === here)) show(entry.id);
+      }}
+      many={(group) => {
+        const ticked = group.entries.filter((e) => tickOf(ticks, e) === "on");
+        return (
+          <ManyBar
+            rows={group.entries}
+            ticked={ticked}
+            tickAll={(on) => desk.tick(group.entries, on)}
+            running={running}
+            answer={(what) => void answerAll(ticked, what)}
+          />
+        );
+      }}
+      tick={(entry) => (
+        <label className="inbox-tick">
+          <input
+            type="checkbox"
+            aria-label={`Tick ${entry.title}`}
+            checked={tickOf(ticks, entry) === "on"}
+            disabled={!!running}
+            onChange={(e) => desk.tick([entry], e.target.checked)}
+          />
+        </label>
+      )}
+      looking={looking || (aside && !!openId && !narrow)}
+      look={look}
+      rest={
+        (view.groups.length > 0 || narrow) && (
+          <>
+            {leftOut && view.count > 0 && <LeftOutLine words={leftOut} all={showAll} />}
+            {view.outside.kind > 0 && view.count > 0 && (
+              <p className="left-out">
+                {view.outside.kind} more of another kind{" "}
+                <button type="button" className="text-link" onClick={() => setKind(undefined)}>
+                  Show every kind
+                </button>
+              </p>
+            )}
+          </>
+        )
+      }
+    />
+  );
+
+  /** The line above the title, also of a row that ended before this page had it. */
+  const about = row ?? (here ? aboutRecord(projects, here) : undefined);
+  const project = projects.find((p) => p.id === about?.projectId);
+  const ended = !!here && !found && !under.has(here) && !settled;
+  const showsPane = here && (row || ended) && (!narrow || up);
+  const key = `${here}:${pane?.turn ?? 0}:${ended}`;
+  /** The same number as at the top of the list, since each entry of a group counts. */
+  const among = line.filter((one) => one.look === aside);
+  const nth = among.findIndex((one) => one.id === here) + 1;
+
+  function body(): ReactNode {
+    if (!here) return null;
+    if (ended || !row) return <Gone {...{ here, row, projects, now }} check={kept} />;
+    const { opens } = row;
+    const ask = { asked: asked(row), now, openDiscussion };
+    switch (opens.pane) {
+      case "decide":
+      case "plan": {
+        const { request, item, project: p } = opens.row;
+        // The newest copy of what the pane was opened on: it says when it has been settled since.
+        const r = request && (requests(p).get(request.id) ?? request);
+        if (!r || !item) return null;
+        const Open = opens.pane === "plan" ? PlanOpen : DecideOpen;
+        return <Open project={p} request={r} item={item} {...ask} />;
+      }
+      case "verify":
+      case "spot": {
+        const { project: p } = opens.row;
+        const check = pane?.check ?? checkOf(row);
+        if (check?.requirements.length)
+          return (
+            <WholeCheck
+              project={p}
+              check={check}
+              was={pane?.was}
+              looked={(check) => {
+                const had = held.current;
+                if (had && had.id === here)
+                  held.current = { ...had, check, read: readOf(p, check) };
+              }}
+              done={() => {}}
+            />
+          );
+        const picked = check?.requests[0] ?? opens.row.request;
+        const r = picked && (requests(p).get(picked.id) ?? picked);
+        const item = r && workspace(p).items.get(r.on);
+        return item ? <VerifyOpen project={p} request={r} item={item} now={now} /> : null;
+      }
+      case "agents":
+        return (
+          <AgentsOpen
+            row={opens.row}
+            why={opens.why}
+            now={now}
+            open={() => open(opens.row.project, opens.row.item.id)}
+          />
+        );
+      case "entry": {
+        const { project: p, item } = opens.row;
+        return (
+          <EntryPane
+            project={p}
+            row={opens.row}
+            now={now}
+            note={desk.notes.get(here)}
+            keep={(note) => desk.note(here, note)}
+            under={under.has(here)}
+            answer={(call, still) =>
+              sendOn(p, item.id, (to) => settle(to, p, item.id, call, still))
+            }
+          />
+        );
+      }
+      case "proposal": {
+        const { project: p, view } = opens.row;
+        return (
+          <ProposalOpen
+            row={opens.row}
+            sends={sends(p)}
+            edit={() => openRequirement(p, view.record.id)}
+            done={(text, wait) => {
+              say(text, wait);
+              finish(here);
+            }}
+          />
+        );
+      }
+      case "approve": {
+        const { request } = opens;
+        return (
+          <ApproveOpen
+            request={request}
+            now={now}
+            busy={busy}
+            approve={() => void settleCall(here, { type: "approve", id: request.id })}
+            deny={(comment) =>
+              void settleCall(here, {
+                type: "deny",
+                id: request.id,
+                ...(comment ? { comment } : {}),
+              })
+            }
+          />
+        );
+      }
+      case "session":
+        return <SessionOpen row={opens.row} openSessions={openSessions} />;
+      case "discuss": {
+        const { projectId, discussion, message } = opens.waiting;
+        return (
+          <MessageOpen
+            waiting={opens.waiting}
+            now={now}
+            open={() => openDiscussion(projectId, discussion, message)}
+            stays={(text) => {
+              say(text);
+              // The button they pressed is off now, and the keys need a place to start from.
+              if (shows.current === here) read();
+            }}
+            done={(text) => {
+              say(text);
+              finish(here);
+            }}
+          />
+        );
+      }
+      case "note":
+        return (
+          <NoteOpen
+            note={opens.note}
+            busy={busy}
+            answer={(accept) => void settleNote(here, opens.note.id, accept)}
+          />
+        );
+      case "review": {
+        const { project: p, item, key: name } = opens.row;
+        if (!item) return null;
+        const what = name ?? quoted(item.title);
+        return (
+          <ReviewOpen
+            row={opens.row}
+            busy={busy}
+            // Only the stage moves, so nothing of the item has to be resent (B73).
+            close={() =>
+              void settleWork(here, p, { type: "close", id: item.id }, `Marked ${what} done.`)
+            }
+            // Back to Doing with the reason, for its worker to claim (B73).
+            back={(why) =>
+              void settleWork(
+                here,
+                p,
+                { type: "return", id: item.id, note: `${changesRequested} ${why}` },
+                `Asked for changes on ${what}.`,
+              )
+            }
+          />
+        );
+      }
+      case "handoff":
+        return (
+          <HandoffOpen row={opens.row} open={() => open(opens.row.project, opens.row.item?.id)} />
+        );
+      case "revisit":
+        return (
+          <RevisitOpen
+            project={opens.row.project}
+            busy={busy}
+            snooze={() => snooze(here, opens.row.project)}
+            open={() => open(opens.row.project)}
+          />
+        );
+      // Its entries open, each on its own.
+      case "group":
+        return null;
+    }
+  }
+  const stops = row && !ended ? stopWords(row) : undefined;
+  const empty = (
+    <Empty
+      outside={outside}
+      showAll={showRest}
+      openAgents={openAgents}
+      newProject={projects.length ? undefined : newProject}
+    />
+  );
+  return (
+    <section
+      className="page ip"
+      aria-label="Inbox"
+      data-pane={showsPane ? "" : undefined}
+      ref={box}
+      onFocus={() => {
+        within.current = true;
+      }}
+      onBlur={() => {
+        within.current = false;
+      }}
+      onKeyDown={paneKeys}
+    >
+      {list || <h1 className="sr-only">Inbox</h1>}
+      {(!narrow || showsPane) && (
+        <div className="ip-right" tabIndex={-1} ref={right}>
+          {showsPane ? (
+            <OwnerOpened.Provider value={mine === here}>
+              <Pane
+                key={key}
+                nav={here}
+                stops={stops}
+                drawn={() => {
+                  drawn.current = key;
+                  setTurn((n) => n + 1);
+                }}
+                head={
+                  <Head
+                    row={about}
+                    project={project}
+                    now={now}
+                    back={narrow ? back : undefined}
+                    place={nth > 0 ? `${nth} of ${among.length}` : ""}
+                    prev={near(-1) ? () => step(-1) : undefined}
+                    next={near(1) ? () => step(1) : undefined}
+                    open={(p, target) =>
+                      "requirement" in target
+                        ? openRequirement(p, target.requirement)
+                        : open(p, target.item)
+                    }
+                  />
+                }
+              >
+                {body()}
+              </Pane>
+            </OwnerOpened.Provider>
+          ) : (
+            !narrow && empty
+          )}
+        </div>
+      )}
+      {narrow && !showsPane && !view.count && empty}
+      <div className="ip-after">
+        {inbox.error && (
+          <p role="alert">
+            Hub couldn't read what agents want approved. It keeps those until they run out.
+          </p>
+        )}
+        <AfterLine
+          after={told}
+          undo={canUndo ? () => told?.undo && void undoIn(told.undo) : undefined}
+          link={() => {
+            const p = projects.find((one) => one.id === told?.link?.project);
+            if (p && told?.link) void linkOn(sends(p), told.link).then((done) => desk.say(done));
+          }}
+        />
+      </div>
+    </section>
+  );
+}
+
+/** Nothing waits, or nothing with these filters. */
+function Empty({
+  outside,
+  showAll,
+  openAgents,
+  newProject,
+}: {
+  outside: number;
+  showAll: () => void;
+  openAgents: () => void;
+  /** Only while there are no projects. */
+  newProject: (() => void) | undefined;
+}) {
+  if (newProject && !outside)
+    return (
+      // The desktop smoke test waits for this marker on a new, empty catalog.
+      <div className="ip-empty" data-empty="local">
+        <h2>No projects yet</h2>
+        <p>A project needs only a title. What your agents ask you then shows up here.</p>
+        <div className="actions">
+          <button type="button" className="primary" onClick={newProject}>
+            New project
+          </button>
+        </div>
+      </div>
+    );
+  return (
+    <div className="ip-empty">
+      <CircleCheck size={56} strokeWidth={1.6} aria-hidden="true" />
+      <h2>{outside ? "Nothing here with these filters" : "You have answered everything"}</h2>
+      <p>
+        {outside
+          ? `${outside} ${outside === 1 ? "waits" : "wait"} for you outside them.`
+          : "No agent is waiting for you."}
+      </p>
+      <div className="actions">
+        {outside > 0 && (
+          <button type="button" className="primary" onClick={showAll}>
+            Show the rest
+          </button>
+        )}
+        <button type="button" className="soft" onClick={openAgents}>
+          See what agents do
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** What is open: it scrolls by itself, over the bar with its answer. */
+function Pane({
+  nav,
+  head,
+  stops,
+  drawn,
+  children,
+}: {
+  nav: string;
+  head: ReactNode;
+  stops: { text: string; wait: boolean } | undefined;
+  /** Its content is there, so its title can take the focus. */
+  drawn: () => void;
+  children: ReactNode;
+}) {
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  const [more, setMore] = useState<HTMLElement | null>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  useInSight(scroll);
+  // The bar of saved answers stands above this one, however high it is.
+  useLayoutEffect(() => {
+    const { current } = scroll;
+    if (!current) return;
+    const { style } = document.documentElement;
+    const watch = new ResizeObserver(() => {
+      const below = window.innerHeight - current.getBoundingClientRect().bottom;
+      style.setProperty("--inbox-foot", `${Math.max(0, Math.round(below))}px`);
+    });
+    watch.observe(current);
+    return () => {
+      watch.disconnect();
+      style.removeProperty("--inbox-foot");
+    };
+  }, []);
+  const slots = useMemo(() => (bar && more ? { bar, more } : undefined), [bar, more]);
+  useEffect(() => {
+    if (slots) drawn();
+  }, [slots]);
+  return (
+    <aside className="inbox-detail" aria-label="Details" data-nav={nav}>
+      <div className="ip-scroll" ref={scroll}>
+        <div className="ip-body">
+          {head}
+          {slots && <Slots.Provider value={slots}>{children}</Slots.Provider>}
+          <details className="ip-more">
+            <summary>More about this</summary>
+            <div ref={setMore} />
+          </details>
+        </div>
+      </div>
+      <div className="ip-foot">
+        <div>
+          <div className="ip-bar" ref={setBar} />
+          {stops?.text && (
+            <p className="ip-stops" data-tone={stops.wait ? "wait" : undefined}>
+              <bdi>{stops.text}</bdi>
+            </p>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+type Target = { item: string } | { requirement: string };
+type About = Omit<Partial<InboxRow>, "projectId"> & { projectId: string | null };
+/** Which one it is, whose, and the way to the one before and after it. */
+function Head({
+  row,
+  project,
+  now,
+  back,
+  place,
+  prev,
+  next,
+  open,
+}: {
+  row: About | undefined;
+  project: Project | undefined;
+  now: number;
+  back: (() => void) | undefined;
+  place: string;
+  prev: (() => void) | undefined;
+  next: (() => void) | undefined;
+  open: (p: Project, target: Target) => void;
+}) {
+  const { opens, itemId, key, who } = row ?? {};
+  const links: { label: string; to: Target }[] = [];
+  if (project && opens?.pane === "verify" && opens.row.check?.requirements.length)
+    for (const view of opens.row.check.requirements)
+      links.push({ label: requirementKey(project, view), to: { requirement: view.record.id } });
+  else if (project && opens?.pane === "proposal")
+    links.push({ label: key ?? "Open", to: { requirement: opens.row.view.record.id } });
+  else if (itemId) links.push({ label: key ?? "Open", to: { item: itemId } });
+  const keys = "j and k move, a goes to the answer, d says no, Enter reads, x ticks, e snoozes";
+  // On a group's entry the author is known, and an unverified one is no name.
+  const from = who && (opens?.pane === "note" ? who : `from ${who === "You" ? "you" : who}`);
+  return (
+    <div className="ip-head">
+      {back && (
+        <button type="button" className="soft ip-back" data-initial-focus onClick={back}>
+          <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+        </button>
+      )}
+      <p>
+        {project &&
+          links.map(({ label, to }) => (
+            <button key={label} type="button" className="ip-key" onClick={() => open(project, to)}>
+              {label}
+            </button>
+          ))}
+        <span>
+          <bdi>{row?.project ?? "No project"}</bdi>
+          {from && (
+            <>
+              {" · "}
+              <bdi>{from}</bdi>
+            </>
+          )}
+          {row?.since != null && <span className="ip-when"> · {ago(age(row.since, now))}</span>}
+        </span>
+      </p>
+      <span className="ip-place">{place}</span>
+      <button
+        type="button"
+        className="soft"
+        aria-label="Previous"
+        title={`Previous (k). ${keys}.`}
+        disabled={!prev}
+        onClick={prev}
+      >
+        <ArrowUp size={16} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="soft"
+        aria-label="Next"
+        title={`Next (j). ${keys}.`}
+        disabled={!next}
+        onClick={next}
+      >
+        <ArrowDown size={16} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+/** The request, report or idea a row is about, from its ID alone. */
+function recordOf(projects: readonly Project[], here: string) {
+  for (const project of projects) {
+    const before = triageId(project, "");
+    const item = here.startsWith(before) && workspace(project).items.get(here.slice(before.length));
+    if (item) return { project, item };
+    const request: Request | undefined = here.startsWith(`${project.id}:`)
+      ? requests(project).get(here.slice(project.id.length + 1))
+      : undefined;
+    if (request) return { project, request };
+  }
+  return undefined;
+}
+function aboutRecord(projects: readonly Project[], here: string): About | undefined {
+  const record = recordOf(projects, here);
+  if (!record) return undefined;
+  const { project, item } = record;
+  const itemId = item?.id ?? record.request?.on ?? "";
+  const key = itemKeys(project).get(itemId);
+  return { projectId: project.id, project: project.title, itemId, ...(key ? { key } : {}) };
+}
+/** What became of the row that was open, rather than another in its place. */
+function Gone({
+  here,
+  row,
+  check,
+  projects,
+  now,
+}: {
+  here: string;
+  row: InboxRow | undefined;
+  check: Check | undefined;
+  projects: Project[];
+  now: number;
+}) {
+  const answers = useAnswerDesk();
+  const [note] = useKept(noteOf(here), "");
+  const sends = useSendAny(projects, answers.show);
+  const record = recordOf(projects, here);
+  if (record?.item) {
+    const { project, item } = record;
+    const { triage: desk } = answers;
+    const under = desk.state().under.has(here);
+    return (
+      <>
+        <SettledPane
+          project={project}
+          item={item}
+          under={under}
+          back={(answer) => {
+            desk.onWay([here], true);
+            void putBack(sends(project), project, { item: item.id, answer }).then(({ after }) => {
+              desk.onWay([here], false);
+              desk.say(after);
+            });
+          }}
+        />
+        {!under && <YourNote text={desk.notes.get(here)?.text} />}
+      </>
+    );
+  }
+  if (record?.request) {
+    const { project, request } = record;
+    return (
+      <>
+        <EndedPane project={project} request={request} check={check} now={now} />
+        <YourNote title="What you wanted to ask" text={typedText(`ask:${request.id}`)} />
+      </>
+    );
+  }
+  return (
+    <>
+      <h2 tabIndex={-1}>{row ? <Said text={row.title} /> : "This is no longer here"}</h2>
+      <p>
+        {row?.opens.pane === "approve"
+          ? "This request is no longer waiting. It ran out, or it was answered elsewhere."
+          : row?.opens.pane === "session"
+            ? "This session goes on, so it no longer waits for you."
+            : "This no longer waits for you."}
+      </p>
+      <YourNote text={note || typedText(replyTo(here.split(":").slice(2).join(":")))} />
+    </>
+  );
+}
+/** What the owner had written when what it was for ended, to read and copy. */
+function YourNote({ title = "Your note", text }: { title?: string; text: string | undefined }) {
+  if (!text?.trim()) return null;
+  return (
+    <Section title={title}>
+      <CopyText text={text} label={title === "Your note" ? "your note" : "what you wrote"} />
+    </Section>
+  );
+}

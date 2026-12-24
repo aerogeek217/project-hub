@@ -16,8 +16,8 @@ import { docGroups } from "../../packages/core/docs";
 import { demo } from "./catalog";
 import { FormattedMarkdown, RenderGuard } from "./Markdown";
 import { type Formatted, isFormatted } from "./markdownLex";
-import { ago } from "./Now";
 import type { Navigation } from "./Shell";
+import { agoFrom } from "./time";
 import { Workspace } from "./Workspace";
 
 /**
@@ -171,7 +171,7 @@ function Reader({ doc, projectId, place }: { doc?: DocEntry; projectId: string; 
         {doc.title}
       </h3>
       <small className="doc-meta">
-        <bdi>{doc.path}</bdi> · {bytes(doc.size)} · changed {ago(doc.modifiedAt, Date.now())} ·{" "}
+        <bdi>{doc.path}</bdi> · {bytes(doc.size)} · changed {agoFrom(doc.modifiedAt, Date.now())} ·{" "}
         {place}
       </small>
       {doc.tooLarge ? (
@@ -234,7 +234,7 @@ function LinkedDocs({ project, open, nav }: { project: Project; open?: string; n
       <div className="docs-bar">
         <p>
           Read from this project's linked folders. Hub never changes these files.
-          {index && ` Read ${ago(index.builtAt, Date.now())}.`}
+          {index && ` Read ${agoFrom(index.builtAt, Date.now())}.`}
         </p>
         <button
           type="button"

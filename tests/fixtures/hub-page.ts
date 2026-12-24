@@ -1,0 +1,53 @@
+import { fileURLToPath } from "node:url";
+import type { Page } from "@playwright/test";
+import { runnerImport } from "vite";
+
+const load = async <T>(file: string) =>
+  (await runnerImport<T>(fileURLToPath(new URL(file, import.meta.url)))).module;
+type Hub = Awaited<ReturnType<typeof import("./discussions")["hub"]>>;
+
+/** Hub's window on a synthetic catalog with the real rules, which agents and the test write to. */
+export async function openHub(
+  page: Page,
+  { size = { width: 1280, height: 900 }, before }: Opening = {},
+) {
+  const hub = await (await load<typeof import("./discussions")>("./discussions.ts")).hub();
+  const { defaults } = await load<typeof import("../../packages/contracts/preferences")>(
+    "../../packages/contracts/preferences.ts",
+  );
+  before?.(hub);
+  const calls = {
+    hubList: () => hub.list(),
+    hubDiscuss: (input: unknown) => hub.discuss(input),
+    hubWaiting: () => hub.waiting(),
+    hubWork: (input: unknown) => hub.work(input),
+    hubAccess: () => ({
+      grants: hub.grants.map((name) => ({ id: name, name, started: 0 })),
+      events: [],
+      changes: hub.changes(),
+    }),
+  };
+  for (const [name, run] of Object.entries(calls)) await page.exposeFunction(name, run);
+  await page.addInitScript((prefs) => {
+    const hub = window as unknown as Record<string, (input?: unknown) => Promise<unknown>>;
+    Object.assign(window, {
+      portfolio: {
+        list: () => hub.hubList?.(),
+        planning: async () => [],
+        preferences: async () => prefs,
+        checkLocations: async () => ({}),
+        usage: async () => 0,
+        discover: async () => ({ kind: "watches", roots: [] }),
+        inbox: async () => ({ state: { pending: [] } }),
+        access: () => hub.hubAccess?.(),
+        discuss: (input: unknown) => hub.hubDiscuss?.(input),
+        discussionsWaiting: () => hub.hubWaiting?.(),
+        work: (input: unknown) => hub.hubWork?.(input),
+      },
+    });
+  }, defaults());
+  await page.setViewportSize(size);
+  await page.goto("/");
+  return hub;
+}
+type Opening = { size?: { width: number; height: number }; before?: (hub: Hub) => void };

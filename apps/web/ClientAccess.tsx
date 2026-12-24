@@ -66,6 +66,7 @@ export function useActivity(open: boolean) {
 type ActivityState = ReturnType<typeof useActivity>;
 const time = (t: number) => new Date(t).toLocaleTimeString();
 export const agentViews = [
+  { id: "overview", label: "Overview" },
   { id: "control", label: "Control room" },
   { id: "access", label: "Access" },
   { id: "sessions", label: "Sessions" },
@@ -82,6 +83,7 @@ export function ClientAccess({
   choose: chooseView,
   openLinked,
   createProject,
+  overview,
   control,
 }: {
   projects: Project[];
@@ -92,7 +94,8 @@ export function ClientAccess({
   choose: (view: AgentView) => void;
   openLinked: (link: SessionLink) => void;
   createProject: (session: HarnessSession) => void;
-  /** The control room (ADR 0033), composed by the shell. */
+  /** What is moving and what landed, and the control room (ADR 0033), composed by the shell. */
+  overview: ReactNode;
   control: ReactNode;
 }) {
   const { grants, events, script, runtime } = activity.state;
@@ -151,7 +154,9 @@ export function ClientAccess({
           ))}
         </nav>
       </div>
-      {view === "control" ? (
+      {view === "overview" ? (
+        overview
+      ) : view === "control" ? (
         control
       ) : view === "sessions" ? (
         <section>

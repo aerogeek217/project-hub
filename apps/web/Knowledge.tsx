@@ -12,6 +12,7 @@ import { triageEntryWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { localTime } from "../../packages/core/workSession";
 import { Markdown } from "./Markdown";
+import { useRefreshHold } from "./refreshHold";
 import type { Send } from "./WorkForm";
 
 type Entry = Project["history"][number];
@@ -116,9 +117,12 @@ export function Knowledge({
 }) {
   const [query, setQuery] = useState("");
   const [selected, select] = useState<string | undefined>(initial);
+  /** The one on top as the page opened: one an agent adds meanwhile doesn't take its place. */
+  const [first, setFirst] = useState(() => [...documents.keys()].at(-1));
   // An edit keeps the document and the project's revision as they were when it opened:
   // an answer saved meanwhile adds a document of its own, on top of the list (B60).
   const [mode, setMode] = useState<"create" | { doc: DocumentEntry; opened: number }>();
+  useRefreshHold(!!mode);
   const docs = [...documents.values()].reverse().filter((doc) =>
     query
       .trim()
@@ -126,7 +130,10 @@ export function Knowledge({
       .split(/\s+/)
       .every((q) => [doc.kind, doc.title, doc.body].join(" ").toLowerCase().includes(q)),
   );
-  const doc = docs.find((d) => d.id === selected) ?? docs[0];
+  const doc =
+    docs.find((d) => d.id === selected) ??
+    (query ? undefined : docs.find((d) => d.id === first)) ??
+    docs[0];
   const history = project.history.slice().reverse();
   const { items } = workspace(project);
   const editing = mode === "create" ? undefined : mode;
@@ -149,6 +156,7 @@ export function Knowledge({
             setMode(undefined);
             setQuery("");
             select(before?.id);
+            setFirst(undefined);
           }
         }}
       >

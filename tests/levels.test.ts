@@ -2411,14 +2411,14 @@ test("a go-ahead says what ended it only while the work can still be started", (
   const said = () => planSettled(b.state.p, b.request(request));
   expect(said()).toBeUndefined();
   say(b, id, request);
-  expect(said()).toBe("You said go ahead.");
+  expect(said()).toBe("You approved this plan.");
   // Once it is started nobody looks at the go-ahead any more, so a change of the words is no news.
   claim(b, id);
   b.move(id, { title: "Trim both" }, asBuilder);
-  expect(said()).toBe("You said go ahead.");
+  expect(said()).toBe("You approved this plan.");
   b.act({ type: "release", id, note: "Later" }, asBuilder);
   b.move(id, { stage: "To do" });
-  expect(said()).toBe("You said go ahead, but Builder has changed PS-1 since.");
+  expect(said()).toBe("You approved this plan, but Builder has changed PS-1 since.");
 });
 
 test("the newest answer to a plan counts, whichever agent sent it, and one that waits comes first", () => {

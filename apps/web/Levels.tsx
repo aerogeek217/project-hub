@@ -27,7 +27,7 @@ import {
   waitingLine,
 } from "../../packages/core/levelPage";
 import { levelNames } from "../../packages/core/levels";
-import { firstClick } from "./Focus";
+import { firstClick } from "./press";
 import { useSend } from "./Requirements";
 import { Connected } from "./Waiting";
 

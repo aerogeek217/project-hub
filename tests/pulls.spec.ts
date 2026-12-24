@@ -8,32 +8,23 @@ import type {
   PullsResult,
   SavedPull,
 } from "../packages/contracts/pulls";
+import { row as listed, openRow, pane, rows, title } from "./fixtures/inbox";
+import { fold, goTo, issue, openProject, projectLink, ready, view } from "./fixtures/nav";
 
 /* Pull requests beside work and their settings (B67): the demo's sample, or a stubbed desktop that
    answers as a test says. Synthetic data only, and nothing is ever contacted. */
 const noon = Date.parse("2026-12-21T12:00:00Z");
 const minute = 60_000;
-const header = (page: Page) => page.getByRole("banner");
-const home = (page: Page) => header(page).getByRole("link", { name: /^Now/ });
-const view = (page: Page) => page.locator("main > .page");
-const needs = (page: Page) => page.getByRole("list", { name: "Needs you" });
-const inbox = (page: Page) => page.getByRole("region", { name: "Requests", exact: true });
-const details = (page: Page) => inbox(page).getByRole("complementary", { name: "Details" });
-/** The pull requests in a place: the check, the inspector or the panel on the project page. */
+const inbox = (page: Page) => page.getByRole("region", { name: "Inbox", exact: true });
+const details = pane;
+/** The pull requests in a place: the check, the issue panel or the panel on the project page. */
 const pulls = (scope: Locator) => scope.getByRole("region", { name: "Pull requests", exact: true });
 const press = (scope: Locator, name: string) =>
   scope.getByRole("button", { name, exact: true }).click();
-const openProject = (page: Page, name: string) =>
-  page.getByRole("region", { name: "Projects" }).getByRole("button", { name, exact: true }).click();
-const projectLink = (page: Page, name: RegExp) =>
-  view(page)
-    .getByRole("navigation", { name: "More about this project" })
-    .getByRole("link", { name })
-    .click();
 /** Git and GitHub in the project's Details, and its part about pull requests. */
 async function openSettings(page: Page) {
   await openProject(page, "Presets");
-  await projectLink(page, /^Details and locations/);
+  await projectLink(page, "Details and locations");
   await view(page).getByText("Git and GitHub", { exact: true }).click();
   return pulls(view(page));
 }
@@ -239,25 +230,11 @@ const set = (page: Page, github: Partial<Github>) =>
   );
 const asked = (page: Page) => page.evaluate(() => (window as unknown as Stub).asked);
 const reads = async (page: Page) => (await asked(page)).filter((one) => one.type === "check");
-/** Opens the check Now lists, and waits past the moment Hub gives the owner to move on. */
+/** Opens the check the Inbox lists, and waits past the moment Hub gives the owner to move on. */
 async function openCheck(page: Page) {
-  await needs(page)
-    .getByRole("button", { name: /Verify/ })
-    .first()
-    .click();
+  await openRow(page, /^Review/);
   await expect.poll(async () => (await asked(page))?.length).not.toBe(0);
   await page.clock.runFor(500);
-}
-
-/** Opens Requests from the palette, with nothing picked. */
-async function openRequests(page: Page) {
-  // The page listens for the keys once it has drawn what it loaded.
-  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeVisible();
-  await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
-  await palette.getByRole("combobox").fill("requests");
-  await palette.getByRole("option", { name: /^Requests/ }).click();
-  await expect(inbox(page)).toBeVisible();
 }
 
 /* The check */
@@ -285,9 +262,7 @@ test("the demo shows one made-up pull request on its sample check, and contacts 
   await inert(here);
   await shot(page, "demo");
   // The sample question has none, and says nothing of it.
-  await inbox(page)
-    .getByRole("button", { name: /What should the encoder/ })
-    .click();
+  await openRow(page, "What should the encoder");
   await page.clock.runFor(500);
   await expect(pulls(details(page))).toHaveCount(0);
   expect(outside).toEqual([]);
@@ -310,22 +285,23 @@ test("a check shows its pull request once read, in two lines, and nothing reads 
   );
   await expect(here).toContainText("“Find items by part of a key” · by octo-builder · checked");
   const status = { type: "status", projectId: "presets", itemIds: [id] };
-  await expect.poll(() => asked(page)).toEqual([status, { ...status, type: "check" }]);
+  // Hub opened on the check by itself and showed what it has. Then the owner picked its row.
+  await expect.poll(() => asked(page)).toEqual([status, status, { ...status, type: "check" }]);
   // After where to get it, before what is folded.
   const top = async (scope: Locator) => (await scope.boundingBox())?.y ?? 0;
   const place = await top(here);
   expect(place).toBeGreaterThan(await top(details(page).getByText("Where to get it")));
-  expect(place).toBeLessThan(await top(details(page).getByText("More from Builder")));
+  expect(place).toBeLessThan(await top(details(page).getByText("More about this")));
   await shot(page, "check");
 
   // Hours later only the age has moved on. There is no timer.
   await page.clock.fastForward(3 * 60 * minute);
   await expect(here).toContainText("checked 3 h ago");
-  expect(await asked(page)).toHaveLength(2);
+  expect(await asked(page)).toHaveLength(3);
   // An agent's write shows what Hub has, and asks GitHub nothing.
   await page.evaluate(() => (window as unknown as Stub).write());
   await page.clock.runFor(minute);
-  await expect.poll(async () => (await asked(page)).slice(2)).toEqual([status]);
+  await expect.poll(async () => (await asked(page)).slice(3)).toEqual([status]);
 
   // Refresh keeps the focus and says what came of it.
   const refresh = here.getByRole("button", { name: "Refresh", exact: true });
@@ -451,14 +427,12 @@ test("moving through a list asks GitHub only about the one the owner stays on (B
   const { one } = await check("First");
   const others = ["Second", "Third"].map((title) => {
     const id = one.file(title);
+    one.state.now += minute;
     one.deliver(id, "Tested");
     return id;
   });
   await openDesktop(page, [one.state.p], { status: on([]) });
-  await needs(page)
-    .getByRole("button", { name: /Verify/ })
-    .first()
-    .click();
+  await openRow(page, /^Review/);
   await page.clock.pauseAt(new Date(noon + 5 * minute));
   const before = (await reads(page)).length;
   await inbox(page).locator(".inbox-row[aria-current=true]").focus();
@@ -510,6 +484,7 @@ test("only the owner opening a check makes Hub ask GitHub, never an agent sendin
   const { one, id: first } = await check("First");
   const second = one.file("Second");
   const third = one.file("Third");
+  one.state.now += minute;
   one.deliver(second, "See https://github.com/demo/sample/pull/42");
   const stages = [one.state.p];
   for (const id of [first, second]) {
@@ -524,21 +499,21 @@ test("only the owner opening a check makes Hub ask GitHub, never an agent sendin
   await expect.poll(read).toEqual([first]);
   // The next one comes up because the owner answered, so it is read.
   const pass = async () => {
-    await press(details(page), "Pass");
+    await press(details(page), "Approve");
     await page.clock.runFor(5000);
   };
   await pass();
-  await expect(details(page).getByRole("heading", { level: 2 })).toContainText("Second");
+  await expect(title(page)).toContainText("Second");
   await page.clock.runFor(500);
   await expect.poll(read).toEqual([first, second]);
   await pass();
-  await expect(inbox(page)).toContainText("Nothing is waiting on you here.");
+  await expect(inbox(page)).toContainText("You have answered everything");
 
   // The page stays open and empty. An agent sends a check, and it opens by itself.
   await set(page, { status: on([], { at: noon - 26 * 60 * minute }) });
   await page.evaluate(() => (window as unknown as Stub).write());
   await page.clock.runFor(10_000);
-  await expect(details(page).getByRole("heading", { level: 2 })).toContainText("Third");
+  await expect(title(page)).toContainText("Third");
   await page.clock.runFor(10_000);
   // It shows what Hub had, with its age, and waits for the owner.
   const here = pulls(details(page));
@@ -550,18 +525,18 @@ test("only the owner opening a check makes Hub ask GitHub, never an agent sendin
   await expect.poll(read).toEqual([first, second, third]);
 });
 
-/** An empty Requests page, to which an agent then sends a check. */
+/** An empty Inbox, to which an agent then sends a check. */
 async function agentSends(page: Page, more: Partial<Github> = {}) {
   const { one, id, projects } = await check("First");
   const empty = await bench();
   empty.file("First");
   await openDesktop(page, [empty.state.p, ...projects], { status: on([row(41)]), ...more });
-  await openRequests(page);
+  await ready(page);
   const read = async () => (await reads(page)).map((r) => r.itemIds?.[0]);
   const send = async () => {
     await page.evaluate(() => (window as unknown as Stub).write());
     await page.clock.runFor(10_000);
-    await expect(details(page).getByRole("heading", { level: 2 })).toContainText("First");
+    await expect(title(page)).toContainText("First");
     await page.clock.runFor(1000);
     expect(await read()).toEqual([]);
   };
@@ -583,20 +558,31 @@ test("focus that Hub or the window moves is not the owner picking a row (B67)", 
     detail: "Synthetic",
     confirming: false,
   };
-  const { id, read, row } = await agentSends(page, { pending: [approval] });
-  await row.click();
-  await expect(row).toBeFocused();
-  // The agent sends a check and takes its request back. Hub puts the focus on the row that is left.
+  const asks = await agentSends(page, { pending: [approval] });
+  await asks.row.click();
+  await expect(asks.row).toBeFocused();
+  // The agent sends a check and takes its request back. What the owner read stays and says so, with
+  // the focus on it now that its row is gone.
   await page.evaluate(() => (window as unknown as Stub).write());
   await page.clock.runFor(10_000);
-  await expect(row).toHaveCount(2);
+  await expect(asks.row).toHaveCount(2);
   await set(page, { pending: [] });
   await page.clock.runFor(10_000);
-  await expect(details(page).getByRole("heading", { level: 2 })).toContainText("First");
-  await expect(row).toBeFocused();
+  await expect(asks.row).toHaveCount(1);
+  await expect(details(page)).toContainText("This request is no longer waiting.");
+  await expect(title(page)).toBeFocused();
   await page.clock.runFor(1000);
-  expect(await read()).toEqual([]);
-  // The window comes back to the front, or the palette closes: the same row gets the focus again.
+  expect(await asks.read()).toEqual([]);
+  await press(details(page), "Next");
+  await expect(title(page)).toContainText("First");
+  await page.clock.runFor(1000);
+  await expect.poll(asks.read).toEqual([asks.id]);
+
+  // A check that came by itself: the window comes back to the front, or the palette closes, and
+  // its row gets the focus.
+  const { id, read, send, row } = await agentSends(page);
+  await send();
+  await row.focus();
   await row.dispatchEvent("focusin", { bubbles: true });
   await row.evaluate((one: HTMLElement) => {
     one.blur();
@@ -609,7 +595,7 @@ test("focus that Hub or the window moves is not the owner picking a row (B67)", 
   await expect.poll(read).toEqual([id]);
 });
 
-test("the keys for a row, and a tab pressed to move on, are the owner's doing (B67)", async ({
+test("the keys for a row, and Next pressed to move on, are the owner's doing (B67)", async ({
   page,
 }) => {
   for (const key of ["Enter", "a", "d"]) {
@@ -626,6 +612,7 @@ test("the keys for a row, and a tab pressed to move on, are the owner's doing (B
   const { one, id: first } = await check("First");
   const second = one.file("Second");
   const third = one.file("Third");
+  one.state.now += minute;
   one.deliver(second, "Tested");
   const stages = [one.state.p];
   one.claim(first);
@@ -638,27 +625,23 @@ test("the keys for a row, and a tab pressed to move on, are the owner's doing (B
   await openCheck(page);
   const read = async () => (await reads(page)).map((r) => r.itemIds?.[0]);
   await expect.poll(read).toEqual([first]);
-  const all = inbox(page)
-    .getByRole("navigation", { name: "Request filters" })
-    .getByRole("button", { name: /^All/ });
+  const onward = details(page).getByRole("button", { name: "Next", exact: true });
   const next = async () => {
     await page.evaluate(() => (window as unknown as Stub).write());
     await page.clock.runFor(10_000);
   };
-  const title = details(page).getByRole("heading", { level: 2 });
   await next();
-  await expect(title).toContainText("First");
-  await expect(all).toHaveAttribute("aria-pressed", "true");
-  await all.click();
-  await expect(title).toContainText("Second");
+  await expect(title(page)).toContainText("First");
+  await onward.click();
+  await expect(title(page)).toContainText("Second");
   await page.clock.runFor(1000);
   await expect.poll(read).toEqual([first, second]);
-  // Pressed when nothing is left, it says nothing of what an agent sends later.
+  // With nothing left to go to, what an agent sends later waits in the list until they pick it.
   await next();
-  await all.click();
-  await expect(inbox(page)).toContainText("Nothing is waiting on you here.");
+  await expect(onward).toBeDisabled();
   await next();
-  await expect(title).toContainText("Third");
+  await expect(rows(page)).toHaveText([/Third/]);
+  await expect(title(page)).toContainText("Second");
   await page.clock.runFor(1000);
   expect(await read()).toEqual([first, second]);
 });
@@ -672,20 +655,24 @@ test("what the owner is looking at stays, though they picked nothing (B67)", asy
   const stages = [...projects, one.state.p];
   one.pass(older);
   stages.push(one.state.p);
-  const rows = inbox(page).locator(".inbox-row");
   const more = details(page).getByRole("button", { name: "More about pull request 41" });
   for (const opened of ["false", "true"]) {
     await openDesktop(page, stages, { status: on([row(41)]) });
-    // Opened from the palette nothing is picked, and the first row shows.
-    await openRequests(page);
+    // Hub opens on the first row by itself, which reads nothing.
+    await expect(title(page)).toContainText("First");
+    await page.clock.runFor(1000);
+    expect(await reads(page)).toEqual([]);
+    // The owner comes back to it, and touches nothing.
+    await goTo(page, "Issues");
+    await goTo(page, "Inbox");
     await page.clock.runFor(1000);
     if (opened === "true") await more.click();
     for (const top of ["Older", "First"]) {
       await page.evaluate(() => (window as unknown as Stub).write());
       await page.clock.runFor(10_000);
-      await expect(rows.first()).toContainText(top);
-      await expect(details(page).getByRole("heading", { level: 2 })).toContainText("First");
-      await expect(rows.filter({ hasText: "First" })).toHaveAttribute("aria-current", "true");
+      await expect(rows(page).first()).toContainText(top);
+      await expect(title(page)).toContainText("First");
+      await expect(listed(page, "First")).toHaveAttribute("aria-current", "true");
       // The very same pane: what was open in it, such as a picture, is open still.
       await expect(more).toHaveAttribute("aria-expanded", opened);
       await page.clock.runFor(1000);
@@ -700,17 +687,18 @@ test("the next check is read when the catalog had the answer before its reply ca
 }) => {
   const { one, id: first } = await check("First");
   const second = one.file("Second");
+  one.state.now += minute;
   one.deliver(second, "Tested");
   const stages = [one.state.p];
   one.pass(first);
   stages.push(one.state.p);
   await openDesktop(page, stages, { status: on([row(41)]), saves: true, late: 20_000 });
   await openCheck(page);
-  await press(details(page), "Pass");
+  await press(details(page), "Approve");
   await page.clock.runFor(5000);
   await page.clock.runFor(10_000);
   await page.clock.runFor(15_000);
-  await expect(details(page).getByRole("heading", { level: 2 })).toContainText("Second");
+  await expect(title(page)).toContainText("Second");
   await page.clock.runFor(1000);
   await expect
     .poll(async () => (await reads(page)).map((r) => r.itemIds?.[0]))
@@ -795,7 +783,7 @@ test("nothing is offered or said where no agent linked a pull request and none i
   for (const status of [unlinked, off()]) {
     await openDesktop(page, projects, { status });
     await openCheck(page);
-    await expect(details(page).getByRole("heading", { name: "Where to get it" })).toBeVisible();
+    await expect(details(page).getByText("Where to get it")).toBeVisible();
     await expect.poll(async () => (await asked(page)).length).toBeGreaterThan(0);
     await expect(pulls(details(page))).toHaveCount(0);
   }
@@ -816,8 +804,7 @@ test("a check with none says so, and an issue shows nothing until there is one (
   await press(here, "Refresh");
   await expect(here).toContainText("Links to another repository, not checked");
 
-  // The panel on the project page, and the inspector in All work.
-  await home(page).click();
+  // The panel on the project page, and the issue's own in All work.
   await openProject(page, "Presets");
   const chip = view(page)
     .getByRole("button", { name: /Sort items/ })
@@ -839,10 +826,11 @@ test("a check with none says so, and an issue shows nothing until there is one (
   await chip.click();
   await expect(pulls(panel)).toContainText("Pull request 41 · Merged · Checks passed (3)");
   await shot(page, "project-panel");
-  await projectLink(page, /^All work/);
+  await projectLink(page, "All work");
   await view(page).locator(".ticket", { hasText: "Sort items" }).click();
-  await expect(pulls(view(page).locator(".inspector"))).toContainText("Pull request 41 · Merged");
-  await shot(page, "inspector");
+  await fold(page, "Pull requests");
+  await expect(pulls(issue(page))).toContainText("Pull request 41 · Merged");
+  await shot(page, "issue-panel");
 });
 
 /* When something is wrong */
@@ -1213,8 +1201,8 @@ test("turning it off and removing a key say what is left to do (B67)", async ({ 
   // Opened again, each cause has its own line, and no key is spoken of where only the rest is left.
   const lines = settings.locator(".pulls-notice");
   const reopen = async () => {
-    await projectLink(page, /^History/);
-    await projectLink(page, /^Details and locations/);
+    await projectLink(page, "History");
+    await projectLink(page, "Details and locations");
     await view(page).getByText("Git and GitHub", { exact: true }).click();
   };
   await reopen();

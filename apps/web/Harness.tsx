@@ -140,19 +140,6 @@ export function useSessionViews(projectId: string): SessionView[] {
   );
 }
 
-/** Harness sessions at work, for the header count (ADR 0031). */
-export function workingCount(view: HarnessView) {
-  return harnessOn(view.state)
-    ? view.state.sessions.filter((s) => s.status === "working").length
-    : 0;
-}
-
-export function needsYouCount(view: HarnessView) {
-  return harnessOn(view.state)
-    ? view.state.sessions.filter((s) => s.status === "needs-you").length
-    : 0;
-}
-
 const describe: Record<HarnessState["state"], (port: number) => string> = {
   off: () => "Off. Hub reads nothing until you turn it on.",
   starting: (port) => `Checking port ${port}…`,

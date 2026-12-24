@@ -2,12 +2,13 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { WorkInput } from "../packages/contracts/work";
+import { moreAbout, openRow } from "./fixtures/inbox";
 import type { LevelsDesk } from "./fixtures/levels-desk";
+import { command, issue, more, openProject, ready, view } from "./fixtures/nav";
 
 /* Working with agents, on screen (B114 to B121). A stubbed desktop answers by the rules every write
    follows, on synthetic projects. No agent and no runner is started. */
 const at = new Date(2026, 11, 22, 12);
-const view = (page: Page) => page.locator("main > .page");
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/running-${name}.png`, fullPage: true });
 const folder = "/Users/sam/Library/Application Support/Project Hub/agents";
@@ -74,22 +75,10 @@ async function open(page: Page, d: LevelsDesk, more: Partial<Hub> = {}, width = 
   );
   await page.setViewportSize({ width, height: 900 });
   await page.goto("/");
-  await expect(page.getByRole("region", { name: "Projects" })).toBeVisible();
+  await ready(page);
 }
 const asked = (page: Page) =>
   page.evaluate(() => (window as unknown as { asked: unknown[] }).asked);
-async function openProject(page: Page) {
-  await page
-    .getByRole("region", { name: "Projects" })
-    .getByRole("button", { name: "Synth", exact: true })
-    .click();
-  await expect(view(page)).toHaveAccessibleName("Synth");
-}
-async function palette(page: Page, name: string) {
-  await page.keyboard.press("ControlOrMeta+k");
-  await page.getByRole("combobox").fill(name);
-  await page.keyboard.press("Enter");
-}
 const app = (name: string) => ({
   id: name,
   name,
@@ -107,7 +96,7 @@ test("without agents nothing of this shows on a project, in the control room or 
   await openProject(page);
   await expect(view(page).getByRole("heading", { name: "Up next" })).toBeVisible();
   await expect(view(page).locator(".groomed")).toHaveCount(0);
-  await palette(page, "Control room");
+  await command(page, "Control room");
   await expect(page.getByRole("region", { name: "Agent lanes" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Agent runs" })).toHaveCount(0);
   expect(await asked(page)).toEqual([]);
@@ -166,7 +155,7 @@ test("the control room shows runs, one gone quiet and a usage limit (B116)", asy
     run({ service: "codex", state: "limited", until, ended: minutes(-5) }),
   ];
   await open(page, d, { runs, grants: [app("Runner")] });
-  await palette(page, "Control room");
+  await command(page, "Control room");
   const list = page.getByRole("region", { name: "Agent runs" });
   await expect(list.getByRole("listitem")).toHaveText([
     /Worker · Claude.*Trim the oscillator.*Running · started 12 min ago/,
@@ -180,7 +169,8 @@ test("the control room shows runs, one gone quiet and a usage limit (B116)", asy
     .getByRole("button", { name: /Trim the oscillator/ })
     .first()
     .click();
-  await expect(view(page)).toHaveAccessibleName("Synth");
+  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Trim the oscillator");
+  await expect(issue(page).getByRole("button", { name: "Open Synth" })).toBeVisible();
 });
 
 test("a check says how often agents sent the work back (B117)", async ({ page }) => {
@@ -197,11 +187,8 @@ test("a check says how often agents sent the work back (B117)", async ({ page })
   by({ type: "claim", worker: { kind: "Agent", name: "Builder" } }, -40, "Builder");
   by({ type: "review", note: "Fixed the click", release: true }, -30, "Builder");
   await open(page, d);
-  await palette(page, "Requests");
-  await page
-    .getByRole("button", { name: /Trim the oscillator/ })
-    .first()
-    .click();
+  await openRow(page, "Trim the oscillator");
+  await moreAbout(page);
   const line = page.getByText("Agents sent this back once before");
   await line.click();
   await expect(page.locator(".sent-back")).toContainText("Coordinator");
@@ -214,11 +201,7 @@ test("the page says how to run work with agents, and its settings are off at fir
 }) => {
   const d = await desk();
   await open(page, d, { grants: [app("Worker"), app("Reviewer"), app("Coordinator")] });
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page
-    .getByRole("banner")
-    .getByRole("button", { name: "Running work with agents", exact: true })
-    .click();
+  await more(page, "Running work with agents");
   const guide = page.getByRole("region", { name: "Running work with agents" });
   await expect(guide).toContainText("It's optional.");
   await expect(guide).toContainText("Connected with full access now: Worker, Reviewer and Coord");
@@ -267,7 +250,7 @@ test("the page says how to run work with agents, and its settings are off at fir
 test("the page fits a narrow window, and the palette finds it (B121)", async ({ page }) => {
   const d = await desk();
   await open(page, d, { grants: [app("Worker")] }, 390);
-  await palette(page, "Running work");
+  await command(page, "Running work with agents");
   await expect(page.getByRole("heading", { name: "Running work with agents" })).toBeVisible();
   await page.getByText("Set up the runner").click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

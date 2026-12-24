@@ -14,11 +14,8 @@ function summary(root: WatchRoot) {
     .filter(Boolean)
     .join(" · ");
 }
-/**
- * Polls watched folders while Hub is open. Portfolio lists every watch; Now
- * shows only the ones with new matches (B58).
- */
-export function Watch({ open, fresh }: { open: (id: string) => void; fresh?: boolean }) {
+/** Polls watched folders while Hub is open, and lists them on Projects with their new matches. */
+export function Watch({ open }: { open: (id: string) => void }) {
   const [roots, set] = useState<WatchRoot[]>([]);
   useEffect(() => {
     let active = true;
@@ -47,10 +44,9 @@ export function Watch({ open, fresh }: { open: (id: string) => void; fresh?: boo
       clearTimeout(timer);
     };
   }, []);
-  const shown = fresh ? roots.filter((r) => r.last?.available && r.last.count > 0) : roots;
   return (
     <>
-      {shown.map((r) => (
+      {roots.map((r) => (
         <div className="actions watch-hint" key={r.location.id}>
           <small>
             Watching {r.location.path} · {summary(r)}
@@ -93,8 +89,8 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
         <h3>
           Watched folders{" "}
           <Help label="About watched folders">
-            Hub scans while the portfolio is open. Review matches before importing. Use the folder
-            menu during review to save or reset rules for each location.
+            Hub scans while it is open. Review matches before importing. Use the folder menu during
+            review to save or reset rules for each location.
           </Help>
         </h3>
         <button className="soft" type="button" onClick={() => run({ action: "watch" })}>

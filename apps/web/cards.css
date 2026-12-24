@@ -44,6 +44,6 @@
 .bulk-results{flex-basis:100%;margin:0;padding-left:18px;font-size:13px;color:#9a3d12}
 .moved{margin:-6px 0 12px;font-size:13px;color:#40534e}
 .moved[role=alert]{color:#9a3d12}
-@media(max-width:900px){.grid[data-density=M],.grid[data-density=S]{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1100px){.grid[data-density=M],.grid[data-density=S]{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:650px){.grid[data-density]{grid-template-columns:1fr}.board{grid-auto-columns:minmax(78vw,1fr)}}
 .board .state{display:none}

@@ -201,7 +201,7 @@ test("leaving Delegated says what becomes of work that waits for a coordinator (
   const small = "may still close it if it's small, and leaves it to you if not";
   const never = "can't close it any more, only send it back or leave it to you";
   const one = (which: string) =>
-    `1 finished piece waits for a coordinator, which ${which}. Until then Now shows it to you.`;
+    `1 finished piece waits for a coordinator, which ${which}. Until then the Inbox shows it to you.`;
   expect(line("checkpoints")).toBe(one(small));
   expect(line(null)).toBe(one(small));
   const goesOn = "Work that has started goes on without a plan.";
@@ -215,7 +215,7 @@ test("leaving Delegated says what becomes of work that waits for a coordinator (
   b.act({ type: "unhold", id: ids[0] ?? "" });
   const second = send("Smooth the knob");
   const many = (which: string) =>
-    `2 finished pieces wait for a coordinator, which ${which}. Until then Now shows them to you.`;
+    `2 finished pieces wait for a coordinator, which ${which}. Until then the Inbox shows them to you.`;
   expect(line("checkpoints")).toBe(many("may still close small ones, and leaves the rest to you"));
   expect(line("hands-on")).toBe(
     `${many("can't close them any more, only send them back or leave them to you")} ${goesOn}`,
@@ -317,7 +317,7 @@ test("in Settings the same is said across the projects that go by the default (B
     defaultLine(all, was && standard(was), to);
   expect(line("delegated")).toBeUndefined();
   expect(line("checkpoints")).toBe(
-    "1 finished piece waits for a coordinator, which may still close it if it's small, and leaves it to you if not. Until then Now shows it to you.",
+    "1 finished piece waits for a coordinator, which may still close it if it's small, and leaves it to you if not. Until then the Inbox shows it to you.",
   );
   expect(line("hands-on")).toMatch(/^1 finished piece .* can't close it any more/);
   expect(defaultLine([own.b.state.p], standard("delegated"), "hands-on")).toBeUndefined();

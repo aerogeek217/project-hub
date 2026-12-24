@@ -1,9 +1,9 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
+import { openProject, projectLink, view } from "./fixtures/nav";
 
 /* Forms in Discussions while agents write and the owner looks around (PH-12 to PH-15), all made up. */
-const view = (page: Page) => page.locator("main > .page");
 const message = (page: Page, n: number) =>
   view(page).getByRole("article", { name: `Message ${n}`, exact: true });
 const row = (page: Page, subject: RegExp) =>
@@ -67,15 +67,8 @@ async function live(page: Page) {
       action: { type: "reply", to: null, body, ...more },
     });
   await page.goto("/");
-  await page.getByRole("link", { name: "Now" }).first().click();
-  await page
-    .getByRole("region", { name: "Projects" })
-    .getByRole("button", { name: "Radio", exact: true })
-    .click();
-  await view(page)
-    .getByRole("navigation", { name: "More about this project" })
-    .getByRole("link", { name: "Discussions" })
-    .click();
+  await openProject(page, "Radio");
+  await projectLink(page, "Discussions");
   await row(page, /Which airspeed/).click();
   await expect(message(page, 1)).toBeVisible();
   return { hub, air, id, ask, says, setGone: (is: boolean) => (gone = is) };

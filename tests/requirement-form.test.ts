@@ -13,13 +13,13 @@ import { workspace } from "../packages/core/work";
 import { bench, issue, texts } from "./fixtures/requirements";
 
 /* What the project page draws of a requirement (B62). It reads the window as it loads. */
-type Page = typeof import("../apps/web/Requirements") & typeof import("../apps/web/Focus");
+type Page = typeof import("../apps/web/Requirements") & typeof import("../apps/web/press");
 let page: Page;
 beforeAll(async () => {
   vi.stubGlobal("location", { protocol: "file:" });
   vi.stubGlobal("window", {});
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-  page = { ...(await import("../apps/web/Requirements")), ...(await import("../apps/web/Focus")) };
+  page = { ...(await import("../apps/web/Requirements")), ...(await import("../apps/web/press")) };
 });
 
 test("a change is drawn whole on both sides, however long and wherever it differs (B62)", () => {

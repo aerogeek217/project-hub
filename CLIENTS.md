@@ -1,6 +1,6 @@
 # Connecting local agents
 
-How an agent gets access to Hub, and every tool it can use. Hub sends its own guide on how to work when an MCP client connects, and `standard` returns the same guide. The desktop bridge and the protocol are in [API_SPEC](API_SPEC.md), and what each agent may do is in [SECURITY](SECURITY.md).
+How an agent gets access to Hub, and every tool it can use. Hub sends its own guide on how to work when an MCP client connects, and `standard` returns the same guide, except that it says so when links from a chat are off. The desktop bridge and the protocol are in [API_SPEC](API_SPEC.md), and what each agent may do is in [SECURITY](SECURITY.md).
 
 | Read | For |
 |---|---|
@@ -173,7 +173,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 - **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `operate`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `launch`, `shortcut` and `backup`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
 - **IDs of writes.** Give the latest revision and a new UUID inside `input` where the command asks for them. The outer `requestId` only names the call, and doesn't make it safe to repeat.
 - **`save` replaces all fields,** so read the project first and send them all.
-- **A native confirmation,** such as for a folder move, waits in **Needs you** on the owner's **Now** page (ADR 0032). Keep the call open for up to ten minutes. It then returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled` or `expired`. If the grant is revoked or Hub closes, the client says `unavailable`.
+- **A native confirmation,** such as for a folder move, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes. It then returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled` or `expired`. If the grant is revoked or Hub closes, the client says `unavailable`.
 - **An agent can't** grant access, confirm a prompt, read a saved key or run commands on the disk. Each grant has its own scan selection. History shows writes under the agent's name (ADR 0041).
 
 ```powershell

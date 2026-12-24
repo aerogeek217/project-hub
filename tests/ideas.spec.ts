@@ -2,12 +2,12 @@ import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { IdeaDesk } from "./fixtures/idea-desk";
+import { fold, issue, more, openProject, projectLink, ready, view } from "./fixtures/nav";
 
 /* One kind of idea in the owner's window (H38, B65): the one list, what can become of a loose
    idea, the form with its project, and what a project says of ideas and of what is planned for
    later. A stubbed desktop answers by the store's rules. Everything in it is made up. */
 const at = new Date(2026, 11, 23, 12);
-const view = (page: Page) => page.locator("main > .page");
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
 const part = (page: Page, name: string | RegExp) => view(page).getByRole("region", { name });
 const button = (scope: Locator, name: string | RegExp) =>
@@ -70,17 +70,11 @@ async function open(page: Page, d: IdeaDesk) {
   });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeVisible();
+  await ready(page);
 }
 async function openIdeas(page: Page) {
-  const header = page.getByRole("banner");
-  await button(header, "More").click();
-  await button(header, "Ideas").click();
+  await more(page, "Ideas");
   await expect(ideas(page)).toBeVisible();
-}
-async function openProject(page: Page, name = "Synth") {
-  await button(page.getByRole("region", { name: "Projects" }), name).click();
-  await expect(view(page)).toHaveAccessibleName(name);
 }
 const parked = (d: IdeaDesk, title: string) => {
   const id = d.idea(title, "", { agent: "" });
@@ -129,10 +123,10 @@ test("one list has every idea, with its project or none yet (B65)", async ({ pag
   await expect(listed).toHaveCount(1);
   await listed.click();
   await expect(ideas(page)).toHaveCount(0);
-  await expect(view(page).getByRole("heading", { name: "Tape echo" })).toBeFocused();
+  await expect(issue(page).getByRole("heading", { name: "Tape echo" })).toBeFocused();
 
   await openIdeas(page);
-  await button(ideas(page), "1 idea waits in Triage").click();
+  await button(ideas(page), "1 idea waits in the Inbox").click();
   await expect(ideas(page)).toHaveCount(0);
   await expect(view(page)).toContainText("Second voice");
   expect(d.entries.filter((e) => "ideaId" in e.action && e.action.ideaId === lamp)).toEqual([]);
@@ -199,8 +193,9 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   await expect(ideas(page)).toContainText("You put this in Synth. It goes on there as SY-1.");
   await expect(message).toHaveCount(0);
   await button(ideas(page), "Open SY-1").click();
-  await expect(view(page).getByRole("heading", { name: "Desk lamp" })).toBeFocused();
-  await expect(view(page)).toContainText("In brass");
+  await expect(issue(page).getByRole("heading", { name: "Desk lamp" })).toBeFocused();
+  await fold(page, "Activity");
+  await expect(issue(page)).toContainText("In brass");
 });
 
 test("the form adds an idea to a project or to none, and keeps the words when that changes (B65)", async ({
@@ -295,7 +290,8 @@ test("a project shows what is planned for later, and says once what Hub sorted (
   await view(page)
     .getByRole("button", { name: /Tape echo/ })
     .click();
-  const panel = view(page).locator(".inspector");
+  const panel = issue(page);
+  await fold(page, "Activity");
   await expect(panel).toContainText("Kept as an idea at the update");
   await expect(panel).toContainText("Hub");
   await expect(panel).not.toContainText("Migration");
@@ -308,15 +304,16 @@ test("the owner makes an idea of planned work nobody has started (B65)", async (
   d.claim(begun, -5);
   await open(page, d);
   await openProject(page);
-  await view(page)
-    .getByRole("link", { name: /^All work/ })
-    .click();
-  const panel = view(page).locator(".inspector");
+  await projectLink(page, "All work");
+  const panel = issue(page);
   const ticket = (name: RegExp) => view(page).locator(".ticket").filter({ hasText: name });
   await ticket(/Wire the jack/).click();
   await expect(panel.getByRole("heading", { name: "Wire the jack" })).toBeVisible();
+  await fold(page, "Details");
   await expect(button(panel, "Make it an idea")).toHaveCount(0);
   await ticket(/Order the case/).click();
+  await expect(panel.getByRole("heading", { name: "Order the case" })).toBeFocused();
+  await fold(page, "Details");
   await shot(page, "make");
   await button(panel, "Make it an idea").click();
   await expect(panel.getByRole("heading", { name: "Order the case" })).toBeFocused();

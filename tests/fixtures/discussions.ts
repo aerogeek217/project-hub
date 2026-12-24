@@ -1,6 +1,9 @@
 import type { Project } from "../../packages/contracts";
+import type { WorkInput } from "../../packages/contracts/work";
+import { Conflict } from "../../packages/core";
 import { dispatch } from "../../packages/core/clients";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
+import { WorkError } from "../../packages/core/work";
 import { openCatalog } from "../../packages/sqlite";
 
 /**
@@ -21,6 +24,17 @@ export async function hub() {
   const others: string[] = [];
   let changes = 0;
   const run = discussionDesk(store);
+  /** One call by an agent's session. */
+  function agent(name: string, operation: string, payload: object, projectId = id) {
+    const reply = dispatch(
+      store,
+      { client: `g-${name}/s1`, projectId, write: true, name },
+      { schemaVersion: 1, requestId: crypto.randomUUID(), operation, payload },
+    ) as { ok: boolean; discussion: string; message: { id: string } };
+    if (!reply.ok) throw Error(JSON.stringify(reply));
+    changes++;
+    return reply;
+  }
   return {
     id,
     close: () => store.close(),
@@ -34,19 +48,33 @@ export async function hub() {
       projects: [id, ...others].map((one) => store.get(one) as Project),
     }),
     discuss: (input: unknown) => run(input),
+    /** The owner's own write, refused as the desktop refuses it. */
+    work(input: unknown) {
+      try {
+        return { ok: true, project: store.work(input, "desktop-owner") };
+      } catch (error) {
+        const reason = error instanceof WorkError ? error.reason : "conflict";
+        if (!(error instanceof WorkError || error instanceof Conflict)) throw error;
+        return { ok: false, reason };
+      }
+    },
+    /** Work the owner has, by its title. */
+    issue(title: string, projectId = id, more: object = {}) {
+      const action = {
+        type: "create",
+        fields: { kind: "Issue", title, stage: "To do", ...more },
+      } as WorkInput;
+      const expectedRevision = store.get(projectId)?.revision;
+      const requestId = crypto.randomUUID();
+      store.work({ projectId, requestId, expectedRevision, action }, "desktop-owner");
+      return requestId;
+    },
     waiting: () => waitingForOwner(store, store.discussedProjects()),
     grants: ["Systems"],
     changes: () => changes,
-    /** One call by an agent's session. */
-    agent(name: string, operation: string, payload: object, projectId = id) {
-      const reply = dispatch(
-        store,
-        { client: `g-${name}/s1`, projectId, write: true, name },
-        { schemaVersion: 1, requestId: crypto.randomUUID(), operation, payload },
-      ) as { ok: boolean; discussion: string; message: { id: string } };
-      if (!reply.ok) throw Error(JSON.stringify(reply));
-      changes++;
-      return reply;
-    },
+    agent,
+    /** An idea an agent brings, which waits in triage. */
+    idea: (title: string, projectId = id) =>
+      agent("App", "idea", { title, expectedRevision: store.get(projectId)?.revision }, projectId),
   };
 }

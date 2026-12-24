@@ -1,12 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
+import { fold, issue, openProject, projectLink, projectLinks, view } from "./fixtures/nav";
 
 /* Discussions in a project (PH-12), in the browser demo with synthetic data. */
-const view = (page: Page) => page.locator("main > .page");
-const openFromNow = (page: Page, name: string) =>
-  page.getByRole("region", { name: "Projects" }).getByRole("button", { name, exact: true }).click();
-const links = (page: Page) =>
-  view(page).getByRole("navigation", { name: "More about this project" });
-const visit = (page: Page, name: string) => links(page).getByRole("link", { name }).click();
+const visit = (page: Page, name: string) => projectLinks(page).getByRole("link", { name }).click();
 const thread = (page: Page, subject: string) =>
   view(page).getByRole("region", { name: subject, exact: true });
 const message = (page: Page, n: number) =>
@@ -31,7 +27,7 @@ const subject = "Who owns the airspeed signal?";
 
 async function ask(page: Page, project = "Pocket Synth") {
   await page.goto("/");
-  await openFromNow(page, project);
+  await openProject(page, project);
   await visit(page, "Discussions");
   const d = view(page);
   await expect(d).toContainText("No discussions yet");
@@ -48,7 +44,7 @@ async function ask(page: Page, project = "Pocket Synth") {
 /** Opens the discussion again after the page was reloaded. */
 async function again(page: Page) {
   await page.reload();
-  await openFromNow(page, "Pocket Synth");
+  await openProject(page, "Pocket Synth");
   await visit(page, "Discussions");
   await view(page).getByRole("list", { name: "Discussions" }).getByRole("button").first().click();
 }
@@ -140,8 +136,8 @@ test("a follow-up is made once and leads back to its discussion (PH-12)", async 
   const t = thread(page, subject);
   await t.getByRole("button", { name: "Create a follow-up" }).click();
   const form = t.getByRole("form", { name: "Create a follow-up" });
-  await expect(form.getByLabel("Item title")).toHaveValue(subject);
-  await form.getByLabel("Item title").fill("Publish airspeed");
+  await expect(form.getByLabel("Title", { exact: true })).toHaveValue(subject);
+  await form.getByLabel("Title", { exact: true }).fill("Publish airspeed");
   const create = form.getByRole("button", { name: "Create item" });
   await create.dblclick();
   const work = t.getByRole("region", { name: "Linked work" });
@@ -161,14 +157,24 @@ test("a follow-up is made once and leads back to its discussion (PH-12)", async 
   await expect(work.getByRole("listitem")).toHaveCount(2);
   expect(JSON.stringify((await stored(page)).projects)).toBe(before);
 
-  // To the item, back to the discussion it came from, and Back again.
+  // To the item, which lies over the discussion it came from and leads back to it.
   await work.getByRole("button", { name: /Publish airspeed/ }).click();
-  const from = view(page).getByRole("region", { name: "Discussions of this item" });
+  await fold(page, "Discussions");
+  const from = issue(page).getByRole("list", { name: "Discussions of this item" });
   await expect(from).toContainText("This item was created from it · Open");
   await from.getByRole("button", { name: subject }).click();
+  await expect(issue(page)).toHaveCount(0);
+  await expect(thread(page, subject)).toBeVisible();
+  // From another page it leads there too, and Back returns to the item as it was.
+  await projectLink(page, "All work");
+  await view(page).locator(".ticket", { hasText: "Publish airspeed" }).click();
+  await fold(page, "Discussions");
+  await from.getByRole("button", { name: subject }).click();
+  await expect(issue(page)).toHaveCount(0);
   await expect(thread(page, subject)).toBeVisible();
   await view(page).getByRole("button", { name: "Back", exact: true }).click();
   await expect(from).toBeVisible();
+  await expect(issue(page).getByRole("heading", { level: 2 })).toBeFocused();
 });
 
 test("a save that could not be confirmed is sent again without a second copy (PH-12)", async ({
@@ -204,7 +210,7 @@ test("a save that could not be confirmed is sent again without a second copy (PH
   await form.getByRole("button", { name: "Create item" }).click();
   await expect(form).toHaveCount(0);
   await expect(t.getByRole("region", { name: "Linked work" }).getByRole("listitem")).toHaveCount(1);
-  await links(page).getByRole("link", { name: "All work (1 open)" }).click();
+  await projectLinks(page).getByRole("link", { name: "All work (1 open)" }).click();
   await expect(view(page).locator(".ticket")).toHaveCount(1);
 });
 
@@ -320,7 +326,7 @@ test("what an agent writes appears while the page is open, and a draft stays (PH
     { project, start, prefs: defaults() },
   );
   await page.goto("/");
-  await openFromNow(page, "Radio");
+  await openProject(page, "Radio");
   await visit(page, "Discussions");
   await view(page).getByRole("list", { name: "Discussions" }).getByRole("button").click();
   const t = thread(page, subject);

@@ -260,7 +260,7 @@ export function ViewBar({
   choose: (view: BuiltInView) => void;
 }) {
   return (
-    <nav className="view-bar" aria-label="Portfolio views">
+    <nav className="view-bar" aria-label="Project views">
       {builtInViews.map((v) => (
         <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => choose(v.id)}>
           {v.label} <span>{viewCount(rows, v.id, now)}</span>

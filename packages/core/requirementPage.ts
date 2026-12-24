@@ -37,12 +37,12 @@ import { workspace } from "./work";
 /** Where a requirement stands for the owner, and what they can do about it. */
 export type Standing = {
   text: string;
-  /** It waits for the owner, so it is in Needs you too: the only amber. */
+  /** It waits for the owner, so it is in the Inbox too: the only amber. */
   wait: boolean;
   state: "waiting" | "unchecked" | "inWork" | "open" | "folded";
-  /** The check that answers it whole, waiting on Requests. */
+  /** The check that answers it whole, waiting in the Inbox. */
   check?: Check;
-  /** The rows Needs you has for its work, by ID: a check, a question, a review or a handoff. */
+  /** The rows the Inbox has for its work, by ID: a check, a question, a review or a handoff. */
   rows?: readonly string[];
   /** The owner may say they have checked it: none of its work is open. */
   mayCheck?: true;
@@ -58,7 +58,7 @@ const finished = (p: Project, view: RequirementView) =>
 /** What of a requirement's work waits on the owner. */
 type Waits = { rows: Set<string>; pieces: Set<string>; asks: boolean; more: boolean };
 /**
- * The same rows Needs you lists, by the requirement whose work they are about, itself or
+ * The same rows the Inbox lists, by the requirement whose work they are about, itself or
  * something under it.
  */
 const waitsOf = perProject((p): ReadonlyMap<string, Waits> => {
@@ -95,7 +95,7 @@ function waitWords({ pieces, asks, more }: Waits) {
 
 /**
  * What waits on the owner comes first: a proposal, then a check, then anything
- * else that Needs you lists for its work, such as the check of one piece. A user
+ * else that the Inbox lists for its work, such as the check of one piece. A user
  * requirement whose work was finished without one says it isn't checked, and
  * waits on nobody. A technical one has nothing left to do then, so it is folded
  * away with the finished ones, and says so too.
@@ -184,7 +184,7 @@ export type RequirementCounts = {
   /** What the project must do: accepted requirements. Proposed, deferred and dropped ones aren't counted. */
   total: number;
   /**
-   * What waits on the owner, as Needs you lists it: each row about their work once, also
+   * What waits on the owner, as the Inbox lists it: each row about their work once, also
    * when it is about several requirements, and each proposal and proposed change.
    */
   waiting: number;

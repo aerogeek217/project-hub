@@ -1,0 +1,101 @@
+/* The issue panel (B127, W21): it lies over the page, stands beside a list that has room for it,
+   and fills a narrow window. */
+.issue-panel{position:fixed;top:var(--top);right:0;bottom:0;z-index:9;width:460px;overflow:auto;overscroll-behavior:contain;scroll-padding:68px 0 28px;border-left:1px solid #cbd4ce;background:white;color:#16211d;font-size:14px;line-height:1.5;overflow-wrap:anywhere;box-shadow:-18px 0 40px #12332b1f}
+body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
+.panel-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 14px 8px 22px;border-bottom:1px solid #dde3de;background:white}
+.panel-head p{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:2px 10px;min-width:0;margin:0;font-size:13.5px}
+.panel-head p>span{color:#46544d}
+.panel-head p .key{font-size:14px;color:#16211d}
+.panel-head p .text-link{display:inline-flex;align-items:center;gap:6px;min-width:0;padding:5px 0;font-weight:500;color:#46544d}
+.panel-head .dot{margin-right:6px}
+.panel-head>.text-link{flex:none;padding:6px 2px}
+.panel-head .back,.panel-close{display:grid;flex:none;place-items:center;width:36px;height:36px;border-radius:50%;background:#eef3f0;color:#16211d}
+.panel-head .back{margin-left:-8px}
+.panel-head :is(.back,.panel-close):hover{background:#dbe8e1}
+.issue-panel>h2{padding:18px 22px;font-size:17px}
+.panel-alert{position:sticky;top:56px;z-index:1;margin:0;padding:10px 22px;background:#fff3ea}
+.issue-panel .panel-body{display:flex;flex-direction:column;gap:16px;min-width:0;margin:0;padding:18px 22px 28px;border:0;font-size:14px}
+.panel-body>*{margin:0}
+.panel-body h2{margin:0;font-size:20px;line-height:1.3;letter-spacing:-.3px;outline:none}
+.panel-body h3{margin:0;font-size:14px;letter-spacing:0}
+.panel-body section{padding:0}
+.panel-body form{padding:0}
+.panel-body .work-form{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;max-width:none;margin:0}
+.panel-body .work-form>*{margin:0}
+.panel-body .work-form .fold{border-top:1px solid #dde3de}
+.panel-body p{margin:0}
+.panel-body .text-link{display:inline}
+.panel-asks{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 14px;border-radius:8px;background:#fbf0dc;color:#7a4600}
+.panel-asks b{flex:1}
+.panel-asks .text-link{padding:8px 14px;border-radius:8px;background:#1b6b55;color:white}
+.panel-asks .text-link:hover{background:#14513f;text-decoration:none}
+.panel-troubles{display:grid;gap:6px;padding:10px 14px;border-left:3px solid #c9793f;background:#fdf6f0;font-size:13.5px}
+.panel-text{font-size:15px;line-height:1.55}
+.panel-text>:first-child{margin-top:0}
+.panel-text>:last-child{margin-bottom:0}
+.panel-facts{display:grid;grid-template-columns:92px minmax(0,1fr);align-items:center;gap:8px 12px}
+.panel-facts>:is(label,span){display:block;width:auto;padding:0;border:0;background:none;font-size:13.5px;font-weight:400;color:#46544d}
+.panel-facts :is(select,input){min-height:38px}
+.fact-pair{display:flex;align-items:center;gap:4px 12px;min-width:0;flex-wrap:wrap}
+.fact-pair select{flex:1}
+.panel-facts .who-else{grid-column:1/-1;padding:12px 14px;border:1px solid #cbd4ce;border-radius:10px}
+.panel-body .panel-card{display:grid;gap:2px;margin:0;padding:12px 14px;border:1px solid #cbd4ce;border-radius:10px}
+.panel-body .panel-card label{font-size:14px}
+.panel-body .panel-card small{padding-left:24px;font-size:13px;color:#46544d}
+.panel-rows{margin:4px 0 0;padding:0;list-style:none}
+.panel-rows li{display:flex;align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px solid #eaeeeb}
+.panel-rows li>button{flex:1;min-width:0}
+.panel-rows small{flex:none;font-size:13px;color:#46544d}
+.item-link{font-weight:500;color:#16211d}
+.item-link .key{color:#14513f;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.warning .item-link{margin-right:6px}
+
+.idea-view{display:grid;gap:12px}
+.idea-view h3{font-size:16px}
+.idea-view .hint{font-size:13.5px;color:#46544d}
+.idea-advice{display:grid;justify-items:start;gap:8px;padding:12px 14px;border-radius:10px;background:#f3f6f4}
+.panel-body .idea-epic{display:flex;align-items:flex-end;gap:8px;padding:14px;border:1px solid #cbd4ce;border-radius:10px}
+.idea-epic label{flex:1;font-size:14px;color:#16211d}
+.idea-epic .soft{min-height:38px}
+.idea-more{display:flex;flex-wrap:wrap;gap:6px 18px}
+
+.folds{border-top:1px solid #dde3de}
+.panel-body .fold{margin:0;padding:0;border-bottom:1px solid #dde3de}
+.fold>summary{padding:6px 2px;font-weight:600;cursor:pointer}
+.fold>summary span{font-weight:400;color:#46544d}
+.fold>summary:hover{color:#14513f}
+.issue-panel label:focus-within{outline:none}
+.issue-panel :is(input,textarea,select):focus{outline:2px solid #329681;outline-offset:1px}
+.fold>summary:focus-visible{outline:3px solid #329681;outline-offset:-3px}
+.fold-body{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:2px 2px 16px;font-size:13.5px}
+.fold-body>*{margin:0}
+/* The fold says what these are. */
+.fold-body .item-requests>h3{display:none}
+.work .fold-body .item-requests{margin:0}
+.fold-body dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px}
+.fold-body dl div{display:contents}
+.fold-body dt{color:#46544d}
+.fold-body dt:first-letter{text-transform:uppercase}
+.fold-body dd{margin:0}
+.fold-body article{padding-top:10px;border-top:1px solid #eaeeeb}
+.fold-body pre{white-space:pre-wrap;font-size:12px}
+.fold-body .md pre.md-plain{white-space:pre;overflow-x:auto}
+
+/* A key in text (B127). */
+.key-link{display:inline;padding:0;font:inherit;font-weight:600;color:#14513f;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.key-link:hover{color:#0c3a2d;text-decoration-thickness:2px}
+
+@media(min-width:1200px){
+#root:has(>.issue-panel[data-beside]){grid-template-columns:var(--menu) minmax(0,1fr) 460px}
+#root:has(>.issue-panel[data-beside])>.topbar{grid-column:2/span 2}
+.issue-panel[data-beside]{position:sticky;grid-column:3;grid-row:2;right:auto;bottom:auto;height:calc(100vh - var(--top));box-shadow:none}
+#root:has(>.issue-panel[data-beside]) .columns{grid-template-columns:repeat(4,minmax(170px,1fr));overflow-x:auto}
+#root:has(>.issue-panel[data-beside]) .columns.roadmap{grid-template-columns:repeat(3,minmax(170px,1fr))}
+}
+@media(max-width:899px){
+.issue-panel{left:0;width:auto;border-left:0;box-shadow:none}
+.panel-head{padding-left:14px}
+.issue-panel .panel-body{padding:16px 14px 28px}
+}
+/* A low window has no bars that stay, so it lies over them too. */
+@media(max-width:899px) and (max-height:479px){.issue-panel{z-index:25}}

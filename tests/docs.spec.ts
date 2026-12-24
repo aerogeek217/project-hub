@@ -1,11 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openProject, projectLinks, view } from "./fixtures/nav";
 
 /* B66: Docs from linked folders, with a stubbed desktop bridge and synthetic data only. */
-const view = (page: Page) => page.locator("main > .page");
-const links = (page: Page) =>
-  view(page).getByRole("navigation", { name: "More about this project" });
-const openFromNow = (page: Page, name: string) =>
-  page.getByRole("region", { name: "Projects" }).getByRole("button", { name, exact: true }).click();
 
 const at = "2026-12-20T12:00:00.000Z";
 const hex = (n: number) => n.toString(16).padStart(32, "0");
@@ -213,10 +209,10 @@ test("Docs lists linked-folder docs by folder with their states, reads one and r
   const { synth } = await bridge(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await openFromNow(page, "Synth");
+  await openProject(page, "Synth");
   const d = view(page);
   // Hub cannot count folder docs without reading the folders, so the link has no count.
-  const docsLink = links(page).getByRole("link", { name: "Docs", exact: true });
+  const docsLink = projectLinks(page).getByRole("link", { name: "Docs", exact: true });
   await expect(docsLink).toBeVisible();
   expect(await calls(page)).toEqual([]);
   await docsLink.click();
@@ -281,7 +277,7 @@ test("Docs lists linked-folder docs by folder with their states, reads one and r
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog", { name: "Command palette" }).getByRole("combobox").fill("lamp");
   await page.keyboard.press("Enter");
-  await links(page).getByRole("link", { name: "Docs", exact: true }).click();
+  await projectLinks(page).getByRole("link", { name: "Docs", exact: true }).click();
   await expect(d.getByRole("region", { name: "lamp · Folder" })).toContainText(
     "This folder is in OneDrive. Hub reads it only when you open Docs, because reading can download files.",
   );
@@ -305,8 +301,8 @@ test("hostile Markdown in a linked doc renders inertly and loads nothing", async
     if (r.url().includes("tracker.invalid")) remote.push(r.url());
   });
   await page.goto("/");
-  await openFromNow(page, "Synth");
-  await links(page).getByRole("link", { name: "Docs", exact: true }).click();
+  await openProject(page, "Synth");
+  await projectLinks(page).getByRole("link", { name: "Docs", exact: true }).click();
   const d = view(page);
   await d.getByRole("button", { name: /^Hostile sample/ }).click();
   const reader = d.locator(".doc-reader");
@@ -335,8 +331,8 @@ test("a document too slow to format is shown as written, and the window stays us
   // Shorten the two-second limit, so the document is slow whatever the machine.
   await page.addInitScript(() => Object.assign(window, { hubFormatMs: 300 }));
   await page.goto("/");
-  await openFromNow(page, "Synth");
-  await links(page).getByRole("link", { name: "Docs", exact: true }).click();
+  await openProject(page, "Synth");
+  await projectLinks(page).getByRole("link", { name: "Docs", exact: true }).click();
   const d = view(page);
   await d.getByRole("button", { name: /^Slow sample/ }).click();
   const reader = d.locator(".doc-reader");
@@ -360,8 +356,8 @@ test("the palette finds indexed docs and notes, opens the reader, and Back resto
   const { synth } = await bridge(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  await openFromNow(page, "Synth");
-  const docsLink = links(page).getByRole("link", { name: "Docs", exact: true });
+  await openProject(page, "Synth");
+  const docsLink = projectLinks(page).getByRole("link", { name: "Docs", exact: true });
   await docsLink.focus();
   await page.keyboard.press("Control+k");
   const palette = page.getByRole("dialog", { name: "Command palette" });
@@ -397,7 +393,7 @@ test("the palette finds indexed docs and notes, opens the reader, and Back resto
   );
   await page.keyboard.press("Escape");
   await expect(reader).toHaveCount(0);
-  await expect(links(page).getByRole("link", { name: "Docs", exact: true })).toBeFocused();
+  await expect(projectLinks(page).getByRole("link", { name: "Docs", exact: true })).toBeFocused();
 
   // A note opens Docs with that note selected.
   await page.keyboard.press("Control+k");
@@ -423,8 +419,8 @@ test("at 360 pixels the reader stacks above the list without sideways scrolling"
   await bridge(page);
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/");
-  await openFromNow(page, "Synth");
-  await links(page).getByRole("link", { name: "Docs", exact: true }).click();
+  await openProject(page, "Synth");
+  await projectLinks(page).getByRole("link", { name: "Docs", exact: true }).click();
   const d = view(page);
   await d.getByRole("button", { name: /^Hostile sample/ }).click();
   const reader = d.locator(".doc-reader");
@@ -443,19 +439,19 @@ test("the browser demo keeps Hub's notes and says the desktop app reads linked f
   page,
 }) => {
   await page.goto("/");
-  await openFromNow(page, "Pocket Synth");
+  await openProject(page, "Pocket Synth");
   const d = view(page);
-  await links(page)
+  await projectLinks(page)
     .getByRole("link", { name: /^Docs \(\d+\)$/ })
     .click();
   await expect(d.getByLabel("Search knowledge")).toBeVisible();
   await expect(d).not.toContainText("Docs from linked folders");
-  await links(page).getByRole("link", { name: "Details and locations" }).click();
+  await projectLinks(page).getByRole("link", { name: "Details and locations" }).click();
   await d.getByRole("button", { name: "Add folder" }).click();
   await d.getByLabel("Sample location").selectOption("Design");
   await d.getByRole("button", { name: "Confirm attachment" }).click();
   await expect(d.getByText("D:\\Studio\\Design")).toBeVisible();
-  await links(page)
+  await projectLinks(page)
     .getByRole("link", { name: /^Docs \(\d+\)$/ })
     .click();
   await expect(d.getByText("Docs from linked folders are read by the desktop app.")).toBeVisible();

@@ -23,6 +23,8 @@ export type OwnerRow = {
   key?: string;
   /** The open request a Decide or Verify row stands for (B60): the oldest, when a check covers several. */
   request?: Request;
+  /** The question holds its item, so nobody goes on with that until it is answered (B60). */
+  blocks?: true;
   /** The whole of what a Verify row asks: every piece it covers, with the requirements they finish (B62). */
   check?: Check;
   /** The requirement a piece counts toward while others are still to come (B62). */
@@ -75,7 +77,7 @@ const aside: ReadonlySet<string> = new Set([
  * owner's review, but one handed to a person still asks a human (B59).
  */
 export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
-  const decides: (OwnerRow & { blocks: boolean })[] = [];
+  const decides: OwnerRow[] = [];
   const verifies: OwnerRow[] = [];
   const reviews: OwnerRow[] = [];
   const handoffs: OwnerRow[] = [];
@@ -124,7 +126,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
           title: question,
           requester: request.by.agent ?? null,
           line: `${isPlan(request) ? "Plan for" : blocks ? "Blocks" : "About"} ${item.title}`,
-          blocks,
+          ...(blocks ? { blocks } : {}),
         });
       }
     }
@@ -208,9 +210,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
     }));
   const oldest = (a: OwnerRow, b: OwnerRow) => (a.since ?? "").localeCompare(b.since ?? "");
   return [
-    ...decides
-      .sort((a, b) => Number(b.blocks) - Number(a.blocks) || oldest(a, b))
-      .map(({ blocks: _order, ...row }) => row),
+    ...decides.sort((a, b) => Number(!!b.blocks) - Number(!!a.blocks) || oldest(a, b)),
     ...verifies.sort(oldest),
     ...reviews.sort(oldest),
     ...handoffs.sort(oldest),

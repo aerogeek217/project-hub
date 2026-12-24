@@ -71,11 +71,11 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B62 · merged #44 | Requirements | H33, W04, C06. ADR 0044. No real screen reader tried |
 | B63 · merged #46 | Review settings | H36, H01, H16. ADR 0044 |
 | B64 · merged #49 | Triage | H37, H18, H31, H36. ADR 0063 |
-| B65 · built | One kind of idea | H38, H17, I01, I02, P01. ADR 0064 |
+| B65 · merged #51 | One kind of idea | H38, H17, I01, I02, P01. ADR 0064 |
 | B66 · merged #39 | Docs from linked folders | H39, S02. ADRs 0040, 0044 |
 | B67 · merged #43 | Pull requests beside work | H41, D03. ADR 0044. The real GitHub with a real key wasn't tried |
 | B68 · merged #46 | Release notes | H42. ADR 0044 |
-| B69 · proposed gate | Run this repository in Hub after B62–B64 | ROADMAP Phase 3 handover, ADR 0044. Import REQUIREMENTS, BACKLOG and ADRs with stable IDs, verify counts and links, run one backlog row through Decide, work and Verify in Hub, and record what was missing or slow. |
+| B69 · proposed gate | Run this repository in Hub after B62–B64 | ROADMAP Phase 3 handover, ADR 0044. The owner chose on 23 December 2026 to bring in only what is still ahead: the open rows that aren't in Hub yet and the 14 requirements they touch. Finished rows and requirements stay in these documents, and ADRs are read under Docs. Then one small fix goes through Decide, work and Verify in Hub, and what was missing or slow is written down. The plan is docs/b69-plan-2026-12-23.md. |
 | B70 · merged #40 | When a dependent may start, and holds | W01, W03, H01. ADR 0046 |
 | B71 · merged #40 | Whole notes, and a warning for an old connector | A04, C03. ADR 0043 |
 | B72 · merged #40 | Files reserved with a claim | W03. ADR 0047 |
@@ -124,3 +124,15 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B122 · merged #50 | The runner, first part, after B114, B116 and B119 | PH-40 in Hub, O01, H27, S02. `apps/runner`, started and stopped by the owner, takes the next ready item in one named project and starts one fresh session for it in a worktree of its own. One service, workers only. Dry run, silence limit, three tries, clean stop. It never takes what a person has, loosens a permission or touches a sign-in. Tests use fake agents. |
 | B123 · merged #50 | The runner, second part, after B115, B117, B120 and B122 | PH-41 in Hub, O01, H36. Both services, reviewers that are never the author, short coordinator runs if the owner wants them, and a pause for a service at its usage limit. Returned work first, then checks, then new work. The page of B121 covers it. |
 | B124 · proposed gate | A trial of the runner after B118, B121 and B123 | PH-42 in Hub, O01. Set up from the page alone, first on a made-up project with planted bugs, then on one real project the owner picks, for an evening. Report waiting time, reviews caught and missed, usage and how often the owner had to step in. The owner decides whether to keep it, change it or drop it. |
+| B125 · built | The frame | W21, H23. ADR 0066. A fixed menu with Inbox, Agents, Issues, Projects, Messages and Settings, the choice of projects, search and New issue on every page. Hub opens on the Inbox at its top. Old pages work inside it. Shared helpers are out of the files that go. Every page keeps up with other writers without losing what is typed. |
+| B126 · built | One inbox, after B125 | W22, H36. One list with the answer beside it, what stops an agent first, filters by kind, the next one after an answer. Covers held approvals, sessions, handoffs, revisits, spot checks and agents' reviews too. Plans show what changed since the last read. |
+| B127 · built | The issue panel, after B125 | W21, H33. Any issue opens beside any page. A key in text is a link where the item exists. |
+| B128 · built | Links from chat, after B127 | W24, S02. While Hub runs it answers `http://localhost:47800/PH-48` on this computer only, and opens that issue. A switch in Settings. The guide for agents says how to write such a link. |
+| B129 · proposed | Ideas sorted first, after B126 | W23, I01, H40. Amends ADR 0064. An agent's idea waits for a coordinator. The owner can turn an idea into an epic. Tools 24. |
+| B130 · proposed | Who is who, after B129 | W24, H27. An agent says its model once in a session, and the runner fills it in. Hub works out who coordinates whom. |
+| B131 · proposed | The Agents page, after B130 | W24, H27, W19. Who is stuck, what each works on, what comes next and what is finished, with a page for each agent. Replaces the control room and Moving. |
+| B132 · proposed | The big picture, after B127 and B129 | W21, W23, H40. Epics in Now, Next and Later with their criteria and issues, ideas below. Decide there what becomes of an idea. |
+| B133 · proposed | List, board and backlog, after B127 | W21, H33. Filters, drag and order over one or several projects, with agents' own issues behind a switch. |
+| B134 · proposed | Projects, after B125 | W21, H23. Cards with the current epic and what waits. Details one click away. |
+| B135 · proposed | Messages, after B127 | W21. Discussions of all chosen projects in one place, to read and reply. |
+| B136 · proposed | Clear out, last | W21. No old page or unused file is left. The guide and its pictures match. |

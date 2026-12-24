@@ -10,7 +10,7 @@ import {
 } from "../../packages/core/releaseNotes";
 import { localDay } from "../../packages/core/work";
 import { copyText } from "./copy";
-import { useFocus } from "./Focus";
+import { useFocus } from "./useFocus";
 
 type Choice = { since: string; technical: boolean; mine?: Typed };
 /**

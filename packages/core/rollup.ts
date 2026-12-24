@@ -8,7 +8,7 @@ import { agentTasks, ownerOf, perProject } from "./tiers";
 import { blockedBy, type Returned, returned, workspace } from "./work";
 
 /**
- * Per-project facts the Now page rolls up (B58). Pure: derived from the
+ * Per-project facts the Agents page and Projects roll up (B58). Pure: derived from the
  * project's history alone and cached per project object, like the portfolio
  * table, because a saved project is always a new object.
  */

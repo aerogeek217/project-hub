@@ -1,31 +1,5 @@
-/* Workspace shell (ADR 0031, B58): header, breadcrumb pages and palette. Amber only on [data-tone=wait]. */
-header .brand{white-space:nowrap}
-.app-header .wrap{gap:8px 10px}
-.header-links{gap:2px}
-.header-links button{display:inline-flex;align-items:center;gap:6px;padding:8px 11px;border-radius:8px;font-size:14px;font-weight:600;letter-spacing:0;color:#34524a}
-.header-links button:hover{background:#eef3f0}
-.header-links [aria-current=page]{background:#e2efe9;color:#0f4d3f}
-.header-links .header-count{display:inline-block;min-width:20px;margin:0;text-align:center;font-size:12px;font-weight:650;opacity:1;background:#eef3f0;color:#34524a;border-radius:9px;padding:1px 6px}
-.header-links .header-count[data-tone=wait]{background:#fdf1df;color:#7a4600}
-.header-search{display:inline-flex;align-items:center;gap:8px;flex:0 1 230px;min-width:0;padding:7px 10px;border:1px solid #d5ddd9;border-radius:8px;background:#fbfcfb;color:#5c6d67;font-size:13.5px;font-weight:500;letter-spacing:0}
-.header-search span{flex:1;min-width:0;text-align:left;white-space:nowrap}
-.header-search:hover{border-color:#9fb5ad}
-.header-agents{white-space:nowrap}
-.header-more{position:relative}
-.header-more>.soft{display:flex;align-items:center;gap:4px}
-.header-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:20;display:grid;gap:2px;min-width:190px;list-style:none;margin:0;padding:6px;background:white;border:1px solid #dde2de;border-radius:10px;box-shadow:0 8px 24px #10252126}
-.header-menu[hidden]{display:none}
-.header-menu button{width:100%;text-align:left;padding:8px 10px;border-radius:7px;font-size:14px;font-weight:500;letter-spacing:0;color:#22332f}
-.header-menu button:hover{background:#eef3f0}
-@media(max-width:650px){
-.app-header .wrap{gap:6px}
-.header-links button{padding:7px 8px}
-.header-search{order:9;flex:1 1 140px}
-.header-agents{order:10}
-.header-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-}
-.header-search kbd,.search kbd{font:600 11px 'Inter Variable',sans-serif}
-main.paged{padding:18px 0 40px}
+/* Breadcrumb pages and the palette (ADR 0031, B58). The menu and the bar are in frame.css. */
+.search kbd{font:600 11px 'Inter Variable',sans-serif}
 .page{background:white;border:1px solid #dde2de;border-radius:10px;padding:0}
 .project-view.page{width:auto;min-height:0}
 .crumbs{display:flex;align-items:center;gap:8px;min-width:0}
@@ -49,7 +23,7 @@ dialog.palette{width:min(620px,94vw);margin-top:12vh;padding:0}
 .palette-list button small{color:#6b7a76;font-size:12px}
 .palette-list [aria-selected=true]{background:#e2efe9}
 .palette-list .empty-row{padding:12px;color:#6b7a76}
-@media(max-width:650px){header .wrap .brand,.header-search kbd,.crumbs .prefix{display:none}main.paged{padding:10px 0 24px}.crumbs h1{font-size:15px}}
+@media(max-width:650px){.crumbs .prefix{display:none}}
 .quick-as label{white-space:nowrap}
 .quick-as input{width:auto;margin:0}
 dialog.palette .palette-input{width:100%;background:none}

@@ -9,3 +9,5 @@ export function age(from: number, now: number) {
 }
 /** An age in a sentence: "10 min ago", or "just now" as it is. */
 export const ago = (when: string) => (!when || when === "just now" ? when : `${when} ago`);
+/** The same from two moments: "10 min ago". */
+export const agoFrom = (from: number, now: number) => ago(age(from, now));

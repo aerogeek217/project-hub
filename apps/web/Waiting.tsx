@@ -6,9 +6,9 @@ import { type EntryRow, waitedWords } from "../../packages/core/triagePage";
 export const Connected = createContext<boolean | undefined>(undefined);
 
 /**
- * Finished work that no coordinator has come for, in one quiet line on Now and on the project's
- * page (B63). It is in none of their counts and never amber, and leads to where the owner can
- * read it and settle it. `left` has the oldest first, which is where it opens.
+ * Finished work that no coordinator has come for, in one quiet line on the Inbox and on the
+ * project's page (B63). It is in none of their counts and never amber, and leads to where the
+ * owner can read it and settle it. `left` has the oldest first, which is where it opens.
  */
 export function LeftLine({
   left,

@@ -137,7 +137,7 @@ export type InWorkRow = {
 
 /**
  * Top-level work in progress in one project: what agents hold and what linked
- * sessions that need you wait on, as Moving on Now shows it; then what other
+ * sessions that need you wait on, as Moving on Agents shows it; then what other
  * linked sessions hold; then the rest in Doing or Review. Waiting on a person
  * first. Agent tasks are never rows; they roll up into the owner's work (B59).
  */

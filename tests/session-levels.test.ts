@@ -73,7 +73,7 @@ test("work isn't free to start before the owner has approved its plan (B63, PH-5
   ]);
   expect(ready(b)).toEqual([]);
   answer(b, next, 1, "Keep the parser");
-  expect(said(b, next)).toContain("Needs a new plan, as you turned down the last one");
+  expect(said(b, next)).toContain("Needs a new plan, as you sent back the last one");
   expect(ready(b)).toEqual([]);
   expect(plan(b, next, "Mend the parser")).toMatchObject({ ok: true });
   at(20);

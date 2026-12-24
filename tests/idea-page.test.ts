@@ -364,8 +364,8 @@ test("what became of an idea is said with where it went (B65)", async () => {
   });
   expect([0, 1, 2].map(waitWords)).toEqual([
     undefined,
-    "1 idea waits in Triage",
-    "2 ideas wait in Triage",
+    "1 idea waits in the Inbox",
+    "2 ideas wait in the Inbox",
   ]);
 });
 

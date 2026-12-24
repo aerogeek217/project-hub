@@ -1,9 +1,9 @@
-import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
-import { runnerImport } from "vite";
+import { openHub } from "./fixtures/hub-page";
+import { bar, pane, row, rows, title, waits } from "./fixtures/inbox";
+import { openProject, projectLink, view } from "./fixtures/nav";
 
 /* What waits on the owner in discussions (PH-15), with a synthetic catalog behind the bridge. */
-const view = (page: Page) => page.locator("main > .page");
 const start = {
   type: "start",
   kind: "decision",
@@ -12,73 +12,34 @@ const start = {
   to: { kind: "Owner" },
   audience: "project",
 };
-async function open(page: Page, size = { width: 1280, height: 900 }) {
-  const { module } = await runnerImport<typeof import("./fixtures/discussions")>(
-    fileURLToPath(new URL("./fixtures/discussions.ts", import.meta.url)),
-  );
-  const { module: prefs } = await runnerImport<typeof import("../packages/contracts/preferences")>(
-    fileURLToPath(new URL("../packages/contracts/preferences.ts", import.meta.url)),
-  );
-  const hub = await module.hub();
-  await page.exposeFunction("hubList", () => hub.list());
-  await page.exposeFunction("hubDiscuss", (input: unknown) => hub.discuss(input));
-  await page.exposeFunction("hubWaiting", () => hub.waiting());
-  await page.exposeFunction("hubAccess", () => ({
-    grants: hub.grants.map((name) => ({ id: name, name, started: 0 })),
-    events: [],
-    changes: hub.changes(),
-  }));
-  await page.addInitScript((prefs) => {
-    const hub = window as unknown as Record<string, (input?: unknown) => Promise<unknown>>;
-    Object.assign(window, {
-      portfolio: {
-        list: () => hub.hubList?.(),
-        planning: async () => [],
-        preferences: async () => prefs,
-        checkLocations: async () => ({}),
-        usage: async () => 0,
-        discover: async () => ({ kind: "watches", roots: [] }),
-        inbox: async () => ({ state: { pending: [] } }),
-        access: () => hub.hubAccess?.(),
-        discuss: (input: unknown) => hub.hubDiscuss?.(input),
-        discussionsWaiting: () => hub.hubWaiting?.(),
-      },
-    });
-  }, prefs.defaults());
-  await page.setViewportSize(size);
-  await page.goto("/");
-  return hub;
-}
-const needs = (page: Page) => view(page).getByRole("list", { name: "Needs you" });
+const open = (page: Page, size?: { width: number; height: number }) =>
+  openHub(page, size ? { size } : {});
 const message = (page: Page, n: number) =>
   view(page).getByRole("article", { name: `Message ${n}`, exact: true });
 
-test("a decision put to the owner is on Now, opens at its message and goes when settled (PH-15)", async ({
+test("a decision put to the owner is on the Inbox, opens at its message and goes when settled (PH-15)", async ({
   page,
 }) => {
   const hub = await open(page);
-  await expect(view(page).getByRole("region", { name: "Needs you" })).toContainText(
-    "Nothing is waiting on you.",
-  );
+  await expect(waits(page)).toHaveText("Empty");
+  await expect(view(page)).toContainText("You have answered everything");
   // It comes while the page is open. What agents ask each other does not.
   const { discussion } = hub.agent("App", "discuss", { action: start });
   hub.agent("App", "discuss", {
     action: { ...start, subject: "Not yours", to: { kind: "Agent", name: "Systems" } },
   });
-  const row = needs(page).getByRole("button");
-  await expect(row).toHaveCount(1, { timeout: 15_000 });
-  await expect(row).toContainText("Discussion");
-  await expect(row).toContainText("Which bus?");
-  await expect(row).toContainText("CAN or ARINC?");
-  await expect(view(page).getByRole("button", { name: "Discussion 1" })).toBeVisible();
-  await page.screenshot({ path: "test-results/discussion-now.png" });
-  await row.click();
+  const waiting = row(page, "Which bus?");
+  await expect(waiting).toHaveAttribute("data-word", "Message", { timeout: 15_000 });
+  await expect(rows(page)).toHaveCount(1);
+  await expect(title(page)).toHaveText("Which bus?");
+  await expect(pane(page)).toContainText("CAN or ARINC?");
+  await bar(page).getByRole("button", { name: "Open the discussion" }).click();
 
   await expect(message(page, 1)).toBeFocused();
-  await expect(message(page, 1)).toContainText("New");
+  // Read on the Inbox is seen, so it is no longer new. It still waits.
+  await expect(message(page, 1)).not.toContainText("New");
   const list = view(page).getByRole("list", { name: "Discussions" });
   const entry = list.getByRole("button", { name: /Which bus/ });
-  // Opened is seen, so it is no longer new. It still waits.
   await expect(entry).toContainText("Waits on you");
   await expect(entry).not.toContainText("new");
   await expect(list.getByRole("button", { name: /Not yours/ })).toContainText("1 new");
@@ -95,9 +56,7 @@ test("a decision put to the owner is on Now, opens at its message and goes when 
   await expect(thread).toContainText("Resolved");
   await expect(view(page)).toContainText("No discussions match.");
   await page.getByRole("button", { name: "Back" }).first().click();
-  await expect(view(page).getByRole("region", { name: "Needs you" })).toContainText(
-    "Nothing is waiting on you.",
-  );
+  await expect(waits(page)).toHaveText("Empty");
   // And the one who asked has the outcome.
   const feed = hub.agent("App", "feed", { mine: true }) as unknown as {
     discussions: { kind: string; discussion: string }[];
@@ -115,15 +74,8 @@ test("a thread shows how far a message got, and the owner follows or mutes it (P
   });
   // Only so that Hub knows the name.
   hub.agent("Nav", "discuss", { action: { ...start, kind: "update", subject: "Hi", to: null } });
-  await view(page)
-    .getByRole("region", { name: "Projects" })
-    .getByRole("button", { name: "Radio" })
-    .first()
-    .click();
-  await view(page)
-    .getByRole("navigation", { name: "More about this project" })
-    .getByRole("link", { name: "Discussions" })
-    .click();
+  await openProject(page, "Radio");
+  await projectLink(page, "Discussions");
   const list = view(page).getByRole("list", { name: "Discussions" });
   await list.getByRole("button", { name: /Bus moved/ }).click();
   // Systems has not been in the project, and only an open grant says it is known.
