@@ -7,7 +7,8 @@
 .project-links p{margin:0 0 0 auto}
 /* They look like the views of Issues, in issues.css. */
 .project-links ul{list-style:none;flex-wrap:wrap;margin:0}
-.project-links li{white-space:nowrap;font-variant-numeric:tabular-nums}
+.project-links li{font-variant-numeric:tabular-nums}
+.project-links li[data-kept] button{width:100%;padding:0}
 /* Without room beside the links it stands on the line below them, so none is kept empty for it. */
 @media(max-width:1199px){.project-links{position:relative}.project-links p{position:absolute;right:22px;bottom:-14px;z-index:1}}
 .section-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-bottom:10px}

@@ -376,3 +376,46 @@ for (const place of places)
     await expect(gone).toHaveCount(0);
     await expect(projects(page).locator("[data-kept]")).toHaveCount(0);
   });
+
+test("in a narrow window the statuses above the board count on without moving (B136, B141, W21)", async ({
+  page,
+}) => {
+  const d = await desk();
+  for (let n = 1; n <= 9; n++) d.issue(`Part ${n}`);
+  await open(page, d, { width: 360, height: 740 });
+  await goTo(page, "Issues");
+  await issuesView(page, "Board");
+  const ways = view(page).getByRole("navigation", { name: "Status to show" }).getByRole("button");
+  await expect(ways.first()).toHaveText("To do 9");
+  await ways.nth(1).focus();
+  const was = await boxes(page, ".issue-one button");
+  d.act({ type: "create", fields: { kind: "Issue", title: "Part 10" } }, 0, "Scout");
+  await hears(page);
+  await expect(ways.first()).toHaveText("To do 10");
+  expect(await boxes(page, ".issue-one button")).toEqual(was);
+  await expect(newer(page)).toBeVisible();
+});
+
+test("what comes after the cards that are drawn only counts, and is no new change (B136, B141, W21)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const epic = (title: string) => d.issue(title, { kind: "Epic", lane: "Later" });
+  for (let n = 1; n <= 31; n++) epic(`Part ${n}`);
+  await open(page, d);
+  await goTo(page, "Issues");
+  await issuesView(page, "Big picture");
+  const later = view(page).getByRole("region", { name: "Later", exact: true });
+  await expect(later.locator(".epic-card")).toHaveCount(30);
+  await later.locator("[data-pick]").first().focus();
+  d.act(
+    { type: "create", fields: { kind: "Epic", title: "Part 32", lane: "Later" } },
+    0,
+    "Coordinator",
+  );
+  await hears(page);
+  await expect(later.getByRole("heading", { level: 2 })).toHaveText("Later 32");
+  await expect(button(later, "Show 2 more")).toBeVisible();
+  await expect(later.locator(".epic-card")).toHaveCount(30);
+  await expect(newer(page)).toBeHidden();
+});

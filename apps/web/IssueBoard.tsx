@@ -107,7 +107,13 @@ export function IssueBoard({
     <>
       <nav className="issue-one" aria-label="Status to show">
         {board.columns.map(({ id, name, count }) => (
-          <button key={id} type="button" aria-pressed={id === alone} onClick={() => setColumn(id)}>
+          <button
+            key={id}
+            type="button"
+            data-keeps="size"
+            aria-pressed={id === alone}
+            onClick={() => setColumn(id)}
+          >
             {name} <span>{count}</span>
           </button>
         ))}

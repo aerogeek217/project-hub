@@ -235,8 +235,8 @@ The first two can't be undone, and the conversation stays here to read. A projec
 **An issue opens beside whatever page you are on.** Choose it in a list, find it with Ctrl+K, or choose its number, such as PS-12, wherever somebody wrote it. The page stays as it is. An issue you open from there takes its place, and the arrow at the top goes back. Close it with the × or with Escape. What you typed stays there.
 
 - **Status, priority, who has it and its epic** change right there. **Edit** has everything else.
-- **What waits for you** is said above the title, in the same words as in the Inbox.
-- **What can go wrong** stands at the top, such as a hold, or what has to be done first. **Waiting for your answer** leads to its place in the Inbox.
+- **What waits for you** is said above the title, in the same words as in the Inbox. **Answer** or **Check** beside it leads to its place there.
+- **What can go wrong** stands at the top, such as a hold, or what has to be done first.
 - **The rest is folded:** questions and checks, files, pull requests, who is working on it, activity and details.
 
 - **New issue** at the top, with **Task**, adds a task, an epic, a milestone or a subtask. A subtask needs the work it is part of. What you rarely need, such as dates, is under **More**, which says what is set there.

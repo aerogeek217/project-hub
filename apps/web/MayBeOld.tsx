@@ -45,6 +45,7 @@ export function MayBeOld({ old, unread, again }: ReturnType<typeof useKeepUp>) {
           </p>
           <button
             type="button"
+            className="primary"
             onClick={() => {
               set(true);
               void again().then(() => set(false));

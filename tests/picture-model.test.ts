@@ -451,7 +451,8 @@ test("only what moves something is new, folded as the page is (W21, B132, B141)"
       lanes,
       doing: new Map(),
     };
-    const folds = { cards: new Set<string>(), lists: new Map(), theirs: false, told: false };
+    const most = () => 30;
+    const folds = { cards: new Set<string>(), lists: new Map(), most, theirs: false, told: false };
     return placesOfPicture(pictureView(from), { ...folds, ...more }, from);
   };
   const open = {
@@ -481,6 +482,18 @@ test("only what moves something is new, folded as the page is (W21, B132, B141)"
   // What a list hasn't shown yet moves nothing either.
   const [first, both] = [1, 2].map((n) => see({ lists: new Map([["loose", n]]) }));
   expect(first).not.toBe(both);
+  // Nor does a card that comes after those that are drawn, but for the button with the rest.
+  const cut = { most: () => 1 };
+  const had = see(cut);
+  epic(d, "Case", { lane: "Now" });
+  const more = see(cut);
+  expect(more).not.toBe(had);
+  const last = epic(d, "Paint", { lane: "Now" });
+  expect(see(cut)).toBe(more);
+  // Folded open it moves nothing either, for as long as it isn't drawn.
+  const shut = see({ ...cut, cards: new Set([pictureId(d.p, last)]) });
+  d.issue("Choose a color", { parent: last });
+  expect(see({ ...cut, cards: new Set([pictureId(d.p, last)]) })).toBe(shut);
 });
 
 test("everything stands where it was, and says what is so now (W21, B132, B141)", async () => {

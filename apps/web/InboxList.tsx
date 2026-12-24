@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import {
   groupWords,
@@ -140,13 +140,24 @@ export function InboxList(props: ListProps) {
 const rowsShown = 50;
 type RowsProps = ListProps & { label: string; rows: readonly InboxRow[] };
 function Rows({ rows, ...props }: RowsProps) {
-  const { label, current } = props;
+  const { label, current, kind, order } = props;
   const [shows, show] = useKept(`${label}:shows`, rowsShown);
   const box = useRef<HTMLDivElement>(null);
   const isIn = ({ id, opens }: InboxRow) =>
     id === current || (opens.pane === "group" && opens.row.entries.some((e) => e.id === current));
+  // One that comes above others takes none away at the end, for as long as the list is the same one.
+  const last = useRef<{ list: string; id: string | undefined }>(undefined);
+  const list = `${kind ?? ""}/${order}`;
+  const had = last.current?.list === list ? last.current.id : undefined;
   // Always some after the open one, so the keys and the arrows go on past the last.
-  const drawn = Math.max(shows, rows.findIndex(isIn) + 20);
+  const drawn = Math.max(
+    shows,
+    rows.findIndex(isIn) + 20,
+    had === undefined ? 0 : rows.findIndex(({ id }) => id === had) + 1,
+  );
+  useLayoutEffect(() => {
+    last.current = { list, id: rows.length > drawn ? rows[drawn - 1]?.id : undefined };
+  });
   function more() {
     flushSync(() => show(drawn + rowsShown));
     // On the first new one, but not on its button, which would open it.

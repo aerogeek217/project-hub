@@ -39,10 +39,11 @@ body:has(.answer) .panel-news{bottom:0}
 .panel-body p{margin:0}
 .panel-body .text-link{display:inline}
 .panel-body .finished{display:contents}
-.panel-asks{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 14px;border-radius:8px;background:#fbf0dc;color:#7a4600}
-.panel-asks b{flex:1}
-.panel-asks .text-link{padding:8px 14px;border-radius:8px;background:#1b6b55;color:white}
-.panel-asks .text-link:hover{background:#14513f;text-decoration:none}
+/* What waits for the owner, said once above the title, with the way to their answer (W26). */
+.panel-asks{display:flex;align-items:center;gap:12px;padding:10px 10px 10px 14px;border-radius:8px;background:#fbf0dc;color:#7a4600}
+.panel-asks>div{display:grid;flex:1;gap:2px;min-width:0}
+.panel-asks .what-it-is{color:inherit}
+.panel-asks .primary{flex:none}
 .panel-troubles{display:grid;gap:6px;padding:10px 14px;border-left:3px solid #c9793f;background:#fdf6f0;font-size:13.5px}
 .panel-text{font-size:15px;line-height:1.55}
 .panel-text>:first-child{margin-top:0}

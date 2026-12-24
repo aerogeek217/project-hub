@@ -90,8 +90,7 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip .text-link:hover{text-decoration:underline}
 .ip .req-said .text-link{padding:4px 0;font-size:13px}
 .ip-asked{font-weight:600;color:#14513f}
-.ip-alert,.ip .req-concerns{padding:10px 14px;border-radius:8px;background:#f1f4f2;font-weight:600;color:#16211d}
-.ip .ip-alert .text-link{color:inherit;text-decoration:underline}
+.ip .req-concerns{padding:10px 14px;border-radius:8px;background:#f1f4f2;font-weight:600;color:#16211d}
 .ip-lines{display:grid;gap:6px}
 .ip-lines li{position:relative;padding-left:16px;overflow-wrap:anywhere}
 .ip-lines li::before{content:"";position:absolute;left:2px;top:8px;width:6px;height:6px;border-radius:50%;background:#55625c}

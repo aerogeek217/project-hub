@@ -30,6 +30,7 @@ import {
   lanesHere,
   looseWords,
   overWords,
+  pictureId,
   sizeWords,
   theirsWords,
   waitsForYou,
@@ -40,6 +41,7 @@ import {
   type CardNow,
   countsOf,
   type EpicIssue,
+  laneList,
   type PictureNow,
   pictureNow,
   placesOfPicture,
@@ -125,7 +127,17 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
   const lists = latest.view.cards.length
     ? opened
     : new Map(opened).set("loose", Math.max(rowsShown, opened.get("loose") ?? 0));
-  const folds = { cards: cardsOpen, lists, theirs, told };
+  const isOpen = (p: Project | undefined, id: string) =>
+    p ? beside?.project === p.id && beside.item === id : beside?.idea === id;
+  /** How many cards of a list are drawn: the first ones, up to the open one and the one that was moved. */
+  const besideId =
+    beside?.project && beside.item ? pictureId({ id: beside.project }, beside.item) : beside?.idea;
+  const most = (name: string, cards: readonly { id: string }[]) =>
+    Math.max(
+      lists.get(name) ?? cardsShown,
+      ...[moved, besideId].map((one) => cards.findIndex(({ id }) => id === one) + 1),
+    );
+  const folds = { cards: cardsOpen, lists, most, theirs, told };
   // What everything says is as it is now, and while the owner is here it stands where it was (B141).
   const { value, newer, reads, turn, show, within } = useStill(latest, {
     own: showsAtOnce,
@@ -144,8 +156,6 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
   const follow = useFollow(box);
   useRows(box);
 
-  const isOpen = (p: Project | undefined, id: string) =>
-    p ? beside?.project === p.id && beside.item === id : beside?.idea === id;
   /** The project as it is now, and not as it was when the page was drawn. */
   const today = (p: Project) => projects.find(({ id }) => id === p.id) ?? p;
   const openHere = (p: Project, id: string) => openItem(today(p), id);
@@ -244,11 +254,6 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
     show: (rows: number) => fold(() => openLists(new Map(lists).set(name, rows))),
   });
 
-  /** The cards of a column that are drawn, with the open one and the one that was moved. */
-  const first = (name: string, cards: readonly CardNow[]) => {
-    const kept = cards.map((c, i) => (c.id === moved || isOpen(c.project, c.item.id) ? i + 1 : 0));
-    return cards.slice(0, Math.max(lists.get(name) ?? cardsShown, ...kept));
-  };
   const more = (name: string, all: readonly { id: string }[], drawn: number) =>
     all.length > drawn && (
       <button
@@ -260,13 +265,14 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
       </button>
     );
   const shown = theirs ? [...view.ideas, ...view.theirs] : view.ideas;
-  const ideasShown = lists.get("ideas") ?? cardsShown;
+  const ideasShown = most("ideas", shown);
   const theirsLine =
     theirsWords(latest.view.theirs) ??
     (value.view.theirs.length ? "Show those from agents, which are none now" : undefined);
   const drawn = columnsOf(value.view.cards, lanes).map((column) => {
     const cards = view.cards.filter((card) => card.column === column.id);
-    return { ...column, cards, rows: first(`lane:${column.id}`, cards) };
+    const list = laneList(column.id);
+    return { ...column, cards, rows: cards.slice(0, most(list, cards)) };
   });
   const size = sizeWords(count);
   const itemRow = ({ project, item, key, title, gone, moved }: (typeof view.loose)[number]) => (
@@ -321,7 +327,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                     on={onCard(card)}
                   />
                 ))}
-                {more(`lane:${id}`, cards, rows.length)}
+                {more(laneList(id), cards, rows.length)}
                 {!cards.length && (
                   <p className="epic-none">
                     Nothing here.<span> Drag an epic or an idea in.</span>

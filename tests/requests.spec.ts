@@ -873,15 +873,15 @@ test("the issue, its lists and the card of its project show a decision in amber 
   await fold(page, "Questions and checks");
   await expect(panel).toContainText("Mono or stereo?");
   await expect(panel.getByRole("button", { name: "Take off hold", exact: true })).toBeVisible();
-  await expect(
-    (await fold(page, "Questions and checks")).getByRole("button", { name: "Answer", exact: true }),
-  ).toHaveCSS("background-color", "rgb(27, 107, 85)");
+  // The way to answer it stands above the title, and nowhere else.
+  const leads = panel.getByRole("button", { name: "Answer", exact: true });
+  await expect(leads).toHaveCount(1);
+  await expect(leads).toHaveCSS("background-color", "rgb(27, 107, 85)");
   await page.screenshot({ path: "test-results/decision-project.png", fullPage: true });
   await page.setViewportSize({ width: 360, height: 740 });
   await fits(page, 360);
   await page.screenshot({ path: "test-results/decision-project-narrow.png", fullPage: true });
   await page.setViewportSize({ width: 1280, height: 900 });
-  const leads = panel.locator(".panel-asks").getByRole("button", { name: "Answer", exact: true });
   await leads.click();
   await expect(title(page)).toHaveText("Mono or stereo?");
   // A page of the menu has no Back of its own. Escape goes there.

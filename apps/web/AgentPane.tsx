@@ -146,7 +146,18 @@ export const workNotes = ({ back, noAccess }: { back?: true; noAccess?: boolean 
 ];
 
 /** What it is called and how it stands, with what the owner can do about it. */
-function Head({ row, now, children }: { row: AgentRow; now: number; children: ReactNode }) {
+function Head({
+  row,
+  now,
+  is,
+  children,
+}: {
+  row: AgentRow;
+  now: number;
+  /** What waits for the owner, in the words of the Inbox (W26). */
+  is?: Told | undefined;
+  children: ReactNode;
+}) {
   return (
     <header className="agents-head">
       <div>
@@ -154,6 +165,11 @@ function Head({ row, now, children }: { row: AgentRow; now: number; children: Re
           <bdi>{row.name}</bdi>
         </h2>
         <p data-tone={row.state === "waits" ? "wait" : undefined}>
+          {is && (
+            <>
+              <Line is={is} />{" "}
+            </>
+          )}
           {row.says}
           {row.since !== undefined &&
             (row.state === "silent"
@@ -209,9 +225,9 @@ const asked = { permission: "Your permission", question: "Your answer", other: u
 function asksFact({ session }: SessionRow): Fact | undefined {
   const { waitingReason, waitingText: text } = session;
   const reason = waitingReason ? asked[waitingReason] : undefined;
-  if (!text) return reason === undefined ? undefined : ["Waiting for", reason];
+  if (!text) return reason === undefined ? undefined : ["Asks for", reason];
   return [
-    "Waiting for",
+    "Asks for",
     <>
       {reason && `${reason}: `}
       <Quote text={text} />
@@ -287,7 +303,7 @@ export function AgentPane({
   );
   return (
     <>
-      <Head row={row} now={now}>
+      <Head row={row} now={now} is={row.asks ? undefined : answer?.is}>
         <AnswerNow answer={answer} openInbox={props.openInbox} />
         <button
           type="button"
@@ -325,9 +341,7 @@ export function AgentPane({
           ],
           projectFact(row.project),
           !!row.mark && ["Session", row.mark, "Another agent has the same name"],
-          row.asks
-            ? asksFact(row.asks)
-            : answer?.is && ["Waiting for", <Line key="is" is={answer.is} />],
+          row.asks && asksFact(row.asks),
         ]}
       />
       {shows && <Works {...props} {...{ who, works, stopped, noAccess }} mine={row.project?.id} />}

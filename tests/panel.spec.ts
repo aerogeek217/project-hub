@@ -274,12 +274,22 @@ test("what waits for the owner says so in the panel and leads to its row (B127)"
   await demo(page);
   await goTo(page, "Issues");
   await find(page, "mp-1");
-  await expect(issue(page)).toContainText("Waiting for your answer");
-  // Why nobody goes on is in view as well, with nothing unfolded.
-  await expect(issue(page).locator("details[open]")).toHaveCount(0);
-  await expect(issue(page)).toContainText(
+  // Once, above the title, in the words of the Inbox, with what stops until then (W26).
+  const asks = issue(page).locator(".panel-asks");
+  await expect(asks.locator("p")).toHaveText([
+    "A question from Builder.",
     "On hold until you answer “What should the encoder control first?”",
+  ]);
+  await expect(issue(page).locator("h2").first()).toHaveAccessibleDescription(
+    /^A question from Builder\. On hold until/,
   );
+  await fold(page, "Questions and checks");
+  await expect(issue(page)).not.toContainText(/waiting for you/i);
+  await find(page, "mp-2");
+  await expect(asks).toHaveText("Finished work from Builder to check, with 2 pictures.Check");
+  await expect(await fold(page, "Questions and checks")).toContainText("Approve");
+  await expect(issue(page)).not.toContainText(/waiting for you/i);
+  await find(page, "mp-1");
   await button(issue(page), "Answer").click();
   await expect(issue(page)).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Inbox", exact: true })).toContainText(

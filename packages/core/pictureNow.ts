@@ -184,27 +184,32 @@ export function pictureNow(
   };
 }
 
+/** The name of the cards of a column, among the lists that are drawn in parts. */
+export const laneList = (column: string) => `lane:${column}`;
 /**
  * What moves something when it changes: which cards and rows there are, as they are folded, and
  * where they stand. What any of them says isn't in it, since that is always so now.
  */
 export function placesOfPicture(
   view: PictureView,
-  { cards, lists, theirs, told }: PictureFolds,
+  { cards, lists, most, theirs, told }: PictureFolds,
   { lanes }: Pick<PictureFrom, "lanes">,
 ) {
   const ids = (rows: readonly { id: string }[]) => rows.map(({ id }) => id);
-  const list = (name: string, rows: readonly { id: string }[]) => {
-    const shows = lists.get(name) ?? 0;
-    return [rows.length > 0, rows.length > shows, ids(rows.slice(0, shows))];
-  };
+  const first = (rows: readonly { id: string }[], shows: number) => [
+    ...[rows.length > 0, rows.length > shows],
+    ids(rows.slice(0, shows)),
+  ];
+  const list = (name: string, rows: readonly { id: string }[]) => first(rows, lists.get(name) ?? 0);
+  const ideas = theirs ? [...view.ideas, ...view.theirs] : view.ideas;
   return JSON.stringify([
     ...[view.left !== undefined, !told && !!view.sorted, view.several],
-    columnsOf(view.cards, lanes).map((column) => [
-      column.id,
-      column.cards.map((card) => [card.id, cards.has(card.id) && ids(card.issues)]),
-    ]),
-    ids(theirs ? [...view.ideas, ...view.theirs] : view.ideas),
+    columnsOf(view.cards, lanes).map(({ id, cards: all }) => {
+      const shows = most(laneList(id), all);
+      const open = all.slice(0, shows).filter((card) => cards.has(card.id));
+      return [id, first(all, shows), open.map((card) => ids(card.issues))];
+    }),
+    first(ideas, most("ideas", ideas)),
     view.theirs.length > 0,
     list("over", view.over),
     list("without", view.without),

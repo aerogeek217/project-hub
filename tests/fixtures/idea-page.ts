@@ -90,13 +90,3 @@ export const placed = (page: Page) =>
         return [one.tagName, ...[x, y, height].map(Math.round)].join(" ");
       }),
     );
-export const drawn = (page: Page) =>
-  view(page).evaluate((on) => {
-    const all = on.querySelectorAll<HTMLElement>(
-      "h1,h2,h3,p,li,summary,button,article,section,tr,th,td",
-    );
-    return [...all].map((e) => {
-      const { x, y, width, height } = e.getBoundingClientRect();
-      return [x, y, width, height, e.textContent].join(" ");
-    });
-  });

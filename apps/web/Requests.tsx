@@ -45,7 +45,6 @@ import {
 } from "../../packages/core/checks";
 import { handedWords } from "../../packages/core/coordinatorPage";
 import { keptWords } from "../../packages/core/drafts";
-import { decisionWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
 import { stoppedBy } from "../../packages/core/newer";
 import { isPlan } from "../../packages/core/plans";
@@ -1147,7 +1146,7 @@ function FoldedPlan({ request: { raise, resolution } }: { request: Request }) {
   );
 }
 
-/** A question that holds work: said in amber, asked in the agent's words, with a way to answer. */
+/** The question that holds work, in the agent's words. The way to answer it stands above the title. */
 export function DecisionHold({
   project,
   item,
@@ -1159,23 +1158,12 @@ export function DecisionHold({
   lift: () => void;
   busy?: boolean;
 }) {
-  const answers = useAnswerDesk();
   const question = heldQuestion(project, item);
-  if (!question || !item.heldFor) return null;
-  const request = item.heldFor;
+  if (!question) return null;
   return (
     <div className="decision-hold">
-      <p data-tone="wait">{decisionWords}</p>
       <PlainText text={question} />
       <div className="actions">
-        <button
-          type="button"
-          className="primary"
-          data-nav={`answer:${item.id}`}
-          onClick={() => answers.open(project.id, { request, label: "Answer" })}
-        >
-          Answer
-        </button>
         <button type="button" disabled={busy} onClick={lift}>
           Take off hold
         </button>
@@ -1224,10 +1212,13 @@ export function ItemRequests({
   project,
   item,
   now,
+  told,
 }: {
   project: Project;
   item: Item;
   now: number;
+  /** That the issue waits for the owner stands above the title, with the way to its page. */
+  told: boolean;
 }) {
   const answers = useAnswerDesk();
   const [all, setAll] = useState(false);
@@ -1262,6 +1253,10 @@ export function ItemRequests({
     for (const r of open)
       if (!r.resolution && hasAnswer(r)) read.current.set(r.id, { project, request: r, item });
   });
+  // The only one for them says no more of that, also not once it is answered or an agent ended it.
+  const [first, more] = open.filter((r) => !r.for && (stops.get(r.id) || !isSpot(r)));
+  const said =
+    first && !more && (told || stops.get(first.id) || answers.of(first.id)) ? first.id : undefined;
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
     if (shown) list.current?.querySelector<HTMLElement>("[data-shown]")?.focus();
@@ -1291,15 +1286,22 @@ export function ItemRequests({
             <span className="req-kind">{kindName(r)}</span>
             {r.raise.decide && <PlainText text={r.raise.decide.question} />}
             <small>
-              <Parts parts={[who, when]} />,{" "}
-              <span
-                data-tone={(!r.resolution || stop?.next) && !r.for && !spot ? "wait" : undefined}
-              >
-                <Said text={settledWords(says, stop?.had.project ?? project)} />
-              </span>
+              <Parts parts={[who, when]} />
+              {said !== r.id && (
+                <>
+                  ,{" "}
+                  <span
+                    data-tone={
+                      (!r.resolution || stop?.next) && !r.for && !spot ? "wait" : undefined
+                    }
+                  >
+                    <Said text={settledWords(says, stop?.had.project ?? project)} />
+                  </span>
+                </>
+              )}
             </small>
           </div>
-          {!says.resolution && (
+          {!says.resolution && said !== r.id && (
             <button
               type="button"
               className="soft"

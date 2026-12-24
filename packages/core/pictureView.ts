@@ -29,6 +29,8 @@ export type PictureFrom = Omit<PictureInput, "lanes"> & {
 export type PictureFolds = {
   cards: ReadonlySet<string>;
   lists: ReadonlyMap<string, number>;
+  /** How many cards of a column, or how many ideas, are drawn at first. */
+  most: (list: string, cards: readonly { id: string }[]) => number;
   /** The ideas of agents that nobody has put to them. */
   theirs: boolean;
   /** They closed what Hub says about sorting Later. */

@@ -479,6 +479,33 @@ test("nothing the owner reads in the Inbox moves when rows come in above it", as
   hub.close();
 });
 
+test("rows that come in above a long Inbox take none away at its end (B136, B141, W21)", async ({
+  page,
+}) => {
+  const projects: string[] = [];
+  const hub = await openHub(page, {
+    before: (hub) => {
+      projects.push(hub.id, hub.add("Synth", "SY"));
+      for (let n = 1; n <= 55; n++) asks(hub, projects, n);
+    },
+  });
+  await ready(page);
+  // On the newest, which comes first, since some after the open one are always drawn.
+  const order = view(page).getByLabel("Order");
+  await order.selectOption("newest");
+  await openRow(page, "Which filter for 55?");
+  await order.selectOption("stops");
+  await order.selectOption("newest");
+  await expect(inboxRows(page)).toHaveCount(50);
+  const last = inboxRows(page).filter({ hasText: "Which filter for 6?" });
+  await expect(last).toHaveCount(1);
+  asks(hub, projects, 56);
+  await expect(inboxRows(page).first()).toContainText("Which filter for 56?", soon);
+  await expect(last).toHaveCount(1);
+  await expect(inboxRows(page)).toHaveCount(51);
+  hub.close();
+});
+
 test("nothing the owner reads in a long list of issues moves, nor in the panel beside it", async ({
   page,
 }) => {

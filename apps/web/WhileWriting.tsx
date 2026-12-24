@@ -9,6 +9,7 @@ import type { Asks } from "./IssueView";
 import { Markdown } from "./Markdown";
 import { Named } from "./Said";
 import { Config } from "./Settings";
+import { Line } from "./WhatNext";
 
 /** What agents did on an issue after a revision. What the owner did, they know. */
 const byAgents = (p: Project, id: string | undefined, after: number) =>
@@ -91,7 +92,9 @@ export function WhileWriting({
     <div className="panel-news" ref={box} role="status" data-frame>
       {waits && (
         <p className="panel-waits" data-tone="wait">
-          <b>{waits.says}</b>{" "}
+          <b>
+            <Line is={waits.is} />
+          </b>{" "}
           <button type="button" className="text-link" onClick={waits.open}>
             {waits.go}
           </button>

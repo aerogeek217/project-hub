@@ -72,7 +72,7 @@ main .work>[role=alert]{top:var(--top)}
 .may-be-old{position:fixed;left:12px;bottom:128px;z-index:21;display:grid;gap:8px;width:calc(var(--menu) - 24px);padding:12px;border-radius:10px;background:#fbeeea;color:#8a2f1d;font-size:13px;line-height:1.45}
 .may-be-old:empty{display:none}
 .may-be-old p{margin:0}
-.may-be-old button{justify-self:start;min-height:34px;padding:0 12px;border-radius:7px;background:#1b6b55;color:white;font-size:13px;font-weight:600}
+.may-be-old button{justify-self:start}
 @media(max-width:899px),(max-height:619px){.may-be-old{left:12px;right:12px;bottom:calc(var(--answers,0px) + 12px);z-index:31;grid-template-columns:minmax(0,1fr) auto;align-items:center;width:auto;box-shadow:0 8px 26px #10252140}}
 @media(min-width:900px) and (max-height:619px){.may-be-old{left:calc(var(--menu) + 12px)}}
 @media(max-width:899px){

@@ -400,9 +400,6 @@ export async function changeLocation(
   }
 }
 
-/** The project as a form saw it when it opened, so its save is refused if the project changed since. */
-export const openedAt = (p: Project, revision?: number): Project =>
-  revision === undefined ? p : { ...p, revision };
 /** `requestId` names the write, so one that is sent again stays the same write (B60). */
 export async function submitWork(
   p: Project,

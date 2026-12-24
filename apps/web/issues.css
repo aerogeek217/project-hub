@@ -235,8 +235,9 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-list[data-several] tbody th{flex-basis:calc(100% - 230px)}
 .issue-list tbody td:last-child{margin-left:auto}
 .issue-one{display:flex;gap:4px;padding:12px 12px 0;overflow-x:auto}
-.issue-one button{flex:none;min-height:40px;padding:0 12px;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px;color:#16211d}
+.issue-one button{flex:none;min-height:40px;padding:0 12px;white-space:nowrap;font-variant-numeric:tabular-nums;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px;color:#16211d}
 .issue-one button[aria-pressed=true]{border-color:#1b6b55;background:#e6efea;font-weight:600;color:#16211d}
+.issue-one button[data-kept]{padding:0}
 .issue-one button span{display:inline;margin-left:4px;color:#55625c}
 .issue-board{display:block;padding:12px 12px 32px}
 .issue-column:not([data-alone]){display:none}

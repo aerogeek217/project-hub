@@ -51,7 +51,7 @@ import {
   nameOf,
   waitsForWords,
 } from "../../packages/core/triagePage";
-import { checkNext } from "../../packages/core/whatNext";
+import { checkNext, type Told } from "../../packages/core/whatNext";
 import {
   blockedBy,
   recheck,
@@ -96,7 +96,14 @@ type Props = {
 export type Asks = {
   /** Which of all it can wait for, to tell a new one. */
   id: string;
-  says: string;
+  /** It is the question that holds the issue. */
+  holds: boolean;
+  /** It is a plan of the issue itself. */
+  plan: boolean;
+  /** What it is, in the words of the Inbox (W26). */
+  is: Told;
+  /** The question itself, or what is on hold until they answer it. */
+  more: string | undefined;
   go: string;
   open: () => void;
 };
@@ -176,7 +183,7 @@ export function IssueView({
 }: Props & {
   /** Its row in triage, while it waits there. */
   entry: EntryRow | undefined;
-  /** Goes to what it asks the owner in the Inbox. Undefined when it asks nothing. */
+  /** What it asks the owner, which stands above the title. Undefined when it asks nothing. */
   asks: Asks | undefined;
   openTopic: (id: string) => void;
   topics: Topics;
@@ -208,15 +215,7 @@ export function IssueView({
   const files = item.resources || item.candidate;
   return (
     <>
-      {asks && (
-        <p className="panel-asks" data-tone="wait">
-          <b>{asks.says}</b>
-          <button type="button" className="text-link" data-nav={`asks:${id}`} onClick={asks.open}>
-            {asks.go}
-          </button>
-        </p>
-      )}
-      <Troubles {...props} />
+      <Troubles {...props} asks={asks} />
       {item.suggestion === "dismissed" && (
         <EntryStanding project={project} item={item} send={send} select={select} />
       )}
@@ -251,7 +250,7 @@ export function IssueView({
             {!planWaits(project, item, standard) && (
               <StartLine project={project} item={item} now={now} />
             )}
-            <ItemRequests project={project} item={item} now={now} />
+            <ItemRequests project={project} item={item} now={now} told={!!asks} />
           </Fold>
         )}
         {also.length > 0 && (
@@ -309,8 +308,8 @@ export function IssueView({
 /** Nobody starts on it until the owner has answered a plan, its own or one above it. */
 const planWaits = (p: Project, item: Item, standard: Standard) =>
   !item.hold && planOn(p, item, workspace(p).items, standard)?.state === "waiting";
-/** What can go wrong with it, one line each. Nothing when all is well. */
-function Troubles({ project, item, now, send, select }: Props) {
+/** What can go wrong with it, one line each, but for what it asks the owner. Nothing when all is well. */
+function Troubles({ project, item, now, send, select, asks }: Props & { asks: Asks | undefined }) {
   const prefs = useContext(Config);
   const { id } = item;
   const { items } = workspace(project);
@@ -325,9 +324,11 @@ function Troubles({ project, item, now, send, select }: Props) {
   const link = (one: string) => <ItemLink key={one} project={project} id={one} select={select} />;
   const stopped = item.hold ? undefined : ranOut(project, item, now);
   const lines: [string, ReactNode][] = [];
-  if (item.hold && awaitingDecision(item))
-    lines.push(["hold", <Said key="hold" text={heldLine(project, item) ?? ""} />]);
-  else if (item.hold)
+  if (item.hold && awaitingDecision(item)) {
+    // Said above the title, with the way to answer it.
+    if (!asks?.holds)
+      lines.push(["hold", <Said key="hold" text={heldLine(project, item) ?? ""} />]);
+  } else if (item.hold)
     lines.push([
       "hold",
       <>
@@ -403,7 +404,7 @@ function Troubles({ project, item, now, send, select }: Props) {
     ]);
   for (const words of [heldWords(project, item), ...waitsForWords(project, item)])
     if (words) lines.push([words, <Said key={words} text={words} />]);
-  const plan = planWaits(project, item, { review: prefs.review, now });
+  const plan = !asks?.plan && planWaits(project, item, { review: prefs.review, now });
   if (!lines.length && !plan) return null;
   return (
     <div className="panel-troubles">

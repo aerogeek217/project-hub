@@ -181,14 +181,15 @@ test("one agent's page says what it is, what it works on with its reports, and w
 }) => {
   await openAgents(page);
   await openAgent(page, "Builder");
-  await expect(pane(page).locator(".agents-head")).toContainText("Waiting for you for 5 minutes");
+  // What waits is said once, as the Inbox says it (W26).
+  await expect(pane(page).locator(".agents-head")).toContainText(
+    "A question from Builder. Waiting for you for 5 minutes",
+  );
   const facts = pane(page).locator(".agents-facts > div");
   await expect(facts).toHaveText([
     "ModelOpus 5.6",
     "Coordinated byPlanner",
     "Project Pocket Synth",
-    // As the Inbox says it (W26).
-    "Waiting forA question from Builder.",
   ]);
   await expect(facts.first()).toHaveAttribute("title", "Builder says so itself");
   await expect(pane(page).locator("h3")).toHaveText(["Working on", "Comes next", "Finished today"]);
@@ -610,7 +611,7 @@ test("a program's session that no agent covers is a row of its own (H27)", async
   await openAgent(page, "Sketch");
   await expect(pane(page)).toContainText("Hub can't tell which agent this is.");
   await expect(pane(page).locator(".agents-facts")).toContainText(
-    "Waiting forYour permission: “Run the tests?”",
+    "Asks forYour permission: “Run the tests?”",
   );
   await pane(page).getByRole("button", { name: "Answer now" }).click();
   await expect(inboxTitle(page)).toHaveText("Sketch");
@@ -1011,7 +1012,7 @@ test("a program that asks for an agent is one row with it, and what it asks stan
   await expect(count(page)).toHaveText("6 agents, 4 stuck");
   await openAgent(page, "Tester");
   const facts = pane(page).locator(".agents-facts");
-  await expect(facts).toContainText("Waiting forYour permission: “Delete the old build?”");
+  await expect(facts).toContainText("Asks forYour permission: “Delete the old build?”");
   // The way to answer is there whatever projects are chosen.
   await choose(page, "Pocket Synth");
   await expect(title(page)).toHaveText("Tester");
