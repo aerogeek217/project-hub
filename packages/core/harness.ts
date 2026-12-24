@@ -177,6 +177,10 @@ export function duration(ms: number) {
 }
 
 export type Presence = { text: string; needsYou: boolean };
+/** What a session of a program waits for: "your permission", or only "you" where it doesn't say. */
+export const wantsWords = (reason: HarnessSession["waitingReason"]) =>
+  reason === "permission" ? "your permission" : reason === "question" ? "your answer" : "you";
+
 /**
  * How a session reads. Needs you only when the source reports it; for a
  * source that cannot report every wait, quiet time instead of a guessed wait.
@@ -188,7 +192,7 @@ export function presence(
 ): Presence {
   if (s.status === "needs-you")
     return {
-      text: s.waitingReason ? `Waiting for you: ${s.waitingReason}` : "Waiting for you",
+      text: `Waiting for ${wantsWords(s.waitingReason)}`,
       needsYou: true,
     };
   const since = s.statusSince ?? s.startedAt;

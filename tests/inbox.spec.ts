@@ -251,6 +251,7 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await shot(page, "question");
   await press(page, "Answer");
   await expect(title(page)).toHaveText("Sweep agent");
+  await expect(pane(page)).toContainText(/Waiting for\s*your permission/);
   await expect(row(page, "Which filter")).toHaveCount(0);
   await expect(waits(page)).toHaveText("14 waiting for you");
   await answers(page).getByRole("button", { name: "Undo" }).click();
