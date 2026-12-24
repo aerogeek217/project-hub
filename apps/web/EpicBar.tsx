@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronLeft, X } from "lucide-react";
-import { type ReactNode, useContext, useId, useState } from "react";
+import { type ReactNode, type Ref, useContext, useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import { type Change, fitsOf, leftWords } from "../../packages/core/issueChanges";
@@ -62,7 +62,12 @@ export function EpicBar({
         ...people(p).map(
           (who): Choice => ({
             id: personId(who),
-            name: <bdi>{who.name}</bdi>,
+            name: (
+              <span>
+                <bdi>{who.name}</bdi>
+                {who.kind === "Agent" && " (agent)"}
+              </span>
+            ),
             change: { to: "who", who },
           }),
         ),
@@ -122,6 +127,7 @@ function BarMenu({
   name,
   wide,
   close,
+  list,
   children,
 }: {
   name: string;
@@ -129,6 +135,7 @@ function BarMenu({
   wide?: boolean;
   /** Its button was pressed. */
   close?: () => void;
+  list?: Ref<HTMLUListElement>;
   children: (pick: (run: () => void) => void) => ReactNode;
 }) {
   const { open, setOpen, box, toggle, pick } = usePopup();
@@ -147,7 +154,7 @@ function BarMenu({
       >
         {name} <ChevronDown size={14} aria-hidden="true" />
       </button>
-      <ul id={id} className="popup" hidden={!open}>
+      <ul id={id} ref={list} className="popup" hidden={!open}>
         {open && children(pick)}
       </ul>
     </div>
@@ -164,9 +171,25 @@ function MoreOf({
   draw: (choice: Choice, pick: (run: () => void) => void) => ReactNode;
 }) {
   const [inside, go] = useState<string>();
+  const list = useRef<HTMLUListElement>(null);
+  const was = useRef<string>(undefined);
+  // What was pressed is gone with its list, so the focus goes to where that leads.
+  useEffect(() => {
+    if (inside === was.current) return;
+    const to = inside ? ".bar-back" : `[data-group="${was.current}"]`;
+    was.current = inside;
+    list.current?.querySelector<HTMLElement>(to)?.focus();
+  }, [inside]);
   const group = groups.find(({ id }) => id === inside);
   return (
-    <BarMenu name="More" close={() => go(undefined)}>
+    <BarMenu
+      name="More"
+      list={list}
+      close={() => {
+        was.current = undefined;
+        go(undefined);
+      }}
+    >
       {(pick) =>
         group ? (
           <>
@@ -181,7 +204,7 @@ function MoreOf({
           <>
             {groups.map(({ id, name }) => (
               <li key={id} data-narrow>
-                <button type="button" onClick={() => go(id)}>
+                <button type="button" data-group={id} onClick={() => go(id)}>
                   {name}…
                 </button>
               </li>

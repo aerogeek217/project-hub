@@ -717,6 +717,11 @@ test("on a phone the bar has Status and More, and covers nothing (B152)", async 
   await expect(more.getByRole("button")).toHaveText([
     ...["Priority…", "Give to…", "Move to epic…", "Put on hold…", "Keep for later", "Won't do"],
   ]);
+  // By key as well, there and back.
+  await button(more, "Priority…").press("Enter");
+  await expect(button(more, "Priority")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(button(more, "Priority…")).toBeFocused();
   await button(more, "Priority…").click();
   await page.screenshot({ path: "test-results/epic-ticked-more-390.png" });
   await button(more, "Low").click();
