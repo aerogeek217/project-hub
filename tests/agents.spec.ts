@@ -347,10 +347,13 @@ test("the page stays as it is while the owner is in it, and is current again onc
   hub.pad.asks(hub.ids.layer, "Planner", 0, "Which keys?");
   hub.changed();
   await expect(newer(page)).toBeVisible(soon);
-  await expect(groups(page)).toHaveText(["Stuck (4)", "Working (2)", "Idle (1)"]);
-  await leave(page);
   await expect(groups(page)).toHaveText(["Stuck (5)", "Working (1)", "Idle (1)"]);
+  const planner = agent(page, /^Planner/);
+  await expect(planner).toContainText("Waiting for you");
+  const there = (await planner.boundingBox())?.y ?? 0;
+  await leave(page);
   await expect(newer(page)).toBeHidden();
+  expect((await planner.boundingBox())?.y).toBeLessThan(there);
   await expect(title(page)).toHaveText("Tester");
 
   // Back in it, a minute without a move is as good as leaving.
@@ -358,9 +361,8 @@ test("the page stays as it is while the owner is in it, and is current again onc
   hub.notes.asks(hub.ids.draft, "Lead", 0, "Since when?");
   hub.changed();
   await expect(newer(page)).toBeVisible(soon);
-  await expect(groups(page).first()).toHaveText("Stuck (5)");
-  await page.clock.runFor(61_000);
   await expect(groups(page).first()).toHaveText("Stuck (6)");
+  await page.clock.runFor(61_000);
   await expect(newer(page)).toBeHidden();
 });
 

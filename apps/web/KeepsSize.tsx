@@ -28,18 +28,24 @@ export class KeepsSize extends Component<{
   on: boolean;
   turn: unknown;
 }> {
-  /** What the owner opens themselves needs its room, and is theirs to move what is below. */
-  private readonly opened = ({ target }: Event) => {
+  /** What the owner pressed something in, until what comes of it is on the page. */
+  private readonly pressed = new Set<HTMLElement>();
+  /** What they open or close themselves takes the room it needs, and may move what is below. */
+  private readonly press = ({ target }: Event) => {
     if (!(target instanceof Element) || !this.props.box.current?.contains(target)) return;
-    if (!target.closest("summary,[aria-expanded],[data-more]")) return;
-    let one = target.closest<HTMLElement>("[data-kept]");
-    for (; one; one = one.parentElement?.closest<HTMLElement>("[data-kept]") ?? null) free(one);
+    const opens = !!target.closest("summary,[aria-expanded],[data-more]");
+    let one = target.closest<HTMLElement>("[data-keeps]");
+    for (; one; one = one.parentElement?.closest<HTMLElement>("[data-keeps]") ?? null) {
+      if (opens) free(one);
+      if (one.dataset.kept === undefined) this.pressed.add(one);
+    }
+    setTimeout(() => this.pressed.clear());
   };
   override componentDidMount() {
-    document.addEventListener("click", this.opened, true);
+    document.addEventListener("click", this.press, true);
   }
   override componentWillUnmount() {
-    document.removeEventListener("click", this.opened, true);
+    document.removeEventListener("click", this.press, true);
   }
   /** What is in sight, or near: what is further away isn't laid out, and has no size to keep. */
   private all() {
@@ -68,7 +74,7 @@ export class KeepsSize extends Component<{
     if (!had || !page || differ(sizeOf(page).width, had.page)) return;
     // All of them are measured before any is changed, so the page is laid out only once for it.
     const now = all.flatMap((one) => {
-      const was = had.sizes.get(one);
+      const was = this.pressed.has(one) ? undefined : had.sizes.get(one);
       return was ? [{ one, was, is: sizeOf(one) }] : [];
     });
     for (const { one, was, is } of now) {
