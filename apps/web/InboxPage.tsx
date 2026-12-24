@@ -66,7 +66,6 @@ import {
   ApproveOpen,
   DecideOpen,
   HandoffOpen,
-  MessageOpen,
   NoteOpen,
   noteOf,
   PlanOpen,
@@ -77,6 +76,7 @@ import {
   SessionOpen,
   VerifyOpen,
 } from "./InboxPanes";
+import { MessageOpen } from "./MessageOpen";
 import { OwnerOpened } from "./Pulls";
 import { alone, CopyText, EndedPane, KeptNote, keptOf, Section } from "./Requests";
 import { useSendAny } from "./Requirements";
@@ -96,8 +96,10 @@ import {
 } from "./Triage";
 import { age, ago } from "./time";
 import { useInSight } from "./useInSight";
+import { useKeepsPlace } from "./useKeepsPlace";
 import { useNarrow } from "./useNarrow";
 import { useNow } from "./useNow";
+import type { Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
 import { WhatItIs, whatId } from "./WhatNext";
 import { WholeCheck } from "./WholeCheck";
@@ -128,6 +130,8 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
   /** Opens a requirement, or its form: for it, or for the change an agent proposes to it. */
   openRequirement: (p: Project, requirement: string, write?: { change?: true }) => void;
   openDiscussion: (projectId: string, discussion: string, message?: string) => void;
+  /** What was said in every project, for a message that is open. */
+  topics: Topics;
   openSessions: () => void;
   openAgents: () => void;
   newProject: () => void;
@@ -201,6 +205,7 @@ export function InboxPage({
   drops,
   sessions,
   discussions,
+  topics,
   left,
   standard,
   inbox,
@@ -1057,6 +1062,7 @@ export function InboxPage({
         return (
           <MessageOpen
             waiting={opens.waiting}
+            topics={topics}
             now={now}
             open={() => openDiscussion(projectId, discussion, message)}
             stays={(text) => {
@@ -1294,6 +1300,7 @@ function Pane({
   const [more, setMore] = useState<HTMLElement | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   useInSight(scroll);
+  useKeepsPlace(scroll, nav);
   // The bar of saved answers stands above this one, however high it is.
   useLayoutEffect(() => {
     const { current } = scroll;

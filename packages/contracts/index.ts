@@ -105,11 +105,13 @@ export type Had = z.infer<typeof had>;
 /**
  * The catalog for a window that has some of it already: only the projects that changed, each with
  * the entries it doesn't have yet. `order` names all there are, in their order. Without it, these
- * are all of them and whole. `more` says that others changed as well and didn't fit in one answer.
+ * are all of them and whole. `more` says that others changed as well and didn't fit in one answer,
+ * and `unread` names those that Hub can't read, which are left out.
  */
 export const catalogNews = snapshot.extend({
   order: z.string().array().optional(),
   more: z.literal(true).optional(),
+  unread: z.strictObject({ id: z.string(), title: z.string() }).array().optional(),
 });
 export type CatalogNews = z.infer<typeof catalogNews>;
 export const result = z.discriminatedUnion("ok", [

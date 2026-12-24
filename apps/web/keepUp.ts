@@ -29,8 +29,14 @@ export function onNews(run: () => void) {
 
 type Read = (heard: () => void) => Promise<() => void>;
 const [least, most] = [100, 1000];
+/** For what a page shows beside the projects: a few reads a second, however much is written. */
+export const besideMs = 250;
 /** After a read that failed, before Hub tries again by itself. */
 const retryMs = 2000;
+/** A project that couldn't be read, and whether it shows as it was. */
+export type Unread = { title: string; shows: boolean };
+/** How often Hub tries to read a project again that it couldn't read. */
+const unreadMs = 5000;
 /** What shows is said to be old after so many seconds without an answer. */
 export const silentFor = 10;
 export type Kept = {
@@ -62,6 +68,8 @@ export class CatchUp {
       /** Reads everything, and gives back what shows it. `heard` says that a part of it came. */
       read: Read;
       tell: (kept: Kept) => void;
+      /** The shortest rest after a read. */
+      rest?: number;
     },
   ) {
     this.watch = setInterval(() => {
@@ -124,7 +132,7 @@ export class CatchUp {
       this.silent = 0;
     }
     this.tell();
-    const took = Math.min(most, Math.max(least, Date.now() - at));
+    const took = Math.min(most, Math.max(this.desk.rest ?? least, Date.now() - at));
     this.rest = setTimeout(
       () => {
         this.rest = undefined;
@@ -143,16 +151,21 @@ export class CatchUp {
 export function useKeepUp(
   read: Read,
   { saved, at, asked }: { saved: number; at: number | null; asked: number | null },
+  unreadNow: () => Unread[],
 ) {
   const [kept, tell] = useState<Kept>({ failed: false });
+  const [unread, setUnread] = useState<Unread[]>([]);
   const latest = useRef(read);
   latest.current = read;
   const catchUp = useRef<CatchUp>(undefined);
   useEffect(() => {
     const one = new CatchUp({
       read: (heard) => latest.current(heard),
-      tell: (next) =>
-        tell((had) => (had.failed === next.failed && had.old === next.old ? had : next)),
+      tell: (next) => {
+        tell((had) => (had.failed === next.failed && had.old === next.old ? had : next));
+        const now = unreadNow();
+        setUnread((had) => (JSON.stringify(had) === JSON.stringify(now) ? had : now));
+      },
     });
     catchUp.current = one;
     one.look();
@@ -173,5 +186,11 @@ export function useKeepUp(
     const timer = setInterval(() => catchUp.current?.look(), retryMs);
     return () => clearInterval(timer);
   }, [asked]);
-  return { ...kept, again: useCallback(async () => catchUp.current?.again(), []) };
+  const some = unread.length > 0;
+  useEffect(() => {
+    if (!some) return;
+    const timer = setInterval(() => catchUp.current?.look(), unreadMs);
+    return () => clearInterval(timer);
+  }, [some]);
+  return { ...kept, unread, again: useCallback(async () => catchUp.current?.again(), []) };
 }

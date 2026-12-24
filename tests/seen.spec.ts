@@ -1,11 +1,14 @@
 import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
-import { fold, goTo, issue, issueRow, ready } from "./fixtures/nav";
+import { openRow, pane, rows } from "./fixtures/inbox";
+import { openTopic, replyText, says, start, topic as topicPane } from "./fixtures/messages";
+import { fold, goTo, issue, issueRow, ready, status } from "./fixtures/nav";
 
 /* The owner never answers something they haven't seen (B141, W21). */
 
 type Hub = Awaited<ReturnType<typeof openHub>>;
 const soon = { timeout: 3000 };
+const toOwner = { to: { kind: "Owner" } };
 const revision = (hub: Hub) => hub.list().projects[0]?.revision;
 /** The last thing written to an issue. */
 function last(hub: Hub, id: string) {
@@ -124,5 +127,174 @@ test("an idea in the panel that an agent writes about is read before it is answe
   await expect(idea).toContainText(why);
   await drop.click();
   await expect.poll(() => last(hub, id).type, { timeout: 8000 }).toBe("triage");
+  hub.close();
+});
+
+test("a message that is open in the Inbox shows what the agent adds, and an answer waits for it", async ({
+  page,
+}) => {
+  let topic = "";
+  const hub = await openHub(page, {
+    size: { width: 1280, height: 640 },
+    before: (hub) => {
+      topic = hub.agent("App", "discuss", start("Which bus?", "CAN or ARINC?", toOwner)).discussion;
+      for (let n = 1; n < 9; n++) hub.agent("Nav", "discuss", says(topic, `Thought ${n}\nMore`));
+    },
+  });
+  const adds = (body: string) => hub.agent("App", "discuss", says(topic, body));
+  const stored = () => {
+    const read = hub.discuss({ type: "read", projectId: hub.id });
+    const entries = read.ok ? (read.discussions[0] ?? []) : [];
+    return entries.flatMap((e) => (e.type === "reply" && e.by.kind === "Owner" ? [e] : []));
+  };
+  await ready(page);
+  await openRow(page, "Which bus?");
+  const words = pane(page).getByText("CAN or ARINC?");
+  const send = pane(page).getByRole("button", { name: "Reply", exact: true });
+  const before = await restOn(words);
+  await pane(page).getByRole("textbox").fill("CAN");
+  const at = await send.boundingBox();
+  if (!at) throw Error("No button");
+
+  adds("Forget CAN, the chip is gone. RS-485 or ARINC?");
+  const said = pane(page).getByText("the chip is gone");
+  await expect(said).toBeAttached(soon);
+  const line = pane(page).getByRole("status").filter({ hasText: "wrote more" });
+  await expect(line).toHaveText("App wrote more while you were writing. Show it");
+  // What they read and what they are about to press stay where they are.
+  await stands(words, before);
+  await stands(send, at);
+  await expect(said).not.toBeInViewport();
+
+  // A double press is one, so it doesn't send what the first one held back.
+  await send.dblclick();
+  await expect(pane(page).getByRole("alert")).toHaveText(
+    "App wrote more while you were writing, so your reply isn't sent yet. Read it, then press Reply again.",
+  );
+  await expect(said).toBeInViewport();
+  await stands(send, at);
+  expect(stored()).toEqual([]);
+  await expect(pane(page).getByRole("textbox")).toHaveValue("CAN");
+  await pane(page).getByRole("textbox").fill("RS-485");
+  await send.click();
+  await expect.poll(stored).toMatchObject([{ body: "RS-485", answer: true }]);
+  await expect(rows(page).filter({ hasText: "Which bus?" })).toHaveCount(0);
+  hub.close();
+});
+
+test("an answer in the Inbox to what an agent added this moment is held back as well", async ({
+  page,
+}) => {
+  let topic = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      topic = hub.agent("App", "discuss", start("Which bus?", "CAN or ARINC?", toOwner)).discussion;
+    },
+  });
+  await ready(page);
+  await openRow(page, "Which bus?");
+  await pane(page).getByRole("textbox").fill("CAN");
+  // The window can't read it before the owner presses, so only the store knows.
+  let go = () => {};
+  hub.held.read = new Promise<void>((done) => {
+    go = done;
+  });
+  hub.agent("App", "discuss", says(topic, "Forget CAN"));
+  const send = pane(page).getByRole("button", { name: "Reply", exact: true });
+  await send.click();
+  await page.waitForTimeout(300);
+  go();
+  await expect(pane(page).getByRole("alert")).toContainText("App wrote more while you were");
+  await expect(pane(page)).toContainText("Forget CAN");
+  const count = () => {
+    const read = hub.discuss({ type: "read", projectId: hub.id });
+    return read.ok ? read.discussions[0]?.length : 0;
+  };
+  expect(count()).toBe(2);
+  await send.click();
+  await expect.poll(count).toBe(3);
+  hub.close();
+});
+
+test("in Messages a reply waits for what came while it was written, and one more press sends it", async ({
+  page,
+}) => {
+  let topic = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      topic = hub.agent("App", "discuss", start("Which bus?", "CAN or ARINC?", toOwner)).discussion;
+    },
+  });
+  await ready(page);
+  await openTopic(page, "Which bus?");
+  const talk = topicPane(page);
+  await replyText(page).fill("CAN");
+  hub.agent("App", "discuss", says(topic, "Forget CAN, the chip is gone"));
+  await expect(talk).toContainText("App wrote more while you were writing. Show it", soon);
+  const send = talk.getByRole("button", { name: "Reply", exact: true });
+  const count = () => {
+    const read = hub.discuss({ type: "read", projectId: hub.id });
+    return read.ok ? read.discussions[0]?.length : 0;
+  };
+  await send.click();
+  await expect(talk.getByRole("alert")).toContainText("so your reply isn't sent yet");
+  await expect(talk.getByText("the chip is gone")).toBeInViewport();
+  expect(count()).toBe(2);
+  await send.click();
+  await expect.poll(count).toBe(3);
+
+  // Once they have asked to see it, there is nothing left to wait for.
+  await replyText(page).fill("ARINC then");
+  hub.agent("App", "discuss", says(topic, "Fine with me"));
+  await talk.getByRole("button", { name: "Show it" }).click();
+  await expect(talk).not.toContainText("while you were writing");
+  await send.click();
+  await expect.poll(count).toBe(5);
+  hub.close();
+});
+
+test("the search keeps its mark on the same issue, and each row in its place", async ({ page }) => {
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      for (let n = 1; n <= 4; n++) hub.issue(`Part ${n}`);
+    },
+  });
+  await ready(page);
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog", { name: "Search" });
+  await search.getByRole("combobox").fill("part");
+  const marked = search.locator('[aria-selected="true"]');
+  await page.keyboard.press("ArrowDown");
+  await expect(marked).toContainText(/RA-\d Part \d/);
+  const mine = (await marked.locator("span").innerText()).trim();
+  const all = search.getByRole("option");
+  const before = await all.allInnerTexts();
+  hub.report("Part zero");
+  hub.issue("Part 0");
+  await expect(all.filter({ hasText: "Part 0" })).toBeVisible(soon);
+  await expect(marked).toContainText(mine);
+  // What came is below what was there.
+  expect((await all.allInnerTexts()).slice(0, before.length)).toEqual(before);
+  await page.keyboard.press("Enter");
+  await expect(issue(page).getByRole("heading", { level: 2 })).toContainText(mine.slice(5));
+  hub.close();
+});
+
+test("what an agent asks shows in the panel without moving what the pointer is on", async ({
+  page,
+}) => {
+  const { hub, id } = await oneIssue(page, () => {});
+  await openIssue(page);
+  const box = await restOn(status(page));
+  hub.agent("Scout", "decide", {
+    ...{ id, expectedRevision: revision(hub), question: "Which filter?", default: "Low" },
+    options: [{ title: "Low" }, { title: "Band" }],
+  });
+  await expect(issue(page)).toContainText("A question from Scout", soon);
+  await stands(status(page), box);
+  // A moment later too, once everything that belongs to it is drawn.
+  await page.waitForTimeout(1000);
+  await stands(status(page), box);
   hub.close();
 });

@@ -1,7 +1,6 @@
 import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { DroppedNote } from "../../packages/contracts/context";
-import { type DiscussionsWaiting, discussionLimits } from "../../packages/contracts/discussions";
 import type { PendingRequest } from "../../packages/contracts/inbox";
 import { display } from "../../packages/contracts/preferences";
 import { textLimits } from "../../packages/contracts/requests";
@@ -23,13 +22,6 @@ import {
   sentBy,
 } from "../../packages/core/checks";
 import type { LeftWhy } from "../../packages/core/coordinatorPage";
-import {
-  type Discussion,
-  type Message,
-  readDiscussion,
-  seenFrom,
-  sharedWith,
-} from "../../packages/core/discussions";
 import { holdWords } from "../../packages/core/focus";
 import { type SessionRow, wantsWords } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
@@ -57,14 +49,12 @@ import type { Sends } from "../../packages/core/sends";
 import { nameOf, type ProposalRow } from "../../packages/core/triagePage";
 import {
   allowNext,
-  asksIn,
   backNext,
   checkNext,
   decideNext,
   handoffNext,
   noteNext,
   proposalNext,
-  replyNext,
   reviewerNext,
   revisitNext,
   sessionNext,
@@ -77,8 +67,7 @@ import { useAnswerDesk } from "./Answers";
 import { type Asked, AskFirst, askedWords, canAsk } from "./AskFirst";
 import { NewMark, StopLine, useAsRead } from "./asRead";
 import { AlsoShown, CheckShown, Lead } from "./CheckShown";
-import { discuss } from "./catalog";
-import { refusals, text, useKept, WriteForm } from "./DiscussionForm";
+import { useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Markdown } from "./Markdown";
 import { Pictures } from "./Pictures";
@@ -107,7 +96,6 @@ import { Differences, tellFailed } from "./Requirements";
 import { Named, Said } from "./Said";
 import { SentBack } from "./SentBack";
 import { Config } from "./Settings";
-import { agoFrom } from "./time";
 import { Checked } from "./Waiting";
 import { NextStep, whatId } from "./WhatNext";
 
@@ -120,13 +108,13 @@ import { NextStep, whatId } from "./WhatNext";
 /** How much of an option's case shows before Show all. */
 const caseShown = [220, 5] as const;
 
-const Title = ({ children }: { children: ReactNode }) => (
+export const Title = ({ children }: { children: ReactNode }) => (
   <h2 tabIndex={-1} aria-describedby={whatId}>
     {children}
   </h2>
 );
 /** Something someone else named, in its own direction. */
-const Name = ({ text }: { text: string }) => (
+export const Name = ({ text }: { text: string }) => (
   <bdi>
     <KeyText text={text} />
   </bdi>
@@ -760,7 +748,7 @@ function WaitOpen({
 }
 
 /** Whether the pane still shows, for what comes of an answer once the owner has gone on. */
-function useIsHere() {
+export function useIsHere() {
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -1146,206 +1134,6 @@ export function SessionOpen({ row, openSessions }: { row: SessionRow; openSessio
     </>
   );
 }
-
-type Waiting = DiscussionsWaiting[number];
-/** The discussion a message is in: undefined while it is read, null when it can't be. */
-function useThread({ projectId, discussion, event }: Waiting) {
-  const [thread, setThread] = useState<Discussion | null>();
-  const read = async () => {
-    const result = await discuss({ type: "read", projectId });
-    if (!result.ok) return setThread((had) => had ?? null);
-    const { discussions, shared = [] } = result;
-    // As its own page has it: one of another project shows only what is shared with this one.
-    const own = discussions.find(([first]) => first?.id === discussion);
-    const other = shared.find(({ entries: [first] }) => first?.id === discussion)?.entries;
-    const entries = own ?? other;
-    const seat = { project: own ? null : projectId, name: null };
-    setThread((entries && seenFrom(readDiscussion(entries), seat)) ?? null);
-  };
-  useEffect(() => {
-    let live = true;
-    read().catch(() => live && setThread((had) => had ?? null));
-    return () => {
-      live = false;
-    };
-  }, [projectId, discussion, event]);
-  const revision = thread?.revision;
-  // The owner has seen it once it is on a screen they are at.
-  useEffect(() => {
-    if (!revision || !window.portfolio?.discuss) return;
-    const seen = () => {
-      if (document.visibilityState === "visible" && document.hasFocus())
-        void discuss({ type: "seen", projectId, discussion, revision }).catch(() => {});
-    };
-    seen();
-    window.addEventListener("focus", seen);
-    return () => window.removeEventListener("focus", seen);
-  }, [projectId, discussion, revision]);
-  return [thread, read] as const;
-}
-/** What an agent asked the owner or answered them, with what was said since and a reply. */
-export function MessageOpen({
-  waiting,
-  now,
-  open,
-  done,
-  stays,
-}: {
-  waiting: Waiting;
-  now: number;
-  /** To the discussion on its own page. */
-  open: () => void;
-  /** It was answered. */
-  done: (text: string) => void;
-  /** It was sent and answered nothing, so this stays in the list. */
-  stays: (text: string) => void;
-}) {
-  const answersDesk = useAnswerDesk();
-  const here = useIsHere();
-  const { projectId, discussion: id, message, event, who } = waiting;
-  const [thread, read] = useThread(waiting);
-  const asks = asksIn(event);
-  const [answers, setAnswers] = useKept(`message:${event}:answers`, true);
-  const [error, setError] = useState("");
-  // A reply that others can read is written where Hub says who they are.
-  const wide = !!thread && (sharedWith(thread).length > 0 || !!thread.guest);
-  const at = thread?.messages.findIndex((m) => m.id === message) ?? -1;
-  const said = (m: Message) => (
-    <li key={m.id} data-own={m.by.kind === "Owner" || undefined}>
-      <small>
-        <bdi>{m.by.kind === "Owner" ? "You" : m.by.name}</bdi>, {agoFrom(Date.parse(m.at), now)}
-      </small>
-      <PlainText text={m.body} />
-    </li>
-  );
-  const write = async (requestId: string, action: Reply) => {
-    const result = await discuss({
-      type: "write",
-      command: { requestId, projectId, discussion: id, action },
-    });
-    void read().catch(() => {});
-    if (result.ok) return undefined;
-    const why = result.why ?? refusals[result.reason] ?? refusals.storage;
-    // The pane is gone with what it would say.
-    if (!here.current) answersDesk.tell({ about: waiting.subject, text: why, projectId });
-    return { reason: result.reason, why };
-  };
-  const messages = thread?.messages ?? [];
-  const earlier = messages.slice(0, Math.max(at, 0));
-  const button = (
-    <button type="button" className="soft" onClick={open}>
-      Open the topic
-    </button>
-  );
-  return (
-    <>
-      <Title>
-        <Name text={waiting.subject} />
-      </Title>
-      {!thread && (
-        <>
-          <PlainText text={waiting.line} />
-          <p className="ip-dim" role="status">
-            {thread === null
-              ? "Hub couldn't load the whole topic. Open it to try again."
-              : "Loading the messages…"}
-          </p>
-        </>
-      )}
-      {earlier.length > 0 && (
-        <details className="ip-earlier">
-          <summary>
-            {earlier.length} earlier {earlier.length === 1 ? "message" : "messages"}
-          </summary>
-          <ol className="ip-messages">{earlier.map(said)}</ol>
-        </details>
-      )}
-      {thread && (
-        <ol className="ip-messages" aria-label="Messages">
-          {messages.slice(Math.max(at, 0)).map(said)}
-        </ol>
-      )}
-      <InBar>
-        {!thread || wide ? (
-          <div className="req-form">
-            {wide && (
-              <p className="hint">Other projects can read this topic too, so open it to reply.</p>
-            )}
-            <div className="actions">{button}</div>
-          </div>
-        ) : (
-          <>
-            <WriteForm
-              label="Reply"
-              button="Reply"
-              draft={replyTo(event)}
-              save={async (data, requestId) => {
-                const refused = await write(requestId, {
-                  type: "reply",
-                  body: text(data, "body"),
-                  to: message === id ? null : message,
-                  ...(asks && answers ? { answer: true } : {}),
-                });
-                if (refused) return refused;
-                if (asks && !answers)
-                  stays(`You replied to ${who}. The question is still waiting for your answer.`);
-                else done(`You replied to ${who}.`);
-                return undefined;
-              }}
-            >
-              <label className="req-field">
-                <span>
-                  Reply to <bdi>{who}</bdi>
-                </span>
-                <textarea
-                  data-answer
-                  name="body"
-                  rows={2}
-                  required
-                  maxLength={discussionLimits.body}
-                />
-              </label>
-              <NextStep next={replyNext(waiting)} />
-              {asks && (
-                <label className="ip-check">
-                  <input
-                    type="checkbox"
-                    checked={answers}
-                    onChange={(e) => setAnswers(e.target.checked)}
-                  />
-                  This answers the question
-                </label>
-              )}
-            </WriteForm>
-            <div className="actions ip-beside">
-              {!asks && (
-                <button
-                  type="button"
-                  className="soft"
-                  data-refuse="focus"
-                  onClick={firstClick(
-                    () =>
-                      void write(crypto.randomUUID(), { type: "acknowledge", message }).then(
-                        (refused) =>
-                          refused
-                            ? setError(refused.why)
-                            : done(`You've seen ${quoted(waiting.subject)}.`),
-                      ),
-                  )}
-                >
-                  Mark as seen
-                </button>
-              )}
-              {button}
-            </div>
-            {error && <p role="alert">{error}</p>}
-          </>
-        )}
-      </InBar>
-    </>
-  );
-}
-type Reply = Extract<Parameters<typeof discuss>[0], { type: "write" }>["command"]["action"];
 
 /** A note that someone left in the folder of notes. */
 export function NoteOpen({

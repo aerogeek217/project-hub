@@ -1,53 +1,30 @@
-import { useEffect, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import {
-  type Discussion,
-  linkedTo,
-  readDiscussion,
-  seenFrom,
-} from "../../packages/core/discussions";
-import { standsWords } from "../../packages/core/topics";
-import { demo, discuss } from "./catalog";
+import { standsWords, topicsAbout } from "../../packages/core/topics";
+import { demo } from "./catalog";
 import { Fold } from "./Fold";
+import type { Topics } from "./useTopics";
 
-/** The topics in Messages that an issue is linked to, in its panel (PH-12). */
+/** The topics in Messages that an issue is linked to, in its panel (PH-12), as they are now (B141). */
 export function ItemTopics({
-  project: { id, revision },
+  project: { id },
   item,
+  topics: { talks, failed },
   open,
 }: {
   project: Project;
   item: string;
+  topics: Topics;
   open: (topic: string) => void;
 }) {
-  const [about, show] = useState<Discussion[] | null>();
-  // A topic that is linked moves the project on, and then it is read again.
-  useEffect(() => {
-    let live = true;
-    void discuss({ type: "read", projectId: id }).then((result) => {
-      if (!live) return;
-      if (!result.ok) return show((had) => had ?? null);
-      const guest = { project: id, name: null };
-      const all = [
-        ...result.discussions.map(readDiscussion),
-        ...(result.shared ?? []).flatMap(
-          ({ entries }) => seenFrom(readDiscussion(entries), guest) ?? [],
-        ),
-      ];
-      show(linkedTo(all, item));
-    });
-    return () => {
-      live = false;
-    };
-  }, [id, revision, item]);
   if (!demo && !window.portfolio?.discuss) return null;
-  if (about === null)
+  if (failed && !talks?.has(id))
     return (
       <p className="quiet">
-        Hub couldn't check whether Messages has something about this. Close this and open it again.
+        Hub couldn't check whether Messages has something about this. Open Messages to try again.
       </p>
     );
-  if (!about?.length) return null;
+  const about = topicsAbout(talks ?? new Map(), id, item);
+  if (!about.length) return null;
   return (
     <Fold name="Messages" note={about.length === 1 ? "1 topic" : `${about.length} topics`}>
       <ul className="item-topics" aria-label="Topics about this">

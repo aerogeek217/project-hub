@@ -109,7 +109,7 @@ export async function hub() {
     },
     /** The projects whose discussions the window has read, in order. */
     reads: [] as string[],
-    changes: () => ({ changes, changedIn: { ...changedIn } }),
+    changes: () => ({ changes, changedIn: { ...changedIn }, talks: store.talks() }),
     agent,
     /** An idea an agent brings. Nobody has sorted it while no agent with full access is there. */
     idea: (title: string, projectId = id) =>

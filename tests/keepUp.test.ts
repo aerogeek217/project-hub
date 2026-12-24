@@ -7,6 +7,7 @@ import { newsEveryMs, newsTo } from "../apps/desktop/news";
 import { workflowStore } from "../apps/desktop/workflow";
 import { CatchUp, type Kept, silentFor } from "../apps/web/keepUp";
 import { catalogNews, changedEvent, type Project } from "../packages/contracts";
+import { waitingForOwner } from "../packages/core/discussionDesk";
 import { joined, listSince, revisionsOf } from "../packages/core/since";
 import { openCatalog } from "../packages/sqlite";
 
@@ -79,8 +80,7 @@ describe("what is read", () => {
     for (const id of [radio, synth])
       for (let n = 0; n < 60; n++) store.work(issue(store, id, `Part ${n}`), "desktop-owner");
     /** An answer that has room for 50 entries, and says what else there is. */
-    const answer = (had: Project[]) =>
-      catalogNews.parse({ version: 2, ...store.since(revisionsOf(had), 50) });
+    const answer = (had: Project[]) => catalogNews.parse(listSince(store, revisionsOf(had), 50));
     const first = answer([]);
     expect(first.more).toBe(true);
     const some = joined(first, []) ?? [];
@@ -94,6 +94,104 @@ describe("what is read", () => {
     expect(joined(rest, some)).toEqual(all(store));
     expect(joined(rest, some)?.[0]).toBe(some[0]);
     store.close();
+  });
+
+  test("one project that can't be read is named, and the others go on", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hub-unread-"));
+    const path = join(dir, "catalog.sqlite");
+    const store = await openCatalog(path);
+    const [air, radio] = [made(store, "Air data", "AD"), made(store, "Radio", "RA")];
+    const had = all(store);
+    // As a newer Hub would write it, which this one doesn't know.
+    const other = new DatabaseSync(path);
+    const entry = JSON.stringify({ revision: 2, newer: true });
+    other.prepare("INSERT INTO history VALUES(?,2,?,NULL,NULL)").run(air, entry);
+    other.prepare("UPDATE project SET revision=2 WHERE id=?").run(air);
+    store.work(issue(store, radio, "Filter sweep"), "desktop-owner");
+    const unread = [{ id: air, title: "Air data" }];
+    // The second time it isn't worked through again.
+    for (let n = 0; n < 2; n++) {
+      const news = catalogNews.parse(listSince(store, revisionsOf(had)));
+      expect(news).toMatchObject({ unread, order: [air, radio] });
+      const now = joined(news, had);
+      expect(now?.[0]).toBe(had[0]);
+      expect(now?.[1]?.history).toHaveLength(2);
+    }
+    // For a window that starts now it isn't there at all.
+    const fresh = listSince(store, {});
+    expect(joined(fresh, [])?.map((p) => p.title)).toEqual(["Radio"]);
+    // Once it can be read again it comes by itself.
+    other.prepare("DELETE FROM history WHERE projectId=? AND revision=2").run(air);
+    other.prepare("UPDATE project SET revision=1 WHERE id=?").run(air);
+    other.close();
+    const again = listSince(store, revisionsOf(joined(fresh, []) ?? []));
+    expect(again.unread).toBeUndefined();
+    expect(joined(again, had)?.map((p) => p.title)).toEqual(["Air data", "Radio"]);
+    store.close();
+    rmSync(dir, { recursive: true });
+  });
+
+  test("what waits in messages is read again only where something was said", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hub-talks-"));
+    const path = join(dir, "catalog.sqlite");
+    const [store, other] = [await openCatalog(path), await openCatalog(path)];
+    const [air, radio] = [made(store, "Air data", "AD"), made(store, "Radio", "RA")];
+    const reads: string[] = [];
+    const counted = {
+      ...store,
+      discussions: (id: string, only?: string) => {
+        reads.push(id);
+        return store.discussions(id, only);
+      },
+    };
+    const says = (from: typeof store, projectId: string, action: object, discussion?: string) => {
+      const requestId = uuid();
+      const by = { kind: "Agent" as const, name: "App", grant: "g-App" };
+      const command = { requestId, projectId, discussion: discussion ?? null, action };
+      from.discuss(command, "g-App/s1", by);
+      return requestId;
+    };
+    const asks = (subject: string) => ({
+      ...{ type: "start", kind: "question", subject, body: "Which?", audience: "project" },
+      to: { kind: "Owner" },
+    });
+    const bus = says(store, air, asks("Which bus?"));
+    says(store, radio, asks("Which knob?"));
+    const waits = () => {
+      reads.length = 0;
+      const now = waitingForOwner(counted, [air, radio]);
+      // Whatever was kept, it is what a Hub that starts now would say.
+      const read = [...reads];
+      expect(now).toEqual(waitingForOwner({ ...store }, [air, radio]));
+      return [read, now.map((one) => one.subject)];
+    };
+    const both = ["Which bus?", "Which knob?"];
+    expect(waits()).toEqual([[air, radio], both]);
+    expect(waits()).toEqual([[], both]);
+    store.work(issue(store, radio, "Filter sweep"), "desktop-owner");
+    expect(waits()).toEqual([[], both]);
+    says(store, radio, asks("Which cap?"));
+    expect(waits()).toEqual([[radio], [...both, "Which cap?"]]);
+    const answer = { type: "reply", to: null, body: "CAN", answer: true, seen: 1 };
+    store.discuss(
+      { requestId: uuid(), projectId: air, discussion: bus, action: answer },
+      "desktop-owner",
+      { kind: "Owner" },
+    );
+    expect(waits()).toEqual([[air], ["Which knob?", "Which cap?"]]);
+    // What another program wrote in the file can be about any of them.
+    says(other, radio, asks("Which case?"));
+    expect(waits()).toEqual([
+      [air, radio],
+      ["Which knob?", "Which cap?", "Which case?"],
+    ]);
+    expect(waits()[0]).toEqual([]);
+    // The window goes by a count for each, and by one for whatever came from elsewhere.
+    const { [radio]: last = 0, "": elsewhere = 0, [air]: first = 0 } = store.talks();
+    expect(elsewhere).toBeGreaterThan(Math.max(first, last));
+    other.close();
+    store.close();
+    rmSync(dir, { recursive: true });
   });
 
   test("a long history is read once, and is right whatever becomes of a write", async () => {

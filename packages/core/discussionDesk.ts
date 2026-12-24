@@ -140,6 +140,14 @@ export function waitingForOwner(
   store: DiscussionStore,
   projects: Iterable<string>,
 ): DiscussionsWaiting {
+  const titleOf = (id: string) => {
+    try {
+      return store.get(id)?.title;
+    } catch {
+      // One project that can't be read holds up nothing that waits in the others.
+      return undefined;
+    }
+  };
   const had = known.get(store) ?? new Map<string, Waits>();
   known.set(store, had);
   return [...projects]
@@ -150,10 +158,8 @@ export function waitingForOwner(
       had.set(projectId, waits);
       return waits.rows.map(({ by, since, ...row }) => ({
         ...row,
-        who: whoFrom(
-          by,
-          (id) => store.get(id)?.title,
-          (by) => (by.kind === "Agent" ? agentName(by.name) : voiceName(by)),
+        who: whoFrom(by, titleOf, (by) =>
+          by.kind === "Agent" ? agentName(by.name) : voiceName(by),
         ),
         since,
       }));

@@ -31,6 +31,7 @@ import type { Navigation, Page, Shown } from "./Shell";
 import { ProjectDot } from "./TopBar";
 import { useKeepsPlace } from "./useKeepsPlace";
 import { useNow } from "./useNow";
+import type { Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
 import { Checked, Connected } from "./Waiting";
 import { WhatItIs } from "./WhatNext";
@@ -106,6 +107,8 @@ type Props = {
   /** What is known about it that isn't work (B134). */
   openDetails: (p: Project) => void;
   openTopic: (projectId: string, topic: string) => void;
+  /** What was said in every project, for the topics the issue is linked to. */
+  topics: Topics;
   /** It lies over the page, which has no room to give. */
   over: boolean;
   /** What of Issues it covers in a narrow window, such as "list". */
@@ -270,6 +273,7 @@ function Content({
   openProject,
   openDetails,
   openTopic,
+  topics,
   close,
 }: Omit<Props, "projects" | "keys" | "changes" | "over" | "covers" | "idea"> & {
   project: Project | undefined;
@@ -458,6 +462,7 @@ function Content({
               send={send}
               select={(id) => nav.show({ project: p.id, item: id })}
               openTopic={(topic) => openTopic(p.id, topic)}
+              topics={topics}
             />
           </FoldsOf.Provider>
         )}

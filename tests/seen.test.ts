@@ -125,6 +125,28 @@ describe("an answer to a version that isn't the newest is refused, and writes no
     expect(workspace(d.p).items.get(id)?.stage).toBe("Review");
   });
 
+  test("an idea or a report, once anything about it was written", async () => {
+    const h = await hub();
+    h.idea("Glide between notes");
+    const [read] = h.list().projects;
+    const work = read?.history.at(-1)?.work;
+    if (!read || !work || !("item" in work)) throw Error("No idea");
+    const { id } = work.item;
+    const about = { id, outcome: "drop", note: "Not now", expectedRevision: read.revision };
+    h.agent("Scout", "triage", about);
+    for (const action of [
+      { type: "triage", id, outcome: "drop", note: "No" },
+      { type: "triage", id, outcome: "accept", lane: "Next" },
+    ] as WorkInput[]) {
+      const sent = { projectId: h.id, requestId: crypto.randomUUID(), action };
+      expect(h.work({ ...sent, expectedRevision: read.revision })).toMatchObject({
+        ...{ ok: false, reason: "conflict" },
+      });
+    }
+    expect(h.list().projects[0]?.revision).toBe(read.revision + 1);
+    h.close();
+  });
+
   test("a message", async () => {
     const h = await hub();
     const { discussion } = h.agent("App", "discuss", start("Which bus?", "CAN or ARINC?"));

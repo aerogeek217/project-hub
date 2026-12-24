@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import type { AccessState } from "../../packages/contracts/clients";
 import {
   type ContextResult,
   contextResult,
@@ -23,7 +24,7 @@ import { triageRows, waitedLong } from "../../packages/core/triagePage";
 import { localDay } from "../../packages/core/work";
 import { discussed, loadDiscussionsWaiting } from "./catalog";
 import type { HarnessView } from "./Harness";
-import { onReturn } from "./keepUp";
+import { besideMs, CatchUp, onReturn } from "./keepUp";
 
 const pollMs = 1000;
 /** What was there, as long as it is no different, so that nothing is worked out again for it. */
@@ -103,23 +104,43 @@ export function useOwnerRows(projects: Project[] | undefined) {
 }
 
 const none: Project[] = [];
-/** What waits on the owner in discussions, read again when the catalog or an agent moves on (PH-15). */
-export function useDiscussionsWaiting(projects: Project[] | undefined, changes: number) {
+/**
+ * What waits on the owner in discussions (PH-15). It is read again when something changed in one,
+ * one read at a time and a few a second at most, however much agents write (B141).
+ */
+export function useDiscussionsWaiting(
+  projects: Project[] | undefined,
+  { changes, talks }: Pick<AccessState, "changes" | "talks">,
+) {
   const [waiting, setWaiting] = useState<DiscussionsWaiting>([]);
-  const turn = useRef({ asked: 0, shown: 0 });
+  const catchUp = useRef<CatchUp>(undefined);
   useEffect(() => {
-    const read = async () => {
-      const mine = ++turn.current.asked;
-      // What could not be read keeps what was shown, and so does what was asked for before it.
-      const next = await loadDiscussionsWaiting().catch(() => undefined);
-      if (!next || mine < turn.current.shown) return;
-      turn.current.shown = mine;
-      setWaiting((had) => same(had, next));
+    const one = new CatchUp({
+      read: async () => {
+        const next = await loadDiscussionsWaiting();
+        return () => setWaiting((had) => same(had, next));
+      },
+      // What could not be read keeps what was shown.
+      tell: () => {},
+      rest: besideMs,
+    });
+    catchUp.current = one;
+    // What the owner has just answered is out of the list at once.
+    const look = () => void one.again();
+    window.addEventListener(discussed, look);
+    return () => {
+      window.removeEventListener(discussed, look);
+      one.stop();
     };
-    void read();
-    window.addEventListener(discussed, read);
-    return () => window.removeEventListener(discussed, read);
-  }, [projects, changes]);
+  }, []);
+  // It says the names of the projects too. Without `talks` any write can be one in a discussion.
+  const moved = JSON.stringify([
+    talks ?? [changes, projects?.map((p) => p.revision)],
+    projects?.map((p) => [p.id, p.title]),
+  ]);
+  useEffect(() => {
+    if (moved) catchUp.current?.look();
+  }, [moved]);
   return waiting;
 }
 /**

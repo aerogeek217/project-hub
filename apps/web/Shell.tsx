@@ -22,6 +22,7 @@ import {
 import { isAgentTask } from "../../packages/core/tiers";
 import { awayWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
+import { useHeldRows } from "./useHeldRows";
 
 /** The pages that belong to a project's Details (B134). */
 export type ProjectView = "docs" | "history" | "release";
@@ -510,7 +511,8 @@ export function Palette({
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  /** The row that is marked, by what it is and not by its place. Undefined is the first. */
+  const [active, setActive] = useState<string>();
   const [found, setFound] = useState<{ query: string; hits: DocHit[] }>();
   const [searching, setSearching] = useState(false);
   useEffect(() => {
@@ -544,20 +546,20 @@ export function Palette({
     kind: "project" | "requirement" | "doc" | "note" | "command";
     run: () => void;
   };
-  const rows = useMemo<Row[]>(() => {
+  const all = useMemo<Row[]>(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const hits = paletteSearch(projects, query, itemRowsShown, { agentWork }).map(
-      (h: PaletteHit, i) =>
+      (h: PaletteHit) =>
         h.kind === "project"
           ? {
-              id: `p${i}`,
+              id: `p${h.project.id}`,
               label: h.project.title,
               hint: h.project.key ? `Project, ${h.project.key}` : "Project",
               kind: "project" as const,
               run: () => openProject(h.project),
             }
           : {
-              id: `i${i}`,
+              id: `i${h.project.id}:${h.item.id}`,
               label: `${h.key} ${h.item.title}`,
               hint: [h.project.title, agentMark(h.project, h.item), paletteStage(h.project, h.item)]
                 .filter(Boolean)
@@ -591,12 +593,12 @@ export function Palette({
       }));
     const byId = new Map(projects.map((p) => [p.id, p]));
     const docs: Row[] = (openDoc && found?.query === query.trim() ? found.hits : []).flatMap(
-      (h, i) => {
+      (h) => {
         const p = byId.get(h.projectId);
         return p
           ? [
               {
-                id: `d${i}`,
+                id: `d${h.projectId}:${h.id}:${h.heading ?? ""}`,
                 label: h.title,
                 hint: [`Document in ${p.title}`, h.heading].filter(Boolean).join(": "),
                 kind: "doc" as const,
@@ -607,8 +609,8 @@ export function Palette({
       },
     );
     const notes: Row[] = openNote
-      ? noteSearch(projects, query, docRowsShown).map((n, i) => ({
-          id: `n${i}`,
+      ? noteSearch(projects, query, docRowsShown).map((n) => ({
+          id: `n${n.project.id}:${n.id}`,
           label: n.title,
           hint: `Note in ${n.project.title}`,
           kind: "note" as const,
@@ -620,8 +622,8 @@ export function Palette({
         const said = `${c.label} ${c.hint ?? ""} ${c.also ?? ""}`.toLowerCase();
         return words.every((w) => said.includes(w));
       })
-      .map((c, i) => ({
-        id: `c${i}`,
+      .map((c) => ({
+        id: `c${c.label}:${c.hint ?? ""}`,
         label: c.label,
         hint: c.hint ?? "Command",
         kind: c.hint === undefined ? ("command" as const) : ("project" as const),
@@ -648,7 +650,16 @@ export function Palette({
     openNote,
     openRequirement,
   ]);
-  const current = Math.min(active, rows.length - 1);
+  const rows = useHeldRows(all, `${query}\n${found?.query === query.trim()}`);
+  const current = Math.max(
+    0,
+    rows.findIndex((row) => row.id === active),
+  );
+  const marked = rows[current]?.id;
+  // The first one stays marked too, whatever comes before it.
+  useEffect(() => {
+    if (active !== marked) setActive(marked);
+  }, [active, marked]);
   // Close now: the dialog's close event arrives later, and a quick Ctrl+K can come first. The
   // browser may run that key press before the event, so a late close would leave nothing open.
   function dismiss() {
@@ -675,7 +686,7 @@ export function Palette({
           role="combobox"
           aria-expanded={rows.length > 0}
           aria-controls={`${id}-list`}
-          aria-activedescendant={rows[current] ? `${id}-${rows[current].id}` : undefined}
+          aria-activedescendant={rows[current] ? `${id}-${current}` : undefined}
           aria-autocomplete="list"
           aria-label={ask ?? "Search projects, issues, documents and commands"}
           placeholder={ask ?? "Search by name or number, or type what you want to do"}
@@ -683,14 +694,14 @@ export function Palette({
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
-            setActive(0);
+            setActive(undefined);
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return;
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               const step = e.key === "ArrowDown" ? 1 : -1;
-              setActive((current + step + rows.length) % Math.max(rows.length, 1));
+              setActive(rows[(current + step + rows.length) % Math.max(rows.length, 1)]?.id);
             } else if (e.key === "Enter") {
               e.preventDefault();
               choose(rows[current]);
@@ -702,12 +713,12 @@ export function Palette({
         {rows.map((row, i) => (
           <button
             key={row.id}
-            id={`${id}-${row.id}`}
+            id={`${id}-${i}`}
             type="button"
             tabIndex={-1}
             role="option"
             aria-selected={i === current}
-            onMouseMove={() => setActive(i)}
+            onMouseMove={() => setActive(row.id)}
             onClick={() => choose(row)}
           >
             {row.kind === "command" ? (

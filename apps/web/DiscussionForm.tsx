@@ -261,7 +261,13 @@ export function WriteForm({
             Cancel
           </button>
         )}
-        <button type="submit" className="primary" disabled={busy}>
+        <button
+          type="submit"
+          className="primary"
+          disabled={busy}
+          // The second press of a double one is none for what the first one brought up.
+          onClick={(e) => e.detail > 1 && e.preventDefault()}
+        >
           {button}
         </button>
       </footer>

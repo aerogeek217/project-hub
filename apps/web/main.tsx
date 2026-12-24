@@ -98,7 +98,7 @@ import { freshTopics } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
 import { nameOf, triageId } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
-import { demo, load, loadPlanning, storePlan } from "./catalog";
+import { demo, load, loadPlanning, storePlan, unreadProjects } from "./catalog";
 import { Editor } from "./Editor";
 
 /** Catalog definitions, harness sessions, the owner's answers and the way to GitHub's settings. */
@@ -245,6 +245,7 @@ function App() {
       };
     },
     { ...activity, saved: activity.state.saved ?? changes },
+    unreadProjects,
   );
   const input = useRef<HTMLInputElement>(null);
   // The ranking the backlog uses, from the order of the priorities in Settings.
@@ -254,7 +255,7 @@ function App() {
   }, [prefs.priorities]);
   const holds = useHoldsByProject(harness);
   // What needs the owner and who does what, once for the menu and the pages.
-  const discussions = useDiscussionsWaiting(projects, changes);
+  const discussions = useDiscussionsWaiting(projects, activity.state);
   const nowData = useNowData({
     projects,
     inbox,
@@ -783,6 +784,7 @@ function App() {
             drops={inbox.drops}
             sessions={nowData.sessions}
             discussions={discussions}
+            topics={topics}
             left={nowData.left}
             standard={prefs.review}
             inbox={inbox}
@@ -917,6 +919,7 @@ function App() {
           nav={nav}
           keys={keysOf}
           changes={changes}
+          topics={topics}
           put={put}
           needs={nowData.needs}
           openNeed={(row) => openInbox(row.id)}

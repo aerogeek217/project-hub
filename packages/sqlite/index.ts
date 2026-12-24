@@ -605,7 +605,7 @@ export async function openCatalog(
     const byId = db.prepare(`${select()} WHERE p.id=?`);
     const portfolio = db.prepare(`${select()} ORDER BY p.title,p.id`);
     const newer = db.prepare(`${select(" AND h.revision>?1")} WHERE p.id=?2`);
-    const revisions = db.prepare("SELECT id,revision FROM project ORDER BY title,id");
+    const revisions = db.prepare("SELECT id,title,revision FROM project ORDER BY title,id");
     let saves = 0;
     let told = () => {};
     listeners.set(db, () => {
@@ -1287,14 +1287,19 @@ export async function openCatalog(
        * The projects that aren't as `had` says, each with the entries after that revision. A big
        * catalog comes in several answers, so that Hub goes on doing other things in between.
        */
-      since(had: Had, room = entriesAtOnce) {
+      since(had: Had, bad: ReadonlyMap<string, number> = new Map(), room = entriesAtOnce) {
         let more = false;
-        const rows = revisions
-          .all()
-          .map((row) => ({ id: String(row.id), revision: Number(row.revision) }));
-        const projects = rows.flatMap(({ id, revision }) => {
+        const unread: { id: string; title: string }[] = [];
+        const rows = revisions.all().map((row) => ({
+          ...{ id: String(row.id), title: String(row.title), revision: Number(row.revision) },
+        }));
+        const projects = rows.flatMap(({ id, title, revision }) => {
           const from = Object.hasOwn(had, id) ? had[id] : undefined;
           if (from === revision) return [];
+          if (bad.get(id) === revision) {
+            unread.push({ id, title });
+            return [];
+          }
           if (room <= 0) {
             more = true;
             return [];
@@ -1303,9 +1308,9 @@ export async function openCatalog(
           const after = from !== undefined && from < revision ? from : 0;
           room -= revision - after;
           const row = newer.get(after, id);
-          return row ? [unpack(row)] : [];
+          return row ? [{ id, title, revision, read: () => unpack(row) }] : [];
         });
-        return { projects, order: rows.map(({ id }) => id), ...(more ? { more } : {}) };
+        return { projects, unread, order: rows.map(({ id }) => id), ...(more ? { more } : {}) };
       },
       cover(id: string, key: string) {
         if (!db.prepare("SELECT 1 FROM project WHERE id=? AND cover=?").get(id, key)) return null;

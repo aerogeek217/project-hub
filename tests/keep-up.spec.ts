@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
 import { leave } from "./fixtures/idea-page";
 import { pane as inboxPane, rows as inboxRows, openRow } from "./fixtures/inbox";
+import { says, start } from "./fixtures/messages";
 import {
   entry,
   expectNeedYou,
@@ -23,6 +24,7 @@ import {
 
 /** About a second, with room for a busy machine. The question every four seconds is slower. */
 const soon = { timeout: 1500 };
+const toOwner = { to: { kind: "Owner" } };
 type Hub = Awaited<ReturnType<typeof openHub>>;
 /** With nobody connected to sort them, reports come to the owner (B129). */
 const alone = (hub: Hub) => {
@@ -78,6 +80,86 @@ test("what an agent saves is on screen within about a second, on every page", as
     await expect(projectLinks(page)).toContainText(`Issues (${n + 1} open)`, soon);
     await until(700);
   }
+  hub.close();
+});
+
+test("what is said in Messages is in the menu, and with the issue it is about, as soon", async ({
+  page,
+}) => {
+  let topic = "";
+  let id = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      id = hub.issue("Filter sweep");
+      topic = hub.agent("App", "discuss", start("Which bus?", "CAN or ARINC?")).discussion;
+    },
+  });
+  await ready(page);
+  const menu = entry(page, "Messages");
+  await expect(menu).toHaveAccessibleName("Messages, 1 new");
+  for (const n of [2, 3]) {
+    hub.agent("Nav", "discuss", says(topic, `Thought ${n}`));
+    await expect(menu).toHaveAccessibleName(`Messages, ${n} new`, soon);
+  }
+
+  await goTo(page, "Issues");
+  await issueRow(page, "Filter sweep").click();
+  const messages = issue(page).locator("summary", { hasText: "Messages" });
+  await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeVisible();
+  await expect(messages).toHaveCount(0);
+  hub.agent("App", "discuss", { discussion: topic, action: { type: "link", item: id } });
+  await expect(messages).toBeVisible(soon);
+  await messages.click();
+  const list = issue(page).getByRole("list", { name: "Topics about this" });
+  await expect(list).toContainText("Which bus?");
+  // How it stands there shows as well, which changes nothing in the project.
+  const requestId = crypto.randomUUID();
+  const action = { type: "resolve", text: "CAN", rationale: "It fits", seen: 4 };
+  const command = { requestId, projectId: hub.id, discussion: topic, action };
+  expect(hub.discuss({ type: "write", command })).toMatchObject({ ok: true });
+  await expect(list).toContainText("Closed", soon);
+  hub.close();
+});
+
+test("what is said is read a few times a second at most, and only where something was", async ({
+  page,
+}) => {
+  let other = "";
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      other = hub.add("Air data", "AD");
+      hub.issue("Filter sweep");
+    },
+  });
+  const { waiting } = hub;
+  let asked = 0;
+  hub.waiting = () => {
+    asked++;
+    return waiting();
+  };
+  await ready(page);
+  await until(1200);
+  asked = 0;
+  hub.reads.length = 0;
+  // Writes that say nothing in Messages ask for nothing there.
+  for (let n = 0; n < 15; n++) {
+    hub.report(`Report ${n}`);
+    await until(100);
+  }
+  await until(600);
+  expect(asked).toBe(0);
+  expect(hub.reads).toEqual([]);
+  for (let n = 0; n < 20; n++) {
+    hub.agent("App", "discuss", start(`Topic ${n}`, "Which one?", toOwner));
+    await until(100);
+  }
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 20 new", soon);
+  await expectNeedYou(page, 35);
+  expect(asked).toBeLessThan(12);
+  expect(hub.reads.length).toBeLessThan(12);
+  expect(hub.reads).not.toContain(other);
   hub.close();
 });
 
@@ -427,6 +509,45 @@ test("nothing the owner reads in a long list of issues moves, nor in the panel b
   await until(200);
   const now = [await top(rowAt), await top(entryAt)];
   expect(now.map((y, n) => Math.abs(y - (was[n] ?? 0)) <= 1)).toEqual([true, true]);
+  hub.close();
+});
+
+test("a project that can't be read is named, and everything else keeps up", async ({ page }) => {
+  let air = "";
+  let broken = false;
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      air = hub.add("Air data", "AD");
+      hub.issue("Filter sweep");
+      const { list } = hub;
+      hub.list = (had) => {
+        const news = list(had);
+        const { projects } = news;
+        if (!broken) return news;
+        const unread = [{ id: air, title: "Air data" }];
+        return { ...news, projects: projects.filter((p) => p.id !== air), unread };
+      };
+    },
+  });
+  await ready(page);
+  await goTo(page, "Issues");
+  await expect(issueRow(page, "Filter sweep")).toBeVisible();
+  broken = true;
+  hub.report("Knob squeaks", air);
+  const box = page.locator(".may-be-old");
+  await expect(box).toHaveText(
+    "Hub can't read Air data right now, so what you see of it may be old. All your other projects are up to date.Try again",
+    soon,
+  );
+  // The others go on.
+  const { id, revision } = hub.list().projects.find((p) => p.title === "Radio") ?? {};
+  const action = { type: "create", fields: { kind: "Issue", title: "Softer attack" } };
+  const command = { requestId: crypto.randomUUID(), projectId: id, expectedRevision: revision };
+  expect(hub.work({ ...command, action })).toMatchObject({ ok: true });
+  await expect(issueRow(page, "Softer attack")).toBeVisible(soon);
+  broken = false;
+  await expect(box).toBeEmpty({ timeout: 8000 });
   hub.close();
 });
 

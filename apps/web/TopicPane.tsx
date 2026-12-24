@@ -257,6 +257,9 @@ export function TopicPane({
   const [caughtUp, setCaughtUp] = useState(0);
   const catchUp = useRef<() => void>(undefined);
   catchUp.current = () => {
+    const from = form?.read ?? begun;
+    const [first] = from ? wroteSince(d, from.revision).messages : [];
+    if (first) showEntry(scroll.current, first.id);
     if (form) setOpened({ ...form, read: readNow(d) });
     if (begun) setBegun(readNow(d));
   };
@@ -313,7 +316,6 @@ export function TopicPane({
     const news = action.type === "reply" && !again ? wroteSince(d, now.read.revision) : undefined;
     if (news?.messages.length || news?.outcome) {
       setCaughtUp((n) => n + 1);
-      show(news.messages[0]?.id);
       return { reason: "changed", why: moreWords(news.messages.map((m) => nameIn(m.by))) };
     }
     sent.current = now;
@@ -607,9 +609,16 @@ export function TopicPane({
             <p role="status" className="talk-since">
               {later ? (
                 <>
-                  <bdi>{nameIn(later.by)}</bdi> wrote something while you were writing
+                  <bdi>{nameIn(later.by)}</bdi> wrote more while you were writing
                   {evenLater.length > 0 && `, and there's ${evenLater.length} more`}.{" "}
-                  <button type="button" className="text-link" onClick={() => show(later.id)}>
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={() => {
+                      show(later.id);
+                      catchUp.current?.();
+                    }}
+                  >
                     Show it
                   </button>
                 </>

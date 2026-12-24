@@ -79,6 +79,7 @@ import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
 import { EntryStanding } from "./Triage";
 import { lasted } from "./time";
+import type { Topics } from "./useTopics";
 import { NextStep } from "./WhatNext";
 import { Role, roleValue, type Send } from "./WorkForm";
 
@@ -169,6 +170,7 @@ export function IssueView({
   entry,
   asks,
   openTopic,
+  topics,
   ...props
 }: Props & {
   /** Its row in triage, while it waits there. */
@@ -176,6 +178,7 @@ export function IssueView({
   /** Goes to what it asks the owner in the Inbox. Undefined when it asks nothing. */
   asks: Asks | undefined;
   openTopic: (id: string) => void;
+  topics: Topics;
 }) {
   const { project, item, now, send, select } = props;
   const { id } = item;
@@ -283,7 +286,7 @@ export function IssueView({
           </Fold>
         )}
         <Pulls project={project} items={[id]} now={now} fold />
-        <ItemTopics project={project} item={id} open={openTopic} />
+        <ItemTopics {...{ project, topics }} item={id} open={openTopic} />
         {(item.stage !== "Done" || claimed(item, now)) && (
           <Fold name="Who's working on this" at={claim}>
             <WhoWorks {...props} />

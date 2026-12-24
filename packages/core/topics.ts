@@ -9,11 +9,13 @@ import { namesIn } from "./discussionInbox";
 import {
   type Discussion,
   fold,
+  linkedTo,
   type Message,
   messageLinks,
   type Resolution,
   readDiscussion,
   type Share,
+  seenFrom,
   sharedWith,
 } from "./discussions";
 import { itemKeys } from "./keys";
@@ -192,6 +194,27 @@ export function topicRows(
 /** How much is new to the owner in all of them, for the note in the menu. */
 export const freshTopics = (rows: readonly Topic[]) =>
   rows.reduce((sum, row) => sum + row.fresh, 0);
+
+/** A topic as a project reads it: its own whole, and of another project's what is shared with it. */
+export function topicIn(talks: ReadonlyMap<string, Talk>, project: string, id: string) {
+  const own = talks.get(project)?.topics.get(id);
+  if (own) return own.d;
+  for (const { topics } of talks.values()) {
+    const other = topics.get(id);
+    if (other) return seenFrom(other.d, { project, name: null });
+  }
+  return undefined;
+}
+/** The topics some work of a project is linked to, those of other projects too (PH-12). */
+export function topicsAbout(talks: ReadonlyMap<string, Talk>, project: string, item: string) {
+  const all = [...talks].flatMap(([id, { topics }]) =>
+    [...topics.values()].flatMap(({ d }) => {
+      const read = id === project ? d : sharedWith(d).length ? topicIn(talks, project, d.id) : [];
+      return read ?? [];
+    }),
+  );
+  return linkedTo(all, item);
+}
 
 /** The agents that take part in any of the topics, by name, for the choice of one. */
 export function agentsIn(rows: readonly Topic[]): string[] {

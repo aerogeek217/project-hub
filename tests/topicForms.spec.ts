@@ -118,7 +118,7 @@ test("a topic isn't closed over a message that came while it was written (PH-12)
   await form.getByLabel("Why").fill("Nobody said otherwise");
   hub.agent("Systems", "discuss", says(discussion, "Calibrated, or the autopilot is off"));
   await expect(said(page, 2)).toContainText("Calibrated", soon);
-  await expect(t).toContainText("Systems wrote something while you were writing.");
+  await expect(t).toContainText("Systems wrote more while you were writing.");
   await form.getByRole("button", { name: "Close topic" }).click();
   await expect(form.getByRole("alert")).toContainText("Read what's new, then send it again");
   await expect(form.getByLabel("Answer", { exact: true })).toHaveValue("Indicated");

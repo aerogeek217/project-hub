@@ -843,6 +843,7 @@ app
       const status = () => ({
         ...agents.status(),
         saved: store.saved(),
+        talks: store.talks(),
         script,
         runtime: process.execPath,
       });

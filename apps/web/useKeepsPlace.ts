@@ -83,7 +83,9 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
         // What was below is shorter now, so the browser had to go up.
         const from = top < scroll && top >= end() - 1 ? scroll : top;
         const to = from + down(one) - was;
-        if (Math.abs(to - top) >= 1) {
+        // On a low window the page scrolls, and not the box.
+        const scrolls = () => getComputedStyle(at).overflowY !== "visible";
+        if (Math.abs(to - top) >= 1 && scrolls()) {
           if (to < 0) set(room.above - to, room.below);
           else if (to > end()) {
             // What is there may not even fill the box, so how much is missing shows with too much.
