@@ -9,7 +9,7 @@ import {
 } from "../../packages/core/discussions";
 import { quoted } from "../../packages/core/requests";
 import { nameList } from "../../packages/core/runningWork";
-import { toOwner } from "../../packages/core/toOwner";
+import { toAgents, toOwner } from "../../packages/core/toOwner";
 import { nameIn, newIn, topicIn, type Waiting, writtenIn } from "../../packages/core/topics";
 import { asksIn, replyNext } from "../../packages/core/whatNext";
 import { InBar } from "./AnswerForm";
@@ -28,6 +28,7 @@ import { Name, replyTo, Title, useIsHere } from "./InboxPanes";
 import { firstClick } from "./press";
 import { PlainText } from "./Requests";
 import { outcomeName } from "./TopicForms";
+import { Marks, whomWords } from "./TopicSaid";
 import { agoFrom } from "./time";
 import { useSight } from "./useSight";
 import type { Topics } from "./useTopics";
@@ -210,21 +211,22 @@ export function MessageOpen({
         (one) => earlier.some((m) => m.id === one) && toOwner(written.written.d).has(one),
       ).length
     : 0;
+  const [theirs, others] = thread ? [toOwner(thread), toAgents(thread)] : [];
   const said = (m: Message) => (
     <li
       key={m.id}
       data-entry={m.id}
       data-message={m.id}
       data-own={m.by.kind === "Owner" || undefined}
+      data-yours={theirs?.has(m.id) || undefined}
     >
-      <small>
-        {m.revision > opened && m.by.kind !== "Owner" && (
-          <>
-            <em>New</em>{" "}
-          </>
-        )}
-        <bdi>{nameIn(m.by)}</bdi>, {agoFrom(Date.parse(m.at), now)}
-      </small>
+      <p className="talk-by">
+        <small>
+          <bdi>{nameIn(m.by)}</bdi>, {agoFrom(Date.parse(m.at), now)}
+        </small>
+        <Marks yours={!!theirs?.has(m.id)} whom={whomWords(others?.get(m.id))} />
+        {m.revision > opened && m.by.kind !== "Owner" && <em>New</em>}
+      </p>
       <PlainText text={m.body} />
       {m === messages.at(-1) && <i ref={end} aria-hidden="true" />}
     </li>

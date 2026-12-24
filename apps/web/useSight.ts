@@ -115,7 +115,13 @@ export function useSight(
 export function showEntry(scroll: HTMLElement | null, id: string | undefined, room = 14) {
   if (!scroll) return undefined;
   const at = id ? placeIn(scroll, id) : undefined;
-  scroll.scrollTop = at ? at.offsetTop - room : scroll.scrollHeight;
+  // With the lines over it that say which day it was and that it's new.
+  let from = at;
+  for (let line = at?.previousElementSibling; line?.matches(".talk-day,.talk-fresh"); ) {
+    if (line instanceof HTMLElement) from = line;
+    line = line.previousElementSibling;
+  }
+  scroll.scrollTop = from ? from.offsetTop - room : scroll.scrollHeight;
   // On a low window the page scrolls instead.
   if (at && scroll.scrollHeight <= scroll.clientHeight + 1) at.scrollIntoView({ block: "nearest" });
   return at;

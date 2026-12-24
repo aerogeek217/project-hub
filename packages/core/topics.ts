@@ -5,6 +5,7 @@ import type {
   DiscussionsWaiting,
   Voice,
 } from "../contracts/discussions";
+import { daySaid } from "./dates";
 import { namesIn } from "./discussionInbox";
 import {
   type Discussion,
@@ -21,7 +22,7 @@ import {
 import { itemKeys } from "./keys";
 import { agentName, personName } from "./requests";
 import { perProject } from "./tiers";
-import { toOwner } from "./toOwner";
+import { toAgents, toOwner } from "./toOwner";
 import { workspace } from "./work";
 
 /*
@@ -119,7 +120,7 @@ export type Topic = Written & {
 /** The start of something that was said, on one line. */
 export type Line = { id: string; who: string; line: string };
 const lineLimit = 200;
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, lineLimit);
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, lineLimit);
 const mine = (v: Voice) => v.kind === "Owner";
 /** A name in a topic, as the owner reads it. */
 export const nameIn = ({ kind, name = "" }: { kind: string; name?: string }) =>
@@ -445,6 +446,59 @@ export function runsIn(w: Written): Run[] {
       who: [...new Set(all.map((m) => nameIn(m.by)))],
     }));
 }
+/** What stands over a line of a topic, and whether a message begins a group of its writer's. */
+export type Place = { day?: string; fresh?: true; first?: true };
+/**
+ * Where a chat has its days, its one line over what is new, and the names (B148). A message goes on
+ * from the one above when the same agent wrote both and both are for the same reader, so whom it's
+ * for is always said where that changes. `folded` has the messages that don't show, but for the first
+ * of each run, in whose place the line of the run stands.
+ */
+export function placesIn(
+  { d }: Written,
+  flow: readonly Said[],
+  o: { fresh: ReadonlySet<string>; runs: readonly Run[]; folded: ReadonlySet<string>; now: number },
+): ReadonlyMap<string, Place> {
+  const [theirs, others] = [toOwner(d), toAgents(d)];
+  const begins = new Set(o.runs.map((run) => run.id));
+  const places = new Map<string, Place>();
+  let day: string | undefined;
+  /** Whether there was something to read above, and whether the last of it was new. */
+  let read = false;
+  let isNew = false;
+  let above = "";
+  for (const one of flow) {
+    const hidden = o.folded.has(one.id) && !begins.has(one.id);
+    const place: Place = {};
+    if (one.is === "message" || one.is === "closed") {
+      const news = o.fresh.has(one.id);
+      if (news && !isNew && read && !hidden) place.fresh = true;
+      if (!mine(one.by)) isNew = news;
+      read = true;
+    }
+    if (hidden) continue;
+    const said = daySaid(one.at, o.now);
+    if (said !== day) place.day = said;
+    day = said;
+    const line = begins.has(one.id) || (one.is === "message" && one.reads.length > 0);
+    const by = one.by.kind === "Agent" ? [fold(one.by.name), one.by.project, one.by.grant] : "";
+    const whom = [theirs.has(one.id), others.get(one.id)];
+    const group = one.is === "message" && !o.folded.has(one.id) ? JSON.stringify([by, whom]) : "";
+    if (!group || line || place.day || place.fresh || group !== above) place.first = true;
+    above = group;
+    places.set(one.id, place);
+  }
+  return places;
+}
+/** The agents of a topic by a number each, those who wrote first first, to tell them apart by color. */
+export function huesIn({ messages }: Discussion): (by: Voice) => number {
+  const known: string[] = [];
+  const key = (by: Voice) => (by.kind === "Agent" ? `${by.project ?? ""}/${fold(by.name)}` : "");
+  for (const { by } of messages)
+    if (by.kind === "Agent" && !known.includes(key(by))) known.push(key(by));
+  return (by) => Math.max(known.indexOf(key(by)), 0) % hues;
+}
+const hues = 6;
 /** "38 messages between Nav and App", or "6 messages from Nav". */
 export function runWords({ ids, who }: Run) {
   const shown = who.length > named + 1 ? who.slice(0, named) : who;

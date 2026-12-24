@@ -49,6 +49,14 @@ const timed = { hour: "numeric", minute: "2-digit" } as const;
 export const moment = (at: Moment, o: In = {}) => written(at, { ...dated(at, o), ...timed });
 /** "December 21". */
 export const dayOf = (at: Moment, o: In = {}) => written(at, dated(at, o));
+/** The day as a chat has it between messages: "Today", "Yesterday" or "December 21". */
+export function daySaid(at: Moment, now: Moment = Date.now()) {
+  const before = new Date(now);
+  before.setDate(before.getDate() - 1);
+  const day = dayOf(at, { now });
+  if (day === dayOf(now, { now })) return "Today";
+  return day === dayOf(before.getTime(), { now }) ? "Yesterday" : day;
+}
 /** "8:51 AM". */
 export const timeOf = (at: Moment, { timeZone }: Pick<In, "timeZone"> = {}) =>
   written(at, { ...timed, timeZone });

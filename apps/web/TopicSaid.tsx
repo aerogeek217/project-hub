@@ -1,8 +1,8 @@
-import { ChevronRight, Ellipsis } from "lucide-react";
+import { ChevronRight, Ellipsis, Reply } from "lucide-react";
 import { Fragment, memo, type ReactNode, useContext, useId, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Voice } from "../../packages/contracts/discussions";
-import { moment } from "../../packages/core/dates";
+import { moment, timeOf } from "../../packages/core/dates";
 import type { MessageDelivery } from "../../packages/core/discussionInbox";
 import {
   type Discussion,
@@ -11,8 +11,18 @@ import {
   type Resolution,
 } from "../../packages/core/discussions";
 import { agentName, quoted } from "../../packages/core/requests";
-import { toOwner } from "../../packages/core/toOwner";
-import { issuesIn, nameIn, type Run, runWords, type Said } from "../../packages/core/topics";
+import { toAgents, toOwner } from "../../packages/core/toOwner";
+import {
+  huesIn,
+  issuesIn,
+  nameIn,
+  oneLine,
+  placesIn,
+  type Run,
+  runWords,
+  type Said,
+  type Written,
+} from "../../packages/core/topics";
 import { KeyText } from "./KeyText";
 import { Config, Mark } from "./Settings";
 import { outcomeName, readerWords, type Title } from "./TopicForms";
@@ -155,16 +165,20 @@ type RowProps<Is extends Said["is"]> = {
   title: Title;
   live: Live;
   model: string | undefined;
-  /** It came since the owner was here last. */
-  fresh: boolean;
   /** It's written to the owner (B148). */
   yours: boolean;
 };
-/** What is written to the owner says so for good, and not only while it's new. */
-const Marks = ({ yours, fresh }: { yours: boolean; fresh?: boolean }) => (
+/** Whom a message is for, in words: the agents it is put to, or anyone who knows. */
+export const whomWords = (whom: readonly string[] | undefined) =>
+  whom && (whom.length ? `To ${names(whom.map(agentName))}` : "To anyone");
+/**
+ * What is written to the owner says so for good, and so does what an agent asks somebody else, so
+ * that the two are never mixed up (B148).
+ */
+export const Marks = ({ yours, whom }: { yours: boolean; whom?: string | undefined }) => (
   <>
     {yours && <em className="talk-yours">To you</em>}
-    {fresh && <em>New</em>}
+    {whom && <em>{whom}</em>}
   </>
 );
 /** Who wrote something, with the project when that is another one than the topic's. */
@@ -182,8 +196,14 @@ function Who({ by, title, amid }: { by: Voice; title: Title; amid?: true }) {
     </>
   );
 }
-const When = ({ at, now, number }: { at: string; now: number; number?: number }) => (
+/** The time of day, since a line of its own says which day it was. */
+const When = ({ at, number }: { at: string; number?: number }) => (
   <time dateTime={at} title={number ? `Message ${number}, ${moment(at)}` : moment(at)}>
+    {timeOf(at)}
+  </time>
+);
+const Ago = ({ at, now }: { at: string; now: number }) => (
+  <time dateTime={at} title={moment(at)}>
     {agoFrom(Date.parse(at), now)}
   </time>
 );
@@ -212,22 +232,38 @@ function farWords(m: Message, d: Discussion, reach: Acts["reach"]) {
   const away = waits || d.state !== "resolved" ? awayWords(got) : [];
   return [...(own ? readWords(got) : []), ...away].join(". ");
 }
+/** How wide the menu of a message can get, so that it never sticks out at the left. */
+const menuWidth = 300;
+/**
+ * A message as chat apps show it (B148): the owner's at the right, and an agent's at the left under
+ * its name. Of several in a row by one agent only the first has the name and the face.
+ */
 const MessageRow = memo(function MessageRow({
   one: { message: m, to, reads, by },
   d,
-  now,
   title,
   live,
   model,
   target,
   far,
+  first,
+  hue,
   acts,
   ...marks
-}: RowProps<"message"> & { target: boolean; far: string; acts: Acts }) {
+}: Omit<RowProps<"message">, "now"> & {
+  target: boolean;
+  far: string;
+  /** It doesn't go on from the one above. */
+  first: boolean;
+  /** Which color its writer has here. */
+  hue: number;
+  whom: string | undefined;
+  acts: Acts;
+}) {
   const own = by.kind === "Owner";
   const id = useId();
   const { open, setOpen, box, toggle, pick } = usePopup();
-  const [above, setAbove] = useState(false);
+  const [at, place] = useState({ above: false, shift: 0 });
   const name = nameIn(by);
   const got = open && acts.reach(m);
   const known = [by, ...m.acknowledged].some((v) => v.kind === "Owner");
@@ -242,90 +278,120 @@ const MessageRow = memo(function MessageRow({
         className="talk-said"
         data-entry={m.id}
         data-own={own || undefined}
+        data-first={first || undefined}
+        data-yours={marks.yours || undefined}
+        data-hue={hue}
         data-target={target || undefined}
         data-initial-focus={target || undefined}
         aria-label={`Message ${m.number}`}
         tabIndex={-1}
       >
-        <span className="talk-face" aria-hidden="true">
-          {[...name][0]?.toUpperCase()}
-        </span>
-        <div>
-          <p className="talk-by">
-            <b>
-              <Who by={by} title={title} />
-            </b>{" "}
-            <small>
-              <When at={m.at} now={now} number={m.number} />
+        {own ? (
+          <span className="sr-only">You</span>
+        ) : first ? (
+          <>
+            <span className="talk-face" aria-hidden="true">
+              {[...name][0]?.toUpperCase()}
+            </span>
+            <p className="talk-by">
+              <b>
+                <Who by={by} title={title} />
+              </b>
               {model && (
                 <>
-                  , <bdi>{model}</bdi>
+                  {" "}
+                  <small>
+                    <bdi>{model}</bdi>
+                  </small>
                 </>
               )}
-              {far && (
-                <>
-                  . <bdi>{far}</bdi>
-                </>
-              )}
-            </small>
-            <Marks {...marks} />
-          </p>
-          {to && (
-            <button type="button" className="text-link talk-to" onClick={() => acts.show(to.id)}>
-              {to.by.kind === "Owner" ? "You wrote" : `To ${nameIn(to.by)}`}:{" "}
-              <bdi>{quoted(to.body, 80)}</bdi>
-            </button>
-          )}
-          <Text text={m.body} {...{ ...live, d }} show={acts.show} />
-          {m.answer && d.kind !== "update" && (
-            <small>Meant as the {outcomeName(d).toLowerCase()}</small>
-          )}
-        </div>
-        <div className="talk-do">
-          <button type="button" className="text-link" onClick={() => acts.reply(m)}>
-            Reply<span className="sr-only"> to {own ? "your message" : name}</span>
-          </button>
-          <div ref={box}>
+              <Marks {...marks} />
+            </p>
+          </>
+        ) : (
+          <span className="sr-only">{name}</span>
+        )}
+        <div className="talk-row">
+          <div className="talk-bubble">
+            {to && (
+              <button type="button" className="talk-to" onClick={() => acts.show(to.id)}>
+                <b>{to.by.kind === "Owner" ? "You" : nameIn(to.by)}</b>
+                <span className="sr-only"> wrote: </span>
+                <bdi>{oneLine(to.body)}</bdi>
+              </button>
+            )}
+            <Text text={m.body} {...{ ...live, d }} show={acts.show} />
+            {m.answer && d.kind !== "update" && (
+              <small>Meant as the {outcomeName(d).toLowerCase()}</small>
+            )}
+            <When at={m.at} number={m.number} />
+          </div>
+          <div className="talk-do">
             <button
-              ref={toggle}
               type="button"
               className="talk-dots"
-              aria-label="More for this message"
-              title="More for this message"
-              aria-expanded={open}
-              aria-controls={id}
-              onClick={(e) => {
-                const at = e.currentTarget.getBoundingClientRect();
-                const all = e.currentTarget.closest(".ip-scroll")?.getBoundingClientRect();
-                setAbove(!!all && all.bottom - at.bottom < 200 && at.top - all.top > 200);
-                setOpen(!open);
-              }}
+              aria-label={`Reply to ${own ? "your message" : name}`}
+              title="Reply"
+              onClick={() => acts.reply(m)}
             >
-              <Ellipsis size={16} aria-hidden="true" />
+              <Reply size={16} aria-hidden="true" />
             </button>
-            <div id={id} className="popup" hidden={!open} data-above={above || undefined}>
-              {open && (
-                <>
-                  <p>
-                    Message {m.number}, {moment(m.at)}
-                    {got &&
-                      [...readWords(got), ...awayWords(got)].map((words) => (
-                        <span key={words}>{words}</span>
-                      ))}
-                  </p>
-                  {!known && (
-                    <button type="button" onClick={() => pick(() => acts.seenIt(m))}>
-                      Mark as seen
+            <div ref={box}>
+              <button
+                ref={toggle}
+                type="button"
+                className="talk-dots"
+                aria-label="More for this message"
+                title="More for this message"
+                aria-expanded={open}
+                aria-controls={id}
+                onClick={(e) => {
+                  const dots = e.currentTarget.getBoundingClientRect();
+                  const all = e.currentTarget.closest(".ip-scroll")?.getBoundingClientRect();
+                  place({
+                    above: !!all && all.bottom - dots.bottom < 200 && dots.top - all.top > 200,
+                    shift: all ? Math.max(0, menuWidth - (dots.right - all.left)) : 0,
+                  });
+                  setOpen(!open);
+                }}
+              >
+                <Ellipsis size={16} aria-hidden="true" />
+              </button>
+              <div
+                id={id}
+                className="popup"
+                hidden={!open}
+                data-above={at.above || undefined}
+                style={{ right: -at.shift }}
+              >
+                {open && (
+                  <>
+                    <p>
+                      Message {m.number}, {moment(m.at)}
+                      {got &&
+                        [...readWords(got), ...awayWords(got)].map((words) => (
+                          <span key={words}>{words}</span>
+                        ))}
+                    </p>
+                    {!known && (
+                      <button type="button" onClick={() => pick(() => acts.seenIt(m))}>
+                        Mark as seen
+                      </button>
+                    )}
+                    <button type="button" onClick={() => pick(() => acts.copy(m))}>
+                      Copy a link to this message
                     </button>
-                  )}
-                  <button type="button" onClick={() => pick(() => acts.copy(m))}>
-                    Copy a link to this message
-                  </button>
-                </>
-              )}
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </div>
+        {far && (
+          <small className="talk-far">
+            <bdi>{far}</bdi>
+          </small>
+        )}
       </li>
     </>
   );
@@ -334,14 +400,13 @@ const MessageRow = memo(function MessageRow({
 function Outcome({
   one: { id, by, at, outcome, changed, from },
   d,
-  now,
   title,
   live,
   model,
   target,
   show,
-  ...marks
-}: RowProps<"closed"> & { target: boolean; show: Acts["show"] }) {
+  yours,
+}: Omit<RowProps<"closed">, "now"> & { target: boolean; show: Acts["show"] }) {
   const text = { ...live, d, show };
   return (
     <li
@@ -360,9 +425,9 @@ function Outcome({
               , <bdi>{model}</bdi>
             </>
           )}
-          , <When at={at} now={now} />
+          , <When at={at} />
         </small>
-        <Marks {...marks} />
+        <Marks yours={yours} />
       </p>
       <Text text={outcome.text} {...text} />
       <p className="talk-why">Why</p>
@@ -428,7 +493,7 @@ export function Standing({
             : name}
         </b>{" "}
         <small>
-          Closed by <Who by={outcome.by} title={title} amid />, <When at={outcome.at} now={now} />
+          Closed by <Who by={outcome.by} title={title} amid />, <Ago at={outcome.at} now={now} />
         </small>
         <Marks yours={toOwner(d).has(outcome.id)} />
       </p>
@@ -471,14 +536,13 @@ export function Standing({
 function Deed({
   one,
   d,
-  now,
   title,
   live,
   projects,
   home,
   openItem,
   show,
-}: Omit<RowProps<Exclude<Said["is"], "message">>, "fresh" | "yours"> &
+}: Omit<RowProps<Exclude<Said["is"], "message">>, "now" | "yours"> &
   InProjects & { show: Acts["show"] }) {
   const { stages } = useContext(Config);
   const words = () => {
@@ -537,7 +601,7 @@ function Deed({
       <div>
         <Who by={one.by} title={title} /> {words()}{" "}
         <small>
-          <When at={one.at} now={now} />
+          <When at={one.at} />
         </small>
       </div>
       {one.is === "reopened" && <Text text={one.reason} {...{ ...live, d, show }} />}
@@ -574,7 +638,7 @@ function Folded({
 export const Flow = memo(function Flow({
   labelledBy,
   flow,
-  d,
+  topic,
   now,
   title,
   live,
@@ -590,7 +654,7 @@ export const Flow = memo(function Flow({
 }: {
   labelledBy: string;
   flow: readonly Said[];
-  d: Discussion;
+  topic: Written;
   now: number;
   title: Title;
   live: Live;
@@ -608,35 +672,45 @@ export const Flow = memo(function Flow({
   reach: Acts["reach"];
   acts: Acts;
 } & InProjects) {
-  const theirs = toOwner(d);
-  const first = new Map(runs.map((run) => [run.id, run]));
+  const { d } = topic;
+  const [theirs, others] = [toOwner(d), toAgents(d)];
+  const begins = new Map(runs.map((run) => [run.id, run]));
   const folded = new Set(runs.flatMap((run) => (open.has(run.id) ? [] : run.ids)));
+  const places = placesIn(topic, flow, { fresh, runs, folded, now });
+  const hue = huesIn(d);
+  const lastOwn = d.messages.filter((m) => m.by.kind === "Owner").at(-1)?.id;
   const row = (one: Said) => {
-    const props = { d, now, title, model: modelOf(one.by) };
-    const marks = { fresh: fresh.has(one.id), yours: theirs.has(one.id) };
+    const props = { d, title, model: modelOf(one.by), yours: theirs.has(one.id) };
     if (one.is === "message") {
+      const m = one.message;
       // Most have no link in them, and needn't draw again when another topic goes on.
-      const links = messageLinks(one.message.body).length > 0;
+      const links = messageLinks(m.body).length > 0;
       return (
         <MessageRow
-          {...{ ...props, ...marks, one, acts }}
+          {...{ ...props, one, acts }}
+          whom={whomWords(others.get(one.id))}
+          first={!!places.get(one.id)?.first}
+          hue={hue(one.by)}
           live={links ? live : nowhere}
           target={one.id === target}
-          far={farWords(one.message, d, reach)}
+          far={m.by.kind === "Owner" && one.id !== lastOwn ? "" : farWords(m, d, reach)}
         />
       );
     }
     const { show } = acts;
     if (one.is === "closed" && one.id !== above)
-      return <Outcome {...{ ...props, ...marks, one, live, show }} target={one.id === target} />;
-    return <Deed {...{ ...props, one, live, show, ...deeds }} />;
+      return <Outcome {...{ ...props, one, live, show }} target={one.id === target} />;
+    return <Deed {...{ d, title, model: undefined, one, live, show, ...deeds }} />;
   };
   return (
     <ol className="talk-flow" aria-labelledby={labelledBy}>
       {flow.map((one) => {
-        const run = first.get(one.id);
+        const run = begins.get(one.id);
+        const place = places.get(one.id);
         return (
           <Fragment key={one.id}>
+            {place?.day && <li className="talk-day">{place.day}</li>}
+            {place?.fresh && <li className="talk-fresh">New messages</li>}
             {run && (
               <Folded
                 run={run}

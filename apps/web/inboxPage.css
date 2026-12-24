@@ -150,9 +150,14 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip .inbox-detail .req-field{display:grid;gap:6px;width:auto;padding:0;border:0;background:none;font-size:14px;font-weight:600;color:#16211d}
 .ip .req-field textarea{min-height:58px;padding:8px 10px;border-color:#cbd4ce;border-radius:8px;font-weight:400}
 .ip-messages{display:grid;gap:14px;list-style:none}
-.ip-messages li{position:relative;display:grid;gap:4px}
+/* The same bubbles as in Messages. */
+.ip-messages li{position:relative;display:grid;gap:3px;justify-items:start}
+.ip-messages li[data-own]{justify-items:end}
 .ip-messages small{font-size:13px;color:#55625c}
-.ip-messages em{font-style:normal;font-weight:600;color:#14513f}
+.ip .ip-messages .req-said{max-width:min(560px,92%);padding:8px 12px;border:1px solid transparent;border-radius:14px;background:#f0f3f1}
+.ip .ip-messages .req-text{padding:0;border:0;font-size:15px}
+.ip .ip-messages [data-own] .req-said{background:#cfe9dc}
+.ip .ip-messages [data-yours] .req-said{border-color:#2f7d64;background:white}
 .ip-messages li>i{position:absolute;bottom:0;width:1px;height:1px}
 /* Empty it takes no room, and is there to say aloud what comes into it. */
 .ip-since{padding:8px 12px;border-radius:8px;background:#f1f4f2;font-size:14px}

@@ -689,7 +689,7 @@ export function TopicPane({
       <div className="ip-scroll" ref={scroll}>
         <Flow
           labelledBy={`${base}-title`}
-          {...{ flow, d, now, title, live, reach, acts, projects, home, openItem }}
+          {...{ flow, topic, now, title, live, reach, acts, projects, home, openItem }}
           modelOf={model}
           fresh={fresh.current}
           runs={runs}
