@@ -468,6 +468,8 @@ test("on a narrow page the list and what is open take turns, and nothing is too 
   await expect(row(page, "Which filter")).toHaveCount(0);
   await answers(page).getByRole("button", { name: "Undo" }).click();
   await expect(title(page)).toHaveText("Which filter should the synth start with?");
+  // The focus comes a moment after the words, and Escape is heard only where that is.
+  await expect(title(page)).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(row(page, "Which filter")).toBeFocused();
   // An issue covers the Inbox here, so the keys leave that alone after an answer in it.
