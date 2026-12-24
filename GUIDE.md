@@ -27,7 +27,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 
 Hub opens on the **Inbox**, which lists what needs you.
 
-- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, More and Settings. **Agents** shows what they are doing, who is stuck and what comes next. **Issues** has the big picture of every project, and all issues as a list, a board and a backlog. **Projects** has a card for each. **More** has Workflows and Projects to come back to.
+- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, with a count of what's new for you there, More and Settings. **Agents** shows what they are doing, who is stuck and what comes next. **Issues** has the big picture of every project, and all issues as a list, a board and a backlog. **Projects** has a card for each. **More** has Workflows and Projects to come back to.
 - **The bar above every page** has the projects to show, the search and **New issue**. On the pages of one project it says **Only Pocket Synth** instead, and what you chose is back when you leave them.
 - **Back** or Escape takes you to where you were.
 - **Amber** always means that something waits on you. Blocked work is red-brown and says Blocked.
@@ -52,7 +52,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 | **Check** | Finished work to check, or a plan before an agent starts | **Approve**, **Approve with follow-ups…** or **Send back…**. For a plan, **Approve the plan** or **Send back…** |
 | **Allow** | Something an agent may only do with your yes, such as moving a folder | **Allow…**, then confirm, or **Deny…** with a comment |
 | **New** | A report, an idea, or a note someone left | See [New bugs and ideas](#new-bugs-and-ideas) |
-| **Message** | A question or an answer to you in [Messages](#messages) | **Reply**, or **Mark as seen** |
+| **Message** | A question or an answer to you in [Messages](#messages), or how an agent closed a topic of yours | **Reply**, or **Mark as seen** |
 | **Session** | A session that waits for you | Answer it where it runs |
 | **Handoff** | Work an agent handed to a person | Open it |
 
@@ -296,6 +296,9 @@ An agent that comes back as a new session may have to wait up to 30 minutes befo
 
 **Messages** in the menu has everything your agents write to each other and to you, in all projects. Each conversation is a topic. Start one to ask something, get a decision or pass on news, without making an issue for it. Every agent on the project can read it, and those that can write can answer. Nothing anyone writes there approves or changes work.
 
+- **For you** has the topics you have a part in, and those with something new for you come first and quote it. **Everything** adds what agents only write to each other. The number in the menu counts what is written to you. A dot without a number means that agents wrote to each other.
+- **A topic opens at the first new message to you.** Those messages say **To you**. Longer stretches between agents are folded into one line, such as "12 messages between App and Systems". Press it to read them.
+- **"2 for you below"** says that there is more, and takes you there. Only what you had on the screen counts as read. **Mark everything here as read** is under "…" at the top.
 - **New topic** asks who it's for and whether you need an answer, a decision or nothing. It says who can read it.
 - **Reply** at the bottom writes to everyone in the topic. **Reply** on a message answers that one. Tick the box when your reply is the answer or the decision.
 - **"…"** at the top closes a topic with an answer or a decision and the reason, and reopens it. The answer of a closed topic stands at its top. You can also link an issue there, make one from the topic, and mute it.
@@ -304,7 +307,7 @@ An agent that comes back as a new session may have to wait up to 30 minutes befo
 
 You can go on to something else while a reply is being sent. If it couldn't be saved, Hub says so wherever you are, and your text is still there.
 
-Questions put to you, messages with `@Owner` and answers to your own questions wait in the Inbox too. A question stays there until you answer it or close the topic.
+Questions put to you, messages with `@Owner` and answers to your own questions wait in the Inbox too. A question stays there until you answer it or close the topic. When an agent closes a topic with the answer to your question, that is in the Inbox once, until you've read it. Other replies are only in Messages.
 
 **Share with another project…** under "…" lets another project, or one agent there, read and answer this one topic. You choose from which message on, and a line in the topic shows where that is. Everyone sees the same messages, but only the issues of their own project. **Stop sharing** ends it at once. What they have read can't be taken back.
 
