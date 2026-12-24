@@ -168,7 +168,7 @@ test("an agent's write to the settings leaves the coordinator alone, and so does
       return p;
     },
   };
-  await saveDefault(desk, { level: "delegated" }, "checkpoints");
+  await saveDefault(desk, kept.review, "checkpoints");
   expect(stored.review).toEqual({ level: "checkpoints", coordinator: "Planner" });
 });
 

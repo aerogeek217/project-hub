@@ -47,7 +47,7 @@ import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
 import { useCrew } from "./useCrew";
 import { useNow } from "./useNow";
 import { useTopics } from "./useTopics";
-import { Checked, Connected } from "./Waiting";
+import { Checked, Connected, Leads } from "./Waiting";
 import { Watch } from "./Watches";
 import { Workflows } from "./Workflows";
 import "@fontsource-variable/inter/index.css";
@@ -113,6 +113,7 @@ function Providers({
   github,
   coordinator,
   there,
+  leads,
   hold,
   children,
 }: {
@@ -123,6 +124,7 @@ function Providers({
   github: OpenGitHub;
   coordinator: boolean | undefined;
   there: There | undefined;
+  leads: readonly string[] | undefined;
   /** How a form asks the refresh to wait. */
   hold: () => () => void;
   children: React.ReactNode;
@@ -134,11 +136,13 @@ function Providers({
           <GitHubPlace.Provider value={github}>
             <Checked.Provider value={coordinator}>
               <Connected.Provider value={there}>
-                <RefreshHold.Provider value={hold}>
-                  <PictureHost>
-                    <BecomingOf value={becoming}>{children}</BecomingOf>
-                  </PictureHost>
-                </RefreshHold.Provider>
+                <Leads.Provider value={leads}>
+                  <RefreshHold.Provider value={hold}>
+                    <PictureHost>
+                      <BecomingOf value={becoming}>{children}</BecomingOf>
+                    </PictureHost>
+                  </RefreshHold.Provider>
+                </Leads.Provider>
               </Connected.Provider>
             </Checked.Provider>
           </GitHubPlace.Provider>
@@ -680,6 +684,7 @@ function App() {
       github={openGitHub}
       coordinator={activity.coordinator}
       there={activity.there}
+      leads={activity.leads}
       hold={take}
     >
       <Menu

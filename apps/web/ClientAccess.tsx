@@ -62,6 +62,14 @@ export function useActivity(open: boolean) {
     () => (heard === undefined ? undefined : (JSON.parse(heard) as There)),
     [heard],
   );
+  const names =
+    at === null
+      ? undefined
+      : JSON.stringify([...new Set(state.grants.flatMap((g) => (g.scope ? [] : [g.name])))].sort());
+  const leads = useMemo(
+    () => (names === undefined ? undefined : (JSON.parse(names) as string[])),
+    [names],
+  );
   return {
     state,
     error,
@@ -71,6 +79,8 @@ export function useActivity(open: boolean) {
     coordinator: at === null ? undefined : state.grants.some((grant) => !grant.scope),
     /** Who with full access Hub has heard from, for what waits to be sorted (B129). */
     there,
+    /** The names of the agents with full access, for the choice of who coordinates (B138). */
+    leads,
     look,
     update: (next: AccessState) => {
       seq.current++;

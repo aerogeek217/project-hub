@@ -6,12 +6,15 @@ import type { LeftWhy } from "./coordinatorPage";
 import { coordinatorWait, holdWords } from "./focus";
 import { itemKeys } from "./keys";
 import {
+  anyStandard,
   closesItself,
+  heard,
   levelOf,
   levelsIn,
   levelWords,
   noAgent,
   type Standard,
+  sameSetting,
   stricter,
   whoAt,
 } from "./levels";
@@ -19,6 +22,7 @@ import { isPlan, takesPlans } from "./plans";
 import {
   forCoordinator,
   heldQuestion,
+  ledItself,
   listed,
   openOn,
   ownersToClose,
@@ -29,6 +33,7 @@ import {
 import { lastPieceOf, requirementKey, requirements } from "./requirements";
 import type { Sends } from "./sends";
 import { agentTasks, takenIn } from "./tiers";
+import type { There } from "./trail";
 import { workspace } from "./work";
 
 /**
@@ -68,18 +73,56 @@ export const connectedLine = (levels: readonly ReviewLevel[], coordinator: boole
 export const sameMeans = (standard: ReviewSetting | undefined) =>
   `At the moment, ${saysIn(standard?.level ?? "checkpoints")}.`;
 
-/** The levels a project and its areas have of their own, as the owner chose or is choosing them. */
+/** Where the owner names nobody in Settings, as the first of the names to choose from (B138). */
+export const anyLead = "Any agent with full access";
+/** The same for a project, which then has the one of the others. */
+export const sameLead = (standard: ReviewSetting | undefined) =>
+  `Same as my other projects (${standard?.coordinator ?? anyLead.toLowerCase()})`;
+/** The agents to choose from: those with full access, and the one that is chosen, also when it is gone. */
+export const leadChoices = (leads: readonly string[] | undefined, chosen: string | undefined) =>
+  [...new Set([...(leads ?? []), ...(chosen ? [chosen] : [])])].sort((a, b) => a.localeCompare(b));
+/**
+ * What naming one agent means, under the choice. `there` is who with full access Hub has heard
+ * from, and undefined while that isn't known.
+ */
+export function leadWords(name: string | undefined, there: There | undefined) {
+  if (name === undefined) return undefined;
+  return there && !heard(there, name)
+    ? `${name} isn't connected, so finished work comes to you.`
+    : `Only ${name} may finish what other agents did. What ${name} did itself comes to you.`;
+}
+/** Said where there is nobody to choose. */
+export const noLeads =
+  "There's no agent to choose yet. Give one full access under Agent access, and its name shows here.";
+
+/**
+ * The levels a project and its areas have of their own, as the owner chose or is choosing them,
+ * and the agent it names to coordinate, or none where it has the one of the other projects (B138).
+ */
 export type Chosen = {
   own: ReviewLevel | null;
   areas: Readonly<Record<string, ReviewLevel>>;
+  coordinator?: string | undefined;
 };
 export function chosenIn(p: Project): Chosen {
-  const { own, areas } = levelsIn(p);
+  const { own, areas, coordinator } = levelsIn(p);
   return {
     own: own?.level ?? null,
     areas: Object.fromEntries([...areas].map(([id, set]) => [id, set.level])),
+    ...(coordinator === undefined ? {} : { coordinator }),
   };
 }
+/** The same with another agent named, or none. */
+export const leadIn = ({ own, areas }: Chosen, coordinator: string | undefined): Chosen => ({
+  ...{ own, areas },
+  ...(coordinator === undefined ? {} : { coordinator }),
+});
+/** The agent that holds for a project where the owner named one, there or for every project. */
+export const leading = ({ coordinator }: Chosen, standard: ReviewSetting | undefined) =>
+  coordinator ?? standard?.coordinator;
+/** Whether agents may finish anything here, so that it matters which one. */
+export const leadCounts = (c: Chosen, standard: ReviewSetting | undefined) =>
+  [applying(c, standard), ...Object.values(c.areas)].some((level) => level !== "hands-on");
 const levelAt = (c: Chosen, area?: string) =>
   area === undefined ? c.own : (c.areas[area] ?? null);
 /** The same with one level changed: the project's, or an area's. */
@@ -93,7 +136,8 @@ function differing(a: Chosen, b: Chosen): (string | undefined)[] {
   const areas = new Set([...Object.keys(a.areas), ...Object.keys(b.areas)]);
   return [undefined, ...areas].filter((area) => levelAt(a, area) !== levelAt(b, area));
 }
-export const sameChosen = (a: Chosen, b: Chosen) => !differing(a, b).length;
+export const sameChosen = (a: Chosen, b: Chosen) =>
+  a.coordinator === b.coordinator && !differing(a, b).length;
 /** The level that holds for a project where no area has its own. */
 export const applying = ({ own }: Chosen, standard: ReviewSetting | undefined): ReviewLevel =>
   own ?? standard?.level ?? "checkpoints";
@@ -156,10 +200,10 @@ export function areaLine(p: Project, area: string) {
 }
 /** Areas named in one line of Settings before they are counted. */
 const areasShown = 3;
-/** The projects with a level of their own, or with an area that has one, for Settings. */
+/** The projects with a level or a coordinator of their own, or an area with a level, for Settings. */
 export function ownSettings(projects: readonly Project[]) {
   return projects.flatMap((p) => {
-    const { own, areas } = chosenIn(p);
+    const { own, areas, coordinator } = chosenIn(p);
     const parts = reviewLevels.flatMap((level) => {
       const at = Object.keys(areas).filter((area) => areas[area] === level);
       if (!at.length) return [];
@@ -168,6 +212,7 @@ export function ownSettings(projects: readonly Project[]) {
       return [`${own ? saysIn(level) : levelSays[level]} in ${named}`];
     });
     if (own) parts.unshift(levelSays[own]);
+    if (coordinator !== undefined) parts.push(`${apart(coordinator)} coordinates`);
     return parts.length ? [{ id: p.id, title: p.title, text: parts.join(", ") }] : [];
   });
 }
@@ -189,8 +234,8 @@ function asIf(p: Project, chosen: Chosen): Project {
     actor: "Owner" as const,
     work: { type: "level" as const, ...work },
   });
-  // Who coordinates, and the package of an open work session, stay as they are (B138).
-  const { coordinator } = levelsIn(p);
+  // The work of an open session keeps what was chosen for that (B138).
+  const { coordinator } = chosen;
   return {
     ...p,
     id: `${p.id}:${JSON.stringify(chosen)}`,
@@ -232,7 +277,7 @@ export function waitingLine(
   const goesBy = { review: standard, now: now.getTime() };
   const said = [
     checksLine(p, next, goesBy),
-    leavingLine(leavingIn(p, goesBy, then, goesBy)),
+    leavingLine(leavingIn(p, goesBy, then, goesBy), leading(next, standard)),
     ...plansLines(p, next, goesBy),
   ];
   return said.filter((line) => line !== undefined).join(" ") || undefined;
@@ -249,22 +294,26 @@ function leavingIn(p: Project, was: Standard, then: Project, standard: Standard)
     const who = whoAt(then, item, items, standard, noAgent);
     const { level } = who;
     if (level === "delegated" || level === levelOf(p, item, items, was).level) return [];
-    const theirs = item.hold || ownersToClose(p, item) || !!withTheOwner(p, item, who);
+    const own = who.closer !== undefined && ledItself(p, item, who.closer);
+    const theirs = item.hold || ownersToClose(p, item) || own || !!withTheOwner(p, item, who);
     return [{ closable: level === "checkpoints" && !theirs }];
   });
 }
-/** What becomes of it. It stays with coordinators, and the Inbox shows it to the owner until one has settled it. */
-function leavingLine(leaves: Leaving[]) {
+/**
+ * What becomes of it. It stays with coordinators, or the one the owner names, and the Inbox shows
+ * it to the owner until one has settled it.
+ */
+function leavingLine(leaves: Leaving[], name = "a coordinator") {
   const n = leaves.length;
   if (!n) return undefined;
   const closable = leaves.filter((one) => one.closable).length;
   if (n === 1)
-    return `1 finished issue is waiting for a coordinator, who ${
+    return `1 finished issue is waiting for ${name}, who ${
       closable
         ? "can still close it if it's small, or leave it to you"
         : "can't close it any more, only send it back or leave it to you"
     }. Until then you can see it in the Inbox.`;
-  return `${n} finished issues are waiting for a coordinator, who ${
+  return `${n} finished issues are waiting for ${name}, who ${
     closable
       ? `can still close ${closable === n ? "small ones" : "some of them"} and leave the rest to you`
       : "can't close them any more, only send them back or leave them to you"
@@ -276,9 +325,14 @@ export function defaultLine(
   was: ReviewSetting | undefined,
   level: ReviewLevel,
   now: number,
+  coordinator = was?.coordinator,
 ) {
-  const then = { review: { ...was, level }, now };
-  return leavingLine(projects.flatMap((p) => leavingIn(p, { review: was, now }, p, then)));
+  const then = { review: { level, ...(coordinator === undefined ? {} : { coordinator }) }, now };
+  return leavingLine(
+    projects.flatMap((p) => leavingIn(p, { review: was, now }, p, then)),
+    // One name is only right when every one of these projects goes by it.
+    projects.some((p) => levelsIn(p).coordinator !== undefined) ? undefined : coordinator,
+  );
 }
 /** What a choice changes about plans (B63): what goes on without one, and who no longer waits for an answer. */
 function plansLines(p: Project, next: Chosen, standard: Standard) {
@@ -328,9 +382,15 @@ function checksLine(p: Project, next: Chosen, standard: Standard) {
   const then = asIf(p, next);
   const level = (of: Project, item: Item) => levelOf(of, item, items, standard).level;
   if (waiting.every((item) => level(p, item) === level(then, item))) return undefined;
-  // Nobody closes work on hold, nor what is with the owner already where that stays with them.
-  const theirs = (item: Item) =>
-    !!withTheOwner(p, item, whoAt(then, item, items, standard, noAgent));
+  // Nobody closes work on hold, nor what is with the owner already where that stays with them. The
+  // one agent they name closes nothing that it did itself (B138).
+  const theirs = (item: Item) => {
+    const who = whoAt(then, item, items, standard, noAgent);
+    const own = who.closer !== undefined && ledItself(p, item, who.closer);
+    return own || !!withTheOwner(p, item, who);
+  };
+  const lead = leading(next, standard.review);
+  const other = lead ?? "another agent";
   const open = waiting.filter(
     (item) =>
       !item.hold && !ownersToClose(p, item) && !theirs(item) && level(then, item) !== "hands-on",
@@ -341,9 +401,9 @@ function checksLine(p: Project, next: Chosen, standard: Standard) {
   if (n === 1)
     return `The issue waiting for your check stays with you, ${
       any
-        ? "but another agent can close it first"
+        ? `but ${other} can close it first`
         : small
-          ? "but another agent can close it first if it's small"
+          ? `but ${other} can close it first if it's small`
           : "and no agent can close it"
     }.`;
   const stay = `The ${n} issues waiting for your check stay with you`;
@@ -357,7 +417,7 @@ function checksLine(p: Project, next: Chosen, standard: Standard) {
         : small
           ? "some of them"
           : `${any} of them`;
-  return `${stay}, but another agent can close ${which} first.`;
+  return `${stay}, but ${other} can close ${which} first.`;
 }
 /**
  * Once any part of a project is Delegated, agents' closes everywhere in it may be picked
@@ -419,10 +479,14 @@ export function itemLine(p: Project, item: Item, items: Map<string, Item>, stand
   if (ownersToClose(p, item))
     return "Only you can finish this, since an agent reported a problem with it.";
   if (closesItself(p, item, items, standard)) return "This closes once an agent says it's fixed.";
-  const { level } = levelOf(p, item, items, standard);
+  const { level, coordinator } = levelOf(p, item, items, standard);
   if (level === "hands-on") return "Only you can finish issues here.";
   if (staysTheirs(p, item, standard)) return withOwner(item);
-  return `Another agent may close this${level === "delegated" ? "" : " if it's small"}.`;
+  const small = level === "delegated" ? "" : " if it's small";
+  if (coordinator === undefined) return `Another agent may close this${small}.`;
+  return ledItself(p, item, coordinator)
+    ? `${coordinator} did this, so only you can finish it.`
+    : `${coordinator} may finish this${small}.`;
 }
 
 /** Whether no agent closes it because it is with the owner already, or names a person. */
@@ -445,11 +509,17 @@ export function heldLine(p: Project, item: Item) {
  * The row of work that waits for a coordinator, among agents' reviews: how it stands with that.
  * Short enough for a narrow window to show all of it, but for a long reason.
  */
-export function waitLine(p: Project, item: Item, why: LeftWhy | undefined) {
+export function waitLine(
+  p: Project,
+  item: Item,
+  why: LeftWhy | undefined,
+  standard: Standard = anyStandard,
+) {
   if (why === "yours") return `Yours to check${item.hold ? ", but on hold" : ""}`;
   if (why === "nobody") return "No coordinator is connected";
   if (why === "late") return "Not checked for over a day";
-  return heldLine(p, item) ?? coordinatorWait;
+  const { coordinator } = levelOf(p, item, workspace(p).items, standard);
+  return heldLine(p, item) ?? (coordinator ? `Waiting for ${coordinator}` : coordinatorWait);
 }
 /**
  * Who checks work that waits for a coordinator, and what the owner can do, on its own page. `why`
@@ -474,9 +544,10 @@ export function waitWords(
   if (why === "nobody")
     return `No coordinator is connected, so this is yours to check for now. ${answer}`;
   if (why === "yours") return `${yoursWords(p, item, standard)} ${answer}`;
+  const { coordinator } = levelOf(p, item, workspace(p).items, standard);
   const who = there
-    ? "Your coordinator will check this."
-    : "This is waiting for a coordinator to check it.";
+    ? `${coordinator ?? "Your coordinator"} will check this.`
+    : `This is waiting for ${coordinator ?? "a coordinator"} to check it.`;
   return `${who} You can also approve it or send it back yourself.`;
 }
 /** Why it is the owner's to check by now. */
@@ -485,21 +556,28 @@ function yoursWords(p: Project, item: Item, standard: Standard) {
   // An idea that was put away can wait here too, and is as much theirs as the rest.
   const { hold: _hold, suggestion: _idea, ...plain } = item;
   const { items } = workspace(p);
-  const { level } = levelOf(p, item, items, standard);
-  const free = level === "checkpoints" && !staysTheirs(p, item, standard);
+  const { level, coordinator } = levelOf(p, item, items, standard);
+  const own = coordinator !== undefined && ledItself(p, item, coordinator);
+  const free = level === "checkpoints" && !own && !staysTheirs(p, item, standard);
   return free && !ownersToClose(p, item)
-    ? "You check finished work here now, but a coordinator may still close this if it's small."
+    ? `You check finished work here now, but ${coordinator ?? "a coordinator"} may still close this if it's small.`
     : (itemLine(p, plain, items, standard) ?? "This is yours to check now.");
 }
 
-export type LevelChange = { area?: string; level: ReviewLevel | null };
+/** One write. With a coordinator, or `null` for the one of the other projects, it sets that too. */
+export type LevelChange = {
+  area?: string;
+  level: ReviewLevel | null;
+  coordinator?: string | null;
+};
 /**
  * The writes a choice takes, one for the project and one for each area. In an order that
  * never leaves any work where the owner checks less than both before and after them all,
  * since agents write in between and a later one may fail: the project first when it gets
  * stricter and last when it doesn't, and areas get a level before others lose theirs.
  * One inside another loses its own last, or its work would fall to the other's level
- * just before that goes too.
+ * just before that goes too. An agent the owner names comes before anything else, and any agent
+ * again after it, so with the project's level at the other end those are two writes (B138).
  */
 export function changesIn(
   p: Project,
@@ -511,9 +589,22 @@ export function changesIn(
   const areas = all.flatMap((area) =>
     area === undefined ? [] : { area, level: levelAt(next, area) },
   );
-  const project = all.includes(undefined) ? [{ level: next.own }] : [];
   const [from, to] = [applying(was, standard), applying(next, standard)];
-  const first = from !== to && stricter(from, to) === to;
+  const strict = from !== to && stricter(from, to) === to;
+  const named = leading(next, standard) !== undefined;
+  const level = all.includes(undefined);
+  const led = was.coordinator !== next.coordinator;
+  const own = { level: next.own };
+  const lead = led ? { coordinator: next.coordinator ?? null } : {};
+  let first: LevelChange[] = [];
+  let last: LevelChange[] = [];
+  if (level && led && areas.length && named !== strict) {
+    first = [named ? { level: was.own, ...lead } : own];
+    last = [named ? own : { ...own, ...lead }];
+  } else if (level || led) {
+    if (level ? strict : named) first = [{ ...own, ...lead }];
+    else last = [{ ...own, ...lead }];
+  }
   const { items } = workspace(p);
   const depth = (area = "") => {
     const above = new Set([area]);
@@ -522,12 +613,21 @@ export function changesIn(
     return above.size;
   };
   return [
-    ...(first ? project : []),
+    ...first,
     ...areas.filter((change) => change.level),
     ...areas.filter((change) => !change.level).sort((a, b) => depth(a.area) - depth(b.area)),
-    ...(first ? [] : project),
+    ...last,
   ];
 }
+/** A choice once one of its writes is saved. */
+const withChange = (c: Chosen, { area, level, coordinator }: LevelChange) => {
+  const next = setIn(c, area, level);
+  return coordinator === undefined ? next : leadIn(next, coordinator ?? undefined);
+};
+/** Whether a project has what a write would set. */
+const has = (c: Chosen, { area, level, coordinator }: LevelChange) =>
+  levelAt(c, area) === level &&
+  (coordinator === undefined || (c.coordinator ?? null) === coordinator);
 
 /** Why Hub refused to change a level, for `saveLevels` to say with what was saved. */
 export function levelRefusal({ reason, why }: Extract<WorkResult, { ok: false }>) {
@@ -560,19 +660,26 @@ export async function saveLevels(
   let base = was;
   const changes = changesIn(p, was, next, standard);
   for (const [i, change] of changes.entries()) {
-    const { area, level } = change;
+    const { area, level, coordinator } = change;
     const from = base;
-    const to = setIn(base, area, level);
+    const to = withChange(base, change);
+    const action = {
+      ...{ type: "level" as const, level },
+      ...(area ? { capability: area } : {}),
+      ...(coordinator === undefined ? {} : { coordinator }),
+    };
     const sent = await send(
-      (now) =>
-        levelAt(chosenIn(now), area) === level
-          ? undefined
-          : { action: { type: "level", level, ...(area ? { capability: area } : {}) } },
+      (now) => (has(chosenIn(now), change) ? undefined : { action }),
       (now) => sameChosen(chosenIn(now), from) || sameChosen(chosenIn(now), to),
     );
     /** Stops here, with what of the choice was saved by then. */
     const stop = (at: number, why: { text: string; unsure?: string }): LevelsSaved => {
-      const names = changes.map((one) => (one.area ? titleOf(p, one.area) : "the project"));
+      const names = changes.map((one) => {
+        if (one.area) return titleOf(p, one.area);
+        return one.coordinator !== undefined && one.level === was.own
+          ? "the coordinator"
+          : "the project";
+      });
       const said = failedWords(names.slice(0, at), names[at] ?? "", names.slice(at + 1), why);
       return { ok: false, base, ...said };
     };
@@ -619,12 +726,21 @@ export function movedWords(p: Project, was: Chosen, now: Chosen) {
       ? `${saysIn(level)} in ${title} now`
       : `${title} doesn't have its own setting any more`;
   });
+  if (was.coordinator !== now.coordinator)
+    parts.push(
+      now.coordinator === undefined
+        ? "the coordinator is the same as in your other projects now"
+        : `${apart(now.coordinator)} is the coordinator now`,
+    );
   const said = listed(parts);
   return `How much you check here changed while you had this open. ${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
 }
 /** The owner's own choices on top of the levels as they are now. */
 export const rebased = (was: Chosen, mine: Chosen, now: Chosen): Chosen =>
-  differing(was, mine).reduce((c, area) => setIn(c, area, levelAt(mine, area)), now);
+  leadIn(
+    differing(was, mine).reduce((c, area) => setIn(c, area, levelAt(mine, area)), now),
+    was.coordinator === mine.coordinator ? now.coordinator : mine.coordinator,
+  );
 
 /** Where the definitions are kept. Either can fail, and a refused write says no reason. */
 export type DefinitionsDesk = {
@@ -636,21 +752,29 @@ export type DefaultSaved =
   /** With the definitions as they are now, when the default there isn't what the owner chose from. */
   | { ok: false; text: string; stored?: Preferences };
 /**
- * Saves the default for every project without its own, and nothing else: it goes on top
- * of the definitions as they are stored now, and who coordinates stays (B138). `was` is the default the owner chose from,
- * so one another window set is shown and never overwritten unseen.
+ * Saves the default for every project without its own, and who coordinates those (B138), and nothing
+ * else: it goes on top of the definitions as they are stored now. `was` is the default the owner
+ * chose from, so one another window set is shown and never overwritten unseen. Without a
+ * `coordinator` that stays as it was, and `null` is any agent with full access.
  */
 export async function saveDefault(
   desk: DefinitionsDesk,
   was: ReviewSetting | undefined,
   level: ReviewLevel,
+  coordinator: string | null = was?.coordinator ?? null,
 ): Promise<DefaultSaved> {
+  const review: ReviewSetting = { level, ...(coordinator === null ? {} : { coordinator }) };
   const read = () => desk.read().catch(() => undefined);
-  const elsewhere = (stored: Preferences): DefaultSaved => ({
-    ok: false,
-    stored,
-    text: `Nothing was saved. This changed to “${levelSays[stored.review?.level ?? "checkpoints"]}” in another window while you had it open. Save again to change it to “${levelSays[level]}”.`,
-  });
+  const elsewhere = (stored: Preferences): DefaultSaved => {
+    const theirs = stored.review ?? { level: "checkpoints" as const };
+    const says = (one: ReviewSetting) =>
+      theirs.level === level ? (one.coordinator ?? anyLead) : levelSays[one.level];
+    return {
+      ok: false,
+      stored,
+      text: `Nothing was saved. This changed to “${says(theirs)}” in another window while you had it open. Save again to change it to “${says(review)}”.`,
+    };
+  };
   let stored = await read();
   if (!stored)
     return {
@@ -659,14 +783,10 @@ export async function saveDefault(
     };
   // Once more when other definitions moved between the read and the write.
   for (let again = true; ; again = false) {
-    if (stored.review?.level === level) return { ok: true, stored };
-    // Who coordinates may have changed: it stays as it is there, so nothing of it is overwritten.
-    if (stored.review?.level !== was?.level) return elsewhere(stored);
+    if (sameSetting(stored.review, review)) return { ok: true, stored };
+    if (!sameSetting(stored.review, was)) return elsewhere(stored);
     try {
-      return {
-        ok: true,
-        stored: await desk.write({ ...stored, review: { ...stored.review, level } }),
-      };
+      return { ok: true, stored: await desk.write({ ...stored, review }) };
     } catch {
       const now = await read();
       if (!now) return { ok: false, text: "Hub couldn't confirm that this was saved. Try again." };
@@ -674,7 +794,7 @@ export async function saveDefault(
       stored = now;
       // The answer was lost, or another window was first: the start of the loop tells which.
       if (moved && again) continue;
-      if (stored.review?.level === level) return { ok: true, stored };
+      if (sameSetting(stored.review, review)) return { ok: true, stored };
       return { ok: false, text: "Nothing was saved. Try again." };
     }
   }
