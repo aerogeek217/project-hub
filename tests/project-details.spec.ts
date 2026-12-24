@@ -289,6 +289,35 @@ test("closing a form with something typed asks once, and an untouched one just c
   await expect(made.getByLabel("What it's for")).toHaveValue("A kite with a camera");
 });
 
+test("Escape asks again although the browser tells of the last answer late (B134)", async ({
+  page,
+}) => {
+  await open(page, await desk());
+  await openProject(page);
+  // On a busy machine it says that a dialog has closed long after it's gone.
+  await page.evaluate(() =>
+    window.addEventListener(
+      "close",
+      (e) => {
+        if (!e.isTrusted) return;
+        e.stopImmediatePropagation();
+        setTimeout(() => e.target?.dispatchEvent(new Event("close")), 1000);
+      },
+      true,
+    ),
+  );
+  const form = page.getByRole("dialog", { name: "Edit project" });
+  const sure = page.getByRole("alertdialog");
+  await button(view(page), "Edit project").click();
+  const what = form.getByLabel("What it's for");
+  await what.fill("Two hours of thought.");
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press("Escape");
+    await expect(sure).toHaveCount(i % 2 ? 0 : 1);
+    await expect(what).toHaveValue("Two hours of thought.");
+  }
+});
+
 test("a draft stays until the owner uses or discards it (B134)", async ({ page }) => {
   const d = await desk();
   const id = d.issue("Tune the filter");

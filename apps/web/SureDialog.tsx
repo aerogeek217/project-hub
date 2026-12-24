@@ -35,6 +35,13 @@ export function SureDialog({
       className="sure-dialog"
       aria-labelledby={id}
       onClose={() => say(false)}
+      onKeyDown={(e) => {
+        // Said at once: the browser tells that it has closed later, and until then the next Escape
+        // would go to the page as if this was still open.
+        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        say(false);
+      }}
     >
       <p id={id}>
         <bdi>{text}</bdi>
