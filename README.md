@@ -61,7 +61,7 @@ A check can show **pictures** of before and after, side by side, and the **pull 
 
 ![A check in the Inbox with pictures before and after, and what to try](docs/screenshots/check.png)
 
-Track issues, dependencies, and who works on and checks each one. Keep decisions alongside the work and use **Projects to come back to** to find those that need attention.
+Track issues, dependencies, and who works on and checks each one. Keep decisions alongside the work, and set a day to come back to a project that rests.
 
 ![The board with the issues of four projects in To do, Doing, Review and Done](docs/screenshots/work.png)
 

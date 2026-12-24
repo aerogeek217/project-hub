@@ -12,8 +12,8 @@ import {
   ideaIn,
   issue,
   issueRow,
-  moreButton,
   moreFields,
+  newButton,
   newTask,
   openPart,
   openProject,
@@ -516,9 +516,9 @@ test("the panel works from the keyboard, and Escape closes one thing at a time (
   await expect(issue(page).locator("details[open] > summary")).toBeFocused();
 
   // A menu of the frame hears Escape first, and the page beneath hears it last.
-  await moreButton(page).click();
+  await newButton(page).click();
   await page.keyboard.press("Escape");
-  await expect(moreButton(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(newButton(page)).toHaveAttribute("aria-expanded", "false");
   await expect(issue(page)).toBeVisible();
   await command(page, "Issues");
   await expect(issue(page)).toHaveCount(0);

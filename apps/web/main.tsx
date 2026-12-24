@@ -22,7 +22,7 @@ import { useKeepUp } from "./keepUp";
 import { useKeptIdeas } from "./keptIdeas";
 import { LooseIdea } from "./LooseIdea";
 import { MayBeOld } from "./MayBeOld";
-import { Menu, type MenuNote, type MoreItem } from "./Menu";
+import { Menu, type MenuNote } from "./Menu";
 import { Messages, newTopic } from "./Messages";
 import { MoveDialog } from "./Moves";
 import { PictureHost } from "./Pictures";
@@ -30,7 +30,6 @@ import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
 import { Projects, useProjectsPage } from "./Projects";
 import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { setPaused } from "./pause";
-import { Queue } from "./Queue";
 import { ReportDialog } from "./Report";
 import { formPlace, useSendAny } from "./Requirements";
 import { pageName, RulesPage, runningRow } from "./RulesPage";
@@ -231,7 +230,6 @@ function App() {
   );
   /** The window with workflows, and the one to open first. */
   const [discovering, showDiscovery] = useState<boolean | string>(false);
-  const [queue, showQueue] = useState(false);
   /** The projects the owner took out of Hub, and whether their list is open (B145). */
   const removed = useRemoved(projects);
   const [removing, showRemoved] = useState(false);
@@ -614,14 +612,13 @@ function App() {
   );
   // Ctrl+K opens the palette, / focuses the search on Projects or else opens the palette, and
   // Escape goes Back (ADR 0031, B58).
-  const lists = queue || removing;
-  const keys = useRef({ nav, page, editing, lists, discovering });
-  keys.current = { nav, page, editing, lists, discovering };
+  const keys = useRef({ nav, page, editing, removing, discovering });
+  keys.current = { nav, page, editing, removing, discovering };
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       const k = keys.current;
       if (e.isComposing || document.querySelector("dialog[open]")) return;
-      if (k.editing || k.lists || k.discovering) return;
+      if (k.editing || k.removing || k.discovering) return;
       const target = e.target as HTMLElement | null;
       const typing = !!target?.closest?.("input, textarea, select, [contenteditable=true]");
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -664,11 +661,6 @@ function App() {
     showSettings(false);
     nav.go(next, settingsButton.current);
   }
-  const more: MoreItem[] = [
-    ...(projects?.length
-      ? [{ label: "Projects to come back to", run: () => showQueue(true) }]
-      : []),
-  ];
   const waits = amount(nowData.needs);
   const news = newsIn(topics.rows);
   // What agents say to each other gets no number, so that a number always means the owner (B148).
@@ -762,15 +754,6 @@ function App() {
               },
             ]
           : []),
-        ...(projects.length
-          ? [
-              {
-                label: "Projects to come back to",
-                also: "revisit queue",
-                run: () => showQueue(true),
-              },
-            ]
-          : []),
         { label: "Settings", run: () => showSettings(true) },
         // Near the end, so that what people already type still finds the same command first.
         { label: pageName, also: "rules for agents documents", run: () => openRules() },
@@ -803,7 +786,6 @@ function App() {
         nav={nav}
         open={openMenu}
         notes={notes}
-        more={more}
         settings={() => showSettings(true)}
         settingsRef={settingsButton}
         demo={demo}
@@ -1272,17 +1254,6 @@ function App() {
             if (p) openItem(p, id);
             else openIdea(id);
           }}
-        />
-      )}
-      {queue && projects && (
-        <Queue
-          projects={projects}
-          open={(p) => {
-            showQueue(false);
-            openDetails(p);
-          }}
-          close={() => showQueue(false)}
-          refresh={adopt}
         />
       )}
       {removing && (

@@ -36,10 +36,9 @@ import {
   issueRow,
   issuesView,
   menu,
-  more,
-  moreButton,
   moreFields,
   needYou,
+  newButton,
   newTask,
   openPart,
   openProject,
@@ -553,7 +552,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   await expect(d.locator(".inspector")).toContainText("Measure clearance");
 });
 
-test("dependency controls, inert attachments and a narrow revisit queue", async ({ page }) => {
+test("dependency controls and inert attachments in a narrow window", async ({ page }) => {
   await page.goto("/");
   await openProject(page, "Pocket Synth");
   const d = both(page);
@@ -630,15 +629,6 @@ test("dependency controls, inert attachments and a narrow revisit queue", async 
   await expect(issue(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(projects(page)).toBeVisible();
-  await more(page, "Projects to come back to");
-  const queue = page.getByRole("dialog");
-  const row = queue.getByRole("article").filter({ hasText: "Pocket Synth" });
-  await row.getByText("Ask me again in 7 days").click();
-  await expect(row).toContainText(/Due on [A-Z][a-z]+ \d/);
-  await expect.poll(() => queue.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
-  await page.reload();
-  await more(page, "Projects to come back to");
-  await expect(row).toContainText(/Due on [A-Z][a-z]+ \d/);
 });
 
 test("offline context is opt-in and rejecting a cited draft preserves the brief", async ({
@@ -2074,13 +2064,10 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
   await page.keyboard.press("Escape");
   await expect(issue(page)).toHaveCount(0);
   await expect(view(page)).toHaveAccessibleName("Pocket Synth");
-  // Escape closes More without going Back.
-  const rest = moreButton(page);
+  // Escape closes a menu of the frame without going Back.
+  const rest = newButton(page);
   await rest.click();
   await expect(rest).toHaveAttribute("aria-expanded", "true");
-  await expect(menu(page).getByRole("list").getByRole("button")).toHaveText([
-    "Projects to come back to",
-  ]);
   await page.keyboard.press("Escape");
   await expect(rest).toHaveAttribute("aria-expanded", "false");
   await expect(rest).toBeFocused();
@@ -3790,8 +3777,8 @@ test("Details leads to the rest of a project, its card counts what waits, and it
     "Issues (7 open)",
     "Messages",
   ]);
-  // More hears Escape before the page: it closes and takes focus back.
-  const more = moreButton(page);
+  // A menu of the frame hears Escape before the page: it closes and takes focus back.
+  const more = newButton(page);
   await more.click();
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");

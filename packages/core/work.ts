@@ -119,7 +119,6 @@ import { agentReturns, backTooOften, returnsWords } from "./returns";
 import { wholeOf } from "./rounds";
 import {
   agentTasks,
-  lastTouched,
   ownerOf,
   perObject,
   setAside,
@@ -2638,28 +2637,13 @@ export function localDay(date: Date, offset = 0) {
     String(d.getDate()).padStart(2, "0"),
   ].join("-");
 }
+/** The projects the owner wanted to come back to by now, with the longest overdue first. */
 export function revisit(projects: Project[], now: Date) {
   const today = localDay(now);
-  const rows = projects.map((project) => {
-    const last = lastTouched(project);
-    const date = project.revisitDate;
-    const activity = last ? localDay(new Date(last)) : null;
-    const reason = date
-      ? date < today
-        ? "Overdue"
-        : date === today
-          ? "Today"
-          : "Upcoming"
-      : activity && activity <= localDay(now, -30)
-        ? "Stale"
-        : "Recent";
-    return { project, reason, date: date ?? activity };
-  });
-  const order = ["Overdue", "Today", "Stale", "Upcoming", "Recent"];
-  return rows.sort(
-    (a, b) =>
-      order.indexOf(a.reason) - order.indexOf(b.reason) ||
-      (a.date ?? "").localeCompare(b.date ?? "") * (a.reason === "Recent" ? -1 : 1) ||
-      a.project.title.localeCompare(b.project.title),
-  );
+  return projects
+    .flatMap((project) => {
+      const date = project.revisitDate;
+      return date && date <= today ? [{ project, today: date === today, date }] : [];
+    })
+    .sort((a, b) => a.date.localeCompare(b.date) || a.project.title.localeCompare(b.project.title));
 }

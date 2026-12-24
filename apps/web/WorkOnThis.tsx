@@ -31,7 +31,6 @@ import { entryNext, noIssuesYet, otherAnswer } from "../../packages/core/whatNex
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { demo } from "./catalog";
-import type { MoreItem } from "./Menu";
 import { firstClick } from "./press";
 import { Said } from "./Said";
 import { Config, Options } from "./Settings";
@@ -52,6 +51,8 @@ const becomesOf = ({ outcome, into }: TriageCall, yes: Becomes): Becomes | undef
           ? { to: "drop" }
           : undefined;
 
+/** Something else to do with it, under its “…”. */
+export type MoreItem = { label: string; run: () => void };
 type Props = {
   project: Project;
   item: Item;

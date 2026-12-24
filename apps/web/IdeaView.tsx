@@ -24,12 +24,11 @@ import {
 import { useAnswerDesk } from "./Answers";
 import { StopLine, useSeen } from "./asRead";
 import { useBecomingDesk } from "./Becoming";
-import type { MoreItem } from "./Menu";
 import { OwnText, PlainText } from "./Requests";
 import { Named, Said } from "./Said";
 import { agoFrom } from "./time";
 import type { Send } from "./WorkForm";
-import { WorkOnThis } from "./WorkOnThis";
+import { type MoreItem, WorkOnThis } from "./WorkOnThis";
 
 /** The line that says whose it is, which the title above it is described by. */
 export const whoseId = "whose-idea";

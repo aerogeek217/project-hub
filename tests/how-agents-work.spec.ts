@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Instructions } from "../packages/contracts/planning";
 import { hears, open, rulesDesk, sideways } from "./fixtures/idea-page";
-import { command, howAgentsWork, menu, moreButton, openProject, ready, view } from "./fixtures/nav";
+import { command, howAgentsWork, menu, openProject, ready, view } from "./fixtures/nav";
 import { boatyard, forDocument, knots, shared } from "./fixtures/rules";
 
 /* Running work with agents and the saved workflows on the page "How agents work" (B156, PH-67).
@@ -288,11 +288,11 @@ test("the search opens the new place by both old names, and More has neither (B1
     await palette.getByRole("combobox").fill(word);
     await expect(palette.getByRole("option", { name })).toBeVisible();
   }
+  // The list of projects by date is gone, with the button More (PH-68).
+  await palette.getByRole("combobox").fill("come back to");
+  await expect(palette.getByRole("option", { name: /Projects to come back to/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await moreButton(page).click();
-  await expect(menu(page).getByRole("list").getByRole("button")).toHaveText([
-    "Projects to come back to",
-  ]);
+  await expect(menu(page).getByRole("button")).toHaveText(["Settings"]);
 });
 
 test("running work fits at every width (B156, B121)", async ({ page }) => {

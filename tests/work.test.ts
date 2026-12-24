@@ -222,22 +222,14 @@ test("knowledge sources point to immutable revisions", () => {
     applyWork(p, command(p, { type: "document", fields: { ...fields, source: 2 } }), "a", now),
   ).toThrow("invalid");
 });
-test("calendar queue prioritizes due dates and stale projects, snooze persists as a calendar date", () => {
+test("the owner hears of a project from the day they chose, and seven days later when they ask for that (PH-68)", () => {
   const base = fixture();
-  const stale = {
-    ...base,
-    id: "stale",
-    history: base.history.map((h) => ({ ...h, at: new Date(2026, 1, 12).toISOString() })),
-  };
   const due = { ...base, id: "due", revisitDate: localDay(now) };
   const future = { ...base, id: "future", revisitDate: localDay(now, 2) };
   const late = { ...base, id: "late", revisitDate: localDay(now, -1) };
-  expect(revisit([base, future, stale, late, due], now).map((r) => r.reason)).toEqual([
-    "Overdue",
-    "Today",
-    "Stale",
-    "Upcoming",
-    "Recent",
+  expect(revisit([base, future, due, late], now).map((r) => [r.project.id, r.today])).toEqual([
+    ["late", false],
+    ["due", true],
   ]);
   const later = applyWork(
     due,
@@ -245,7 +237,9 @@ test("calendar queue prioritizes due dates and stale projects, snooze persists a
     "owner",
     now,
   );
-  expect(revisit([later, future], now).map((r) => r.project.id)).toEqual(["future", "due"]);
+  expect(revisit([later, future], now)).toEqual([]);
+  const then = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7, 12);
+  expect(revisit([later, future], then).map((r) => r.project.id)).toEqual(["future", "due"]);
 });
 test("the owner takes work back from an agent that is on it, or gives it to somebody else, and no other agent can (B151)", async () => {
   const store = await openCatalog(":memory:");

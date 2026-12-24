@@ -36,8 +36,7 @@ The reader runs a few projects with AI agents. They know words such as issue, ep
 
 **The frame** (W21, [ADR 0066](docs/adr/0066-five-pages.md)) is the same around every page: a menu on the left, a bar on top, and the page between them. Neither moves while the page scrolls.
 
-- **The menu** holds Inbox, Agents, Issues, Projects and Messages, then More and Settings. Inbox has a count of what waits for the owner in every project, whatever is chosen, in amber. Agents says how many are stuck, or else how many work, "Paused" or "Unavailable", and Messages how many new ones are for the owner, in amber. A quiet dot there means that agents only wrote to each other.
-- **More** holds what has no page of its own yet: Projects to come back to.
+- **The menu** holds Inbox, Agents, Issues, Projects and Messages, then Settings. Inbox has a count of what waits for the owner in every project, whatever is chosen, in amber. Agents says how many are stuck, or else how many work, "Paused" or "Unavailable", and Messages how many new ones are for the owner, in amber. A quiet dot there means that agents only wrote to each other.
 - **The choice of projects** is a list with a box for each, and several can be chosen. Each has a color made from its ID, always beside its name. The chosen ones stand beside the button and can be removed there. The Inbox, Agents, Issues, Projects and Messages then show only those, and a line above says what that leaves out, such as "5 more in other projects", with a button that shows all. It stays while Hub is open and is off at every launch. Only the owner changes it: here, with such a button, or with a count on a project's card, which chooses that project alone. Back from there brings the earlier choice back, unless they have chosen something since. Opening a project or an issue, or going to a page from the menu, never changes it. A page of one project, such as its Details, its issues or its messages, is about that project whatever is chosen. The bar then says "Only Pocket Synth", with its color, in place of the choice, and Projects stays marked in the menu. The choice is kept and shows again on the other pages. Agent access, Where sessions come from and Running work are settings, so it doesn't change them. An issue of another project opens whatever is chosen, and so does its row in the Inbox.
 - **Search** opens the palette. **New issue** asks Task, Bug or Idea and opens its form, for the open project or the only one chosen. For a task or a bug it asks which project otherwise. A task is planned work, and its form opens in the issue panel.
 
@@ -71,7 +70,7 @@ The reader runs a few projects with AI agents. They know words such as issue, ep
 
 **The search** (Ctrl K or Cmd K)
 
-- It finds projects, item keys and titles, requirements by key, own ID or words of the title, and the commands of the menu, More and Settings. The names that pages had before still find them. An exact key opens an agent task too, whatever the switch says.
+- It finds projects, item keys and titles, requirements by key, own ID or words of the title, and the commands of the menu and Settings. The names that pages had before still find them. An exact key opens an agent task too, whatever the switch says.
 - From three characters it also finds Hub's own notes by title or type, and docs from linked folders by title, path or heading. It searches only the open project and those whose Docs were opened this session. At most four such rows follow, docs first. Only the newest answer shows, and it says while it is still searching.
 - It never offers delete, move, launch or grant.
 
@@ -398,7 +397,6 @@ Projects (B134) shows where each project is heading and what waits there. It has
 
 **History** has the changes of a project with the newest first. It says in words who changed what and when, how much the owner set, and what a plan and its answer were. Of the facts it names those that changed, now and before. Names and titles in it keep their own direction and stay inside their quotation marks.
 
-- **Projects to come back to,** under More, has every project with the reason for its place. **Ask me again in 7 days** saves a new date.
 - **Draft what it's for or what's next,** in Details, starts with nothing selected, previews exactly the approved excerpts and shows simulated prices and a cited proposal. A draft stays until the owner uses or discards it, whatever else is saved. Discarding changes nothing, and using it saves only that field, by the rule of Edit project.
 
 ## Messages

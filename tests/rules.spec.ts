@@ -1,15 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { hears, open, rulesDesk, sideways } from "./fixtures/idea-page";
-import {
-  command,
-  entry,
-  howAgentsWork,
-  menu,
-  moreButton,
-  openPart,
-  openProject,
-  ready,
-} from "./fixtures/nav";
+import { command, entry, howAgentsWork, openPart, openProject, ready } from "./fixtures/nav";
 import { boatyard, dinghy, forDocument, forProject, knots, set, shared } from "./fixtures/rules";
 
 test.use({ timezoneId: "Europe/Amsterdam" });
@@ -136,11 +127,6 @@ test("Details, the palette and Back lead to the one place for the rules, under A
   await press(page, "Cancel");
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(fold.getByRole("button", { name: "Rules for agents here" })).toBeFocused();
-  // More has none of it, not even what it had before.
-  await moreButton(page).click();
-  await expect(menu(page).getByRole("list").getByRole("button")).toHaveText([
-    "Projects to come back to",
-  ]);
 });
 
 test("the exact text agents get is there, with its length (B156)", async ({ page }) => {

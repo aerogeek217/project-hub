@@ -28,7 +28,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 
 Hub opens on the **Inbox**, which lists what needs you.
 
-- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, with a count of what's new for you there, More and Settings. **Agents** shows what they are doing, who is stuck and what comes next. **Issues** has the epics of every project, and all issues as a list, a board and a backlog. **Projects** has a card for each. **More** has Projects to come back to.
+- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, with a count of what's new for you there, and Settings. **Agents** shows what they are doing, who is stuck and what comes next. **Issues** has the epics of every project, and all issues as a list, a board and a backlog. **Projects** has a card for each.
 - **The bar above every page** has the projects to show, the search and **New issue**. On the pages of one project it says **Only Pocket Synth** instead, and what you chose is back when you leave them.
 - **Back** or Escape takes you to where you were.
 - **Amber** always means that something waits on you. Blocked work is red-brown and says Blocked.
@@ -129,7 +129,7 @@ For one piece of work alone, choose it when you start a [work session](#work-ses
 - **You can't remove a label in Settings** while a project you've removed still uses it. Hub tells you which one that is.
 - **If you choose its folder for a new project,** Hub asks whether you'd rather have the old one back. A [watched folder](#find-projects-on-this-computer) leaves it out, as if you had chosen **Leave this out** there.
 
-**Projects to come back to,** under More, lists projects by when you should look at them again: overdue, due today, quiet for 30 days, then later dates. **Ask me again in 7 days** moves the date on.
+**To be reminded of a project,** choose **Edit project** in its **Details** and set **Come back to it on**. From that day on it's in your [Inbox](#when-something-needs-you), where **Ask me again in 7 days** moves the date on.
 
 ## Bugs and ideas
 
@@ -536,7 +536,7 @@ Hub then looks when you open a check or an issue, or press **Refresh**. **Turn o
 
 **Settings** has the names, colors and order of your statuses, priorities, categories, tags, kinds of work and stages, and of the columns for epics. **Save settings** changes them everywhere, also in history. Only you can change them. Agents can add categories and tags, and nothing else.
 
-- Tick **Counts as completed** on any status. Such projects leave Projects to come back to until you choose **Show completed**. Completing a project closes none of its work.
+- Tick **Counts as completed** on any status. Agents then leave projects with it alone. Completing a project closes none of its work.
 - Tick **Agents leave these projects alone** on a status such as On hold, and Hub offers agents no work from those projects. An agent you ask yourself can still do it. Paused has the tick already, and a completed status always has it.
 - Hub needs the ones with a lock, so they can't be removed. The line under each says what it does. You can rename them, and they go on working the same. You just can't use a name that Hub uses for something else, such as Bug for a type of your own.
 - The highest priority comes first, for agents too.

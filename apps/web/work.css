@@ -33,9 +33,6 @@
 .docs{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
 .docs .inspector{margin-top:0}
 .queue{width:min(650px,94vw);padding:20px}
-.queue-title{display:grid;text-align:left;gap:6px;flex:1 1 220px}
-.queue-title:hover b{text-decoration:underline}
-.queue-title span{color:#586964;font-size:13px}
 @media(max-width:760px){
  .work{padding:16px}
  .work h2{font-size:20px}

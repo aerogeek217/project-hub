@@ -39,13 +39,9 @@ export async function issuesView(page: Page, name: "Epics" | "List" | "Board" | 
   await expect(button).toHaveAttribute("aria-pressed", "true");
 }
 
-type MoreItem = "Projects to come back to";
-export const moreButton = (page: Page) =>
-  menu(page).getByRole("button", { name: "More", exact: true });
-export async function more(page: Page, name: MoreItem) {
-  await moreButton(page).click();
-  await menu(page).getByRole("button", { name, exact: true }).click();
-}
+/** The button of the bar whose menu says what kind of issue to start. */
+export const newButton = (page: Page) =>
+  topBar(page).getByRole("button", { name: "New issue", exact: true });
 /** How agents work, from Agents, with one of its rows open (B156). */
 export async function howAgentsWork(page: Page, row?: string | RegExp) {
   await goTo(page, "Agents");

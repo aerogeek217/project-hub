@@ -157,7 +157,7 @@ function seen(p: Project) {
     feed: feedEvents(p),
     changes: historySince(p, 0, 1000),
     "last touched": lastTouched(p),
-    "to look at again": revisit([p], now).map((r) => [r.reason, r.date]),
+    "to look at again": revisit([p], now).map((r) => r.date),
     "everything else": [...items.values()].filter((i) => i.suggestion !== "parked"),
   };
 }
