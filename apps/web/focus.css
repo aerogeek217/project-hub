@@ -132,6 +132,15 @@ button.item-row:hover{background:#f1f5f3}
 .agent-item div.app-setup-host {
   min-width: 0;
 }
+/* On a phone the lines to copy need the whole width, so what takes the access away goes below. */
+@media (max-width: 650px) {
+  .agent-item:has(.app-setup[open]) {
+    flex-wrap: wrap;
+  }
+  .agent-item:has(.app-setup[open]) > .app-setup-host {
+    flex-basis: 100%;
+  }
+}
 .agent-panel .app-setup label.check {
   flex: 0 0 auto;
   display: inline-flex;
