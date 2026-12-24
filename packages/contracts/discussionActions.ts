@@ -103,4 +103,6 @@ export const otherWrites = [
   z.strictObject({ ...share, seen: z.int().positive() }),
   z.strictObject(unshare),
 ] as const;
-export const discussionWrites = [z.strictObject(replying), ...otherWrites] as const;
+const [opening, ...rest] = otherWrites;
+/** In the order agents have always had them, so their tools are the same. */
+export const discussionWrites = [opening, z.strictObject(replying), ...rest] as const;
