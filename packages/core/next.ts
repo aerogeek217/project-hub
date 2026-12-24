@@ -1,4 +1,5 @@
 import type { Project } from "../contracts";
+import { leftAlone, type ProjectStatus } from "../contracts/preferences";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { counted, nextUpCompare } from "./focus";
 import { itemKeys } from "./keys";
@@ -108,8 +109,8 @@ export type NextRow = {
 };
 
 /** The statuses of projects that the owner has set aside or finished, so nobody is sent there. */
-export const inactiveStatuses = (statuses: readonly { id: string; completed?: boolean }[]) =>
-  new Set(statuses.filter((s) => s.completed || s.id === "Paused").map((s) => s.id));
+export const inactiveStatuses = (statuses: readonly ProjectStatus[]) =>
+  new Set(statuses.filter(leftAlone).map((s) => s.id));
 
 /** Every planned item of these projects, in order: by project priority, then as in Up next. */
 export function nextRows(

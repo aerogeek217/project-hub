@@ -32,6 +32,8 @@ const definition = z.strictObject({
   color: z.string().regex(/^#[a-fA-F0-9]{6}$/),
   semantic: label.optional(),
   completed: z.boolean().optional(),
+  /** Hub offers agents nothing from projects with this status (B154). See `leftAlone`. */
+  resting: z.boolean().optional(),
 });
 export type Definition = z.infer<typeof definition>;
 const collection = definition.array().max(5000);
@@ -69,7 +71,7 @@ export const preferences = z
       const names = new Set<string>(),
         ids = new Set<string>();
       const base: readonly string[] = key === "tags" || key === "categories" ? [] : fixed[key];
-      for (const { name, id, semantic, completed: rowCompleted } of rows) {
+      for (const { name, id, semantic, completed: rowCompleted, resting } of rows) {
         if (
           names.has(isLabel ? name : name.toLowerCase()) ||
           ids.has(id) ||
@@ -78,7 +80,7 @@ export const preferences = z
           return false;
         names.add(isLabel ? name : name.toLowerCase());
         ids.add(id);
-        if (key !== "statuses" && rowCompleted !== undefined) return false;
+        if (key !== "statuses" && (rowCompleted ?? resting) !== undefined) return false;
         if (key === "tags" || key === "categories") {
           if (semantic || (id !== name && aliases.has(name))) return false;
         } else {
@@ -106,6 +108,14 @@ export const preferences = z
     );
   });
 export type Preferences = z.infer<typeof preferences>;
+/** What of a project's status says how Hub treats the project. */
+export type ProjectStatus = Pick<Definition, "id" | "completed" | "resting">;
+/**
+ * Whether agents are offered nothing from projects with this status: one that counts as completed,
+ * one the owner ticked for it, and Hub's own Paused for as long as the owner said nothing else.
+ */
+export const leftAlone = ({ id, completed, resting }: ProjectStatus) =>
+  !!completed || (resting ?? id === "Paused");
 const colors = ["#218467", "#4775af", "#bc7919", "#7862a9"];
 export function definitions(names: readonly string[], map = false): Definition[] {
   return names.map((id, i) => ({

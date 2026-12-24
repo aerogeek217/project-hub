@@ -654,14 +654,23 @@ test("only the owner sets a level, by any route", async () => {
       for (const review of reviewLevels.filter((one) => one !== has?.level))
         expect(await write((p) => ({ ...p, review: { level: review } }))).toMatchObject(refused);
       expect(c.store.preferences()).toEqual(prefs);
-      // Left out it stays, and so it does when the agent sends it as it is. The rest is written.
-      const tags = (name: string) => [{ id: name, name, color: "#218467" }];
-      const left = await write(({ review: _left, ...p }) => ({ ...p, tags: tags("left") }));
+      // Left out it stays, and so it does when the agent sends it as it is. The tag is written.
+      const started = prefs.tags.length;
+      const tag = (name: string) => ({
+        id: name + started,
+        name: name + started,
+        color: "#218467",
+      });
+      const left = await write(({ review: _left, ...p }) => ({
+        ...p,
+        tags: [...p.tags, tag("left")],
+      }));
       expect(left).toMatchObject({ ok: true });
-      expect(c.store.preferences()).toMatchObject({ tags: tags("left") });
+      expect(c.store.preferences().tags.at(-1)).toEqual(tag("left"));
       expect(c.store.preferences().review).toEqual(has);
-      expect(await write((p) => ({ ...p, tags: tags("sent") }))).toMatchObject({ ok: true });
-      expect(c.store.preferences()).toMatchObject({ tags: tags("sent") });
+      const sent = await write((p) => ({ ...p, tags: [...p.tags, tag("sent")] }));
+      expect(sent).toMatchObject({ ok: true });
+      expect(c.store.preferences().tags.at(-1)).toEqual(tag("sent"));
       expect(c.store.preferences().review).toEqual(has);
     }
     // Nor does a stale write get by, and what else can go wrong says as little as before.

@@ -9,6 +9,7 @@ import {
 import type { Item } from "../contracts/work";
 import { applyChange, Conflict, details } from "./index";
 import { levelWords, sameSetting } from "./levels";
+import { newClash } from "./listNames";
 import { namedTypes } from "./typeName";
 import { applyWork, refused, workspace } from "./work";
 export function withLabels(p: Preferences, projects: Project[]) {
@@ -57,6 +58,18 @@ function reviewAfter(
   if (agent !== undefined) throw refused("forbidden", levelWords.set);
   return given;
 }
+/**
+ * The owner's lists decide what work comes first, what is finished and which projects rest, so an
+ * agent adds categories and tags and changes nothing else (B154).
+ */
+function onlyAdds(current: Preferences, next: Omit<Preferences, "review">) {
+  // Both come out of the same schema, which puts the fields in one order.
+  const { review: _review, ...was } = preferences.parse(current);
+  const kept = { ...next };
+  for (const key of ["categories", "tags"] as const)
+    kept[key] = next[key].slice(0, was[key].length);
+  return JSON.stringify(kept) === JSON.stringify(was);
+}
 /** `agent` names the agent that writes, or is undefined for the owner, and every caller says which. */
 export function configure(
   current: Preferences,
@@ -68,6 +81,9 @@ export function configure(
   const { review: given, ...next } = preferences.parse(input);
   if (current.revision !== next.revision) throw new Conflict();
   const review = reviewAfter(current.review, given, agent);
+  if (agent !== undefined && !onlyAdds(current, next)) throw refused("forbidden", levelWords.lists);
+  const taken = newClash(current, next);
+  if (taken) throw refused("invalid", taken);
   const used = references(projects);
   const start = current.retired.length;
   if (JSON.stringify(next.retired.slice(0, start)) !== JSON.stringify(current.retired))

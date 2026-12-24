@@ -60,9 +60,16 @@
 .draft .actions{margin-top:10px}
 header .soft{display:flex;align-items:center;gap:6px}
 .dot{display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;flex:none}
-.definition,.studio .definition-add{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #e5ede9}
+.reading>div:has(>.definition){padding:9px 0;border-bottom:1px solid #e5ede9}
+.definition,.studio .definition-add{display:flex;align-items:center;gap:10px}
+.settings .reading :is(.definition-use,.list-hint){margin:0;color:#4d655c;font-size:13px}
+.settings .reading .definition-use{margin:4px 0 0 46px}
+.settings .reading .definition-ticks{display:flex;flex-wrap:wrap;gap:4px 18px;margin:6px 0 0 46px}
+.settings .reading .definition-ticks label{display:flex;flex:none;width:auto;align-items:center;gap:6px;font-size:13px;font-weight:400}
+.definition-ticks input{width:auto;accent-color:#1b6b55}
+.definition .needed{display:grid;place-items:center;flex:none;width:26px;color:#5d766c}
 .definition small{width:90px;flex:none}
-.definition button{color:#286651;padding:5px}
+.definition button{display:grid;place-items:center;color:#286651;padding:5px}
 .definition input[type=color]{padding:2px;flex:none;width:36px;height:36px}
 .studio .definition-add{align-items:end;padding:20px 0;border:none}
 .definition-add button{display:flex;align-items:center;gap:4px}

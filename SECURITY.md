@@ -507,6 +507,7 @@ Where any part of a project is Delegated, an agent's close of one of the owner's
 ### What never happens at any level
 
 - An agent sets, clears or loosens a level, or chooses who coordinates: not by its action, by the default, by leaving the default out of a write to the definitions, or by an edit.
+- An agent changes the owner's lists in Settings, which decide what comes first, what is finished and which projects rest. It can only add categories and tags (ADR 0078).
 - An agent's write leaves work of the owner's where they check less than before, or where another agent closes it, but for a report that joins a package (see Triage). Hub compares every item before and after, finished work and findings included, so it covers any way of moving one.
 - An agent closes work it did itself, as far as Hub can tell. In Delegated it has to say that a helper did it, and the owner reads that it said so.
 - An agent that the owner didn't choose closes what others finished where they chose one.

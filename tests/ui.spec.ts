@@ -1258,6 +1258,53 @@ test("single cover review keeps tree edits and renamed classification colors", a
   await expect(programs.locator(".dot")).toHaveCSS("background-color", "rgb(137, 52, 171)");
 });
 
+test("Settings keeps what Hub needs, and says what each entry does (B154)", async ({ page }) => {
+  await page.goto("/");
+  const d = page.getByRole("dialog");
+  const click = (name: string) => d.getByRole("button", { name, exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  // A status of the owner's own can keep agents away, as Paused does and a completed one must.
+  const alone = (name: string) => d.getByLabel(`Agents leave projects that are ${name} alone`);
+  await expect(alone("Paused")).toBeChecked();
+  await expect(alone("Completed")).toBeChecked();
+  await expect(alone("Completed")).toBeDisabled();
+  await d.getByLabel("New name").fill("On hold");
+  await click("Add");
+  await expect(alone("On hold")).not.toBeChecked();
+  await alone("On hold").check();
+  await click("Remove Paused");
+  await d.getByLabel("Replace Paused with").selectOption({ label: "On hold" });
+
+  await click("Issue types");
+  await expect(d.getByRole("img", { name: "Hub needs Epic" })).toBeVisible();
+  await expect(d.getByRole("button", { name: "Remove Epic" })).toHaveCount(0);
+  await expect(d.getByText("A larger piece of work with issues under it.")).toBeVisible();
+  await d.getByLabel("New name").fill("Bug");
+  await click("Add");
+  const taken = "Hub uses the name “Bug” for problems that somebody reported. Choose another name.";
+  await expect(d.getByRole("alert")).toHaveText(taken);
+  await expect(d.getByLabel("Name 5")).toHaveCount(0);
+  await d.getByLabel("New name").fill("Repair");
+  await click("Add");
+  await expect(d.getByLabel("Name 5")).toHaveValue("Repair");
+  await expect(d.getByText("Works like Task.")).toBeVisible();
+
+  // Renamed to what Hub calls something else, it says so at once, and isn't saved.
+  await click("When issues are planned");
+  await d.getByLabel("Name 3").fill("Now");
+  const now = "Hub uses the name “Now” for what you want worked on first. Choose another name.";
+  await expect(d.locator(".definition-use", { hasText: now })).toBeVisible();
+  await click("Save settings");
+  await expect(d.getByRole("alert")).toHaveText(now);
+  await d.getByLabel("Name 3").fill("Someday");
+  await click("Save settings");
+  await expect(d).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(alone("On hold")).toBeChecked();
+  await expect(d.getByRole("button", { name: "Remove Paused" })).toHaveCount(0);
+});
+
 test("replace defaults, toggle completion and choose multiple colored labels by keyboard", async ({
   page,
 }) => {

@@ -1,0 +1,248 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { expect, test } from "vitest";
+import {
+  type Definition,
+  defaults,
+  type Group,
+  leftAlone,
+  type Preferences,
+  preferences,
+} from "../packages/contracts/preferences";
+import { details } from "../packages/core";
+import { backlogOf } from "../packages/core/backlog";
+import { dispatch } from "../packages/core/clients";
+import { levelWords } from "../packages/core/levels";
+import { clash, newClash, roleOf, worksLike } from "../packages/core/listNames";
+import { openCatalog } from "../packages/sqlite";
+import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
+import { bench, type Reply, uuid } from "./timed";
+
+/* The lists in Settings that Hub relies on (B154, H06, ADR 0078). Made-up projects only. */
+
+const own = (name: string, more: Partial<Definition> = {}): Definition => ({
+  id: uuid(),
+  name,
+  color: "#218467",
+  ...more,
+});
+const named = (p: Preferences, group: Group, id: string, name: string): Preferences => ({
+  ...p,
+  [group]: p[group].map((row) => (row.id === id ? { ...row, name } : row)),
+});
+type Store = Awaited<ReturnType<typeof bench>>["store"];
+/** What became of a write to the lists: nothing said, or why not. */
+function write(store: Store, change: (p: Preferences) => object, agent?: string) {
+  try {
+    store.configure(change(store.preferences()), agent);
+  } catch (error) {
+    return (error as { why?: string }).why ?? String(error);
+  }
+  return "saved";
+}
+/** What the `next` tool gives a session of Builder's: each title, and what is in the way. */
+const next = (store: Store, projectId: string) => {
+  const reply = dispatch(
+    store,
+    { projectId, client: "g-Builder/one", name: "Builder", write: true, full: true },
+    { schemaVersion: 1, requestId: uuid(), operation: "next", payload: {} },
+  ) as Reply;
+  expect(reply.ok).toBe(true);
+  return reply.items.map((row: Reply) => [row.title, row.ready, ...(row.bars ?? [])]);
+};
+const backlogSays = (store: Store, projectId: string) => {
+  const { statuses, priorities } = store.preferences();
+  const project = store.get(projectId);
+  if (!project) throw Error("No project");
+  return backlogOf({
+    projects: [project],
+    choice: new Set(),
+    priorities,
+    statuses,
+    doing: new Map(),
+    most: () => 25,
+    now: Date.now(),
+  }).groups[0]?.still;
+};
+const unready = (status: string) => [["Solder it", false, { reason: "inactive", by: [status] }]];
+
+test("agents get no work from a project whose status says so, under any name (B154)", async () => {
+  const { store, p, get, issue } = await bench();
+  issue("Solder it", { lane: "Next" });
+  const put = (status: string) => {
+    const now = get(p);
+    const fields = { ...details(now), status };
+    const command = { version: 2, id: p, requestId: uuid(), expectedRevision: now.revision };
+    store.save({ ...command, fields });
+  };
+  expect(next(store, p)).toEqual([["Solder it", true]]);
+  put("Paused");
+  expect(next(store, p)).toEqual(unready("Paused"));
+
+  // Paused makes way for the owner's own, which the tick decides on and not its name.
+  const hold = own("On hold", { resting: true });
+  const swap = (now: Preferences) => ({
+    ...now,
+    statuses: [...now.statuses.filter(({ id }) => id !== "Paused"), hold],
+    retired: [{ group: "statuses", id: "Paused", name: "Paused", replacement: hold.id }],
+  });
+  expect(write(store, swap)).toBe("saved");
+  expect(get(p).status).toBe(hold.id);
+  expect(next(store, p)).toEqual(unready(hold.id));
+  expect(backlogSays(store, p)).toBe(
+    "Agents don't take anything from here while the project is on hold.",
+  );
+  const tick = (resting: boolean) => (now: Preferences) => ({
+    ...now,
+    statuses: now.statuses.map((row) => (row.id === hold.id ? { ...row, resting } : row)),
+  });
+  expect(write(store, tick(false))).toBe("saved");
+  expect(next(store, p)).toEqual([["Solder it", true]]);
+  expect(backlogSays(store, p)).toBeUndefined();
+});
+
+test("Hub's own Paused rests until the owner unticks it, and what is completed always does", () => {
+  const says = (row: Partial<Definition> & { id: string }) => leftAlone(row);
+  expect(
+    defaults()
+      .statuses.filter(leftAlone)
+      .map(({ id }) => id),
+  ).toEqual(["Paused", "Completed"]);
+  expect(says({ id: "Paused", resting: false })).toBe(false);
+  expect(says({ id: "Active", resting: true })).toBe(true);
+  expect(says({ id: "Active", completed: true, resting: false })).toBe(true);
+  // Only a project's status can say it.
+  const all = defaults();
+  const [first, ...rest] = all.priorities;
+  const wrong = { ...all, priorities: [{ ...first, resting: true }, ...rest] };
+  expect(preferences.safeParse(wrong).success).toBe(false);
+  const [active, ...others] = all.statuses;
+  const right = { ...all, statuses: [{ ...active, resting: true }, ...others] };
+  expect(preferences.safeParse(right).success).toBe(true);
+});
+
+test("a name that Hub uses for something else is refused, and any other is fine (B154)", async () => {
+  const { store } = await bench();
+  const add = (group: Group, row: Definition) =>
+    write(store, (p) => ({ ...p, [group]: [...p[group], row] }));
+  const like = (semantic: string) => ({ semantic });
+  expect(add("kinds", own("Bug", like("Issue")))).toBe(
+    "Hub uses the name “Bug” for problems that somebody reported. Choose another name.",
+  );
+  for (const [group, row] of [
+    ["kinds", own("ideas", like("Issue"))],
+    ["kinds", own("Epics", like("Issue"))],
+    ["stages", own("Todo", like("Doing"))],
+    ["lanes", own("Done")],
+    ["lanes", own("IDEAS")],
+  ] as const)
+    expect(add(group, row)).toBe(clash(group, row));
+  // Swapped, both would say the opposite of what they do.
+  const swapped = (p: Preferences) =>
+    named(named(p, "stages", "Done", "Doing"), "stages", "Doing", "Done");
+  expect(write(store, swapped)).toContain("Hub uses the name “Done” for issues that are closed");
+  expect(write(store, (p) => named(p, "lanes", "Later", "Next"))).not.toBe("saved");
+  expect(store.preferences().revision).toBe(0);
+
+  // Any other name goes, and so does one that says what the entry does.
+  expect(write(store, (p) => named(p, "lanes", "Later", "Someday"))).toBe("saved");
+  expect(write(store, (p) => named(p, "kinds", "Issue", "Task"))).toBe("saved");
+  expect(add("stages", own("Inspection", like("Review")))).toBe("saved");
+  expect(add("tags", { ...own("Bug"), id: "Bug" })).toBe("saved");
+});
+
+test("a name from before the rule stays, and only a new one is refused (B154)", () => {
+  const old = own("Bug", { semantic: "Issue" });
+  const had = { ...defaults(), kinds: [...defaults().kinds, old] };
+  expect(newClash(had, named(had, "lanes", "Later", "Someday"))).toBeUndefined();
+  expect(newClash(had, named(had, "kinds", old.id, "Idea"))).toContain("“Idea”");
+  expect(newClash(had, named(had, "kinds", old.id, "Repair"))).toBeUndefined();
+});
+
+test("an agent adds categories and tags, and the rest of the lists is the owner's (B154)", async () => {
+  const { store } = await bench();
+  const label = (name: string) => ({ ...own(name), id: name });
+  const as = (change: (p: Preferences) => object) => write(store, change, "Builder");
+  expect(as((p) => ({ ...p, tags: [...p.tags, label("Lab")] }))).toBe("saved");
+  expect(as((p) => ({ ...p, categories: [...p.categories, label("Optics")] }))).toBe("saved");
+  const before = store.preferences();
+  const refusals: ((p: Preferences) => object)[] = [
+    (p) => named(p, "kinds", "Epic", "Theme"),
+    (p) => named(p, "tags", "Lab", "Bench"),
+    (p) => ({ ...p, tags: [] }),
+    (p) => ({ ...p, categories: [...p.categories].reverse() }),
+    (p) => ({ ...p, priorities: [...p.priorities].reverse() }),
+    (p) => ({ ...p, lanes: [...p.lanes, own("Someday")] }),
+    (p) => ({ ...p, defaultPriority: "High" }),
+    (p) => ({ ...p, statuses: p.statuses.map((row) => ({ ...row, completed: true })) }),
+    (p) => ({ ...p, statuses: p.statuses.map((row) => ({ ...row, resting: false })) }),
+    (p) => ({
+      ...p,
+      priorities: p.priorities.filter(({ id }) => id !== "Low"),
+      retired: [{ group: "priorities", id: "Low", name: "Low", replacement: "Normal" }],
+    }),
+  ];
+  for (const change of refusals) expect(as(change)).toBe(levelWords.lists);
+  expect(store.preferences()).toEqual(before);
+  // The order of the fields is no change, and the owner may do all of it.
+  expect(as((p) => Object.fromEntries(Object.entries(p).reverse()))).toBe("saved");
+  for (const change of refusals.slice(0, 4)) expect(write(store, change)).toBe("saved");
+});
+
+test("Settings says what each entry does, by the names the owner gave (B154)", () => {
+  const p = named(defaults(), "stages", "Review", "To check");
+  for (const group of ["kinds", "stages", "lanes"] as const)
+    for (const { id } of p[group]) expect(roleOf(group, id)).toMatch(/\.$/);
+  expect(roleOf("statuses", "Active")).toBeUndefined();
+  expect(worksLike("stages", own("Inspection", { semantic: "Review" }), p)).toBe(
+    "Works like To check.",
+  );
+  expect(worksLike("kinds", own("Repair", { semantic: "Issue" }), p)).toBe("Works like Task.");
+  expect(worksLike("lanes", own("Someday"), p)).toBe(roleOf("lanes", "Later"));
+  expect(worksLike("tags", own("Lab"), p)).toBeUndefined();
+});
+
+test("schema 39 backs up schema 38 for rollback, and converts nothing (B154)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub-lists-"));
+  const path = join(dir, "catalog.sqlite");
+  const version = (file: string) => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    const { user_version } = db.prepare("PRAGMA user_version").get() ?? {};
+    db.close();
+    return user_version;
+  };
+  try {
+    const { store } = await bench(path);
+    const before = store.preferences();
+    store.close();
+    const db = new DatabaseSync(path);
+    db.exec("PRAGMA user_version=38");
+    db.close();
+    const upgraded = await openCatalog(path);
+    expect(upgraded.preferences()).toEqual(before);
+    expect(version(path)).toBe(39);
+    const [name = ""] = readdirSync(`${path}.backups`);
+    const manifest = readFileSync(join(`${path}.backups`, name, "manifest.json"), "utf8");
+    expect(JSON.parse(manifest)).toMatchObject({ schema: 38 });
+
+    const resting = (p: Preferences) => ({
+      ...p,
+      statuses: p.statuses.map((row) => (row.id === "Planned" ? { ...row, resting: true } : row)),
+    });
+    expect(write(upgraded, resting)).toBe("saved");
+    const saved = upgraded.preferences();
+    upgraded.close();
+    expect(saved.statuses.find(({ id }) => id === "Planned")?.resting).toBe(true);
+    // A backup of this version comes back whole.
+    const restored = join(dir, "restored");
+    restoreBackup(await saveBackup(path), restored);
+    const file = readdirSync(restored).find((one) => one.endsWith(".sqlite")) ?? "";
+    const again = await openCatalog(join(restored, file));
+    expect(again.preferences()).toEqual(saved);
+    again.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

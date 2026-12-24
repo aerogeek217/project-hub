@@ -438,10 +438,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 38)
+    if (typeof initial === "number" && initial >= 1 && initial < 39)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 38)
+    if (typeof initial !== "number" || initial < 13 || initial > 39)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -480,7 +480,8 @@ export async function openCatalog(
         v !== 35 &&
         v !== 36 &&
         v !== 37 &&
-        v !== 38
+        v !== 38 &&
+        v !== 39
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -549,7 +550,9 @@ export async function openCatalog(
       // Schema 38 adds the table of removed projects (B145, ADR 0072). Nothing is converted. A v37
       // build doesn't know it, and would show those to the owner and to agents again.
       if (typeof v === "number" && v < 38) db.exec(removedTable);
-      if (v !== 38) db.exec("PRAGMA user_version=38");
+      // Schema 39: a project status that agents leave alone (B154, ADR 0078), no table change. A v38
+      // build can't read one, and would send agents to those projects if it could.
+      if (v !== 39) db.exec("PRAGMA user_version=39");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {

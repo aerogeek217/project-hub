@@ -12,6 +12,9 @@ export function namedTypes(kinds: readonly Definition[]): Definition[] {
     kind.id === taskType && kind.name === taskType && !taken ? { ...kind, name: "Task" } : kind,
   );
 }
+/** What one of them is called, which may have been changed and not saved yet. */
+export const typeName = (kinds: readonly Definition[], { id, name }: Definition) =>
+  namedTypes(kinds).find((kind) => kind.id === id)?.name ?? name;
 /** Whether a type is called something else than Hub calls it. */
 export const ownName = ({ id, name }: Definition) =>
   name !== id && !(id === taskType && name === "Task");

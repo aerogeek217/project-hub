@@ -188,6 +188,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 
 - **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `shortcut` and `backup`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
 - **IDs of writes.** Give the latest revision and a new UUID inside `input` where the command asks for them. The outer `requestId` only names the call, and doesn't make it safe to repeat.
+- **`preferences`** has the owner's lists from Settings. An agent can add categories and tags to the end of theirs. Any other change is the owner's, and is `forbidden` with a `why`.
 - **`save` replaces all fields,** so read the project first and send them all.
 - **A native confirmation,** such as for a folder move, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes, or with `--answer-within` send it again when it says `waiting`. `busy` means that too many already wait, and that this one wasn't made. Otherwise it returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled` or `expired`. If the grant is revoked or Hub closes, the client says `unavailable`.
 - **An agent can't** grant access, confirm a prompt, read a saved key or run commands on the disk. Each grant has its own scan selection. History shows writes under the agent's name (ADR 0041).
@@ -474,7 +475,7 @@ ADR 0065, B114 to B117.
 ] }
 ```
 
-A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has paused or finished the project), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your own name. `scopeRequired` means that a claim has to list `resources`. Work in triage, ideas and what is in Later aren't in the list. Look at `queue` first, and start nothing while `paused` is true.
+A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has finished the project, or agents leave projects with its status alone, as with Paused), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your own name. `scopeRequired` means that a claim has to list `resources`. Work in triage, ideas and what is in Later aren't in the list. Look at `queue` first, and start nothing while `paused` is true.
 
 **Grooming.** `groom` changes the backlog one small step at a time. It needs full access. Pass either `place` or `change`, and always a `note` that says why, up to 2,000 characters:
 

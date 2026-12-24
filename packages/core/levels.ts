@@ -140,6 +140,8 @@ export const levelNames: Record<ReviewLevel, string> = {
 /** What a level refuses, or what is refused about a level, in plain words. */
 export const levelWords = {
   set: "Only the owner sets how much they check.",
+  lists:
+    "Only the owner changes the lists in Settings, such as the issue types and the order of priorities. You can add a category or a tag to the end of its list. Ask the owner for anything else.",
   same: "That changes nothing about how much you check here.",
   area: "Set how much you check for the project, or for one of its areas: a top-level epic you have taken in.",
   package: "Pick one epic or up to 20 issues that are still in this project.",

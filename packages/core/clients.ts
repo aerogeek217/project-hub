@@ -3,7 +3,7 @@ import { envelope, type Grant, noticeName, operations, release } from "../contra
 import type { DiscussionCommand, DiscussionEntry, Voice } from "../contracts/discussions";
 import { evaluationLimits, imageType } from "../contracts/evaluation";
 import { groomAction } from "../contracts/groom";
-import { defaults } from "../contracts/preferences";
+import { defaults, type ProjectStatus } from "../contracts/preferences";
 import { hiddenText, type Image, inert, requestLimits } from "../contracts/requests";
 import type { DocumentEntry, Item, ReviewSetting, WorkInput } from "../contracts/work";
 import { type Alert, alertsOf } from "./alerts";
@@ -124,7 +124,7 @@ export interface Owner extends DiscussionShelf {
   preferences(): {
     review?: ReviewSetting;
     priorities?: readonly { id: string }[];
-    statuses?: readonly { id: string; completed?: boolean }[];
+    statuses?: readonly ProjectStatus[];
   };
   /**
    * Who with full access Hub has heard from in the last hours, so that something in triage can

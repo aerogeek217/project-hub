@@ -131,8 +131,6 @@ select::picker(select),.label-menu{background:white;border:1px solid #c3d5cd;box
 .label-menu{position:fixed;inset:auto;margin:0;overflow:auto;overscroll-behavior:contain}
 .label-menu button{display:flex;width:100%;text-align:left;align-items:center;gap:6px;padding:9px;border-radius:5px;color:#203931;font:400 14px 'Inter Variable',sans-serif;overflow-wrap:anywhere}
 .label-menu button:hover,.label-menu [aria-selected=true]{background:#e6f2ec;color:#14513f}
-.work label.completion{display:flex;gap:5px;flex:0 0 112px;font-size:12px}
-.completion input{width:auto;accent-color:#1b6b55}
 .remap{background:#edf5f1;padding:12px;border-radius:8px;display:grid;gap:8px}
 :is(dialog,.page) button.hint{display:inline-grid;place-items:center;vertical-align:middle;color:#28675c;background:transparent;border:0;padding:4px;margin:0 2px;border-radius:50%}
 :is(dialog,.page) button.hint:hover,:is(dialog,.page) button.hint:focus-visible{background:#dceee8}

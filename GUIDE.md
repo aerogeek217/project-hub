@@ -487,9 +487,12 @@ Hub then looks when you open a check or an issue, or press **Refresh**. **Turn o
 
 ## Settings
 
-**Settings** has the names, colors and order of your statuses, priorities, categories, tags, kinds of work, stages and roadmap lanes. **Save settings** changes them everywhere, also in history.
+**Settings** has the names, colors and order of your statuses, priorities, categories, tags, kinds of work, stages and roadmap lanes. **Save settings** changes them everywhere, also in history. Only you can change them. Agents can add categories and tags, and nothing else.
 
 - Tick **Counts as completed** on any status. Such projects leave Projects to come back to until you choose **Show completed**. Completing a project closes none of its work.
+- Tick **Agents leave these projects alone** on a status such as On hold, and Hub offers agents no work from those projects. An agent you ask yourself can still do it. Paused has the tick already, and a completed status always has it.
+- Hub needs the ones with a lock, so they can't be removed. The line under each says what it does. You can rename them, and they go on working the same. You just can't use a name that Hub uses for something else, such as Bug for a type of your own.
+- The highest priority comes first, for agents too.
 - To remove a status or priority, choose what takes its place.
 - For a status of your own, choose what it **Works like**. Inspection could work like Review, for example.
 - When you type a category or tag, use the arrows and Enter to pick one or make a new one. The × removes it.
