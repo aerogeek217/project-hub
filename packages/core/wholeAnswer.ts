@@ -115,13 +115,13 @@ export function failWords(p: Project, check: Check, draft: Draft): string {
   return [
     ...(bugs.length
       ? [
-          `Closes ${bugs.length > namedShown ? `${bugs.length} bugs` : `${bugs.length === 1 ? "bug" : "bugs"} ${listed(bugs)}`}, which ${listed(waiting.map((view) => needName(p, view)))} ${waiting.length === 1 ? "waits" : "wait"} for.`,
+          `Hub closes ${bugs.length > namedShown ? `${bugs.length} bugs` : `${bugs.length === 1 ? "bug" : "bugs"} ${listed(bugs)}`}, which ${listed(waiting.map((view) => needName(p, view)))} ${waiting.length === 1 ? "is" : "are"} waiting for.`,
         ]
       : []),
     first
-      ? `Sends ${name(back)} back${to ? ` to ${to}` : ""} and files a bug.`
-      : "Files a bug as an issue of its own.",
-    ...(stay.length ? [`${name(stay)} ${stay.length === 1 ? "is" : "are"} accepted.`] : []),
+      ? `${name(back)} ${back.length === 1 ? "goes" : "go"} back${to ? ` to ${to}` : ""}, and Hub adds a bug for ${back.length === 1 ? "it" : "them"}.`
+      : "Nothing goes back, and Hub adds the bug as an issue of its own.",
+    ...(stay.length ? [`${name(stay)} ${stay.length === 1 ? "is" : "are"} approved.`] : []),
     ...(unmet.size ? staysWords(p, met, done) : []),
   ].join(" ");
 }

@@ -219,18 +219,18 @@ function useGoTo(box: RefObject<HTMLElement | null>, attribute: string) {
   return goTo;
 }
 
-/** "12 of 30 verified · 1 waiting on you · 2 not checked · 5 in work". */
+/** "12 of 30 met, 1 waiting for you, 2 not checked yet, 5 being worked on". */
 export function MapCounts({ counts }: { counts: RequirementCounts }) {
   const { verified, total, waiting, unchecked, inWork } = counts;
   const parts = [
-    total > 0 && `${verified} of ${total} verified`,
+    total > 0 && `${verified} of ${total} met`,
     waiting > 0 && (
       <span key="wait" data-tone="wait">
-        {waiting} waiting on you
+        {waiting} waiting for you
       </span>
     ),
-    unchecked > 0 && `${unchecked} not checked`,
-    inWork > 0 && `${inWork} in work`,
+    unchecked > 0 && `${unchecked} not checked yet`,
+    inWork > 0 && `${inWork} being worked on`,
   ];
   return (
     <small>
@@ -324,7 +324,7 @@ export function RequirementLine({
         )}
         {counts.total > 0 && (
           <small>
-            {counts.verified} of {counts.total} verified
+            {counts.verified} of {counts.total} met
           </small>
         )}
         {checks && <small>{checks}</small>}
@@ -362,7 +362,7 @@ export function RequirementLine({
                 data-nav={spot.fold(row.id)}
                 onClick={() => setFolded(!folded)}
               >
-                {folded ? "Hide" : "Show"} {row.folded.length} finished or set aside
+                {folded ? "Hide" : "Show"} {row.folded.length} finished, dropped or kept for later
               </button>
             )}
             {row.loose > 0 && (
@@ -375,7 +375,7 @@ export function RequirementLine({
         {folded && row.folded.length > 0 && (
           <Chips
             chips={row.folded}
-            label={`${row.title}: finished or set aside`}
+            label={`${row.title}: finished, dropped or kept for later`}
             chosen={chosen}
             choose={pick}
           />
@@ -500,7 +500,7 @@ export function RequirementPanel({
     ),
     checked: () => checked(false),
     edit: () => button("Edit", edit, { "data-nav": spot.edit(id) }),
-    defer: () => button("Defer", () => state("deferred")),
+    defer: () => button("Keep for later", () => state("deferred")),
     drop: () => button("Drop", () => (proposed ? settle("drop") : state("dropped"))),
     restore: () => button("Bring back", () => state("accepted")),
   };
@@ -528,18 +528,18 @@ export function RequirementPanel({
         </button>
       </header>
       <p className="work-stage">
-        <span data-tone={s.wait ? "wait" : undefined}>{s.text}</span>
+        <span data-tone={s.wait ? "wait" : undefined}>{s.text}</span>. {kindLine(record.for)}
         {epic && (
           <>
-            {" · "}
-            <bdi>{epic.title}</bdi>
+            {" "}
+            in <bdi>{epic.title}</bdi>
           </>
         )}
-        {` · ${kindLine(record.for)}`}
+        .
       </p>
       {proposal && (
         <p className="req-line">
-          <bdi>{proposal.by}</bdi> {proposed ? "proposed this" : "proposes a change to it"}{" "}
+          <bdi>{proposal.by}</bdi> {proposed ? "suggested this" : "suggested a change to this"}{" "}
           {agoFrom(Date.parse(proposal.at), now)}.{" "}
           {!proposed && (
             <button type="button" className="text-link" onClick={toProposal}>
@@ -588,9 +588,9 @@ export function RequirementPanel({
           {error && <p role="alert">{error}</p>}
           {(record.state === "accepted" || rows.length > 0) && (
             <>
-              <h4>Work</h4>
+              <h4>Issues</h4>
               {rows.length ? (
-                <ul className="item-rows req-work" aria-label="Linked work">
+                <ul className="item-rows req-work" aria-label="Linked issues">
                   {rows.map((row) => (
                     <li key={row.item.id} data-row>
                       <button
@@ -636,7 +636,7 @@ export function RequirementPanel({
                   ))}
                 </ul>
               ) : (
-                <p className="quiet">No work is linked to it.</p>
+                <p className="quiet">No issues are linked to this yet.</p>
               )}
             </>
           )}
@@ -694,7 +694,7 @@ function Asked({
   );
 }
 
-/** One box to link work to a requirement: it finds the owner's work, or adds what isn't there yet. */
+/** One box to link an issue to a requirement: it finds the owner's, or adds what isn't there yet. */
 function LinkWork({
   project,
   view,
@@ -732,14 +732,14 @@ function LinkWork({
   };
   return (
     <div className="req-linker">
-      <label htmlFor={id}>Link work</label>
+      <label htmlFor={id}>Link an issue</label>
       <input
         id={id}
         ref={input}
         value={query}
         maxLength={160}
         autoComplete="off"
-        placeholder="Key, title or new work"
+        placeholder="Its number or title, or a new one"
         onChange={(e) => {
           setQuery(e.target.value);
           say("");
@@ -753,7 +753,7 @@ function LinkWork({
         }}
       />
       {text && (
-        <ul className="req-finds" aria-label="Work to link" ref={list}>
+        <ul className="req-finds" aria-label="Issues to link" ref={list}>
           {finds.map((item) => (
             <li key={item.id}>
               <button
@@ -782,11 +782,11 @@ function LinkWork({
               onClick={firstClick(() => {
                 const parent = epic && takenIn(epic) ? epic.id : null;
                 const fields = { kind: "Issue" as const, title: text, parent, lane: "Next" };
-                void link({ type: "create", fields, cites: [requirement] }, "the new work");
+                void link({ type: "create", fields, cites: [requirement] }, "the new issue");
               })}
             >
               <span>
-                Add “<bdi>{text}</bdi>” as new work
+                Add “<bdi>{text}</bdi>” as a new issue
               </span>
             </button>
           </li>
@@ -813,7 +813,7 @@ export function Differences({ list, sides }: { list: Difference[]; sides: [strin
         <div className="req-change" key={`${one.label}:${i}`}>
           <h4>
             {one.label}
-            {one.yours && <small> · you changed this since</small>}
+            {one.yours && <small> (you changed this since)</small>}
           </h4>
           <div className="req-sides">
             {(one.now !== undefined || one.part !== "criterion") && (
@@ -884,7 +884,7 @@ export function Proposals({
   return (
     <div ref={box}>
       {shown.length > 0 && (
-        <ul className="proposals" aria-label="Proposed requirements">
+        <ul className="proposals" aria-label="Suggested requirements">
           {shown.map((one) => (
             <Proposal
               key={one.view.record.id}
@@ -968,7 +968,7 @@ function Proposal({
       return failed(sent);
     }
     setError("");
-    if (outcome === "drop") return said(`${key} dropped.`);
+    if (outcome === "drop") return said(`You dropped ${key}.`);
     if (outcome === "keep") return said(`${key} stays as it is.`);
     const { text, wait } = acceptedWords(sent.project, id, isNew ? "accepted" : "changed");
     said(text, wait);
@@ -992,7 +992,7 @@ function Proposal({
             <span className="key">{key}</span> <bdi>{record.title}</bdi>
           </h3>
           <small>
-            {isNew ? "New requirement" : "Change"} from <bdi>{proposal.by}</bdi> ·{" "}
+            {isNew ? "New requirement" : "Change"} from <bdi>{proposal.by}</bdi>,{" "}
             {agoFrom(Date.parse(proposal.at), now)}
           </small>
         </div>
@@ -1006,15 +1006,15 @@ function Proposal({
             {epic && (
               <>
                 {" "}
-                Area: <bdi>{epic.title}</bdi>.
+                Epic: <bdi>{epic.title}</bdi>.
               </>
             )}
           </p>
         </>
       ) : changes.length ? (
-        <Differences list={changes} sides={["Now", "Proposed"]} />
+        <Differences list={changes} sides={["Now", "Suggested"]} />
       ) : (
-        <p className="req-facts">{key} already reads this way, so there is nothing to accept.</p>
+        <p className="req-facts">{key} already reads this way, so there's nothing to accept.</p>
       )}
       {asks && (
         <OnlyWording
@@ -1201,7 +1201,7 @@ export function RequirementForm({
     if (!after) return;
     if (after.same) {
       forms.drafts.delete(at);
-      saved(after.view.record.id, `${requirementKey(project, after.view)} saved.`);
+      saved(after.view.record.id, `${requirementKey(project, after.view)} is saved.`);
       return;
     }
     const { tried: _tried, ...had } = kept;
@@ -1264,7 +1264,7 @@ export function RequirementForm({
     }
     const made = view?.record.id ?? sent.requestId;
     const now = requirements(sent.project).get(made);
-    saved(made, now ? `${requirementKey(sent.project, now)} saved.` : "");
+    saved(made, now ? `${requirementKey(sent.project, now)} is saved.` : "");
   };
   useEffect(() => {
     if (!saving) return;
@@ -1343,7 +1343,7 @@ export function RequirementForm({
               setToFocus("title");
             }}
           >
-            {typed ? "Go on with what you typed" : "Go on from the new text"}
+            {typed ? "Continue with what I typed" : "Continue with the new text"}
           </button>
         </div>
       )}
@@ -1369,7 +1369,7 @@ export function RequirementForm({
               setToFocus("title");
             }}
           >
-            {moved.length > 0 ? "Go on from the new text" : "Go on editing"}
+            {moved.length > 0 ? "Continue with the new text" : "Continue editing"}
           </button>
         </div>
       )}
@@ -1494,7 +1494,7 @@ export function RequirementForm({
         </fieldset>
         {(epics.length > 0 || others.length > 0) && (
           <label>
-            Area
+            Epic
             <select
               value={capability ?? ""}
               onChange={(e) => set({ capability: e.target.value || null })}
@@ -1573,9 +1573,11 @@ export function NotesLine({ notes, open }: { notes: DocumentEntry[]; open: () =>
   const one = notes.length === 1;
   return (
     <p className="quiet req-notes">
-      {notes.length} {one ? "note in Docs is" : "notes in Docs are"} marked Requirement.{" "}
+      {notes.length}{" "}
+      {one ? "note in Docs is marked as a requirement" : "notes in Docs are marked as requirements"}
+      .{" "}
       <button type="button" className="text-link" data-nav={spot.notes} onClick={open}>
-        {one ? "Make a requirement from it" : "Make requirements from them"}
+        {one ? "Make a requirement of it" : "Make requirements of them"}
       </button>
     </p>
   );
