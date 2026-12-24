@@ -104,6 +104,8 @@ export const harnessSession = z.strictObject({
   machine: z.string().optional(),
   surface: z.enum(harnessSurfaces).optional(),
   name: z.string(),
+  /** The name is Hub's, after the folder or the program, because the program gives none. */
+  unnamed: z.literal(true).optional(),
   /** The model, where the program names it. */
   model: z.string().optional(),
   cwd: z.string().nullable(),

@@ -7,7 +7,9 @@ import {
   type Activity,
   type AgentPause,
   agentEnvelope,
+  longMethods,
   type Method,
+  manyWait,
   operations,
   reads,
   release,
@@ -298,6 +300,12 @@ export const inputs = {
 
 /** Desktop methods that change nothing and spend nothing; answered while paused. */
 const desktopReads = new Set<Method>(["planning", "usage", "cover", "checkLocations"]);
+
+/**
+ * How many calls of one access may be open for another one that can take minutes to be taken. The
+ * channel holds 16 connections, and the rest stays free for reads and issues, whatever waits.
+ */
+const longMost = 12;
 
 function field(value: unknown, key: string): unknown {
   return value && typeof value === "object" && Object.hasOwn(value, key)
@@ -772,6 +780,9 @@ export class Sessions {
         !(method === "preferences" && value === undefined)
       )
         return fail("paused");
+      // This one is among them.
+      const open = [...this.running.values()].filter((id) => id === info.id).length;
+      if (longMethods.has(method) && open > longMost) return fail("busy", { why: manyWait });
       const args = () => {
         if (method === "save") return [value, jpeg];
         if (method === "cover") {

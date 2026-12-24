@@ -563,7 +563,7 @@ function Antigravity({
               { type: "antigravity", enabled: e.target.checked },
               e.target.checked
                 ? "Now add the lines below to Antigravity's settings."
-                : "Hub has forgotten Antigravity's sessions and hears of no more.",
+                : "Hub has deleted what it knew about sessions in Antigravity. It won't show new ones.",
             );
           }}
         />

@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import {
   tools as available,
+  longMethods,
+  manyWait,
   operations,
   release,
   toolsLevel,
@@ -150,45 +152,91 @@ async function invoke(operation: string, args: unknown, session = sessionId): Pr
     client: { version: release, tools: toolsLevel },
   })) as Reply;
 }
-/** Resolves after a while, unless `done` comes first. */
-function after(ms: number, done: Promise<unknown>) {
-  return new Promise<"late">((resolve) => {
-    const timer = setTimeout(resolve, ms, "late");
-    done.catch(() => {}).finally(() => clearTimeout(timer));
+/** What `done` comes to, or "late" after a while. */
+function soon<T>(done: Promise<T>, ms: number) {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(resolve, ms, "late");
   });
+  return Promise.race([done, late]).finally(() => clearTimeout(timer));
 }
 /**
- * How many seconds a host waits for an answer, where its setup says so (ADR 0073). Something that
- * waits for the owner can take ten minutes. Such a call is answered in time and goes on, and the same
- * call sent again waits for what comes of it, so that the owner is asked once.
+ * How long a host waits for an answer, where its setup says so (ADR 0073). Without it every call is
+ * answered before the next is read. With it calls still go to Hub one after the other. Only what can
+ * wait for the owner is answered with `waiting` in time, and then the next call has its turn.
  */
 const withinFlag = process.argv.indexOf("--answer-within", 3);
-const within = withinFlag > 0 ? Number(process.argv[withinFlag + 1]) * 1000 : 0;
-/** What was answered with `waiting`, by the call. Kept for a while after it is done. */
-const going = new Map<string, Promise<Reply>>();
+const within = mcp && withinFlag > 0 ? Number(process.argv[withinFlag + 1]) * 1000 : 0;
+/** One that had to wait for its turn has this long, so that a few of them fit before the host gives up. */
+const leastMs = within / 20;
+/** Requests that stay open after `waiting`. Hub takes 16 connections for each access. */
+const openMost = 4;
+let open = 0;
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<T>(run: () => Promise<T>) {
+  const mine = turn.then(run);
+  turn = mine.catch(() => {});
+  return mine;
+}
+/**
+ * The requests that can wait for the owner, from when they came until somebody heard what came of
+ * them. The same request that comes meanwhile isn't made again.
+ */
+type Request = { came: number; reply: Promise<Reply> };
+const requests = new Map<string, Request>();
 const keptMs = 10 * 60_000;
+function forget(name: string, request: Request) {
+  if (requests.get(name) === request) requests.delete(name);
+}
 const inOrder = (_key: string, value: unknown) =>
   value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
     : value;
+const waits = {
+  ok: false,
+  reason: "waiting",
+  why: "Hub isn't done with this yet. It may be waiting for the owner, who finds it in the Inbox. Send exactly the same call again to hear what came of it. That doesn't ask the owner twice.",
+};
 async function answer(operation: string, args: unknown, session: string | undefined) {
   if (!(within > 0)) return invoke(operation, args, session);
   const { requestId: _own, ...same } = Object(args) as Record<string, unknown>;
-  const call = JSON.stringify([session, operation, same], inOrder);
-  const reply = going.get(call) ?? invoke(operation, args, session);
-  const first = await Promise.race([reply, after(within, reply)]);
-  const forget = () => going.get(call) === reply && going.delete(call);
+  if (operation !== "desktop" || !longMethods.has(same.method))
+    return inTurn(() => invoke(operation, args, session));
+
+  const name = JSON.stringify([session, same], inOrder);
+  const earlier = requests.get(name);
+  if (earlier) {
+    // It starts nothing, so it has no turn to wait for.
+    const reply = await soon(earlier.reply, within);
+    if (reply === "late") return waits;
+    forget(name, earlier);
+    const at = new Date(earlier.came).toISOString().slice(0, 19).replace("T", " ");
+    const words = `This is what came of the same request you made earlier, at ${at} UTC. Hub did nothing anew for this one. If you want it done again, send it once more.`;
+    return { earlier: words, ...reply };
+  }
+
+  let settle = (_reply: Reply) => {};
+  const reply = new Promise<Reply>((resolve) => {
+    settle = resolve;
+  });
+  const request = { came: Date.now(), reply };
+  requests.set(name, request);
+  const first = await inTurn(async () => {
+    if (open >= openMost) settle({ ok: false, reason: "busy", why: manyWait });
+    else void invoke(operation, args, session).then(settle);
+    const answered = await soon(reply, Math.max(request.came + within - Date.now(), leastMs));
+    if (answered === "late") {
+      open++;
+      void reply.then(() => open--);
+    }
+    return answered;
+  });
   if (first !== "late") {
-    forget();
+    forget(name, request);
     return first;
   }
-  going.set(call, reply);
-  void reply.then(() => setTimeout(forget, keptMs).unref());
-  return {
-    ok: false,
-    reason: "waiting",
-    why: "Hub isn't done with this yet. It may be waiting for the owner, who finds it in the Inbox. Send exactly the same call again to hear what came of it.",
-  };
+  void reply.then(() => setTimeout(forget, keptMs, name, request).unref());
+  return waits;
 }
 const rpc = z.object({
   jsonrpc: z.literal("2.0"),
@@ -267,8 +315,9 @@ async function respond(line: string) {
   if (response && !process.stdout.write(`${JSON.stringify(response)}\n`))
     await once(process.stdout, "drain");
 }
-/** Calls are answered one after the other. One that takes longer doesn't hold up those after it. */
-const turnMs = 2000;
+/** What is being answered while more is read, which only `--answer-within` allows. */
+const answering = new Set<Promise<void>>();
+const answeringMost = 100;
 async function main() {
   let pending = "";
   process.stdin.setEncoding("utf8");
@@ -279,16 +328,24 @@ async function main() {
       if (end > 2 * 1024 * 1024) throw Error();
       const line = pending.slice(0, end);
       pending = pending.slice(end + 1);
-      const done = respond(line);
-      if (!mcp) {
-        await done;
-        return;
+      if (!(within > 0)) {
+        await respond(line);
+        if (!mcp) return;
+        continue;
       }
-      await Promise.race([done, after(turnMs, done)]);
+      const done = respond(line)
+        .catch(() => process.exit(2))
+        .finally(() => answering.delete(done));
+      answering.add(done);
+      if (answering.size >= answeringMost) await Promise.race(answering);
     }
     if (pending.length > 2 * 1024 * 1024) throw Error();
   }
   if (!mcp) console.log(JSON.stringify(await processLine(pending || "{}")));
+  if (!(within > 0)) return;
+  await Promise.all(answering);
+  // The host has gone, so nobody can hear what comes of a request that is still open.
+  process.stdout.write("", () => process.exit());
 }
 main().catch(() => {
   process.exitCode = 2;

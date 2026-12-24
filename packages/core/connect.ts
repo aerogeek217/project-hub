@@ -160,15 +160,16 @@ export const antigravityHooksFile = (windows: boolean) =>
 /**
  * What the owner adds to that file, so that Antigravity tells Hub when a conversation starts, goes on
  * and stops (ADR 0073). Its documentation says that a shell runs the command, `sh` or on Windows
- * `cmd.exe`. The time is in seconds, and after it Antigravity goes on by itself.
+ * `cmd.exe`. The time is in seconds, and after it Antigravity goes on by itself. Only the hook for the
+ * end has to answer something, so its line says which one it is.
  */
 export function antigravityHooks(o: { runtime: string; script: string; dir: string }) {
   const command = isWindows(o.runtime)
     ? `set "ELECTRON_RUN_AS_NODE=1" && "${o.runtime}" "${o.script}" antigravity "${o.dir}"`
     : `ELECTRON_RUN_AS_NODE=1 ${[o.runtime, o.script, "antigravity", o.dir].map(shellWord).join(" ")}`;
-  const hook = [{ type: "command", command, timeout: 5 }];
+  const hook = (more = "") => [{ type: "command", command: command + more, timeout: 5 }];
   return JSON.stringify(
-    { [serverName]: { SessionStart: hook, PreInvocation: hook, Stop: hook } },
+    { [serverName]: { SessionStart: hook(), PreInvocation: hook(), Stop: hook(" stop") } },
     null,
     2,
   );

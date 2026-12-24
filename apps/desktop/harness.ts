@@ -25,6 +25,7 @@ import { pruneLinks, readHealth, readSnapshot } from "../../packages/core/harnes
 import {
   antigravitySessions,
   antigravitySource,
+  antigravitySourceId,
   mergeSources,
 } from "../../packages/core/localSessions";
 import { readEvents } from "../../packages/platform/antigravity";
@@ -250,6 +251,14 @@ export function harnessSource(o: HarnessOptions) {
         write(heardFile, { enabled: cmd.enabled });
         hears = cmd.enabled;
         heardSnap = { sources: [], sessions: [] };
+        // What Hub kept of its conversations goes, also the ID in a link the owner made.
+        const kept = Object.entries(links).filter(
+          ([id]) => hears || !id.startsWith(`${antigravitySourceId}:`),
+        );
+        if (kept.length !== Object.keys(links).length) {
+          links = Object.fromEntries(kept);
+          write(linksFile, links);
+        }
         polling = null;
         schedule();
         if (hears) await tick();

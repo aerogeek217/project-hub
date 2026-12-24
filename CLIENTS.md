@@ -67,7 +67,7 @@ The desktop apps of Claude, Codex and Antigravity start MCP servers from their o
    - **Claude desktop app:** Settings → Developer → Edit Config, and merge the entry into `mcpServers` in `claude_desktop_config.json`.
    - **Codex app and CLI:** add the entry to `~/.codex/config.toml`.
    - **Claude Code:** run the copied command once in a terminal.
-   - **Antigravity,** its app, its editor and `agy`: add the entry to `mcp_config.json` in `~/.gemini/config`, on Windows `%USERPROFILE%\.gemini\config`. In the app, **Plugins → Installed → MCP Servers → Copy Config File Path** gives the place of that file. If it lists other servers, add only the `project-hub` part under `mcpServers`.
+   - **Antigravity,** its app, its editor and `agy`: add the entry to `mcp_config.json` in `~/.gemini/config`, on Windows `%USERPROFILE%\.gemini\config`. In the app, **Plugins → Installed → MCP Servers → Copy Config File Path** gives the place of that file. The **Knowledge Work** layout hides MCP Servers, so choose **Software Engineering** under **Settings → General → Interface Layout** first. If the file lists other servers, add only the `project-hub` part under `mcpServers`.
 3. Quit and reopen the app, then check its MCP list for **project-hub**.
 
 The app then connects whenever Hub is open, until you take the access away. It runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. Make a separate one for each app. **Take away** deletes the grant file. The desktop apps themselves haven't been tested with this yet. The Claude setup was checked against the client on Linux.
@@ -75,7 +75,9 @@ The app then connects whenever Hub is open, until you take the access away. It r
 **Antigravity** (ADR 0073). What Hub knows of it comes from Google's documentation of 24 December 2026, and nothing here was tried on an installed copy.
 
 - It asks the owner before it uses a tool. The rule `mcp(project-hub/*)` allows all of Hub's. In `agy`, `/permissions` manages those rules.
-- It gives up on a call after three minutes, and something that waits for the owner can take ten. Its setup has `--answer-within 150`, so the client answers `waiting` after 150 seconds, and Hub goes on asking. Send exactly the same call again to hear what came of it. The owner is asked once.
+- It gives up on a call after three minutes, and something that waits for the owner can take ten. Its setup has `--answer-within 150`, so the client answers `waiting` after 150 seconds, and Hub goes on asking. Send exactly the same call again to hear what came of it. The owner is asked once, also when you send it again before that.
+- The reply to a call that was sent again has `earlier`: this is what came of the request you made at that time, and Hub did nothing anew. Each result is handed out once, for up to ten minutes. After that the same call is a new request, and the owner is asked again.
+- Calls are answered in the order they were sent. Four requests can wait for the owner on one connection. The next is refused as `busy`, and wasn't made. Everything else goes on.
 - It names the conversation with each call, and the client takes that for the session. So several conversations on one connection hold their own claims.
 - Its sessions show in Hub through its hooks, which are apart from this setup. The [guide](GUIDE.md#agent-sessions) has the steps.
 - It reads a project's `AGENTS.md`, and skills in `.agents/skills/<name>/SKILL.md` or `~/.gemini/config/skills/`.
@@ -186,7 +188,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 - **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `shortcut` and `backup`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
 - **IDs of writes.** Give the latest revision and a new UUID inside `input` where the command asks for them. The outer `requestId` only names the call, and doesn't make it safe to repeat.
 - **`save` replaces all fields,** so read the project first and send them all.
-- **A native confirmation,** such as for a folder move, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes, or with `--answer-within` send it again when it says `waiting`. It then returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled` or `expired`. If the grant is revoked or Hub closes, the client says `unavailable`.
+- **A native confirmation,** such as for a folder move, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes, or with `--answer-within` send it again when it says `waiting`. `busy` means that too many already wait, and that this one wasn't made. Otherwise it returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled` or `expired`. If the grant is revoked or Hub closes, the client says `unavailable`.
 - **An agent can't** grant access, confirm a prompt, read a saved key or run commands on the disk. Each grant has its own scan selection. History shows writes under the agent's name (ADR 0041).
 
 ```powershell

@@ -77,16 +77,18 @@ export async function noteEvent(input: string, dir: string, now = Date.now()) {
   const files = event && (await filesIn(dir));
   if (!event || !files) return;
   const { kind, ...rest } = event;
-  const [own, last] = [kind, "stop"].map((one) => `${nameOf(event.id)}.${one}.json`) as [
-    string,
-    string,
-  ];
+  const file = (one: AntigravityKind) => `${nameOf(event.id)}.${one}.json`;
+  const own = file(kind);
   const record = { ...rest, at: now, ...(kind === "turn" ? { since: now } : {}) };
   if (kind === "turn") {
-    // It has worked since the first call of the model after it last stopped.
-    const [had, stop] = await Promise.all([own, last].map((one) => readRecord(dir, one)));
-    const going = had && had.at > (stop?.at ?? 0) && Math.abs(now - had.at) < antigravitySilentMs;
-    if (going) record.since = had.since ?? had.at;
+    // It has worked since the first call of the model after it started or last came to rest.
+    const [had, stop, start] = await Promise.all(
+      [own, file("stop"), file("start")].map((one) => readRecord(dir, one)),
+    );
+    const last = Math.max(had?.at ?? 0, stop?.busy ? stop.at : 0);
+    const rest = Math.max(stop && !stop.busy ? stop.at : 0, start?.at ?? 0);
+    if (had && had.at > rest && Math.abs(now - last) < antigravitySilentMs)
+      record.since = had.since ?? had.at;
   }
   const temp = join(dir, own.replace(/json$/, `${randomBytes(4).toString("hex")}.tmp`));
   try {

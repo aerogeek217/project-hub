@@ -123,13 +123,13 @@ function workIn(s: SessionRow, projects: readonly Project[]): CrewWork | undefin
 /**
  * How surely a session of a program is this agent, the surest first: by its session, its name, what
  * it has in hand, or what it stopped on, since a program can go on or ask for longer than a claim
- * holds. Undefined when it isn't.
+ * holds. Undefined when it isn't. A name that Hub made up for the session says nothing.
  */
 function covers(row: CrewRow, s: SessionRow, projects: readonly Project[]) {
   const { session } = s;
   if (row.session && (session.id === row.session || session.id.endsWith(`:${row.session}`)))
     return 0;
-  if (spelled(row.name) === spelled(session.name)) return 1;
+  if (!session.unnamed && spelled(row.name) === spelled(session.name)) return 1;
   const on = s.link?.itemId ? workIn(s, projects)?.item.id : undefined;
   const has = (works: readonly CrewWork[]) => works.some(({ item }) => item.id === on);
   if (!on) return undefined;

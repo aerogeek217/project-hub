@@ -12,6 +12,8 @@ export type AntigravityRecord = {
   at: number;
   /** When it began to work, on a `turn`. */
   since?: number;
+  /** On a `stop`: its turn ended, and what it runs in the background goes on. */
+  busy?: true;
   cwd?: string;
   model?: string;
 };
@@ -27,12 +29,13 @@ const text = (v: unknown, max: number) =>
   typeof v === "string" && v !== "" && v.length <= max ? v : undefined;
 /**
  * A folder on this computer, by its full path and without a way up in it. A network path is left out,
- * because looking there makes this computer sign in to another one (ADR 0069).
+ * because looking there makes this computer sign in to another one (ADR 0069). Windows takes any two
+ * slashes at the start for one, whichever way they lean, and `/??/` for a way to it.
  */
 function folder(v: unknown) {
   const path = text(v, 1024);
   return path &&
-    /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path) &&
+    /^(?:\/(?![\\/?])|[A-Za-z]:[\\/])/.test(path) &&
     !/\p{Cc}/u.test(path) &&
     !path.split(/[\\/]/).includes("..")
     ? path
@@ -57,7 +60,12 @@ export function antigravityEvent(raw: unknown): Omit<AntigravityRecord, "at" | "
   // A helper's conversation belongs to the one that started it, and only shows that it's alive.
   if (own && own !== id) return kind === "turn" ? { id, kind: "helper" } : null;
   const first = Array.isArray(workspacePaths) ? workspacePaths[0] : undefined;
-  return { kind, ...kept(id, folder(cwd) ?? first, raw.modelName) };
+  // "Required. false if active background tasks are still running."
+  const busy = kind === "stop" && raw.fullyIdle === false;
+  return {
+    ...{ kind, ...kept(id, folder(cwd) ?? first, raw.modelName) },
+    ...(busy ? { busy } : {}),
+  };
 }
 /** A record as Hub finds it again, checked once more, since any program can write there. */
 export function antigravityRecord(raw: unknown, kind: AntigravityKind): AntigravityRecord | null {
@@ -68,5 +76,6 @@ export function antigravityRecord(raw: unknown, kind: AntigravityKind): Antigrav
     ...kept(id, raw.cwd, raw.model),
     ...{ kind, at: raw.at },
     ...(typeof raw.since === "number" ? { since: raw.since } : {}),
+    ...(kind === "stop" && raw.busy === true ? { busy: true } : {}),
   };
 }
