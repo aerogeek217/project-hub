@@ -1510,7 +1510,8 @@ test("finished work waits for a coordinator without asking for the owner (B63)",
 
   // On the project's card nothing asks for them either.
   const card = await projectCard(page, "Synth");
-  await expect(card.getByRole("button", { name: "0 waiting for you" })).toBeVisible();
+  await expect(card).toBeVisible();
+  await expect(card.getByRole("button", { name: /waiting for you/ })).toHaveCount(0);
   await expect(amber(view(page))).toHaveCount(0);
 
   // The coordinator did part of it with a helper, and says so. The owner reads it as its word.

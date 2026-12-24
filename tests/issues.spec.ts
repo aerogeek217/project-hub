@@ -1085,3 +1085,28 @@ test("a project with nothing in it says what to do (B133)", async ({ page }) => 
   await expect(view(page)).toContainText("The backlog is empty.");
   await expect(topBar(page).getByRole("button", { name: "New issue" })).toBeVisible();
 });
+
+test("opening Issues doesn't read every project again (B133, B134)", async ({ page }) => {
+  const d = await desk();
+  d.issue("Tune the filter");
+  await open(page, d);
+  await page.evaluate(() => {
+    const { portfolio } = window as unknown as { portfolio: { list: () => unknown } };
+    const list = portfolio.list;
+    Object.assign(window, { reads: 0 });
+    portfolio.list = () => {
+      (window as unknown as { reads: number }).reads++;
+      return list();
+    };
+  });
+  const reads = () => page.evaluate(() => (window as unknown as { reads: number }).reads);
+  for (const name of ["Issues", "Projects", "Issues"] as const) await goTo(page, name);
+  await expect(row(page, "Tune the filter")).toBeVisible();
+  expect(await reads()).toBe(0);
+  // What an agent writes is still read, once Hub hears of it.
+  d.issue("Order the knobs");
+  await leave(page);
+  await hears(page);
+  await expect(row(page, "Order the knobs")).toBeVisible();
+  expect(await reads()).toBeGreaterThan(0);
+});

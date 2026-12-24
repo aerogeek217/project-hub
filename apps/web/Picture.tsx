@@ -75,7 +75,8 @@ type Head = (hint: ReactNode, size: string, newer: Newer) => ReactNode;
 type Props = PictureDesk & {
   projects: Project[];
   choice: Choice;
-  showAll: () => void;
+  /** Not there on the page of a project, which is about that alone. */
+  showAll: (() => void) | undefined;
   beside: Beside | undefined;
   openItem: (p: Project, item: string) => void;
   head: Head;
@@ -99,7 +100,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
   const [cardsOpen, openCards] = useKept("picture:open", nobody);
   const [theirs, showTheirs] = useKept("picture:theirs", false);
   /** The lists at the end that are folded open, with how many rows each shows. */
-  const [lists, openLists] = useState(noLists);
+  const [opened, openLists] = useState(noLists);
   const [told, setTold] = useState(sortedTold);
   const [held, hold] = useState<Held>();
   /** The column or the card what is dragged is over. */
@@ -108,6 +109,10 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
     const from = { projects, choice, entries, needs, triage, moves, lanes, doing };
     return { ...from, view: pictureView(from) };
   }, [projects, choice, entries, needs, triage, moves, lanes, doing]);
+  // Without an epic there is nothing to plan by yet, so the issues stand there in the open.
+  const lists = latest.view.cards.length
+    ? opened
+    : new Map(opened).set("loose", Math.max(rowsShown, opened.get("loose") ?? 0));
   const folds = { cards: cardsOpen, lists, theirs, told };
   const { value, newer, show, within } = useStill(latest, {
     own: showsAtOnce,
@@ -117,6 +122,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
   const { view } = value;
   const { projects: chosen, several } = view;
   const box = within.ref;
+  const loose = useId();
   const laneName = (id: string) => display(lanes, id);
   const follow = useFollow(box);
   useRows(box);
@@ -222,11 +228,21 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
   const theirsLine = theirsWords(view.theirs);
   const drawn = columnsOf(view.cards, value.lanes);
   const size = sizeWords({ cards: view.cards, ideas: shown });
+  const itemRow = ({ project, item, key, title }: (typeof view.loose)[number]) => (
+    <ItemRow
+      {...{ project, item, title, several }}
+      label={key}
+      current={isOpen(project, item.id)}
+      open={openItem}
+    />
+  );
   return (
     <section className="issues-page" aria-label="Issues" {...within}>
       {head(<bdi>{view.hint}</bdi>, size, { on: newer, show })}
       <div className="big-picture">
-        {view.left !== undefined && <LeftOutLine words={view.left || nothingMore} all={showAll} />}
+        {showAll && view.left !== undefined && (
+          <LeftOutLine words={view.left || nothingMore} all={showAll} />
+        )}
         <div className="picture-body">
           <div className="epic-lanes" data-lanes={drawn.length}>
             {drawn.map(({ id, name, cards }) => (
@@ -270,6 +286,20 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
               </section>
             ))}
           </div>
+          {!view.cards.length && view.loose.length > 0 && (
+            <section className="picture-loose" aria-labelledby={loose}>
+              <h2 id={loose}>
+                Issues <span>{view.loose.length}</span>
+              </h2>
+              <p className="dim">
+                An epic groups the issues that work towards one goal. Drag an idea into Now, Next or
+                Later to start one.
+              </p>
+              <Rows rows={view.loose} {...list("loose")}>
+                {itemRow}
+              </Rows>
+            </section>
+          )}
           <Ideas
             projects={chosen}
             today={today}
@@ -329,17 +359,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
           </Ideas>
           <div className="picture-end">
             <End words={overWords} rows={view.over} {...list("over")}>
-              {({ project, item, key, title }) => (
-                <ItemRow
-                  project={project}
-                  item={item}
-                  label={key}
-                  title={title}
-                  several={several}
-                  current={isOpen(project, item.id)}
-                  open={openItem}
-                />
-              )}
+              {itemRow}
             </End>
             <End
               words={withoutWords}
@@ -384,19 +404,11 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                 );
               }}
             </End>
-            <End words={looseWords} rows={view.loose} {...list("loose")}>
-              {({ project, item, key, title }) => (
-                <ItemRow
-                  project={project}
-                  item={item}
-                  label={key}
-                  title={title}
-                  several={several}
-                  current={isOpen(project, item.id)}
-                  open={openItem}
-                />
-              )}
-            </End>
+            {view.cards.length > 0 && (
+              <End words={looseWords} rows={view.loose} {...list("loose")}>
+                {itemRow}
+              </End>
+            )}
           </div>
         </div>
       </div>
@@ -741,6 +753,23 @@ function End<Row extends { id: string }>({
     >
       <summary>{words(rows.length)}</summary>
       {hint && <p className="dim">{hint}</p>}
+      <Rows {...{ rows, shows, show, children }} />
+    </details>
+  );
+}
+function Rows<Row extends { id: string }>({
+  rows,
+  shows,
+  show,
+  children,
+}: {
+  rows: readonly Row[];
+  shows: number;
+  show: (rows: number) => void;
+  children: (row: Row) => ReactNode;
+}) {
+  return (
+    <>
       <ul className="end-rows">
         {rows.slice(0, shows).map((row) => (
           <li key={row.id} data-row={row.id}>
@@ -753,7 +782,7 @@ function End<Row extends { id: string }>({
           Show more
         </button>
       )}
-    </details>
+    </>
   );
 }
 function ItemRow({

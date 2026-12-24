@@ -198,6 +198,12 @@ function levelDid(
     ? `decided to check ${epic} like the rest of the project again`
     : "decided to check this project like your others again";
 }
+/** The names in the sentence of an entry that stand outside quotation marks, for `Named`. */
+export function namesIn(entry: Entry): string[] {
+  const { type, item } = ofItem(entry) ? entry.work : {};
+  const to = type === "handoff" ? item?.worker : type === "assign" ? item?.assignee : undefined;
+  return [whoDid(entry), ...(to ? [workerName(to)] : [])];
+}
 /** The sentence for any entry about work, where the page is about the whole project. */
 export function workSaid(entry: Entry, items: ReadonlyMap<string, Item>): string | undefined {
   const { work } = entry;

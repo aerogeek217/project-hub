@@ -414,11 +414,19 @@ test("a project leads to its topics, and an empty Hub says what comes here (W21)
   await expect(heading(page)).toHaveText("Which bus?", soon);
   await openProject(page, "Air data");
   await projectLink(page, "Messages");
+  await expect(entry(page, "Messages")).toHaveAttribute("aria-current", "true");
+  await expect(view(page).getByRole("navigation", { name: "Breadcrumb" })).toContainText(
+    "Air data",
+  );
+  await expect(view(page)).toContainText("Nobody has written anything in this project yet.");
+  await expect(view(page).locator(".left-out")).toContainText("1 more in another project");
+  // The menu has the topics of every project that is chosen, and none is there either.
+  await choose(page, "Air data");
+  await goTo(page, "Messages");
   await expect(entry(page, "Messages")).toHaveAttribute("aria-current", "page");
   await expect(view(page)).toContainText(
     "Nobody has written anything in the projects you've chosen.",
   );
-  await expect(view(page).locator(".left-out")).toContainText("1 more in another project");
   hub.close();
 });
 

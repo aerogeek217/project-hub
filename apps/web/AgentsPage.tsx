@@ -56,7 +56,7 @@ export type AgentsPageProps = {
   open: (p: Project, item: string) => void;
   openRequest: (p: Project, request: string) => void;
   /** The Inbox on one row, and the project that is of. */
-  openInbox: (id: string, project: string | null) => void;
+  openInbox: (id: string) => void;
   /** Messages, with the topics of this agent. */
   openMessages: (agent: string) => void;
   /** Access, the sessions of programs and where those come from, each a page of its own. */

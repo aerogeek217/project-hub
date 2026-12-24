@@ -191,7 +191,7 @@ function AnswerNow({ answer, openInbox }: Pick<PaneProps, "openInbox"> & { answe
         type="button"
         className="primary"
         data-nav="agents:answer"
-        onClick={() => openInbox(answer.id, answer.project)}
+        onClick={() => openInbox(answer.id)}
       >
         Answer now
       </button>

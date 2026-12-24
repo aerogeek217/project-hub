@@ -1,0 +1,42 @@
+import { useMemo, useRef, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import type { Choice } from "../../packages/core/choice";
+
+const everything: Choice = new Set<string>();
+
+/**
+ * The projects the owner chose in the top bar: none at every launch, which means all (W21). It is
+ * theirs: it changes when they change it there, or press a count on a card, and at no other time.
+ */
+export function useChoice(projects: readonly Project[] | undefined) {
+  const [picked, pick] = useState(everything);
+  const there = (projects ?? []).flatMap((p) => (picked.has(p.id) ? p.id : []));
+  // The same set until another project is chosen. A page takes a new one for the owner's own act.
+  const ids = there.sort().join("\n");
+  const choice: Choice = useMemo(() => new Set(ids ? ids.split("\n") : []), [ids]);
+  /** Goes up whenever the owner chooses. */
+  const turn = useRef(0);
+  function choose(next: Choice) {
+    turn.current++;
+    pick(next);
+  }
+  return {
+    choice,
+    choose,
+    showAll: () => choose(everything),
+    /**
+     * Chooses this one alone. What it returns brings back those from before, unless the owner has
+     * chosen something since, be it the same.
+     */
+    only(id: string) {
+      const before = turn.current;
+      choose(new Set([id]));
+      const mine = turn.current;
+      return () => {
+        if (turn.current !== mine) return;
+        turn.current = before;
+        pick(picked);
+      };
+    },
+  };
+}

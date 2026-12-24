@@ -1,17 +1,32 @@
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { PlanningEntry } from "../../packages/contracts/planning";
-import { display, historical, type Preferences } from "../../packages/contracts/preferences";
+import { display, type Preferences } from "../../packages/contracts/preferences";
+import { details } from "../../packages/core";
+import { namesIn } from "../../packages/core/activity";
 import { dayOf, moment } from "../../packages/core/dates";
+import {
+  type DetailsFrom,
+  type DetailsOpen,
+  detailsSeen,
+  looseSessions,
+  noneWanted,
+  sessionNote,
+} from "../../packages/core/detailsPage";
+import type { Focus } from "../../packages/core/focus";
 import { openCount } from "../../packages/core/issuesPage";
 import { itemKeys } from "../../packages/core/keys";
+import { ownerWrote } from "../../packages/core/pictureView";
+import { type FieldName, fieldNames, fieldText } from "../../packages/core/projectFields";
+import { quoted } from "../../packages/core/requests";
 import { mapsRequirements, requirementCounts } from "../../packages/core/requirementPage";
 import { issueStandard } from "../../packages/core/standard";
 import { workspace } from "../../packages/core/work";
-import { projectSessions, sessionClock } from "../../packages/core/workSession";
+import { useAnswerDesk } from "./Answers";
 import { Artwork, hasCover } from "./Artwork";
 import { demo } from "./catalog";
 import { CoverDesigner, Repository } from "./Discovery";
+import { keptAs } from "./DiscussionForm";
 import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
 import { Fold, FoldsOf } from "./Fold";
@@ -24,27 +39,22 @@ import { ReleaseNotes } from "./ReleaseNotes";
 import { MapCounts } from "./Requirements";
 import { type ProjectPageState, RequirementsPart } from "./RequirementsPart";
 import { HoldRefresh } from "./refreshHold";
-import { Said } from "./Said";
+import { Named } from "./Said";
 import { SessionPanel } from "./Session";
 import type { Sync } from "./SessionBoard";
-import { Config, Mark } from "./Settings";
+import { Config, Mark, Options } from "./Settings";
 import { type Crumb, Crumbs, type Navigation, type ProjectView } from "./Shell";
 import { Shortcuts } from "./Shortcuts";
+import { saveFields } from "./saveFields";
 import { useFocus } from "./useFocus";
+import { useStill } from "./useStill";
 
 const historyShown = 50;
-/** The names of the fields of a project where its form has more than one word for them. */
-const fieldNames = {
-  key: "Letters in front of the number",
-  brief: "Where the project stands",
-  resume: "When to continue",
-  revisit: "Come back to it on",
-};
-
 /**
- * What is known about a project and isn't work (W21, B134): where it stands, its folders, what
+ * What is known about a project and isn't work (W21, B134): what it is for, its folders, what
  * the owner wants of it and checks, and its records. Its work is in Issues. Everything but
- * where it stands is folded, and docs, release notes and history are pages of their own.
+ * what it is for is folded, and docs, release notes and history are pages of their own. While
+ * the owner is in the page it is drawn as it was, and only forms and writes go by the newest.
  */
 export function ProjectDetails({
   project,
@@ -65,7 +75,7 @@ export function ProjectDetails({
   openMessages,
   openProposal,
   edit,
-  update,
+  update: put,
 }: {
   project: Project;
   page: ProjectPageState;
@@ -97,27 +107,50 @@ export function ProjectDetails({
 }) {
   const prefs = useContext(Config);
   const { view } = page;
+  /** How often the owner did something here, whose outcome shows at once. */
+  const [turn, count] = useState(0);
+  const update = (p: Project) => {
+    put(p);
+    count((n) => n + 1);
+  };
+  const data = useFocus(project);
+  const latest = useMemo(
+    () => ({ project, data, waits, view, turn }),
+    [project, data, waits, view, turn],
+  );
+  const folds = `project:${project.id}`;
+  const open: DetailsOpen = {
+    view,
+    requirements: keptAs(`fold:${folds}:Requirements`, !!(page.requirement || page.write)),
+    sessions: keptAs(`fold:${folds}:Work sessions`, false),
+  };
+  const seen = (one: DetailsFrom) => detailsSeen(one, open, new Date(now), prefs.review);
+  const { value, newer, show, within } = useStill(latest, {
+    own: (had, is) =>
+      had.view !== is.view || had.turn !== is.turn || ownerWrote([had.project], [is.project]),
+    same: (had, is) => seen(had) === seen(is),
+  });
+  const drawn = value.project;
   // What a link shows of itself. Linked folders aren't counted: Hub reads them when Docs opens.
   const counts = useMemo(
     () => ({
-      docs:
-        docsBridge() && project.locations.length ? "" : ` (${workspace(project).documents.size})`,
-      issues: openCount(project),
+      docs: docsBridge() && drawn.locations.length ? "" : ` (${workspace(drawn).documents.size})`,
+      issues: openCount(drawn),
       // Release notes are made of requirements, so there are none without (B68).
-      notes: mapsRequirements(project),
+      notes: mapsRequirements(drawn),
     }),
-    [project],
+    [drawn],
   );
   /** Back when Details is the page before, or else Details in place. */
-  function details() {
+  function start() {
     const before = nav.previous();
     if (before?.kind === "project" && before.id === project.id && !before.view) nav.back();
     else nav.replace({ kind: "project", id: project.id });
   }
   // From Details another page of it is a step forward. Between those it replaces the last.
-  function show(next: ProjectView | undefined) {
+  function turnTo(next: ProjectView | undefined) {
     if (next === view) return;
-    if (!next) details();
+    if (!next) start();
     else if (!view) nav.go({ kind: "project", id: project.id, view: next });
     else nav.replace({ kind: "project", id: project.id, view: next });
   }
@@ -140,23 +173,22 @@ export function ProjectDetails({
       <DocsPage
         key="docs"
         project={project}
+        drawn={drawn}
         doc={page.doc}
         note={page.note}
         nav={nav}
         update={update}
       />
     ),
-    history: () => <History project={project} />,
+    history: () => <History project={drawn} />,
     release: () => <ReleaseNotes key={project.id} project={project} />,
   };
   return (
-    <section className="project-page page" aria-label={project.title}>
+    <section className="project-page page" aria-label={project.title} {...within}>
       <div className="project-bar">
         <Crumbs path={path} current={project.title} back={nav.back}>
           {project.key && <small className="prefix">{project.key}</small>}
-          <small className="project-status">
-            <Mark rows={prefs.statuses} id={project.status} />
-          </small>
+          <Status project={project} update={update} />
         </Crumbs>
         <ChecksButton project={project} standard={prefs.review} update={update} />
         <button type="button" className="soft" onClick={edit}>
@@ -165,23 +197,39 @@ export function ProjectDetails({
       </div>
       <nav className="project-links" aria-label="More about this project">
         <ul>
-          {link("Details", () => show(undefined), "details")}
-          {link(`Docs${counts.docs}`, () => show("docs"), "docs")}
-          {counts.notes && link("Release notes", () => show("release"), "release")}
-          {link("History", () => show("history"), "history")}
+          {link("Details", () => turnTo(undefined), "details")}
+          {link(`Docs${counts.docs}`, () => turnTo("docs"), "docs")}
+          {counts.notes && link("Release notes", () => turnTo("release"), "release")}
+          {link("History", () => turnTo("history"), "history")}
           {link("Big picture", openPicture)}
           {link(`Issues (${counts.issues} open)`, openIssues)}
           {link("Messages", openMessages)}
         </ul>
+        <p role="status">
+          {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
+          <button
+            type="button"
+            className="text-link"
+            data-on={newer}
+            onClick={() => {
+              show();
+              // It is gone then, and the focus stays in the page.
+              within.ref.current?.querySelector<HTMLElement>("h1")?.focus();
+            }}
+          >
+            Show new changes
+          </button>
+        </p>
       </nav>
       {view ? (
         <div className="project-sub">{pages[view]()}</div>
       ) : (
         <Details
           project={project}
+          data={data}
+          drawn={value}
           page={page}
           nav={nav}
-          waits={waits}
           openWaits={openWaits}
           now={now}
           sync={sync}
@@ -199,11 +247,60 @@ export function ProjectDetails({
   );
 }
 
+/** The status, which the owner sets right there (B134). The bar says what they set, with Undo. */
+function Status({ project, update }: { project: Project; update: (p: Project) => void }) {
+  const prefs = useContext(Config);
+  const answers = useAnswerDesk();
+  /** What they chose, while Hub saves it. */
+  const [chosen, choose] = useState<string>();
+  const latest = useRef(project);
+  latest.current = project;
+  const line = { id: `status:${project.id}`, projectId: project.id };
+  const named = (id: string) => display(prefs.statuses, id);
+  /** `known` is the project as the last change here left it, which the page may not have yet. */
+  async function set(status: string, from: string, known?: Project) {
+    choose(status);
+    const now = known && known.revision > latest.current.revision ? known : latest.current;
+    const name = quoted(project.title, 60);
+    const failed = `Hub couldn't change the status of ${name}. Try again.`;
+    const saved = await saveFields({ ...details(now), status: from }, now, { status }).catch(
+      () => undefined,
+    );
+    choose(undefined);
+    if (saved?.ok) {
+      update(saved.project);
+      answers.say({
+        ...line,
+        text: `${name} is ${named(status)} ${known ? "again" : "now"}.`,
+        ...(known ? {} : { undo: () => void set(from, status, saved.project) }),
+      });
+    } else if (saved?.reason === "clash") {
+      update(saved.now);
+      answers.say({
+        ...line,
+        text: `Somebody else has set ${name} to ${named(saved.now.status)} by now, so Hub left that.`,
+      });
+    } else answers.say({ ...line, text: failed });
+  }
+  return (
+    <select
+      className="project-status"
+      aria-label="Status"
+      value={chosen ?? project.status}
+      disabled={!!chosen}
+      onChange={(e) => void set(e.target.value, project.status)}
+    >
+      <Options rows={prefs.statuses} />
+    </select>
+  );
+}
+
 function Details({
   project,
+  data,
+  drawn,
   page,
   nav,
-  waits,
   openWaits,
   now,
   sync,
@@ -217,10 +314,12 @@ function Details({
   update,
 }: {
   project: Project;
+  data: Focus;
+  /** All of it as the page draws it. */
+  drawn: DetailsFrom;
   page: ProjectPageState;
   nav: Navigation;
-  waits: number;
-  /** The Inbox, with only this project chosen. */
+  /** The Inbox, about this project alone. */
   openWaits: () => void;
   now: number;
   sync: Sync | undefined;
@@ -233,15 +332,9 @@ function Details({
   openProposal: (requirement: string) => void;
   update: (p: Project) => void;
 }) {
-  const data = useFocus(project);
-  const keys = useMemo(() => itemKeys(project), [project]);
-  const counts = useMemo(() => requirementCounts(project), [project]);
-  // Sessions with no open issue of this project to show them on.
-  const { items } = workspace(project);
-  const loose = data.sessions.filter((h) => {
-    const held = h.itemId ? items.get(h.itemId) : undefined;
-    return !held || held.stage === "Done";
-  });
+  const had = drawn.project;
+  const keys = useMemo(() => itemKeys(had), [had]);
+  const counts = useMemo(() => requirementCounts(had), [had]);
   const asked = useRef<HTMLDetailsElement>(null);
   // What leads to a requirement opens the fold it is in.
   const asks = !!(page.requirement || page.write);
@@ -253,7 +346,7 @@ function Details({
     <FoldsOf.Provider value={`project:${project.id}`}>
       <div className="project-details">
         <About
-          project={project}
+          project={had}
           promotion={promotion}
           openIdea={openIdea}
           openWorkflow={openWorkflow}
@@ -261,15 +354,16 @@ function Details({
         <div className="folds">
           <Fold
             name="Requirements"
-            note={counts.total ? <MapCounts counts={counts} /> : "none yet"}
+            note={counts.total ? <MapCounts counts={counts} /> : noneWanted(had)}
             start={asks}
             at={asked}
           >
             <RequirementsPart
               project={project}
+              data={data}
+              drawn={drawn}
               page={page}
               nav={nav}
-              data={data}
               now={now}
               openItem={openItem}
               openPicture={openPicture}
@@ -277,18 +371,18 @@ function Details({
               update={update}
             />
           </Fold>
-          <Fold name="Work sessions" note={<SessionNote project={project} now={now} />}>
+          <Fold name="Work sessions" note={sessionNote(had, new Date(now))}>
             <SessionPanel
-              project={project}
+              project={had}
               keys={keys}
               now={now}
               sync={sync}
-              waits={waits}
+              waits={drawn.waits}
               openWaits={openWaits}
               openItem={openItem}
               update={update}
             />
-            <SessionsPanel holds={loose} keys={keys} />
+            <SessionsPanel holds={looseSessions(drawn)} keys={keys} />
           </Fold>
           <Forms>
             <Fold
@@ -305,7 +399,7 @@ function Details({
             />
             {!demo && <Shortcuts project={project} />}
             {!demo && <CoverDesigner project={project} update={update} />}
-            <Draft key={project.revision} project={project} update={update} />
+            <Draft project={project} update={update} />
           </Forms>
           <Fold name="For agents">
             <h3>What agents are told about writing issues</h3>
@@ -340,12 +434,25 @@ function About({
 }) {
   const prefs = useContext(Config);
   const facts: [string, ReactNode][] = [
-    ["Next action", project.nextAction && <Markdown inline text={project.nextAction} />],
-    [fieldNames.resume, project.resumeConditions],
-    [fieldNames.revisit, project.revisitDate && dayOf(`${project.revisitDate}T00:00:00`)],
-    ["Priority", <Mark key="priority" rows={prefs.priorities} id={project.priority} />],
-    ["Categories", project.categories.length > 0 && marks(prefs.categories, project.categories)],
-    ["Tags", project.tags.length > 0 && marks(prefs.tags, project.tags)],
+    [
+      fieldNames.nextAction,
+      project.nextAction && (
+        <bdi>
+          <Markdown inline text={project.nextAction} />
+        </bdi>
+      ),
+    ],
+    [
+      fieldNames.resumeConditions,
+      project.resumeConditions && <bdi>{project.resumeConditions}</bdi>,
+    ],
+    [fieldNames.revisitDate, project.revisitDate && dayOf(`${project.revisitDate}T00:00:00`)],
+    [fieldNames.priority, <Mark key="priority" rows={prefs.priorities} id={project.priority} />],
+    [
+      fieldNames.categories,
+      project.categories.length > 0 && marks(prefs.categories, project.categories),
+    ],
+    [fieldNames.tags, project.tags.length > 0 && marks(prefs.tags, project.tags)],
   ];
   return (
     <section className="project-about" aria-label="About this project">
@@ -354,7 +461,7 @@ function About({
           <Markdown className="brief" text={project.brief} />
         ) : (
           <p className="quiet">
-            Nothing here yet about where the project stands. You can add that with Edit project.
+            Nothing here yet about what this project is for. You can write that with Edit project.
           </p>
         )}
         <dl>
@@ -402,15 +509,6 @@ const marks = (rows: Parameters<typeof Mark>[0]["rows"], ids: readonly string[])
   </ul>
 );
 
-/** How the last work session stands, for its closed fold. */
-function SessionNote({ project, now }: { project: Project; now: number }) {
-  const last = [...projectSessions(project).values()].at(-1);
-  if (!last) return "none yet";
-  const { phase } = sessionClock(last, new Date(now));
-  if (phase !== "finished" && phase !== "over") return "one is open";
-  return `the last ended ${moment(last.finished ?? last.end)}`;
-}
-
 /** Parts with forms of their own. While one is open, nothing refreshes the page under what is typed. */
 function Forms({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -433,24 +531,11 @@ function Forms({ children }: { children: ReactNode }) {
 
 /** What an entry changed in the project's own fields, each by the name it has in Edit project. */
 function changedFields({ before, after }: Project["history"][number], prefs: Preferences) {
-  const names = (group: "categories" | "tags", ids: readonly string[]) =>
-    ids.map((id) => display(prefs[group], id)).join(", ");
-  const fields = (f: typeof after): Record<string, string> => ({
-    Title: f.title,
-    [fieldNames.key]: f.key ?? "",
-    Status: historical(prefs, "statuses", f.status),
-    Priority: historical(prefs, "priorities", f.priority),
-    [fieldNames.brief]: f.brief,
-    "Next action": f.nextAction,
-    [fieldNames.resume]: f.resumeConditions,
-    [fieldNames.revisit]: f.revisitDate ? dayOf(`${f.revisitDate}T00:00:00`) : "",
-    Categories: names("categories", f.categories),
-    Tags: names("tags", f.tags),
-  });
-  const had = before && fields(before);
-  return Object.entries(fields(after)).flatMap(([name, now]) => {
-    const was = had?.[name] ?? "";
-    return now === was ? [] : [{ name, now, was }];
+  return (Object.keys(fieldNames) as FieldName[]).flatMap((field) => {
+    const name = fieldNames[field];
+    const now = fieldText(prefs, after, field);
+    const was = before ? fieldText(prefs, before, field) : "";
+    return field === "cover" || now === was ? [] : [{ name, now, was }];
   });
 }
 /** Every change to the project, newest first. */
@@ -469,7 +554,7 @@ function History({ project }: { project: Project }) {
           <article key={entry.revision}>
             <small>{moment(entry.at)}</small>
             <p>
-              <Said text={entryLine(entry, items)} />
+              <Named text={entryLine(entry, items)} name={namesIn(entry)} />
             </p>
             {github !== undefined && (
               <p>{github ? `Linked to ${github.repo} on GitHub` : "No longer linked to GitHub"}</p>

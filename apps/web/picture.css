@@ -69,13 +69,14 @@
 .idea-card svg,.idea-mark svg{flex:none;margin-top:2px;color:#8a5a00}
 .idea-card>div{display:grid;flex:1;align-content:start;gap:3px;min-width:0}
 
-.picture-end{display:grid;gap:4px;max-width:720px}
+.picture-end,.picture-loose{display:grid;gap:4px;max-width:720px}
+.picture-loose h2{font-size:16px}
 .picture-end details{margin:0}
 .picture-end summary{padding:6px 0;font-size:14px;font-weight:500;color:#46544d}
 .picture-end summary:hover{color:#14513f}
 .end-rows li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;padding:9px 0;border-top:1px solid #dde3de}
 .big-picture .whose{display:inline-flex;align-items:center;gap:6px}
-.picture-end .text-link{padding:8px 0}
+:is(.picture-end,.picture-loose) .text-link{justify-self:start;padding:8px 0}
 
 @media(max-width:899px){
 .big-picture{padding:12px 12px 32px}

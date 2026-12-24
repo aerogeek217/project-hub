@@ -2,28 +2,29 @@ import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { LaunchEvent } from "../../packages/contracts/launches";
 import { type DocumentEntry, type Item, topics } from "../../packages/contracts/work";
-import { whoDid, workSaid } from "../../packages/core/activity";
+import { namesIn, whoDid, workSaid } from "../../packages/core/activity";
 import { moment } from "../../packages/core/dates";
+import { quoted } from "../../packages/core/requests";
 import { madeFrom } from "../../packages/core/requirementPage";
 import { requirementKey } from "../../packages/core/requirements";
 import { workspace } from "../../packages/core/work";
 import { Markdown } from "./Markdown";
 import { useRefreshHold } from "./refreshHold";
-import { Said } from "./Said";
+import { Named } from "./Said";
 import type { Send } from "./WorkForm";
 
 type Entry = Project["history"][number];
 /** What a named launch left in the history: a check that files were there. Hub has none now (ADR 0067). */
 function launchLine(e: LaunchEvent) {
-  if (e.action === "remove") return `Removed the file check “${e.name}”`;
+  if (e.action === "remove") return `Removed the file check ${quoted(e.name)}`;
   if (e.action === "add") {
-    const names = e.data.launches.map(({ name }) => `“${name}”`);
+    const names = e.data.launches.map(({ name }) => quoted(name));
     const last = names.pop();
     return `Added the file check${names.length ? `s ${names.join(", ")} and` : ""} ${last}`;
   }
-  if (e.exit === 0) return `Ran the file check “${e.name}” and found every file`;
-  if (e.exit === 1) return `Ran the file check “${e.name}” and didn't find every file`;
-  return `Started the file check “${e.name}”, but it didn't finish`;
+  if (e.exit === 0) return `Ran the file check ${quoted(e.name)} and found every file`;
+  if (e.exit === 1) return `Ran the file check ${quoted(e.name)} and didn't find every file`;
+  return `Started the file check ${quoted(e.name)}, but it didn't finish`;
 }
 /** What a change did, in a sentence, with the titles at hand (B63, B64). */
 export function entryLine(e: Entry, items: ReadonlyMap<string, Item>) {
@@ -40,7 +41,7 @@ function Source({ entry, items }: { entry?: Entry; items: ReadonlyMap<string, It
   return (
     <details>
       <summary>
-        About a change: <Said text={entryLine(entry, items)} />
+        About a change: <Named text={entryLine(entry, items)} name={namesIn(entry)} />
       </summary>
       <small>{moment(entry.at)}</small>
       <p>
@@ -66,19 +67,21 @@ function Source({ entry, items }: { entry?: Entry; items: ReadonlyMap<string, It
 }
 export function Knowledge({
   project,
-  documents,
+  drawn,
   send,
   selected: initial,
   requirement,
 }: {
   project: Project;
-  documents: Map<string, DocumentEntry>;
+  /** The project as the page draws it. A form is about the newest. */
+  drawn: Project;
   send: Send;
   /** A note to show first, as the palette opens one (B66). */
   selected?: string;
   /** Opens the form for a requirement from this note, or one that was made from it (B62). */
   requirement?: (note: string, made?: string) => void;
 }) {
+  const { items, documents } = workspace(drawn);
   const [query, setQuery] = useState("");
   const [selected, select] = useState<string | undefined>(initial);
   /** The one on top as the page opened: one an agent adds meanwhile doesn't take its place. */
@@ -98,8 +101,7 @@ export function Knowledge({
     docs.find((d) => d.id === selected) ??
     (query ? undefined : docs.find((d) => d.id === first)) ??
     docs[0];
-  const history = project.history.slice().reverse();
-  const { items } = workspace(project);
+  const history = (mode ? project : drawn).history.slice().reverse();
   const editing = mode === "create" ? undefined : mode;
   const before = editing?.doc;
   if (mode)
@@ -199,7 +201,12 @@ export function Knowledge({
               <button
                 type="button"
                 className="soft"
-                onClick={() => setMode({ doc, opened: project.revision })}
+                onClick={() =>
+                  setMode({
+                    doc: workspace(project).documents.get(doc.id) ?? doc,
+                    opened: project.revision,
+                  })
+                }
               >
                 Edit
               </button>
@@ -215,7 +222,7 @@ export function Knowledge({
                 >
                   Make a requirement from this note
                 </button>
-                {madeFrom(project, doc.id).map((view) => (
+                {madeFrom(drawn, doc.id).map((view) => (
                   <button
                     type="button"
                     className="text-link"
@@ -223,7 +230,7 @@ export function Knowledge({
                     data-nav={`note-made:${view.record.id}`}
                     onClick={() => requirement(doc.id, view.record.id)}
                   >
-                    <span className="key">{requirementKey(project, view)}</span>{" "}
+                    <span className="key">{requirementKey(drawn, view)}</span>{" "}
                     <bdi>{view.record.title}</bdi>
                   </button>
                 ))}

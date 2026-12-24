@@ -1,10 +1,11 @@
+import { change, type Project } from "../../packages/contracts";
 import type {
   Action,
   PlanningEntry,
   PlanningResult,
   Writer,
 } from "../../packages/contracts/planning";
-import { Conflict } from "../../packages/core";
+import { applyChange, Conflict } from "../../packages/core";
 import { sortLater } from "../../packages/core/ideas";
 import { isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
 import { FormDesk } from "./form-desk";
@@ -50,6 +51,17 @@ export class IdeaDesk extends FormDesk {
   }
   loose(title: string, text = title, agent?: string) {
     return this.tell({ type: "idea", title, category: "General", prompt: "", text }, agent);
+  }
+  /** What the window's channel for a project's own fields answers. */
+  save(input: unknown): { ok: true; project: Project } | { ok: false; reason: string } {
+    try {
+      const command = change.parse(input);
+      const at = command.id === this.other.p.id ? this.other : this;
+      at.p = applyChange(at.p, command, "", this.now().toISOString());
+      return { ok: true, project: at.p };
+    } catch (error) {
+      return { ok: false, reason: error instanceof Conflict ? "conflict" : "invalid" };
+    }
   }
   /** Hub is updated, and sorts what stands in Later. */
   sort() {

@@ -545,7 +545,8 @@ test("what waits for a coordinator is quiet, until none is connected (B64)", asy
   await open(page, d);
   await expectNeedYou(page, 0);
   const card = await projectCard(page, "Synth");
-  await expect(card.getByRole("button", { name: "0 waiting for you" })).toBeVisible();
+  await expect(card).toBeVisible();
+  await expect(card.getByRole("button", { name: /waiting for you/ })).toHaveCount(0);
   await goTo(page, "Inbox");
   await notSorted(page);
   await openRow(page, "Hum at 50 Hz");

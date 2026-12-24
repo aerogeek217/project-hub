@@ -32,6 +32,13 @@ button:disabled{opacity:.55;cursor:default}
 dialog{max-height:92dvh}
 :is(dialog,.page) .art{aspect-ratio:2}
 .editor{width:min(550px,94%)}
+.editor-clash{display:grid;gap:10px;padding:12px 14px;border:1px solid #e6cd9c;border-radius:8px;background:#fbf0dc}
+.editor-clash p{margin:0;font-size:14px;line-height:1.5;color:#7a4600}
+.editor-clash :is(dl,dd){margin:0}
+.editor-clash dl{display:grid;gap:10px;font-size:13.5px;color:#16211d}
+.editor-clash dt{font-weight:600}
+.editor-clash dd{max-height:9em;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap}
+.editor-clash button{justify-self:start}
 form{padding:24px;display:grid;gap:14px}
 form h2{margin:0 0 6px}
 form label{display:grid;width:auto;min-width:0;background:none;border:none;gap:6px;padding:0;font-size:13px;font-weight:550;color:#324942}
