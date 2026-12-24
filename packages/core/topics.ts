@@ -15,6 +15,7 @@ import {
   messageLinks,
   type Resolution,
   readDiscussion,
+  reopeningsIn,
   type Share,
   seenFrom,
   sharedWith,
@@ -69,7 +70,7 @@ export function takeIn(had: Talk | undefined, { discussions, kept }: Read): Talk
 
 /**
  * Why a topic waits for the owner: it asks them, somebody named them, they were answered, or what
- * they asked was closed and they haven't read how.
+ * they asked was closed or reopened and they haven't read how.
  */
 export type Waits = "asks" | "names" | "answers" | "closed";
 const reasons: Record<string, Waits> = {
@@ -78,6 +79,7 @@ const reasons: Record<string, Waits> = {
   answer: "answers",
   mention: "names",
   outcome: "closed",
+  reopened: "closed",
 };
 /** What weighs most when there are several. */
 const weight: Record<Waits, number> = { asks: 3, answers: 2, names: 1, closed: 0 };
@@ -111,11 +113,6 @@ export type Topic = Written & {
   /** The owner has a part in it: they wrote in it, or something in it is for them. */
   yours: boolean;
   waits?: keyof typeof waitsWords;
-  /**
-   * What is new and to the owner, but waits for nothing: a reply where they had written before, or
-   * else just something that is for them.
-   */
-  told?: "replied" | "wrote";
 };
 /** The start of something that was said, on one line. */
 export type Line = { id: string; who: string; line: string };
@@ -134,8 +131,13 @@ type About = {
   people: readonly { kind: "Owner" | "Agent" | "Human"; name: string; wrote: boolean }[];
   /** The agents among them, as they are compared. */
   agents: ReadonlySet<string>;
-  /** What others said, with what each is called in the entries. */
-  others: readonly { id: string; by: Voice; text: string }[];
+  /**
+   * What agents said that the owner hasn't dealt with, with what each is called in the entries. What
+   * they marked as seen, replied to, or closed the topic with, they have read. A reopening is a
+   * small line, and read as well once something `after` it is. That also keeps those from before
+   * Hub looked at them quiet.
+   */
+  others: readonly { id: string; by: Voice; text: string; after?: readonly string[] }[];
   /** How often the owner wrote in it, whatever it was. */
   own: number;
   /** The words it can be found by, once somebody looks. */
@@ -157,10 +159,18 @@ function aboutOf({ d, entries }: Written): About {
   add(d.by);
   if (d.to) add(d.to, false);
   for (const { by } of [...d.messages, ...d.resolutions]) add(by);
+  const dealt = new Set([
+    ...d.messages.flatMap((m) => (mine(m.by) && m.to ? [m.to] : [])),
+    ...d.messages.flatMap((m) => (m.acknowledged.some(mine) ? [m.id] : [])),
+    ...d.resolutions.flatMap((r) => (mine(r.by) && r.answer ? [r.answer] : [])),
+    ...d.resolutions.flatMap((r) => (r.ended && mine(r.ended.by) ? [r.id] : [])),
+  ]);
   const said = [
     ...d.messages.map((m) => ({ ...m, text: m.body })),
     ...d.resolutions.map((r) => ({ ...r, text: r.text })),
+    ...reopeningsIn(d).map((r) => ({ ...r, text: r.reason, reopened: true })),
   ].sort((a, b) => a.revision - b.revision);
+  const after = (revision: number) => said.filter((x) => x.revision > revision);
   const last = said.at(-1);
   const value: About = {
     last: {
@@ -173,12 +183,23 @@ function aboutOf({ d, entries }: Written): About {
     agents: new Set(
       [...people.values()].flatMap((p) => (p.kind === "Agent" ? [fold(p.name)] : [])),
     ),
-    others: said.filter((x) => !mine(x.by)).map(({ id, by, text }) => ({ id, by, text })),
+    others: said
+      .filter((x) => !mine(x.by) && !dealt.has(x.id))
+      .flatMap(({ id, by, text, ...x }) => {
+        if (!("reopened" in x)) return [{ id, by, text }];
+        const later = after(x.revision);
+        return later.some((y) => mine(y.by))
+          ? []
+          : [{ id, by, text, after: later.map((y) => y.id) }];
+      }),
     own: entries.filter((e) => mine(e.by)).length,
   };
   about.set(d, value);
   return value;
 }
+
+const unreadIn = (others: About["others"], seen: ReadonlySet<string>) =>
+  others.filter((x) => !seen.has(x.id) && !x.after?.some((id) => seen.has(id)));
 
 /** Every topic of the projects that were read, the one last written in first. */
 export function topicRows(
@@ -197,11 +218,10 @@ export function topicRows(
         const { last, projects, others, own } = aboutOf(w);
         const { d, entries } = w;
         const why = waits.get(id);
-        const fresh = seen && !muted.has(id) ? others.filter((x) => !seen.has(x.id)) : [];
+        const fresh = seen && !muted.has(id) ? unreadIn(others, seen) : [];
         const theirs = toOwner(d);
         const toYou = fresh.filter((x) => theirs.has(x.id));
         const [first] = toYou;
-        const told = first && (own ? "replied" : "wrote");
         return {
           ...{ id, project, projects: [project.id, ...projects], who: nameIn(last.by) },
           ...{ d, entries, line: last.text, at: last.at },
@@ -210,7 +230,7 @@ export function topicRows(
           ...(first
             ? { first: { id: first.id, who: nameIn(first.by), line: oneLine(first.text) } }
             : {}),
-          ...(why && why !== "closed" ? { waits: why } : told ? { told } : {}),
+          ...(why && why !== "closed" ? { waits: why } : {}),
         };
       }),
     )
@@ -395,7 +415,7 @@ export function saidIn({ d, entries }: Written): Said[] {
 
 /** What the owner hasn't read, oldest first. */
 export const newIn = (w: Written, seen: ReadonlySet<string> | undefined): readonly string[] =>
-  seen ? aboutOf(w).others.flatMap((x) => (seen.has(x.id) ? [] : [x.id])) : [];
+  seen ? unreadIn(aboutOf(w).others, seen).map((x) => x.id) : [];
 /** Where a topic opens: at the first that is new and to the owner, or else the first that is new. */
 export function firstNew(w: Written, seen: ReadonlySet<string> | undefined) {
   const fresh = newIn(w, seen);
@@ -472,7 +492,7 @@ export function placesIn(
     const folds = o.folded.has(one.id);
     if (folds && !run) continue;
     const place: Place = {};
-    if (one.is === "message" || one.is === "closed") {
+    if (one.is === "message" || one.is === "closed" || one.is === "reopened") {
       // The line of a run says how many of it are new, and the first of them needn't be.
       const news = (folds ? (run?.ids ?? []) : [one.id]).some((id) => o.fresh.has(id));
       if (news && !isNew && read) place.fresh = true;

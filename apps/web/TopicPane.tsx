@@ -23,6 +23,7 @@ import {
   fold,
   type Message,
   messageLink,
+  reopeningsIn,
   type Share,
   sharedWith,
   wroteSince,
@@ -197,7 +198,8 @@ export function TopicPane({
   // It opens at the message that was named, else at the first that is new and to the owner, else at
   // the first that is new, else at the end.
   const target =
-    aim && [...d.messages, ...d.resolutions].some((one) => one.id === aim.message)
+    aim &&
+    [...d.messages, ...d.resolutions, ...reopeningsIn(d)].some((one) => one.id === aim.message)
       ? aim
       : undefined;
   // What folds stays as it was when this opened, so nothing goes away while it's being read.

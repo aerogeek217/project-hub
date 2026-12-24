@@ -23,6 +23,7 @@ import {
 import {
   changePage,
   type FeedCount,
+  feedText,
   noticeRow,
   type Place,
   type ReaderView,
@@ -233,20 +234,35 @@ export function talk(
     feed(list: Notice[]) {
       const all = new Map<string, Notice[]>();
       for (const n of list) all.set(n.discussion.id, [...(all.get(n.discussion.id) ?? []), n]);
-      const isNew = (n: Notice) => !mine.has(n.message?.id ?? n.resolution?.id ?? "");
       /** Its place in the discussion, since two can be written at the same moment. */
       const order = ({ kind, message, resolution: r }: Notice) =>
         message?.revision ?? (kind === "reopened" ? r?.ended?.revision : r?.revision) ?? 0;
+      /** Not given to the reader yet. A reopening is said of an outcome it may well have had. */
+      const isNew = (n: Notice) => {
+        const had = mine.get(n.message?.id ?? n.resolution?.id ?? "");
+        return !had || (n.kind === "reopened" && had.revision < order(n));
+      };
       return [...all.values()]
         .flatMap((some) => {
           some.sort((a, b) => order(a) - order(b));
-          // What waits comes one by one, what the reader hasn't had first. Of news the last will do.
+          // What waits for the reader comes one by one, what it hasn't had first. Then how the
+          // discussion ended or began again, then a question nobody answered. Of other news the
+          // last will do.
           const waits = some.filter((n) => n.state === "waiting" && n.mine);
           const news = some.filter((n) => n.state === "info");
-          const first = waits.find(isNew) ?? waits[0] ?? news.at(-1) ?? some[0];
+          const turns = news.filter((n) => n.kind === "outcome" || n.kind === "reopened");
+          const first =
+            waits.find(isNew) ??
+            waits[0] ??
+            turns.filter(isNew).at(-1) ??
+            some.find((n) => n.state === "waiting") ??
+            news.at(-1);
           if (!first) return [];
-          const { discussion } = first;
-          return [{ first, counts: { count: some.length, unread: view.unread(discussion) } }];
+          const { discussion, message } = first;
+          // The one in the row itself isn't left to read, unless the row has only its start.
+          const here = message && isNew(first) && message.body.length <= feedText ? 1 : 0;
+          const unread = view.unread(discussion) - here;
+          return [{ first, counts: { count: some.length, unread } }];
         })
         .sort((a, b) => inOrder(a.first, b.first));
     },

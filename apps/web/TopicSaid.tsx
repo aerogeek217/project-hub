@@ -263,10 +263,9 @@ const MessageRow = memo(function MessageRow({
   const own = by.kind === "Owner";
   const id = useId();
   const { open, setOpen, box, toggle, pick } = usePopup();
-  const [at, place] = useState({ above: false, shift: 0 });
+  const [at, place] = useState({ above: false, shift: 0, known: false });
   const name = nameIn(by);
   const got = open && acts.reach(m);
-  const known = [by, ...m.acknowledged].some((v) => v.kind === "Owner");
   return (
     <>
       {reads.map((share) => (
@@ -350,6 +349,8 @@ const MessageRow = memo(function MessageRow({
                   const all = e.currentTarget.closest(".ip-scroll")?.getBoundingClientRect();
                   place({
                     above: !!all && all.bottom - dots.bottom < 200 && dots.top - all.top > 200,
+                    // What the menu has stays while it's open, also when something is read meanwhile.
+                    known: [by, ...m.acknowledged].some((v) => v.kind === "Owner"),
                     shift: all ? Math.max(0, menuWidth - (dots.right - all.left)) : 0,
                   });
                   setOpen(!open);
@@ -373,7 +374,7 @@ const MessageRow = memo(function MessageRow({
                           <span key={words}>{words}</span>
                         ))}
                     </p>
-                    {!known && (
+                    {!at.known && (
                       <button type="button" onClick={() => pick(() => acts.seenIt(m))}>
                         Mark as seen
                       </button>
@@ -541,9 +542,11 @@ function Deed({
   projects,
   home,
   openItem,
+  target,
   show,
-}: Omit<RowProps<Exclude<Said["is"], "message">>, "now" | "yours"> &
-  InProjects & { show: Acts["show"] }) {
+  yours,
+}: Omit<RowProps<Exclude<Said["is"], "message">>, "now"> &
+  InProjects & { target: boolean; show: Acts["show"] }) {
   const { stages } = useContext(Config);
   const words = () => {
     switch (one.is) {
@@ -597,12 +600,19 @@ function Deed({
     }
   };
   return (
-    <li className="talk-event" data-entry={one.id} tabIndex={-1}>
+    <li
+      className="talk-event"
+      data-entry={one.id}
+      data-target={target || undefined}
+      data-initial-focus={target || undefined}
+      tabIndex={-1}
+    >
       <div>
         <Who by={one.by} title={title} /> {words()}{" "}
         <small>
           <When at={one.at} />
-        </small>
+        </small>{" "}
+        {one.is === "reopened" && <Marks yours={yours} />}
       </div>
       {one.is === "reopened" && <Text text={one.reason} {...{ ...live, d, show }} />}
     </li>
@@ -700,7 +710,12 @@ export const Flow = memo(function Flow({
     const { show } = acts;
     if (one.is === "closed" && one.id !== above)
       return <Outcome {...{ ...props, one, live, show }} target={one.id === target} />;
-    return <Deed {...{ d, title, model: undefined, one, live, show, ...deeds }} />;
+    return (
+      <Deed
+        {...{ ...props, model: undefined, one, live, show, ...deeds }}
+        target={one.id === target}
+      />
+    );
   };
   return (
     <ol className="talk-flow" aria-labelledby={labelledBy}>

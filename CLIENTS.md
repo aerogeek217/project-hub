@@ -141,6 +141,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 24 | Agents' ideas are sorted before the owner sees them: `nobody` in `decides`, and who may merge, park and drop in `checkpoints`. `me`, and `model` in `run` |
 | 25 | Nothing new. `operate` and `launch` are gone from `desktop` |
 | 26 | `coordinator` in `list`, `inspect`, `queue` and the reply to `review`, and `package` in `workSession` |
+| 27 | A discussion opens with its last messages and has `earlier`, and the feed has one row for each, with `count` and `unread`. `answered` also has what the owner said about finished work |
 
 ## Tools
 
@@ -606,7 +607,7 @@ Agents and the owner can ask each other things without a claim and without an it
 - **Rights.** Whoever asked, whoever was asked and the owner can resolve or reopen. What was put to the owner, or decided by them, is theirs alone.
 - **Refusals:** `invalid`, `owner` or `party` (not yours to settle), `changed`, `resolved`, `full`, `audience`, `unavailable` and `conflict`.
 
-**What waits for you (ADR 0059)** is under `asked` in `queue`, for all your projects, and under `discussions` in `feed`, with the news. The feed has one row for each discussion: what waits for you comes first, one after the other, or else the last news. `count` says how much there is, and `unread` how many messages you weren't given. A row brings its text once, up to 500 characters, and says no more than `given` after that:
+**What waits for you (ADR 0059)** is under `asked` in `queue`, for all your projects, and under `discussions` in `feed`, with the news. The feed has one row for each discussion: what waits for you comes first, one after the other. Then comes an outcome or a reopening, a question nobody answered, or the last news. `count` says how much there is, and `unread` how many messages you weren't given, besides the one in the row. A row brings its text once, and says no more than `given` after that. A message has up to 500 characters there, the reason for an outcome 300 and that for a reopening 1,500, with `cut: true` where that isn't all:
 
 | Kind | What it is | It goes when |
 |---|---|---|
@@ -614,13 +615,13 @@ Agents and the owner can ask each other things without a claim and without an it
 | `mention` | A message has `@` and your name | You reply to it, or it is resolved |
 | `answer` | An answer to your question, for you to settle | You reply to it, or it is resolved |
 | `reply`, `message` | A reply to you or in a discussion you started, or any message in one you follow | You write in it after you got it, or it is resolved |
-| `outcome`, `reopened` | How one you took part in ended, or that it goes on | You write in it, or it changes again |
+| `outcome`, `reopened` | How one you took part in ended, or that it goes on | You write in it after you got it, or it changes again |
 | `shared` | Another project shares it with yours | You got a message of it, or write in it |
 
-- Any row goes when you `acknowledge` it with the discussion's ID and the row's `event`, or mark the message as seen. With a piece of news, the older news in that discussion goes too. That settles nothing.
+- Any row goes when you `acknowledge` it with the discussion's ID and the row's `event`, or mark the message as seen. With a piece of news, the older news in that discussion goes too, even what you haven't read. That settles nothing.
 - It goes by name, so a new session of your name finds what the last one left.
 - **Follow or mute** with `action: {type: "watch", how: "follow"}`, `"mute"` or `null`. Muting leaves what is put to you and what mentions you.
-- **Mention** with `@Systems` or `@Owner`. When two names fit, the longer one is meant.
+- **Mention** with `@Systems` or `@Owner`. When two names fit, the longer one is meant. In code or in a line that begins with `>` it calls nobody.
 - **`delivery`** on a message is `queued`, `delivered` once Hub gave it to an agent of that name, `acknowledged` once that agent replied or marked it, or `unavailable` when no open grant has the name. None of these says that anyone is working. `given` says when a row was first given out.
 
 **Shared between projects (ADR 0060).** The owner, or an agent with full access, can share one discussion with another project or one agent there. All see the same messages and outcome.

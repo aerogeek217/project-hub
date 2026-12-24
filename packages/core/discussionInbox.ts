@@ -30,7 +30,7 @@ type Kind =
   | "answer"
   /**
    * News: another reply to the reader, an outcome, a reopening, a message in a followed discussion.
-   * An outcome of what the owner asked waits until they have read it.
+   * An outcome or a reopening of what the owner asked waits until they have read it.
    */
   | "reply"
   | "outcome"
@@ -65,9 +65,18 @@ export const readerKey = (r: Named) =>
 /** The name in an agent's key, whatever its project. */
 const nameIn = (key: string) => key.slice(key.indexOf("/") + 1);
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A block of code, code in a line, and a quoted line. */
+const shownOnly = [
+  /^[ \t]*(`{3,}|~{3,})[^`\n]*\n[\s\S]*?(?:^[ \t]*\1.*$|$(?![\s\S]))/gm,
+  /(?<!`)(`+)(?!`)[^`]+\1(?!`)/g,
+  /^[ \t]*>.*$/gm,
+];
+/** What a text says in its own words, without the code and the quoted lines that it only shows. */
+export const ownWords = (text: string) =>
+  shownOnly.reduce((left, shown) => left.replace(shown, " "), text);
 /**
- * Who a text mentions: `@` and a name, up to where the name ends. Of two names
- * that fit in one place the longer one is meant. `names` are those Hub knows.
+ * Who a text mentions: `@` and a name, up to where the name ends. Of two names that fit in one place
+ * the longer one is meant. `names` are those Hub knows. In code or a quoted line it calls nobody.
  */
 export function mentions(text: string, names: Iterable<string>) {
   const found = new Set<string>();
@@ -77,7 +86,7 @@ export function mentions(text: string, names: Iterable<string>) {
   const word = "[\\p{L}\\p{N}_]";
   const any = known.map(literal).join("|");
   const at = new RegExp(`(?<!${word})@(${any})(?!${word}|-${word})`, "gu");
-  for (const [, name] of fold(text).matchAll(at)) if (name) found.add(name);
+  for (const [, name] of fold(ownWords(text)).matchAll(at)) if (name) found.add(name);
   return found;
 }
 /** The owner's name in a mention. */
@@ -182,10 +191,11 @@ function noticesIn(
     } else if (asked || isMe(parent?.by ?? null)) news.push({ kind: "reply", m });
     else if (m.revision > followed) news.push({ kind: "message", m });
   }
-  // A row in an agent's feed stands for all the news in a discussion and names the last (B148). So
-  // once it has dealt with one, or gone on from it, that goes for what came before it too.
+  // A row in an agent's feed can stand for older news too, and names one of them (B148). So once it
+  // has said that it dealt with that one, this goes for what came before it as well. Only having
+  // written since says nothing of what it was never given.
   const over = ({ kind, m }: (typeof news)[number]) =>
-    knew(m.id) || dealt.has(`${kind}@${m.id}`) || m.acknowledged.some(isMe);
+    dealt.has(`${kind}@${m.id}`) || m.acknowledged.some(isMe);
   const past = reader.kind === "Agent" ? (news.filter(over).at(-1)?.m.revision ?? 0) : 0;
   for (const { kind, m } of news)
     if (m.revision > past && !knew(m.id) && !seen(m))
@@ -193,14 +203,22 @@ function noticesIn(
   const last = d.resolutions.at(-1);
   if (last && !muted && tookPart) {
     const { ended } = last;
+    /** What came of a question of the owner's waits for them to read it, and only that (B148). */
+    const toRead = (read: boolean) =>
+      reader.kind === "Owner" && asked && !read ? ("waiting" as const) : ("info" as const);
     if (!ended) {
-      // What the owner asked waits for them to read what came of it, and only for that (B148).
-      const toRead = reader.kind === "Owner" && asked && !given.has(last.id);
-      const state = toRead ? "waiting" : "info";
+      const state = toRead(given.has(last.id));
       if (!isMe(last.by) && !knew(last.id))
         add("outcome", last.id, { resolution: last, by: last.by, at: last.at, state });
-    } else if (!questioned && !isMe(ended.by) && wroteLast < ended.revision)
-      add("reopened", last.id, { resolution: last, by: ended.by, at: ended.at });
+    } else if (!questioned && !isMe(ended.by) && wroteLast < ended.revision) {
+      // Whoever has read what was written after it has read this. An answer to it says enough.
+      const later = d.messages.filter((m) => m.revision > ended.revision);
+      const state = toRead(
+        [ended, ...later].some((one) => given.has(one.id)) ||
+          out.some((n) => n.state === "waiting"),
+      );
+      add("reopened", last.id, { resolution: last, by: ended.by, at: ended.at, state });
+    }
   }
   // Said until Hub has given the reader something of it, or the reader writes.
   const project = reader.kind === "Agent" && reader.project;

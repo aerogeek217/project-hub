@@ -281,10 +281,15 @@ export function Messages(props: MessagesProps) {
   );
   const agents = useMemo(() => agentsIn(chosen), [chosen]);
   const filtered = !!(filter.agent || filter.show || filter.words.trim());
-  const waitsElsewhere = topics.rows.filter((row) => row.waits && !chosen.includes(row)).length;
+  const elsewhere = topics.rows.filter((row) => !chosen.includes(row) && (row.waits || row.toYou));
   const news = newsIn(chosen);
   /** Agents wrote something new where the owner has no part, which "For you" leaves out. */
   const newElsewhere = chosen.some((row) => !row.yours && row.fresh > 0);
+  /** What matches among everything, when nothing of the owner's does. */
+  const beyond = useMemo(
+    () => (whose === "you" && !found.length ? findTopics(chosen, asked).length : 0),
+    [whose, found, chosen, asked],
+  );
   const unreadable = topics.failed && !topics.rows.length;
   const can = demo || !!window.portfolio?.discuss;
   const startNew = () => openRow(newTopic, true);
@@ -292,11 +297,18 @@ export function Messages(props: MessagesProps) {
     pick(next);
     setLimit(atOnce);
   };
+  const toSearch = () => {
+    if (showsList) box.current?.querySelector<HTMLElement>("input[type=search]")?.focus();
+  };
   const clear = () => {
     change(nothing);
     showWhose("all");
-    const search = () => box.current?.querySelector<HTMLElement>("input[type=search]");
-    if (showsList) search()?.focus();
+    toSearch();
+  };
+  /** Shows what matches among everything, with the words and the choices as they are. */
+  const showBeyond = () => {
+    showWhose("all");
+    toSearch();
   };
   const rowFor = (id: string) => {
     const row = rows.row(id);
@@ -327,6 +339,11 @@ export function Messages(props: MessagesProps) {
               key={one}
               type="button"
               aria-pressed={whose === one}
+              aria-label={
+                one === "all" && newElsewhere
+                  ? `${whoseWords[one]}, agents wrote something new`
+                  : undefined
+              }
               onClick={() => {
                 keepWhose(one);
                 showWhose(one);
@@ -339,11 +356,7 @@ export function Messages(props: MessagesProps) {
                   <span className="sr-only"> new</span>
                 </span>
               )}
-              {one === "all" && newElsewhere && (
-                <span className="talk-quiet">
-                  <span className="sr-only">with something new</span>
-                </span>
-              )}
+              {one === "all" && newElsewhere && <span className="talk-quiet" />}
             </button>
           ))}
         </fieldset>
@@ -443,9 +456,17 @@ export function Messages(props: MessagesProps) {
         )}
         {!listed.length && chosen.length > 0 && (
           <p className="talk-none">
-            {filtered ? "No topics match." : "Nobody has written to you here yet."}{" "}
-            <button type="button" className="text-link" onClick={clear}>
-              {filtered ? "Show all topics" : "Show everything"}
+            {!filtered
+              ? "Nobody has written to you here yet."
+              : beyond
+                ? `Nothing for you matches. ${beyondWords(beyond)}`
+                : "No topics match."}{" "}
+            <button
+              type="button"
+              className="text-link"
+              onClick={filtered && beyond ? showBeyond : clear}
+            >
+              {!filtered ? "Show everything" : beyond ? showWords(beyond) : "Show all topics"}
             </button>
           </p>
         )}
@@ -454,7 +475,14 @@ export function Messages(props: MessagesProps) {
         )}
         {choice.size > 0 && (
           <LeftOutLine
-            words={leftOutWords(left) + waitsThere(waitsElsewhere, left.others) || nothingMore}
+            words={
+              leftOutWords(left) +
+                forThemThere(
+                  elsewhere.length,
+                  left.others,
+                  elsewhere.every((row) => row.waits),
+                ) || nothingMore
+            }
             all={showAll}
           />
         )}
@@ -567,15 +595,27 @@ export function Messages(props: MessagesProps) {
       return (
         <aside className="inbox-detail" aria-label="Topic">
           <div className="ip-empty">
-            <h2 tabIndex={-1}>{filtered ? "No topics match" : "Nothing for you here"}</h2>
+            <h2 tabIndex={-1}>
+              {!filtered
+                ? "Nothing for you here"
+                : beyond
+                  ? "Nothing for you matches"
+                  : "No topics match"}
+            </h2>
             <p>
-              {filtered
-                ? "Nothing fits both what you searched for and what you chose on the left."
-                : "So far your agents have only written to each other."}
+              {!filtered
+                ? "So far your agents have only written to each other."
+                : beyond
+                  ? beyondWords(beyond)
+                  : "Nothing fits both what you searched for and what you chose on the left."}
             </p>
             <div className="actions">
-              <button type="button" className="soft" onClick={clear}>
-                {filtered ? "Show all topics" : "Show everything"}
+              <button
+                type="button"
+                className="soft"
+                onClick={filtered && beyond ? showBeyond : clear}
+              >
+                {!filtered ? "Show everything" : beyond ? showWords(beyond) : "Show all topics"}
               </button>
             </div>
           </div>
@@ -651,11 +691,17 @@ export function Messages(props: MessagesProps) {
     </section>
   );
 }
-/** What waits for the owner is never left out without a word. */
-function waitsThere(n: number, of: number) {
+/** What matches among the agents' own topics, while For you is chosen. */
+const beyondWords = (n: number) => `${count(n)} in Everything ${n === 1 ? "does" : "do"}.`;
+const showWords = (n: number) => `Show ${n === 1 ? "it" : "them"} in Everything`;
+/** What is for the owner is never left out without a word: it waits for them, or is only new. */
+function forThemThere(n: number, of: number, waits: boolean) {
   if (!n) return "";
-  if (of === 1) return ", which is waiting for you";
-  return `, and ${n === of ? "all of them are" : n === 1 ? "one of them is" : `${n} of them are`} waiting for you`;
+  const [one, more] = waits
+    ? ["is waiting for you", "are waiting for you"]
+    : ["has something new for you", "have something new for you"];
+  if (of === 1) return `, which ${one}`;
+  return `, and ${n === of ? `all of them ${more}` : n === 1 ? `one of them ${one}` : `${n} of them ${more}`}`;
 }
 function emptyWords(elsewhere: boolean, of: string | undefined) {
   if (demo)
@@ -665,7 +711,6 @@ function emptyWords(elsewhere: boolean, of: string | undefined) {
     : "When your agents write to each other or to you, you'll read it here. You can start a topic yourself, too.";
 }
 
-const toldWords = { replied: "Replied to you", wrote: "Wrote to you" };
 /**
  * The title, who wrote last and how that begins, and where and when. What is new and to the owner
  * stands in the place of what was said last.
@@ -681,7 +726,7 @@ function Row({
   now: number;
   note: TopicNote | undefined;
 }) {
-  const { d, fresh, toYou, first, waits, told, project } = row;
+  const { d, fresh, toYou, first, waits, project } = row;
   const hit = useMemo(() => hitIn(row, words), [row, words]);
   const { who, line } = hit ?? first ?? row;
   const others = fresh - toYou;
@@ -710,7 +755,6 @@ function Row({
           <bdi>{project.title}</bdi>
           {d.state === "resolved" && <span>Closed</span>}
           {waits && <span data-tone="wait">{waitsWords[waits]}</span>}
-          {told && <span className="talk-replied">{toldWords[told]}</span>}
           {note && note.what !== "started" && (
             <span className="talk-unsaved">
               {note.unsure ? "Maybe not" : "Not"} {note.what === "reply" ? "sent" : "saved"}

@@ -37,7 +37,7 @@ const cutTo = 3000;
 const outcomes = 5;
 /** The text of an outcome, or of a message in the feed, where only its start is wanted. */
 const listText = 300;
-const feedText = 500;
+export const feedText = 500;
 
 export type DiscussionQuery = {
   id?: string | undefined;
@@ -241,6 +241,8 @@ const delivered = (all: MessageDelivery[], place: Place) =>
     : {};
 /** The text around what a notice is about, short. */
 const around = 300;
+/** Why it was reopened, which nothing else in the row says. */
+const reasonText = 1500;
 /**
  * One thing in a discussion that waits on someone, or news for the reader
  * (PH-15). `delivery` is told of what waits on another agent, and `given` is when
@@ -269,27 +271,26 @@ export function noticeRow(
   const said = m?.body ?? (n.kind === "outcome" ? r?.text : undefined);
   // The feed is read again and again, so what the reader has had by then isn't said again.
   const had = !!feed && !!given;
+  const why = n.kind === "outcome" && r ? r.rationale : undefined;
   const text = {
     ...(said === undefined ? {} : feed ? startOf(said, feedText) : short(said)),
-    ...(n.kind === "outcome" && r ? { rationale: clip(r.rationale, around) } : {}),
+    ...(why === undefined ? {} : { rationale: clip(why, around) }),
+    ...(why !== undefined && why.length > around ? { cut: true as const } : {}),
     ...(parent
-      ? {
-          replyTo: {
-            number: parent.number,
-            ...(feed ? {} : { body: clip(parent.body, around) }),
-          },
-        }
+      ? { replyTo: { number: parent.number, ...(feed ? {} : startOf(parent.body, around)) } }
       : {}),
   };
   // Why it asks again, unless it was given out since.
   const toldWhy = had && given.revision >= (again?.revision ?? 0);
+  const reason = again?.reason ?? "";
   const reopened =
     again && !toldWhy && (n.kind === "reopened" || m?.id === d.id)
       ? {
           reopened: {
             by: by(again.by),
             at: again.at,
-            reason: clip(again.reason ?? "", feed ? around : 1500),
+            reason: clip(reason, reasonText),
+            ...(reason.length > reasonText ? { cut: true as const } : {}),
           },
         }
       : {};

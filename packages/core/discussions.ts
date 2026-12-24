@@ -64,8 +64,18 @@ export type Resolution = Mark & {
   text: string;
   rationale: string;
   answer: string | null;
-  /** How it stopped standing: reopened, with the reason, or replaced by a later one. */
-  ended: (Mark & { revision: number; how: "reopened" | "replaced"; reason: string | null }) | null;
+  /**
+   * How it stopped standing: reopened, with the reason, or replaced by a later one. `id` is the
+   * entry that did it.
+   */
+  ended:
+    | (Mark & {
+        id: string;
+        revision: number;
+        how: "reopened" | "replaced";
+        reason: string | null;
+      })
+    | null;
 };
 /** Another project that may read and answer it, all of it or one agent there (PH-14). */
 export type Share = Mark & {
@@ -190,7 +200,7 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
         d.messages.find((m) => m.id === e.message)?.acknowledged.push(e.by);
         break;
       case "resolve": {
-        if (d.resolution) d.resolution.ended = { ...mark, how: "replaced", reason: null };
+        if (d.resolution) d.resolution.ended = { ...mark, id: e.id, how: "replaced", reason: null };
         const { text, rationale, answer = null } = e;
         d.resolution = { ...mark, id: e.id, text, rationale, answer, ended: null };
         d.resolutions.push(d.resolution);
@@ -198,7 +208,8 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
         break;
       }
       case "reopen":
-        if (d.resolution) d.resolution.ended = { ...mark, how: "reopened", reason: e.reason };
+        if (d.resolution)
+          d.resolution.ended = { ...mark, id: e.id, how: "reopened", reason: e.reason };
         d.resolution = null;
         d.state = "open";
         d.answered = false;
@@ -232,6 +243,11 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
   }
   return d;
 }
+/** Each time it was reopened, in order: the entry that did it, and why. */
+export const reopeningsIn = (d: Discussion) =>
+  d.resolutions.flatMap(({ ended }) =>
+    ended?.how === "reopened" ? [{ ...ended, reason: ended.reason ?? "" }] : [],
+  );
 /** The projects and agents it is shared with now. */
 export const sharedWith = (d: Discussion) => d.shares.filter((s) => !s.ended);
 /**

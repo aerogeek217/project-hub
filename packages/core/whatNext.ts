@@ -236,7 +236,10 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
     }
     case "discuss": {
       const { event, who } = opens.waiting;
-      if (closedIn(event)) return told(`${who} answered what you asked in Messages.`, who);
+      if (event.startsWith("reopened@"))
+        return told(`${who} reopened what you asked in Messages.`, who);
+      if (event.startsWith("outcome@"))
+        return told(`${who} answered what you asked in Messages.`, who);
       return told(
         asksIn(event) ? `A question from ${who} in Messages.` : `A message from ${who}.`,
         who,
@@ -338,8 +341,6 @@ export function waitsOn(
 }
 /** Whether what waits in Messages is a question, by the event that put it there. */
 export const asksIn = (event: string) => /^(?:question|decision)@/.test(event);
-/** Whether it is what came of a question of the owner's, which waits only to be read (B148). */
-export const closedIn = (event: string) => /^outcome@/.test(event);
 
 /** ", and so is the bug SY-9" or ", and so are 4 bugs": what one answer closes besides the work. */
 function andBugs(p: Project, bugs: readonly Item[]) {

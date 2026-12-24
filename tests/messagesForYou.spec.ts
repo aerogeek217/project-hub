@@ -16,7 +16,7 @@ import {
   topicRow,
   topics,
 } from "./fixtures/messages";
-import { entry, goTo, view } from "./fixtures/nav";
+import { choose, entry, goTo, view } from "./fixtures/nav";
 
 /*
  * What is written to the owner stands apart from what agents say to each other: in the menu, in the
@@ -36,13 +36,19 @@ function own(hub: Hub, discussion: string | null, action: object) {
   if (!result.ok) throw Error(JSON.stringify(result));
   return id;
 }
-/** Agents who go on with each other, a few lines each. The first says which message it answers. */
+/** Agents who go on with each other, a few lines each. Each says first which message it answers. */
 function chat(hub: Hub, discussion: string, n: number, from = ["Nav", "App"], to?: string) {
   for (let i = 0; i < n; i++) {
     const body = `Pin ${i + 1}.\nIt's on the bench.\nI measured it twice.`;
-    const more = i || !to ? {} : { to };
+    const more = i >= from.length || !to ? {} : { to };
     hub.agent(from[i % from.length] ?? "", "discuss", says(discussion, body, more));
   }
+}
+/** The outcome that stands in a discussion. */
+function outcomeOf(hub: Hub, discussion: string) {
+  const all = hub.discuss({ type: "read", projectId: hub.id });
+  const entries = all.ok ? all.discussions.find(([one]) => one?.id === discussion) : undefined;
+  return entries?.filter((e) => e.type === "resolve").at(-1)?.id;
 }
 const seen = (hub: Hub, discussion: string) =>
   hub.discuss({ type: "seen", projectId: hub.id, discussion, revision: 999 });
@@ -104,12 +110,11 @@ test("the owner's topics stand first and quote what is for them, and a choice sh
   await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 1 for you", soon);
   const bus = topicRow(page, /Which bus/);
   await expect(bus).toContainText("Systems to you: Forty euros, all in");
-  await expect(bus).toContainText("Replied to you");
   await expect(view(page).locator(".talk-count")).toContainText("3 of 4 topics");
   const whose = view(page).getByRole("group", { name: "Which topics" });
   await expect(whose.getByRole("button")).toHaveText(["For you1 new", /Everything/]);
   await expect(whose.getByRole("button", { name: "Everything" })).toHaveAccessibleName(
-    "Everything with something new",
+    "Everything, agents wrote something new",
   );
   await showWhose(page, "Everything");
   // The one with news for them is over the ones that agents wrote in later.
@@ -373,8 +378,8 @@ test("the Inbox reads only what it showed, and says what is for the owner in the
   await goTo(page, "Agents");
   const { discussion } = hub.agent("App", "discuss", start("Which bus?", "CAN?"));
   const id = own(hub, discussion, { type: "reply", to: null, body: "What does it cost?" });
-  hub.agent("Nav", "discuss", says(discussion, "Forty euros", { to: id }));
-  chat(hub, discussion, 3);
+  const cost = hub.agent("Nav", "discuss", says(discussion, "Forty euros", { to: id })).message.id;
+  chat(hub, discussion, 3, ["Nav", "App"], cost);
   hub.agent("App", "discuss", says(discussion, "@Owner, can you pay?"));
   hub.agent("Nav", "discuss", says(discussion, "It's cheap"));
   await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 2 for you", soon);
@@ -389,9 +394,9 @@ test("the Inbox reads only what it showed, and says what is for the owner in the
   await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 1 for you", soon);
   await page.screenshot({ path: "test-results/for-you-inbox-1280.png" });
   await earlier.click();
-  await expect.poll(() => readOf(hub, discussion), soon).toEqual([1, 3, 4, 7, 8]);
+  await expect.poll(() => readOf(hub, discussion), soon).toEqual([3, 4, 7, 8]);
   await inbox(page).locator(".ip-earlier li").last().scrollIntoViewIfNeeded();
-  await expect.poll(() => readOf(hub, discussion), soon).toEqual([1, 3, 4, 5, 6, 7, 8]);
+  await expect.poll(() => readOf(hub, discussion), soon).toEqual([3, 4, 5, 6, 7, 8]);
   await expect(earlier).toHaveText("6 earlier messages");
   await expect(entry(page, "Messages")).toHaveAccessibleName("Messages");
   hub.close();
@@ -436,7 +441,45 @@ for (const width of [1280, 390])
     // What was folded there is still new in Messages.
     await goTo(page, "Messages");
     await expect(topicRow(page, /Which unit/)).toContainText("App to you: Good question", soon);
-    await expect(topicRow(page, /Which unit/)).toContainText("Replied to you");
+    // Then the answer is taken back. Only why is new, with the answer they had.
+    const reopens = {
+      type: "reopen",
+      resolution: outcomeOf(hub, asked),
+      reason: "The map is in kilometers",
+    };
+    hub.agent("Systems", "discuss", { discussion: asked, action: reopens });
+    await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox, 1 waiting for you", soon);
+    await goTo(page, "Inbox");
+    await inboxRow(page, /Which unit/).click();
+    await expect(pane).toContainText("Systems reopened what you asked in Messages.");
+    await expect(pane).toContainText("Reopened by Systems");
+    await expect(pane).toContainText("The map is in kilometers");
+    await expect(pane).toContainText("The answer until then: In knots");
+    expect(await tooWide(page)).toBeLessThanOrEqual(0);
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `test-results/for-you-reopened-${width}.png` });
+    // Read, it goes as they go on, and it isn't new in Messages either.
+    await goTo(page, "Agents");
+    await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox, 1 waiting for you", soon);
+    await expect.poll(() => readOf(hub, asked), soon).toEqual([3, 4]);
+    await goTo(page, "Inbox");
+    await expect(inboxRow(page, /Which pin/)).toBeVisible();
+    await expect(inboxRow(page, /Which unit/)).toHaveCount(0);
+    // Once more, and this time they go on to the topic. It opens at the reopening.
+    hub.agent("Systems", "discuss", { discussion: asked, action: { ...closes, seen: 4 } });
+    const again = {
+      ...reopens,
+      resolution: outcomeOf(hub, asked),
+      reason: "The legend says miles",
+    };
+    hub.agent("Systems", "discuss", { discussion: asked, action: again });
+    await inboxRow(page, /Which unit/).click();
+    await page.getByRole("button", { name: "Open the topic" }).click();
+    const undone = page.locator(".talk-event").filter({ hasText: "The legend says miles" });
+    await expect(undone).toBeInViewport();
+    await expect(undone).toContainText("To you");
+    await expect(undone).toBeFocused();
+    await page.screenshot({ path: `test-results/for-you-undone-${width}.png` });
     hub.close();
   });
 
@@ -464,5 +507,82 @@ test("the answer to the owner's question goes when they say they've seen it, or 
   await expect(answer(page)).toContainText("To you");
   await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox", soon);
   await expect(entry(page, "Messages")).toHaveAccessibleName("Messages", soon);
+  hub.close();
+});
+
+test("marked as seen or answered in the Inbox, it isn't new in Messages (B148)", async ({
+  page,
+}) => {
+  const hub = await openHub(page);
+  await goTo(page, "Agents");
+  for (const one of ["Which bus?", "Which map?"]) {
+    const { discussion } = hub.agent("App", "discuss", start(one, "Hm?"));
+    seen(hub, discussion);
+    hub.agent("Nav", "discuss", says(discussion, "@Owner, look"));
+  }
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 2 for you", soon);
+  await goTo(page, "Inbox");
+  await page.getByRole("button", { name: "Mark as seen" }).click();
+  await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox, 1 waiting for you", soon);
+  await expect(inbox(page)).toContainText("Which map?");
+  await inbox(page).getByRole("textbox", { name: "Reply to Nav" }).fill("I did");
+  await inbox(page).getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox", soon);
+  // At once, and not only after a while in sight.
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages", soon);
+  hub.close();
+});
+
+for (const width of [1280, 390])
+  test(`a search among what is for the owner says what matches beyond it, at ${width} (B148)`, async ({
+    page,
+  }) => {
+    const hub = await openHub(page, { size: { width, height: 844 } });
+    own(hub, null, start("Which plug?", "USB-C?").action);
+    hub.agent("App", "discuss", start("Which bus?", "The crimping tool is broken"));
+    await goTo(page, "Messages");
+    await expect(topics(page)).toHaveCount(1, soon);
+    const search = view(page).getByRole("searchbox", { name: "Search messages" });
+    const none = view(page).locator(".talk-none");
+    await search.fill("crimping");
+    await expect(none).toContainText("Nothing for you matches. 1 topic in Everything does.");
+    expect(await tooWide(page)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: `test-results/for-you-beyond-${width}.png` });
+    // It keeps the words, and the owner's place in them.
+    await none.getByRole("button", { name: "Show it in Everything" }).press("Enter");
+    await expect(topicRow(page, /Which bus/)).toBeVisible();
+    await expect(search).toHaveValue("crimping");
+    await expect(search).toBeFocused();
+    await showWhose(page, "For you");
+    hub.agent("Nav", "discuss", start("Which tool?", "Is crimping needed?"));
+    await expect(none).toContainText("Nothing for you matches. 2 topics in Everything do.", soon);
+    await expect(none.getByRole("button")).toHaveText("Show them in Everything");
+    // Where nothing matches at all there is only the way back to all.
+    await search.fill("nothing like it");
+    await expect(none).toContainText("No topics match.");
+    await none.getByRole("button", { name: "Show all topics" }).click();
+    await expect(search).toHaveValue("");
+    await expect(topics(page)).toHaveCount(3);
+    hub.close();
+  });
+
+test("what is new for the owner in another project is said when one is chosen (B148)", async ({
+  page,
+}) => {
+  const hub = await openHub(page);
+  const other = hub.add("Panel", "PA");
+  const { discussion } = hub.agent("App", "discuss", start("Which knob?", "Hm?"), other);
+  const action = { type: "reply", to: null, body: "The big one?" };
+  const command = { projectId: other, requestId: crypto.randomUUID(), discussion, action };
+  hub.discuss({ type: "write", command });
+  hub.agent("App", "discuss", says(discussion, "Yes, that one"), other);
+  hub.agent("App", "discuss", start("Which bus?", "CAN?"));
+  await goTo(page, "Agents");
+  await choose(page, "Radio");
+  await goTo(page, "Messages");
+  await expect(view(page).locator(".left-out")).toContainText(
+    "1 more in another project, which has something new for you",
+    soon,
+  );
   hub.close();
 });
