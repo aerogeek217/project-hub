@@ -32,6 +32,7 @@ import { criterionMet } from "../../packages/core/requirementPage";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
 import { nameOf, type TriageRow } from "../../packages/core/triagePage";
+import type { Told } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
 import { AsksLine, useAsks } from "./Asks";
 import { useKept } from "./DiscussionForm";
@@ -58,6 +59,7 @@ import { useStill } from "./useStill";
 import { useTicks } from "./useTicks";
 import type { Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
+import { WhatItIs } from "./WhatNext";
 import type { Send } from "./WorkForm";
 import "./issues.css";
 import "./picture.css";
@@ -203,7 +205,13 @@ function Epic({
   useRows(box);
   const [adding, add] = useKept(`${folds}:adding`, false);
   const field = useRef<HTMLInputElement>(null);
-  const { asks } = useAsks({ project: p, item, needs, openNeed: (row) => openNeed(row.id), now });
+  const { is, asks } = useAsks({
+    project: p,
+    item,
+    needs,
+    openNeed: (row) => openNeed(row.id),
+    now,
+  });
   const over = item.stage === "Done";
   /** The longest key, so that every title starts below the one above. */
   const wide = Math.max(
@@ -420,6 +428,7 @@ function Epic({
           select={select}
           now={now}
           asks={asks}
+          is={is}
           id={asksId}
         />
         {parts.slice(0, -1).map(part)}
@@ -497,13 +506,19 @@ const Head = ({ id, n }: { id: EpicView["parts"][number]["id"]; n: number }) => 
   </>
 );
 
-/** What goes wrong with the epic itself, and what it asks the owner. Nothing when all is well. */
+/**
+ * What goes wrong with the epic itself, and what it asks the owner or waits for else. Nothing when
+ * all is well.
+ */
 function Top({
   id,
   asks,
+  is,
   ...props
 }: Omit<Parameters<typeof Troubles>[0], "send"> & {
   update: (p: Project) => void;
+  /** What it is, in the words of the Inbox, also while it is nobody's turn or somebody else's. */
+  is: Told | undefined;
   /** For what is described by it. */
   id: string;
 }) {
@@ -512,7 +527,7 @@ function Top({
   return (
     <fieldset className="epic-top-says" disabled={busy}>
       {error && <p role="alert">{error}</p>}
-      {asks && <AsksLine asks={asks} item={item.id} id={id} />}
+      {asks ? <AsksLine asks={asks} item={item.id} id={id} /> : is && <WhatItIs is={is} id={id} />}
       <Troubles {...props} asks={asks} send={send} />
     </fieldset>
   );
