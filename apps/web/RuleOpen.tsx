@@ -27,6 +27,7 @@ import { Markdown } from "./Markdown";
 import { firstClick } from "./press";
 import { Fold, RuleBeside, RuleShownText } from "./RuleSaid";
 import type { Rules } from "./rulesData";
+import { whatId } from "./WhatNext";
 
 /** One text of the owner's rules, open (B156): what it says, its earlier versions and what agents get of it. */
 
@@ -380,5 +381,23 @@ export function Restored({ state, send, wrote }: Pick<Common, "state" | "send" |
         </button>
       </div>
     </div>
+  );
+}
+/** The same in the Inbox, which leads to the page they are on (B156). */
+export function RestoredOpen({ state, read }: { state: RulesState; read: () => void }) {
+  return (
+    <>
+      <h2 tabIndex={-1} aria-describedby={whatId}>
+        Your rules for agents
+      </h2>
+      <p>{unconfirmedWords(state).says}</p>
+      <InBar>
+        <div className="actions">
+          <button type="button" className="primary" data-answer onClick={firstClick(read)}>
+            Open the rules
+          </button>
+        </div>
+      </InBar>
+    </>
   );
 }

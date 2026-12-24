@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { DroppedNote } from "../contracts/context";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
+import type { RuleSuggested, RulesState } from "../contracts/rules";
 import type { Item } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
 import { landed } from "./blockers";
@@ -19,6 +20,7 @@ import { planWaits, type Standard } from "./levels";
 import { amount, type NeedKind, type NeedsInput, ownersOnce, sessionWork } from "./now";
 import { isPlan } from "./plans";
 import { facts } from "./rollup";
+import { ruleWaits } from "./ruleWaits";
 import { type There, waitsAbove } from "./trail";
 import {
   type EntryRow,
@@ -52,6 +54,8 @@ export type Opens =
   /** The reports and ideas of one project that has more than three, all in `row.entries` (B64). */
   | { pane: "group"; row: GroupRow }
   | { pane: "note"; note: DroppedNote }
+  /** What an agent suggests for the owner's rules, or without `one` rules they have to confirm (B156). */
+  | { pane: "rules"; state: RulesState; one?: RuleSuggested }
   /**
    * Work an agent reviews, and why the owner may want to look when nobody has come for it (B63).
    * `waits` is why it is theirs by now, where they chose who closes work, and then it counts, or
@@ -83,6 +87,7 @@ const wordOf = {
   entry: "New",
   group: "New",
   note: "New",
+  rules: "Decide",
   // The owner says yes or no to a new wording, and what becomes of a project whose date has come.
   proposal: "Decide",
   revisit: "Decide",
@@ -141,6 +146,7 @@ type Read = {
   there: There | undefined;
   projects: Project[];
   byId: ReadonlyMap<string, Project>;
+  rules: RulesState | undefined;
   owner: OwnerRow[];
   triage: TriageRow[];
   open: string | undefined;
@@ -393,6 +399,21 @@ const waits = {
         },
       );
     }),
+  // Agents go on by what counts now. With rules to confirm they ask before every change.
+  rules: ({ rules, byId }) =>
+    ruleWaits(rules, byId).flatMap(({ id, title, project, who, since, one }) =>
+      rules
+        ? row(
+            { pane: "rules", state: rules, ...(one ? { one } : {}) },
+            {
+              ...{ id, title, who, since },
+              projectId: project?.id ?? null,
+              project: project?.title ?? "Every project",
+              stops: !one,
+            },
+          )
+        : [],
+    ),
   // The owner's own date.
   revisit: (read) =>
     of(read, "revisit").map((r) =>
@@ -469,6 +490,7 @@ export function inboxRows(input: InboxInput): InboxRow[] {
     drops: input.drops ?? [],
     sessions: input.sessions ?? [],
     discussions: input.discussions ?? [],
+    rules: input.rules,
     left: input.left ?? [],
     holdsUp: (p, items) => {
       const first = needed.get(p.id) ?? neededFirst(p, now);

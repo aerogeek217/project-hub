@@ -14,6 +14,7 @@ import {
   inboxResult,
   type PendingRequest,
 } from "../../packages/contracts/inbox";
+import type { RulesState } from "../../packages/contracts/rules";
 import type { ReviewSetting } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
 import { leftWaiting, type OwnersNow, ownersNow } from "../../packages/core/coordinatorPage";
@@ -183,6 +184,7 @@ export function useNowData({
   standard,
   coordinator,
   there,
+  rules,
 }: {
   projects: Project[] | undefined;
   inbox: ReturnType<typeof useInbox>;
@@ -199,6 +201,8 @@ export function useNowData({
   coordinator: boolean | undefined;
   /** Who could sort what waits in triage, once that is known (B129). */
   there: There | undefined;
+  /** The owner's rules for agents, and what agents suggest for them (B156). */
+  rules: RulesState | undefined;
 }) {
   const list = projects ?? none;
   const sessions = useMemo(
@@ -225,13 +229,14 @@ export function useNowData({
         drops: inbox.drops,
         ...(sessions ? { sessions } : {}),
         discussions,
+        rules,
         standard: goesBy.review,
         there,
         now: goesBy.now,
       }),
     [
       ...[list, owner, triage, owners, inbox.available, inbox.pending, inbox.drops],
-      ...[sessions, discussions, goesBy, there],
+      ...[sessions, discussions, rules, goesBy, there],
     ],
   );
   // Apart from the needs, since it waits for a coordinator and nothing counts it (B63).

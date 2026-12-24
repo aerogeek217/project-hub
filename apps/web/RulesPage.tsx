@@ -2,7 +2,7 @@ import { ArrowLeft, BookOpen } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { RuleAbout } from "../../packages/contracts/rules";
-import { aboutKey, cleaned, isSet } from "../../packages/core/rules";
+import { aboutKey, isSet } from "../../packages/core/rules";
 import {
   leftOutSaid,
   nothingYet,
@@ -12,7 +12,15 @@ import {
 } from "../../packages/core/rulesPage";
 import { Slots } from "./AnswerForm";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
-import { type Draft, emptyText, keepDraft, RuleEditor, useDrafts } from "./RuleEditor";
+import {
+  type Draft,
+  editSuggestion,
+  emptyText,
+  keepDraft,
+  RuleEditor,
+  suggestionRow,
+  useDrafts,
+} from "./RuleEditor";
 import { RuleOpen } from "./RuleOpen";
 import { SuggestionOpen } from "./RuleSuggestion";
 import type { Rules } from "./rulesData";
@@ -33,7 +41,6 @@ const [newRow, addRow] = ["new", "add"];
 const rowOf = aboutKey;
 const byTitle = (projects: readonly Project[]) =>
   [...projects].sort((a, b) => a.title.localeCompare(b.title));
-export const suggestionRow = (id: string) => `suggestion:${id}`;
 
 export function RulesPage({
   crumbs,
@@ -119,8 +126,11 @@ function Page({
     ...{ place, box, line, keep },
     leave: () => say(""),
   });
-  /** The owner asked to write, so the first field takes the focus once it is there. */
-  const aim = useRef(false);
+  /**
+   * The owner asked to write, so the first field takes the focus once it is there. Also when they
+   * asked for it in the Inbox, with a suggestion.
+   */
+  const aim = useRef(!!id?.startsWith("suggestion:") && !!drafts[id]);
   useEffect(() => {
     const field = aim.current && box.current?.querySelector<HTMLElement>(fieldsSelector);
     if (!field) return;
@@ -353,7 +363,7 @@ function Page({
   }
   function startSuggested(one: (typeof suggestions)[number], read: number) {
     aim.current = true;
-    keepDraft(suggestionRow(one.id), draftOf(one, read, shownAs(state, one.about)?.text));
+    editSuggestion(one, state, read);
   }
 
   if (nothingYet(state) && !Object.keys(drafts).length && here === "shared")
@@ -401,16 +411,6 @@ function Page({
     </section>
   );
 }
-/** What the owner gets to write on when they edit what an agent suggests. */
-export const draftOf = (
-  { id, by, about, text }: { id: string; by: string; about: RuleAbout; text: Draft["text"] },
-  read: number,
-  now: Draft["text"] | undefined,
-): Draft => ({
-  ...{ about, text: cleaned(text).text, read, base: now ?? emptyText(about) },
-  from: { id, by },
-});
-
 function PickProject({
   projects,
   state,

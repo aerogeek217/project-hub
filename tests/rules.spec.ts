@@ -271,6 +271,35 @@ test("a yes waits while the text has changed since the owner opened it (B156, B1
   });
 });
 
+test("a suggestion is answered in the Inbox, and Edit leads to the editor of the page (B156)", async ({
+  page,
+}) => {
+  const d = await boats();
+  d.suggests({ of: "shared", version: 1, why: "Quicker.", may: "- Launch." });
+  await open(page, d);
+  const inbox = page.getByRole("region", { name: "Inbox", exact: true });
+  const detail = inbox.getByRole("complementary");
+  await inbox.getByRole("button", { name: /Builder suggests a change to your rules/ }).click();
+  await expect(detail.getByRole("heading", { level: 2 })).toHaveText("Rules for every project");
+  await expect(detail).toContainText("Builder suggests a change to your rules.");
+  await shot(page, "inbox");
+  await detail.getByRole("button", { name: "Edit…" }).click();
+  await expect(pane(page).getByLabel("May do without asking")).toHaveValue("- Launch.");
+  await expect(pane(page).getByLabel("Never")).toBeFocused();
+  await press(page, "Cancel");
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await detail.getByRole("button", { name: "Keep the old text" }).click();
+  await expect(inbox.getByRole("status").last()).toContainText("The old text stays.");
+  await expect(inbox.getByRole("button", { name: /Builder suggests/ })).toHaveCount(0);
+  expect(d.ruleEntries.at(-1)).toMatchObject({ type: "answer", outcome: "kept" });
+  // Rules from a backup wait there as well, and lead to the page.
+  d.restored();
+  await hears(page);
+  await inbox.getByRole("button", { name: /Your rules for agents came with/ }).click();
+  await detail.getByRole("button", { name: "Open the rules" }).click();
+  await expect(pane(page).getByRole("button", { name: "Use these rules" })).toBeVisible();
+});
+
 test("typed text stays when an agent suggests something or another window saves (B156, B141)", async ({
   page,
 }) => {

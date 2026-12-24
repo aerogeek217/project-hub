@@ -12,6 +12,8 @@ export function stopWords({ opens, stops, who, look }: InboxRow): { text: string
     case "approve":
     case "decide":
       return { text: `${asks} can't go on until you answer.`, wait: true };
+    case "rules":
+      return { text: "Agents ask before every change until you've confirmed them.", wait: true };
     // What approving it does says already who starts then (B139).
     case "plan":
       return { text: "", wait: false };

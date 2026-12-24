@@ -2,13 +2,22 @@ import { useId, useRef, useState } from "react";
 import {
   type RuleAbout,
   type RuleShown,
+  type RuleSuggested,
   type RulesResult,
+  type RulesState,
   type RuleText,
   ruleLimits,
 } from "../../packages/contracts/rules";
 import { fieldsOf, ruleChanges } from "../../packages/core/ruleChanges";
-import { isSet, noRules, onNow } from "../../packages/core/rules";
-import { hiddenIn, lengthSaid, titleOf, wentWrong, wrongWith } from "../../packages/core/rulesPage";
+import { cleaned, isSet, noRules, onNow } from "../../packages/core/rules";
+import {
+  hiddenIn,
+  lengthSaid,
+  shownAs,
+  titleOf,
+  wentWrong,
+  wrongWith,
+} from "../../packages/core/rulesPage";
 import { InBar } from "./AnswerForm";
 import { StopLine } from "./asRead";
 import { keep, keptAs, useKept } from "./DiscussionForm";
@@ -43,6 +52,17 @@ export function keepDraft(row: string, draft: Draft | undefined) {
 }
 export const emptyText = (about: RuleAbout): RuleText =>
   about.kind === "document" ? { title: "", when: "", body: "" } : noRules();
+
+export const suggestionRow = (id: string) => `suggestion:${id}`;
+/** The owner writes on what an agent suggests, without what is hidden in it. `read` is what they saw. */
+export function editSuggestion(one: RuleSuggested, state: RulesState, read: number) {
+  const { id, by, about, text } = one;
+  const base = shownAs(state, about)?.text ?? emptyText(about);
+  keepDraft(suggestionRow(id), {
+    ...{ about, text: cleaned(text).text, read, base },
+    from: { id, by },
+  });
+}
 
 const hints: Record<string, string> = {
   never: "What no agent may do, whatever a project or an issue says.",

@@ -296,6 +296,7 @@ function App() {
     standard: prefs.review,
     coordinator: activity.coordinator,
     there: activity.there,
+    rules: rules.state,
   });
   const crew = useCrew(projects, activity.state, inbox.pending, tick);
   const everyone = useMemo(
@@ -886,6 +887,8 @@ function App() {
             sessions={nowData.sessions}
             discussions={discussions}
             topics={topics}
+            rules={rules}
+            openRules={openRules}
             left={nowData.left}
             owners={nowData.owners}
             standard={prefs.review}

@@ -194,7 +194,8 @@ test("every kind has a row with its word, what it opens, where it is and who ask
   const [note] = input.drops ?? [];
   const gone = [{ ...note, projectId: crypto.randomUUID() } as DroppedNote];
   expect(inboxRows({ ...input, drops: gone }).map((r) => r.opens.pane)).not.toContain("note");
-  // Only a project with many entries has a row for them all, so it is the one kind missing here.
+  // Two kinds are missing here: a project with many entries has a row for them all, and the owner's
+  // rules for agents have tests of their own (rulesInbox.test.ts).
   const kinds = new Set<InboxKind>(rows.map((r) => r.opens.pane));
   expect(kinds.size).toBe(14);
   expect(new Set(rows.map((r) => r.word))).toEqual(new Set(inboxWords));
