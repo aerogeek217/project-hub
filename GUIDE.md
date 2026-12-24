@@ -28,7 +28,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 Hub opens on the **Inbox**, which lists what needs you.
 
 - **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, More and Settings. **Agents** shows what they are doing, who is stuck and what comes next. **Issues** has the big picture of every project, and all issues as a list, a board and a backlog. **Projects** has a card for each. **More** has Workflows and Projects to come back to.
-- **The bar above every page** has the projects to show, the search and **New issue**.
+- **The bar above every page** has the projects to show, the search and **New issue**. On the pages of one project it says **Only Pocket Synth** instead, and what you chose is back when you leave them.
 - **Back** or Escape takes you to where you were.
 - **Amber** always means that something waits on you. Blocked work is red-brown and says Blocked.
 

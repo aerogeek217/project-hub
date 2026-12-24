@@ -20,17 +20,23 @@ export function ProjectDot({ id }: { id: string }) {
   );
 }
 
-/** Above every page (W21): which projects it is about, search, and a new issue. */
+/**
+ * Above every page (W21): which projects it is about, search, and a new issue. A page of one
+ * project names it there instead, since the choice makes no difference to it.
+ */
 export function TopBar({
   projects,
   choice,
   choose,
+  only,
   search,
   create,
   creates,
 }: {
   projects: Project[];
   choice: Choice;
+  /** The project the page is about alone, whatever is chosen. */
+  only: Project | undefined;
   choose: (choice: Choice) => void;
   search: () => void;
   create: (kind: IssueKind) => void;
@@ -39,7 +45,14 @@ export function TopBar({
 }) {
   return (
     <header className="topbar">
-      <ProjectChoice projects={projects} choice={choice} choose={choose} />
+      {only ? (
+        <p className="choice only" title={only.title}>
+          <ProjectDot id={only.id} />
+          <span>Only {only.title}</span>
+        </p>
+      ) : (
+        <ProjectChoice projects={projects} choice={choice} choose={choose} />
+      )}
       <button
         type="button"
         className="topbar-search"
@@ -189,7 +202,7 @@ function NewIssue({
 export function LeftOutLine({ words, all }: { words: string; all: () => void }) {
   return (
     <p className="left-out">
-      <span role="status">{words}</span>{" "}
+      <span role="status">{words}.</span>{" "}
       <button type="button" className="text-link" onClick={all}>
         Show all projects
       </button>

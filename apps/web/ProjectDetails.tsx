@@ -219,7 +219,7 @@ export function ProjectDetails({
           {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
           <button
             type="button"
-            className="text-link"
+            className="newer"
             data-on={newer}
             onClick={() => {
               show();

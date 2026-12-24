@@ -6,11 +6,11 @@
 .project-links{display:flex;flex-wrap:wrap;align-items:center;gap:2px 16px;padding:10px 22px;border-bottom:1px solid #eef1ee}
 .project-links p{margin:0 0 0 auto}
 .project-links ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.project-links .text-link{font-size:13.5px}
-.project-links .text-link[data-on=false]{visibility:hidden}
+/* Without room beside the links it stands on the line below them, so none is kept empty for it. */
+@media(max-width:1199px){.project-links{position:relative}.project-links p{position:absolute;right:22px;bottom:-14px;z-index:1}}
 .project-links li button{display:inline-block;border-radius:8px;padding:7px 12px;font-size:13.5px;font-weight:580;color:#16584a;background:#eef5f1;cursor:pointer}
 .project-links li button:hover{background:#dfece6}
-.project-links [aria-current=page],.project-links [aria-current=page]:hover{background:#174e43;color:white}
+.project-links [aria-current=page],.project-links [aria-current=page]:hover{background:#1b6b55;color:white}
 .section-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-bottom:10px}
 .section-head h2{margin:0!important}
 .section-head small{font-size:12.5px}
@@ -48,13 +48,11 @@
 .chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
 .chip{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;max-width:100%;padding:5px 9px;border:1px solid #dde4e0;border-radius:8px;background:white;font-size:13px;text-align:left}
 .chip:hover{border-color:#82a59b}
-.chip[aria-pressed=true]{background:#e6f2ec;border-color:#155747;box-shadow:0 0 0 1px #155747}
+.chip[aria-pressed=true]{background:#e6f2ec;border-color:#1b6b55;box-shadow:0 0 0 1px #1b6b55}
 .chip-title{min-width:0;overflow-wrap:anywhere}
 .chip small{font-size:11.5px;white-space:nowrap}
 .chip[data-state=inWork] small{color:#2a5ca8}
-.chip[data-state=blocked] small{color:#8a2f1d}
-.chip[data-state=held] small{color:#5b5470}
-.project-page .key{font-size:11px;font-weight:650;color:#155747}
+.project-page .key{font-size:11px;font-weight:650;color:#14513f}
 .map-detail{position:sticky;top:calc(var(--top) + 64px);display:flex;flex-direction:column;gap:14px;padding:14px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb;min-width:0}
 .work-detail{display:flex;flex-direction:column;gap:8px;min-width:0}
 .work-detail header{display:flex;align-items:flex-start;gap:10px;border:0;background:none}
@@ -65,7 +63,7 @@
 .work-detail .item-row{cursor:default}
 
 .project-page label.check{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#33433f}
-.project-page label.check input{width:auto;margin:0;accent-color:#155747}
+.project-page label.check input{width:auto;margin:0;accent-color:#1b6b55}
 .project-page label.check:focus-within{outline:2px solid #329681;outline-offset:2px;border-radius:4px}
 
 .project-history article{margin:0;padding:10px 0;border-bottom:1px solid #eef1ee;border-radius:0;background:none}

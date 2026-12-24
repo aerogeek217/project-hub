@@ -5,7 +5,7 @@ import { dayOf } from "./dates";
 import { itemKeys } from "./keys";
 import { plannedWork } from "./next";
 import { listed } from "./requests";
-import { agentTasks } from "./tiers";
+import { agentTasks, perProject } from "./tiers";
 import { nextUpOrder, orderKept, workspace } from "./work";
 
 /**
@@ -180,6 +180,37 @@ function changeWords(field: GroomField, from: string, to: string) {
     }
   }
 }
+type Moved = Project["history"][number] & { agent: string };
+/** What agents moved or changed with a reason, with how it was before. It reads the whole history. */
+const changesOf = perProject((p) => {
+  const found: (
+    | { entry: Moved; to: string[]; was: string[]; id: string; note: string }
+    | { entry: Moved; to: Item; was: Item; note: string }
+  )[] = [];
+  const before = new Map<string, Item>();
+  let order: string[] = [];
+  for (const [i, h] of p.history.entries()) {
+    const w = h.work;
+    if (!w) continue;
+    const entry = h.agent === undefined ? undefined : { ...h, agent: h.agent };
+    if (w.type === "order") {
+      // The comment that `groom` writes with a move says which item it was about, and why.
+      const beside = p.history[i + 1];
+      if (entry && beside?.work?.type === "comment" && beside.agent === h.agent)
+        found.push({
+          ...{ entry, to: w.ids, was: order },
+          ...{ id: beside.work.item.id, note: beside.work.note ?? "" },
+        });
+      order = w.ids;
+    } else if ("item" in w) {
+      const was = before.get(w.item.id);
+      before.set(w.item.id, w.item);
+      if (entry && was && w.type === "edit" && w.note)
+        found.push({ entry, to: w.item, was, note: w.note });
+    }
+  }
+  return found;
+});
 /**
  * What agents groomed in the owner's work, the newest first (B115): those entries of history that
  * carry a reason, as `groom` writes them. A change that is no longer there, because it was put
@@ -187,13 +218,13 @@ function changeWords(field: GroomField, from: string, to: string) {
  * and then the one before it.
  */
 export function groomedRows(p: Project, now = Date.now(), label = (id: string) => id) {
+  const since = now - groomedDays * 86_400_000;
+  const recent = changesOf(p).filter(({ entry }) => Date.parse(entry.at) >= since);
+  if (!recent.length) return [];
   const { items } = workspace(p);
   const own = agentTasks(p);
   const keys = itemKeys(p);
-  const since = now - groomedDays * 86_400_000;
-  const before = new Map<string, Item>();
   const rows: GroomedRow[] = [];
-  let order: string[] = [];
   // Work that has been begun or is gone has no place in Up next, so it makes no difference.
   const places = (ids: readonly string[]) =>
     ids.filter((id) => items.get(id)?.stage === "To do").join();
@@ -206,53 +237,38 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
           field === "due" ? dayOf(`${one}T12:00`, { now }) : (keys.get(one) ?? label(one)),
         ),
     );
-  for (const [i, h] of p.history.entries()) {
-    const w = h.work;
-    if (!w) continue;
-    const agent = h.agent;
-    const recent = agent !== undefined && Date.parse(h.at) >= since;
-    if (w.type === "order") {
-      const was = order;
-      order = w.ids;
-      if (!recent) continue;
-      // The comment that `groom` writes with a move says which item it was about, and why.
-      const beside = p.history[i + 1]?.work;
-      if (beside?.type !== "comment" || p.history[i + 1]?.agent !== agent) continue;
-      const { id } = beside.item;
-      const item = items.get(id);
-      const [said = "", ...why] = (beside.note ?? "").split("\n\n");
+  for (const one of recent) {
+    const { entry: h, note } = one;
+    const { agent } = h;
+    const of = (item: Item) => ({
+      ...{ revision: h.revision, at: h.at, agent },
+      ...(h.session ? { session: h.session } : {}),
+      ...{ id: item.id, key: keys.get(item.id) ?? item.id, title: item.title },
+    });
+    if ("id" in one) {
+      const item = items.get(one.id);
+      const [said = "", ...why] = note.split("\n\n");
       if (!item || !movedSays.test(said)) continue;
-      const kept = was.filter((one) => items.has(one));
       rows.push({
-        revision: h.revision,
-        at: h.at,
-        agent,
-        ...(h.session ? { session: h.session } : {}),
-        id,
-        key: keys.get(id) ?? id,
-        title: item.title,
+        ...of(item),
         // Agents know it by the name it has among their tools.
         says: said.replace("Moved", "moved it").replace("Up next.", "the backlog"),
         ...(why.length ? { note: why.join("\n\n") } : {}),
-        ...(places(w.ids) === current
-          ? { back: { type: "order", ids: kept } }
+        ...(places(one.to) === current
+          ? { back: { type: "order", ids: one.was.filter((id) => items.has(id)) } }
           : { stays: stays.changed }),
       });
       continue;
     }
-    if (!("item" in w)) continue;
-    const was = before.get(w.item.id);
-    before.set(w.item.id, w.item);
-    const item = items.get(w.item.id);
-    if (!recent || w.type !== "edit" || !w.note || !was || !item || own.has(item.id)) continue;
+    const { was, to: is } = one;
+    const item = items.get(is.id);
+    if (!item || own.has(item.id)) continue;
     for (const field of ["lane", "priority", "due", "parent", "dependencies"] as const) {
-      const [from, to] = [groomValue(was, field), groomValue(w.item, field)];
+      const [from, to] = [groomValue(was, field), groomValue(is, field)];
       if (sameValue(from, to)) continue;
       // Only while it is as the agent left it, and nothing it would name again is gone.
       const named = field === "parent" || field === "dependencies" ? [from ?? []].flat() : [];
-      const lost = was.retests.some(
-        (r) => !w.item.retests.some((s) => s.dependency === r.dependency),
-      );
+      const lost = was.retests.some((r) => !is.retests.some((s) => s.dependency === r.dependency));
       const why =
         item.stage === "Done"
           ? stays.done
@@ -264,15 +280,9 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
                 ? stays.retest
                 : undefined;
       rows.push({
-        revision: h.revision,
-        at: h.at,
-        agent,
-        ...(h.session ? { session: h.session } : {}),
-        id: item.id,
-        key: keys.get(item.id) ?? item.id,
-        title: item.title,
+        ...of(item),
         says: changeWords(field, say(field, from), say(field, to)),
-        note: w.note,
+        note,
         ...(why
           ? { stays: why }
           : {

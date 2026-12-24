@@ -3,11 +3,11 @@
 .messages [data-tone=wait]{flex:none;font-weight:600;color:#8a4b00}
 .messages .ip-title{align-items:center;justify-content:space-between}
 .messages .ip-title .soft{min-height:36px;padding:0 12px;font-size:13px}
+.messages .ip-title .soft{flex:none;white-space:nowrap}
 .messages .ip-list-head input{width:100%;min-height:36px;margin:0;padding:0 10px;border:1px solid #cbd4ce;border-radius:8px;font-size:14px;color:#16211d}
 .talk-count{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:20px;font-size:13px;color:#55625c}
 .messages .talk-count .text-link{font-size:13px}
-.messages .talk-count button{flex:none}
-.messages .talk-count button[data-on=false]{visibility:hidden}
+.talk-count .newer{flex:none;margin:-4px 0}
 .talk-dot{flex:none;width:8px;height:8px;margin-top:6px;border-radius:50%}
 [data-state=new]>.talk-dot{background:#1b6b55}
 .messages .ip-row .ip-main b{-webkit-line-clamp:2;font-weight:500}
@@ -101,8 +101,6 @@
 .ip .talk textarea{width:100%;max-height:30dvh;margin:0;padding:9px 12px;border:1px solid #cbd4ce;border-radius:8px;font-size:14px;line-height:1.5;color:#16211d;resize:vertical;field-sizing:content}
 .ip .talk .discussion-form>textarea{min-height:42px}
 .ip .talk .discussion-form footer>button{min-height:42px;padding:0 18px;border-radius:8px;font-size:14px;font-weight:600}
-.ip .talk .discussion-form footer>.primary{background:#1b6b55;color:white}
-.ip .talk .discussion-form footer>.primary:hover:not(:disabled){background:#14513f}
 .talk-options{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
 .ip .talk-options .soft{min-height:34px;padding:0 12px;font-size:13px}
 .talk-answers{display:flex;align-items:center;gap:6px;min-width:0;padding:4px 6px 4px 12px;border-radius:8px;background:#f1f4f2;font-size:13px}

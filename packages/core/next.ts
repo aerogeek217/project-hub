@@ -3,7 +3,7 @@ import type { Item, ReviewSetting } from "../contracts/work";
 import { counted, nextUpCompare } from "./focus";
 import { itemKeys } from "./keys";
 import { claimWaits } from "./levels";
-import { agentTasks, takenIn } from "./tiers";
+import { agentTasks, perProject, takenIn } from "./tiers";
 import { waitsAbove } from "./trail";
 import { blockedBy, gateOf, reservedBy, scopeRequired, sharing, workspace } from "./work";
 
@@ -20,22 +20,25 @@ export function rankBy(priorities: readonly { id: string }[]): Rank {
   return (priority) => at.get(priority) ?? priorities.length;
 }
 
-/** Planned work in Now and Next that nobody has begun, in the order of Up next. */
-export function plannedWork(p: Project, rank: Rank): Item[] {
+/** Planned work in Now and Next that nobody has begun, as it was added. */
+const unbegun = perProject((p) => {
   const { items } = workspace(p);
   const agent = agentTasks(p);
-  const order = new Map([...items.keys()].map((id, i) => [id, i]));
-  return [...items.values()]
-    .filter(
-      (i) =>
-        counted(i) &&
-        !agent.has(i.id) &&
-        takenIn(i) &&
-        !waitsAbove(p, i, items) &&
-        i.stage === "To do" &&
-        (i.lane === "Now" || i.lane === "Next"),
-    )
-    .sort(nextUpCompare(p, rank, order));
+  const rows = [...items.values()].filter(
+    (i) =>
+      i.stage === "To do" &&
+      (i.lane === "Now" || i.lane === "Next") &&
+      counted(i) &&
+      !agent.has(i.id) &&
+      takenIn(i) &&
+      !waitsAbove(p, i, items),
+  );
+  return { rows, order: new Map(rows.map((i, at) => [i.id, at])) };
+});
+/** The same in the order of Up next. */
+export function plannedWork(p: Project, rank: Rank): Item[] {
+  const { rows, order } = unbegun(p);
+  return [...rows].sort(nextUpCompare(p, rank, order));
 }
 
 export const barReasons = [

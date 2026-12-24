@@ -16,19 +16,13 @@
 .agents-about .agents-model{flex-shrink:0;padding:0 5px;border:1px solid #d5ddd8;border-radius:4px;font-size:12px;line-height:16px}
 .agents-about .agents-model[data-long=true]{flex-shrink:1;min-width:66px}
 .agents-about .agents-model[data-long=true]~bdi{flex-shrink:0;max-width:calc(100% - 72px)}
-/* It has its place while there is nothing new. */
 .agents-newer{flex:none}
-.agents .agents-newer button{min-height:36px;padding:0 10px;border:1px solid #9db8ab;border-radius:8px;background:#eef6f1;font-size:13px;font-weight:500;color:#14513f;white-space:nowrap}
-.agents .agents-newer button:hover{background:#dfeee5}
-.agents-newer button[data-on=false]{visibility:hidden}
 
 /* What is open. */
 .agents .agents-body{gap:26px;max-width:860px;padding:24px 32px 32px}
 .agents .agents-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:0;border:0;background:none}
 .agents-head>div:first-child{display:grid;flex:1 1 220px;gap:4px;min-width:0}
 .agents .inbox-detail .actions{display:flex;flex-wrap:wrap;gap:12px;margin:0;padding:0}
-.agents .agents-head .actions>.primary{min-height:40px;padding:0 18px;border-radius:8px;background:#1b6b55;font-size:14px;font-weight:600;color:white}
-.agents .agents-head .actions>.primary:hover{background:#14513f}
 .agents .soft[aria-pressed=true]{border-color:#1b6b55;background:#e3eee8;color:#14513f}
 .agents-part{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;min-height:24px;margin-bottom:6px}
 .agents .inbox-detail .agents-part h3{font-size:16px;font-weight:700}

@@ -404,7 +404,7 @@ export function Projects(props: Props) {
         <span role="status">
           <button
             type="button"
-            className="text-link"
+            className="newer"
             data-on={newer}
             onClick={() => {
               show();

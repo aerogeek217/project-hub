@@ -248,6 +248,35 @@ test("the panel lies over the big picture alone, and beside every list (W21, B13
   await expect(issue(page)).toHaveAttribute("data-beside", "true");
 });
 
+test("a long column and many ideas come in parts, and a card that is moved shows where it went (W21, B136)", async ({
+  page,
+}) => {
+  const d = await desk();
+  for (let n = 1; n <= 40; n++) epic(d, `Part ${n}`, "Later");
+  epic(d, "Follow a clock", "Next");
+  for (let n = 1; n <= 35; n++) kept(d, `Thought ${n}`);
+  await open(page, d);
+  await openPicture(page);
+  const later = cards(page, "Later");
+  await expect(later).toHaveCount(30);
+  await expect(column(page, "Later").getByRole("heading", { level: 2 })).toHaveText("Later 40");
+  await expect(ideas(page).locator(".idea-card")).toHaveCount(30);
+  await button(ideas(page), "Show 5 more").press("Enter");
+  await expect(ideas(page).locator(".idea-card")).toHaveCount(35);
+  await expect(ideas(page).locator(".pick").nth(30)).toBeFocused();
+  // It comes last there, and still has the focus.
+  await button(view(page), "Move Follow a clock").click();
+  await button(view(page), "Move to Later").click();
+  await expect(later).toHaveCount(41);
+  await expect(later.last()).toHaveText("Follow a clock");
+  await expect(button(view(page), "Move Follow a clock")).toBeFocused();
+  await page.reload();
+  await openPicture(page);
+  await button(column(page, "Later"), "Show 11 more").press("Enter");
+  await expect(later).toHaveCount(41);
+  await expect(column(page, "Later").locator("[data-pick]").nth(30)).toBeFocused();
+});
+
 test("a card shows where it was dropped before Hub has answered, and goes back if it can't (B132)", async ({
   page,
 }) => {

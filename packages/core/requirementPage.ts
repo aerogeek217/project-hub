@@ -29,8 +29,8 @@ import { awayWords } from "./triagePage";
 import { workspace } from "./work";
 
 /**
- * What a project's Details say of requirements (ADR 0044, B62): the map, the
- * panel, the form and what waits in Triage. Pure read projections and the
+ * What a project's Details say of requirements (ADR 0044, B62): the list, the
+ * panel, the form and what waits in the Inbox. Pure read projections and the
  * form's own arithmetic; nothing here writes.
  */
 
@@ -171,7 +171,7 @@ export type RequirementRow = {
   /** The area's ID, or `other` for requirements and work outside every capability. */
   id: string;
   title: string;
-  /** What opens beside the map for it. None when nothing but requirements is there. */
+  /** What opens beside the list for it. None when nothing but requirements is there. */
   area: Area | null;
   /** Requirements with something left to do, waiting ones first. */
   open: RequirementChip[];
@@ -213,8 +213,8 @@ const foldPlace = ({ view }: RequirementChip) =>
   foldOrder.indexOf(view.status === "verified" ? "verified" : view.record.state);
 
 /**
- * Whether the map shows requirements in place of areas: from the first one the
- * owner writes or accepts, and for good. What agents propose waits in Triage, so
+ * Whether Details lists requirements in place of epics: from the first one the
+ * owner writes or accepts, and for good. What agents propose waits in the Inbox, so
  * an agent's write never changes the page the owner knows.
  */
 export const mapsRequirements = perProject((p) =>
@@ -252,7 +252,7 @@ export function requirementRows(p: Project, areas: Area[]): RequirementRow[] {
     const open = all.filter((c) => c.standing.state !== "folded");
     return {
       id,
-      title: area?.title ?? "Other",
+      title: area?.title ?? "No epic",
       area,
       open: openOrder.flatMap((state) => open.filter((c) => c.standing.state === state)),
       folded: all

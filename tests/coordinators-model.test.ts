@@ -118,6 +118,8 @@ const seen = {
   itself: 0,
 };
 let ran = 0;
+/** What many steps in a row may take on a busy machine, which is more than a test has by itself. */
+const long = 30_000;
 const runs = 14;
 const seeds = 5;
 const steps = 90;
@@ -129,7 +131,7 @@ test.each(each)(
     for (let seed = first; seed <= last; seed++) run(seed);
     ran++;
   },
-  30_000,
+  long,
 );
 
 function run(seed: number) {
@@ -618,82 +620,92 @@ function run(seed: number) {
 /* A bug a failed check filed closes with its own review, which no other work of the owner's does. */
 
 const bugs = { fixed: 0, delegated: 0, checkpoints: 0, "hands-on": 0 };
-test("a bug that is with the owner never closes before they answer, whatever the level", () => {
-  for (let seed = 1; seed <= 30; seed++) {
-    const roll = dice(seed);
-    const b = bench();
-    const make = (kind: string, title: string) =>
-      b.act({ type: "create", fields: { kind, title } } as WorkInput);
-    const [area, failed] = [make("Epic", "Panel"), make("Issue", "Work")];
-    b.move(failed, { stage: "Doing" });
-    b.deliver(failed);
-    const request = openOn(b.state.p, failed)[0]?.id;
-    const bug = crypto.randomUUID();
-    b.act({ type: "return", id: failed, request, note: "It hums", bug: { id: bug, title: "Hum" } });
-    // The levels as set, and whether the owner has had a check of the bug they didn't answer.
-    const set: Record<string, string | null> = { project: null, area: null };
-    let theirs = false;
-    for (let step = 0; step < 60; step++) {
-      const had = b.item(bug);
-      const by = roll.chance(0.25) ? owner : roll.pick(agents);
-      const holder = agents.find((a) => a.client === had.lease?.client);
-      const open = openOn(b.state.p, bug)[0];
-      const send = {
-        type: "review",
-        id: bug,
-        note: "Ready",
-        release: true,
-        ...(roll.chance(0.25) ? { concerns: ["security"] } : {}),
-      };
-      const settle = { id: bug, request: open?.id, note: "Tried it" };
-      const stage = roll.pick(["To do", "Doing", "Review"]);
-      const where = roll.pick(["project", "area"]);
-      const level = roll.pick([...levels, "checkpoints", "hands-on"]);
-      const claim = { type: "claim", id: bug, worker: { kind: "Agent", name: by.agent ?? "" } };
-      const both = [
-        { type: "edit", id: bug, fields: { ...fieldsOf(had), stage } },
-        { type: "answer", ...settle, outcome: "approved" },
-        { type: "return", ...settle },
-      ];
-      const [action, as] = by.agent
-        ? holder
-          ? [send, holder]
-          : [roll.pick([claim, claim, claim, claim, { type: "close", ...settle }, ...both]), by]
-        : [
-            roll.pick([
-              { type: "level", level, ...(where === "area" ? { capability: area } : {}) },
-              { type: "edit", id: failed, fields: { ...fieldsOf(b.item(failed)), parent: area } },
-              ...both,
-            ]),
-            by,
-          ];
-      b.state.coordinator = roll.chance(0.7);
-      try {
-        b.act(action as WorkInput, as);
-      } catch {
-        continue;
+test(
+  "a bug that is with the owner never closes before they answer, whatever the level",
+  () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const roll = dice(seed);
+      const b = bench();
+      const make = (kind: string, title: string) =>
+        b.act({ type: "create", fields: { kind, title } } as WorkInput);
+      const [area, failed] = [make("Epic", "Panel"), make("Issue", "Work")];
+      b.move(failed, { stage: "Doing" });
+      b.deliver(failed);
+      const request = openOn(b.state.p, failed)[0]?.id;
+      const bug = crypto.randomUUID();
+      b.act({
+        type: "return",
+        id: failed,
+        request,
+        note: "It hums",
+        bug: { id: bug, title: "Hum" },
+      });
+      // The levels as set, and whether the owner has had a check of the bug they didn't answer.
+      const set: Record<string, string | null> = { project: null, area: null };
+      let theirs = false;
+      for (let step = 0; step < 60; step++) {
+        const had = b.item(bug);
+        const by = roll.chance(0.25) ? owner : roll.pick(agents);
+        const holder = agents.find((a) => a.client === had.lease?.client);
+        const open = openOn(b.state.p, bug)[0];
+        const send = {
+          type: "review",
+          id: bug,
+          note: "Ready",
+          release: true,
+          ...(roll.chance(0.25) ? { concerns: ["security"] } : {}),
+        };
+        const settle = { id: bug, request: open?.id, note: "Tried it" };
+        const stage = roll.pick(["To do", "Doing", "Review"]);
+        const where = roll.pick(["project", "area"]);
+        const level = roll.pick([...levels, "checkpoints", "hands-on"]);
+        const claim = { type: "claim", id: bug, worker: { kind: "Agent", name: by.agent ?? "" } };
+        const both = [
+          { type: "edit", id: bug, fields: { ...fieldsOf(had), stage } },
+          { type: "answer", ...settle, outcome: "approved" },
+          { type: "return", ...settle },
+        ];
+        const [action, as] = by.agent
+          ? holder
+            ? [send, holder]
+            : [roll.pick([claim, claim, claim, claim, { type: "close", ...settle }, ...both]), by]
+          : [
+              roll.pick([
+                { type: "level", level, ...(where === "area" ? { capability: area } : {}) },
+                { type: "edit", id: failed, fields: { ...fieldsOf(b.item(failed)), parent: area } },
+                ...both,
+              ]),
+              by,
+            ];
+        b.state.coordinator = roll.chance(0.7);
+        try {
+          b.act(action as WorkInput, as);
+        } catch {
+          continue;
+        }
+        if (action.type === "level") set[where] = level;
+        const [now, check] = [b.item(bug), openOn(b.state.p, bug)[0]];
+        const at = `seed ${seed}, step ${step}, ${as.client}: ${JSON.stringify(action)}`;
+        if (as.agent && now.stage === "Done" && had.stage !== "Done") {
+          // Another agent may close one that waits for the owner only since no agent was there.
+          if (action.type === "review") expect(theirs, at).toBe(false);
+          bugs.fixed += Number(action.type === "review");
+        }
+        if (action.type === "review" && theirs) {
+          expect([now.stage, check?.kind], at).toEqual(["Review", "verify"]);
+          const above = b.item(failed).parent === area ? set.area : null;
+          bugs[(above ?? set.project ?? "checkpoints") as Exclude<keyof typeof bugs, "fixed">]++;
+        }
+        if (!as.agent && (action.type === "return" || now.stage !== had.stage)) theirs = false;
+        if (check?.kind === "verify") theirs = true;
       }
-      if (action.type === "level") set[where] = level;
-      const [now, check] = [b.item(bug), openOn(b.state.p, bug)[0]];
-      const at = `seed ${seed}, step ${step}, ${as.client}: ${JSON.stringify(action)}`;
-      if (as.agent && now.stage === "Done" && had.stage !== "Done") {
-        // Another agent may close one that waits for the owner only since no agent was there.
-        if (action.type === "review") expect(theirs, at).toBe(false);
-        bugs.fixed += Number(action.type === "review");
-      }
-      if (action.type === "review" && theirs) {
-        expect([now.stage, check?.kind], at).toEqual(["Review", "verify"]);
-        const above = b.item(failed).parent === area ? set.area : null;
-        bugs[(above ?? set.project ?? "checkpoints") as Exclude<keyof typeof bugs, "fixed">]++;
-      }
-      if (!as.agent && (action.type === "return" || now.stage !== had.stage)) theirs = false;
-      if (check?.kind === "verify") theirs = true;
     }
-  }
-  const least = { fixed: 60, delegated: 30, checkpoints: 30, "hands-on": 8 };
-  for (const [what, times] of Object.entries(least))
-    expect(bugs[what as keyof typeof bugs], what).toBeGreaterThanOrEqual(times);
-});
+    const least = { fixed: 60, delegated: 30, checkpoints: 30, "hands-on": 8 };
+    for (const [what, times] of Object.entries(least))
+      expect(bugs[what as keyof typeof bugs], what).toBeGreaterThanOrEqual(times);
+  },
+  long,
+);
 
 /*
  * No session settles what it reported itself (B64). Who sorts goes by name and session at every
@@ -708,95 +720,99 @@ const author = (a: As, b: As) => {
 const triaged = {
   ...{ others: 0, sessions: 0, outside: 0, helper: 0, withdrawn: 0, back: 0, own: 0, advised: 0 },
 };
-test("no session settles what it reported itself, unless it says that a helper did", () => {
-  for (let seed = 1; seed <= 40; seed++) {
-    const { chance, pick } = dice(seed);
-    const b = bench();
-    const area = b.act({ type: "create", fields: { kind: "Epic", title: "Panel" } } as WorkInput);
-    b.act({ type: "level", level: "delegated" });
-    const set: Record<string, string | null> = { project: "delegated", area: null };
-    /** Who reported each, who answered it last, and whether it is with the owner. */
-    const entries = new Map<string, { by: As; answered?: As; left?: true }>();
-    for (let step = 0; step < 80; step++) {
-      if (chance(0.1)) {
-        const where = pick(["project", "area"]);
-        const others = levels.filter((one) => one !== set[where]);
-        set[where] = pick(others);
-        const on = where === "area" ? { capability: area } : {};
-        b.act({ type: "level", level: set[where], ...on } as WorkInput);
+test(
+  "no session settles what it reported itself, unless it says that a helper did",
+  () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const { chance, pick } = dice(seed);
+      const b = bench();
+      const area = b.act({ type: "create", fields: { kind: "Epic", title: "Panel" } } as WorkInput);
+      b.act({ type: "level", level: "delegated" });
+      const set: Record<string, string | null> = { project: "delegated", area: null };
+      /** Who reported each, who answered it last, and whether it is with the owner. */
+      const entries = new Map<string, { by: As; answered?: As; left?: true }>();
+      for (let step = 0; step < 80; step++) {
+        if (chance(0.1)) {
+          const where = pick(["project", "area"]);
+          const others = levels.filter((one) => one !== set[where]);
+          set[where] = pick(others);
+          const on = where === "area" ? { capability: area } : {};
+          b.act({ type: "level", level: set[where], ...on } as WorkInput);
+        }
+        const waits = [...entries.keys()].filter((id) => b.item(id).suggestion === "open");
+        const id = pick(waits.length && chance(0.8) ? waits : [...entries.keys()]);
+        // The sessions of one connection more often than the others here too.
+        const by = chance(0.1) ? owner : pick([...agents.slice(0, 3), ...agents]);
+        if (!id || (by.agent && waits.length < 4 && chance(0.4))) {
+          if (!by.agent) continue;
+          const fields = { kind: "Issue", title: "Hum", parent: pick([null, area]) };
+          const report = { type: "create", fields, suggest: true, origin: "report" };
+          entries.set(b.act(report as WorkInput, by), { by });
+          continue;
+        }
+        const entry = entries.get(id) as { by: As; answered?: As; left?: true };
+        const had = b.item(id);
+        const open = had.suggestion === "open";
+        const outcome = open ? pick(["accept", "accept", "park", "drop"]) : "back";
+        const helper = !!by.agent && chance(0.3);
+        const full = chance(0.9);
+        const level = (had.parent && set.area) || set.project;
+        const shared = Object.values(set).includes("delegated");
+        const tell = level === "delegated" ? "session" : shared ? "either" : "grant";
+        const strict = one(entry.by, by, tell);
+        const own = outcome === "back" ? strict : author(entry.by, by);
+        // What the owner put back after an agent had answered it stays with them, and so does what
+        // they decided.
+        const theirs = !!entry.left || (!open && !entry.answered?.agent);
+        const withdraws = outcome === "drop" && (own || strict) && !helper;
+        // In Checkpoints a coordinator puts away, and what it would accept it leaves to the owner (B129).
+        const sorts = level !== "hands-on" && full && !theirs && own === helper;
+        const puts = outcome === "park" || outcome === "drop";
+        const accepts = level === "delegated" && (helper || !strict);
+        const may =
+          withdraws && !(sorts && !own)
+            ? level !== "hands-on" && !theirs
+            : sorts && (puts || accepts);
+        const action = {
+          ...{ type: "triage", id, outcome },
+          ...(by.agent ? { note: "Looked at it" } : {}),
+          ...(helper ? { doneBy: "Scout" } : {}),
+        } as WorkInput;
+        const where = `seed ${seed}, step ${step}, ${by.client} of ${entry.by.client}'s at ${level}: ${JSON.stringify(action)}`;
+        try {
+          b.act(action, { ...by, full });
+        } catch (e) {
+          const why = (e as { why?: string }).why ?? "";
+          expect(may && !!by.agent, `${where}: ${why}`).toBe(false);
+          if (strict && !helper && /^This was reported (from|under) your/.test(why)) triaged.own++;
+          continue;
+        }
+        if (!by.agent) {
+          if (outcome !== "back") entry.answered = by;
+          else if (entry.answered?.agent) entry.left = true;
+          continue;
+        }
+        const changed = b.item(id).suggestion !== had.suggestion;
+        expect(changed, where).toBe(may);
+        if (!changed && sorts && outcome === "accept") entry.left = true;
+        if (!changed) triaged.advised++;
+        else if (withdraws && !(sorts && !own)) triaged.withdrawn++;
+        else if (outcome === "back") triaged.back++;
+        else triaged[own ? "helper" : "others"]++;
+        const [[grant, session], [mine, other]] = [parts(entry.by), parts(by)];
+        const second = changed && !own && grant === mine && session !== other;
+        triaged.sessions += Number(second && level === "delegated");
+        // At the other levels a second session of one name sorts as well.
+        triaged.outside += Number(second && level !== "delegated");
+        if (changed && outcome !== "back") entry.answered = by;
       }
-      const waits = [...entries.keys()].filter((id) => b.item(id).suggestion === "open");
-      const id = pick(waits.length && chance(0.8) ? waits : [...entries.keys()]);
-      // The sessions of one connection more often than the others here too.
-      const by = chance(0.1) ? owner : pick([...agents.slice(0, 3), ...agents]);
-      if (!id || (by.agent && waits.length < 4 && chance(0.4))) {
-        if (!by.agent) continue;
-        const fields = { kind: "Issue", title: "Hum", parent: pick([null, area]) };
-        const report = { type: "create", fields, suggest: true, origin: "report" };
-        entries.set(b.act(report as WorkInput, by), { by });
-        continue;
-      }
-      const entry = entries.get(id) as { by: As; answered?: As; left?: true };
-      const had = b.item(id);
-      const open = had.suggestion === "open";
-      const outcome = open ? pick(["accept", "accept", "park", "drop"]) : "back";
-      const helper = !!by.agent && chance(0.3);
-      const full = chance(0.9);
-      const level = (had.parent && set.area) || set.project;
-      const shared = Object.values(set).includes("delegated");
-      const tell = level === "delegated" ? "session" : shared ? "either" : "grant";
-      const strict = one(entry.by, by, tell);
-      const own = outcome === "back" ? strict : author(entry.by, by);
-      // What the owner put back after an agent had answered it stays with them, and so does what
-      // they decided.
-      const theirs = !!entry.left || (!open && !entry.answered?.agent);
-      const withdraws = outcome === "drop" && (own || strict) && !helper;
-      // In Checkpoints a coordinator puts away, and what it would accept it leaves to the owner (B129).
-      const sorts = level !== "hands-on" && full && !theirs && own === helper;
-      const puts = outcome === "park" || outcome === "drop";
-      const accepts = level === "delegated" && (helper || !strict);
-      const may =
-        withdraws && !(sorts && !own)
-          ? level !== "hands-on" && !theirs
-          : sorts && (puts || accepts);
-      const action = {
-        ...{ type: "triage", id, outcome },
-        ...(by.agent ? { note: "Looked at it" } : {}),
-        ...(helper ? { doneBy: "Scout" } : {}),
-      } as WorkInput;
-      const where = `seed ${seed}, step ${step}, ${by.client} of ${entry.by.client}'s at ${level}: ${JSON.stringify(action)}`;
-      try {
-        b.act(action, { ...by, full });
-      } catch (e) {
-        const why = (e as { why?: string }).why ?? "";
-        expect(may && !!by.agent, `${where}: ${why}`).toBe(false);
-        if (strict && !helper && /^This was reported (from|under) your/.test(why)) triaged.own++;
-        continue;
-      }
-      if (!by.agent) {
-        if (outcome !== "back") entry.answered = by;
-        else if (entry.answered?.agent) entry.left = true;
-        continue;
-      }
-      const changed = b.item(id).suggestion !== had.suggestion;
-      expect(changed, where).toBe(may);
-      if (!changed && sorts && outcome === "accept") entry.left = true;
-      if (!changed) triaged.advised++;
-      else if (withdraws && !(sorts && !own)) triaged.withdrawn++;
-      else if (outcome === "back") triaged.back++;
-      else triaged[own ? "helper" : "others"]++;
-      const [[grant, session], [mine, other]] = [parts(entry.by), parts(by)];
-      const second = changed && !own && grant === mine && session !== other;
-      triaged.sessions += Number(second && level === "delegated");
-      // At the other levels a second session of one name sorts as well.
-      triaged.outside += Number(second && level !== "delegated");
-      if (changed && outcome !== "back") entry.answered = by;
     }
-  }
-  const least = { others: 50, sessions: 10, helper: 12, withdrawn: 12, back: 8, own: 30 };
-  for (const [what, times] of Object.entries({ ...least, outside: 5, advised: 40 }))
-    expect(triaged[what as keyof typeof triaged], what).toBeGreaterThanOrEqual(times);
-});
+    const least = { others: 50, sessions: 10, helper: 12, withdrawn: 12, back: 8, own: 30 };
+    for (const [what, times] of Object.entries({ ...least, outside: 5, advised: 40 }))
+      expect(triaged[what as keyof typeof triaged], what).toBeGreaterThanOrEqual(times);
+  },
+  long,
+);
 
 test("the runs come to every case often enough to mean something", ({ skip }) => {
   // One run by itself comes to less.

@@ -74,8 +74,8 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip .ip-key:hover{text-decoration-color:currentcolor}
 .ip-when{display:none}
 .ip-place{flex:none;color:#55625c;white-space:nowrap}
-.ip .soft{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 14px;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px;font-weight:600;color:#16211d}
-.ip .soft:not(:disabled,[aria-disabled=true]):hover{border-color:#8fa89c;background:white}
+.ip .soft{min-height:40px}
+.ip .issue-more{margin-inline:16px}
 .ip .ip-head .soft{flex:none;min-height:34px;padding:0 9px}
 .ip .inbox-detail h2{padding:0;border:0;font-size:24px;font-weight:700;line-height:1.25;letter-spacing:-.3px;color:#16211d;overflow-wrap:anywhere;text-wrap:balance}
 
@@ -188,19 +188,17 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip-bar:has(>.ip-beside)>form>footer{flex:none;margin:0}
 .ip-bar :is(.req-form,.whole-answer) textarea{max-height:24dvh}
 .ip .ip-foot .actions{display:flex;flex-wrap:wrap;gap:10px;margin:0}
-.ip .ip-foot .actions>button{min-height:40px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:600}
-.ip .ip-foot .actions>button:not(.primary,.danger){border:1px solid #cbd4ce;background:white;color:#16211d}
-.ip .ip-foot .actions>button:not(.primary,.danger,:disabled,[aria-disabled=true]):hover{border-color:#8fa89c}
-.ip .ip-foot :is(.actions,footer,.entry-suggested)>.primary{min-height:40px;border-radius:8px;padding:0 18px;background:#1b6b55;color:white}
-.ip .ip-foot :is(.actions,.entry-suggested)>.primary:not(:disabled,[aria-disabled=true]):hover{background:#14513f}
+.ip .ip-foot .actions>button{min-height:40px}
+.ip .ip-foot :is(.actions,footer,.entry-suggested)>.primary{min-height:40px;padding:0 18px}
 .ip .ip-foot .actions>.primary:disabled{background:#dfe5e1;opacity:1;color:#5c6a63}
-.ip-stops{flex:none;max-width:calc(100% - 8px);margin:4px 4px 4px auto;line-height:20px;color:#55625c;overflow-wrap:anywhere}
+.ip .ip-stops{flex:none;max-width:calc(100% - 8px);margin:4px;line-height:20px;color:#55625c;overflow-wrap:anywhere}
 /* Beside the buttons where there is room for both, whatever is open above them. */
-@container (min-width:640px){.ip-stops{padding:10px 0}.ip-bar:has(textarea)~.ip-stops{position:absolute;right:0;bottom:0;max-width:50%}}
+@container (min-width:560px){.ip .ip-stops{margin-bottom:14px}}
+@container (min-width:640px){.ip-bar:has(textarea)~.ip-stops{position:absolute;right:0;bottom:0;max-width:50%}}
 .ip-stops[data-tone=wait]{font-weight:600;color:#8a4b00}
 .ip .whole-answer{position:static;max-height:calc(50dvh - 52px);padding:0;border:0;gap:10px}
 .ip .whole-answer::before{display:none}
-.ip form.whole,.ip .whole{gap:18px}
+.ip .whole{gap:18px}
 .ip .whole-answer :is(button,summary,textarea){scroll-margin:4px}
 
 /* What an answer did, under the list, so it moves nothing that is read. */
@@ -218,7 +216,7 @@ html:has(.ip) .answers{left:calc(50% + (var(--menu) + 380px)/2);bottom:calc(var(
 .ip .ip-empty h2{font-size:22px;font-weight:700;letter-spacing:-.2px}
 .ip-empty p{max-width:400px;color:#55625c}
 .ip-empty .actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;padding-top:8px}
-.ip .ip-empty .primary{min-height:40px;padding:0 18px;border-radius:8px;background:#1b6b55;font-size:14px;color:white}
+.ip .ip-empty .primary{min-height:40px;padding:0 18px}
 
 @media(max-width:1100px){
 .ip{grid-template-columns:320px minmax(0,1fr)}
@@ -248,7 +246,7 @@ html:has(.answer) .ip-rows{padding-bottom:calc(var(--answers,92px) + 28px)}
 .ip .inbox-detail h2{font-size:21px}
 .ip-foot{padding:6px 10px}
 .ip .many .actions .soft{min-height:40px}
-.ip-stops{margin:4px;font-size:13px}
+.ip-stops{font-size:13px}
 .ip-effort{grid-area:2/2/auto/-1;max-width:none;padding:0;text-align:left}
 .ip .ip-foot .actions{gap:8px}
 .ip .ip-foot .actions>button{padding:0 12px}

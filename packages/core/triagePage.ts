@@ -525,7 +525,7 @@ export function waitsForWords(p: Project, item: Item): string[] {
 }
 /**
  * Why no agent works on planned work, when something above it is in triage or was put away, and
- * the way on. It stays in Up next, so nothing else says it.
+ * the way on. It stays in the backlog, so nothing else says it.
  */
 export function heldWords(p: Project, item: Item, it: "this" | "it" = "this") {
   if (!takenIn(item) || item.stage !== "To do") return undefined;

@@ -434,7 +434,7 @@ const looks = {
         },
       ),
     ),
-  // Triage has these after all that waits for the owner.
+  // What nobody has sorted yet comes after all that waits for the owner.
   sorting: (read) => read.triage.filter(unsorted).map((r) => triageRow(r, read)),
 } satisfies Record<string, (read: Read) => InboxRow[]>;
 

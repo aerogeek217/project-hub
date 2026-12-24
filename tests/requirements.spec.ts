@@ -451,7 +451,7 @@ test("the owner drops a proposal and can bring it back (B62)", async ({ page }) 
   await expect(titleOf(page)).toHaveText("Keep time with a clock");
   await requirements(page);
   await map(page)
-    .locator(".map-row", { hasText: "Other" })
+    .locator(".map-row", { hasText: "No epic" })
     .getByRole("button", { name: /finished, dropped or kept for later$/ })
     .click();
   await chip(page, "SY-R7").click();

@@ -721,9 +721,10 @@ export function InboxPage({
 
   const asked = useAsked(every, discussions);
   const stands = { standard: { review: standard, now }, there };
+  const rowOf = useMemo(() => new Map(every.map((r) => [r.id, r])), [every]);
   const notes = (one: string) => {
     if (under.has(one)) return "Saving…";
-    const own = every.find((r) => r.id === one);
+    const own = rowOf.get(one);
     const question = own && asked(own);
     if (question) return askedWords(question, now);
     if (own?.opens.pane === "verify") {

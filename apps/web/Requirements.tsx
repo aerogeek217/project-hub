@@ -76,8 +76,8 @@ import { NextStep, WhatItIs } from "./WhatNext";
 import { WholeCheck } from "./WholeCheck";
 
 /**
- * Requirements in a project's Details (B62, ADR 0044): the map, the panel of the
- * chosen one, the form, and what agents propose in Triage. What an agent wrote
+ * Requirements in a project's Details (B62, ADR 0044): the list, the panel of the
+ * chosen one, the form, and what agents propose in the Inbox. What an agent wrote
  * is plain text in a marked block, never where it could pass for Hub's words.
  */
 
@@ -921,7 +921,7 @@ export function RequirementForm({
   const id = useId();
   const answers = useAnswerDesk();
   const { view } = form;
-  // What it was opened for. That can be answered in Triage while the form is open.
+  // What it was opened for. That can be answered in the Inbox while the form is open.
   const [at] = useState(() => forms.key(project, form));
   const [asked] = useState(() => answering(form));
   /** The text the form is about, as it reads now. */

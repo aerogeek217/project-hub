@@ -229,6 +229,7 @@ export function Locations({ project, update }: Props) {
           <footer>
             <button
               type="button"
+              className="soft"
               onClick={() => {
                 setPending(undefined);
                 setError("");
@@ -251,6 +252,7 @@ export function Locations({ project, update }: Props) {
           <div className="add-links">
             <button
               type="button"
+              className="soft"
               disabled={busy}
               onClick={() => begin({ ...target, action: "attach", kind: "folder" })}
             >
@@ -259,6 +261,7 @@ export function Locations({ project, update }: Props) {
             </button>
             <button
               type="button"
+              className="soft"
               disabled={busy}
               onClick={() => begin({ ...target, action: "attach", kind: "git" })}
             >

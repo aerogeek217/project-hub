@@ -37,6 +37,7 @@ import {
   type Crumb,
   Crumbs,
   type MenuPage,
+  onlyOn,
   type Page,
   Palette,
   type PaletteCommand,
@@ -700,6 +701,7 @@ function App() {
           projects={projects}
           choice={choice}
           choose={choose}
+          only={projects.find((p) => p.id === onlyOn(page))}
           search={() => showPalette(true)}
           create={startReport}
           creates={creates}

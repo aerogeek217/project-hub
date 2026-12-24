@@ -175,10 +175,22 @@ test("one project or several can be chosen, and each page says what it leaves ou
   // The choice is made in the bar alone.
   await expect(view(page).getByRole("combobox", { name: "Project" })).toHaveCount(0);
   await goTo(page, "Inbox");
+  // The choice makes no difference to a project's own page and its issues, so the bar says which
+  // project they are about in its place, and has it again on the next page.
   await openProject(page, "Macro Pad");
   await expect(leftOut(page)).toHaveCount(0);
+  const only = topBar(page).getByText("Only Macro Pad", { exact: true });
+  const chosen = topBar(page).locator(".choice");
+  await expect(only).toBeVisible();
+  await expect(chosen.getByRole("button")).toHaveCount(0);
+  await projectIssues(page);
+  await expect(only).toBeVisible();
+  await expect(leftOut(page)).toHaveCount(0);
+  await expect(entry(page, "Projects")).toHaveAttribute("aria-current", "true");
+  await goTo(page, "Inbox");
+  await expect(only).toHaveCount(0);
+  await expect(chips(page).getByRole("listitem")).toHaveText(["Pocket Synth", "Macro Pad"]);
   await chips(page).getByRole("button", { name: "Remove Macro Pad" }).click();
-  await expect(view(page)).toHaveAccessibleName("Macro Pad");
   // The chip that went had the focus, so the one that is left takes it.
   await expect(chips(page).getByRole("button", { name: "Remove Pocket Synth" })).toBeFocused();
 
@@ -201,6 +213,32 @@ test("one project or several can be chosen, and each page says what it leaves ou
   await ready(page);
   await expect(choiceButton(page)).toHaveText("All projects");
   await expect(leftOut(page)).toHaveCount(0);
+});
+
+test("what the pages before these kept in the window is left alone and does no harm (B136)", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const old = {
+    "hub.density.v1": "compact",
+    "hub.views.v1": '[{"name":"Mine","filters":{"stage":"To do"}},7]',
+    "hub.operations.v1.demo": "{not json",
+  };
+  await page.addInitScript((kept) => {
+    for (const [key, value] of Object.entries(kept)) localStorage.setItem(key, value);
+  }, old);
+  await page.goto("/");
+  await ready(page);
+  for (const name of pages) {
+    await goTo(page, name);
+    await expect(entry(page, name)).toHaveAttribute("aria-current", "page");
+  }
+  await openProject(page, "Macro Pad");
+  await expect(view(page)).toHaveAccessibleName("Macro Pad");
+  expect(errors).toEqual([]);
+  const now = await page.evaluate(() => ({ ...localStorage }));
+  expect(now).toMatchObject(old);
 });
 
 test("New issue asks Task, Bug or Idea, and starts in the only project chosen or the open one (W21)", async ({

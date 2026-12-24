@@ -65,7 +65,7 @@ export function IssuesHead({
           {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
           <button
             type="button"
-            className="issues-newer"
+            className="newer"
             data-on={newer.on}
             onClick={() => {
               newer.show();
@@ -76,7 +76,7 @@ export function IssuesHead({
             Show new changes
           </button>
         </span>
-        {actions}
+        {!filters && actions}
       </div>
       <div className="issues-hint">
         {filters}
@@ -84,6 +84,7 @@ export function IssuesHead({
         <p className="issues-size">
           <span role="status">{size}</span>
         </p>
+        {filters && actions}
       </div>
       {left}
     </header>

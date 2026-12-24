@@ -871,7 +871,7 @@ test("the issue, its lists and the card of its project show a decision in amber 
   await expect(panel.getByRole("button", { name: "Take off hold", exact: true })).toBeVisible();
   await expect(
     (await fold(page, "Questions and checks")).getByRole("button", { name: "Answer", exact: true }),
-  ).toHaveCSS("background-color", "rgb(21, 87, 71)");
+  ).toHaveCSS("background-color", "rgb(27, 107, 85)");
   await page.screenshot({ path: "test-results/decision-project.png", fullPage: true });
   await page.setViewportSize({ width: 360, height: 740 });
   await fits(page, 360);

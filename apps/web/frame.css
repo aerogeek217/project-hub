@@ -28,6 +28,12 @@ main{grid-column:2;min-width:0;width:100%;max-width:1320px;margin:0 auto;padding
 .topbar{grid-column:2;position:sticky;top:var(--menu-row);z-index:10;display:flex;align-items:center;gap:10px;height:60px;padding:0 20px;border-bottom:1px solid #dde3de;background:white}
 .choice{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0}
 .choice-box,.new-issue,.menu-more{position:relative;flex:none}
+/* Says on every page that something has changed since it was drawn. It has its place while nothing has. */
+.newer{flex:none;min-height:28px;padding:0 11px;border:1px solid #9db8ab;border-radius:14px;background:#eef6f1;font-size:13px;font-weight:500;color:#14513f;white-space:nowrap}
+.newer:hover{background:#dfeee5}
+.newer[data-on=false]{visibility:hidden}
+.choice.only{margin:0;font-size:14px;font-weight:600}
+.choice.only span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .topbar-button,.topbar-main,.topbar-search{display:inline-flex;align-items:center;gap:7px;height:40px;border-radius:8px;font-size:14px;font-weight:600;white-space:nowrap}
 .topbar-button{padding:0 13px;border:1px solid #cbd4ce;background:white;color:#16211d}
 .topbar-button:hover,.topbar-search:hover{border-color:#8fa89c}
@@ -59,8 +65,6 @@ main{grid-column:2;min-width:0;width:100%;max-width:1320px;margin:0 auto;padding
 
 .left-out{margin:0 0 12px;font-size:13.5px;color:#46544d}
 .left-out .text-link{display:inline;padding:4px 2px;font-size:13.5px}
-.page.studio{width:auto;padding:0 20px 20px}
-.page.studio .studio-head{top:var(--top)}
 .crumbs>h1{font-size:20px}
 main .work>[role=alert]{top:var(--top)}
 
@@ -81,7 +85,8 @@ main{padding:12px 12px 32px}
 .menu .menu-note.short[data-tone=wait]{min-width:16px;background:#f2b544}
 .menu-more .popup{top:calc(100% + 4px);bottom:auto;right:0;left:auto}
 .topbar{flex-wrap:wrap;gap:8px;height:var(--bar);padding:8px 12px;align-content:flex-start}
-.choice{display:contents}
+.choice:not(.only){display:contents}
+.choice.only{height:40px}
 .chosen-chips{order:9;flex:1 0 100%;padding:1px}
 .topbar-search{flex:1 1 0;min-width:0}
 .topbar-search kbd{display:none}

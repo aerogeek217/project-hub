@@ -3,7 +3,7 @@
 ## Executable slice
 
 ```
-Browser via Vite → origin-local demo storage → React portfolio
+Browser via Vite → origin-local demo storage → React app
 Electron renderer → isolated preload → main process → core list and save → SQLite
 Node service (one request per process) ────────────────↗
 ```
@@ -38,7 +38,7 @@ Use a dedicated owner process before background indexing or concurrent writes. E
 | Model cost, disclosure and prompt injection | Live housekeeping off by default | Offline drafting stays local. Native approval and user-bound key protection (Windows DPAPI or the macOS Keychain) apply to optional housekeeping. See [ADR 0020](docs/adr/0020-provider-settings.md). |
 | Shipping unsigned binaries and backups | CI artifacts for testers only | Before release decide certificate owner, recovery keys, backup retention and update trust. |
 
-See [portfolio](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-recovery.md), [writes](docs/adr/0004-project-writes.md) and [ADRs](docs/adr/0001-foundation.md). Record changes in superseding ADRs with evidence.
+See [finding a project](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-recovery.md), [writes](docs/adr/0004-project-writes.md) and [ADRs](docs/adr/0001-foundation.md). Record changes in superseding ADRs with evidence.
 
 [ADR 0026](docs/adr/0026-agent-sessions.md) extends the local channel with named, opt-in owner sessions. Electron main owns the grant registry, agent-specific scan state, shared command handlers and the bounded activity list. Neither renderer nor client can approve its own grant.
 

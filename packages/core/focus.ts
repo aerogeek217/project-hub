@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import type { SessionHold } from "./harness";
 import { listed, waitsForCoordinator } from "./requests";
-import { agentTasks, takenIn } from "./tiers";
+import { agentTasks, perProject, takenIn } from "./tiers";
 import { nextUpOrder, orderKept, workspace } from "./work";
 
 export { nextUpOrder };
@@ -12,7 +12,7 @@ export const otherArea = "other";
 export const nextUpLimit = 5;
 
 export type Bucket = "ideas" | "planned" | "inWork" | "done";
-/** An epic at the top of a project, or what is under none ("Other"). */
+/** An epic at the top of a project, or what is under none ("No epic"). */
 export type Area = {
   id: string;
   title: string;
@@ -158,7 +158,7 @@ export function focus(
   const known = new Set(areas.map(({ id }) => id));
   const work = [...items.values()].filter((i) => counted(i) && !agent.has(i.id));
   if (work.some((i) => !known.has(areaOf(i, items))))
-    areas.push({ id: otherArea, title: "Other", epic: null });
+    areas.push({ id: otherArea, title: "No epic", epic: null });
   return {
     areas,
     nextUp: work
@@ -169,6 +169,8 @@ export function focus(
   };
 }
 
+/** The places the owner's orders give, which the whole history is read for. */
+const placesKept = perProject((p) => new Map(orderKept(p).map((id, i) => [id, i])));
 /**
  * The Next up rule: the owner's latest explicit order first, then Now before
  * Next, priority, due date and creation order. `order` maps item IDs to their
@@ -181,8 +183,8 @@ export function nextUpCompare(
 ) {
   const priority = (i: Item) => rank(i.priority ?? p.priority);
   const lane = (i: Item) => (i.lane === "Now" ? 0 : 1);
-  const explicit = new Map(orderKept(p).map((id, i) => [id, i]));
-  const placed = (i: Item) => explicit.get(i.id) ?? Number.POSITIVE_INFINITY;
+  const kept = placesKept(p);
+  const placed = (i: Item) => kept.get(i.id) ?? Number.POSITIVE_INFINITY;
   return (a: Item, b: Item) =>
     placed(a) - placed(b) ||
     lane(a) - lane(b) ||

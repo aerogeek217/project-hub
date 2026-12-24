@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { dayOf } from "../../packages/core/dates";
@@ -44,13 +45,13 @@ export function Queue({
     <dialog className="queue work" aria-label="Projects to come back to" ref={ref} onClose={close}>
       <div className="row">
         <h2>Projects to come back to</h2>
-        <button type="button" className="soft" onClick={close}>
-          Close
+        <button type="button" className="soft" aria-label="Close" onClick={close}>
+          <X size={18} />
         </button>
       </div>
       <p>
-        First the ones that are due, then those without a date where nothing has happened for 30
-        days.
+        Those that are due come first, then those where nothing has happened for 30 days, then the
+        rest.
       </p>
       {error && <p role="alert">{error}</p>}
       {active.length < projects.length && (

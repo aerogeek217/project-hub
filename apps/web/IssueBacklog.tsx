@@ -232,7 +232,7 @@ function Group({
       {ids.length > rows.length && (
         <button
           type="button"
-          className="issue-more"
+          className="soft issue-more"
           onClick={() => focusRow(box, () => reach(project.id, Number.POSITIVE_INFINITY), first)}
         >
           Show all {ids.length}

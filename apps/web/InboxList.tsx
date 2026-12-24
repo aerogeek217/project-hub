@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import type { KeyboardEvent, ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { flushSync } from "react-dom";
 import {
   groupWords,
   type InboxOrder,
@@ -10,6 +11,7 @@ import {
   partOf,
 } from "../../packages/core/inboxPage";
 import type { EntryRow, GroupRow } from "../../packages/core/triagePage";
+import { useKept } from "./DiscussionForm";
 import { ProjectDot } from "./TopBar";
 import { age } from "./time";
 
@@ -130,7 +132,38 @@ export function InboxList(props: ListProps) {
   );
 }
 
-function Rows({ label, rows, ...props }: ListProps & { label: string; rows: InboxRow[] }) {
+/** How many rows a part shows at first, and how many more each time. */
+const rowsShown = 50;
+type RowsProps = ListProps & { label: string; rows: readonly InboxRow[] };
+function Rows({ rows, ...props }: RowsProps) {
+  const { label, current } = props;
+  const [shows, show] = useKept(`${label}:shows`, rowsShown);
+  const box = useRef<HTMLDivElement>(null);
+  const isIn = ({ id, opens }: InboxRow) =>
+    id === current || (opens.pane === "group" && opens.row.entries.some((e) => e.id === current));
+  // Always some after the open one, so the keys and the arrows go on past the last.
+  const drawn = Math.max(shows, rows.findIndex(isIn) + 20);
+  function more() {
+    flushSync(() => show(drawn + rowsShown));
+    // On the first new one, but not on its button, which would open it.
+    const next = box.current?.querySelector<HTMLElement>(`:scope>ul>li:nth-child(${drawn + 1})`);
+    if (!next) return;
+    next.tabIndex = -1;
+    next.focus();
+  }
+  return (
+    <div ref={box}>
+      <RowList {...props} rows={rows.slice(0, drawn)} />
+      {rows.length > drawn && (
+        <button type="button" className="soft issue-more" onClick={more}>
+          Show {Math.min(rows.length - drawn, rowsShown)} more
+        </button>
+      )}
+    </div>
+  );
+}
+
+function RowList({ label, rows, ...props }: RowsProps) {
   const { unfolded, unfold, many, current, keys } = props;
   return (
     <ul aria-labelledby={label}>

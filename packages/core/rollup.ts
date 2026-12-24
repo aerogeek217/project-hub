@@ -8,8 +8,8 @@ import { blockedBy, type Returned, returned, workspace } from "./work";
 
 /**
  * Per-project facts the Agents page and Projects roll up (B58). Pure: derived from the
- * project's history alone and cached per project object, like the portfolio
- * table, because a saved project is always a new object.
+ * project's history alone and cached per project object, because a saved project is always a
+ * new object.
  */
 
 /** The last word on an item: an agent's newest entry when there is one, else the newest entry. */

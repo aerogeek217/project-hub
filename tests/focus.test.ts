@@ -89,7 +89,7 @@ test("areas come from top-level epics and items join their topmost epic", () => 
   expect(areaOf(items.get(ids.bom as string) as never, items)).toBe(ids.parts);
   expect(areaOf(items.get(ids.sub as string) as never, items)).toBe(ids.parts);
   const f = focus(p, rank);
-  expect(f.areas.map((a) => a.title)).toEqual(["Filter", "Parts", "Other"]);
+  expect(f.areas.map((a) => a.title)).toEqual(["Filter", "Parts", "No epic"]);
   // Later is planned, though not for now. Only what is parked is an idea (B65).
   const kinds = (area: string | undefined) => {
     const inIt = [...items.values()].filter((i) => counted(i) && areaOf(i, items) === area);
@@ -113,7 +113,7 @@ test("next up orders Now before Next, then priority, due date and creation", () 
   ]);
 });
 
-test("an empty project has no areas and no Other area", () => {
+test("an empty project has no areas and none for work without an epic", () => {
   const f = focus(fixture(), rank);
   expect(f.areas).toEqual([]);
   expect(f.nextUp).toEqual([]);
@@ -166,7 +166,7 @@ test("initials use two words or the first two letters", () => {
   expect(initials("  gemini cli agent ")).toBe("GC");
 });
 
-test("an idea and planned work stand under the epic they were made in, or Other", () => {
+test("an idea and planned work stand under the epic they were made in, or under none", () => {
   let { p } = build();
   const epic = focus(p, rank).areas[0]?.epic?.id ?? null;
   p = run(p, ideaAction({ title: "Notch mode", parent: epic })).p;

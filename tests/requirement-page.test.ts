@@ -250,7 +250,7 @@ describe("the map", () => {
     expect(first?.counts).toEqual({ ...counts, total: 6 });
     // Power has neither requirements nor open work, so it has no row.
     expect(power).toBeTruthy();
-    expect(last).toMatchObject({ id: "other", title: "Other" });
+    expect(last).toMatchObject({ id: "other", title: "No epic" });
     expect(ids(last?.open)).toEqual([loose]);
     expect(requirementCounts(b.state.p)).toEqual({ ...counts, total: 7 });
   });

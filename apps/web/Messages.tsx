@@ -317,7 +317,7 @@ export function Messages(props: MessagesProps) {
           {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
           <button
             type="button"
-            className="text-link"
+            className="newer"
             data-on={newer}
             onClick={() => {
               showNewer();

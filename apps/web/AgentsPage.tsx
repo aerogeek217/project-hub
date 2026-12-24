@@ -148,6 +148,7 @@ export function AgentsPage(props: AgentsPageProps) {
       {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
       <button
         type="button"
+        className="newer"
         data-on={newer}
         onClick={() => {
           showNewer();

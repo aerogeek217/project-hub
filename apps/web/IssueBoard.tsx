@@ -173,7 +173,7 @@ export function IssueBoard({
               {cards.length > shown.length && (
                 <button
                   type="button"
-                  className="issue-more"
+                  className="soft issue-more"
                   onClick={() => focusRow(box, () => more(id), cards[shown.length]?.id)}
                 >
                   Show {Math.min(cards.length - shown.length, boardStep)} more

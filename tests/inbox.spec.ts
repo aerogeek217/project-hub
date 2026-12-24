@@ -989,3 +989,33 @@ test("the open row stays in sight, and a hand-off keeps what was typed (W21, W22
   await issue(page).getByRole("button", { name: "Give to somebody else", exact: true }).click();
   await expect(issue(page).getByLabel("What they need to know")).toHaveValue("");
 });
+
+test("a long list comes in parts, and what shows next doesn't open by itself (W22, B136)", async ({
+  page,
+}) => {
+  await open(page, {
+    every: false,
+    before: ({ synth, shelf, pad }) => {
+      for (let n = 0; n < 70; n++) {
+        const desk = [synth, shelf, pad][n % 3] ?? synth;
+        desk.deliver(desk.issue(`Work ${n}`), -100 + n);
+      }
+    },
+  });
+  await expect(rows(page)).toHaveCount(50);
+  await expect(page.locator(".ip-rows h2")).toContainText("(70)");
+  // The keys go on past the last one that was drawn.
+  await rows(page).nth(49).click();
+  const open49 = await title(page).textContent();
+  await expect(rows(page)).toHaveCount(69);
+  const more = page.getByRole("button", { name: "Show 1 more", exact: true });
+  await more.press("Enter");
+  await expect(rows(page)).toHaveCount(70);
+  await expect(more).toHaveCount(0);
+  await expect(title(page)).toHaveText(open49 ?? "");
+  await expect(page.locator(".ip-rows li").nth(69)).toBeFocused();
+  await rows(page).nth(49).focus();
+  for (let i = 0; i < 20; i++) await page.keyboard.press("j");
+  await expect(rows(page).nth(69)).toBeFocused();
+  await expect(rows(page).nth(69)).toHaveAttribute("aria-current", "true");
+});

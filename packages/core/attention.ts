@@ -71,8 +71,8 @@ const aside: ReadonlySet<string> = new Set([
  *
  * An agent's open Review waits on nobody and is left out. A Verify leaves while
  * its work is held, since a held item can't be accepted, but only when the hold
- * shows elsewhere: as its question's own row, or On hold on the project page,
- * which lists top-level work. Otherwise it stays and says it is on hold, so no
+ * shows elsewhere: as its question's own row, or On hold in Issues, which lists
+ * top-level work. Otherwise it stays and says it is on hold, so no
  * hold, an agent's included, hides a check (B60). A review without a request
  * waits on the owner when its reviewer is a person or nobody, and not while held
  * (B58, B70). A review sent back with `return` is in Doing and closed with
@@ -140,7 +140,7 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
       const [first, ...more] = check.requirements;
       if (!request || !item || item.stage === "Done") continue;
       for (const piece of pieces) checked.add(piece.id);
-      // Held, and said so elsewhere: by its question's row above, or on the project page.
+      // Held, and said so elsewhere: by its question's row above, or in Issues.
       if (item.hold && (item.heldFor ? asked.has(item.heldFor) : isTop(item, items, agent)))
         continue;
       const [part] = first ? [] : partsOf(p, check);

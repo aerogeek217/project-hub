@@ -41,13 +41,13 @@ These examples use a simulated desktop connection. Read the [move and recovery g
 
 ## Keep work connected to the project
 
-Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together as a list, a board and a backlog, with filters for type, status, who has it and words.
+Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together: a big picture of what each is heading for, a list, a board and a backlog. You choose the projects at the top of the window, and filter by type, status, who has it and words.
 
-![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
+![The big picture of four projects: their epics in Now, Next and Later, with how far each is and what waits for you](docs/screenshots/issues.png)
 
 Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. **Projects** has a card for each one, with what it is heading for, how far that is and what waits for you there. Its **Details** has the summary, the requirements, the folders and the documents, and there you can edit the project and draft what it's for or its next action from selected notes offline. **Back** or Escape returns to where you were.
 
-![A project page: what waits for you here, its epics, work in progress, Up next, and new bugs and ideas](docs/screenshots/project.png)
+![The Details of a project: what it is for, its status, and its requirements with how far each one is](docs/screenshots/project.png)
 
 Agents bring you two kinds of request. A **question** has options, the one the agent suggests and what happens if you don't answer. A **check** says what changed, how to test it and what you should see. Approve it, or send it back and Hub files a bug for it. You have five seconds to undo either. Mark an issue **I check this myself** and no agent can close it.
 
@@ -61,11 +61,11 @@ A check can show **pictures** of before and after, side by side, and the **pull 
 
 ![A check in the Inbox with pictures before and after, and what to try](docs/screenshots/check.png)
 
-Track issues, dependencies, owners and reviewers. Use a list, a board or a backlog. Keep decisions alongside the work and use **Projects to come back to** to find those that need attention.
+Track issues, dependencies, and who works on and checks each one. Keep decisions alongside the work and use **Projects to come back to** to find those that need attention.
 
-![Pocket Synth board with six issues across To do, Doing, Review and Done, alongside the selected issue](docs/screenshots/work.png)
+![The board with the issues of four projects in To do, Doing, Review and Done](docs/screenshots/work.png)
 
-*Portfolio, discovery and Issues screenshots use synthetic browser demo projects. The provider settings and Agents examples use a simulated desktop connection.*
+*All pictures show made-up projects in the browser demo. The provider settings and the pictures with several agents use a simulated desktop connection.*
 
 ## Work with your own tools
 
@@ -82,7 +82,7 @@ Track issues, dependencies, owners and reviewers. Use a list, a board or a backl
 
 </details>
 
-![Agents window showing active grants and live requests](docs/screenshots/agents.png)
+![Agents: three that are stuck and three at work, with what comes next and what was finished today](docs/screenshots/agents.png)
 
 ## Try it on Windows or macOS
 

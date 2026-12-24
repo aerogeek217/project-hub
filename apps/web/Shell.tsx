@@ -1,4 +1,12 @@
-import { ArrowLeft, Command, FileText, FolderKanban, ListChecks, StickyNote } from "lucide-react";
+import {
+  ArrowLeft,
+  Command,
+  FileText,
+  FolderKanban,
+  ListChecks,
+  Search,
+  StickyNote,
+} from "lucide-react";
 import {
   type ReactNode,
   useEffect,
@@ -99,10 +107,12 @@ export type Page =
 export type MenuPage = "inbox" | "agents" | "issues" | "portfolio" | "messages";
 /** The project a page is about, whatever is chosen in the top bar. */
 export const projectOf = (page: Page) => ("of" in page ? page.of : undefined);
+/** The one project a page belongs to or is about, which the top bar names in place of the choice. */
+export const onlyOn = (page: Page) =>
+  page.kind === "project" ? page.id : page.kind === "agents" ? page.projectId : projectOf(page);
 /** The menu entry a page stands under. */
 export function menuOf(page: Page): MenuPage {
-  if (page.kind === "project" || (page.kind === "agents" && page.projectId)) return "portfolio";
-  return page.kind === "issues" && page.of ? "portfolio" : page.kind;
+  return page.kind === "project" || onlyOn(page) ? "portfolio" : page.kind;
 }
 /** Whether it is that entry's own page, and not one that belongs to it. */
 export const isMenuPage = (page: Page) =>
@@ -456,7 +466,7 @@ const detailsShown = 3;
 /** Projects and items listed at most; the list scrolls, so a bare prefix such as "AI-" shows plenty. */
 const itemRowsShown = 30;
 
-/** An item's stage for its palette row, in the project page's words. What isn't planned says so. */
+/** An item's stage for its palette row, in the words the issue panel uses. What isn't planned says so. */
 function paletteStage(p: Project, item: Item) {
   const away = awayWords(item);
   if (away) return away;
@@ -670,7 +680,7 @@ export function Palette({
       onClose={close}
     >
       <label className="palette-input">
-        <Command size={16} />
+        <Search size={16} />
         <input
           role="combobox"
           aria-expanded={rows.length > 0}

@@ -12,7 +12,7 @@
 
 /* The open session: one line of controls, what the owner looks up in a grid, then the work. */
 .project-session>.text-link[data-control=start]{padding:0}
-.session-phase{font-weight:650;color:#155747}
+.session-phase{font-weight:650;color:#14513f}
 .session-phase[data-phase=paused]{color:#17221f}
 .session-controls{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
 .session-goals{margin:8px 0;padding-left:18px;font-size:13.5px;max-width:72ch;overflow-wrap:anywhere}
@@ -43,7 +43,6 @@ dialog.session-start{width:min(860px,94%);max-height:min(720px,calc(100dvh - 20p
 dialog.session-start[open]{display:flex;flex-direction:column;overflow:hidden}
 .session-start-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid #e1e8e3}
 .session-start .session-start-head h2{min-width:0;margin:0;font-size:18px;line-height:1.3;color:#17221f;overflow-wrap:anywhere}
-.session-start-head .soft{display:inline-flex;flex:none;padding:7px}
 dialog.session-start .discussion-form{display:flex;flex-direction:column;gap:0;flex:0 1 auto;min-height:0;max-width:none;margin:0;padding:0;border:0;border-radius:0}
 .session-start-parts{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0 28px;padding:16px 22px}
 .session-start-parts>div{display:grid;gap:14px;align-content:start;min-width:0}
@@ -60,7 +59,7 @@ dialog.session-start h3{margin:0 0 4px;font-size:13px;font-weight:650;color:#324
 .session-length .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0}
 .session-usual{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
 .session-usual button{padding:4px 10px;font-size:13px}
-.session-usual [aria-pressed=true]{background:#e6f2ec;border-color:#6ba38f;color:#155747}
+.session-usual [aria-pressed=true]{background:#e6f2ec;border-color:#6ba38f;color:#14513f}
 .session-start .session-effect{flex:none;padding:10px 22px 0;border-top:1px solid #e1e8e3}
 .session-start .discussion-form>[role=alert]{flex:none;margin:0;padding:8px 22px 0;font-weight:650;color:#17221f}
 dialog.session-start .discussion-form footer{flex:none;margin:0;padding:12px 22px 14px;border:0}
@@ -72,7 +71,7 @@ dialog.session-start .discussion-form footer{flex:none;margin:0;padding:12px 22p
 .session-pick>input{margin-top:4px}
 .session-found{position:absolute;z-index:3;inset:calc(100% + 4px) 0 auto;max-height:300px;overflow:auto;overscroll-behavior:contain;padding:5px;border:1px solid #c3d5cd;border-radius:10px;background:white;box-shadow:0 7px 22px #123b3024}
 .session-found [role=option]{padding:7px 9px;border-radius:6px;cursor:pointer;overflow-wrap:anywhere}
-.session-found :is([role=option]:hover,[aria-selected=true]){background:#e6f2ec;color:#155747}
+.session-found :is([role=option]:hover,[aria-selected=true]){background:#e6f2ec;color:#14513f}
 .session-found small{margin-top:1px}
 .session-found p{padding:7px 9px;color:#4a5a55}
 /* Little height, as at 200% zoom: all of it scrolls but the buttons, and why it can't start stands above them. */

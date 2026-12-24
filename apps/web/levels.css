@@ -1,13 +1,11 @@
 /* How much the owner checks (B63, ADR 0044): the button on a project's page, its dialog and the page in Settings. */
-.checks-button{margin:4px 0 0;padding:4px 10px;font-size:12.5px;text-align:left;overflow-wrap:anywhere}
-.owner-check p{flex-basis:100%;margin:2px 0 0;font-size:12.5px;line-height:1.5;color:#53635e;white-space:normal}
+.checks-button{text-align:left;overflow-wrap:anywhere}
 /* What is between the title and the buttons scrolls, so neither of them ever covers what has the focus. */
 dialog.levels-dialog{width:min(620px,94%);font-size:13.5px;line-height:1.5}
 dialog.levels-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
 .levels-dialog :is(p,h2),.levels-body p{margin:0;white-space:normal;overflow-wrap:anywhere}
 .levels-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 22px 12px;border-bottom:1px solid #e1e8e3}
 .levels-dialog .levels-head h2{min-width:0;font-size:18px;line-height:1.3;color:#17221f}
-.levels-head .soft{display:inline-flex;flex:none;padding:7px}
 .levels-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;color:#22332f}
 .levels-dialog .levels-body{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 22px;transition:opacity .15s}
 /* Closed while a save is out. A quick one never dims it. */
@@ -18,7 +16,7 @@ dialog.levels-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
 .levels-choices legend{padding:0;font-size:13px;font-weight:650;color:#324942}
 .levels-settings .levels-choices legend{margin-bottom:10px}
 .levels-choices label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px;align-items:start;width:auto;padding:0;border:0;background:none;font-size:13.5px;font-weight:400;color:#22332f;cursor:pointer}
-.levels-choices input{width:auto;margin:4px 0 0;padding:0;border:0;accent-color:#155747}
+.levels-choices input{width:auto;margin:4px 0 0;padding:0;border:0;accent-color:#1b6b55}
 .levels-choices b{display:block;font-weight:650;color:#17221f}
 .levels-choices b small{margin-left:4px;font-size:12px;font-weight:400;color:#52625d}
 .levels-lead{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center}

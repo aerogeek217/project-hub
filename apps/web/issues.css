@@ -5,18 +5,15 @@ main:has(>.issues-page){max-width:none;padding:0}
 .issues-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
 .issues-head .crumbs{flex:none}
 .issues-head h1{font-size:20px;font-weight:700;line-height:1.3;letter-spacing:-.2px}
-.issues-head nav{display:flex;gap:2px;padding:3px;border-radius:8px;background:#edf1ee}
-.issues-head nav button{min-height:34px;padding:0 12px;border-radius:6px;font-size:14px;color:#46544d;white-space:nowrap}
-.issues-head nav button:hover{color:#16211d}
-.issues-head nav button[aria-pressed=true]{background:white;color:#16211d;font-weight:500;box-shadow:0 0 0 1px #cbd4ce}
+.issues-top>nav{display:flex;gap:2px;padding:3px;border-radius:8px;background:#edf1ee}
+.issues-top>nav button{min-height:34px;padding:0 12px;border-radius:6px;font-size:14px;color:#46544d;white-space:nowrap}
+.issues-top>nav button:hover{color:#16211d}
+.issues-top>nav button[aria-pressed=true]{background:white;color:#16211d;font-weight:500;box-shadow:0 0 0 1px #cbd4ce}
 .issues-hint{display:flex;align-items:baseline;justify-content:space-between;gap:4px 20px}
 .issues-hint p{min-width:0;margin:0;font-size:14px;color:#55625c;overflow-wrap:anywhere}
 .issues-hint>p:first-child{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .issues-hint .issues-size{flex:none;margin-left:auto}
 .issues-top>[role=status]{margin-left:auto}
-.issues-newer{min-height:28px;padding:0 11px;border:1px solid #9db8ab;border-radius:14px;background:#eef6f1;font-size:13px;font-weight:500;color:#14513f;white-space:nowrap}
-.issues-newer:hover{background:#dfeee5}
-.issues-newer[data-on=false]{visibility:hidden}
 .issues-head .left-out{margin:0}
 .issues-page>[role=alert]{margin:12px 20px 0}
 .move-menu{position:relative;z-index:1;flex:none;margin:-6px -8px -6px 0}
@@ -35,6 +32,7 @@ main:has(>.issues-page){max-width:none;padding:0}
 .issue-filters>input{flex:1 1 136px;width:auto;min-width:136px;max-width:220px}
 .issues-hint>.issue-filters~.issues-size{order:2;margin:-8px 10px 0 0}
 .issue-filters>:is(button,.popup-place,[role=status]){order:3;margin:-8px 10px 0 0}
+.issues-hint>.issue-filters~.agent-switch{order:4;min-height:28px;margin:-8px 0 0}
 .issue-filters :is(select,input):focus{outline:2px solid #329681;outline-offset:1px}
 .issue-filters .text-link{min-height:28px;padding:0;white-space:nowrap}
 .issue-filters>[role=status]:empty{display:none}
@@ -56,13 +54,9 @@ main:has(>.issues-page){max-width:none;padding:0}
 dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:1.5;color:#16211d}
 .sure-dialog p{margin:0;white-space:normal;overflow-wrap:anywhere}
 .sure-dialog div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px}
-.sure-dialog button{min-height:40px;padding:0 16px;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px;font-weight:500}
-.sure-dialog .primary{border-color:#1b6b55;background:#1b6b55;color:white}
-.sure-dialog .primary:hover{background:#14513f}
 .issue-none{margin:0;padding:24px 20px;font-size:14px;color:#55625c}
 .issue-loose{margin:0;padding:12px 20px}
-.issue-more{display:block;min-height:40px;margin:12px 20px;padding:0 16px;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px;font-weight:500}
-.issue-more:hover{border-color:#8fa89c}
+.issue-more{margin:12px 20px}
 .issues-page .pick{min-width:0;text-align:left;overflow-wrap:anywhere;font-size:14px;color:#16211d}
 .issue-sign{display:inline-flex;flex:none;color:#33443d}
 .issue-sign[data-sign=bug]{color:#a03a1c}
@@ -70,6 +64,7 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-sign[data-sign=epic]{color:#6b4fa0}
 .issue-no{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
 .issues-page small[data-tone=wait]{font-weight:600;color:#8a4b00}
+.issues-page small[data-tone=late]{color:#8a2f1d}
 
 .issue-list{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;background:white;font-size:14px;color:#16211d}
 .issue-list :is(th,td){padding:0 12px;border-bottom:1px solid #eaeeeb;text-align:left;vertical-align:middle}
@@ -100,12 +95,12 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issues-page :is(tr,li) .pick:focus-visible:after{outline:3px solid #329681;outline-offset:-3px}
 .issue-state{display:inline-block;max-width:100%;padding:3px 9px;overflow:hidden;border-radius:6px;font-size:13px;font-weight:500;text-overflow:ellipsis;background:#e9eeea;color:#33443d}
 .issue-state[data-stage=Doing]{background:#dfe9f6;color:#1f4f8f}
-.issue-state[data-stage=Review]{background:#fbecd0;color:#7a4300}
+.issue-state[data-stage=Review]{background:#ece6f6;color:#553a85}
 .issue-state[data-stage=Done]{background:#dcebe4;color:#14513f}
-.issue-state[data-stage=away]{background:#f6efdd;color:#6b4e00}
+.issue-state[data-stage=away]{background:#eef1ef;color:#55625c}
 
 .issue-one{display:none}
-.issue-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,1fr);gap:14px;align-items:stretch;padding:16px 20px 48px;overflow-x:auto;font-size:14px;line-height:1.45;color:#16211d}
+.issue-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(176px,1fr);gap:14px;align-items:stretch;padding:16px 20px 48px;overflow-x:auto;font-size:14px;line-height:1.45;color:#16211d}
 .issue-board :is(h2,h3,p,ul){margin:0}
 .issue-column>ul{display:grid;gap:10px;padding:0;list-style:none}
 .issue-column{position:relative;display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px;border-radius:10px;background:#e9eeea}
@@ -138,7 +133,7 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-backlog h2 span:last-child{font-weight:400;color:#55625c}
 .issue-backlog section>:is(p,.groomed,[role=alert]){margin:0;padding:6px 20px}
 .issue-files{display:inline-flex;width:auto;align-items:center;gap:8px;min-height:32px;padding:6px 20px;border:0;background:none;font-size:13px;color:#46544d}
-.issue-files input{width:auto;margin:0;accent-color:#155747}
+.issue-files input{width:auto;margin:0;accent-color:#1b6b55}
 .issue-backlog :is(ol,details:not(.groomed) ul){margin:0;padding:0;list-style:none}
 .issue-backlog :is(ol,details:not(.groomed) ul)>li{position:relative;display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 20px;border-bottom:1px solid #eaeeeb}
 .issue-backlog ol>li{cursor:grab}
@@ -186,6 +181,7 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issues-hint:has(>.issue-filters):after{display:none}
 .issues-hint>.issue-filters~.issues-size{margin:0 10px}
 .issue-filters>:is(button,.popup-place,[role=status]){margin-top:0}
+.issues-hint>.issue-filters~.agent-switch{margin-top:0}
 }
 @media(min-width:900px){
 .issue-list .issue-no>.key{order:1}
@@ -197,7 +193,8 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
    needs no such room (B125, B132, B133). */
 @media(min-width:900px){html:has(.issues-head):not(:has(:is(.topbar,.issues-head,.issue-list thead) :focus)){scroll-padding-top:calc(var(--top) + var(--issues-head,105px) + 45px)}}
 @media(max-width:899px){
-.issues-head{position:static;padding:12px}
+.issues-head{position:relative;top:0;padding:12px}
+.issues-top>[role=status]{position:absolute;right:12px;bottom:-14px;z-index:1}
 /* It goes away with the page here, so it needs the room for the bar when it comes back. */
 .issues-head :is(button,input,select){scroll-margin-top:calc(var(--top) + 12px)}
 .issue-asked,.issue-none,.issue-loose{padding-inline:12px}

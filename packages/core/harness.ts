@@ -211,7 +211,7 @@ export function presence(
   };
 }
 
-/** A linked session as the project page shows it. */
+/** A linked session, as pages show it beside the work it is on. */
 export type SessionHold = {
   id: string;
   name: string;
@@ -284,7 +284,7 @@ export function sessionViews(
 
 /** A working session from a source that cannot report waits counts as quiet after this. */
 export const quietAfterMs = 10 * 60_000;
-/** One row of the Sessions page (ADR 0030): every session, linked or not. */
+/** One row of Other sessions in Agents (ADR 0030): every session, linked or not. */
 export type SessionRow = {
   session: HarnessSession;
   link?: SessionLink;

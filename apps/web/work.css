@@ -2,18 +2,14 @@
 .work{font-size:14px;overflow-wrap:anywhere}
 .work h2{margin:12px 0;font-size:24px;letter-spacing:-.7px}
 .work h3{font-size:14px}
-.work nav{border-bottom:1px solid #dbe5df;padding:4px 0 14px;margin-bottom:16px}
 .workspace-body{padding:0;border:0;min-width:0;margin:0}
 .actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.actions>button,.soft{font-size:13px;font-weight:580;border-radius:8px;padding:9px 12px;background:#e7f1ea;color:#16584a}
-.actions>button:hover,.soft:hover{background:#d7e9df}
 .docs{margin-top:16px;display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:18px}
 .ticket{display:grid;width:100%;text-align:left;gap:6px;background:white;border:1px solid #dce4df;padding:12px;border-radius:10px;box-shadow:0 2px 3px #182a2005;margin-bottom:8px;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
 .ticket:hover,.ticket:is([aria-pressed=true],[aria-current]){border-color:#22755f;background:#f5fcf9}
-.ticket small,.ticket span,.ticket em{font-size:12px}
-.ticket em,.warning{color:#8f4717;font-style:normal;font-weight:570}
-.ticket span{justify-self:start;background:#e3f1ec;color:#235746;padding:4px 7px;border-radius:6px;max-width:100%}
-.text-link{color:#116453;font-weight:620;text-align:left;font-size:13px}
+.ticket small{font-size:12px}
+.warning{color:#8f4717;font-style:normal;font-weight:570}
+.text-link{color:#14513f;font-weight:620;text-align:left;font-size:13px}
 .text-link:hover{text-decoration:underline}
 .work .work-form{margin:0 auto;max-width:720px;padding:0 0 12px}
 .work form,.work label,.work-form>*{min-width:0}
@@ -23,7 +19,7 @@
 .checks{min-width:0;max-height:170px;overflow:auto;border:1px solid #dbe5df;border-radius:9px}
 .checks label{display:flex;align-items:center;padding:5px}
 .checks label[hidden]{display:none}
-.checks input{width:auto;flex:none;accent-color:#155747}
+.checks input{width:auto;flex:none;accent-color:#1b6b55}
 .checks input[type=search]{position:sticky;top:0;z-index:1;width:100%;margin-bottom:4px}
 .work .inspector{border:1px solid #dce5e0;border-radius:12px;padding:16px;margin-top:10px;font-size:13px}
 .inspector h2{font-size:19px}
@@ -34,10 +30,6 @@
 .work .knowledge-search{max-width:360px}
 .docs{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
 .docs .inspector{margin-top:0}
-.work table{border-collapse:collapse;text-align:left;width:100%;font-size:13px}
-.work td,.work th{padding:12px 9px;border-bottom:1px solid #dfe7e2;min-width:95px}
-.work td:first-child{min-width:160px}.work th{background:#eff6f2}
-.work td small{display:block;margin-top:5px}
 .queue{width:min(650px,94vw);padding:20px}
 .queue-title{display:grid;text-align:left;gap:6px;flex:1 1 220px}
 .queue-title:hover b{text-decoration:underline}
@@ -58,7 +50,7 @@
 .draft fieldset{min-width:0;border:0;padding:0;margin:0}
 .draft label{display:grid;gap:5px;min-width:0;width:100%;background:none;padding:0;border:none;border-radius:4px;color:#314941;font-weight:550}
 .draft .source-option{display:flex;margin:9px 0;gap:9px}
-.draft input{width:auto;accent-color:#155747;flex:none}
+.draft input{width:auto;accent-color:#1b6b55;flex:none}
 .draft small{display:block;margin:8px 0}
 .context-preview{padding:12px;background:#f3f7f5;border-radius:10px}
 .context-preview article{background:white;margin-top:8px}
@@ -66,8 +58,6 @@
 .draft .actions{margin-top:10px}
 header .soft{display:flex;align-items:center;gap:6px}
 .dot{display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;flex:none}
-.state:before{display:none}
-.state{max-width:90%;overflow-wrap:anywhere}
 .definition,.studio .definition-add{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #e5ede9}
 .definition small{width:90px;flex:none}
 .definition button{color:#286651;padding:5px}
@@ -79,7 +69,7 @@ header .soft{display:flex;align-items:center;gap:6px}
 .settings :is(.reading>.row>label,.definition button,.definition-add button,.definition svg,.definition-add svg){flex:none}
 .settings .definition input:not([type=color],[type=checkbox]){min-width:0}
 .settings .plan-index button{font-weight:570;padding:14px}
-.settings .plan-index button[aria-pressed=true]{background:#e5f2ec;color:#155747}
+.settings .plan-index button[aria-pressed=true]{background:#e5f2ec;color:#14513f}
 /* Over the dialog's padding below it as well, or what scrolls by would show there. */
 .studio.settings footer{bottom:-24px;margin:18px 0 -24px;padding-bottom:24px}
 @media(max-width:700px){.studio.settings footer{bottom:-16px;margin-bottom:-16px;padding-bottom:16px}}

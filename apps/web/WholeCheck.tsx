@@ -158,7 +158,7 @@ export function useClearOfAnswer(form: RefObject<HTMLElement | null>) {
 /**
  * The owner's check of whole requirements (ADR 0044, B62). `check` is core's,
  * from `checksOf`; with no requests in it, it is **I've checked it** from the
- * project page: all the work is Done and the owner says whether it is met.
+ * project's Details: all the work is Done and the owner says whether it is met.
  * `done` runs once an answer has been given, which waits out its Undo first.
  *
  * It keeps the check it opened with. When the text moves or work comes or goes,

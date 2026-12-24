@@ -161,7 +161,7 @@ export type AreaChoice = {
   /** It is no area any more, but still has a level, which can only be taken away. */
   gone?: true;
 };
-/** The areas the dialog lists, in the order of the map. Two of a name are told apart by their keys. */
+/** The epics the dialog lists, in the order of the list. Two of a name are told apart by their keys. */
 export function areaChoices(p: Project, { areas }: Chosen): AreaChoice[] {
   const { items } = workspace(p);
   const list = [...items.values()].filter((item) => isArea(item) || areas[item.id]);
@@ -204,7 +204,7 @@ export function checksLabel(p: Project, standard: ReviewSetting | undefined, now
   ].filter((one) => !!one);
   return `${levelSays[level]}${except.length ? `, except ${except.join(" and ")}` : ""}`;
 }
-/** The line under an area on the map, when it has a level of its own. */
+/** The line under an epic in the list, when it has a level of its own. */
 export function areaLine(p: Project, area: string) {
   const own = levelsIn(p).areas.get(area);
   return own && levelSays[own.level];

@@ -41,7 +41,7 @@ export function SureDialog({
       </p>
       <div>
         {/* biome-ignore lint/a11y/noAutofocus: a dialog that asks has the focus, on what changes nothing */}
-        <button type="button" autoFocus onClick={() => say(false)}>
+        <button type="button" className="soft" autoFocus onClick={() => say(false)}>
           {no}
         </button>
         <button type="button" className="primary" onClick={() => say(true)}>

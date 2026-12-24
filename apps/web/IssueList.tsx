@@ -37,7 +37,7 @@ const dayNamed = (date: string, today: string) =>
 export function DueNote({ row, today, alone }: { row: IssueRow; today: string; alone: boolean }) {
   const { due } = row.item;
   if (!due || !row.open || row.away) return null;
-  if (overdue(row, today)) return <small data-tone="wait">Was due {dayNamed(due, today)}</small>;
+  if (overdue(row, today)) return <small data-tone="late">Was due {dayNamed(due, today)}</small>;
   return alone && <small>Due {dayNamed(due, today)}</small>;
 }
 /** What a row waits for, what its session asks and when it is due, in a few words. */
@@ -186,7 +186,7 @@ export function IssueList({
       {rows.length > most && (
         <button
           type="button"
-          className="issue-more"
+          className="soft issue-more"
           onClick={() => focusRow(box, more, rows[most]?.id)}
         >
           Show {Math.min(rows.length - most, listStep)} more

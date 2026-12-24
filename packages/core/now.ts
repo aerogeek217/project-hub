@@ -68,7 +68,7 @@ export type NeedRow = {
   about?: string[];
   /** The message it is about, for a discussion (PH-15). */
   message?: { discussion: string; id: string };
-  /** The requirement a Triage row proposes, or proposes to change (B62). A row for many has neither. */
+  /** The requirement a row proposes, or proposes to change (B62). A row for many has neither. */
   requirement?: string;
   /** The requirement a piece to check counts toward, while others are still to come (B62). */
   part?: string;

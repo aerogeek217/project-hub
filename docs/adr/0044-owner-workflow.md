@@ -47,12 +47,10 @@ Agents now do most of the implementation. Work is cheap, and the owner's attenti
 
 ## B58 notes
 
-The simpler shell, on the data that existed then.
+The simpler shell, on the data that existed then. Its pages gave way to those of [ADR 0066](0066-five-pages.md). Two of its rules hold.
 
-- **Agent reviews stay out of Needs you** (owner, 21 December 2026). Work in Review with an agent as reviewer waits on nobody. It reads "In review by …" in plain text.
+- **Agent reviews don't wait for the owner** (owner, 21 December 2026). Work in Review with an agent as reviewer waits on nobody. It reads "In review by …" in plain text.
 - **Amber means that something waits on a person,** and nothing else. Blocked work is red-brown, and "Agents paused" isn't amber.
-- **One count.** Needs you, Moving and Landed are worked out once for the header, Now and the project page, so their numbers always agree.
-- **The old Portfolio page stays** under More, with the other screens for setup, until the owner decides.
 
 ## B59 notes
 
@@ -61,7 +59,7 @@ The two tiers.
 - **What an agent's step is.** A subtask an agent made, under an issue or subtask, that is no suggestion. Hub goes by who wrote its create entry, so an agent can't pass its step off as the owner's work. Being under a step makes nothing a step: what the owner adds there stays theirs. A step the owner moves under an area becomes the owner's. This is worked out from the history and never stored. Issues agents filed before B59 stay the owner's.
 - **An agent's `issue` goes to triage.** Refusing it would lose findings from agents with an old guide, and filing it under the work they hold would be a guess.
 - **`review` closes a step at once.** Nobody waits for it, and its evidence stays as the note.
-- **Show agents' own issues** is one switch for the whole app and is off at every start. Now, Needs you, the backlog, dispatch and the context folder never list steps, whatever it says.
+- **Show agents' own issues** is one switch for the whole app and is off at every start. The Inbox, the backlog, dispatch and the context folder never list steps, whatever it says.
 - **Take over** claims the owner's work and not the steps under it. The agent keeps the steps it has claimed and can add no more.
 - **Creating issues with full access stays allowed** outside Hands-on. Refusing it everywhere can't go together with a project without a level working as before.
 
@@ -95,7 +93,7 @@ And, from building it:
 - **An answer to a question becomes a Decision document,** a short ADR that no agent can edit.
 - **The mark goes with the write that files the work.** A second write could fail and leave the work unmarked without a sign.
 - **An answer to an agent goes by its name,** because its grant may have been renewed by then.
-- **Open questions always show,** also on finished work, or they would never be answered and would use up the limits. A check on held work stays in Needs you wherever no other page shows the hold, so no hold hides a check.
+- **Open questions always show,** also on finished work, or they would never be answered and would use up the limits. A check on held work stays in the Inbox wherever no other page shows the hold, so no hold hides a check.
 - **Electron main holds a closing window** while an answer waits. The page alone can't: Chromium gives it about a second, and an answer was lost that way. A second close goes through, so a stuck page can't trap the owner.
 - **A form is saved on the revision it opened with,** or it would undo an answer given meanwhile.
 - **A Fail always files a bug, and a Pass takes no note.** What the owner wants to add to a Pass is a follow-up.

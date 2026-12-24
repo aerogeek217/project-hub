@@ -38,7 +38,7 @@ import {
   worksWords,
 } from "../../packages/core/picture";
 import { pictureView, seenOf, showsAtOnce } from "../../packages/core/pictureView";
-import { stageText } from "../../packages/core/project";
+import { chipState, stageText } from "../../packages/core/project";
 import { freeIdea, reported } from "../../packages/core/report";
 import { quoted } from "../../packages/core/requests";
 import { facts } from "../../packages/core/rollup";
@@ -47,6 +47,7 @@ import type { TriageRow } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { useBecomingDesk } from "./Becoming";
 import { useKept } from "./DiscussionForm";
+import { focusRow } from "./focusRow";
 import { MoveMenu } from "./MoveMenu";
 import { Named } from "./Said";
 import { Config } from "./Settings";
@@ -83,8 +84,9 @@ type Props = PictureDesk & {
 };
 /** What the owner drags. */
 type Held = { kind: "card"; card: Card } | { kind: "idea"; idea: IdeaCard };
-/** How many rows a list at the end shows at first. */
+/** How many rows a list at the end shows at first, and how many cards a column and the ideas do. */
 const rowsShown = 50;
+const cardsShown = 30;
 const nobody: ReadonlySet<string> = new Set();
 const noLists: ReadonlyMap<string, number> = new Map();
 const endedWords = (n: number) => `Earlier ideas without a project (${n})`;
@@ -103,6 +105,8 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
   const [opened, openLists] = useState(noLists);
   const [told, setTold] = useState(sortedTold);
   const [held, hold] = useState<Held>();
+  /** The card a button on it moved last, which shows wherever it stands now. */
+  const [moved, setMoved] = useState<string>();
   /** The column or the card what is dragged is over. */
   const [over, setOver] = useState<string>();
   const latest = useMemo(() => {
@@ -224,9 +228,28 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
     show: (rows: number) => fold(() => openLists(new Map(lists).set(name, rows))),
   });
 
+  /** The cards of a column that are drawn, with the open one and the one that was moved. */
+  const first = (name: string, cards: readonly Card[]) => {
+    const kept = cards.map((c, i) => (c.id === moved || isOpen(c.project, c.item.id) ? i + 1 : 0));
+    return cards.slice(0, Math.max(lists.get(name) ?? cardsShown, ...kept));
+  };
+  const more = (name: string, all: readonly { id: string }[], drawn: number) =>
+    all.length > drawn && (
+      <button
+        type="button"
+        className="soft issue-more"
+        onClick={() => focusRow(box, () => list(name).show(drawn + cardsShown), all[drawn]?.id)}
+      >
+        Show {Math.min(all.length - drawn, cardsShown)} more
+      </button>
+    );
   const shown = theirs ? [...view.ideas, ...view.theirs] : view.ideas;
+  const ideasShown = lists.get("ideas") ?? cardsShown;
   const theirsLine = theirsWords(view.theirs);
-  const drawn = columnsOf(view.cards, value.lanes);
+  const drawn = columnsOf(view.cards, value.lanes).map((column) => ({
+    ...column,
+    rows: first(`lane:${column.id}`, column.cards),
+  }));
   const size = sizeWords({ cards: view.cards, ideas: shown });
   const itemRow = ({ project, item, key, title }: (typeof view.loose)[number]) => (
     <ItemRow
@@ -245,12 +268,12 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
         )}
         <div className="picture-body">
           <div className="epic-lanes" data-lanes={drawn.length}>
-            {drawn.map(({ id, name, cards }) => (
+            {drawn.map(({ id, name, cards, rows }) => (
               <section key={id} className="epic-lane" aria-label={name} {...onColumn(id)}>
                 <h2>
                   {name} <span>{cards.length}</span>
                 </h2>
-                {cards.map((card) => (
+                {rows.map((card) => (
                   <EpicCard
                     key={card.id}
                     card={card}
@@ -272,12 +295,14 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                     lanes={lanesHere.map((lane) => ({ id: lane, name: laneName(lane) }))}
                     move={(lane) => {
                       show();
+                      setMoved(card.id);
                       void follow(card.id, [".move-menu>button"], () => moveCard(card, lane));
                     }}
                     {...drag({ kind: "card", card })}
                     on={onCard(card)}
                   />
                 ))}
+                {more(`lane:${id}`, cards, rows.length)}
                 {!cards.length && (
                   <p className="epic-none">
                     Nothing here.<span> Drag an epic or an idea in.</span>
@@ -326,7 +351,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
           >
             {shown.length ? (
               <ul className="idea-cards">
-                {shown.map((idea) => (
+                {shown.slice(0, ideasShown).map((idea) => (
                   <li
                     key={idea.id}
                     className="idea-card"
@@ -356,6 +381,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
             ) : (
               <p className="dim">No ideas yet. Write one down, however rough.</p>
             )}
+            {more("ideas", shown, ideasShown)}
           </Ideas>
           <div className="picture-end">
             <End words={overWords} rows={view.over} {...list("over")}>
@@ -545,7 +571,7 @@ function EpicCard({
                   <span className="key">{facts(project).keys.get(one.id)}</span>{" "}
                   <bdi>{one.title}</bdi>
                 </button>
-                <small>{stageText(one, items)}</small>
+                <small data-tone={toneOf(one, items)}>{stageText(one, items)}</small>
               </li>
             ))}
         </ul>
@@ -768,9 +794,10 @@ function Rows<Row extends { id: string }>({
   show: (rows: number) => void;
   children: (row: Row) => ReactNode;
 }) {
+  const list = useRef<HTMLUListElement>(null);
   return (
     <>
-      <ul className="end-rows">
+      <ul className="end-rows" ref={list}>
         {rows.slice(0, shows).map((row) => (
           <li key={row.id} data-row={row.id}>
             {children(row)}
@@ -778,13 +805,20 @@ function Rows<Row extends { id: string }>({
         ))}
       </ul>
       {shows > 0 && rows.length > shows && (
-        <button type="button" className="text-link" onClick={() => show(shows + rowsShown)}>
-          Show more
+        <button
+          type="button"
+          className="soft issue-more"
+          onClick={() => focusRow(list, () => show(shows + rowsShown), rows[shows]?.id)}
+        >
+          Show {Math.min(rows.length - shows, rowsShown)} more
         </button>
       )}
     </>
   );
 }
+/** Amber where it waits for the owner, as in the list and on the board. */
+const toneOf = (...of: Parameters<typeof chipState>) =>
+  chipState(...of) === "waiting" ? "wait" : undefined;
 function ItemRow({
   project,
   item,
@@ -802,6 +836,7 @@ function ItemRow({
   current: boolean;
   open: (p: Project, item: string) => void;
 }) {
+  const { items } = workspace(project);
   return (
     <>
       <button
@@ -814,7 +849,7 @@ function ItemRow({
       >
         <span className="key">{label}</span> <bdi>{title}</bdi>
       </button>
-      <small>{stageText(item, workspace(project).items)}</small>
+      <small data-tone={toneOf(item, items)}>{stageText(item, items)}</small>
       {several && <Whose project={project} />}
     </>
   );
