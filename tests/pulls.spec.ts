@@ -296,7 +296,8 @@ test("a check shows its pull request once read, in two lines, and nothing reads 
   await expect(here).toContainText("“Find items by part of a key”, by octo-builder, checked");
   const status = { type: "status", projectId: "presets", itemIds: [id] };
   // Hub opened on the check by itself and showed what it has. Then the owner picked its row.
-  await expect.poll(() => asked(page)).toEqual([status, status, { ...status, type: "check" }]);
+  const once = [{ ...status, type: "check" }];
+  await expect.poll(() => reads(page)).toEqual(once);
   // After where to get it, before what is folded.
   const top = async (scope: Locator) => (await scope.boundingBox())?.y ?? 0;
   const place = await top(here);
@@ -307,11 +308,12 @@ test("a check shows its pull request once read, in two lines, and nothing reads 
   // Hours later only the age has moved on. There is no timer.
   await page.clock.fastForward(3 * 60 * minute);
   await expect(here).toContainText("checked 3 h ago");
-  expect(await asked(page)).toHaveLength(3);
+  expect(await reads(page)).toEqual(once);
   // An agent's write shows what Hub has, and asks GitHub nothing.
   await page.evaluate(() => (window as unknown as Stub).write());
   await page.clock.runFor(minute);
-  await expect.poll(async () => (await asked(page)).slice(3)).toEqual([status]);
+  await expect.poll(async () => (await asked(page)).at(-1)).toEqual(status);
+  expect(await reads(page)).toEqual(once);
 
   // Refresh keeps the focus and says what came of it.
   const refresh = here.getByRole("button", { name: "Refresh", exact: true });
@@ -335,6 +337,42 @@ test("a check shows its pull request once read, in two lines, and nothing reads 
   await expect(here.getByText("https://github.com/demo/sample/pull/41")).toBeVisible();
   await inert(here);
   await shot(page, "check-more");
+});
+
+test("the sentence by Approve says that an open pull request stays open, as Hub last read it (B139)", async ({
+  page,
+}) => {
+  const { projects } = await check();
+  const open = row(41, { linked: { by: "Builder" }, pull: pull(41, { state: "open" }) });
+  const draft = row(40, { pull: pull(40, { state: "draft" }) });
+  await openDesktop(page, projects, { status: on([open, draft]), check: on([open]) });
+  const next = page.locator(".ip-foot .next-step");
+  const alone = "If you approve, PS-1 is done.";
+  const one = `${alone} Its pull request stays open until someone merges it.`;
+  // Hub opened on it by itself, so what it says is what it had.
+  await expect(next).toHaveText(
+    `${alone} Its 2 pull requests stay open until someone merges them.`,
+  );
+  await openCheck(page);
+  await expect(next).toHaveText(one);
+  await expect(
+    details(page).getByRole("button", { name: "Approve", exact: true }),
+  ).toHaveAccessibleDescription(one);
+  await shot(page, "stays-open");
+  // The issue's panel says it as well, by the same answer.
+  await details(page).getByRole("button", { name: "PS-1", exact: true }).click();
+  const checks = await fold(page, "Questions and checks");
+  await expect(checks.locator(".next-step")).toHaveText(one);
+  await issue(page).getByRole("button", { name: "Close", exact: true }).click();
+  // Once it is merged there is nothing to say of it, and nothing either where Hub may not look.
+  await set(page, { check: on([row(41)], { at: noon + minute }) });
+  const refresh = pulls(details(page)).getByRole("button", { name: "Refresh", exact: true });
+  await refresh.click();
+  await expect(next).toHaveText(alone);
+  await set(page, { status: off({ linked: true }) });
+  await page.evaluate(() => (window as unknown as Stub).write());
+  await page.clock.runFor(minute);
+  await expect(next).toHaveText(alone);
 });
 
 test("checks that did not pass stand out by more than colour, and names stay names (B67)", async ({

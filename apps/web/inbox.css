@@ -195,6 +195,13 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .triage-after .text-link{padding:2px 0;font-size:13px}
 .triage-after p{flex-basis:100%;margin:2px 0 0;color:#22332f}
 .req-spot .text-link,.triage-after p .text-link{display:inline;padding:0;font-size:inherit}
+/* What the owner is looking at, above its title, and what their answer does, beside it (B139). */
+.what-it-is{margin:0;font-size:14px;font-weight:600;line-height:1.45;color:#46544d;overflow-wrap:anywhere}
+.next-step{margin:0;font-size:14px;line-height:1.45;color:#16211d;overflow-wrap:anywhere}
+/* The answer an agent suggests, with who does. */
+.entry-suggested{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;overflow-wrap:anywhere}
+.entry-suggested em{padding:2px 8px;border-radius:6px;background:#dcebe4;font-size:12px;font-style:normal;color:#14513f}
+.entry-why{margin:0;font-size:13px;color:#46544d;overflow-wrap:anywhere}
 .entry-advice{display:grid;gap:10px;padding:12px 14px;border:1px solid #dce5e0;border-radius:10px;background:#fbfcfb}
 .entry-advice .actions{margin:0}
 .entry-near{list-style:none;margin:0;padding:0;display:grid;gap:10px}

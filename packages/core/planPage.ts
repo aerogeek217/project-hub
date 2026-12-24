@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { itemKeys } from "./keys";
-import { levelFor, planOn } from "./levels";
+import { checkComes, levelFor, planOn } from "./levels";
 import { aside, changed, goAheadIn, isPlan, marks, planChoice, takesPlans } from "./plans";
 import { type Author, drawsNothing, listed, quoted, type Request, requests } from "./requests";
 import { isAgentTask, setAside, takenIn, waitsInTriage } from "./tiers";
@@ -153,8 +153,8 @@ export type PlanPane = {
   under?: string;
   /** What else a go-ahead lets the agent start on. */
   also?: string;
-  /** What holds until the owner answers, and what holds after a no. */
-  until: string;
+  /** What happens once the owner approves it, and what once they send it back (B139). */
+  next: string;
   afterNo: string;
 };
 /** What the pane says about a plan that waits. Undefined for any other request. */
@@ -170,8 +170,9 @@ export function planPane(
   const work = nameOf(p, r.on);
   const covers = planCovers(p, r);
   const more = covers.length - namedMost;
-  const bars = stillBars(p, r);
   const asks = levelFor(p, item, items, standard) === "hands-on";
+  // Only a bug that their own check found closes there without another one.
+  const seen = !(item.found && checkComes(p, item, items, standard));
   const wrote = wroteWords(p, item);
   return {
     who: sender(r),
@@ -193,13 +194,10 @@ export function planPane(
           }.`,
         }
       : {}),
-    until: [
-      // Where they check less now nobody waits for them, so nothing may say so.
-      asks
-        ? "No agent starts on this before you've answered."
-        : "You check less here now, so an agent may start without your answer.",
-      ...(bars.length ? [`After that, ${work} still waits until ${listed(bars)}.`] : []),
-    ].join(" "),
+    // Where they check less now nobody waits for them, so nothing may say so.
+    next: asks
+      ? `If you approve, ${canStart(p, r, r.by.agent ?? "an agent")}${seen ? " You check the result before it's done." : ""}`
+      : "You check less here now, so an agent may start without your answer.",
     afterNo: asks
       ? `No agent starts on ${work} until you've approved a new plan.`
       : "You check less here now, so an agent may start all the same.",
@@ -271,13 +269,14 @@ export const planSaid = (p: Project, r: Request, choice: number | undefined) =>
   choice === planChoice.go
     ? `You approved the plan for ${nameOf(p, r.on)}.`
     : `You sent back the plan for ${nameOf(p, r.on)}.`;
-/** The line in the bar once an answer to a plan is saved. It holds at every level. */
-export function planSaved(p: Project, r: Request, choice: number | undefined) {
-  const agent = sender(r);
-  if (choice !== planChoice.go) return `${agent} gets your note.`;
+/** What a go-ahead lets the agent do, and what has to happen first besides that. */
+function canStart(p: Project, r: Request, agent: string) {
   const bars = stillBars(p, r);
   return `${agent} can start on ${nameOf(p, r.on)}${bars.length ? ` once ${listed(bars)}` : ""}.`;
 }
+/** The line in the bar once an answer to a plan is saved. It holds at every level. */
+export const planSaved = (p: Project, r: Request, choice: number | undefined) =>
+  choice === planChoice.go ? canStart(p, r, sender(r)) : `${sender(r)} gets your note.`;
 
 /** What became of a plan, as one sentence. Undefined while it waits, and for any other request. */
 export function planSettled(p: Project, r: Request): string | undefined {

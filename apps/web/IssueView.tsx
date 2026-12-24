@@ -50,6 +50,7 @@ import {
   nameOf,
   waitsForWords,
 } from "../../packages/core/triagePage";
+import { checkNext } from "../../packages/core/whatNext";
 import {
   blockedBy,
   recheck,
@@ -69,7 +70,7 @@ import { ItemTopics } from "./ItemTopics";
 import { Markdown } from "./Markdown";
 import { BugPictures } from "./Pictures";
 import { StartLine } from "./Plans";
-import { Pulls } from "./Pulls";
+import { Pulls, useOpenPulls } from "./Pulls";
 import { Also, DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
 import { useRefreshHold } from "./refreshHold";
 import { Named, Said } from "./Said";
@@ -77,6 +78,7 @@ import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
 import { EntryStanding } from "./Triage";
 import { lasted } from "./time";
+import { NextStep } from "./WhatNext";
 import { Role, roleValue, type Send } from "./WorkForm";
 
 type Props = {
@@ -773,6 +775,9 @@ function Activity({ project, item, now, send }: Props) {
   const [candidate, setCandidate] = useKept(`${id}:candidate`, "");
   const [error, setError] = useState("");
   const live = claimed(item, now);
+  /** An open check is settled with the requests. Here nothing has a verdict yet (B60, B63). */
+  const finished = item.stage === "Review" && !openCheck(project, item);
+  const pulls = useOpenPulls(project, finished ? [id] : []);
   useRefreshHold(!!note || !!candidate);
   async function record(type: "comment" | "progress" | "review" | "return") {
     // A review says what it delivers, so retests can be tied to it (B74).
@@ -798,8 +803,8 @@ function Activity({ project, item, now, send }: Props) {
       );
     }
   }
-  const button = (label: string, act: () => void, needsNote = true) => (
-    <button type="button" disabled={needsNote && !note.trim()} onClick={act}>
+  const button = (label: string, act: () => void) => (
+    <button type="button" disabled={!note.trim()} onClick={act}>
       {label}
     </button>
   );
@@ -825,15 +830,17 @@ function Activity({ project, item, now, send }: Props) {
           />
         </label>
       )}
+      {finished && <NextStep next={checkNext(project, id, [], pulls)} id={`next-${id}`} />}
       <div className="actions">
         {button("Comment", () => void record("comment"))}
         {live && button("Report progress", () => void record("progress"))}
         {live && button("Ready to check", () => void record("review"))}
-        {/* An open check is settled with the requests. Neither of these gives it a verdict (B60, B63). */}
-        {item.stage === "Review" && !openCheck(project, item) && (
+        {finished && (
           <>
             {button("Send back", () => void record("return"))}
-            {button("Approve", () => void accept(), false)}
+            <button type="button" aria-describedby={`next-${id}`} onClick={() => void accept()}>
+              Approve
+            </button>
           </>
         )}
       </div>

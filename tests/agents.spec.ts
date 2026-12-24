@@ -187,6 +187,8 @@ test("one agent's page says what it is, what it works on with its reports, and w
     "ModelOpus 5.6",
     "Coordinated byPlanner",
     "Project Pocket Synth",
+    // As the Inbox says it (W26).
+    "Waiting forA question from Builder.",
   ]);
   await expect(facts.first()).toHaveAttribute("title", "Builder says so itself");
   await expect(pane(page).locator("h3")).toHaveText(["Working on", "Comes next", "Finished today"]);

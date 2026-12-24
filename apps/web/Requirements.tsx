@@ -63,6 +63,7 @@ import { type SendDesk, Sends, type Sent } from "../../packages/core/sends";
 import { takenIn } from "../../packages/core/tiers";
 import { trailOf } from "../../packages/core/trail";
 import { alsoReported, entryBecomes, nameOf, readOfEntry } from "../../packages/core/triagePage";
+import { checkIs, proposalIs, proposalNext } from "../../packages/core/whatNext";
 import { type AnswersApi, useAnswerDesk } from "./Answers";
 import { load, submitWork } from "./catalog";
 import { firstClick } from "./press";
@@ -71,6 +72,7 @@ import { messages } from "./refusals";
 import { Parts, Said } from "./Said";
 import { startOf } from "./Shell";
 import { agoFrom } from "./time";
+import { NextStep, WhatItIs } from "./WhatNext";
 import { WholeCheck } from "./WholeCheck";
 
 /**
@@ -486,7 +488,12 @@ export function RequirementPanel({
   );
   const buttons = {
     accept: () => (
-      <button type="button" className="primary" onClick={firstClick(() => settle("accept"))}>
+      <button
+        type="button"
+        className="primary"
+        aria-describedby="requirement-next"
+        onClick={firstClick(() => settle("accept"))}
+      >
         Accept
       </button>
     ),
@@ -496,6 +503,13 @@ export function RequirementPanel({
     drop: () => button("Drop", () => (proposed ? settle("drop") : state("dropped"))),
     restore: () => button("Bring back", () => state("accepted")),
   };
+  // In the words of the Inbox (B139). A change to one is read there.
+  const whole = request ? s.check : undefined;
+  const is = under
+    ? undefined
+    : proposal && proposed
+      ? proposalIs(project, view, proposal.by)
+      : whole && checkIs(project, whole);
   return (
     <section
       className="work-detail req-panel"
@@ -511,8 +525,15 @@ export function RequirementPanel({
         leaveCheck();
       }}
     >
+      {is && <WhatItIs is={is} id="requirement-is" />}
       <header>
-        <h3 id="requirement" tabIndex={-1} ref={heading} data-initial-focus>
+        <h3
+          id="requirement"
+          tabIndex={-1}
+          ref={heading}
+          aria-describedby={is && "requirement-is"}
+          data-initial-focus
+        >
           <span className="key">{requirementKey(project, view)}</span> <bdi>{record.title}</bdi>
         </h3>
         <button type="button" className="soft" onClick={checks ? leaveCheck : close}>
@@ -520,24 +541,27 @@ export function RequirementPanel({
         </button>
       </header>
       <p className="work-stage">
-        <span data-tone={s.wait ? "wait" : undefined}>{s.text}</span>. {kindLine(record.for)}
+        {!is && (
+          <>
+            <span data-tone={s.wait ? "wait" : undefined}>{s.text}</span>.{" "}
+          </>
+        )}
+        {kindLine(record.for)}
         {epic && (
           <>
             {" "}
             in <bdi>{epic.title}</bdi>
           </>
         )}
-        .
+        {proposal && proposed && `, suggested ${agoFrom(Date.parse(proposal.at), now)}`}.
       </p>
-      {proposal && (
+      {proposal && !proposed && (
         <p className="req-line">
-          <bdi>{proposal.by}</bdi> {proposed ? "suggested this" : "suggested a change to this"}{" "}
+          <bdi>{proposal.by}</bdi> suggested a change to this{" "}
           {agoFrom(Date.parse(proposal.at), now)}.{" "}
-          {!proposed && (
-            <button type="button" className="text-link" onClick={toProposal}>
-              Read the change
-            </button>
-          )}
+          <button type="button" className="text-link" onClick={toProposal}>
+            Read the change
+          </button>
         </p>
       )}
       {said.map((line) => (
@@ -572,6 +596,7 @@ export function RequirementPanel({
           {proposal && proposed && <Reason by={proposal.by} why={proposal.why} />}
           <Asked record={record} met={(n) => criterionMet(view, n)} />
           {proposed && <p className="req-facts">{kindWords[record.for].means}</p>}
+          {proposed && <NextStep next={proposalNext(project, view)} id="requirement-next" />}
           <div className="actions">
             {actions.map((action) => (
               <Fragment key={action}>{buttons[action]()}</Fragment>
@@ -902,6 +927,7 @@ export function RequirementForm({
   /** The text the form is about, as it reads now. */
   const base = view && reading(view, asked);
   const accepts = base?.answers !== undefined;
+  const isNew = accepts && view?.record.state === "proposed";
   const [kept, setKept] = useState<Kept>(() => {
     const old = forms.open(project, form);
     if (old) return old;
@@ -1299,12 +1325,14 @@ export function RequirementForm({
         {asks && <OnlyWording on={draft.same} set={(same) => set({ same })} />}
       </div>
       {error && !isMoved && !saving && <p role="alert">{error}</p>}
+      {isNew && !isMoved && <NextStep next={proposalNext(project, view)} id={`${id}-next`} />}
       <div className="actions">
         {!isMoved && (
           <button
             type="submit"
             className="primary"
             ref={main}
+            aria-describedby={isNew ? `${id}-next` : undefined}
             aria-disabled={saving ? true : undefined}
             onClick={(e) => {
               // The next note's form comes in the same place, unread.

@@ -604,6 +604,9 @@ test("a coordinator's review is only worth a look, and isn't counted (B60)", asy
   }
   for (const name of ["Send back…", "Approve with follow-ups…"])
     await expect(issue(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+  await expect(
+    issue(page).getByRole("button", { name: "Approve", exact: true }),
+  ).toHaveAccessibleDescription("If you approve, SY-1 is done.");
   // Open leads back to it.
   await onItem(page).getByRole("button", { name: "Open the check by an agent" }).click();
   await expect(details(page)).toContainText("Coordinator is checking this.");

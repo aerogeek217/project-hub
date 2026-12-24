@@ -15,6 +15,8 @@ import { agentsFrom, rowsShown, seenOf, showsAtOnce } from "../../packages/core/
 import type { Choice } from "../../packages/core/choice";
 import type { CrewInput } from "../../packages/core/crew";
 import type { SessionRow } from "../../packages/core/harness";
+import { inboxRows } from "../../packages/core/inboxPage";
+import { whatItIs } from "../../packages/core/whatNext";
 import { AgentPane, GonePane, SessionPane } from "./AgentPane";
 import { foldKeys, Overview } from "./AgentsOverview";
 import { useAgentWork } from "./agentWork";
@@ -203,7 +205,15 @@ export function AgentsPage(props: AgentsPageProps) {
     const common = { ...props, chosen, today: crew.today, say, work, openRow };
     if (here === overview) return <Overview {...common} from={value} giving={giving} give={give} />;
     if (!row) return <GonePane {...common} id={here} was={last.current} />;
-    const answer = answerPlace(row, { projects, pending, sessions: sessions ?? nobody });
+    const place = answerPlace(row, { projects, pending, sessions: sessions ?? nobody });
+    const within = {
+      projects: projects.filter((p) => p.id === place?.project),
+      pending: [...pending],
+      sessions: [...(sessions ?? [])],
+    };
+    // The Inbox has it under the same ID, and says there what it is in the same words (B139).
+    const waits = place && inboxRows({ ...within, now }).find(({ id }) => id === place.id);
+    const answer = place && { ...place, is: waits && whatItIs(waits.opens) };
     if (row.session)
       return <SessionPane {...common} row={row} session={row.session} answer={answer} />;
     if (!row.agent) return null;

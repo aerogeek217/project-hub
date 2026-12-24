@@ -20,7 +20,7 @@ export const ofItem = (entry: Entry): entry is ItemEntry => !!entry.work && "ite
 export const whoDid = ({ actor, agent }: Pick<Entry, "actor" | "agent">) =>
   agent ? agentName(agent) : actor === "Migration" ? "Hub" : actor === "Agent" ? "An agent" : "You";
 
-/** What became of a report or an idea, or what an agent would do with it (B64). */
+/** What became of a report or an idea, or what an agent suggests for it (B64). */
 function sorted(entry: ItemEntry, it: string, name: (id: string) => string): string {
   const { item, triage } = entry.work;
   if (sortedByHub(entry)) return `kept ${it} as an idea during an update`;
@@ -29,17 +29,17 @@ function sorted(entry: ItemEntry, it: string, name: (id: string) => string): str
   const to = into ? ` into ${name(into.id)}` : under ? ` under ${name(under)}` : "";
   const as = outcome === "accept" && item.kind === "Epic" ? " as an epic" : "";
   if (advice) {
-    const would =
+    const what =
       outcome &&
       {
-        accept: `accept ${it}${to}`,
-        merge: `merge ${it}${to}`,
-        park: `keep ${it} for later`,
-        drop: `drop ${it}`,
-        back: `sort ${it} again`,
+        accept: `accepting ${it}${to}`,
+        merge: `merging ${it}${to}`,
+        park: `keeping ${it} for later`,
+        drop: `dropping ${it}`,
+        back: `sorting ${it} again`,
       }[outcome];
-    if (left) return `left ${it} to you${would ? ` and would ${would.replace(it, "it")}` : ""}`;
-    return would ? `would ${would}` : `can't tell what to do with ${it}`;
+    if (left) return `left ${it} to you${what ? ` and suggests ${what.replace(it, "it")}` : ""}`;
+    return what ? `suggests ${what}` : `can't tell what to do with ${it}`;
   }
   if (!outcome) return `sorted ${it}`;
   return {
