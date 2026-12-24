@@ -83,7 +83,7 @@ export function SuggestTitle({
               ? said.text
               : words
                 ? `Sends this text${about ? ` and the ${about.of}'s title` : ""} to ${from}.`
-                : `Write what it's about first. ${from} suggests a title for that.`}
+                : `Write something first, and ${from} can suggest a title for it.`}
       </span>
       {taken && (
         <button type="button" className="text-link" onClick={() => take(taken.was)}>

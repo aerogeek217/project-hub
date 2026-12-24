@@ -999,10 +999,13 @@ test("a title is suggested for a bug, and stays the owner's to change or take ba
   ]);
   await start(page);
   const line = form(page).locator(".suggest [role=status]");
-  await expect(suggest).toHaveAccessibleDescription("Sends this text to Claude.");
+  await expect(suggest).toHaveAccessibleDescription(
+    "Write something first, and Claude can suggest a title for it.",
+  );
   await expect(suggest).toHaveAttribute("aria-disabled", "true");
   await suggest.click({ force: true });
   await what(page).fill("It hums.\nOnly at night.");
+  await expect(line).toHaveText("Sends this text to Claude.");
   await box(page, "What should happen instead? (optional)").fill("Quiet.");
   await shots(page, "suggest");
   expect(ai.asked).toEqual([]);
