@@ -5,6 +5,7 @@ import {
   harnessSessionId,
   inert,
 } from "../contracts/harness";
+import { type AntigravityKind, type AntigravityRecord, antigravitySilentMs } from "./antigravity";
 
 /**
  * The built-in session reader (ADR 0035). Pure: maps what Claude Code's session
@@ -14,6 +15,7 @@ import {
  */
 export const claudeSourceId = "claude-code";
 export const codexSourceId = "codex";
+export const antigravitySourceId = "antigravity";
 
 /** A status written a moment before the start is the same moment. */
 const slackMs = 1000;
@@ -248,6 +250,64 @@ export function codexSession(input: {
       ? { lastWriteAt: written }
       : {}),
     stale: false,
+  };
+}
+
+/**
+ * The conversations Antigravity's hooks told Hub of (ADR 0073), each named for its folder, since a
+ * hook gives no title. It works from its start or a call of the model until it stops. Never "needs
+ * you": no hook says that. `named` gives an ID the name its connection to Hub speaks for.
+ */
+export function antigravitySessions(
+  records: readonly AntigravityRecord[],
+  now: number,
+  named: (id: string) => string = (id) => id,
+): HarnessSession[] {
+  const byId = new Map<string, Partial<Record<AntigravityKind, AntigravityRecord>>>();
+  for (const record of records) {
+    if (plausible(record.at, now) === null) continue;
+    byId.set(record.id, { ...byId.get(record.id), [record.kind]: record });
+  }
+  return [...byId].flatMap(([conversation, { start, turn, stop, helper }]) => {
+    const id = idOf(antigravitySourceId, named(conversation));
+    const own = [start, turn, stop].flatMap((r) => r ?? []).sort((a, b) => b.at - a.at);
+    const newest = own[0];
+    if (!id || !newest) return [];
+    const last = Math.max(newest.at, helper?.at ?? 0);
+    const working = newest !== stop;
+    const silent = working && now - last > antigravitySilentMs;
+    const cwd = own.find((r) => r.cwd)?.cwd ?? null;
+    const model = inert(own.find((r) => r.model)?.model ?? "", 60);
+    const startedAt = start?.at ?? null;
+    return [
+      {
+        ...{ id, source: antigravitySourceId },
+        name: inert(basename(cwd), 120) || "Antigravity",
+        ...(model ? { model } : {}),
+        cwd,
+        status: silent ? "unknown" : working ? "working" : "idle",
+        startedAt,
+        statusSince: silent ? null : since(plausible(newest.since, now) ?? newest.at, startedAt),
+        lastWriteAt: last,
+        stale: false,
+      } satisfies HarnessSession,
+    ];
+  });
+}
+
+/** What Hub can say of Antigravity, and what it can't see there. */
+export function antigravitySource(heard: boolean): HarnessSource {
+  return {
+    ...{ id: antigravitySourceId, label: "Antigravity", local: true, reportsWaits: false },
+    state: heard ? "ok" : "not heard",
+    detail: heard
+      ? "Antigravity tells Hub about its sessions."
+      : "Hub has heard nothing from Antigravity in the last day.",
+    capabilities: {
+      status: { level: "yes" },
+      needsYou: { level: "no", reason: "Antigravity doesn't tell Hub when it waits for you" },
+      quietFor: { level: "yes" },
+    },
   };
 }
 

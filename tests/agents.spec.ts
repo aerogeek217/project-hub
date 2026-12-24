@@ -617,7 +617,7 @@ test("a program's session that no agent covers is a row of its own (H27)", async
   await expect(inboxTitle(page)).toHaveText("Sketch");
   await press(page, "Back");
   await pane(page).getByRole("button", { name: "See all sessions" }).click();
-  await expect(view(page)).toHaveAccessibleName("Claude Code and Codex sessions");
+  await expect(view(page)).toHaveAccessibleName("Agent sessions");
   await press(page, "Back");
   await expect(title(page)).toHaveText("Sketch");
 });
@@ -1071,11 +1071,7 @@ test("what is set up for agents opens from here and from Settings, with Back (H2
 }) => {
   await openAgents(page);
   const settings = pane(page).getByRole("navigation", { name: "Settings for agents" });
-  for (const name of [
-    "Agent access",
-    "Claude Code and Codex sessions",
-    "Where sessions come from",
-  ]) {
+  for (const name of ["Agent access", "Agent sessions", "Where sessions come from"]) {
     await settings.getByRole("button", { name }).click();
     await expect(view(page)).toHaveAccessibleName(name);
     await expect(entry(page, "Agents")).toHaveAttribute("aria-current", /page|true/);

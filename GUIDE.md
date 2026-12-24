@@ -15,7 +15,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 | Change an issue, put it on hold, or say which files it changes | [Working on issues](#working-on-issues) |
 | Set time aside, or leave agents working for hours | [Work sessions](#work-sessions) |
 | Talk with agents, read or write notes | [Messages](#messages), [Docs and notes](#docs-and-notes) |
-| Connect an agent, or see what agents are doing | [Connecting an agent](#connecting-an-agent), [What your agents are doing](#what-your-agents-are-doing), [Claude Code and Codex sessions](#claude-code-and-codex-sessions) |
+| Connect an agent, or see what agents are doing | [Connecting an agent](#connecting-an-agent), [What your agents are doing](#what-your-agents-are-doing), [Agent sessions](#agent-sessions) |
 | Let agents take one issue after another | [Running work with agents](#running-work-with-agents) |
 | Link, move or find folders, or use GitHub | [Link folders](#link-folders-and-repositories), [Move a folder](#move-a-project-folder), [Find projects](#find-projects-on-this-computer), [GitHub](#git-and-github) |
 | Change statuses, priorities and stages | [Settings](#settings) |
@@ -321,7 +321,17 @@ Choose **Docs** in a project's **Details**.
 2. Choose what it may do. **Full access while Hub is open** covers every project, so give it only to an agent you trust. **Read issues and messages for 1 hour** and **Change issues and write messages for 1 hour** cover one project.
 3. Choose **Give access…** and confirm in the window that opens. Hub copies a private access key. Give it to the agent as described in [Client setup](CLIENTS.md).
 
-**For the Claude or Codex desktop apps** choose **Full access that stays connected, for desktop apps** instead. After you confirm, open **Set up** under the app, choose **Copy setup**, paste that into the app's config and restart the app. It then connects whenever Hub is open, until you choose **Take away**. See [the steps](CLIENTS.md#desktop-apps-remembered-access).
+**For the desktop apps of Claude and Codex, and for Antigravity,** choose **Full access that stays connected, for desktop apps** instead. After you confirm, open **Set up** under the app, choose **Copy setup**, paste that into the app's config and restart the app. It then connects whenever Hub is open, until you choose **Take away**. See [the steps](CLIENTS.md#desktop-apps-remembered-access).
+
+**For Google's Antigravity** the steps are these. They follow Google's documentation, and nobody has tried them in Antigravity itself yet.
+
+1. In Hub, open **Settings → Agent access**, enter a name such as `Antigravity`, choose **Full access that stays connected, for desktop apps**, then **Give access…**, and confirm.
+2. Under the new name open **Set up**, choose **Antigravity** and then **Copy setup**.
+3. In Antigravity, open **Plugins → Installed → MCP Servers** and choose **Copy Config File Path**. That is the file to open, in any text editor. It's `.gemini/config/mcp_config.json` in your home folder, on a Mac and on Windows. If it isn't there, make it.
+4. If the file is empty, paste and save. If it already lists other servers, add only the `project-hub` part, inside `mcpServers`.
+5. Restart Antigravity. When an agent uses Hub for the first time, Antigravity asks you. Allow Hub's tools, or you will be asked each time.
+
+To remove it, choose **Take away** in Hub and delete the `project-hub` part from that file.
 
 - An agent with full access can read and change all your projects, notes and settings. Some decisions stay with you: no agent can answer a question for you, approve a plan or change how much you check. Hub also asks you before it moves a folder, starts a program or sends a paid request. Its maker may see what it reads.
 - **Agent access** shows what is running and the last 100 requests. **Take away** ends one, and **Take access away from all** ends every one, also those that stay connected. Closing Hub ends all but these. What an agent changed stays.
@@ -370,13 +380,21 @@ You can let agents work through your list one issue after another, with one chec
 
 The two settings and the list of runs belong to this computer. They aren't in backups.
 
-## Claude Code and Codex sessions
+## Agent sessions
 
-**See their sessions.** Open **Settings → Claude Code and Codex sessions** and choose **Turn on**. Hub then reads Claude Code's and Codex's own files on this computer, in `~/.claude` and `~/.codex` unless you moved them. Nothing needs installing. Claude Code says when a session needs you. Codex doesn't, so Hub shows how long it has been quiet. Hub can't start, stop or answer a session.
+**See what runs in Claude Code and Codex.** Open **Settings → Agent sessions** and choose **Turn on**. Hub then reads Claude Code's and Codex's own files on this computer, in `~/.claude` and `~/.codex` unless you moved them. Nothing needs installing. Claude Code says when a session needs you. Codex doesn't, so Hub shows how long it has been quiet. Hub can't start, stop or answer a session.
 
 - A session belongs to the issue whose number is in its branch name, which **Copy branch name** gives you, and otherwise to the project whose linked folder it runs in. Choose a session to link it yourself, remove the link, or **Create project…** from it.
 - A session that needs you is in the Inbox, and the list and the board say so on its issue. Others show on the issue. The page in Settings lists them all.
 - For other programs and other computers, run Agent Lookout too. Under **Settings → Where sessions come from** tick **Show sessions from Agent Lookout** and keep port 4777 or enter its port.
+
+**See what runs in Antigravity.** Antigravity has to tell Hub itself, so there is one step more.
+
+1. Under **Settings → Where sessions come from** tick **Show sessions from Antigravity**, then choose **Copy the lines**.
+2. Open the file that Hub names there, `.gemini/config/hooks.json` in your home folder. If it isn't there, make it. Paste the lines and save. If it has other hooks, keep them and add only the `project-hub` part.
+3. Restart Antigravity. Once an agent works there, Hub says **Antigravity tells Hub about its sessions**.
+
+Hub then shows each session with its folder and its model, and how long it has been quiet. It can't see a session's title in Antigravity, or when it waits for you, so look there yourself. After an hour without a sign, Hub says that it doesn't know. To stop, untick the box and delete the `project-hub` part from that file. If you move Hub to another folder, copy the lines again. Nobody has tried this in Antigravity itself yet.
 
 **Answer Claude Code's permission requests from Hub.** Under **Settings → Where sessions come from**, tick **Answer Claude Code's permission requests in the Inbox** and run the two commands it shows once in a terminal. While Hub is open, each request then also waits in the Inbox, where you can **Allow** or **Deny** it. The first answer counts, here or in Claude Code, and after nine minutes Hub lets it go. To stop, untick the box and run the commands under **Remove the plugin**. Install it again if you move Hub to another folder.
 

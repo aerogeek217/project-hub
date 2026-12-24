@@ -329,7 +329,7 @@ export function Settings({
                   className="ticket"
                   onClick={() => leave(() => open("sessions"))}
                 >
-                  Claude Code and Codex sessions
+                  Agent sessions
                 </button>
                 <button
                   type="button"

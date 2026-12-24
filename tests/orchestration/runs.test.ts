@@ -193,17 +193,17 @@ const paths = {
 test("a setup for a whole app is as it was, and others keep that name to one place (B119)", () => {
   for (const { id } of connectHosts) {
     expect(connectSetup(id, paths)).toBe(connectSetup(id, paths, "app"));
-    expect(connectWhere(id, "app")).toMatch(/, then restart (the app|Claude Code)/);
+    expect(connectWhere(id, "app")).toMatch(/, then restart (the app|Claude Code|Antigravity)/);
   }
   expect(connectSetup("claude-code", paths)).toContain("--scope user project-hub");
   const folder = connectSetup("claude-code", paths, "folder");
   expect(folder).toBe(connectSetup("claude-code", paths).replace("--scope user", "--scope local"));
   expect(connectSetup("codex", paths, "folder")).toBe(connectSetup("codex", paths));
   expect(connectWhere("codex", "folder")).toContain(".codex/config.toml in the folder");
-  // The desktop app's chats have no folder and no single run.
+  // The desktop app's chats have no folder and no single run, and Antigravity names no way to one run.
   expect(connectReaches.map(({ id }) => hostsFor(id).map((h) => h.id))).toEqual([
-    ["claude", "codex", "claude-code"],
-    ["codex", "claude-code"],
+    ["claude", "codex", "claude-code", "antigravity"],
+    ["codex", "claude-code", "antigravity"],
     ["codex", "claude-code"],
   ]);
 });

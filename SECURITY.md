@@ -17,7 +17,7 @@ Read this first part, then the sections your change concerns:
 | [Offline inference](#offline-inference), [Planning](#planning) | Drafts and the planning journal |
 | [Discovery and repositories](#discovery-and-repositories), [Pull requests](#pull-requests), [Collection utilities](#optional-collection-utilities), [Stored credentials](#stored-provider-credentials) | Scans, GitHub, AI providers and keys |
 | [Working with a runner](#working-with-a-runner) | Letting a program start agents, grooming, and Hub without its window |
-| [Harness sessions](#harness-sessions) | Reading and answering Claude Code and Codex, and the context folder |
+| [Harness sessions](#harness-sessions) | Sessions of Claude Code, Codex and Antigravity, answering Claude Code, and the context folder |
 | [Links from a chat](#links-from-a-chat) | The one address Hub listens on, who can reach it and what they can do |
 | [Project moves](#user-approved-project-moves) | Moving folders between disks |
 
@@ -744,6 +744,15 @@ Hub shows the pull requests of a check or an issue with their state and checks (
 
 - Reading starts only after the owner answers a one-time notice that names the folders. While it is on and a window is open, main reads every five seconds: the entries in `<claude home>/sessions`, and in the Codex home the names of locks, the index of names and the first and last lines of recent session files. For the branch it reads up to 4 KiB of `HEAD` in the session's folder or its worktree.
 - It opens only regular files, limits every read and the number of files, runs no program, and never opens Claude Code's `.key` files or Codex's locks. It takes only metadata and turn lines, and doesn't parse or keep prompts, replies or tool output. Sessions stay in memory. Any program of the user that can write those folders can show misleading ones.
+
+**Antigravity's hooks** (ADR 0073) are off by default. Hub reads no file of Antigravity's and writes none.
+
+- The owner ticks a box, and pastes lines that Hub shows into `hooks.json`. They run `hook.cjs antigravity <folder>` with Hub's own runtime when a session starts, before each call of the model, and when it stops. There is no hook on a tool.
+- **What it writes** is one small file for each conversation and kind of sign, readable by the owner only, in the folder `antigravity` of the profile: the conversation's ID, the folder, the model, and times. It never writes a prompt, a tool's arguments, an error or the transcript's place. At most 200 files stay, for a day. Older ones go when Hub reads them or when a session starts.
+- **What it answers** is always `{}`, which Antigravity's documentation gives as the answer that changes nothing. It prints nothing else, ends well whatever goes wrong, and takes two seconds at most. So it can't block, allow or change anything there, and at worst it costs a moment before each call of the model.
+- **Its input is untrusted.** Over 4 MiB, broken or of another shape, it writes nothing. The ID becomes a hash in the file's name. A relative path, one with `..` or a control character, and a network path are dropped. Hub checks each file again when it reads it, at most 8 KiB, follows no link, and shows what is in it as text.
+- **Turning it off** removes that folder, and the hook never makes it. So lines that stay in `hooks.json` do nothing. Any program of the user can write there and show a misleading session, which grants nothing and is never answered.
+- None of it is in the catalog, backups, exports or logs. It wasn't tried with an installed Antigravity.
 
 **Answering Claude Code's permission requests** (ADR 0036) is off by default and the one way Hub acts on a session.
 

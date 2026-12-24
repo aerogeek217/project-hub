@@ -146,7 +146,7 @@ export function Overview({
           {(
             [
               ["access", "Agent access"],
-              ["sessions", "Claude Code and Codex sessions"],
+              ["sessions", "Agent sessions"],
               ["sources", "Where sessions come from"],
             ] as const
           ).map(([view, words]) => (

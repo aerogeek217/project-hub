@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { AnsweringState } from "../../packages/contracts/approvals";
@@ -12,14 +20,28 @@ import {
   harnessPort,
   harnessRequest,
 } from "../../packages/contracts/harness";
+import { antigravityHooks, antigravityHooksFile, isWindows } from "../../packages/core/connect";
 import { pruneLinks, readHealth, readSnapshot } from "../../packages/core/harness";
-import { mergeSources } from "../../packages/core/localSessions";
+import {
+  antigravitySessions,
+  antigravitySource,
+  mergeSources,
+} from "../../packages/core/localSessions";
+import { readEvents } from "../../packages/platform/antigravity";
 import { getJson, HarnessUnavailable } from "../../packages/platform/harness";
-import type { LocalRead, LocalReader } from "../../packages/platform/localSessions";
+import {
+  type LocalRead,
+  type LocalReader,
+  withBranches,
+} from "../../packages/platform/localSessions";
+import { sessionName } from "../../packages/platform/sessionName";
 
 const settings = z.strictObject({ enabled: z.boolean(), port: harnessPort });
 type Settings = z.infer<typeof settings>;
-/** This computer's reader (ADR 0035); a missing file means the notice is unanswered. */
+/**
+ * This computer's reader (ADR 0035), where a missing file means the notice is unanswered, and
+ * Antigravity's hooks (ADR 0073).
+ */
 const localSettings = z.strictObject({ enabled: z.boolean() });
 
 function read<T>(file: string, schema: z.ZodType<T>, fallback: T): T {
@@ -48,6 +70,8 @@ export type HarnessOptions = {
   local?: LocalReader;
   /** Answering Claude Code permission requests (ADR 0036). */
   answering?: { state(): AnsweringState; set(on: boolean): Promise<AnsweringState> };
+  /** Hub's runtime and the script that Antigravity's hooks run (ADR 0073). */
+  antigravity?: { runtime: string; script: string };
 };
 
 /**
@@ -66,6 +90,22 @@ export function harnessSource(o: HarnessOptions) {
   let local = { enabled: !!saved?.enabled, decided: saved !== null };
   let localSnap: LocalRead & { checkedAt?: number } = { sources: [], sessions: [] };
   let localRun = 0;
+  const heardFile = join(o.profile, "antigravity-v1.json");
+  const heardDir = join(o.profile, "antigravity");
+  const heardWanted = !o.readOnly && !!o.antigravity;
+  let hears = heardWanted && read(heardFile, localSettings, { enabled: false }).enabled;
+  let heardSnap: LocalRead = { sources: [], sessions: [] };
+  /** The hooks write only while the folder is there. */
+  function keepFolder(on: boolean) {
+    if (on) mkdirSync(heardDir, { recursive: true, mode: 0o700 });
+    else if (heardWanted && lstatSync(heardDir, { throwIfNoEntry: false }))
+      rmSync(heardDir, { recursive: true, force: true, maxRetries: 3 });
+  }
+  try {
+    keepFolder(hears);
+  } catch {
+    // The hooks write nothing then, and the page says that Hub has heard nothing.
+  }
   let config: Settings = o.readOnly
     ? { enabled: false, port: defaultHarnessPort }
     : read(settingsFile, settings, { enabled: false, port: defaultHarnessPort });
@@ -81,7 +121,11 @@ export function harnessSource(o: HarnessOptions) {
   let polling: Promise<void> | null = null;
 
   const state = (): HarnessState => {
-    const merged = mergeSources(localSnap, snapshot);
+    const own = {
+      sources: [...localSnap.sources, ...heardSnap.sources],
+      sessions: [...localSnap.sessions, ...heardSnap.sessions],
+    };
+    const merged = mergeSources(own, snapshot);
     return {
       enabled: config.enabled,
       port: config.port,
@@ -97,9 +141,18 @@ export function harnessSource(o: HarnessOptions) {
         folders,
       },
       ...(o.answering ? { answering: o.answering.state() } : {}),
+      ...(o.antigravity
+        ? {
+            antigravity: {
+              enabled: hears,
+              file: antigravityHooksFile(isWindows(o.antigravity.runtime)),
+              hooks: antigravityHooks({ ...o.antigravity, dir: heardDir }),
+            },
+          }
+        : {}),
     };
   };
-  const live = () => config.enabled || local.enabled;
+  const live = () => config.enabled || local.enabled || hears;
 
   async function pollLocal() {
     if (!local.enabled || !o.local) return true;
@@ -114,8 +167,16 @@ export function harnessSource(o: HarnessOptions) {
     }
   }
 
+  async function pollHeard() {
+    if (!hears) return;
+    const records = await readEvents(heardDir, now());
+    const sessions = await withBranches(antigravitySessions(records, now(), sessionName));
+    // It may have been turned off meanwhile.
+    if (hears) heardSnap = { sources: [antigravitySource(records.length > 0)], sessions };
+  }
+
   async function poll() {
-    const [ok] = await Promise.all([pollLocal(), pollLookout()]);
+    const [ok] = await Promise.all([pollLocal(), pollLookout(), pollHeard()]);
     // Links are forgotten only when every source that is on answered in full.
     const complete = ok && (!config.enabled || snapshot.state === "ok");
     if (complete && live()) {
@@ -183,6 +244,17 @@ export function harnessSource(o: HarnessOptions) {
         await o.answering.set(cmd.enabled);
         return state();
       }
+      if (cmd.type === "antigravity") {
+        if (!o.antigravity) throw Error("Unavailable");
+        keepFolder(cmd.enabled);
+        write(heardFile, { enabled: cmd.enabled });
+        hears = cmd.enabled;
+        heardSnap = { sources: [], sessions: [] };
+        polling = null;
+        schedule();
+        if (hears) await tick();
+        return state();
+      }
       if (cmd.type === "local") {
         if (!o.local) throw Error("Unavailable");
         local = { enabled: cmd.enabled, decided: true };
@@ -203,7 +275,7 @@ export function harnessSource(o: HarnessOptions) {
         schedule();
         return state();
       }
-      if (!snapshot.sessions.some((s) => s.id === cmd.sessionId)) throw Error("Unknown session");
+      if (!state().sessions.some((s) => s.id === cmd.sessionId)) throw Error("Unknown session");
       if (cmd.link && !o.valid(cmd.link)) throw Error("Unknown project");
       const nextLinks = { ...links };
       if (cmd.link) nextLinks[cmd.sessionId] = cmd.link;

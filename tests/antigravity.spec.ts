@@ -1,0 +1,218 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+import { runnerImport } from "vite";
+import { agent, at, openAgent, openAgents, pane, title } from "./fixtures/agents";
+import { agentsPage, goTo, view } from "./fixtures/nav";
+
+/*
+ * Antigravity beside Claude Code and Codex (B147, H29, H32, ADR 0073), on the desk that Hub has for
+ * sessions, with a made-up folder and what the hooks would tell. No Antigravity takes part.
+ */
+const sizes = [
+  { width: 1280, height: 860 },
+  { width: 390, height: 844 },
+];
+const app = "/Applications/Project Hub.app/Contents";
+const minute = 60_000;
+const profiles: string[] = [];
+test.afterEach(() => {
+  for (const profile of profiles.splice(0)) rmSync(profile, { recursive: true, force: true });
+});
+
+async function load<T>(path: string) {
+  const file = join(import.meta.dirname, "..", path);
+  return (await runnerImport<T>(file, { configFile: false, logLevel: "error" })).module;
+}
+/** The desk itself, on a folder of its own. */
+async function desk() {
+  const { harnessSource } =
+    await load<typeof import("../apps/desktop/harness")>("apps/desktop/harness.ts");
+  const { noteEvent } = await load<typeof import("../packages/platform/antigravity")>(
+    "packages/platform/antigravity.ts",
+  );
+  const profile = mkdtempSync(join(tmpdir(), "hub-antigravity-page-"));
+  profiles.push(profile);
+  const source = harnessSource({
+    ...{ profile, platform: "linux", valid: () => true, now: () => at.getTime() },
+    local: {
+      folders: { claude: "/home/owner/.claude", codex: "/home/owner/.codex" },
+      read: async () => ({ sources: [], sessions: [] }),
+    },
+    antigravity: { runtime: `${app}/MacOS/Project Hub`, script: `${app}/Resources/hook.cjs` },
+  });
+  /** What Antigravity would call the hook with, `ago` minutes before now. */
+  const tell = (hookEventName: string, folder: string, ago: number) =>
+    noteEvent(
+      JSON.stringify({
+        ...{ hookEventName, conversationId: `conversation-of-${folder}`, modelName: "a-model" },
+        ...{ cwd: `/work/${folder}`, workspacePaths: [`/work/${folder}`], lastUserInput: "SECRET" },
+      }),
+      join(profile, "antigravity"),
+      at.getTime() - ago * minute,
+    );
+  return { source, tell };
+}
+const wide = (page: Page) =>
+  page.evaluate(() =>
+    [document.documentElement, ...document.querySelectorAll(".ip-scroll,.ip-rows,.page")]
+      .filter((e) => e.scrollWidth > e.clientWidth + 1)
+      .map((e) => e.className || "page"),
+  );
+const shot = (page: Page, name: string) =>
+  page.screenshot({
+    path: `test-results/antigravity-${name}-${page.viewportSize()?.width}.png`,
+    fullPage: true,
+  });
+
+for (const size of sizes) {
+  test(`its sessions are turned on, seen and forgotten again at ${size.width} (B147, H29)`, async ({
+    page,
+  }) => {
+    const { source, tell } = await desk();
+    await openAgents(page, {
+      size,
+      before: ({ desktop }) => {
+        Object.assign(desktop, { harness: (cmd: unknown) => source.request(cmd) });
+      },
+    });
+    await agentsPage(page, "Agent sessions");
+    await expect(view(page)).toContainText("To see sessions in Antigravity too");
+    await shot(page, "off");
+    await view(page).getByRole("button", { name: "Choose where sessions come from" }).click();
+    const part = view(page).getByRole("region", { name: "Antigravity" });
+    const box = part.getByRole("checkbox", { name: "Show sessions from Antigravity" });
+    await expect(box).not.toBeChecked();
+    await expect(part.locator("pre")).toHaveCount(0);
+    await box.focus();
+    await page.keyboard.press("Space");
+    await expect(box).toBeChecked();
+    await expect(part.getByRole("status")).toHaveText(
+      "Now add the lines below to Antigravity's settings.",
+    );
+    await expect(part).toContainText("Hub has heard nothing from Antigravity in the last day.");
+    await expect(part).toContainText("~/.gemini/config/hooks.json");
+    await expect(part).toContainText("Nobody has tried them in Antigravity itself yet.");
+    await expect(part).toContainText(
+      "Hub can't see a session's title in Antigravity, or when it waits for you.",
+    );
+    const lines = part.getByRole("figure", { name: "Lines for Antigravity's settings" });
+    await expect(lines).toContainText('"PreInvocation"');
+    await part.getByRole("button", { name: "Copy the lines" }).click();
+    await expect(part.getByRole("status")).toHaveText(
+      "The lines are copied. There's nothing secret in them.",
+    );
+    expect(await wide(page)).toEqual([]);
+    await part.scrollIntoViewIfNeeded();
+    await shot(page, "sources");
+
+    await tell("SessionStart", "tide-table", 40);
+    await tell("PreInvocation", "tide-table", 30);
+    await tell("Stop", "tide-table", 25);
+    await tell("SessionStart", "star-map", 20);
+    await tell("PreInvocation", "star-map", 14);
+    await view(page).getByRole("button", { name: "Read now" }).click();
+    await expect(part).toContainText("Antigravity tells Hub about its sessions.");
+    const seen = view(page).getByRole("table", { name: "What Hub can see of each program" });
+    await expect(seen.getByRole("row", { name: /^Antigravity/ })).toContainText(
+      "Antigravity doesn't tell Hub when it waits for you",
+    );
+    expect(await wide(page)).toEqual([]);
+
+    // Its sessions, by folder, with the model and without a guess at what they wait for.
+    await view(page).getByRole("button", { name: "Back", exact: true }).click();
+    const quiet = view(page).getByRole("region", { name: "Quiet for 10 minutes or more" });
+    await expect(quiet).toContainText("star-map");
+    await expect(quiet).toContainText("Working, quiet for 14 min");
+    const table = view(page).getByRole("table", { name: "All sessions" });
+    await expect(table.getByRole("row", { name: /tide-table/ })).toContainText(
+      "Idle, quiet for 25 min",
+    );
+    await expect(view(page)).not.toContainText("SECRET");
+    await table.getByRole("button", { name: "star-map" }).click();
+    const details = view(page).getByRole("complementary", { name: "Session details" });
+    await expect(details).toContainText("ProgramAntigravityModela-model");
+    await expect(details).toContainText("Folder/work/star-map");
+    expect(await wide(page)).toEqual([]);
+    await shot(page, "sessions");
+    await details.getByRole("combobox", { name: "Link star-map" }).selectOption("Macro Pad");
+    await expect(details).toContainText("Yes, because you linked it");
+
+    // On Agents the one that works has a row. No agent's calls named that conversation.
+    await goTo(page, "Agents");
+    await expect(agent(page, "star-map")).toContainText("a-model session in Antigravity");
+    await expect(agent(page, "tide-table")).toHaveCount(0);
+    if (size.width > 900) await openAgent(page, "star-map");
+    else await agent(page, "star-map").click();
+    await expect(title(page)).toHaveText("star-map");
+    await expect(pane(page)).toContainText("Antigravity doesn't tell Hub when it waits for you.");
+    await expect(pane(page).locator(".agents-facts")).toContainText("Modela-model");
+    expect(await wide(page)).toEqual([]);
+    await shot(page, "agent");
+
+    await agentsPage(page, "Where sessions come from");
+    await shot(page, "heard");
+    // The tick follows what Hub did, not the click.
+    await box.click();
+    await expect(box).not.toBeChecked();
+    await expect(part.getByRole("status")).toHaveText(
+      "Hub has forgotten Antigravity's sessions and hears of no more.",
+    );
+    await expect(part.locator("pre")).toHaveCount(0);
+    await goTo(page, "Agents");
+    await expect(agent(page, "star-map")).toHaveCount(0);
+  });
+
+  test(`its agents get a setup of their own at ${size.width} (B147, H32, A04)`, async ({
+    page,
+  }) => {
+    const calls: unknown[] = [];
+    await openAgents(page, {
+      size,
+      before: (hub) => {
+        const { access } = hub.desktop;
+        const grant = {
+          ...{ id: "11111111-2222-4333-8444-555555555555", name: "Gravity", started: 0 },
+          grantFile: "/Users/owner/Library/Application Support/Project Hub/agents/gravity.grant",
+        };
+        Object.assign(hub.desktop, {
+          access: (cmd: { type: string }) => {
+            if (cmd.type !== "status") calls.push(cmd);
+            const script = `${app}/Resources/client.cjs`;
+            const status = access({ type: "status" });
+            return { ...status, grants: [grant], script, runtime: `${app}/MacOS/Project Hub` };
+          },
+        });
+      },
+    });
+    await agentsPage(page, "Agent access");
+    const d = view(page);
+    await d.getByText("Set up Gravity").click();
+    await d.getByRole("radio", { name: "Antigravity" }).check();
+    const setup = d.getByRole("figure", { name: "Setup for Antigravity" });
+    await expect(setup).toContainText('"mcpServers"');
+    await expect(setup).toContainText("gravity.grant");
+    await expect(d).toContainText("Add this to ~/.gemini/config/mcp_config.json");
+    await expect(d).toContainText("Antigravity asks you before it uses a tool, so allow Hub's.");
+    await expect(d).toContainText("Nobody has tried them in Antigravity itself yet.");
+    expect(await wide(page)).toEqual([]);
+    await shot(page, "setup");
+    await d.getByRole("button", { name: "Copy setup" }).click();
+    await expect(d).toContainText("The setup is copied.");
+    await d.getByRole("radio", { name: "One folder" }).check();
+    await expect(d.getByRole("radio", { name: "Antigravity" })).toBeChecked();
+    await expect(d).toContainText("Add this to .agents/mcp_config.json in the folder");
+    await expect(d).toContainText("Keep that file out of Git");
+    await d.getByRole("button", { name: "Copy setup" }).click();
+    await expect.poll(() => calls.length).toBe(2);
+    // For one run there is nothing to copy for it, so another program is picked.
+    await d.getByRole("radio", { name: "One run" }).check();
+    await expect(d.getByRole("radio", { name: "Antigravity" })).toHaveCount(0);
+    const id = "11111111-2222-4333-8444-555555555555";
+    expect(calls).toEqual([
+      { type: "setup", id, host: "antigravity" },
+      { type: "setup", id, host: "antigravity", reach: "folder" },
+    ]);
+  });
+}
