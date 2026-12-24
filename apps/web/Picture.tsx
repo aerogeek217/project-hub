@@ -17,6 +17,7 @@ import type { Becomes } from "../../packages/core/becomes";
 import { type Choice, nothingMore } from "../../packages/core/choice";
 import { becameWords, type Planned } from "../../packages/core/ideaPage";
 import type { MovingRow, NeedRow } from "../../packages/core/now";
+import type { KeptHere } from "../../packages/core/oldIdeas";
 import {
   columnsOf,
   doneWords,
@@ -74,6 +75,10 @@ export type PictureDesk = {
   moves: readonly MovingRow[];
   /** `work` opens it at "Work on this?", as after a drop. */
   openIdea: (id: string, work?: Beside["work"]) => void;
+  /** Goes through these ideas, one after the other (B153). */
+  look: (ideas: readonly IdeaCard[]) => void;
+  /** Which of those with no project the owner has kept for later on this computer. */
+  kept: KeptHere;
   openRequirement: (p: Project, requirement: string) => void;
   plan: (action: Action) => Promise<Planned>;
   sendsFor: (p: Project) => Sends;

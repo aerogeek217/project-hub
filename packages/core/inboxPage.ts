@@ -17,6 +17,7 @@ import { forNextUp } from "./focus";
 import type { SessionRow } from "./harness";
 import { planWaits, type Standard } from "./levels";
 import { amount, type NeedKind, type NeedsInput, ownersOnce, sessionWork } from "./now";
+import { type OldIdea, oldTitle, whereWords } from "./oldIdeas";
 import { isPlan } from "./plans";
 import { facts } from "./rollup";
 import { type There, waitsAbove } from "./trail";
@@ -58,7 +59,9 @@ export type Opens =
    * that other work comes before it (B138).
    */
   | { pane: "agents"; row: AgentReviewRow; why?: LeftWhy; waits?: WaitsOn }
-  | { pane: "spot"; row: SpotCheckRow };
+  | { pane: "spot"; row: SpotCheckRow }
+  /** The owner's ideas that nobody has touched for a month, all in one row (B153). */
+  | { pane: "ideas"; ideas: readonly OldIdea[] };
 export type InboxKind = Opens["pane"];
 
 export const inboxWords = [
@@ -86,6 +89,7 @@ const wordOf = {
   // The owner says yes or no to a new wording, and what becomes of a project whose date has come.
   proposal: "Decide",
   revisit: "Decide",
+  ideas: "Decide",
   handoff: "Handoff",
   agents: "Check",
   spot: "Check",
@@ -128,6 +132,8 @@ export type InboxInput = NeedsInput & {
   now: number;
   /** Finished work no coordinator has come for, as `leftWaiting` gives it. */
   left?: LeftWaiting[];
+  /** The owner's ideas that nobody has touched for a month, the longest first (B153). */
+  old?: readonly OldIdea[] | undefined;
   /** The row that is open now: a spot check stays past its two weeks for as long as it is. */
   open?: string | undefined;
 };
@@ -143,6 +149,7 @@ type Read = {
   byId: ReadonlyMap<string, Project>;
   owner: OwnerRow[];
   triage: TriageRow[];
+  old: readonly OldIdea[];
   open: string | undefined;
   now: number;
   standard: Standard;
@@ -404,6 +411,33 @@ const waits = {
     ),
 } satisfies Record<NeedKind | "owners", (read: Read) => InboxRow[]>;
 
+/** The ideas that lie there for a month, as one row wherever they are. */
+function ideasRow(ideas: readonly OldIdea[]): InboxRow {
+  const [first] = ideas;
+  const where = whereWords(ideas);
+  const alone = ideas.every(({ project }) => project?.id === first?.project?.id);
+  return row(
+    { pane: "ideas", ideas },
+    {
+      id: "ideas:old",
+      title: oldTitle(ideas.length),
+      projectId: (alone && first?.project?.id) || null,
+      project: where ?? null,
+      who: null,
+      since: time(first?.touched),
+      stops: false,
+    },
+  );
+}
+/** A row when it is about one of these projects, or what of it is, where it gathers several. */
+export function inThese(one: InboxRow, chosen: ReadonlySet<string>): InboxRow[] {
+  const { opens, projectId } = one;
+  if (!chosen.size) return [one];
+  if (opens.pane !== "ideas") return projectId !== null && chosen.has(projectId) ? [one] : [];
+  const ideas = opens.ideas.filter(({ project }) => project && chosen.has(project.id));
+  return ideas.length ? [{ ...one, ...ideasRow(ideas) }] : [];
+}
+
 /** What nothing counts today: it waits for somebody else or for nobody, and the owner can answer it. */
 const looks = {
   // Those nobody has come for say so.
@@ -446,6 +480,7 @@ const looks = {
         },
       ),
     ),
+  ideas: ({ old }) => (old.length ? [ideasRow(old)] : []),
   // What nobody has sorted yet comes after all that waits for the owner.
   sorting: (read) => read.triage.filter(unsorted).map((r) => triageRow(r, read)),
 } satisfies Record<string, (read: Read) => InboxRow[]>;
@@ -470,6 +505,7 @@ export function inboxRows(input: InboxInput): InboxRow[] {
     sessions: input.sessions ?? [],
     discussions: input.discussions ?? [],
     left: input.left ?? [],
+    old: input.old ?? [],
     holdsUp: (p, items) => {
       const first = needed.get(p.id) ?? neededFirst(p, now);
       needed.set(p.id, first);
@@ -551,9 +587,7 @@ export function inboxView(
   { projects = [], kind, order = "stops" }: InboxFilter = {},
 ): InboxView {
   const chosen = new Set(projects);
-  const inside = rows.filter(
-    ({ projectId }) => !chosen.size || (projectId !== null && chosen.has(projectId)),
-  );
+  const inside = rows.flatMap((one) => inThese(one, chosen));
   const shown = inside
     .filter((r) => !kind || r.word === kind)
     .sort(order === "stops" ? oldest : newest);

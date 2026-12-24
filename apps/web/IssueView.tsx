@@ -69,7 +69,7 @@ import { copyText } from "./copy";
 import { forget, useKept, useKeptForm } from "./DiscussionForm";
 import { checksFold, Fold } from "./Fold";
 import { SessionDetails, useSessionViews } from "./Harness";
-import { IdeaView } from "./IdeaView";
+import { type CameBy, IdeaView } from "./IdeaView";
 import { ItemTopics } from "./ItemTopics";
 import { Markdown } from "./Markdown";
 import { AnswerFirst, OpenAsks, toQuestion, useOwnerAsks } from "./OwnerAsks";
@@ -179,7 +179,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
  */
 export function IssueView({
   entry,
-  into,
+  work,
   asks,
   openTopic,
   topics,
@@ -187,8 +187,8 @@ export function IssueView({
 }: Props & {
   /** Its row in triage, while it waits there. */
   entry: EntryRow | undefined;
-  /** The epic the owner dropped an idea on. */
-  into?: string | undefined;
+  /** How the owner came to an idea. */
+  work?: CameBy | undefined;
   /** What it asks the owner, which stands above the title. Undefined when it asks nothing. */
   asks: Asks | undefined;
   openTopic: (id: string) => void;
@@ -229,7 +229,7 @@ export function IssueView({
       {item.description && <Markdown className="panel-text" text={item.description} />}
       <BugPictures project={project} item={id} />
       {idea ? (
-        <IdeaView project={project} item={item} row={entry} into={into} now={now} send={send} />
+        <IdeaView project={project} item={item} row={entry} work={work} now={now} send={send} />
       ) : (
         facts
       )}

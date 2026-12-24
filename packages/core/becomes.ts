@@ -1,6 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item, WorkInput } from "../contracts/work";
 import { fieldsOf } from "./control";
+import { keptOn } from "./oldIdeas";
 import { isIdea, type LaneHere, linksTo } from "./picture";
 import { quoted } from "./requests";
 import { requirementKey, requirements } from "./requirements";
@@ -115,6 +116,19 @@ export async function countToward(
     : { project: sent.project, text: `It isn't linked to ${key} yet: ${sent.text}` };
 }
 /**
+ * Keeps what is an idea already (B153). It changes nothing but when it was last touched, so there is
+ * nothing to take back.
+ */
+async function keepOn(sends: Sends, id: string, read: string): Promise<Made> {
+  const sent = await sends.send(
+    () => ({ action: { type: "triage", id, outcome: "park" } }),
+    (p) => readOfEntry(p, id) === read,
+  );
+  if (sent.ok) return { ok: true, project: sent.project, text: keptOn(nameOf(sent.project, id)) };
+  const same = readOfEntry(sent.project, id) === read;
+  return { ok: false, project: sent.project, text: same ? sent.text : changedWords };
+}
+/**
  * Says what becomes of an idea, for the one the owner read: `seen` has it as that was, where the page
  * is from before an agent's last write.
  */
@@ -129,6 +143,8 @@ export async function become(
   const read = readOfEntry(seen, id);
   if (!isIdea(itemOf(project, id)) || readOfEntry(project, id) !== read)
     return { ok: false, project, text: changedWords };
+  if (to.to === "idea" && itemOf(project, id)?.suggestion === "parked")
+    return keepOn(sends, id, read);
   const sent = await answerEntry(
     sends,
     project,

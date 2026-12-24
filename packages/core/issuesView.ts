@@ -59,7 +59,11 @@ export function issuesView(from: IssuesFrom): IssuesView {
     const { ideas, projects, choice, filters } = from;
     const board = issueBoard({ ...from, ...prefs });
     if (!ideas) return { tab, board };
-    return { tab, board, ideas: ideasIn({ projects, choice, words: filters.words }, ideas) };
+    return {
+      tab,
+      board,
+      ideas: ideasIn({ projects, choice, words: filters.words, now: from.now }, ideas),
+    };
   }
   return { tab, list: issueList({ ...from, ...prefs }, sort) };
 }
@@ -95,6 +99,7 @@ export const issuesAtOnce = (had: IssuesFrom, now: IssuesFrom) =>
   had.doing !== now.doing ||
   had.placing !== now.placing ||
   had.ideas?.making !== now.ideas?.making ||
+  had.ideas?.kept !== now.ideas?.kept ||
   ownerNoted(had.ideas?.entries, now.ideas?.entries) ||
   !samePrefs(had.prefs, now.prefs) ||
   ownerWrote(had.projects, now.projects);

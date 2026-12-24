@@ -2,8 +2,10 @@ import { useRef } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import type { Becomes } from "../../packages/core/becomes";
+import { isOld, untouchedWords } from "../../packages/core/oldIdeas";
 import { drawnAsIdea, pictureId } from "../../packages/core/picture";
 import { facts } from "../../packages/core/rollup";
+import { lastTouched } from "../../packages/core/tiers";
 import { originOf, trailOf } from "../../packages/core/trail";
 import {
   advised,
@@ -31,13 +33,20 @@ import { WorkOnThis } from "./WorkOnThis";
 
 /** The line that says whose it is, which the title above it is described by. */
 export const whoseId = "whose-idea";
+/** How the owner came to an idea (B153). */
+export type CameBy = {
+  /** The epic they dropped it on. */
+  epic?: string | undefined;
+  /** How many more ideas they go through after this one, and what comes once it is answered. */
+  left?: number;
+  done?: (() => void) | undefined;
+};
 type Props = {
   project: Project;
   item: Item;
   /** There while it waits. Without one it is parked, and so an idea. */
   row: EntryRow | undefined;
-  /** The epic the owner dropped it on. */
-  into?: string | undefined;
+  work?: CameBy | undefined;
   now: number;
   send: Send;
 };
@@ -46,7 +55,7 @@ type Props = {
  * says of it, and the step that settles it, which is the same in the Inbox (B153).
  */
 export function IdeaView(props: Props) {
-  const { now, send } = props;
+  const { now, send, work } = props;
   const latest = props.project;
   const answered = readOfEntry(latest, props.item.id, true);
   const seen = useSeen(props, latest, props.item.id, answered);
@@ -76,14 +85,16 @@ export function IdeaView(props: Props) {
   }
   async function go(to: Becomes) {
     const panel = box.current?.closest("aside");
-    await become(project, item.id, to);
+    if (await become(project, item.id, to)) work?.done?.();
     // The button that was pressed is gone, and the focus stays in the panel.
     requestAnimationFrame(() => {
       if (document.activeElement === document.body)
         panel?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
     });
   }
+  const touched = drawnAsIdea(item) && !row ? lastTouched(project, item) : undefined;
   const lines = [
+    touched && isOld(touched, now) ? untouchedWords(touched, now, work?.left) : undefined,
     ownWords(project, item),
     ...stuckWords(project, item),
     back ? backLeaves(project, item) : undefined,
@@ -148,8 +159,8 @@ export function IdeaView(props: Props) {
         }
       />
       <WorkOnThis
-        key={props.into ?? ""}
-        into={props.into}
+        key={work?.epic ?? ""}
+        into={work?.epic}
         project={project}
         item={item}
         now={now}

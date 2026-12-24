@@ -3,6 +3,7 @@ import { type DragEvent, type KeyboardEvent, useId, useRef, useState } from "rea
 import type { Project } from "../../packages/contracts";
 import type { Choice } from "../../packages/core/choice";
 import { type IdeaNow, type IdeasIn, ideaFrom, theirsLine } from "../../packages/core/ideasColumn";
+import { oldWords } from "../../packages/core/oldIdeas";
 import { AddIdea } from "./AddIdea";
 import { useKept } from "./DiscussionForm";
 import { MoveMenu } from "./MoveMenu";
@@ -41,6 +42,7 @@ export function IdeasColumn<Id extends string>({
   now,
   isOpen,
   open,
+  look,
   places,
   move,
   held,
@@ -61,6 +63,8 @@ export function IdeasColumn<Id extends string>({
   now: number;
   isOpen: (project: Project | undefined, id: string) => boolean;
   open: (idea: IdeaNow) => void;
+  /** Opens the first of those that nobody has touched for a month, and the others after it. */
+  look: () => void;
   /** What the owner drags and could drop here, with what that does. */
   take?: { words: string; drop: () => void } | undefined;
   /** The owner folds something open or shut, so everything is put in its place anew. */
@@ -82,7 +86,7 @@ export function IdeasColumn<Id extends string>({
   const plus = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
-  const { ideas, theirs } = column;
+  const { ideas, theirs, old } = column;
   const shownTheirs = unfolded || searched;
   function fold(on: boolean) {
     if (on) tell(foldedKey);
@@ -238,6 +242,16 @@ export function IdeasColumn<Id extends string>({
             <Plus size={18} aria-hidden="true" />
           </button>
         </div>
+        {old && (
+          <p className="dim">
+            {oldWords(old.length)}.{" "}
+            {old.length > 0 && (
+              <button type="button" className="text-link" data-nav="ideas:old" onClick={look}>
+                Look
+              </button>
+            )}
+          </p>
+        )}
         {adds && (
           // biome-ignore lint/a11y/noStaticElementInteractions: it only hears Escape from the field in it
           <div id={`${id}-add`} onKeyDown={closeForm}>

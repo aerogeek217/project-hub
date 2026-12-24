@@ -6,6 +6,13 @@ import { wontDo } from "../../packages/core/answerNames";
 import { moment } from "../../packages/core/dates";
 import { becameWords, type Planned } from "../../packages/core/ideaPage";
 import {
+  isOld,
+  type KeptHere,
+  keptOn,
+  touchedFree,
+  untouchedWords,
+} from "../../packages/core/oldIdeas";
+import {
   conversation,
   definitions,
   messagesIn,
@@ -16,6 +23,7 @@ import {
 } from "../../packages/core/planning";
 import { quoted } from "../../packages/core/requests";
 import { useAnswerDesk } from "./Answers";
+import type { CameBy } from "./IdeaView";
 import { KeyText } from "./KeyText";
 import { Markdown } from "./Markdown";
 import { Promotion } from "./Promotion";
@@ -74,6 +82,10 @@ type Props = {
   openMade: (id: string) => Promise<void>;
   openProject: (p: Project) => void;
   openItem: (p: Project, item: string) => void;
+  /** Which ones the owner has kept for later, and what keeps this one. */
+  kept: KeptHere;
+  keep: (id: string) => void;
+  work?: CameBy;
 };
 /**
  * An idea that belongs to no project, in the panel (H38, B65, B132): what it says, what can become
@@ -81,6 +93,7 @@ type Props = {
  */
 export function LooseIdea(props: Props) {
   const { id, entries, projects, now, plan, openMade, openProject, openItem } = props;
+  const { kept, keep, work } = props;
   const answers = useAnswerDesk();
   const [draft, showDraft] = useState(() => drafts.get(id));
   const [busy, setBusy] = useState(false);
@@ -160,6 +173,7 @@ export function LooseIdea(props: Props) {
     if (!(await end({ type: "drop", ideaId: id }))) return;
     const line = { id, projectId: "", open: { idea: id, label: "Open" } };
     const name = quoted(idea.title, 60);
+    work?.done?.();
     const undo = async () => {
       answers.say({ ...line, text: "Taking it back…", busy: true });
       const back = await plan({ type: "back", ideaId: id });
@@ -167,6 +181,16 @@ export function LooseIdea(props: Props) {
     };
     answers.say({ ...line, text: `${name} won't be done.`, undo: () => void undo() });
   }
+
+  function keepIt() {
+    keep(id);
+    const line = { id, projectId: "", open: { idea: id, label: "Open" } };
+    answers.say({ ...line, text: keptOn(quoted(idea.title, 60)) });
+    // The line above goes, and the focus stays in the panel.
+    next.current = heading;
+    work?.done?.();
+  }
+  const touched = touchedFree(entries, id, kept);
 
   if (draft && !ended) {
     const since = thread.slice(draft.read);
@@ -253,6 +277,9 @@ export function LooseIdea(props: Props) {
         {!ended && (
           <>
             <h3>What would you like to do with this?</h3>
+            {touched && isOld(touched, now) && (
+              <p className="hint">{untouchedWords(touched, now, work?.left)}</p>
+            )}
             <div className="idea-choice">
               <b>A project of its own</b>
               <p>
@@ -282,6 +309,9 @@ export function LooseIdea(props: Props) {
               />
             )}
             <div className="idea-more">
+              <button type="button" className="text-link" onClick={firstClick(keepIt)}>
+                Keep for later
+              </button>
               <button
                 type="button"
                 className="text-link"

@@ -54,7 +54,10 @@ function has(d: IdeaDesk): IdeasInput {
   return { entries: d.entries, needs, triage, making: noMaking, lanes };
 }
 const look = (d: IdeaDesk, more: { choice?: Choice; words?: string } = {}, input = has(d)) =>
-  ideasIn({ projects: d.projects(), choice: everything, words: "", ...more }, input);
+  ideasIn(
+    { projects: d.projects(), choice: everything, words: "", now: now.getTime(), ...more },
+    input,
+  );
 async function some(d: IdeaDesk) {
   const strap = mine(d, "Clip it to a strap", -200);
   const voice = d.idea("A second voice", "A deeper note", { minutes: -150 });

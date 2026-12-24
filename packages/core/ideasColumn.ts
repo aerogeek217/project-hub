@@ -4,6 +4,7 @@ import { type Choice, chosenOnly, type LeftOut } from "./choice";
 import { finder, issueRows } from "./issuesPage";
 import { parseKey } from "./keys";
 import { knownKeys } from "./keyText";
+import { type KeptHere, oldIdeas } from "./oldIdeas";
 import { type Doing, type IdeaCard, ideasOf, type PictureInput } from "./picture";
 import type { Stands } from "./pictureNow";
 import { agentName } from "./requests";
@@ -26,6 +27,8 @@ export type IdeasInput = Pick<PictureInput, "entries" | "needs" | "triage"> & {
   /** What the owner has just done with an idea, by its `pictureId`, while Hub saves it. */
   making: ReadonlyMap<string, Doing>;
   lanes: readonly Definition[];
+  /** Which of those with no project the owner has kept since, on this computer. */
+  kept?: KeptHere;
 };
 export type IdeaNow = IdeaCard & Stands;
 export type IdeasIn = {
@@ -33,6 +36,11 @@ export type IdeasIn = {
   ideas: IdeaNow[];
   /** Those of agents that nobody has put to them. */
   theirs: IdeaNow[];
+  /**
+   * Those of the owner's that nobody has touched for a month, by ID, the longest first. The line
+   * that offers them moves the cards, so it stands for as long as they do, also with none left.
+   */
+  old: string[] | undefined;
   /** What the choice of projects leaves out, of the owner's own. */
   left: LeftOut;
 };
@@ -52,8 +60,13 @@ function finds(projects: readonly Project[], typed: string) {
   };
 }
 export function ideasIn(
-  { projects, choice, words }: { projects: readonly Project[]; choice: Choice; words: string },
-  { making, lanes: _lanes, ...from }: IdeasInput,
+  {
+    projects,
+    choice,
+    words,
+    now,
+  }: { projects: readonly Project[]; choice: Choice; words: string; now: number },
+  { making, lanes: _lanes, kept = {}, ...from }: IdeasInput,
 ): IdeasIn {
   const { ideas, theirs } = ideasOf({ ...from, projects });
   const fits = finds(projects, words);
@@ -64,7 +77,8 @@ export function ideasIn(
       ({ project }) => project?.id,
     );
   const { rows, left } = chosen(ideas);
-  return { ideas: rows, theirs: chosen(theirs).rows, left };
+  const old = oldIdeas(rows, { entries: from.entries, kept, now }).map(({ id }) => id);
+  return { ideas: rows, theirs: chosen(theirs).rows, old: old.length ? old : undefined, left };
 }
 
 /**
@@ -105,10 +119,16 @@ export function ideasNow(
 ): IdeasIn {
   const is = new Map([...now.ideas, ...now.theirs].map((card) => [card.id, card]));
   const card = (was: IdeaCard) => ideaNow(was, is, projects, by);
-  return { ideas: had.ideas.map(card), theirs: had.theirs.map(card), left: now.left };
+  return {
+    ideas: had.ideas.map(card),
+    theirs: had.theirs.map(card),
+    old: had.old && (now.old ?? []),
+    left: now.left,
+  };
 }
 /** What moves something in the column when it changes. `unfolded` is whether those of agents show. */
-export const placesOfIdeas = ({ ideas, theirs }: IdeasIn, unfolded: boolean) => [
+export const placesOfIdeas = ({ ideas, theirs, old }: IdeasIn, unfolded: boolean) => [
+  !!old,
   ideas.map(({ id }) => id),
   theirs.length > 0,
   unfolded && theirs.map(({ id }) => id),

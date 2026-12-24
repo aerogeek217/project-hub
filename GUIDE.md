@@ -231,6 +231,8 @@ Your ideas are the first column of the board, those of every project and those o
 
 If the column is in your way, fold it to the side with the arrows at its top. It stays folded until you open it again.
 
+**Ideas come back.** When nobody has touched one for a month, a line at the top of the column says so, and the Inbox has one row for all of them under **Worth a look**, which it doesn't count. **Look** opens them one by one. **Keep for later** gives an idea another month.
+
 **An idea in a project** asks **Work on this?** when you open it, with the answers from [New bugs and ideas](#new-bugs-and-ideas). Dragging it to **To do** on the board asks the same, and saves nothing until you answer. In the big picture you can drag it to a column to make it an epic there, or on a card to make it an issue in that epic.
 
 It stays the same issue with the same number. **Undo** takes it back, and later **Put back** under **…** does the same.

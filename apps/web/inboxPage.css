@@ -36,6 +36,8 @@ body:has(.answer) main:has(>.ip){padding-bottom:0}
 .ip-word{flex:0 0 54px;white-space:nowrap;font-size:12px;font-weight:600;color:#55625c}
 .ip-row[data-word=Decide] .ip-word{color:#8a4b00}
 .ip-row[data-word=Check] .ip-word{color:#1f4f8f}
+/* What is only worth a look asks for nothing, so it has no color that says it waits. */
+.ip-rows details .ip-row[data-word=Decide] .ip-word{color:#55625c}
 .ip-main{flex:1;display:grid;gap:2px;min-width:0}
 .ip-main b{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere;text-wrap:pretty}
 .ip-where{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;line-height:18px;color:#55625c}
@@ -291,3 +293,8 @@ main:has(>.ip){height:auto;min-height:calc(100dvh - var(--top))}
 .needed{font-weight:400;color:#7a4300}
 .ip-choice{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;color:#55625c}
 .ip-choice[data-picked]{color:#14513f}
+/* The ideas that lie there for a month (B153): each is a button that opens it. */
+.old-ideas{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.old-ideas .item-row{min-height:44px;padding:8px 10px;border:1px dashed #b0bcb5;border-radius:8px;background:white;font-size:14px}
+.old-ideas .item-row:hover{border-color:#8fa89c;background:white}
+.old-ideas small{display:block;font-size:13px;color:#55625c}

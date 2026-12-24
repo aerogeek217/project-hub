@@ -298,6 +298,8 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
     }
     case "group":
       return told(`${entriesWords(opens.row.entries)} to look at, not planned yet.`);
+    case "ideas":
+      return told("Ideas you kept, for another look.");
     case "proposal": {
       const { view, project: p, who } = opens.row;
       return proposalIs(p, view, who);

@@ -130,7 +130,7 @@ function Views({
   /** What the column of ideas needs, and the ideas that belong to no project. */
   desk: PictureDesk;
 }) {
-  const { entries, needs, triage } = desk;
+  const { entries, needs, triage, kept } = desk;
   const { stages, priorities, statuses, kinds, lanes } = useContext(Config);
   const { doing: making, toIdea } = useBecomingDesk();
   const { filters, sort, shown, reached, cards, rows } = state;
@@ -154,8 +154,8 @@ function Views({
   const said = JSON.stringify(asksOf(holds));
   const asks = useMemo(() => new Map<string, string>(JSON.parse(said)), [said]);
   const ideasFrom = useMemo(
-    () => (tab === "board" ? { entries, needs, triage, making, lanes } : undefined),
-    [tab, entries, needs, triage, making, lanes],
+    () => (tab === "board" ? { entries, needs, triage, making, lanes, kept } : undefined),
+    [tab, entries, needs, triage, making, lanes, kept],
   );
   const latest = useMemo(() => {
     const from: IssuesFrom = {
@@ -224,6 +224,11 @@ function Views({
   /** Opens an idea, and at the question what to do with it when they dropped it on some work. */
   const openIdea = ({ project, of }: IdeaNow, work?: Beside["work"]) =>
     project ? openItem(latestOf(project), of, work) : desk.openIdea(of, work);
+  /** Those that nobody has touched for a month, as they are now. */
+  function lookAtOld() {
+    const { ideas, old = [] } = (latest.view.tab === "board" && latest.view.ideas) || {};
+    desk.look(old.flatMap((id) => ideas?.find((one) => one.id === id) ?? []));
+  }
   const makeIdea = (row: Listed) => {
     showNew();
     return toIdea(latestOf(row.project), row.item.id, row.project);
@@ -416,6 +421,7 @@ function Views({
                   p ? beside?.project === p.id && beside.item === id : beside?.idea === id
                 }
                 open={openIdea}
+                look={lookAtOld}
                 // The menu does what a drop does, so that nothing needs a pointer.
                 places={() => (toDo ? [{ id: toDo.id, name: `${toDo.name}…` }] : [])}
                 move={(one) => openIdea(one, {})}

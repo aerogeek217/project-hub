@@ -13,6 +13,8 @@ const card = (page: Page, title: string) =>
     .getByRole("listitem")
     .filter({ has: button(page, title) });
 const column = (page: Page, name: string) => view(page).getByRole("region", { name, exact: true });
+/** The title of what is open in the panel. */
+const title = (page: Page) => page.locator(".issue-panel").getByRole("heading", { level: 2 });
 const titles = (page: Page) => ideas(page).locator(".pick").allTextContents();
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/ideas-column-${name}.png` });
@@ -256,3 +258,108 @@ async function chooseIn(scope: Locator) {
     .click();
   await button(scope, "Move to To do…").click();
 }
+
+/** Three of the owner's ideas that nobody has touched for more than a month, one of them in no project. */
+async function old() {
+  const made = await start();
+  const { d } = made;
+  const lies = (title: string, days: number) =>
+    d.act(
+      { type: "create", fields: { kind: "Issue", title }, suggest: "park", origin: "idea" },
+      -days * day,
+    );
+  const echo = lies("Tape echo", 70);
+  const breath = lies("Play it with a breath", 50);
+  const box = await d.loose("A box for the stage");
+  const at = new Date(Date.now() - 40 * day * 60_000).toISOString();
+  d.entries = d.entries.map((e) => (e.requestId === box ? { ...e, at } : e));
+  return { ...made, echo, breath, box };
+}
+test("ideas nobody has touched for a month are offered one by one, and Keep for later gives another (B153)", async ({
+  page,
+}) => {
+  const { d, echo, breath } = await old();
+  await open(page, d);
+  await openBoard(page);
+  await expect(ideas(page)).toContainText("3 untouched for a month. Look");
+  await shot(page, "old");
+  await button(ideas(page), "Look").click();
+  // The one that lies longest comes first, at the question.
+  const step = ideaIn(page).getByRole("region", { name: "Work on this?" });
+  await expect(step.getByRole("heading", { name: "Work on this?" })).toBeFocused();
+  await expect(title(page)).toHaveText("Tape echo");
+  await expect(step).toContainText("Nobody has touched this since");
+  await expect(step).toContainText("2 more after this one.");
+  await shot(page, "old-step");
+  await button(step, "Keep for later").click();
+  await expect(bar(page)).toContainText("Hub brings it up again in a month.");
+  await expect(button(bar(page), "Undo")).toHaveCount(0);
+  expect(d.sent).toMatchObject([{ type: "triage", id: echo, outcome: "park" }]);
+  await expect(title(page)).toHaveText("Play it with a breath");
+  await expect(step.getByRole("heading", { name: "Work on this?" })).toBeFocused();
+  await expect(ideas(page)).toContainText("2 untouched for a month.");
+  // Any answer goes on to the next, and can be taken back.
+  await button(step, "Add to backlog").click();
+  await expect(title(page)).toHaveText("A box for the stage");
+  expect(d.item(breath).suggestion).toBe("accepted");
+  await expect(button(bar(page), "Undo")).toBeVisible();
+  await button(ideaIn(page), "Keep for later").click();
+  await expect(bar(page)).toContainText("Kept “A box for the stage” for later.");
+  await expect(ideas(page)).not.toContainText("untouched for a month");
+  await expect(title(page)).toBeFocused();
+  // It is remembered on this computer.
+  await page.reload();
+  await openBoard(page);
+  await expect(card(page, "A box for the stage")).toBeVisible();
+  await expect(ideas(page)).not.toContainText("untouched for a month");
+});
+
+test("the Inbox has one row for them that nothing counts, and closing the panel gives it back (B153, W22)", async ({
+  page,
+}) => {
+  const { d } = await old();
+  await open(page, d);
+  await goTo(page, "Inbox");
+  const inbox = page.locator(".page.ip");
+  const count = await inbox.locator(".ip-title [role=status]").textContent();
+  await inbox.locator("summary", { hasText: "Worth a look" }).click();
+  const row = inbox.getByRole("button", { name: /3 ideas untouched for a month/ });
+  await row.click();
+  const pane = inbox.locator(".inbox-detail");
+  await expect(pane.getByRole("heading", { level: 2 })).toHaveText("3 ideas untouched for a month");
+  await expect(pane.getByRole("listitem")).toHaveCount(3);
+  await shot(page, "old-inbox");
+  // One of them, and then the others.
+  await pane.getByRole("button", { name: /^Play it with a breath/ }).click();
+  await expect(title(page)).toHaveText("Play it with a breath");
+  await button(ideaIn(page), "Won't do").click();
+  await expect(title(page)).toHaveText("A box for the stage");
+  await page.keyboard.press("Escape");
+  await expect(pane.getByRole("heading", { level: 2 })).toHaveText("2 ideas untouched for a month");
+  await expect(inbox.locator(".ip-title [role=status]")).toHaveText(count ?? "");
+  await button(pane, "Look at them one by one").click();
+  await button(ideaIn(page), "Keep for later").click();
+  await expect(title(page)).toHaveText("A box for the stage");
+  await button(ideaIn(page), "Keep for later").click();
+  await page.keyboard.press("Escape");
+  await expect(pane).toContainText("You've been through all of these.");
+});
+
+test("in a narrow window they are offered the same way (B153, W21)", async ({ page }) => {
+  const { d } = await old();
+  await open(page, d, { width: 390, height: 844 });
+  await openBoard(page);
+  await shot(page, "old-390");
+  await button(ideas(page), "Look").click();
+  await expect(title(page)).toHaveText("Tape echo");
+  expect(await sideways(page)).toBe(0);
+  await shot(page, "old-step-390");
+  await button(page, "Back to the board").click();
+  await expect(button(ideas(page), "Look")).toBeFocused();
+  await goTo(page, "Inbox");
+  await page.locator("summary", { hasText: "Worth a look" }).click();
+  await page.getByRole("button", { name: /3 ideas untouched for a month/ }).click();
+  await expect(button(page, "Look at them one by one")).toBeVisible();
+  expect(await sideways(page)).toBe(0);
+  await shot(page, "old-inbox-390");
+});

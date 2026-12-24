@@ -19,6 +19,7 @@ import {
 import type { Project } from "../../packages/contracts";
 import type { DocHit } from "../../packages/contracts/docs";
 import type { Item } from "../../packages/contracts/work";
+import type { IdeaAt } from "../../packages/core/oldIdeas";
 import { agentMark, stageText } from "../../packages/core/project";
 import {
   noteSearch,
@@ -133,8 +134,11 @@ export type Beside = {
   editing?: true;
   /** The fold of it that opens and takes the focus, by its name (B133). */
   fold?: string;
-  /** An idea opens at "Work on this?", with the epic it was dropped on (B153). */
-  work?: { epic?: string };
+  /**
+   * An idea opens at "Work on this?" (B153): with the epic it was dropped on, or as the first of
+   * several the owner goes through, with the `rest` of them.
+   */
+  work?: { epic?: string; rest?: IdeaAt[] };
   /** In place of both: an idea that belongs to no project, by its entry in the journal (B132). */
   idea?: string;
 };
