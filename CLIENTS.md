@@ -143,7 +143,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 25 | Nothing new. `operate` and `launch` are gone from `desktop` |
 | 26 | `coordinator` in `list`, `inspect`, `queue` and the reply to `review`, and `package` in `workSession` |
 | 27 | A discussion opens with its last messages and has `earlier`, and the feed has one row for each, with `count` and `unread`. `answered` also has what the owner said about finished work |
-| 28 | Who checks finished work: `whoChecks` in the replies, `groom` sets the `reviewer`, and `standard` takes `topic: "coordinating"` (ADR 0068). An epic under Later: nobody is offered its issues or may start on them, and `later` in `next`, `list` and `inspect` says so. `next` goes by priority, and only an epic has a `lane` (ADR 0077) |
+| 28 | Who checks finished work: `whoChecks` in the replies, `groom` sets the `reviewer`, and `standard` takes `topic: "coordinating"` (ADR 0068). An epic under Later: nobody is offered its issues or may start on them, and `later` in `next`, `list` and `inspect` says so. `next` goes by priority, and only an epic has a `lane` (ADR 0077). `rules` gives the owner's rules and documents, `suggest` suggests a change to them, and a reply has `rules` when there is something new to read there (ADR 0080) |
 
 ## Tools
 
