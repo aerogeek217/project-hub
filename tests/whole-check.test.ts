@@ -609,7 +609,7 @@ test("a linked report that an agent accepts meanwhile says who accepted it (B64)
   const read = readOf(b.state.p, only(b));
   b.act({ type: "triage", id: late, outcome: "accept", note: "It does" }, asCoordinator);
   expect(changesSince(b.state.p, read).map((c) => [c.text, c.stops])).toEqual([
-    ["Coordinator accepted PS-4 for PS-R1, and it isn't done yet.", "pass"],
+    ["Coordinator added PS-4 for PS-R1, and it isn't done yet.", "pass"],
   ]);
 });
 
@@ -743,7 +743,7 @@ test("a bug to close with the check is said when it comes, goes or can't be clos
 
 test("a Pass of the whole leaves a bug as it is that was put away or parked (B64)", () => {
   for (const [suggestion, how, stays] of [
-    ["dismissed", "was dropped", "dropped, stays that way"],
+    ["dismissed", "won't be done", "dropped, stays that way"],
     ["parked", "is kept for later", "kept for later, stays open"],
   ] as const) {
     const { b, tune, work, checks } = three();
@@ -1837,8 +1837,8 @@ test("all the owner wrote is there to copy, the bug's title as well (B62)", () =
   expect(keptWords({ form: "fail", wrong: "It drifts when warm ", bug: " Drift" })).toBe(
     "It drifts when warm\n\nBug title: Drift",
   );
-  expect(keptWords({ why: "Cheaper", dismissal: "Not now", followUps: "Sand it" })).toBe(
-    "Cheaper\n\nNot now\n\nSand it",
+  expect(keptWords({ why: "Cheaper", other: true, followUps: "Sand it" })).toBe(
+    "Cheaper\n\nSand it",
   );
   expect([keptWords({}), keptWords({ form: "fail", bug: " ", unmet: ["x:1"] })]).toEqual(["", ""]);
 });

@@ -249,7 +249,7 @@ test("a key finds its issue, and one line says why the filters hide it (B133)", 
     text: "SY-10 is done, so the filters leave it out.",
     row: { key: "SY-10" },
   });
-  expect(asked("SY-9")?.text).toBe("SY-9 was dropped, so the filters leave it out.");
+  expect(asked("SY-9")?.text).toBe("SY-9 won't be done, so the filters leave it out.");
   expect(asked("SY-1")?.text).toBe("SY-1 is an epic, so the filters leave it out.");
   expect(asked("SY-8")?.text).toBe("SY-8 is an idea, so the filters leave it out.");
   expect(asked("SY-5")?.text).toBe("SY-5 is one of the agents' own issues, and those are hidden.");
@@ -808,7 +808,10 @@ test("a move says so when somebody dropped the issue meanwhile, or kept it for l
   d.act({ type: "dismiss", id: gone }, -5);
   const move = (id: string) =>
     moveIssue(writes(d), d.p, id, stage("Doing"), prefs, { from: "To do" });
-  expect(await move(gone)).toMatchObject({ ok: false, text: "SY-1 was dropped a moment ago." });
+  expect(await move(gone)).toMatchObject({
+    ok: false,
+    text: "It was just decided that SY-1 won't be done.",
+  });
   d.decide(bug, { outcome: "back" }, -4, "");
   d.decide(bug, { outcome: "park" }, -3, "");
   expect((await move(bug)).text).toBe("SY-3 was kept for later a moment ago.");
@@ -817,7 +820,7 @@ test("a move says so when somebody dropped the issue meanwhile, or kept it for l
   d.decide(bug, { outcome: "merge", into: same } as never, -1, "");
   expect((await move(bug)).text).toBe("SY-3 was merged into SY-2 a moment ago.");
   const put = await placeIssue(writes(d), d.p, gone, prefs.priorities, same);
-  expect(put.text).toBe("SY-1 was dropped a moment ago.");
+  expect(put.text).toBe("It was just decided that SY-1 won't be done.");
 });
 
 /* The backlog */

@@ -224,7 +224,10 @@ export function foundBugs(p: Project, r: Request): FoundBugs {
     if (item.stage === "Done") continue;
     if (setAside(item)) {
       const parked = item.suggestion === "parked";
-      stays.push({ item, why: parked ? "kept for later, stays open" : "dropped, stays that way" });
+      stays.push({
+        item,
+        why: parked ? "kept for later, stays open" : "won't be done, stays that way",
+      });
       continue;
     }
     const why = item.hold

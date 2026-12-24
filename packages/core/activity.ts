@@ -32,10 +32,10 @@ function sorted(entry: ItemEntry, it: string, name: (id: string) => string): str
     const what =
       outcome &&
       {
-        accept: `accepting ${it}${to}`,
+        accept: `adding ${it} to the plan${to}`,
         merge: `merging ${it}${to}`,
         park: `keeping ${it} for later`,
-        drop: `dropping ${it}`,
+        drop: `not doing ${it}`,
         back: `sorting ${it} again`,
       }[outcome];
     if (left) return `left ${it} to you${what ? ` and suggests ${what.replace(it, "it")}` : ""}`;
@@ -43,10 +43,10 @@ function sorted(entry: ItemEntry, it: string, name: (id: string) => string): str
   }
   if (!outcome) return `sorted ${it}`;
   return {
-    accept: `accepted ${it}${as}${to}`,
+    accept: `added ${it} to the plan${as}${to}`,
     merge: `merged ${it}${to}`,
     park: `kept ${it} for later`,
-    drop: `dropped ${it}`,
+    drop: `marked ${it} as won't do`,
     back:
       item.suggestion === "parked"
         ? `made ${it} an idea again`
@@ -86,9 +86,9 @@ function did(entry: ItemEntry, it: string, name: (id: string) => string): string
       if (item.origin === "idea") return `suggested ${it}`;
       return `${item.origin ? "reported" : "added"} ${it}`;
     case "accept":
-      return `accepted ${it}`;
+      return `added ${it} to the plan`;
     case "dismiss":
-      return `dropped ${it}`;
+      return `marked ${it} as won't do`;
     case "edit":
       return `changed ${it}`;
     case "claim":

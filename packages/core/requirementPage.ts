@@ -575,7 +575,7 @@ export function acceptedWords(
   const view = requirements(p).get(id);
   if (!view) return { text: "", wait: false };
   const key = requirementKey(p, view);
-  const said = did === "changed" ? `The change to ${key} is accepted.` : `${key} is accepted.`;
+  const said = did === "changed" ? `The change to ${key} is approved.` : `${key} is approved.`;
   if (standing(p, view).check)
     return { text: `${said} Everything for it is built, so you can check it now.`, wait: true };
   if (view.unchecked)

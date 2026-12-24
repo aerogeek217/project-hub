@@ -37,14 +37,14 @@ const tries = 3;
 /** What the owner has typed or chosen for a request, kept while they look elsewhere and after Undo. */
 export type Draft = {
   /** The form open in the pane. */
-  form?: "dismiss" | "followUps" | "fail" | "no";
+  form?: "followUps" | "fail" | "no";
   choice?: number;
-  /** Why, or the owner's own answer when a question has no options. What a plan should have different (B63). */
+  /** They picked none of the options and answer in their own words (B149). */
+  other?: true;
+  /** Why, or the owner's own answer when they picked no option. What a plan should have different (B63). */
   why?: string;
   /** They wrote that about an earlier plan for the same work, and haven't touched it since. */
   earlier?: true;
-  /** The note with a dismissal. */
-  dismissal?: string;
   followUps?: string;
   /** What went wrong, and the bug's title once the owner edits it. */
   wrong?: string;
@@ -125,9 +125,12 @@ export function answerAction(
 export const goAction = (r: Request) => answerAction(r, { choice: planChoice.go });
 export const noAction = (r: Request, why: string) =>
   answerAction(r, { choice: planChoice.no, why });
-export function dismissAction(r: Request, note?: string): AnswerInput {
-  return { type: "answer", id: r.on, request: r.id, outcome: "dismissed", ...noted(note) };
-}
+export const dismissAction = (r: Request): AnswerInput => ({
+  type: "answer",
+  id: r.on,
+  request: r.id,
+  outcome: "dismissed",
+});
 export function passAction(
   r: Request,
   followUps: { id: string; title: string }[],

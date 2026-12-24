@@ -143,7 +143,7 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
         <p className="note">
           Agents can leave you notes in <code>projects/&lt;KEY&gt;/handoffs/</code>, where KEY is
           the letters in front of the project's issue numbers. A note waits in your Inbox until you
-          accept or dismiss it. Then it moves to the folder <code>done/</code>.
+          use or dismiss it. Then it moves to the folder <code>done/</code>.
         </p>
       )}
       {state.skipped.length > 0 && (

@@ -59,7 +59,7 @@ test("a check in the panel takes no answer once a newer version came, until it i
   const { hub, id } = await oneIssue(page, (hub, id) => sends(hub, id, "v1"));
   await openIssue(page);
   const checks = await fold(page, "Questions and checks");
-  const approve = checks.getByRole("button", { name: "Approve", exact: true });
+  const approve = checks.getByRole("button", { name: "Approve and close", exact: true });
   const before = await restOn(approve);
 
   sends(hub, id, "v2");
@@ -85,16 +85,19 @@ test("a check in the panel that an agent took back says so, and is put away", as
   const { hub, id } = await oneIssue(page, (hub, id) => sends(hub, id, "v1"));
   await openIssue(page);
   const checks = await fold(page, "Questions and checks");
-  await expect(checks.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
+  await expect(
+    checks.getByRole("button", { name: "Approve and close", exact: true }),
+  ).toBeVisible();
   hub.agent("Scout", "claim", { id, expectedRevision: revision(hub) });
   const close = checks.getByRole("button", { name: "Close", exact: true });
   await expect(close).toBeVisible(soon);
-  await expect(checks.getByRole("button", { name: "Approve", exact: true })).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
+  await expect(
+    checks.getByRole("button", { name: "Approve and close", exact: true }),
+  ).toHaveAttribute("aria-disabled", "true");
   await close.click();
-  await expect(checks.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await expect(checks.getByRole("button", { name: "Approve and close", exact: true })).toHaveCount(
+    0,
+  );
   hub.close();
 });
 
@@ -108,7 +111,7 @@ test("an idea in the panel that an agent writes about is read before it is answe
   await page.getByRole("dialog").getByRole("combobox").fill("ra-2");
   await page.keyboard.press("Enter");
   const idea = issue(page).getByRole("region", { name: "What would you like to do with this?" });
-  const drop = idea.getByRole("button", { name: "Drop it" });
+  const drop = idea.getByRole("button", { name: "Won't do" });
   await expect(drop).toBeVisible();
   const before = await restOn(drop);
   // It may only suggest what becomes of it, which the owner should know before they decide.

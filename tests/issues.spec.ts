@@ -508,7 +508,7 @@ test("what waits for a check opens it, wherever it is dropped and whatever its p
   expect([mine, theirs].map((id) => d.item(id).stage)).toEqual(["Review", "Review"]);
 
   // The answers are there. What the owner accepts for a coordinator is theirs, by its request.
-  await button(view(page), "Approve").click();
+  await button(view(page), "Approve and close").click();
   await page.clock.runFor(6_000);
   await expect.poll(() => d.item(theirs).stage).toBe("Done");
   expect(d.p.history.at(-1)).toMatchObject({
@@ -638,7 +638,7 @@ test("a card that somebody has dropped meanwhile goes, and the bar says so (B133
   d.act({ type: "dismiss", id }, 1, "Coordinator");
   await hears(page);
   await row(page, "Draw the panel").dragTo(column(page, "Doing"));
-  await expect(bar(page)).toContainText("SY-1 was dropped a moment ago.");
+  await expect(bar(page)).toContainText("It was just decided that SY-1 won't be done.");
   await expect(row(page, "Draw the panel")).toHaveCount(0);
 });
 

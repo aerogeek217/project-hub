@@ -2,6 +2,7 @@ import { type FormEvent, useContext, useId, useMemo, useRef, useState } from "re
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
+import { wontDo } from "../../packages/core/answerNames";
 import { type Becomes, becomesWrong, linkWords, planned } from "../../packages/core/becomes";
 import { epicsFor } from "../../packages/core/issuePanel";
 import { drawnAsIdea, lanesHere, pictureId } from "../../packages/core/picture";
@@ -159,7 +160,7 @@ export function IdeaView(props: Props) {
                   aria-describedby={`${id}-by ${id}`}
                   onClick={follow(call)}
                 >
-                  <Said text={callWords(project, call)} />
+                  <Said text={callWords(project, item, call)} />
                 </button>
                 <em id={`${id}-by`}>
                   <bdi>{advice.by}</bdi> suggests this
@@ -332,7 +333,7 @@ function IdeaChoices({
             data-gives
             onClick={firstClick(() => void go({ to: "drop" }))}
           >
-            Drop it
+            {wontDo}
           </button>
         )}
       </div>
@@ -403,7 +404,7 @@ function ReportChoices({
             aria-describedby={next ? id : undefined}
             onClick={triage({ outcome: "accept" })}
           >
-            Accept
+            {callWords(project, item, { outcome: "accept" })}
           </button>
         )}
         {less !== "park" && (
@@ -413,7 +414,7 @@ function ReportChoices({
         )}
         {less !== "drop" && (
           <button type="button" onClick={triage({ outcome: "drop" })}>
-            Drop
+            {wontDo}
           </button>
         )}
       </div>

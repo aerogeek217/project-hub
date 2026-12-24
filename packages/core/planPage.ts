@@ -92,7 +92,7 @@ function deed(was: Item | undefined, is: Item, key: string) {
   if (aside(is) && !aside(was)) {
     if (waitsInTriage(is)) return `put ${key} back with the new ones`;
     if (is.suggestion === "parked") return `kept ${key} for later`;
-    return setAside(is) ? `dropped ${key}` : `finished ${key}`;
+    return setAside(is) ? `marked ${key} as won't do` : `finished ${key}`;
   }
   if (reworded(was, is)) return `changed ${key}`;
   return was?.parent !== is.parent ? `moved ${key}` : `changed what ${key} waits for`;
@@ -153,6 +153,8 @@ export type PlanPane = {
   under?: string;
   /** What else a go-ahead lets the agent start on. */
   also?: string;
+  /** Whether an agent can start as soon as it's approved, which the button says too (B149). */
+  starts: boolean;
   /** What happens once the owner approves it, and what once they send it back (B139). */
   next: string;
   afterNo: string;
@@ -190,6 +192,7 @@ export function planPane(p: Project, r: Request, standard: Standard): PlanPane |
           }.`,
         }
       : {}),
+    starts: asks && !stillBars(p, r).length,
     // Where they check less now nobody waits for them, so nothing may say so.
     next: asks
       ? `If you approve, ${canStart(p, r, r.by.agent ?? "an agent")}${seen ? " You check the result before it's done." : ""}`

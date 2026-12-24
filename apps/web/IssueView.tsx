@@ -14,6 +14,7 @@ import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
 import { entrySaid, ofItem, whoDid } from "../../packages/core/activity";
 import { workerName } from "../../packages/core/agentsPage";
+import { approveWords } from "../../packages/core/answerNames";
 import { ranOut } from "../../packages/core/assignments";
 import { fieldsOf } from "../../packages/core/control";
 import { moment, timeOf } from "../../packages/core/dates";
@@ -859,14 +860,14 @@ function Activity({ project, item, now, send }: Props) {
         {live && button("Ready to check", () => void record("review"))}
         {finished && (
           <span className="finished" data-stops>
-            {button("Send back", () => void record("return"))}
+            {button("Send back to fix", () => void record("return"))}
             <button
               type="button"
               data-answer
               aria-describedby={`next-${id}`}
               onClick={() => void accept()}
             >
-              Approve
+              {approveWords()}
             </button>
             <StopLine
               stop={

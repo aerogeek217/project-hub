@@ -12,7 +12,7 @@ import { listed, quoted } from "./requests";
 import type { Sends } from "./sends";
 import { byAgent, mergedInto, type There, trailOf } from "./trail";
 import { decides, stranded } from "./triage";
-import { droppedWords, nameOf, type Places, titleShown } from "./triagePage";
+import { droppedAt, nameOf, type Places, titleShown } from "./triagePage";
 import { workspace } from "./work";
 
 /*
@@ -189,7 +189,7 @@ export function goesTo(
   { standard, there }: Places,
 ) {
   if (!p) return "It's kept under Ideas. You can put it in a project later, or make it one.";
-  if (kind === "idea") return "It's kept under Ideas. No agent works on it until you accept it.";
+  if (kind === "idea") return "It's kept under Ideas. No agent works on it until you plan it.";
   if (first) return "It goes to the top of the backlog right away.";
   const { items } = workspace(p);
   const who = (one: There) => decides(p, asked, items, standard, one);
@@ -240,7 +240,7 @@ function stays(p: Project, id: string): string | undefined {
   const answer = trailOf(p, id)?.answer;
   if (answer?.outcome === "accept") {
     const who = byAgent(answer.by) ? (answer.by.agent ?? "an agent") : "you";
-    return because(`${who} accepted it meanwhile`);
+    return because(`${who} added it to the plan meanwhile`);
   }
   const below = [...items.values()].filter((i) => i.parent === id && i.suggestion !== "dismissed");
   for (const [others, one, more] of [
@@ -267,10 +267,10 @@ export async function undoReport(sends: Sends, id: string): Promise<Undone> {
   const name = nameOf(project, id);
   const text = stays(project, id);
   if (text) return { text };
-  if (gone(project)) return { text: droppedWords(name) };
+  if (gone(project)) return { text: `You took back ${name}. ${droppedAt}` };
   if (sent.ok || !sent.unsure)
-    return { text: `${name} wasn't dropped.${sent.ok ? "" : ` ${sent.text}`}`, again: true };
-  return { text: `Hub couldn't confirm that ${name} was dropped. Try again.`, again: true };
+    return { text: `${name} wasn't taken back.${sent.ok ? "" : ` ${sent.text}`}`, again: true };
+  return { text: `Hub couldn't confirm that ${name} was taken back. Try again.`, again: true };
 }
 /** The same for an idea that belongs to no project, which stays once it went into one (B65). */
 export async function undoFree(
@@ -286,14 +286,14 @@ export async function undoFree(
   const sent = stillTo(had).includes("drop") ? await send({ type: "drop", ideaId: id }) : undefined;
   const ended = sent ? conversation(sent.entries, id).ended : had;
   if (ended?.how === "dropped")
-    return { text: `Dropped ${name}. You can put it back under Ideas.` };
+    return { text: `You took back ${name}. You can put it back under Ideas.` };
   if (ended)
     return {
       text: `${name} stays, because it ${ended.how === "moved" ? "is in a project" : "became a project"} already.`,
     };
   if (!sent || sent.ok || sent.unsure)
-    return { text: `Hub couldn't confirm that ${name} was dropped. Try again.`, again: true };
-  return { text: `${name} wasn't dropped. ${sent.text}`, again: true };
+    return { text: `Hub couldn't confirm that ${name} was taken back. Try again.`, again: true };
+  return { text: `${name} wasn't taken back. ${sent.text}`, again: true };
 }
 
 /** A line in the bar about something that was saved, by what it is about. */

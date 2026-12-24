@@ -6,6 +6,14 @@ import { display } from "../../packages/contracts/preferences";
 import { textLimits } from "../../packages/contracts/requests";
 import type { Item } from "../../packages/contracts/work";
 import {
+  approveWords,
+  fixWords,
+  needNo,
+  needYes,
+  planNo,
+  planYes,
+} from "../../packages/core/answerNames";
+import {
   answerAction,
   cleaned,
   dismissAction,
@@ -175,27 +183,32 @@ export function DecideOpen({
   const id = useId();
   const [draft, update] = useDraft(project, alone(r));
   const { under, give, alert } = useGive(project, alone(r));
-  const dismissing = draft.form === "dismiss";
-  const dismissal = useOpened(dismissing);
   const { asking, close, button } = useAsking(r);
   const d = r.raise.decide;
   if (!d) return null;
   const who = r.by.agent ?? "An agent";
   const choices = d.options.length > 0;
-  const ready = choices ? draft.choice !== undefined : !!cleaned(draft.why ?? "");
+  // Their own words where there is nothing to pick, or where nothing of it fits (B149).
+  const own = !choices || !!draft.other;
+  const ready = own ? !!cleaned(draft.why ?? "") : draft.choice !== undefined;
   const form = `${id}-form`;
   const reason = (label: ReactNode) => (
     <label className="req-field">
       {label}
       <textarea
         form={form}
-        data-answer={!choices || undefined}
+        data-answer={own || undefined}
         rows={2}
         maxLength={textLimits.note}
         value={draft.why ?? ""}
         onChange={(e) => update({ why: e.target.value })}
       />
     </label>
+  );
+  const answer = reason(
+    <span>
+      Your answer <Needed />
+    </span>,
   );
   const key = itemKeys(project).get(item.id);
   return (
@@ -215,9 +228,9 @@ export function DecideOpen({
                 type="radio"
                 form={form}
                 name={`${id}-choice`}
-                data-answer={i === (draft.choice ?? 0) || undefined}
+                data-answer={(!draft.other && i === (draft.choice ?? 0)) || undefined}
                 checked={draft.choice === i}
-                onChange={() => update({ choice: i })}
+                onChange={() => update({ choice: i, other: undefined })}
                 aria-labelledby={`${id}-${i}`}
                 aria-describedby={`${id}-${i}-pick ${id}-${i}-case`}
               />
@@ -248,9 +261,21 @@ export function DecideOpen({
               </span>
             </label>
           ))}
+          <label className="ip-option">
+            <input
+              type="radio"
+              form={form}
+              name={`${id}-choice`}
+              checked={!!draft.other}
+              onChange={() => update({ choice: undefined, other: true })}
+            />
+            <span className="ip-option-head">Something else</span>
+          </label>
         </fieldset>
       )}
-      {choices && !under && draft.choice !== undefined && reason("Why (optional)")}
+      {choices &&
+        !under &&
+        (draft.other ? answer : draft.choice !== undefined && reason("Why (optional)"))}
       <More>
         <Section title="If you don't answer">
           <PlainText text={d.fallback} />
@@ -258,12 +283,6 @@ export function DecideOpen({
         <p>
           <Said text={`About ${key ? `${key}, ` : ""}${quoted(item.title)}`} />
         </p>
-        {choices && (
-          <p>
-            None of these? Press Dismiss and tell <bdi>{r.by.agent ?? "the agent"}</bdi> what you'd
-            like instead.
-          </p>
-        )}
       </More>
       {under ? (
         <InBar>{saving}</InBar>
@@ -280,89 +299,52 @@ export function DecideOpen({
         <AnswerForm
           id={form}
           submit={() => {
-            if (dismissing) give(dismissAction(r, draft.dismissal));
-            else if (ready) give(answerAction(r, draft, crypto.randomUUID()));
+            if (ready) give(answerAction(r, draft, crypto.randomUUID()));
           }}
         >
-          {dismissing ? (
-            <>
-              <label className="req-field">
-                <span>
-                  Note for <bdi>{who}</bdi> (optional)
-                </span>
-                <textarea
-                  ref={dismissal.field}
-                  rows={2}
-                  maxLength={textLimits.note}
-                  value={draft.dismissal ?? ""}
-                  onChange={(e) => update({ dismissal: e.target.value })}
-                />
-              </label>
-              <NextStep next={decideNext(r, true)} id={`${id}-next`} />
-              <div className="actions">
-                <button
-                  type="submit"
-                  className="primary"
-                  aria-describedby={`${id}-next`}
-                  onClick={once}
-                >
-                  Dismiss question
-                </button>
-                <button
-                  type="button"
-                  className="soft"
-                  onClick={onePress(() => update({ form: undefined }))}
-                >
-                  Cancel
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              {!choices &&
-                reason(
-                  <span>
-                    Your answer <Needed />
-                  </span>,
-                )}
-              {choices && (
-                <p className="ip-choice" data-picked={ready || undefined}>
-                  {draft.choice === undefined ? (
-                    "You haven't picked anything yet."
-                  ) : (
-                    <>
-                      Your choice:{" "}
-                      <b>
-                        <bdi>{optionTitle(d.options, draft.choice)}</bdi>
-                      </b>
-                    </>
-                  )}
-                </p>
+          {!choices && answer}
+          {choices && (
+            <p className="ip-choice" data-picked={ready || undefined}>
+              {draft.other ? (
+                ready ? (
+                  "Your choice: your own answer"
+                ) : (
+                  "Write your answer first."
+                )
+              ) : draft.choice === undefined ? (
+                "You haven't picked anything yet."
+              ) : (
+                <>
+                  Your choice:{" "}
+                  <b>
+                    <bdi>{optionTitle(d.options, draft.choice)}</bdi>
+                  </b>
+                </>
               )}
-              <NextStep next={decideNext(r)} id={`${id}-next`} />
-              <div className="actions">
-                <button
-                  type="submit"
-                  className="primary"
-                  disabled={!ready}
-                  aria-describedby={`${id}-next`}
-                  onClick={once}
-                >
-                  Answer
-                </button>
-                {button}
-                <button
-                  type="button"
-                  className="soft"
-                  data-refuse
-                  ref={dismissal.opener}
-                  onClick={onePress(() => update({ form: "dismiss" }))}
-                >
-                  Dismiss…
-                </button>
-              </div>
-            </>
+            </p>
           )}
+          <NextStep next={decideNext(r)} id={`${id}-next`} />
+          <div className="actions">
+            <button
+              type="submit"
+              className="primary"
+              disabled={!ready}
+              aria-describedby={`${id}-next`}
+              onClick={once}
+            >
+              Answer
+            </button>
+            {button}
+            <button
+              type="button"
+              className="soft"
+              // It answers at once, so a single key only leads to it.
+              data-refuse="focus"
+              onClick={firstClick(() => give(dismissAction(r)))}
+            >
+              Dismiss
+            </button>
+          </div>
           {alert}
         </AnswerForm>
       )}
@@ -607,7 +589,7 @@ export function PlanOpen({
                   aria-describedby={`${id}-next ${id}-also`}
                   onClick={once}
                 >
-                  Approve the plan
+                  {planYes(plan.starts)}
                 </button>
                 <button
                   type="button"
@@ -616,7 +598,7 @@ export function PlanOpen({
                   ref={opener}
                   onClick={onePress(() => update({ form: "no" }))}
                 >
-                  Send back…
+                  {planNo}
                 </button>
                 {button}
               </div>
@@ -970,7 +952,7 @@ export function ProposalOpen({
                   aria-describedby={`${id}-next`}
                   onClick={firstClick(() => void settle("accept"))}
                 >
-                  {isNew ? "Accept" : "Accept change"}
+                  {needYes(isNew)}
                 </button>
                 <button type="button" className="soft" onClick={firstClick(edit)}>
                   Edit…
@@ -986,7 +968,7 @@ export function ProposalOpen({
               aria-describedby={nothing ? `${id}-next` : undefined}
               onClick={firstClick(() => void settle(isNew ? "drop" : "keep"))}
             >
-              {isNew ? "Drop" : "Keep as it is"}
+              {needNo(isNew)}
             </button>
           </div>
         </div>
@@ -1218,7 +1200,7 @@ export function NoteOpen({
       </Title>
       {note.text ? <PlainText text={note.text} /> : <p>This note is empty.</p>}
       <More>
-        <p>Whether you accept it or dismiss it, the file moves to the folder “done”.</p>
+        <p>Whatever you choose, the file moves to the folder “done”.</p>
       </More>
       <InBar>
         <div className="req-form">
@@ -1232,7 +1214,7 @@ export function NoteOpen({
               aria-describedby={id}
               onClick={firstClick(() => answer(true))}
             >
-              Accept
+              {note.key ? `Add it to ${note.key}` : "Make it an issue"}
             </button>
             <button
               type="button"
@@ -1310,7 +1292,7 @@ export function ReviewOpen({
                 aria-describedby={item && id}
                 onClick={firstClick(close)}
               >
-                Approve
+                {approveWords()}
               </button>
               <button
                 ref={opener}
@@ -1320,7 +1302,7 @@ export function ReviewOpen({
                 disabled={busy}
                 onClick={onePress(() => setRefusing(true))}
               >
-                Send back…
+                {fixWords}
               </button>
             </div>
           </div>

@@ -13,6 +13,12 @@ import type { Project } from "../../packages/contracts";
 import { requestLimits, textLimits } from "../../packages/contracts/requests";
 import type { Item } from "../../packages/contracts/work";
 import {
+  addMoreWords,
+  approveWords,
+  fixWords,
+  withMoreWords,
+} from "../../packages/core/answerNames";
+import {
   acceptAction,
   answerAbout,
   bugTitle,
@@ -875,7 +881,7 @@ export function VerifyAnswer({
               aria-describedby={stopped || says || undefined}
               onClick={once}
             >
-              Approve and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
+              {addMoreWords(titles.length, { spot: isSpot(r) })}
             </button>
             {cancel}
           </div>
@@ -893,7 +899,7 @@ export function VerifyAnswer({
               aria-describedby={stopped || says || undefined}
               onClick={once}
             >
-              Approve
+              {approveWords({ spot: isSpot(r) })}
             </button>
             <button
               type="button"
@@ -906,7 +912,7 @@ export function VerifyAnswer({
                 else if (!news) update({ form: "followUps" });
               })}
             >
-              Approve with follow-ups…
+              {withMoreWords({ spot: isSpot(r) })}
             </button>
             <button
               type="button"
@@ -915,7 +921,7 @@ export function VerifyAnswer({
               ref={wrong.opener}
               onClick={onePress(() => update({ form: "fail" }))}
             >
-              Send back…
+              {fixWords}
             </button>
           </div>
         </>
@@ -1030,7 +1036,7 @@ export function WaitAnswer({
             aria-describedby={stopped || says || undefined}
             onClick={once}
           >
-            Approve
+            {approveWords()}
           </button>
           <button
             type="button"
@@ -1039,7 +1045,7 @@ export function WaitAnswer({
             ref={wrong.opener}
             onClick={onePress(() => update({ form: "fail" }))}
           >
-            Send back…
+            {fixWords}
           </button>
         </div>
       )}

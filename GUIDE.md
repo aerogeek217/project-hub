@@ -40,7 +40,7 @@ Hub opens on the **Inbox**, which lists what needs you.
 - From three letters it also finds docs in linked folders, but only of projects whose **Docs** you opened since Hub started, and of the open one.
 - It never deletes, moves or launches anything, and never gives anyone access.
 
-**Keys.** In the Inbox and on **Agents**, **j** and **k** move, and **Enter** goes to what is open to read it. In the Inbox, **a** goes to the answer, **d** opens the form to dismiss, send back or deny, **x** ticks a report, and **e** asks you about a project again in seven days. No single key answers anything for you.
+**Keys.** In the Inbox and on **Agents**, **j** and **k** move, and **Enter** goes to what is open to read it. In the Inbox, **a** goes to the answer, **d** opens the form to send back or deny, or goes to the button that says no, **x** ticks a report, and **e** asks you about a project again in seven days. No single key answers anything for you.
 
 ## When something needs you
 
@@ -48,20 +48,20 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 | It says | What it is | What you can do |
 |---|---|---|
-| **Decide** | A question from an agent, a suggested requirement, or a project you wanted to come back to | For a question, **Answer** with an option or your own words, **Ask something first**, or **Dismiss…**. For a requirement, **Accept**, **Edit…** or **Drop**, see [Requirements](#requirements). For a project, **Ask me again in 7 days** or open it |
-| **Check** | Finished work to check, or a plan before an agent starts | **Approve**, **Approve with follow-ups…** or **Send back…**. For a plan, **Approve the plan** or **Send back…** |
+| **Decide** | A question from an agent, a suggested requirement, or a project you wanted to come back to | For a question, **Answer** with an option or your own words, **Ask something first**, or **Dismiss**. For a requirement, **Approve the requirement**, **Edit…** or **Drop**, see [Requirements](#requirements). For a project, **Ask me again in 7 days** or open it |
+| **Check** | Finished work to check, or a plan before an agent starts | **Approve and close**, **Approve, close and add follow-ups…** or **Send back to fix…**. For a plan, **Approve and start work** or **Send back for changes…** |
 | **Allow** | Something an agent may only do with your yes, such as moving a folder | **Allow…**, then confirm, or **Deny…** with a comment |
 | **New** | A report, an idea, or a note someone left | See [New bugs and ideas](#new-bugs-and-ideas) |
 | **Message** | A question or an answer to you in [Messages](#messages) | **Reply**, or **Mark as seen** |
 | **Session** | A session that waits for you | Answer it where it runs |
 | **Handoff** | Work an agent handed to a person | Open it |
 
-**A question** shows the options, which one the agent suggests, and what happens if you don't answer. If the agent can't go on without you, the issue reads **Waiting for your answer**. Your answer is saved as a decision in the project's Docs, and the agent sees it.
+**A question** shows the options, which one the agent suggests, and what happens if you don't answer. If none of them fits, choose **Something else** and write your own answer. If the agent can't go on without you, the issue reads **Waiting for your answer**. Your answer is saved as a decision in the project's Docs, and the agent sees it.
 
 **A check** tells you what changed, how to test it, what you should see and where to get it. If that is a web page, a PDF or a picture on this computer, **Open** opens it. For any file you can also copy its path or see it in its folder.
 
-- **Approve** makes the work done. On the board it stands under **Done** for a week, and the list has it with the status **Done**. Hub never merges a pull request: when it knows of an open one, the sentence by the button says that it stays open until someone merges it. **Approve with follow-ups…** also adds new issues, one per line.
-- **Send back…** asks what went wrong, sends the work back and files a bug under it. The next check lists those bugs.
+- **Approve and close** makes the work done. On the board it stands under **Done** for a week, and the list has it with the status **Done**. Hub never merges a pull request: when it knows of an open one, the sentence by the button says that it stays open until someone merges it. **Approve, close and add follow-ups…** also adds new issues, one per line.
+- **Send back to fix…** asks what went wrong, sends the work back and files a bug under it. The next check lists those bugs.
 - If an agent asked you something about the work, an amber box shows the question, and you can approve once you've answered it. A question that needs no answer has a box to tick that says so. The agent gets your answer either way.
 - If other reports were merged into the work, the check shows them, so you can try those too.
 - If other issues can't start until you answer, the line below the buttons names the one, or opens a list of them. Each is a link.
@@ -82,10 +82,10 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 A button at the top of a project's Details says how much you check there, such as **You check finished work**. Choose it to set one of three levels for the project, or for an epic in it. **Settings → How much you check** does it for all projects without a setting of their own. While a [work session](#work-sessions) has its own choice, the button says that too.
 
 - **You check everything** (Hands-on). Agents send you a plan before they start and wait for your go-ahead. Finished work comes to you, and only you can finish it. A coordinator can suggest what to do with a report or an idea and pass it on to you, and you decide.
-- **You check finished work** (Checkpoints). Finished work comes to you. A coordinator may close small things itself and Hub shows you which. It also sorts the bugs you report, and what agents report and suggest: it can merge, keep or drop those, and you accept what should be built. This is how every project starts.
+- **You check finished work** (Checkpoints). Finished work comes to you. A coordinator may close small things itself and Hub shows you which. It also sorts the bugs you report, and what agents report and suggest: it can merge those, keep them for later or say no, and you decide what gets built. This is how every project starts.
 - **Your coordinator checks finished work** (Delegated). A coordinator checks finished work and closes it or sends it back, and decides on what is reported. You see it afterwards, and Hub picks about one in five of the pieces it closes for you to look at. If you leave one of those, it stays closed. Ideas worth building, new requirements and your own ideas still come to you.
 
-**A coordinator** is any agent with full access that didn't do the work itself. You don't have to choose one, and it finds the work by itself. But Hub can't start an agent, so ask it to look. In Delegated the work reads **Waiting for a coordinator** until one comes, and isn't counted. You can answer it yourself under **Worth a look** in the Inbox, with **Approve** or **Send back…**.
+**A coordinator** is any agent with full access that didn't do the work itself. You don't have to choose one, and it finds the work by itself. But Hub can't start an agent, so ask it to look. In Delegated the work reads **Waiting for a coordinator** until one comes, and isn't counted. You can answer it yourself under **Worth a look** in the Inbox, with **Approve and close** or **Send back to fix…**.
 
 - **If no agent with full access is connected,** finished work comes to you. An app that stays connected counts as connected while Hub is open, even if it isn't running.
 - **A line on its row** says when work has waited for more than a day, when no agent can check it any more, when it is yours to check by now, or when it is on hold.
@@ -136,14 +136,14 @@ You can close the form at any time. What you typed is there when you open it aga
 
 ## New bugs and ideas
 
-What agents report or suggest waits here, and nobody works on it until it is accepted. A coordinator, which is another agent or another session with full access, sorts it first, so that only what is worth your time reaches you, with the reason why. If Hub has heard from no other one for four hours, a report comes straight to you, and an idea waits. A line at the end of the Inbox says how many aren't sorted yet, and whether any has waited for more than a day. Open it to answer any of them yourself.
+What agents report or suggest waits here, and nobody works on it until it's planned. A coordinator, which is another agent or another session with full access, sorts it first, so that only what is worth your time reaches you, with the reason why. If Hub has heard from no other one for four hours, a report comes straight to you, and an idea waits. A line at the end of the Inbox says how many aren't sorted yet, and whether any has waited for more than a day. Open it to answer any of them yourself.
 
 What waits for you is in the Inbox, as **New**. A project with more than three has one row, which unfolds, and each of them counts. Read one, then choose:
 
-- **Accept** to plan it.
-- **Merge…** when another issue is about the same thing. Find that by its number or title, or under **This looks like**. The report stays with that work, for whoever does it or checks it.
+- **Add to backlog** when it should be done. If an agent suggests where it belongs, the button names that issue or epic.
+- **Merge into another issue…** when another issue is about the same thing. Find that by its number or title, or under **This looks like**. The report stays with that work, for whoever does it or checks it.
 - **Keep for later** to put it under Ideas in the big picture.
-- **Drop** when nobody should work on it. You can still find it in Issues by its number.
+- **Won't do** when nobody should work on it. You can still find it in Issues by its number.
 - **Make it a requirement…** to open a requirement with its text filled in. It leaves this list when you save.
 
 You can add a reason, which the agent that reported it reads. **Undo** takes an answer back, and later the button in the issue's panel does the same.
@@ -152,11 +152,11 @@ You can add a reason, which the agent that reported it reads. **Undo** takes an 
 
 **Your answer counts only for what you have read.** If the report has changed since, Hub saves nothing and offers **Read it again**. What you typed stays.
 
-**Hub tells you what else an answer does,** such as when a bug of yours was merged into the report, or when other work waits for it. Agents don't work on anything under a report nobody has accepted or something that was dropped, even when it's in the backlog. The panel then says why.
+**Hub tells you what else an answer does,** such as when a bug of yours was merged into the report, or when other work waits for it. Agents don't work on anything under a report nobody has planned or something that won't be done, even when it's in the backlog. The panel then says why.
 
-**Several at once.** Unfold a project's row and tick them, or choose **Select all**, then **Do what's suggested**, **Keep for later** or **Drop**. If one changes after you ticked it, its box is empty again and Hub leaves it alone. At the end Hub says which it couldn't answer, with **Undo all**. **Do what's suggested** leaves those an agent suggests accepting for you to read. You can't accept several at once, since agents start on what is accepted and somebody should have read it.
+**Several at once.** Unfold a project's row and tick them, or choose **Select all**, then **Do what's suggested**, **Keep for later** or **Won't do**. If one changes after you ticked it, its box is empty again and Hub leaves it alone. At the end Hub says which it couldn't answer, with **Undo all**. **Do what's suggested** leaves those an agent suggests adding for you to read. You can't add several to the backlog at once, since agents start on what is there and somebody should have read it.
 
-**What agents decide.** In [Checkpoints and Delegated](#how-much-you-check) a coordinator can merge, keep or drop what agents report and suggest. In Delegated it also accepts reports, but never an idea. In both it may plan a bug of yours or merge it into other work, but only you can keep that as an idea or drop it. **Decided by agents this week,** a folded line on Agents, shows what they decided and why. Look at it now and then: it's where you'd notice that a real problem was dropped. **Put back** takes a decision back, and from then on only you decide on that report. **Bring back** does the same for accepted work that an agent dropped.
+**What agents decide.** In [Checkpoints and Delegated](#how-much-you-check) a coordinator can merge what agents report and suggest, keep it for later or say no to it. In Delegated it also adds reports to the plan, but never an idea. In both it may plan a bug of yours or merge it into other work, but only you can keep that as an idea or say that it won't be done. **Decided by agents this week,** a folded line on Agents, shows what they decided and why. Look at it now and then: it's where you'd notice that a real problem was put away. **Put back** takes a decision back, and from then on only you decide on that report. **Bring back** does the same for planned work that an agent put away.
 
 ## Requirements
 
@@ -169,9 +169,9 @@ A requirement says what a project must do and how you can tell that it does. The
 
 After you save, **Link an issue** finds work that's already there or adds something new. **Edit** changes the requirement, **Keep for later** puts it off and **Drop** gives it up. You can bring it back after either. If you rewrite one you've already checked, it needs your check again, unless you tick that only the wording changed.
 
-**Answer a suggestion.** An agent can suggest a requirement or a change to one. It waits in the Inbox, and nothing changes until you answer. **Accept** takes it, **Edit** lets you change it first, and **Drop** or **Keep as it is** turns it down. Accepting one only agrees on what it says. Nobody starts before there's an issue for it, which you or an agent can add.
+**Answer a suggestion.** An agent can suggest a requirement or a change to one. It waits in the Inbox, and nothing changes until you answer. **Approve the requirement** or **Approve the change** takes it, **Edit…** lets you change it first, and **Drop** or **Keep the old text** turns it down. Approving one only agrees on what it says. Nobody starts before there's an issue for it, which you or an agent can add.
 
-**Check one.** When all its work is ready, you get one check for the whole. It shows how you wanted to tell that it's met, with what agents say about each point. That's only their word, so try it yourself. **Approve** finishes the work and marks the requirement as met. If something isn't right, tick **Not met** beside it or choose **Send back…**, and say what's wrong. Hub files a bug and sends back the work you pick. If something changes while you read, a line says so, and **Show what changed** shows it. What you wrote is kept.
+**Check one.** When all its work is ready, you get one check for the whole. It shows how you wanted to tell that it's met, with what agents say about each point. That's only their word, so try it yourself. **Approve and close** finishes the work and marks the requirement as met. If something isn't right, tick **Not met** beside it or choose **Send back to fix…**, and say what's wrong. Hub files a bug and sends back the work you pick. If something changes while you read, a line says so, and **Show what changed** shows it. What you wrote is kept.
 
 **You always have the last word on a user requirement.** No agent can close the last issue for it, also when a bug turns up after you've checked it. You then check only that fix. If the work was finished without your check, the requirement says **Built, waiting for your check** and waits quietly. Choose **I've checked it** when you're ready.
 
@@ -216,7 +216,7 @@ Your ideas are in the big picture, below the epics, those of every project and t
 
 - **An epic,** under Now, Next or Later, for a bigger goal with its own issues. You can also drag the idea to a column.
 - **An issue in an epic,** for one piece of work. Pick the epic or **No epic**, or drag the idea on a card.
-- **Keep it as an idea** or **Drop it.**
+- **Keep it as an idea** or **Won't do.**
 
 It stays the same issue with the same number. **Undo** takes it back, and later the button in its panel does the same.
 
@@ -224,7 +224,7 @@ It stays the same issue with the same number. **Undo** takes it back, and later 
 
 - **Make it a project…** first shows everything it would start with, such as its requirements, notes and issues. Change what you like, then choose **Create project**. What you change is kept until you do, or until you choose **Cancel**.
 - **Put it there** makes it an idea in a project you have, with every message. Agents that work there can then read all of it.
-- **Drop it** when nothing should come of it. **Undo** takes that back, and later you find it at the end of the big picture under **What became of…**, with **Put back**.
+- **Won't do** when nothing should come of it. **Undo** takes that back, and later you find it at the end of the big picture under **What became of…**, with **Put back**.
 
 The first two can't be undone, and the conversation stays here to read. A project's Details has **The idea it came from** and **Its workflow**, which open the originals.
 
@@ -243,7 +243,7 @@ The first two can't be undone, and the conversation stays here to read. A projec
 
 - **New issue** at the top, with **Task**, adds a task, an epic, a milestone or a subtask. A subtask needs the work it is part of. What you rarely need, such as dates, is under **More**, which says what is set there.
 - **Edit** sets whom it is given to, who works on it and who checks it, under **More**. These are only names and start no agent.
-- **Status** moves it on or back. **Approve** and **Send back…** are under **Questions and checks** while a check is open. Other work in Review has the same two under **Activity**, where Send back needs a note.
+- **Status** moves it on or back. **Approve and close** and **Send back to fix…** are under **Questions and checks** while a check is open. Other work in Review has the same two under **Activity**, where Send back to fix needs a note.
 - **Start working on this,** under **Who's working on this**, takes it for yourself for 30 minutes. **Report progress** or **Ready to check**, with a note under **Activity**, starts that time again. **Give to somebody else** names who goes on, and **Stop working on this** lets it go.
 - **Numbers** such as PS-12 never change. You can set the **Letters in front of the number** under **Edit project**, and earlier ones keep working. **Copy branch name**, under **Details**, gives a name such as `ps-12-filter-sweep`.
 - **Comments and text files** of up to 32 KB stay with the issue. Keep your own copy of a file.
@@ -332,7 +332,7 @@ Choose **Docs** in a project's **Details**.
 Hub gives every agent that you connect the same rules for working on issues. To give them to another agent, open **For agents** in a project's Details and choose **Copy the rules**. The first line of what you copy says which project it is. In short, an agent is told to:
 
 - **Take an issue before working on it,** and report at least every half hour, so that no two do the same.
-- **Work only on what you've accepted.** Whatever else it finds, it reports as a bug or an idea, which waits until it's sorted.
+- **Work only on what's planned.** Whatever else it finds, it reports as a bug or an idea, which waits until it's sorted.
 - **Split its work into small issues of its own,** which it closes itself. You only see how many there are, unless you ask for them.
 - **Say how you can check its work:** what changed, how to try it, what you should see, what it didn't test and what worries it. Where you'd see the change, it adds a picture from before and one from after.
 - **Ask you when it can't go on without a choice,** with two to four options and the one it would pick.
@@ -384,7 +384,7 @@ The two settings and the list of runs belong to this computer. They aren't in ba
 
 **Keep a folder that others can read.** Under **Settings → Context folder**, choose a folder and tick **Keep a context folder**. Hub writes a README, `NOW.md` and a page for each project there as plain text. Use it for agents that can't connect. Untick a project to leave it out. If you edit a page, Hub stops updating it until you delete it. Turning the folder off leaves its files.
 
-**Take back notes from agents.** An agent can leave a Markdown note in that folder, under `projects/<KEY>/handoffs/`. It waits in the Inbox. **Accept** adds it to the issue it names, or makes a new one. **Dismiss** adds it nowhere. Settings lists the notes Hub can't take, such as those over 64 KiB.
+**Take back notes from agents.** An agent can leave a Markdown note in that folder, under `projects/<KEY>/handoffs/`. It waits in the Inbox. **Add it to PS-12** makes it a comment on the issue it names, or **Make it an issue** a new one. **Dismiss** adds it nowhere. Settings lists the notes Hub can't take, such as those over 64 KiB.
 
 **Open an app for a project.** **Program shortcuts** keeps programs you trust, an .exe on Windows or an .app on a Mac. Hub asks before each start. After the app is updated, add it again.
 

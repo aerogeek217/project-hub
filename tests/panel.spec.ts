@@ -287,7 +287,7 @@ test("what waits for the owner says so in the panel and leads to its row (B127)"
   await expect(issue(page)).not.toContainText(/waiting for you/i);
   await find(page, "mp-2");
   await expect(asks).toHaveText("Finished work from Builder to check, with 2 pictures.Check");
-  await expect(await fold(page, "Questions and checks")).toContainText("Approve");
+  await expect(await fold(page, "Questions and checks")).toContainText("Approve and close");
   await expect(issue(page)).not.toContainText(/waiting for you/i);
   await find(page, "mp-1");
   await button(issue(page), "Answer").click();

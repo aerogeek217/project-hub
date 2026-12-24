@@ -548,6 +548,21 @@ test("an answer saves a Decision document naming the question, choice and who as
   });
   expect(workspace(state.p).documents.get(named)?.body).toContain("The owner's answer\nDepot");
 
+  // Where none of the options fits, their own words are an answer as well, and never nothing (B149).
+  const other = act({ type: "ask", id, kind: "decide", decide: question("Which one?") }, asBuilder);
+  const said = crypto.randomUUID();
+  const own = { type: "answer", id, request: other, outcome: "answered" } as const;
+  for (const wrong of [{}, { choice: 4, note: "Rent one" }])
+    expect(refusal(() => act({ ...own, ...wrong, decision: { id: said } }))).toEqual({
+      reason: "invalid",
+    });
+  act({ ...own, note: "Rent one", decision: { id: said } });
+  expect(request(other)?.resolution).toMatchObject({ outcome: "answered", note: "Rent one" });
+  expect(request(other)?.resolution).not.toHaveProperty("choice");
+  const body = workspace(state.p).documents.get(said)?.body;
+  expect(body).toContain("The owner's answer\nRent one");
+  expect(body).toContain("Recommended by Builder (agent)");
+
   // The largest request the contract allows still fits a document.
   const lines = (n: number) => "a\n".repeat(n).trim();
   const big = act(
@@ -2839,7 +2854,11 @@ test("the bugs a check shows are those fixed since it last failed and those a Pa
   expect(bugs()).toEqual({
     fixed: [],
     open: [],
-    stays: ["Wrong label · moved, stays open", "Slow start · dropped, stays that way", stays[1]],
+    stays: [
+      "Wrong label · moved, stays open",
+      "Slow start · won't be done, stays that way",
+      stays[1],
+    ],
   });
   const asked = openOn(state.p, id)[0]?.id;
   const pass = () => act({ type: "close", id, request: asked, closes: [slow] });

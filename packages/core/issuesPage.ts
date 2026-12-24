@@ -221,7 +221,7 @@ function whyAway(row: IssueRow, input: IssuesInput, board: boolean) {
   if (choice.size && !choice.has(project.id))
     return `${name} is in ${project.title}, which you haven't picked at the top.`;
   if (item.suggestion === "dismissed" && (board || !ofStatus(row, filters.status, input)))
-    return leaves(item.into ? "was merged into something else" : "was dropped");
+    return leaves(item.into ? "was merged into something else" : "won't be done");
   if (row.under && !steps) return `${name} is one of the agents' own issues, and those are hidden.`;
   const kinds: Record<IssueRow["sign"], string> = {
     ...{ task: "a task", bug: "a bug", idea: "an idea", epic: "an epic" },

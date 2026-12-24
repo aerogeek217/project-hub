@@ -179,7 +179,7 @@ const askedOn = (p: Project, id: string) =>
 
 /** Why a Pass can't close a bug the check was to close, or nothing when it can. */
 function stuckBug(p: Project, bug: Item, pieces: ReadonlySet<string>) {
-  if (setAside(bug)) return bug.suggestion === "parked" ? "is kept for later" : "was dropped";
+  if (setAside(bug)) return bug.suggestion === "parked" ? "is kept for later" : "won't be done";
   if (bug.heldFor) return "is waiting for your answer";
   if (bug.hold) return "is on hold";
   if (blockedBy(bug, workspace(p).items).length) return "is blocked";
@@ -381,7 +381,7 @@ export function changesSince(p: Project, read: Read): Change[] {
       const by = view.playedBy?.get(id);
       const did = {
         linked: `linked ${key} to ${need}`,
-        accepted: `accepted ${key} for ${need}`,
+        accepted: `added ${key} for ${need}`,
         reopened: `reopened ${key}`,
         restored: `brought ${key} back`,
       };

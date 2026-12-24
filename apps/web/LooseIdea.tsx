@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Action, PlanningEntry, Proposal, Turn } from "../../packages/contracts/planning";
 import { topics } from "../../packages/contracts/planning";
+import { wontDo } from "../../packages/core/answerNames";
 import { moment } from "../../packages/core/dates";
 import { becameWords, type Planned } from "../../packages/core/ideaPage";
 import {
@@ -164,7 +165,7 @@ export function LooseIdea(props: Props) {
       const back = await plan({ type: "back", ideaId: id });
       answers.say({ ...line, text: back.ok ? `${name} is an idea again.` : back.text });
     };
-    answers.say({ ...line, text: `Dropped ${name}.`, undo: () => void undo() });
+    answers.say({ ...line, text: `${name} won't be done.`, undo: () => void undo() });
   }
 
   if (draft && !ended) {
@@ -286,7 +287,7 @@ export function LooseIdea(props: Props) {
                 className="text-link"
                 onClick={firstClick(() => sentFirst(() => void drop()))}
               >
-                Drop it
+                {wontDo}
               </button>
             </div>
           </>

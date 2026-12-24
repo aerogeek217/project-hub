@@ -773,7 +773,7 @@ test("a coordinator hears that nobody could work on something where it is, and w
   // Where it is, it can't be accepted, and the refusal says the same as those words.
   expect(h.triage(lead, inner, { outcome: "accept" })).toMatchObject({
     ok: false,
-    why: "PS-2, which this is under, hasn't been accepted yet. Accept that first, or put this somewhere else.",
+    why: "PS-2, which this is under, isn't planned yet. Decide on that first, or put this somewhere else.",
   });
   // Both ways work: the one above it first, or other work.
   const other = under("It hisses", outer);
@@ -1348,14 +1348,14 @@ test("the owner's activity names every answer, and advice as advice (B64)", () =
     expect(h.triage(as, h.filed(third, "It hums"), call).ok).toBe(true);
     return words();
   };
-  expect(does({ outcome: "accept" })).toBe("Coordinator accepted this");
+  expect(does({ outcome: "accept" })).toBe("Coordinator added this to the plan");
   expect(does(into(h))).toMatch(/^Coordinator merged this into [\da-f-]+$/);
   expect(does({ outcome: "park" })).toBe("Coordinator kept this for later");
-  expect(does({ outcome: "drop" })).toBe("Coordinator dropped this");
-  expect(does({ outcome: "drop" }, builder)).toBe("Builder suggests dropping this");
+  expect(does({ outcome: "drop" })).toBe("Coordinator marked this as won't do");
+  expect(does({ outcome: "drop" }, builder)).toBe("Builder suggests not doing this");
   expect(does({ leave: true })).toBe("Coordinator left this to you");
   expect(does({ outcome: "accept", leave: true })).toBe(
-    "Coordinator left this to you and suggests accepting it",
+    "Coordinator left this to you and suggests adding it to the plan",
   );
   const id = h.filed(third, "It ticks");
   h.act({ type: "triage", id, outcome: "park" });

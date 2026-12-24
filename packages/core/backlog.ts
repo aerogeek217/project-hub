@@ -118,12 +118,12 @@ export function backlogOf(input: BacklogInput): Backlog {
 
 /**
  * Why an issue wouldn't come into the backlog, whenever it was planned for: what it belongs to is
- * kept for later, was dropped, or isn't sorted yet.
+ * kept for later, won't be done, or isn't sorted yet.
  */
 function waitsWords(p: Project, item: Item) {
   const above = waitsAbove(p, item, facts(p).items);
   if (!above || above === item) return undefined;
-  const put = above.into ? "was merged into something else" : "was dropped";
+  const put = above.into ? "was merged into something else" : "won't be done";
   const is =
     above.suggestion === "parked"
       ? "is kept for later"

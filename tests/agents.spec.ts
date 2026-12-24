@@ -164,7 +164,7 @@ test("the Overview says what comes next and what they finished, and the rest is 
   await lineOf(page, "Decided by agents this week").locator("summary").click();
   const decided = lineOf(page, "Decided by agents this week").getByRole("listitem");
   await expect(decided).toContainText([
-    /Play it from a phone.*Planner dropped this\. ?Nobody asked for it\./,
+    /Play it from a phone.*Planner decided not to do this\. ?Nobody asked for it\./,
     /The first note clicks.*Planner merged this into PS-3\. ?The same click\./,
   ]);
   // The owner can take one back right there.
@@ -229,7 +229,7 @@ test("one agent's page says what it is, what it works on with its reports, and w
     "Builder PS-1 Add the first filterWaiting for you",
   ]);
   await expect(part(page, "Sorted today").getByRole("listitem")).toHaveText([
-    /Play it from a phone\s*Dropped: “Nobody asked for it\.”/,
+    /Play it from a phone\s*Won't do: “Nobody asked for it\.”/,
     /A second filter for thin, high sounds.*: “Worth keeping, but not needed yet\.”/,
     /The first note clicks\s*Merged into PS-3: “The same click\.”/,
   ]);

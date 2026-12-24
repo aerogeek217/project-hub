@@ -596,7 +596,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       if (left) return said("Left the decision to you", note);
       if (advice || !outcome) return said("Said what it would do", note);
       const did = {
-        ...{ accept: "Accepted it", merge: "Merged it", drop: "Dropped it" },
+        ...{ accept: "Added it to the plan", merge: "Merged it", drop: "Decided not to do it" },
         ...{ park: "Kept it for later", back: "Put it back with the new ones" },
       };
       return said(did[outcome], note);

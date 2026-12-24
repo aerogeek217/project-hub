@@ -1762,9 +1762,9 @@ function update(
         const d = r.raise.decide;
         if (!d) throw new WorkError("invalid");
         if (a.outcome === "answered") {
-          // A choice among the options, or the owner's own answer to an open question.
+          // A choice among the options, or the owner's own words where none of them fits (B149).
           const picked = a.choice === undefined ? undefined : d.options[a.choice];
-          if (d.options.length ? !picked : a.choice !== undefined || !a.note)
+          if (!picked && (a.choice !== undefined || d.plan || !a.note))
             throw new WorkError("invalid");
           if (d.plan) {
             // One document for each piece of work would fill Docs. The plan and its answer stay

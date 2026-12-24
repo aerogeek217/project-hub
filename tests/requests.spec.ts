@@ -171,9 +171,9 @@ test("the owner answers a Decide and the work unblocks (B60)", async ({ page }) 
   await volume.check();
   // The main action is the only solid one, and the row is one height.
   await expect(button(page, "Answer")).toHaveCSS("background-color", "rgb(27, 107, 85)");
-  await expect(button(page, "Dismiss…")).not.toHaveCSS("background-color", "rgb(27, 107, 85)");
+  await expect(button(page, "Dismiss")).not.toHaveCSS("background-color", "rgb(27, 107, 85)");
   const [answer, dismiss] = await Promise.all(
-    ["Answer", "Dismiss…"].map((name) => button(page, name).boundingBox()),
+    ["Answer", "Dismiss"].map((name) => button(page, name).boundingBox()),
   );
   expect(answer?.height).toBe(dismiss?.height);
   await details(page).getByLabel("Why (optional)").fill("It works everywhere");
@@ -228,15 +228,24 @@ test("Undo writes nothing and gives the answer back (B60)", async ({ page }) => 
   await goTo(page, "Inbox");
   await openRow(page, /Decide/);
   await expect(details(page).getByLabel("Why (optional)")).toHaveValue("It works everywhere");
-  // A question can be dismissed instead, with a note.
-  await button(page, "Dismiss…").click();
-  const note = details(page).getByLabel("Note for Builder (optional)");
-  await expect(note).toBeFocused();
-  await button(page, "Cancel").click();
-  await expect(button(page, "Dismiss…")).toBeFocused();
-  await button(page, "Dismiss…").click();
-  await note.fill("Neither for now");
-  await button(page, "Dismiss question").click();
+  // Where none of it fits they say so in their own words, and need some (B149).
+  const other = details(page).getByRole("radio", { name: "Something else" });
+  await other.check();
+  const own = details(page).getByLabel("Your answer (needed)");
+  await own.fill("");
+  await expect(button(page, "Answer")).toBeDisabled();
+  await expect(details(page)).toContainText("Write your answer first.");
+  await own.fill("Neither for now");
+  await expect(details(page)).toContainText("Your choice: your own answer");
+  await expect(button(page, "Answer")).toBeEnabled();
+  await page.screenshot({ path: "test-results/request-own-answer.png", fullPage: true });
+  // A question can be dismissed instead, with one press, and Undo has what they typed.
+  await button(page, "Dismiss").click();
+  await expect(bar(page)).toContainText("You dismissed the question. Hub saves this in 5 seconds.");
+  await bar(page).getByRole("button", { name: "Undo" }).click();
+  await expect(other).toBeChecked();
+  await expect(own).toHaveValue("Neither for now");
+  await button(page, "Dismiss").click();
   await expect(bar(page)).toContainText("You dismissed the question. Hub saves this in 5 seconds.");
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("You dismissed the question. Builder will see that.");
@@ -257,7 +266,7 @@ test("the owner fails a Verify: the work goes back and a bug is filed (B60)", as
   await expect(details(page).getByText("Cut the final sheet in matt vinyl.")).toBeVisible();
   await page.screenshot({ path: "test-results/request-verify.png", fullPage: true });
 
-  await button(page, "Send back…").click();
+  await button(page, "Send back to fix…").click();
   const wrong = details(page).getByLabel("What went wrong");
   await expect(wrong).toBeFocused();
   await expect(button(page, "Send back")).toBeDisabled();
@@ -285,15 +294,15 @@ test("the owner fails a Verify: the work goes back and a bug is filed (B60)", as
 test("Pass with follow-ups adds them (B60)", async ({ page }) => {
   await openDemo(page);
   await openRow(page, /Check/);
-  await button(page, "Approve with follow-ups…").click();
+  await button(page, "Approve, close and add follow-ups…").click();
   const list = details(page).getByLabel("Follow-ups, one per line");
   await expect(list).toBeFocused();
   await list.fill(Array.from({ length: 11 }, (_, i) => `Item ${i}`).join("\n"));
   await expect(details(page)).toContainText("Hub can add 10 at a time, and you have 11.");
-  await expect(button(page, "Approve and add 11 follow-ups")).toBeDisabled();
+  await expect(button(page, "Approve, close and add 11 follow-ups")).toBeDisabled();
   await list.fill("- Order matt vinyl\n\n- Print a spare sheet\n");
   await expect(details(page)).toContainText("Hub adds each one as a new issue.");
-  await button(page, "Approve and add 2 follow-ups").click();
+  await button(page, "Approve, close and add 2 follow-ups").click();
   await expect(bar(page)).toContainText("You approved MP-2. Hub saves this in 5 seconds.");
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("MP-2 is approved and closed. 2 follow-ups added.");
@@ -320,7 +329,7 @@ test("a waiting answer follows the owner to another page, and a second answer se
   await goTo(page, "Inbox");
 
   await openRow(page, /Check/);
-  await button(page, "Approve").click();
+  await button(page, "Approve and close").click();
   // The first is written at once; only the second can still be undone.
   await expect(bar(page)).toContainText("You approved MP-2. Hub saves this in 5 seconds.");
   await expect(bar(page).getByRole("button", { name: "Undo" })).toHaveCount(1);
@@ -364,7 +373,7 @@ test("a superseded check says so and keeps the note (B60)", async ({ page }) => 
   // The write finds the project changed: Builder has sent the work again meanwhile.
   await openDesktop(page, [first, second, closed], [{ stage: 1, reason: "conflict" }]);
   await openRow(page, /Check/);
-  await button(page, "Send back…").click();
+  await button(page, "Send back to fix…").click();
   await details(page).getByLabel("What went wrong").fill("The sweep clicks at the top");
   await button(page, "Send back").click();
   await page.clock.runFor(5000);
@@ -414,7 +423,7 @@ test("refusals keep the answer and say why (B60)", async ({ page }) => {
     ],
   );
   await openRow(page, /Check/);
-  await button(page, "Approve").click();
+  await button(page, "Approve and close").click();
   const alert = bar(page).getByRole("alert");
   const again = bar(page).getByRole("button", { name: "Try again" });
   await page.clock.runFor(5000);
@@ -422,7 +431,7 @@ test("refusals keep the answer and say why (B60)", async ({ page }) => {
   // It stays, and is not sent again on its own.
   await page.clock.runFor(30_000);
   expect(await calls(page)).toHaveLength(1);
-  await expect(button(page, "Approve")).toBeEnabled();
+  await expect(button(page, "Approve and close")).toBeEnabled();
   await again.click();
   await expect(alert).toContainText(
     "Your answer wasn't saved, because too much is waiting for you in this project already. Answer some of the rest first.",
@@ -588,7 +597,12 @@ test("a coordinator's review is only worth a look, and isn't counted (B60)", asy
   await expect(details(page)).toContainText("Coordinator is checking this.");
   await expect(details(page)).toContainText("3 h ago");
   await expect(details(page)).toContainText("Sweep is smooth");
-  for (const name of ["Approve", "Approve with follow-ups…", "Send back…", "Allow…"])
+  for (const name of [
+    "Approve and close",
+    "Approve, close and add follow-ups…",
+    "Send back to fix…",
+    "Allow…",
+  ])
     await expect(button(page, name)).toHaveCount(0);
   await expectNeedYou(page, 0);
   await expect(inbox(page).locator("[data-tone=wait]")).toHaveCount(0);
@@ -602,14 +616,14 @@ test("a coordinator's review is only worth a look, and isn't counted (B60)", asy
     /Check by an agent.*Builder, 3 h ago, with Coordinator/s,
   );
   await expect(onItem(page).locator("[data-tone=wait]")).toHaveCount(0);
-  for (const name of ["Send back", "Approve"]) {
+  for (const name of ["Send back", "Approve and close"]) {
     await expect(issue(page).getByRole("button", { name, exact: true })).toHaveCount(1);
     await expect(issue(page).getByRole("button", { name, exact: true })).toBeVisible();
   }
-  for (const name of ["Send back…", "Approve with follow-ups…"])
+  for (const name of ["Send back to fix…", "Approve, close and add follow-ups…"])
     await expect(issue(page).getByRole("button", { name, exact: true })).toHaveCount(0);
   await expect(
-    issue(page).getByRole("button", { name: "Approve", exact: true }),
+    issue(page).getByRole("button", { name: "Approve and close", exact: true }),
   ).toHaveAccessibleDescription("If you approve, SY-1 is done.");
   // Open leads back to it.
   await onItem(page).getByRole("button", { name: "Open the check by an agent" }).click();
@@ -651,7 +665,7 @@ test("a request can be answered by keyboard at 360 pixels, with no sideways scro
   await expect(title(page)).toHaveText("Label the function row");
   await title(page).focus();
   await page.keyboard.press("a");
-  await expect(button(page, "Approve")).toBeFocused();
+  await expect(button(page, "Approve and close")).toBeFocused();
   await title(page).focus();
   await page.keyboard.press("d");
   await expect(details(page).getByLabel("What went wrong")).toBeFocused();
@@ -661,7 +675,7 @@ test("a request can be answered by keyboard at 360 pixels, with no sideways scro
   expect(await verdicts(page, "passed")).toBe(0);
   await button(page, "Cancel").focus();
   await page.keyboard.press("Enter");
-  await expect(button(page, "Send back…")).toBeFocused();
+  await expect(button(page, "Send back to fix…")).toBeFocused();
 });
 
 test("the panel passes and fails an open check, and keeps Accept and Return for older reviews (B60)", async ({
@@ -681,20 +695,24 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
   await expect(issue(page).locator(".panel-asks")).toContainText(/^Finished work from Builder/);
   await expect(issue(page)).not.toContainText(/waiting for you/i);
   // Only a verdict settles an open check: nothing here closes or returns the work past it.
-  await expect(issue(page).getByRole("button", { name: "Approve", exact: true })).toHaveCount(1);
+  await expect(
+    issue(page).getByRole("button", { name: "Approve and close", exact: true }),
+  ).toHaveCount(1);
   await expect(issue(page).getByRole("button", { name: "Send back", exact: true })).toHaveCount(0);
   await page.screenshot({ path: "test-results/panel-check.png", fullPage: true });
 
   // Pass goes through the same five seconds, with the same Undo.
-  await press(page, "Approve");
+  await press(page, "Approve and close");
   await expect(bar(page)).toContainText("You approved MP-2. Hub saves this in 5 seconds.");
   await expect(onItem(page)).toContainText("Your answer is being saved.");
   await bar(page).getByRole("button", { name: "Undo" }).click();
-  await expect(issue(page).getByRole("button", { name: "Approve", exact: true })).toBeVisible();
+  await expect(
+    issue(page).getByRole("button", { name: "Approve and close", exact: true }),
+  ).toBeVisible();
   await expect(issue(page).getByRole("heading", { level: 2 })).toBeFocused();
   await page.clock.runFor(10_000);
   expect(await stored(page)).toBeNull();
-  await press(page, "Approve");
+  await press(page, "Approve and close");
   await page.clock.runFor(5000);
   await expect(bar(page)).toContainText("MP-2 is approved and closed.");
   await expect(onItem(page)).toContainText("you approved it");
@@ -705,7 +723,7 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await label();
-  await press(page, "Send back…");
+  await press(page, "Send back to fix…");
   await issue(page).getByLabel("What went wrong").fill("The spare key has no mark");
   await press(page, "Send back");
   await page.clock.runFor(5000);
@@ -724,7 +742,7 @@ test("the panel passes and fails an open check, and keeps Accept and Return for 
   await fold(page, "Activity");
   await expect(onItem(page)).toHaveCount(0);
   await expect(issue(page).getByRole("button", { name: "Send back" })).toBeVisible();
-  await press(page, "Approve");
+  await press(page, "Approve and close");
   await expect(status(page)).toHaveValue("Done");
 });
 
@@ -944,7 +962,7 @@ test("amber marks only what waits on you on the Inbox (B60)", async ({ page }) =
   }
   await openRow(page, "Filter sweep");
   await expect(details(page)).toContainText("Builder reported failed tests.");
-  await button(page, "Approve").click();
+  await button(page, "Approve and close").click();
   expect(await strays(page.locator("body"))).toEqual([]);
 });
 
@@ -958,7 +976,7 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   const pass = async () => {
     await goTo(page, "Inbox");
     await openRow(page, /Check/);
-    await button(page, "Approve").click();
+    await button(page, "Approve and close").click();
     await expect(bar(page)).toContainText("You approved MP-2. Hub saves this in 5 seconds.");
   };
   // An item: its form still says Review when the answer closes it.
@@ -1078,7 +1096,7 @@ test("a refused answer is not sent again once the owner chose another, and lines
 
   // A second refusal with the same reason says which answer it holds.
   await openRow(page, "Filter sweep");
-  await button(page, "Approve").click();
+  await button(page, "Approve and close").click();
   await page.clock.runFor(5000);
   await expect(alert.locator(".answer")).toHaveCount(2);
   await expect(alert.locator(".answer").nth(1)).toContainText("SY-2: Approve");
@@ -1157,7 +1175,7 @@ test("a check shows the bugs it can't close, and Enter on a box doesn't pass (B6
   await page.screenshot({ path: "test-results/request-bugs.png", fullPage: true });
 
   // Unticking it after a refusal changes the answer, so the old one is not offered.
-  await button(page, "Approve").click();
+  await button(page, "Approve and close").click();
   await page.clock.runFor(5000);
   const again = bar(page).getByRole("button", { name: "Try again" });
   await expect(again).toHaveCount(1);
@@ -1172,7 +1190,7 @@ test("a check shows the bugs it can't close, and Enter on a box doesn't pass (B6
   await expect(words).toBeVisible();
   const [above, below] = await Promise.all([
     words.boundingBox(),
-    onItem(page).getByRole("button", { name: "Approve", exact: true }).boundingBox(),
+    onItem(page).getByRole("button", { name: "Approve and close", exact: true }).boundingBox(),
   ]);
   expect((above?.y ?? 0) < (below?.y ?? 0)).toBe(true);
 });
@@ -1185,7 +1203,7 @@ test("a late read of the catalog can't reopen an answered check (B60)", async ({
   d.act({ type: "close", id: sweep, request: check }, 1);
   await openDesktop(page, [open, d.p], [{ stage: 1 }]);
   await openRow(page, /Check/);
-  await button(page, "Approve").click();
+  await button(page, "Approve and close").click();
   // Issues reads the catalog as it opens. This read starts before the Pass is
   // written and comes back after it.
   await page.evaluate(() => Object.assign(window, { slow: 6000 }));
@@ -1229,14 +1247,14 @@ test("long and blank agent text leaves the answer in reach, and an unseen title 
 test("a follow-up too long for a title is said, not cut (B60)", async ({ page }) => {
   await openDemo(page);
   await openRow(page, /Check/);
-  await button(page, "Approve with follow-ups…").click();
+  await button(page, "Approve, close and add follow-ups…").click();
   const list = details(page).getByLabel("Follow-ups, one per line");
   await list.fill(`Order matt vinyl\nPrint ${"a spare sheet and ".repeat(12)}`);
   await expect(details(page)).toContainText(
     "A title can have 160 characters. “Print a spare sheet and a spare sheet an…” has 221.",
   );
-  await expect(button(page, "Approve and add 2 follow-ups")).toBeDisabled();
+  await expect(button(page, "Approve, close and add 2 follow-ups")).toBeDisabled();
   await list.fill("Order matt vinyl\nPrint a spare sheet");
   await expect(details(page)).toContainText("Hub adds each one as a new issue.");
-  await expect(button(page, "Approve and add 2 follow-ups")).toBeEnabled();
+  await expect(button(page, "Approve, close and add 2 follow-ups")).toBeEnabled();
 });

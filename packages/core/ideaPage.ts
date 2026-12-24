@@ -5,6 +5,7 @@ import {
   type PlanningResult,
   planningCommand,
 } from "../contracts/planning";
+import { wontDo } from "./answerNames";
 import type { Ended } from "./planning";
 import { sortedByHub } from "./tiers";
 import { changedWords, nameOf } from "./triagePage";
@@ -26,7 +27,7 @@ export type Became = {
   to?: { project: Project; item?: string; label: string };
 };
 export function becameWords({ how, entry }: Ended, projects: readonly Project[]): Became {
-  if (how === "dropped") return { short: "Dropped", words: "You dropped this." };
+  if (how === "dropped") return { short: wontDo, words: "You decided not to do this." };
   const id = how === "moved" ? entry.into?.projectId : entry.projectId;
   const project = projects.find((p) => p.id === id);
   if (!project)

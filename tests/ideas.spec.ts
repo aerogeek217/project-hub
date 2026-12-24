@@ -81,19 +81,19 @@ test("every idea is in the big picture once, with its project or none yet (B65, 
   const became = view(page).locator("details", { hasText: "Earlier ideas without a project (1)" });
   await expect(button(became, "Old hook")).toBeHidden();
   await became.locator("summary").click();
-  await expect(became.getByRole("listitem")).toContainText("Dropped");
+  await expect(became.getByRole("listitem")).toContainText("Won't do");
   await button(became, "Old hook").click();
-  await expect(what(page)).toContainText("You dropped this.");
+  await expect(what(page)).toContainText("You decided not to do this.");
   await fold(page, "Conversation");
   await expect(issue(page).getByRole("textbox", { name: "Message", exact: true })).toHaveCount(0);
   await button(what(page), "Put back").click();
   await expect(issue(page).getByRole("heading", { name: "Old hook" })).toBeFocused();
   await expect(listed(page)).toHaveCount(6);
-  await button(what(page), "Drop it").click();
-  await expect(what(page)).toContainText("You dropped this.");
+  await button(what(page), "Won't do").click();
+  await expect(what(page)).toContainText("You decided not to do this.");
   await expect(listed(page)).toHaveCount(5);
   // From the bar it is taken back too.
-  await expect(bar(page)).toContainText("Dropped “Old hook”.");
+  await expect(bar(page)).toContainText("“Old hook” won't be done.");
   await button(bar(page), "Undo").click();
   await expect(bar(page)).toContainText("“Old hook” is an idea again.");
   await expect(listed(page)).toHaveCount(6);
@@ -259,7 +259,7 @@ test("the form adds an idea to a project or to none, and keeps the words when th
   // A project has no place for either, and the form says what becomes of them.
   await project.selectOption("Synth");
   await expect(project).toHaveAccessibleDescription(
-    "It's kept under Ideas. No agent works on it until you accept it. The opening question goes into its description. The category “Workshop” isn't kept.",
+    "It's kept under Ideas. No agent works on it until you plan it. The opening question goes into its description. The category “Workshop” isn't kept.",
   );
   await project.selectOption("No project yet");
   // Closed and opened again, it is all still there.
@@ -296,7 +296,7 @@ test("the form adds an idea to a project or to none, and keeps the words when th
   await button(form(page), "Add idea").click();
   await expect(row(page, "Plant shelf")).toContainText("No project yet");
   await button(bar(page), "Undo").last().click();
-  await expect(bar(page)).toContainText("Dropped “Plant shelf”.");
+  await expect(bar(page)).toContainText("You took back “Plant shelf”.");
   await expect(row(page, "Plant shelf")).toHaveCount(0);
 });
 

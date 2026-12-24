@@ -110,7 +110,7 @@ for (const [name, make] of Object.entries(kinds)) {
           epic: `${named} is now an epic under Later.`,
           issue: `${named} is now an issue in “Sound”.`,
           alone: `${named} is now an issue.`,
-          drop: `Dropped ${named}. You can still find it in Issues by its number.`,
+          drop: `${named} won't be done. You can still find it in Issues by its number.`,
         }[to],
       );
       const is = d.item(id);
@@ -232,7 +232,7 @@ test("Undo says what can't go on under an idea (B132)", async () => {
   d.issue("Buy the paint", { parent: id });
   expect(await unbecome(writer(d), d.p, made.before)).toMatchObject({
     ok: true,
-    text: "SY-1 is an idea again. SY-2 is under SY-1. Nobody can work on it until you accept SY-1 or move it somewhere else.",
+    text: "SY-1 is an idea again. SY-2 is under SY-1. Nobody can work on it until you plan SY-1 or move it somewhere else.",
   });
 });
 

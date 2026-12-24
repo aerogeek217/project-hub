@@ -432,13 +432,11 @@ export function wholeNext(p: Project, check: Check, bugs: readonly Item[], pulls
   return told([`If you approve, ${does.join(" and ")}.${stay}`, ...left].join(" "));
 }
 
-/** Answering a question, or dismissing it. */
-export function decideNext(r: Request, dismiss = false): Told {
+/** Answering a question, or dismissing it, which needs no more than a press (B149). */
+export function decideNext(r: Request): Told {
   const who = r.by.agent ? agentName(r.by.agent) : "The agent";
   return told(
-    dismiss
-      ? `${who} sees that you dismissed this, with your note if you add one.`
-      : `${who} gets your answer, and Hub keeps it in Docs.`,
+    `${who} gets your answer, and Hub keeps it in Docs. If you dismiss the question, the agent hears that instead.`,
     who,
   );
 }
@@ -461,8 +459,8 @@ export const replyNext = ({ who }: Pick<DiscussionsWaiting[number], "who">): Tol
 export const noteNext = ({ key }: Pick<DroppedNote, "key">): Told =>
   told(
     key
-      ? `If you accept it, the note becomes a comment on ${key}.`
-      : "If you accept it, Hub makes a new issue from this note.",
+      ? `If you add it, the note becomes a comment on ${key}.`
+      : "If you make it an issue, its title comes from the first line of the note.",
   );
 /** Work that was handed to a person. There is nothing to answer. */
 export const handoffNext = (p: Project, on: string): Told =>
@@ -519,12 +517,12 @@ export function proposalNext(
         : work.length
           ? `${work.length} issues are for it already.`
           : "Nobody starts before there's an issue for it.";
-    return told(`If you accept it, ${key} counts as agreed. ${there}`);
+    return told(`If you approve it, ${key} counts as agreed. ${there}`);
   }
-  if (nothing) return told(`If you keep it as it is, nothing about ${key} changes.`);
+  if (nothing) return told(`If you keep the old text, nothing about ${key} changes.`);
   const again = !!view.checked && !same && !sameText(record, withChange(view));
   return told(
-    `If you accept it, ${key} changes as shown.${again ? " You have to check it again then." : ""}`,
+    `If you approve it, ${key} changes as shown.${again ? " You have to check it again then." : ""}`,
   );
 }
 
@@ -563,14 +561,14 @@ export function entryNext(
     case "accept": {
       const then = answered(p, item, call);
       if (then.stage !== "To do")
-        return told(`If you accept this, ${name} is part of the plan, just as it is.`);
+        return told(`If you add this, ${name} is part of the plan, just as it is.`);
       const place = call.under
         ? `goes under ${nameOf(p, call.under)}`
         : inBacklog(p, then)
           ? "goes to the backlog"
           : "is planned";
       const who = whoStarts(p, then, standard, now);
-      return told(`If you accept this, ${name} ${place}.${who ? ` ${who}` : ""}`);
+      return told(`If you add this, ${name} ${place}.${who ? ` ${who}` : ""}`);
     }
     case "merge": {
       const into = call.into === undefined ? undefined : items.get(call.into);
@@ -588,7 +586,7 @@ export function entryNext(
     case "park":
       return told(`If you keep this for later, nobody works on ${name}. ${keptAt}`);
     default:
-      return told(`If you drop this, nobody works on ${name}. ${droppedAt}`);
+      return told(`If you say no to this, nobody works on ${name}. ${droppedAt}`);
   }
 }
 /** Who can start on a new bug or an idea once it is accepted, where the rest is said already. */

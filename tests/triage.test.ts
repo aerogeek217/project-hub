@@ -283,7 +283,7 @@ test("where an entry can't go, whoever asks", () => {
       expect(go(dropped, as)).toEqual(both(keyed("isn't planned")));
       expect(go(finished, as)).toEqual(both(keyed("is done")));
     }
-    expect(place(waiting, as)).toEqual(both(keyed("hasn't been accepted itself yet")));
+    expect(place(waiting, as)).toEqual(both(keyed("isn't planned itself yet")));
     expect(place(reviewed, as)).toEqual(both(keyed("is in review")));
     expect(place(under, as)).toEqual(both(keyed("is under this itself")));
   }
@@ -431,7 +431,7 @@ test("nothing is accepted or merged into a place where nobody works on it", () =
   const inner = d.bug("Hum", { parent: outer });
   const part = d.act(issue("Measure the hum", { kind: "Subtask", parent: outer }));
   const other = d.bug("Hiss");
-  const first = "hasn't been accepted yet. Accept that first, or put this somewhere else.";
+  const first = "isn't planned yet. Decide on that first, or put this somewhere else.";
   const [here, there] = [
     `PS-2, which this is under, ${first}`,
     `PS-2, which PS-4 is under, ${first}`,
@@ -832,7 +832,7 @@ test("the owner answers from any stage, but not over a live claim", () => {
   expect(wrong(parked, { outcome: "park" })).toBeUndefined();
   for (const call of [{ outcome: "drop" }, { outcome: "merge", into: other }] as const)
     expect(wrong(parked, call)).toBe(
-      "You have already accepted this, so there's nothing left to decide.",
+      "You have already added this to the plan, so there's nothing left to decide.",
     );
   // The words for agents aren't for them.
   expect(wrong(other, { outcome: "accept", doneBy: "Scout" })).toBe(triageWords.mine);

@@ -160,12 +160,12 @@ export const triageWords = {
   never: "Nobody has decided anything on this, so there's nothing to take back.",
   waiting: "This is waiting for a decision already.",
   planned: "This is planned already, so there's nothing left to decide.",
-  putAway: "This was planned when it was dropped, so it can't go back to the new bugs and ideas.",
+  putAway: "This was planned when it was put away, so it can't go back to the new bugs and ideas.",
   wasPlanned:
     "This was planned when it was kept for later, so it can't go back to the new bugs and ideas.",
   sorted: "Hub kept this as an idea when it was updated",
-  gone: "This was planned when it was dropped, so there's nothing left to decide.",
-  parkGone: "This was dropped, so it can't become an idea. Bring it back first.",
+  gone: "This was planned when it was put away, so there's nothing left to decide.",
+  parkGone: "This won't be done, so it can't become an idea. Bring it back first.",
   parkHolds: "Only an issue can become an idea, not an epic or a milestone.",
   parkStep: "This is one of the agents' own issues, so it can't become an idea.",
   parkStarted: "Somebody has started this, so it can't become an idea.",
@@ -267,9 +267,7 @@ function targetWrong(
   if (agentTasks(p).has(id))
     return `${key} is one of the agents' own issues. Name the issue above it.`;
   if (waitsInTriage(on))
-    return merges
-      ? undefined
-      : `${key} hasn't been accepted itself yet. Name an issue that's planned.`;
+    return merges ? undefined : `${key} isn't planned itself yet. Name an issue that is.`;
   if (!takenIn(on)) return `${key} isn't planned. Name another issue, or accept this.`;
   if (on.stage === "Done") return `${key} is done. Name another issue, or accept this.`;
   if (!merges && on.stage === "Review")
@@ -297,7 +295,7 @@ function placeWrong(p: Project, place: Item | null | undefined, items: Items, na
   if (!at) return undefined;
   const key = `${keyOf(p, at.id)}, which ${name} is under,`;
   return waitsInTriage(at)
-    ? `${key} hasn't been accepted yet. Accept that first, or put this somewhere else.`
+    ? `${key} isn't planned yet. Decide on that first, or put this somewhere else.`
     : `${key} isn't planned. Put this somewhere else.`;
 }
 /** The same for an answer that accepts an entry where it is. */
@@ -342,6 +340,8 @@ const decided = {
   park: "kept this for later",
   drop: "dropped this",
 } as const;
+/** The same for the owner, by what their buttons say. */
+const said = { ...decided, accept: "added this to the plan", drop: "said no to this" } as const;
 /** Why there is nothing to decide on an item that doesn't wait in triage. `reader` is who asks. */
 export function answeredWords(p: Project, item: Item, reader: "agent" | "owner" = "agent") {
   // What triage made of it once isn't how it stands now.
@@ -352,7 +352,7 @@ export function answeredWords(p: Project, item: Item, reader: "agent" | "owner" 
   if (hubKept(answer)) return `${triageWords.sorted}, so there's nothing left to decide.`;
   const where = outcome === "merge" && into ? ` into ${keyOf(p, into.id)}` : "";
   const who = by.agent ? `${by.agent} has` : reader === "owner" ? "You have" : "The owner has";
-  return `${who} already ${decided[outcome]}${where}, so there's nothing left to decide.`;
+  return `${who} already ${(reader === "owner" ? said : decided)[outcome]}${where}, so there's nothing left to decide.`;
 }
 
 /** What an agent's call comes to. `why` is for its reply: why the answer is the owner's to give. */

@@ -661,10 +661,10 @@ test("the panel says where an idea came from, and each thing it can become can b
   await button(bar(page), "Undo").last().click();
   await expect(idea(page, "A second voice")).toContainText("Waiting for you");
 
-  await button(what(page), "Drop it").click();
+  await button(what(page), "Won't do").click();
   await expect(idea(page, "A second voice")).toHaveCount(0);
   await expect(bar(page)).toContainText(
-    /Dropped SY-\d+\. You can still find it in Issues by its number\./,
+    /SY-\d+ won't be done\. You can still find it in Issues by its number\./,
   );
   await button(bar(page), "Undo").last().click();
   await expect(idea(page, "A second voice")).toBeVisible();

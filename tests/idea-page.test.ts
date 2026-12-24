@@ -312,7 +312,7 @@ test("Undo drops an idea without a project, unless it went on meanwhile (B65)", 
   const send = (action: Action) => j.send(j.entries, action);
   const lamp = await j.write(opening);
   expect(await undoFree(send, j.entries, lamp)).toEqual({
-    text: "Dropped “Lamp”. You can put it back under Ideas.",
+    text: "You took back “Lamp”. You can put it back under Ideas.",
   });
   await j.write({ type: "back", ideaId: lamp });
   await j.write({ type: "move", ideaId: lamp, projectId: j.d.p.id });
@@ -344,7 +344,7 @@ test("what became of an idea is said with where it went (B65)", async () => {
     return ended && becameWords(ended, projects);
   };
   await j.write({ type: "drop", ideaId: lamp });
-  expect(became([j.d.p])).toEqual({ short: "Dropped", words: "You dropped this." });
+  expect(became([j.d.p])).toEqual({ short: "Won't do", words: "You decided not to do this." });
   await j.write({ type: "back", ideaId: lamp });
   await j.write({ type: "move", ideaId: lamp, projectId: j.d.p.id });
   expect(became([j.d.p])).toMatchObject({

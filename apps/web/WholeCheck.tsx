@@ -1,6 +1,12 @@
 import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { textLimits } from "../../packages/contracts/requests";
+import {
+  addMoreWords,
+  approveWords,
+  fixWords,
+  withMoreWords,
+} from "../../packages/core/answerNames";
 import type { Draft } from "../../packages/core/answers";
 import {
   type Check,
@@ -255,7 +261,8 @@ export function WholeCheck({
     requests.map((r) => r.on),
   );
   const [first] = requirements;
-  const page = requests.length > 0;
+  const pieces = requests.length;
+  const page = pieces > 0;
   const fails = failing(current, draft);
   const adding = !fails && draft.form === "followUps";
   const stop = moved.some((one) => one.stops === "any")
@@ -589,8 +596,7 @@ export function WholeCheck({
                     aria-describedby={why(!!stop, true)}
                     onClick={once}
                   >
-                    Approve and add{" "}
-                    {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
+                    {addMoreWords(titles.length, { pieces })}
                   </button>
                   <button type="button" onClick={onePress(cancel)}>
                     Cancel
@@ -606,7 +612,7 @@ export function WholeCheck({
                     aria-describedby={why(!!stop, true)}
                     onClick={once}
                   >
-                    Approve
+                    {approveWords({ pieces })}
                   </button>
                   <button
                     type="button"
@@ -621,7 +627,7 @@ export function WholeCheck({
                       goTo("ups");
                     })}
                   >
-                    Approve with follow-ups…
+                    {withMoreWords({ pieces })}
                   </button>
                   <button
                     type="button"
@@ -632,7 +638,7 @@ export function WholeCheck({
                     aria-describedby={why(stop === "any")}
                     onClick={onePress(openFail)}
                   >
-                    {page ? "Send back…" : "Not met…"}
+                    {page ? fixWords : "Not met…"}
                   </button>
                 </>
               )}

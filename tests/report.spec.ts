@@ -443,7 +443,7 @@ test("the owner reports a bug for the open project, and can take it back (B64)",
 
   await button(bar(page), "Undo").click();
   await expect(bar(page)).toContainText(
-    "Dropped SY-2. You can still find it in Issues by its number.",
+    "You took back SY-2. You can still find it in Issues by its number.",
   );
   await expect(button(bar(page), "Undo")).toHaveCount(0);
   await button(bar(page), "Open SY-2").click();
@@ -943,7 +943,7 @@ test("Undo keeps its line and the next bug's, and never drops what others went o
   // Nobody answers, so nobody can say. Undo is still there.
   d.down = 9;
   await button(bar(page), "Undo").click();
-  await expect(lines).toContainText(["Hub couldn't confirm that SY-1 was dropped. Try again."]);
+  await expect(lines).toContainText(["Hub couldn't confirm that SY-1 was taken back. Try again."]);
   await shots(page, "undo-unsure");
   d.down = 0;
   // This one takes its time, and the owner reports the next bug meanwhile.
@@ -959,7 +959,7 @@ test("Undo keeps its line and the next bug's, and never drops what others went o
   await save(page);
   await expect(lines).toContainText(["Taking back SY-1…", "Reported as SY-2."]);
   answer();
-  await expect(lines).toContainText(["Dropped SY-1.", "Reported as SY-2."]);
+  await expect(lines).toContainText(["You took back SY-1.", "Reported as SY-2."]);
   await expect(button(bar(page), "Undo")).toHaveCount(1);
   await shots(page, "undo-two");
 
@@ -985,7 +985,7 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
   await expect(form(page)).toHaveAccessibleName("Add an idea");
   await expect(form(page).getByLabel("Project").locator("option:checked")).toHaveText("Synth");
   await expect(form(page)).toContainText(
-    "It's kept under Ideas. No agent works on it until you accept it.",
+    "It's kept under Ideas. No agent works on it until you plan it.",
   );
   await expect(priority(page)).toHaveCount(0);
   await shots(page, "idea");
@@ -1007,7 +1007,7 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
   ]);
   await button(bar(page), "Undo").click();
   await expect(bar(page)).toContainText(
-    "Dropped SY-2. You can still find it in Issues by its number.",
+    "You took back SY-2. You can still find it in Issues by its number.",
   );
   await expect(ideas).not.toContainText("Tape echo");
   // It is planned nowhere, and the list says what became of both, whatever their stage is.

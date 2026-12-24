@@ -1031,8 +1031,8 @@ test("the owner makes an idea of planned work at every level, and only they plan
       expect(back(), what).toEqual({ reason: "invalid", why: triageWords.wasPlanned });
       // Dropped it can be planned again as well.
       b.act({ type: "triage", id, outcome: "drop" });
-      expect(decidedWords(b.state.p, id)?.words, what).toBe("You dropped this.");
-      expect(awayWords(item())).toBe("Dropped");
+      expect(decidedWords(b.state.p, id)?.words, what).toBe("You decided not to do this.");
+      expect(awayWords(item())).toBe("Won't do");
       // Put back it is the idea it was, and still nothing for triage. No agent can do that.
       expect(canGoBack(b.state.p, item(), now), what).toBe(true);
       expect(backWords(b.state.p, item())).toBe("Put back as an idea");
@@ -1047,7 +1047,7 @@ test("the owner makes an idea of planned work at every level, and only they plan
       b.act({ type: "accept", id });
       expect(item(), what).toMatchObject({ suggestion: "accepted", lane: "Next" });
       expect(outOfPlan(b.state.p, item())).toBe(false);
-      expect(decidedWords(b.state.p, id)?.words).toBe("You accepted this.");
+      expect(decidedWords(b.state.p, id)?.words).toBe("You added this to the plan.");
       expect(ownersIn(b.state.p, item(), items(b)), what).toBe("accepted");
       // Taken back, that is the idea as well, and never something for triage (B132).
       expect(refusal(() => b.act(call, asCoordinator)).reason, what).toBe("forbidden");
@@ -1282,7 +1282,7 @@ const sent = (b: Bench, id: string, as: As = asBuilder) =>
 test("a plan for a part ends once nobody works on what it is in, and says why", () => {
   const starts: Record<string, [(b: Bench, id: string) => unknown, string]> = {
     parked: [(b, id) => park(b, id), "You kept PS-1 for later"],
-    "put away": [(b, id) => b.act({ type: "dismiss", id }), "You dropped PS-1"],
+    "put away": [(b, id) => b.act({ type: "dismiss", id }), "You marked PS-1 as won't do"],
     "moved under something parked": [
       (b, id) => {
         const idea = b.act(issue("A new case", {}, { suggest: "park" }));

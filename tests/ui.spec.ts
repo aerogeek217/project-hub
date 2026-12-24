@@ -413,7 +413,7 @@ test("a review is returned for corrections or accepted in one step (B73)", async
   await press("Stop working on this");
 
   // Accepted without opening the edit form. What it writes is kept.
-  await press("Approve");
+  await press("Approve and close");
   await expect(stage).toHaveValue("Done");
   await expect(inspector).toContainText("board/jack");
   await expect(inspector).not.toContainText(kept);
@@ -1855,20 +1855,20 @@ test("owner accepts or drops what agents report and reorders the backlog without
   await goTo(page, "Inbox");
   await openRow(page, "Notch mode");
   await expect(pane(page)).toContainText("Builder");
-  await pane(page).getByRole("button", { name: "Accept", exact: true }).click();
+  await pane(page).getByRole("button", { name: "Add to backlog", exact: true }).click();
   await openRow(page, "Wavefolder");
-  await pane(page).getByRole("button", { name: "Drop", exact: true }).click();
+  await pane(page).getByRole("button", { name: "Won't do", exact: true }).click();
   await backlog();
   await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks", "Notch mode"]);
   await issuesView(page, "List");
   await everyIssue(page);
   const ticket = issueRow(page, "Wavefolder");
-  await expect(ticket).toContainText("Dropped");
+  await expect(ticket).toContainText("Won't do");
   await ticket.click();
-  await expect(issue(page).locator(".suggestion-row")).toContainText("You dropped this.");
+  await expect(issue(page).locator(".suggestion-row")).toContainText("You decided not to do this.");
   await press("Put back");
   await expect(ticket).toContainText("Not sorted yet");
-  await issue(page).getByRole("button", { name: "Accept", exact: true }).click();
+  await issue(page).getByRole("button", { name: "Add to backlog", exact: true }).click();
   await expect(ticket).not.toContainText("Not sorted yet");
   await issueRow(page, "Drill jacks").click();
   await expect(issue(page)).toContainText("Normal");
@@ -3193,10 +3193,10 @@ test("notes dropped in the context folder wait on the Inbox as unverified handof
   await expect(row(page, "ideas.md")).toBeFocused();
   await expect(detail).toContainText("Hub doesn't know who wrote it.");
   await moreAbout(page);
-  await expect(detail).toContainText("If you accept it, Hub makes a new issue from this note.");
   await expect(detail).toContainText(
-    "Whether you accept it or dismiss it, the file moves to the folder “done”.",
+    "If you make it an issue, its title comes from the first line of the note.",
   );
+  await expect(detail).toContainText("Whatever you choose, the file moves to the folder “done”.");
   // What it says is text as it was written, and nothing of it is an element (W22).
   const note = detail.locator(".ip-scroll");
   await expect(note).toContainText("# Case ideas");
@@ -3204,7 +3204,7 @@ test("notes dropped in the context folder wait on the Inbox as unverified handof
   await expect(note).toContainText('<img src=x onerror="window.hacked=1">');
   await expect(note.locator("img")).toHaveCount(0);
   expect(await page.evaluate(() => (window as { hacked?: number }).hacked)).toBeUndefined();
-  await detail.getByRole("button", { name: "Accept", exact: true }).click();
+  await detail.getByRole("button", { name: "Make it an issue", exact: true }).click();
   await expect(
     page
       .getByRole("status")

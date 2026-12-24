@@ -616,7 +616,7 @@ test("the owner accepts nothing where nobody would work on it, by Accept either"
   const inner = report(b, "Hum", { parent: outer });
   const accept = () => b.act({ type: "accept", id: inner });
   const why =
-    "PS-1, which this is under, hasn't been accepted yet. Accept that first, or put this somewhere else.";
+    "PS-1, which this is under, isn't planned yet. Decide on that first, or put this somewhere else.";
   expect(refusal(accept)).toEqual(no(why, "invalid"));
   // Moved somewhere else, or once that is accepted, it goes through.
   b.act({ type: "accept", id: outer });

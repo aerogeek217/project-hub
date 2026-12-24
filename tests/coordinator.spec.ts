@@ -317,7 +317,7 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   await expect(next(page)).toHaveText(
     "If you approve, SY-2 is done, and Planner doesn't have to check it.",
   );
-  await pane(page).getByRole("button", { name: "Send back…" }).click();
+  await pane(page).getByRole("button", { name: "Send back to fix…" }).click();
   await expect(next(page)).toHaveText("SY-2 goes back to Builder. Planner checks it next time.");
   await pane(page).getByRole("button", { name: "Cancel" }).click();
   await shot(page, "inbox");
@@ -338,7 +338,7 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   await expect(is(page)).toHaveText(comes(quiet));
   await expect(next(page)).toHaveText("If you approve, SY-2 is done.");
   await shot(page, "inbox-silent");
-  await pane(page).getByRole("button", { name: "Send back…" }).click();
+  await pane(page).getByRole("button", { name: "Send back to fix…" }).click();
   await expect(next(page)).toHaveText(
     "SY-2 goes back to Builder. Planner checks it next time if Hub has heard from it again by then. If not, it comes to you.",
   );
@@ -353,7 +353,7 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   await page.keyboard.press("Escape");
   await expect(waits).toContainText("Planner isn't connected");
   await expect(is(page)).toHaveText(comes("Planner isn't connected"));
-  await pane(page).getByRole("button", { name: "Approve", exact: true }).click();
+  await pane(page).getByRole("button", { name: "Approve and close", exact: true }).click();
   await page.clock.runFor(10_000);
   await expectNeedYou(page, 3);
   // Back again, Planner has what waited for it. What came to the owner stays with them.
@@ -390,7 +390,7 @@ test("an epic in Review is one row, one that waits is none of yours yet, and a m
   );
   await expect(next(page)).toHaveText("If you approve, SY-11 is done.");
   await shot(page, "inbox-epic");
-  await pane(page).getByRole("button", { name: "Approve", exact: true }).click();
+  await pane(page).getByRole("button", { name: "Approve and close", exact: true }).click();
   await page.clock.runFor(10_000);
   await expectNeedYou(page, 0);
 
@@ -458,7 +458,7 @@ test("forty reviews by an agent that left wait under Can wait, each with its rea
   );
   await expect(next(page)).toHaveText(/^If you approve, SY-\d+ is done\.$/);
   await shot(page, "inbox-forty");
-  await pane(page).getByRole("button", { name: "Approve", exact: true }).click();
+  await pane(page).getByRole("button", { name: "Approve and close", exact: true }).click();
   await page.clock.runFor(10_000);
   await expectNeedYou(page, 40);
   expect(d.stage(old[0] ?? "")).toBe("Done");
@@ -512,7 +512,7 @@ test("once a session ends, the Inbox leads to what was finished and what waits (
   await expect(pane(page)).toContainText("Offer a receipt by email");
   const why = "Finished work from Planner to check. It comes to you because Planner did it itself.";
   await expect(is(page)).toHaveText(why);
-  await pane(page).getByRole("button", { name: "Send back…" }).click();
+  await pane(page).getByRole("button", { name: "Send back to fix…" }).click();
   await expect(next(page)).toHaveText("SY-9 goes back to Planner, and Hub adds a bug for it.");
   await pane(page).getByRole("button", { name: "Cancel" }).click();
   await expect(rows(page).first()).toContainText("Planner did this itself");

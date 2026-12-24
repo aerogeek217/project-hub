@@ -160,7 +160,7 @@ export function pictureNow(
     const row = { ...was, project, view: now, key: requirementKey(project, now), title };
     return put(
       { ...row, waits: 0 },
-      state === "accepted" && capability ? "Has an epic now" : "Not one you accepted any more",
+      state === "accepted" && capability ? "Has an epic now" : "Not one you agreed to any more",
     );
   };
   const last = byId(view.ended);

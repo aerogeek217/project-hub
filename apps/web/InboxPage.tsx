@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import type { Project } from "../../packages/contracts";
-import type { ContextResult } from "../../packages/contracts/context";
+import type { ContextResult, DroppedNote } from "../../packages/contracts/context";
 import type { InboxRequest, InboxResult } from "../../packages/contracts/inbox";
 import type { WorkInput } from "../../packages/contracts/work";
 import { type Check, spotChecks } from "../../packages/core/checks";
@@ -159,7 +159,6 @@ const said = {
   gone: "This request isn't waiting for you any more.",
 } as const;
 const noted = {
-  accepted: "You accepted the note. Its file is in the folder “done” now.",
   dismissed: "You dismissed the note. Its file is in the folder “done” now.",
   gone: "Somebody changed or moved this note just now. Hub looks at it again in a moment.",
   failed: "Hub couldn't save this note. It's still here, so try again.",
@@ -592,10 +591,17 @@ export function InboxPage({
       if (result?.outcome && result.outcome !== "cancelled") finish(one);
     });
   /** Accept records the note with the ordinary work commands. Dismiss records nothing. */
-  const settleNote = (one: string, note: string, accept: boolean) =>
+  const settleNote = (one: string, { id: note, key }: DroppedNote, accept: boolean) =>
     act(async () => {
       const result = await inbox.note({ type: accept ? "accept" : "dismiss", id: note });
-      say(result?.outcome ? noted[result.outcome] : unreached);
+      const done = result?.outcome;
+      say(
+        done === "accepted"
+          ? `The note is ${key ? `a comment on ${key}` : "an issue"} now. Its file is in the folder “done”.`
+          : done
+            ? noted[done]
+            : unreached,
+      );
       if (!result?.outcome || result.outcome === "failed") return;
       finish(one);
       // The next load shows it, if this one doesn't.
@@ -1128,7 +1134,7 @@ export function InboxPage({
           <NoteOpen
             note={opens.note}
             busy={busy}
-            answer={(accept) => void settleNote(here, opens.note.id, accept)}
+            answer={(accept) => void settleNote(here, opens.note, accept)}
           />
         );
       case "review": {

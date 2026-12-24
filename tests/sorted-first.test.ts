@@ -334,11 +334,11 @@ test("what a coordinator sorted, in a time span, each once and with why", () => 
     sortedByAgents(d.projects(), span).map((r) => [r.item.title, r.words, r.why]);
   expect(list({ from: ms(-60), to: ms(-10) })).toEqual([
     ["Tape echo", "Left to you", "Two people asked"],
-    ["Purple case", "Dropped", "Nobody asks for it"],
+    ["Purple case", "Won't do", "Nobody asks for it"],
     ["Second voice", "Kept for later", "Not this winter"],
     ["Hum", "Merged into SY-1", "The same coil"],
   ]);
-  expect(list({ from: ms(-10) })).toEqual([["A dial", "Dropped", "Old"]]);
+  expect(list({ from: ms(-10) })).toEqual([["A dial", "Won't do", "Old"]]);
   expect(list({ from: ms(-60), agent: "Builder" })).toEqual([]);
   // Two sessions can have one name, and each has its own.
   const last = { from: ms(-10), agent: "Coordinator" };
@@ -416,7 +416,7 @@ test("the owner accepts an idea as an epic, and takes it back", async () => {
   const was = d.item(id);
   const past = d.p.history.length;
   const sent = await answerEntry(sends(d), d.p, id, { outcome: "accept", kind: "Epic" });
-  expect(sent).toMatchObject({ ok: true, text: `Accepted. ${key} is an epic now.` });
+  expect(sent).toMatchObject({ ok: true, text: `Added. ${key} is an epic now.` });
   // The same item with its history, at the top, since an epic is an area of its own.
   expect(d.item(id)).toMatchObject({
     id,
@@ -432,8 +432,8 @@ test("the owner accepts an idea as an epic, and takes it back", async () => {
   const last = d.p.history.at(-1);
   expect(last?.work).toMatchObject({ type: "triage", triage: { outcome: "accept" } });
   expect(last?.work && "triage" in last.work && last.work.triage).toEqual({ outcome: "accept" });
-  expect(decidedWords(d.p, id)?.words).toBe("You accepted this as an epic.");
-  expect(last && said(last)).toBe("You accepted this as an epic");
+  expect(decidedWords(d.p, id)?.words).toBe("You added this to the plan as an epic.");
+  expect(last && said(last)).toBe("You added this to the plan as an epic");
   // Work goes under it like under any other.
   const under = d.issue("Wire the second voice", { parent: id });
   expect(d.item(under).parent).toBe(id);

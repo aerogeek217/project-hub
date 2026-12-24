@@ -321,7 +321,7 @@ export function EntryPane({
         aria-describedby={!call && outcome === "accept" ? `${id}-next` : undefined}
         onClick={firstClick(() => void give({ outcome }))}
       >
-        {callWords(project, { outcome })}
+        {callWords(project, item, { outcome })}
       </button>
     );
   /** The answers, with what the one that stands ready does and why one would be stopped. */
@@ -366,7 +366,7 @@ export function EntryPane({
               aria-describedby={`${id}-by ${id}-next`}
               onClick={firstClick(() => void give(call, true))}
             >
-              <Said text={callWords(project, call)} />
+              <Said text={callWords(project, item, call)} />
             </button>
             <em id={`${id}-by`}>
               <bdi>{advice.by}</bdi> suggests this
@@ -381,7 +381,7 @@ export function EntryPane({
           aria-expanded={merging}
           onClick={onePress(() => setMerging(!merging))}
         >
-          Merge…
+          Merge into another issue…
         </button>
         {plain("park")}
         {plain("drop", true)}
@@ -909,8 +909,8 @@ export function EntryStanding({
     return (
       <div className="suggestion-row">
         <p>
-          {ownersAway(project, item.id) ? "You dropped this." : "This was dropped."} No agent works
-          on it any more.
+          {ownersAway(project, item.id) ? "You decided not to do this." : "This won't be done."} No
+          agent works on it any more.
         </p>
         {putAwayHolds(project, item).map(line)}
         <div className="actions">

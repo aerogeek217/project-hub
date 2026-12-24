@@ -356,7 +356,7 @@ test("the sentence by Approve says that an open pull request stays open, as Hub 
   await openCheck(page);
   await expect(next).toHaveText(one);
   await expect(
-    details(page).getByRole("button", { name: "Approve", exact: true }),
+    details(page).getByRole("button", { name: "Approve and close", exact: true }),
   ).toHaveAccessibleDescription(one);
   await shot(page, "stays-open");
   // The issue's panel says it as well, by the same answer.
@@ -547,7 +547,7 @@ test("only the owner opening a check makes Hub ask GitHub, never an agent sendin
   await expect.poll(read).toEqual([first]);
   // The next one comes up because the owner answered, so it is read.
   const pass = async () => {
-    await press(details(page), "Approve");
+    await press(details(page), "Approve and close");
     await page.clock.runFor(5000);
   };
   await pass();
@@ -744,7 +744,7 @@ test("the next check is read when the catalog had the answer before its reply ca
   stages.push(one.state.p);
   await openDesktop(page, stages, { status: on([row(41)]), saves: true, late: 20_000 });
   await openCheck(page);
-  await press(details(page), "Approve");
+  await press(details(page), "Approve and close");
   await page.clock.runFor(5000);
   await page.clock.runFor(10_000);
   await page.clock.runFor(15_000);

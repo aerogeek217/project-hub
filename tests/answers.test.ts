@@ -448,7 +448,7 @@ test("a lost reply is recognised as saved, not sent twice (B60)", async () => {
   const item = d.issue("Map the encoder");
   const answers: [string, (request: string) => unknown][] = [
     [d.ask(item, "What first?"), (r) => d.choose(r)],
-    [d.ask(item, "And then?"), (r) => d.answer(r, dismissAction(d.request(r), "Neither for now"))],
+    [d.ask(item, "And then?"), (r) => d.answer(r, dismissAction(d.request(r)))],
     [d.deliver(d.issue("Label the row")), (r) => d.pass(r)],
     [d.deliver(d.issue("Wire the jack")), (r) => d.fail(r)],
   ];
@@ -1133,8 +1133,8 @@ test("what an answer did reads in the owner's words (B60)", async () => {
   const check = d.deliver(d.issue("Label the row"));
   d.look();
   const said = () => d.outbox.list().map((e) => answerWords(e, d.seen).text);
-  d.answer(dismissed, dismissAction(d.request(dismissed), "  "));
-  // An empty note is no note.
+  d.answer(dismissed, dismissAction(d.request(dismissed)));
+  // It is said with one press, so there is no note.
   expect(d.outbox.list()[0]?.action).not.toHaveProperty("note");
   expect(said()).toEqual(["You dismissed the question. Hub saves this in 5 seconds."]);
   await d.outbox.flush();

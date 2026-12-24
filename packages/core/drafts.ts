@@ -18,10 +18,11 @@ import { workspace } from "./work";
 /** Whether a draft holds nothing the owner would miss. */
 const blank = (d: Draft) =>
   d.choice === undefined &&
+  !d.other &&
   !d.leave?.length &&
   !d.unmet?.length &&
   !Object.keys(d.back ?? {}).length &&
-  ![d.why, d.dismissal, d.followUps, d.wrong, d.bug, d.reply].some((text) => text?.trim());
+  ![d.why, d.followUps, d.wrong, d.bug, d.reply].some((text) => text?.trim());
 /** What a check goes by here and in the queue: its first requirement, or its one request. */
 export const draftKey = (check: Check) =>
   check.requirements[0]?.record.id ?? check.requests[0]?.id ?? "";
@@ -185,17 +186,14 @@ export function goneWords(
 
 /** All the owner wrote for a request that is gone, to read and copy: the title they gave a bug as well. */
 export function keptWords(draft: Draft) {
-  const [why, dismissal, wrong, bug, followUps, reply] = [
+  const [why, wrong, bug, followUps, reply] = [
     draft.why,
-    draft.dismissal,
     draft.wrong,
     draft.bug,
     draft.followUps,
     draft.reply,
   ].map((one) => cleaned(one ?? ""));
-  return [why, dismissal, wrong, bug && `Bug title: ${bug}`, followUps, reply]
-    .filter(Boolean)
-    .join("\n\n");
+  return [why, wrong, bug && `Bug title: ${bug}`, followUps, reply].filter(Boolean).join("\n\n");
 }
 
 export class Drafts {

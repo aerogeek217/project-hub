@@ -12,6 +12,7 @@ import {
 import type { Project } from "../../packages/contracts";
 import type { Requirement } from "../../packages/contracts/requirements";
 import type { DocumentEntry, Item, WorkInput } from "../../packages/contracts/work";
+import { needYes } from "../../packages/core/answerNames";
 import { type Held, stageText } from "../../packages/core/project";
 import {
   answering,
@@ -500,7 +501,7 @@ export function RequirementPanel({
         aria-describedby="requirement-next"
         onClick={firstClick(() => settle("accept"))}
       >
-        Accept
+        {needYes(true)}
       </button>
     ),
     checked: () => checked(false),
@@ -1123,8 +1124,8 @@ export function RequirementForm({
           ? "New requirement"
           : accepts
             ? view.record.state === "proposed"
-              ? `Edit and accept ${key}`
-              : `Edit and accept the change to ${key}`
+              ? `Edit and approve ${key}`
+              : `Edit and approve the change to ${key}`
             : `Edit ${key}`}
       </h3>
       {before && (
@@ -1366,7 +1367,7 @@ export function RequirementForm({
               if (e.detail > 1) e.preventDefault();
             }}
           >
-            {saving ? "Saving…" : accepts ? "Accept" : "Save"}
+            {saving ? "Saving…" : accepts ? needYes(isNew) : "Save"}
           </button>
         )}
         {skip && (

@@ -201,7 +201,7 @@ export function leftWords(p: Project, id: string) {
     return `${name} was merged into ${nameOf(p, item.into.id)} a moment ago.`;
   return item.into
     ? `${name} became a requirement a moment ago.`
-    : `${name} was dropped a moment ago.`;
+    : `It was just decided that ${name} won't be done.`;
 }
 export type Moved = Made & {
   /** The status to put it back to, where that leaves everything as it was. */
