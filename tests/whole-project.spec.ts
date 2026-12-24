@@ -533,7 +533,10 @@ for (const size of [...sizes, { width: 1280, height: 720 }])
     });
     await page.setViewportSize(size);
     await newProject(page);
-    desk.choose("/nowhere/at/all");
+    // A path as this system writes them, since Hub says something else about any other.
+    const missing = desk.folder("Nowhere");
+    desk.gone(missing);
+    desk.choose(missing);
     await start(page).click();
     const alert = form(page).getByRole("alert");
     await expect(alert).toHaveText("Hub can't find that folder.");
@@ -544,7 +547,7 @@ for (const size of [...sizes, { width: 1280, height: 720 }])
     desk.choose(desk.folder("Garden light", "light.ino"));
     await start(page).click();
     await expect(alert).toHaveCount(0);
-    desk.choose("/nowhere/at/all");
+    desk.choose(missing);
     await press(page, "Choose another folder").click();
     await expect(alert).toHaveText("Hub can't find that folder.");
     await expect(alert).toBeInViewport({ ratio: 1 });
