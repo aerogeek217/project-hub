@@ -21,6 +21,7 @@ import {
   requirements,
 } from "../../packages/core/requirements";
 import { nameOf } from "../../packages/core/triagePage";
+import { ownName } from "../../packages/core/typeName";
 import { forget, useKept } from "./DiscussionForm";
 import { useRefreshHold } from "./refreshHold";
 import { Config, Options } from "./Settings";
@@ -269,6 +270,8 @@ export function WorkForm({
       ? [...requirements(project).values()].filter((view) => view.record.state === "accepted")
       : [];
   const types = prefs.kinds.filter((row) => !item || row.semantic === item.kind);
+  const type = prefs.kinds.find((row) => row.id === kind);
+  const called = !type ? "issue" : ownName(type) ? type.name : type.name.toLowerCase();
   const partOf = (
     <label>
       Part of
@@ -377,7 +380,7 @@ export function WorkForm({
       }}
     >
       <h2 tabIndex={-1} id={`${errorId}-name`}>
-        {item ? "Edit" : "New task"}
+        {item ? "Edit" : `New ${called}`}
       </h2>
       {draft && item && item.revision > draft.from && (
         <p role="status">

@@ -411,7 +411,7 @@ export function AgentWorkSwitch({
   return (
     <label className="check agent-switch">
       <input type="checkbox" checked={shown} onChange={(e) => show(e.target.checked)} />
-      Show agent work
+      Show agents' own issues
     </label>
   );
 }

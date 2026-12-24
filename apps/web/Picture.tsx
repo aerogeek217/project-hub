@@ -1,15 +1,12 @@
-import { Ellipsis, Lightbulb } from "lucide-react";
+import { Lightbulb } from "lucide-react";
 import {
   type ComponentProps,
   type DragEvent,
   type FormEvent,
   type ReactNode,
   useContext,
-  useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
 } from "react";
@@ -50,11 +47,13 @@ import type { TriageRow } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { useBecomingDesk } from "./Becoming";
 import { useKept } from "./DiscussionForm";
+import { MoveMenu } from "./MoveMenu";
 import { Named } from "./Said";
 import { Config } from "./Settings";
 import type { Beside } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
-import { usePopup } from "./usePopup";
+import { useFollow } from "./useFollow";
+import { useRows } from "./useRows";
 import { useStill } from "./useStill";
 
 /** What the frame knows and does for the big picture. */
@@ -83,7 +82,6 @@ type Props = PictureDesk & {
 };
 /** What the owner drags. */
 type Held = { kind: "card"; card: Card } | { kind: "idea"; idea: IdeaCard };
-const typing = "input:not([type=checkbox]), textarea, select, [contenteditable=true]";
 /** How many rows a list at the end shows at first. */
 const rowsShown = 50;
 const nobody: ReadonlySet<string> = new Set();
@@ -121,46 +119,8 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
   const { projects: chosen, several } = view;
   const box = within.ref;
   const laneName = (id: string) => display(lanes, id);
-  /** A card the menu moved is drawn in another column, and the focus goes with it, there and back. */
-  const follow = useRef<{ card: string; done?: true }>(undefined);
-  const [, draw] = useReducer((n: number) => n + 1, 0);
-  useLayoutEffect(() => {
-    const { card, done } = follow.current ?? {};
-    if (!card) return;
-    if (done) follow.current = undefined;
-    // The owner can be somewhere else by now.
-    if (document.activeElement && document.activeElement !== document.body) return;
-    box.current
-      ?.querySelector<HTMLElement>(`[data-row="${CSS.escape(card)}"] .epic-menu>button`)
-      ?.focus();
-  });
-  const pressed = useRef<(e: KeyboardEvent) => void>(undefined);
-  pressed.current = (e) => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-    if (e.key !== "j" && e.key !== "k") return;
-    const target = e.target as HTMLElement;
-    if (target.closest(`${typing}, .issue-panel, .popup`)) return;
-    if (document.querySelector("dialog[open]") || box.current?.closest("[inert]")) return;
-    const rows = [...(box.current?.querySelectorAll<HTMLElement>("[data-pick]") ?? [])].filter(
-      (row) => row.offsetParent,
-    );
-    const on = target.closest("[data-row]")?.querySelector<HTMLElement>("[data-pick]");
-    const at = rows.indexOf(
-      target.closest<HTMLElement>("[data-pick]") ??
-        on ??
-        box.current?.querySelector<HTMLElement>("[data-pick][aria-current]") ??
-        target,
-    );
-    const next = rows[at < 0 ? 0 : at + (e.key === "j" ? 1 : -1)];
-    e.preventDefault();
-    next?.focus();
-    next?.scrollIntoView({ block: "nearest" });
-  };
-  useEffect(() => {
-    const heard = (e: KeyboardEvent) => pressed.current?.(e);
-    window.addEventListener("keydown", heard);
-    return () => window.removeEventListener("keydown", heard);
-  }, []);
+  const follow = useFollow(box);
+  useRows(box);
 
   const isOpen = (p: Project | undefined, id: string) =>
     p ? beside?.project === p.id && beside.item === id : beside?.idea === id;
@@ -295,14 +255,9 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                     openIssue={(item) => openHere(card.project, item)}
                     isOpen={(item) => isOpen(card.project, item)}
                     lanes={lanesHere.map((lane) => ({ id: lane, name: laneName(lane) }))}
-                    move={async (lane) => {
-                      follow.current = { card: card.id };
+                    move={(lane) => {
                       show();
-                      await moveCard(card, lane);
-                      // By now it stands where it stays, which is where it was if it wasn't saved.
-                      if (follow.current?.card !== card.id) return;
-                      follow.current.done = true;
-                      draw();
+                      void follow(card.id, [".move-menu>button"], () => moveCard(card, lane));
                     }}
                     {...drag({ kind: "card", card })}
                     on={onCard(card)}
@@ -515,7 +470,7 @@ function EpicCard({
             <bdi>{title}</bdi>
           </button>
         </h3>
-        <CardMenu title={title} at={card.column} lanes={lanes} move={move} />
+        <MoveMenu title={title} at={card.column} places={lanes} move={move} />
       </div>
       <p className="dim epic-where">
         <ProjectDot id={project.id} />
@@ -585,48 +540,6 @@ function EpicCard({
         </ul>
       )}
     </article>
-  );
-}
-
-/** Moves a card without dragging it. */
-function CardMenu({
-  title,
-  at,
-  lanes,
-  move,
-}: {
-  title: string;
-  at: string;
-  lanes: { id: LaneHere; name: string }[];
-  move: (lane: LaneHere) => void;
-}) {
-  const { open, setOpen, box, toggle, pick } = usePopup();
-  const id = useId();
-  return (
-    <div className="epic-menu" ref={box}>
-      <button
-        type="button"
-        ref={toggle}
-        aria-label={`Move ${title}`}
-        title="Move"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-      >
-        <Ellipsis size={17} aria-hidden="true" />
-      </button>
-      <ul id={id} className="popup" hidden={!open}>
-        {lanes
-          .filter((lane) => lane.id !== at)
-          .map((lane) => (
-            <li key={lane.id}>
-              <button type="button" onClick={() => pick(() => move(lane.id))}>
-                Move to {lane.name}
-              </button>
-            </li>
-          ))}
-      </ul>
-    </div>
   );
 }
 

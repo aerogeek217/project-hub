@@ -1,0 +1,187 @@
+import { type DragEvent, type RefObject, useContext, useState } from "react";
+import type { Definition } from "../../packages/contracts/preferences";
+import {
+  type Board,
+  type BoardColumn,
+  freshWords,
+  olderWords,
+  waitsForCheck,
+} from "../../packages/core/issuesBoard";
+import { type IssueRow, whoWords } from "../../packages/core/issuesPage";
+import { IssueNotes, type Opens, PickIssue } from "./IssueList";
+import { IssueSign } from "./IssueSign";
+import { MoveMenu } from "./MoveMenu";
+import { Config } from "./Settings";
+import { ProjectDot } from "./TopBar";
+import { useFollow } from "./useFollow";
+
+/** How many cards a column shows at first, and how many more each time. */
+export const boardStep = 50;
+
+/** The issues by status (W21, B133). A card goes to another one by dragging it, or by its menu. */
+export function IssueBoard({
+  board,
+  box,
+  several,
+  most,
+  more,
+  column,
+  setColumn,
+  held,
+  hold,
+  move,
+  toOlder,
+  toFresh,
+  today,
+  ...opens
+}: {
+  board: Board;
+  /** The page, where the focus follows a card that was moved. */
+  box: RefObject<HTMLElement | null>;
+  /** Of more than one project, so a card says which it is in. */
+  several: boolean;
+  /** How many cards a column shows, by its status. */
+  most: (column: string) => number;
+  more: (column: string) => void;
+  /** The one that shows where there is only room for one. */
+  column: string | undefined;
+  setColumn: (column: string) => void;
+  /** The card the owner drags. */
+  held: IssueRow | undefined;
+  hold: (row: IssueRow | undefined) => void;
+  move: (row: IssueRow, to: Definition) => Promise<void>;
+  /** The list of all that is done, and of the bugs nobody has sorted yet. */
+  toOlder: (column: string) => void;
+  toFresh: () => void;
+  today: string;
+} & Opens) {
+  const { stages } = useContext(Config);
+  const [over, setOver] = useState<string>();
+  const follow = useFollow(box);
+  const [first] = board.columns;
+  const alone = board.columns.some(({ id }) => id === column) ? column : first?.id;
+  function onColumn({ id, done }: BoardColumn) {
+    const takes = !!held && !board.columns.find((one) => one.id === id)?.cards.includes(held);
+    return {
+      "data-over": (over === id && takes) || undefined,
+      "data-drop":
+        takes && done && waitsForCheck(held.project, held.item) ? "Opens your check" : undefined,
+      onDragOver: (e: DragEvent) => {
+        if (!takes) return;
+        e.preventDefault();
+        if (over !== id) setOver(id);
+      },
+      onDragLeave: (e: DragEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(undefined);
+      },
+      onDrop: (e: DragEvent) => {
+        e.preventDefault();
+        const to = stages.find((stage) => stage.id === id);
+        if (held && to && takes) void move(held, to);
+        hold(undefined);
+        setOver(undefined);
+      },
+    };
+  }
+  return (
+    <>
+      <nav className="issue-one" aria-label="Status to show">
+        {board.columns.map(({ id, name, cards }) => (
+          <button key={id} type="button" aria-pressed={id === alone} onClick={() => setColumn(id)}>
+            {name} <span>{cards.length}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="issue-board">
+        {board.columns.map((one) => {
+          const { id, name, cards, done, older } = one;
+          const shown = cards.slice(0, most(id));
+          return (
+            <section
+              key={id}
+              className="issue-column"
+              aria-label={name}
+              data-alone={id === alone || undefined}
+              {...onColumn(one)}
+            >
+              <h2>
+                {name} <span>{cards.length}</span>
+              </h2>
+              {one === first && board.fresh > 0 && (
+                <p className="dim">
+                  {freshWords(board.fresh)}.{" "}
+                  <button type="button" className="text-link" onClick={toFresh}>
+                    Show in the list
+                  </button>
+                </p>
+              )}
+              <ul>
+                {shown.map((row) => (
+                  <li
+                    key={row.id}
+                    className="issue-card"
+                    data-row={row.id}
+                    data-current={opens.isOpen(row) || undefined}
+                    data-held={held?.id === row.id || undefined}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = "move";
+                      // Without any text some systems don't start a drag at all.
+                      e.dataTransfer.setData("text/plain", row.item.title);
+                      hold(row);
+                    }}
+                    onDragEnd={() => {
+                      hold(undefined);
+                      setOver(undefined);
+                    }}
+                  >
+                    <div className="issue-card-top">
+                      <h3>
+                        <PickIssue row={row} {...opens} />
+                      </h3>
+                      <MoveMenu
+                        title={row.item.title}
+                        at={id}
+                        places={stages}
+                        move={(to) => {
+                          const stage = stages.find((s) => s.id === to);
+                          if (stage)
+                            void follow(row.id, [".move-menu>button"], () => move(row, stage));
+                        }}
+                      />
+                    </div>
+                    <IssueNotes row={row} today={today} />
+                    <p className="dim">
+                      <IssueSign row={row} />
+                      <span className="key">{row.key}</span>
+                      {several && (
+                        <span className="issue-of">
+                          <ProjectDot id={row.project.id} /> <bdi>{row.project.title}</bdi>
+                        </span>
+                      )}
+                      {row.who && <bdi className="issue-who">{whoWords(row.who)}</bdi>}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              {cards.length > shown.length && (
+                <button type="button" className="issue-more" onClick={() => more(id)}>
+                  Show {Math.min(cards.length - shown.length, boardStep)} more
+                </button>
+              )}
+              {!cards.length && <p className="dim">Nothing here.</p>}
+              {done && older > 0 && (
+                <p className="dim">
+                  {olderWords(older)}.{" "}
+                  <button type="button" className="text-link" onClick={() => toOlder(id)}>
+                    Show everything that's done
+                  </button>
+                </p>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </>
+  );
+}

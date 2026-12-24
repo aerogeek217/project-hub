@@ -1,0 +1,289 @@
+import { ChevronDown, X } from "lucide-react";
+import { type FormEvent, useContext, useId, useMemo, useRef, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import type { Item } from "../../packages/contracts/work";
+import {
+  boardType,
+  type Filters,
+  isFiltered,
+  noFilters,
+  ownerId,
+  type Sort,
+  typeOption,
+  whoIn,
+} from "../../packages/core/issuesPage";
+import {
+  nameMost,
+  openSaved,
+  readSaved,
+  type SavedIssues,
+  withSaved,
+} from "../../packages/core/savedIssues";
+import { awayWords } from "../../packages/core/triagePage";
+import { Config } from "./Settings";
+import { usePopup } from "./usePopup";
+
+/** What a new bug or idea is called until somebody has sorted it. */
+const fresh = awayWords({ suggestion: "open" } as Item);
+const sorts: { id: `${Sort["by"]}:${boolean}`; name: string }[] = [
+  { id: "changed:true", name: "Last changed first" },
+  { id: "priority:false", name: "Highest priority first" },
+  { id: "status:false", name: "By status" },
+  { id: "who:false", name: "By who has it" },
+  { id: "title:false", name: "By title" },
+  { id: "key:false", name: "Oldest first" },
+];
+
+/** What narrows the list and the board down, in one line, and the views the owner saved (W21, B133). */
+export function IssueFilters({
+  projects,
+  board,
+  filters,
+  set,
+  sort,
+  setSort,
+  steps,
+  use,
+}: {
+  projects: Project[];
+  /** The board has a column for each status, and no ideas. */
+  board: boolean;
+  filters: Filters;
+  set: (filters: Filters) => void;
+  sort: Sort;
+  setSort: (sort: Sort) => void;
+  steps: boolean;
+  /** Shows one the owner saved. */
+  use: (view: SavedIssues) => void;
+}) {
+  const prefs = useContext(Config);
+  const words = useRef<HTMLInputElement>(null);
+  const people = useMemo(() => whoIn(projects), [projects]);
+  // Whoever is chosen stays there to be seen, also once they have nothing any more.
+  const gone =
+    ![...people.map(({ id }) => id), "anyone", "nobody", ownerId].includes(filters.who) &&
+    filters.who;
+  const [first, ...others] = [
+    ...prefs.kinds.filter(({ id }) => id === "Issue"),
+    ...prefs.kinds.filter(({ id }) => id !== "Issue"),
+  ];
+  const change = (some: Partial<Filters>) => set({ ...filters, ...some });
+  return (
+    <search className="issue-filters">
+      <select
+        aria-label="Type"
+        value={board ? boardType(filters.type) : filters.type}
+        onChange={(e) => change({ type: e.target.value })}
+      >
+        <option value="work">Tasks and bugs</option>
+        {first && <option value={first.id}>{typeOption(first)}</option>}
+        <option value="bug">Bugs</option>
+        {others.map((kind) => (
+          <option key={kind.id} value={kind.id}>
+            {typeOption(kind)}
+          </option>
+        ))}
+        {!board && (
+          <>
+            <option value="idea">Ideas</option>
+            <option value="all">Everything</option>
+          </>
+        )}
+      </select>
+      {!board && (
+        <select
+          aria-label="Status"
+          value={filters.status}
+          onChange={(e) => change({ status: e.target.value })}
+        >
+          <option value="open">Not done</option>
+          <option value="any">Every status</option>
+          {prefs.stages.map((stage) => (
+            <option key={stage.id} value={stage.id}>
+              {stage.name}
+            </option>
+          ))}
+          <option value="triage">{fresh}</option>
+          <optgroup label="Not done, and">
+            <option value="blocked">Waiting for another issue</option>
+            <option value="held">On hold</option>
+            <option value="overdue">Past the due date</option>
+          </optgroup>
+        </select>
+      )}
+      <select
+        aria-label="Who"
+        value={filters.who}
+        onChange={(e) => change({ who: e.target.value })}
+      >
+        <option value="anyone">Anyone</option>
+        <option value="nobody">Nobody yet</option>
+        <option value={ownerId}>You</option>
+        {people.map(({ id, name }) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+        {gone && <option value={gone}>{gone.slice(gone.indexOf(":") + 1)}</option>}
+      </select>
+      <input
+        ref={words}
+        type="search"
+        aria-label="Title or number"
+        placeholder="Title or number"
+        value={filters.words}
+        onChange={(e) => change({ words: e.target.value })}
+      />
+      {!board && (
+        <select
+          className="issue-order"
+          aria-label="Order"
+          value={`${sort.by}:${sort.down}`}
+          onChange={(e) => {
+            const [by, down] = e.target.value.split(":");
+            setSort({ by: by as Sort["by"], down: down === "true" });
+          }}
+        >
+          {!sorts.some(({ id }) => id === `${sort.by}:${sort.down}`) && (
+            <option value={`${sort.by}:${sort.down}`}>As you sorted it</option>
+          )}
+          {sorts.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      )}
+      {isFiltered(filters, board) && (
+        <button
+          type="button"
+          className="text-link"
+          onClick={() => {
+            set(noFilters);
+            // The button is gone then.
+            words.current?.focus();
+          }}
+        >
+          Clear filters
+        </button>
+      )}
+      <Saved now={{ tab: board ? "board" : "list", filters, sort, steps }} use={use} />
+    </search>
+  );
+}
+
+const key = "hub.issues.v1";
+function stored() {
+  try {
+    return readSaved(localStorage.getItem(key));
+  } catch {
+    return [];
+  }
+}
+/** The views the owner saved under a name. This window keeps them, and never the store. */
+function Saved({ now, use }: { now: Omit<SavedIssues, "name">; use: (view: SavedIssues) => void }) {
+  const prefs = useContext(Config);
+  const [views, setViews] = useState(stored);
+  const [name, type] = useState("");
+  const [said, say] = useState("");
+  const list = usePopup();
+  const naming = usePopup();
+  const [listId, formId] = [useId(), useId()];
+  const field = useRef<HTMLInputElement>(null);
+  function write(next: SavedIssues[]) {
+    setViews(next);
+    try {
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // Storage is full or blocked: they last until the window closes.
+    }
+  }
+  function save(e: FormEvent) {
+    e.preventDefault();
+    const called = name.trim();
+    if (!called) return field.current?.focus();
+    write(withSaved(views, { ...now, name: called }));
+    type("");
+    naming.pick(() => say(`Saved. ${called} is under Your views.`));
+  }
+  return (
+    <>
+      {views.length > 0 && (
+        <div className="popup-place" ref={list.box}>
+          <button
+            type="button"
+            className="text-link"
+            ref={list.toggle}
+            aria-expanded={list.open}
+            aria-controls={listId}
+            onClick={() => list.setOpen(!list.open)}
+          >
+            Your views <ChevronDown size={14} aria-hidden="true" />
+          </button>
+          <ul id={listId} className="popup saved-list" hidden={!list.open}>
+            {views.map((view) => (
+              <li key={view.name}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    list.pick(() => {
+                      const { view: there, gone = "" } = openSaved(view, prefs);
+                      say(gone);
+                      use(there);
+                    })
+                  }
+                >
+                  <bdi>{view.name}</bdi>
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Delete ${view.name}`}
+                  title="Delete"
+                  onClick={() => {
+                    write(views.filter((one) => one !== view));
+                    // The last one takes the list with it.
+                    if (views.length === 1) list.setOpen(false);
+                    say(`Deleted ${view.name}.`);
+                    (views.length > 1 ? list : naming).toggle.current?.focus();
+                  }}
+                >
+                  <X size={15} aria-hidden="true" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="popup-place" ref={naming.box}>
+        <button
+          type="button"
+          className="text-link"
+          ref={naming.toggle}
+          aria-expanded={naming.open}
+          aria-controls={formId}
+          onClick={() => {
+            say("");
+            naming.setOpen(!naming.open);
+            requestAnimationFrame(() => field.current?.focus());
+          }}
+        >
+          Save this view
+        </button>
+        <form id={formId} className="popup save-view" hidden={!naming.open} onSubmit={save}>
+          <label htmlFor={`${formId}-name`}>Name of the view</label>
+          <input
+            id={`${formId}-name`}
+            ref={field}
+            maxLength={nameMost}
+            value={name}
+            onChange={(e) => type(e.target.value)}
+          />
+          <button type="submit">Save</button>
+        </form>
+      </div>
+      <span role="status" className="dim">
+        {said}
+      </span>
+    </>
+  );
+}

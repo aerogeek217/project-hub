@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { IdeaDesk } from "./fixtures/idea-desk";
-import { desk, hears, open, openPicture } from "./fixtures/idea-page";
+import { desk, drawn, hears, leave, open, openPicture, sideways } from "./fixtures/idea-page";
 import { choose, issue, issuesView, openProject, projectLink, topBar, view } from "./fixtures/nav";
 
 /* The big picture of the chosen projects on Issues (W21, W23, H37, H38, B132): epics in columns,
@@ -21,13 +21,6 @@ const idea = (page: Page, title: string) =>
     has: page.getByRole("button", { name: title, exact: true }),
   });
 const what = (page: Page) => issue(page).getByRole("region", { name: "What should become of it" });
-/** The pointer leaves the page's own part, so that everything goes where it belongs. */
-const leave = async (page: Page) => {
-  await page.mouse.move(4, 4);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-};
-const sideways = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const kept = (d: IdeaDesk, title: string) => {
   const id = d.idea(title, "", { agent: "" });
   d.decide(id, { outcome: "park" }, -10, "");
@@ -320,15 +313,6 @@ test("an idea becomes an epic where it is dropped, or an issue in the epic under
   await expect(idea(page, "Plant shelf")).not.toHaveAttribute("draggable", "true");
 });
 
-/** Where everything on the page stands, and what it says. */
-const drawn = (page: Page) =>
-  view(page).evaluate((on) => {
-    const all = on.querySelectorAll<HTMLElement>("h1,h2,h3,p,li,summary,button,article,section");
-    return [...all].map((e) => {
-      const { x, y, width, height } = e.getBoundingClientRect();
-      return [x, y, width, height, e.textContent].join(" ");
-    });
-  });
 /** An agent moves, finishes, adds and files. All of it would show. */
 function busy(d: IdeaDesk, box: string, minutes = 2) {
   const fields = { kind: "Epic", title: "Print the case", lane: "Now" };
@@ -339,7 +323,7 @@ function busy(d: IdeaDesk, box: string, minutes = 2) {
   d.decide(fan, { leave: true, note: "It hums" }, minutes + 1);
   d.act({ type: "create", fields: { kind: "Issue", title: "Loose end" } } as never, 3, "Scout");
 }
-const newer = (page: Page) => button(view(page), "Changed since. Show");
+const newer = (page: Page) => button(view(page), "Show new changes");
 
 test("nothing at all moves while the owner is in the page, and it is all there once they leave (W21, B132)", async ({
   page,

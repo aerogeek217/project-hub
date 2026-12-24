@@ -1,0 +1,153 @@
+import { ArrowDown, ArrowUp } from "lucide-react";
+import { useContext } from "react";
+import { display } from "../../packages/contracts/preferences";
+import {
+  type IssueRow,
+  type Listed,
+  noteOf,
+  overdue,
+  type Sort,
+  type SortBy,
+  sortOn,
+  whoWords,
+} from "../../packages/core/issuesPage";
+import { IssueSign } from "./IssueSign";
+import { Config } from "./Settings";
+import { agoFrom } from "./time";
+
+/** How the page opens a row, and which one is open in the panel. */
+export type Opens = { isOpen: (row: IssueRow) => boolean; open: (row: IssueRow) => void };
+
+const heads: { by: SortBy; name: string }[] = [
+  { by: "key", name: "Issue" },
+  { by: "title", name: "Title" },
+  { by: "status", name: "Status" },
+  { by: "priority", name: "Priority" },
+  { by: "who", name: "Who" },
+  { by: "changed", name: "Changed" },
+];
+/** A due date is at noon, so that no time zone moves it to another day. */
+const dayOf = (date: string) =>
+  new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: "long", day: "numeric" });
+
+/** What a row waits for, and that it is late, in a few words. */
+export function IssueNotes({ row, today }: { row: IssueRow; today: string }) {
+  const note = noteOf(row);
+  return (
+    <>
+      {note && <small data-tone={note.wait && "wait"}>{note.text}</small>}
+      {overdue(row, today) && row.item.due && (
+        <small data-tone="wait">Was due {dayOf(row.item.due)}</small>
+      )}
+    </>
+  );
+}
+/** The title of an issue, which opens it. The whole row or card is the place to press. */
+export function PickIssue({ row, isOpen, open }: { row: IssueRow } & Opens) {
+  return (
+    <button
+      type="button"
+      className="pick"
+      data-pick
+      data-nav={`item:${row.item.id}`}
+      title={row.item.title}
+      aria-current={isOpen(row) || undefined}
+      onClick={() => open(row)}
+    >
+      <bdi>{row.item.title}</bdi>
+    </button>
+  );
+}
+
+/** The issues as a list (W21, B133). A click on a head sorts it, and on a row opens the issue. */
+export function IssueList({
+  rows,
+  most,
+  more,
+  sort,
+  setSort,
+  now,
+  today,
+  ...opens
+}: {
+  rows: readonly Listed[];
+  /** How many are drawn, and the way to more of them. */
+  most: number;
+  more: () => void;
+  sort: Sort;
+  setSort: (sort: Sort) => void;
+  now: number;
+  today: string;
+} & Opens) {
+  const { stages, priorities } = useContext(Config);
+  /** The one that matters most is told apart. */
+  const [top] = priorities;
+  return (
+    <>
+      <table className="issue-list">
+        <thead>
+          <tr>
+            {heads.map(({ by, name }) => (
+              <th
+                key={by}
+                scope="col"
+                aria-sort={sort.by === by ? (sort.down ? "descending" : "ascending") : undefined}
+              >
+                <button type="button" onClick={() => setSort(sortOn(sort, by))}>
+                  {name}
+                  {sort.by === by &&
+                    (sort.down ? (
+                      <ArrowDown size={13} aria-hidden="true" />
+                    ) : (
+                      <ArrowUp size={13} aria-hidden="true" />
+                    ))}
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.slice(0, most).map((row) => (
+            <tr
+              key={row.id}
+              data-row={row.id}
+              data-current={opens.isOpen(row) || undefined}
+              data-own={!row.under || undefined}
+              data-context={row.context}
+            >
+              <td>
+                <span className="issue-no" title={row.project.title}>
+                  <IssueSign row={row} />
+                  <span className="key">{row.key}</span>
+                </span>
+              </td>
+              <th scope="row">
+                <PickIssue row={row} {...opens} />
+                <IssueNotes row={row} today={today} />
+              </th>
+              <td>
+                <span className="issue-state" data-stage={row.away ? "away" : row.item.stage}>
+                  {row.away ?? display(stages, row.stage)}
+                </span>
+              </td>
+              <td data-top={row.priority === top?.id || undefined}>
+                {display(priorities, row.priority)}
+              </td>
+              <td data-none={!row.who || undefined}>
+                <bdi>{whoWords(row.who)}</bdi>
+              </td>
+              <td className="dim">{row.changed && agoFrom(Date.parse(row.changed), now)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length > most && (
+        <button type="button" className="issue-more" onClick={more}>
+          Show {Math.min(rows.length - most, listStep)} more
+        </button>
+      )}
+    </>
+  );
+}
+/** How many rows the list shows at first, and how many more each time. */
+export const listStep = 100;

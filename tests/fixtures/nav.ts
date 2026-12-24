@@ -31,8 +31,8 @@ export async function choose(page: Page, ...names: string[]) {
   for (const name of names) await topBar(page).getByRole("checkbox", { name, exact: true }).click();
   await button.click();
 }
-/** One of the views of Issues (W21, B132). */
-export async function issuesView(page: Page, name: "Big picture" | "List") {
+/** One of the views of Issues (W21, B132, B133). */
+export async function issuesView(page: Page, name: "Big picture" | "List" | "Board" | "Backlog") {
   const button = view(page)
     .getByRole("navigation", { name: "Views of issues" })
     .getByRole("button", { name, exact: true });

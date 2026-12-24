@@ -9,9 +9,10 @@ import {
 import type { Item } from "../contracts/work";
 import { applyChange, Conflict, details } from "./index";
 import { levelWords, sameSetting } from "./levels";
+import { namedTypes } from "./typeName";
 import { applyWork, refused, workspace } from "./work";
 export function withLabels(p: Preferences, projects: Project[]) {
-  const next = { ...p };
+  const next = { ...p, kinds: namedTypes(p.kinds) };
   for (const key of ["categories", "tags"] as const) {
     const remaining = new Set(projects.flatMap((item) => item[key]));
     for (const row of p[key]) remaining.delete(row.id);

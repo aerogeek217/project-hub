@@ -68,6 +68,20 @@ function saidOf(p: Project, value: GroomValue) {
     .join(", ");
 }
 
+/**
+ * The order to write down so that an item comes to stand at a place among `shown`, which is
+ * everything there is to do. All that shows ahead of the place is written down as well, so that
+ * nothing else moves.
+ */
+export function orderWith(p: Project, shown: readonly string[], id: string, at: number) {
+  const others = shown.filter((one) => one !== id);
+  const placed = new Set(nextUpOrder(p));
+  const next = [...others.slice(0, at), id, ...others.slice(at)];
+  // Behind the last one somebody has placed, the ordinary rule goes on deciding.
+  const last = next.reduce((far, one, i) => (i <= at || placed.has(one) ? i : far), 0);
+  return next.slice(0, Math.min(last + 1, orderMost));
+}
+
 export type Groomed = {
   action: WorkInput;
   /** For a move in Up next: what it did, in Hub's words, since `order` has no room for any. */
@@ -95,7 +109,6 @@ export function groomed(
     const at = priorities.indexOf(priority);
     return at < 0 ? priorities.length : at;
   };
-  // Everything shown ahead of its new place is written down as well, so that nothing else moves.
   const shown = plannedWork(p, rank).map((i) => i.id);
   if (!shown.includes(item.id)) throw new GroomRefused(groomWords.unplanned);
   const others = shown.filter((id) => id !== item.id);
@@ -106,13 +119,9 @@ export function groomed(
   const at = place !== "top" && "after" in place ? found + 1 : found;
   if (at >= orderMost) throw new GroomRefused(groomWords.far);
   if (shown.indexOf(item.id) === at) throw new GroomRefused(groomWords.same);
-  const placed = new Set(nextUpOrder(p));
-  const next = [...others.slice(0, at), item.id, ...others.slice(at)];
-  // Behind the last one somebody has placed, the ordinary rule goes on deciding.
-  const last = next.reduce((far, id, i) => (i <= at || placed.has(id) ? i : far), 0);
   const name = beside === undefined ? "" : (itemKeys(p).get(beside) ?? "another item");
   return {
-    action: { type: "order", ids: next.slice(0, Math.min(last + 1, orderMost)) },
+    action: { type: "order", ids: orderWith(p, shown, item.id, at) },
     moved:
       place === "top"
         ? "Moved to the top of Up next."

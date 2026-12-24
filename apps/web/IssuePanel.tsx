@@ -92,6 +92,8 @@ type Props = {
   openProject: (p: Project) => void;
   /** It lies over the page, which has no room to give. */
   over: boolean;
+  /** What of Issues it covers in a narrow window, such as "list". */
+  covers: string;
   /** An idea that belongs to no project, or undefined when the journal has no such one. */
   idea: (id: string) => ReactNode;
 };
@@ -99,7 +101,7 @@ type Props = {
  * One issue beside any page, or the form for a new one (B127, W21). The frame holds it, so the page
  * stays as it is. What is typed in it is kept when it closes.
  */
-export function IssuePanel({ nav, keys, changes, projects, over, idea, ...props }: Props) {
+export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, ...props }: Props) {
   const shown = nav.beside.at(-1);
   const project = projects.find((p) => p.id === shown?.project);
   const panel = useRef<HTMLElement>(null);
@@ -144,7 +146,7 @@ export function IssuePanel({ nav, keys, changes, projects, over, idea, ...props 
   // On this page an issue takes the place of the list where there is no room for both (W21).
   const back = nav.page.kind === "issues" && (
     <button type="button" className="soft panel-list" onClick={close}>
-      <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+      <ArrowLeft size={16} aria-hidden="true" /> Back to the {covers}
     </button>
   );
   return (
@@ -235,7 +237,7 @@ function Content({
   openNeed,
   openProject,
   close,
-}: Omit<Props, "projects" | "keys" | "changes" | "over" | "idea"> & {
+}: Omit<Props, "projects" | "keys" | "changes" | "over" | "covers" | "idea"> & {
   project: Project | undefined;
   shown: Shown;
   /** Goes back to a list that the panel covers. */

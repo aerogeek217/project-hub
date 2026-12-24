@@ -11,8 +11,10 @@ import { DiscoveryView } from "./Discovery";
 import { docsBridge, searchDocs } from "./Docs";
 import { Harness, useHarnessSource, useHoldsByProject } from "./Harness";
 import { InboxPage } from "./InboxPage";
+import { useIssueMoves } from "./IssueMoves";
 import { IssuePanel, Main } from "./IssuePanel";
 import { Issues, useIssues } from "./Issues";
+import { issueViews } from "./IssuesHead";
 import { useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inboxData";
 import { useKeys } from "./KeyText";
 import { LooseIdea } from "./LooseIdea";
@@ -26,6 +28,7 @@ import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { setPaused } from "./pause";
 import { Queue } from "./Queue";
 import { ReportDialog } from "./Report";
+import { openCheck } from "./Requests";
 import { formPlace, useSendAny } from "./Requirements";
 import { RefreshHold, useRefreshHolds } from "./refreshHold";
 import { Changes } from "./SessionBoard";
@@ -98,6 +101,7 @@ import {
 } from "../../packages/core/report";
 import type { There } from "../../packages/core/trail";
 import { nameOf, triageId, waitsForOwner } from "../../packages/core/triagePage";
+import { workspace } from "../../packages/core/work";
 import { demo, load, loadPlanning, storePlan } from "./catalog";
 import { Editor } from "./Editor";
 
@@ -145,6 +149,12 @@ function Providers({
   );
 }
 
+/** What else finds a view of Issues. */
+const alsoCalled = {
+  picture: "ideas epics roadmap goals",
+  board: "status to do doing review done",
+  backlog: "up next order priority",
+};
 function App() {
   const [projects, setProjects] = useState<Project[]>();
   /** The catalog as this window last saw it, there at once for an answer being sent (B60). */
@@ -484,6 +494,21 @@ function App() {
     waitFor: answers.waitFor,
     lanes: prefs.lanes,
   });
+  const moves = useIssueMoves({
+    project: (id) => latest.current.find((p) => p.id === id),
+    sendsFor,
+    say: answers.say,
+    waitFor: answers.waitFor,
+    prefs,
+    openCheck: (p, id) => {
+      const item = workspace(p).items.get(id);
+      const request = item && openCheck(p, item);
+      const need = nowData.needs.find((row) => row.projectId === p.id && row.itemId === id);
+      if (request) openRequest(p, request.id);
+      else if (need) openInbox(need.id, need.projectId);
+      else openItem(p, id);
+    },
+  });
   const reportOn = projects?.find((p) => p.id === reporting?.project);
   // Docs search covers the projects indexed this session and the open one, never every project.
   const openProjectId = page.kind === "project" ? page.id : undefined;
@@ -581,14 +606,14 @@ function App() {
         },
         { label: "Projects", also: "portfolio", run: () => openMenu("portfolio") },
         { label: "Issues", also: "all work", run: () => openMenu("issues") },
-        {
-          label: "Big picture",
-          also: "ideas epics roadmap goals",
+        ...(["picture", "board", "backlog"] as const).map((view) => ({
+          label: issueViews[view],
+          also: alsoCalled[view],
           run: () => {
-            issues.show("picture");
+            issues.show(view);
             openMenu("issues");
           },
-        },
+        })),
         { label: "Messages", also: "discussions", run: () => openMenu("messages") },
         { label: "Agents", also: "moving control room", run: () => openMenu("agents") },
         ...(!bridge
@@ -727,11 +752,13 @@ function App() {
             showAll={showAll}
             projects={projects}
             refresh={adopt}
-            open={openProject}
             beside={nav.beside.at(-1)}
             openItem={openItem}
             agentWork={agentWork}
             showAgentWork={showAgentWork}
+            moves={moves}
+            update={put}
+            now={tick}
             picture={{
               entries,
               needs: nowData.needs,
@@ -892,7 +919,8 @@ function App() {
           needs={nowData.needs}
           openNeed={(row) => openInbox(row.id, row.projectId)}
           openProject={openProject}
-          over={page.kind === "issues" && issues.view === "picture"}
+          over={page.kind === "issues" && (issues.view === "picture" || issues.view === "board")}
+          covers={issues.view === "picture" ? "list" : issues.view}
           idea={(id) =>
             entries?.some((e) => e.requestId === id && e.action.type === "idea") && (
               <LooseIdea

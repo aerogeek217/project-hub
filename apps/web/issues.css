@@ -1,0 +1,204 @@
+/* Issues (W21): the head above every view, and the list, the board and the backlog (B133). */
+main:has(>.issues-page){max-width:none;padding:0}
+.issues-page{padding:0}
+.issues-head{position:sticky;top:var(--top);z-index:5;display:grid;gap:8px;padding:14px 20px 12px;border-bottom:1px solid #dde3de;background:white;color:#16211d}
+.issues-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.issues-head .crumbs{flex:none}
+.issues-head h1{font-size:20px;font-weight:700;line-height:1.3;letter-spacing:-.2px}
+.issues-head nav{display:flex;gap:2px;padding:3px;border-radius:8px;background:#edf1ee}
+.issues-head nav button{min-height:34px;padding:0 12px;border-radius:6px;font-size:14px;color:#46544d;white-space:nowrap}
+.issues-head nav button:hover{color:#16211d}
+.issues-head nav button[aria-pressed=true]{background:white;color:#16211d;font-weight:500;box-shadow:0 0 0 1px #cbd4ce}
+.issues-hint{display:flex;align-items:baseline;justify-content:space-between;gap:4px 20px}
+.issues-hint p{min-width:0;margin:0;font-size:14px;color:#55625c;overflow-wrap:anywhere}
+.issues-hint>p:first-child{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.issues-hint .issues-size{flex:none;margin-left:auto}
+.issues-top>[role=status]{margin-left:auto}
+.issues-newer{min-height:28px;padding:0 11px;border:1px solid #9db8ab;border-radius:14px;background:#eef6f1;font-size:13px;font-weight:500;color:#14513f;white-space:nowrap}
+.issues-newer:hover{background:#dfeee5}
+.issues-newer[data-on=false]{visibility:hidden}
+.issues-head .left-out{margin:0}
+.issues-page>[role=alert]{margin:12px 20px 0}
+.move-menu{position:relative;z-index:1;flex:none;margin:-6px -8px -6px 0}
+.move-menu:has([aria-expanded=true]){z-index:3}
+.move-menu>button{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:#55625c}
+.move-menu>button:is(:hover,[aria-expanded=true]){background:#edf1ee;color:#16211d}
+.move-menu .popup{top:100%;right:0;left:auto;min-width:160px}
+
+/* What narrows the list and the board down, in one line. */
+.issues-hint:has(>.issue-filters){align-items:center}
+/* It gets narrower before it takes a second line, so nothing moves when the panel opens beside it. */
+.issue-filters{display:flex;flex:1;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.issue-filters>:is(select,input){flex:1 1 76px;width:auto;height:36px;margin:0;padding:0 10px;border:1px solid #cbd4ce;border-radius:8px;background-color:white;font-size:14px;color:#16211d}
+.issue-filters>select{max-width:max-content}
+.issue-filters>input{max-width:180px}
+.issue-filters :is(select,input):focus{outline:2px solid #329681;outline-offset:1px}
+.issue-filters .text-link{min-height:32px;padding:0 6px;white-space:nowrap}
+.issue-filters>[role=status]:empty{display:none}
+.popup-place{position:relative}
+.popup-place>.text-link{display:inline-flex;align-items:center;gap:4px}
+.saved-list li{display:flex}
+.saved-list li>button:last-child{flex:none;justify-content:center;width:40px;padding:0;color:#55625c}
+.popup.save-view{width:250px;gap:8px;padding:12px}
+.popup.save-view[hidden]{display:none}
+.popup.save-view label{min-height:0;padding:0;border:0;background:none;font-size:14px}
+.popup.save-view label:hover{background:none}
+.popup.save-view input{width:100%;height:36px;padding:0 10px;border:1px solid #cbd4ce;border-radius:8px}
+.popup.save-view button{justify-content:center;background:#1b6b55;color:white}
+.popup.save-view button:hover{background:#14513f}
+.issues-page .dim{font-size:13px;color:#55625c}
+.issues-page .key{font-size:14px;color:#16211d}
+.issue-asked{margin:0;padding:12px 20px;border-bottom:1px solid #eaeeeb;background:#fbf7ec;font-size:14px}
+.issue-asked .text-link{font-size:14px}
+.issue-none{margin:0;padding:24px 20px;font-size:14px;color:#55625c}
+.issue-more{display:block;min-height:40px;margin:12px 20px;padding:0 16px;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px;font-weight:500}
+.issue-more:hover{border-color:#8fa89c}
+.issues-page .pick{min-width:0;text-align:left;overflow-wrap:anywhere;font-size:14px;color:#16211d}
+.issue-sign{display:inline-flex;flex:none;color:#33443d}
+.issue-sign[data-sign=bug]{color:#a03a1c}
+.issue-sign[data-sign=idea]{color:#8a5a00}
+.issue-sign[data-sign=epic]{color:#6b4fa0}
+.issue-no{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.issues-page small[data-tone=wait]{font-weight:600;color:#8a4b00}
+
+.issue-list{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;background:white;font-size:14px;color:#16211d}
+.issue-list :is(th,td){padding:0 12px;border-bottom:1px solid #eaeeeb;text-align:left;vertical-align:middle}
+.issue-list :is(th,td):first-child{width:13%;padding-left:20px}
+.issue-list thead th:nth-child(2){width:41%}
+.issue-list thead th:nth-child(n+3){width:11.5%}
+.issue-list thead th{position:sticky;top:calc(var(--top) + var(--issues-head,105px));z-index:2;height:38px;background:#f5f7f5;font-size:13px;font-weight:600;color:#46544d}
+.issue-list thead button{display:inline-flex;align-items:center;gap:4px;min-height:36px;padding:0;font:inherit;color:inherit}
+.issue-list thead button:hover,.issue-list [aria-sort] button{color:#14513f}
+.issue-list tbody tr{position:relative}
+.issue-list tbody :is(th,td){height:46px;padding-block:8px}
+.issue-list tbody tr:hover{background:#f7faf8}
+.issue-list tbody tr[data-current]{background:#e6efea}
+.issue-list tbody th{font-weight:400}
+.issue-list [data-own] .pick{font-weight:500}
+.issue-list [data-context]{color:#55625c}
+.issue-list tr:not([data-own]) .issue-no{padding-left:18px}
+.issue-list td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* One line each, so that no row moves when the panel takes some of the room. */
+.issue-list :is(.pick,small){display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.issue-list td[data-top]{font-weight:600}
+.issue-list td[data-none]{color:#55625c}
+.issue-list th small{margin-top:2px;font-size:13px;font-weight:400;color:#55625c}
+/* The whole row or card is one place to press. */
+:is(.issue-list tr,.issue-card,.issue-backlog li) .pick:after{content:"";position:absolute;inset:0}
+.issues-page :is(tr,li) .pick:focus-visible{outline:none}
+.issues-page :is(tr,li) .pick:focus-visible:after{outline:3px solid #329681;outline-offset:-3px}
+.issue-state{display:inline-block;max-width:100%;padding:3px 9px;overflow:hidden;border-radius:6px;font-size:13px;font-weight:500;text-overflow:ellipsis;background:#e9eeea;color:#33443d}
+.issue-state[data-stage=Doing]{background:#dfe9f6;color:#1f4f8f}
+.issue-state[data-stage=Review]{background:#fbecd0;color:#7a4300}
+.issue-state[data-stage=Done]{background:#dcebe4;color:#14513f}
+.issue-state[data-stage=away]{background:#f6efdd;color:#6b4e00}
+
+.issue-one{display:none}
+.issue-board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,1fr);gap:14px;align-items:stretch;padding:16px 20px 48px;overflow-x:auto;font-size:14px;line-height:1.45;color:#16211d}
+.issue-board :is(h2,h3,p,ul){margin:0}
+.issue-column>ul{display:grid;gap:10px;padding:0;list-style:none}
+.issue-column{position:relative;display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px;border-radius:10px;background:#e9eeea}
+.issue-column h2{font-size:14px;font-weight:700;letter-spacing:0}
+.issue-column h2 span{font-weight:400;color:#55625c}
+.issue-column .text-link{display:inline;padding:0;font-size:13px}
+.issue-column>.issue-more{margin:0}
+.issue-card{position:relative;display:grid;gap:8px;min-width:0;padding:12px;border:1px solid #cbd4ce;border-radius:8px;background:white;cursor:grab}
+.issue-card:hover{border-color:#8fa89c}
+.issue-card[data-current]{border-color:#1b6b55;box-shadow:0 0 0 1px #1b6b55}
+:is(.issue-card,.issue-backlog li)[data-held]{opacity:.5}
+.issue-card-top{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.issue-card h3{flex:1;min-width:0;font-size:14px;font-weight:500;line-height:1.4;letter-spacing:0}
+.issue-card .pick{font-weight:inherit;cursor:inherit}
+.issue-card .pick:after{border-radius:8px}
+.issue-card>small{font-size:13px;color:#55625c}
+.issue-card>p{display:flex;align-items:center;flex-wrap:wrap;gap:4px 7px;min-width:0}
+.issue-card .key{font-size:13px;color:#33443d}
+.issue-of{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow-wrap:anywhere}
+.issue-of .project-dot{width:8px;height:8px;border-radius:2px}
+.issue-who{margin-left:auto}
+/* What a drop does, said where it would land. Nothing moves for it. */
+.issue-column[data-over]{outline:2px dashed #1b6b55;outline-offset:-2px}
+.issue-column[data-over][data-drop]:before{content:attr(data-drop);position:absolute;top:8px;right:8px;z-index:2;padding:5px 10px;border-radius:6px;background:#12332b;font-size:13px;font-weight:600;color:white}
+
+.issue-backlog{display:grid;gap:26px;padding:0 0 48px;background:white;font-size:14px;color:#16211d}
+.issue-backlog section{min-width:0;padding:0}
+.issue-backlog h2{display:flex;align-items:center;gap:8px;margin:0;padding:18px 20px 8px;font-size:15px;font-weight:700;letter-spacing:0}
+.issue-backlog h2 span:last-child{font-weight:400;color:#55625c}
+.issue-backlog section>:is(p,.groomed,[role=alert]){margin:0;padding:6px 20px}
+.issue-backlog :is(ol,details ul){margin:0;padding:0;list-style:none}
+.issue-backlog :is(ol,details ul)>li{position:relative;display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 20px;border-bottom:1px solid #eaeeeb}
+.issue-backlog ol>li{cursor:grab}
+.issue-backlog :is(ol,details ul)>li:hover{background:#f7faf8}
+.issue-backlog li[data-current]{background:#e6efea}
+.issue-backlog li[data-over=before]{box-shadow:inset 0 3px #1b6b55}
+.issue-backlog li[data-over=after]{box-shadow:inset 0 -3px #1b6b55}
+.issue-backlog li>div{display:grid;flex:1;gap:2px;min-width:0}
+.issue-backlog li .pick{cursor:inherit}
+.issue-backlog li small{font-size:13px;color:#55625c}
+.issue-at{flex:none;width:22px;font-variant-numeric:tabular-nums;color:#55625c}
+.issue-backlog .issue-no{flex:none;min-width:84px}
+.issue-priority{flex:none;width:72px}
+.issue-priority[data-top=true]{font-weight:600}
+.issue-arrows{position:relative;z-index:1;display:flex;flex:none;gap:6px}
+.issue-arrows button{display:grid;place-items:center;width:36px;height:36px;border:1px solid #cbd4ce;border-radius:8px;background:white}
+.issue-arrows button:hover:not(:disabled){border-color:#8fa89c}
+.issue-arrows button:disabled{opacity:.4}
+.issue-backlog details li>.text-link{position:relative;z-index:1;flex:none}
+.issue-backlog details{margin:0}
+.issue-backlog section>details:not(.groomed)>summary{padding:12px 20px;font-size:14px;font-weight:500;color:#46544d}
+
+/* Where the panel leaves the list less room, its columns take only what they need. */
+@media(max-width:1199px){
+.issue-list :is(th,td):first-child{width:126px}
+.issue-list thead th:nth-child(2){width:auto}
+.issue-list thead th:nth-child(n+3){width:96px}
+.issue-list :is(th,td){padding-inline:8px}
+}
+#root:has(>.issue-panel[data-beside]) .issue-list :is(th,td){padding-inline:8px}
+#root:has(>.issue-panel[data-beside]) .issue-list :is(th,td):first-child{width:126px;padding-left:20px}
+#root:has(>.issue-panel[data-beside]) .issue-list thead th:nth-child(2){width:auto}
+#root:has(>.issue-panel[data-beside]) .issue-list thead th:nth-child(n+3){width:94px}
+
+/* The panel lies over the page here, and takes no room from it. */
+@media(max-width:1199px){
+.issue-filters>select{flex:0 1 auto}
+.issue-filters>input{flex:0 1 180px}
+}
+/* The heads of the list sort it where there are any. */
+@media(min-width:900px){.issues-hint .issue-filters>.issue-order{display:none}}
+/* What gets the focus isn't left below the head. */
+@media(min-width:900px){html:has(.issues-head){scroll-padding-top:calc(var(--top) + var(--issues-head,105px) + 45px)}}
+@media(max-width:899px){
+.issues-head{position:static;padding:12px}
+.issue-asked,.issue-none{padding-inline:12px}
+/* Two lines for each: what it is, then how it stands. */
+.issue-list,.issue-list tbody{display:block}
+.issue-list thead{display:none}
+.issue-list tbody tr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:10px 12px;border-bottom:1px solid #eaeeeb}
+.issue-list tbody :is(th,td),.issue-list :is(th,td):first-child{width:auto;height:auto;padding:0;border:0}
+.issue-list tbody th{flex:1 1 calc(100% - 120px);min-width:0}
+.issue-list .pick{white-space:normal}
+.issue-list tbody td:last-child{margin-left:auto}
+.issue-one{display:flex;gap:4px;padding:12px 12px 0;overflow-x:auto}
+.issue-one button{flex:none;min-height:40px;padding:0 12px;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px;color:#16211d}
+.issue-one button[aria-pressed=true]{border-color:#1b6b55;background:#e6efea;font-weight:600;color:#16211d}
+.issue-one button span{display:inline;margin-left:4px;color:#55625c}
+.issue-board{display:block;padding:12px 12px 32px}
+.issue-column:not([data-alone]){display:none}
+.issue-backlog :is(ol,details ul)>li{flex-wrap:wrap;gap:4px 10px;padding:8px 12px}
+.issue-backlog ol>li>div{flex:1 1 calc(100% - 150px)}
+.issue-backlog h2,.issue-backlog section>:is(p,.groomed,[role=alert]),.issue-backlog section>details:not(.groomed)>summary{padding-inline:12px}
+.issue-priority{width:auto;margin-left:32px}
+.issue-arrows{margin-left:auto}
+.issue-arrows button{width:40px;height:40px}
+.issue-more{margin-inline:12px}
+}
+@media(max-width:680px){
+.issue-filters{position:relative}
+.popup-place{position:static}
+.popup.save-view,.saved-list{right:0;left:0;width:auto}
+.issues-hint{flex-direction:column}
+.issues-hint:has(>.issue-filters){align-items:stretch}
+.issues-hint .issues-size{margin-left:0}
+.issue-filters>:is(select,input){flex:1 1 40%;min-width:0;max-width:none}
+}
