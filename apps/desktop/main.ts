@@ -309,12 +309,13 @@ app
     });
     // Claude Code permission requests join the same inbox (ADR 0036). Off until turned on.
     const claudeHome = localFolders().claude;
+    const hookScript = join(app.isPackaged ? process.resourcesPath : __dirname, "hook.cjs");
     const answering = approvalDesk({
       profile,
       gate,
       readOnly: smoke,
       executable: process.execPath,
-      script: join(app.isPackaged ? process.resourcesPath : __dirname, "hook.cjs"),
+      script: hookScript,
       entry: (id) => claudeEntry(claudeHome, id),
       link: (session) => {
         const link = linkSessions([session], list(store).projects, {}, process.platform).get(
@@ -346,6 +347,7 @@ app
       readOnly: smoke,
       local: localReader(),
       answering,
+      antigravity: { runtime: process.execPath, script: hookScript },
       valid: ({ projectId, itemId }) => {
         const p = store.get(projectId);
         return !!p && (!itemId || workspace(p).items.has(itemId));

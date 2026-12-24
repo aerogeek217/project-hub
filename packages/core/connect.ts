@@ -154,6 +154,26 @@ export function connectSetup(host: ConnectHost, o: Paths, reach: ConnectReach = 
   ].join(" ");
 }
 
+/** Where Antigravity reads hooks that count for the whole computer. */
+export const antigravityHooksFile = (windows: boolean) =>
+  windows ? "%USERPROFILE%\\.gemini\\config\\hooks.json" : "~/.gemini/config/hooks.json";
+/**
+ * What the owner adds to that file, so that Antigravity tells Hub when a conversation starts, goes on
+ * and stops (ADR 0073). Its documentation says that a shell runs the command, `sh` or on Windows
+ * `cmd.exe`. The time is in seconds, and after it Antigravity goes on by itself.
+ */
+export function antigravityHooks(o: { runtime: string; script: string; dir: string }) {
+  const command = isWindows(o.runtime)
+    ? `set "ELECTRON_RUN_AS_NODE=1" && "${o.runtime}" "${o.script}" antigravity "${o.dir}"`
+    : `ELECTRON_RUN_AS_NODE=1 ${[o.runtime, o.script, "antigravity", o.dir].map(shellWord).join(" ")}`;
+  const hook = [{ type: "command", command, timeout: 5 }];
+  return JSON.stringify(
+    { [serverName]: { SessionStart: hook, PreInvocation: hook, Stop: hook } },
+    null,
+    2,
+  );
+}
+
 /** A file name for an app's grant: its name in plain letters and part of its ID. */
 export function grantFileName(name: string, id: string) {
   const slug = name

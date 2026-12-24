@@ -161,6 +161,18 @@ async function branchOf(cwd: string): Promise<string | undefined> {
   }
 }
 
+/** The sessions with the branch their folder has checked out. */
+export async function withBranches(sessions: HarnessSession[]) {
+  const branches = new Map<string, Promise<string | undefined>>();
+  for (const s of sessions) {
+    if (!s.cwd) continue;
+    if (!branches.has(s.cwd)) branches.set(s.cwd, branchOf(s.cwd));
+    const branch = await branches.get(s.cwd);
+    if (branch) s.branch = branch;
+  }
+  return sessions;
+}
+
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const rolloutName = new RegExp(
   `^rollout-\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-(${uuid})(?:_${uuid})?\\.jsonl$`,
@@ -359,20 +371,12 @@ export function localReader(o: LocalReaderOptions = {}): LocalReader {
     folders,
     async read() {
       const [claude, codex] = await Promise.all([readClaude(), readCodex()]);
-      const sessions = [...claude.sessions, ...codex.sessions];
-      const branches = new Map<string, Promise<string | undefined>>();
-      for (const s of sessions) {
-        if (!s.cwd) continue;
-        if (!branches.has(s.cwd)) branches.set(s.cwd, branchOf(s.cwd));
-        const branch = await branches.get(s.cwd);
-        if (branch) s.branch = branch;
-      }
       return {
         sources: [
           localSource(claudeSourceId, claude.state, folders.claude),
           localSource(codexSourceId, codex.state, folders.codex),
         ],
-        sessions,
+        sessions: await withBranches([...claude.sessions, ...codex.sessions]),
       };
     },
   };

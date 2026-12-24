@@ -251,6 +251,7 @@ export function agentsView(
       ...{ state, says: crewStates[state], since: waitedFrom(s, now) },
       ...(project ? { project } : {}),
       ...{ works: work ? [work] : [], elsewhere: 0, away: false },
+      ...(s.session.model ? { model: s.session.model } : {}),
       about: [`session in ${s.harness}`, s.session.machine].filter(Boolean).join(" on "),
       session: s,
     };
