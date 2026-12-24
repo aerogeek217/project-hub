@@ -41,11 +41,11 @@ These examples use a simulated desktop connection. Read the [move and recovery g
 
 ## Keep work connected to the project
 
-Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together, with filters for overdue, blocked, unassigned and review work.
+Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together as a list, a board and a backlog, with filters for type, status, who has it and words.
 
 ![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
 
-Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. Open a project to see what waits on you there, its areas or requirements, what is in work and who holds it. Use **More → Tools & runs** for local tools and workflow approvals, or **Details and locations** to edit the project and **Draft a brief or next action** from selected notes offline. **Back** or Escape returns to where you were.
+Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. Open a project to see what waits on you there, and its areas or requirements. Use **More → Tools & runs** for local tools and workflow approvals, or **Details and locations** to edit the project and **Draft a brief or next action** from selected notes offline. **Back** or Escape returns to where you were.
 
 ![A project page: what needs you here, its areas, work in progress, Up next, Triage and Ideas](docs/screenshots/project.png)
 
@@ -61,7 +61,7 @@ A check can show **pictures** of before and after, side by side, and the **pull 
 
 ![A check in the Inbox with pictures before and after, and what to try](docs/screenshots/check.png)
 
-Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or hierarchy. Keep decisions alongside the work and use the revisit queue to find projects that need attention.
+Track issues, dependencies, owners and reviewers. Use a list, a board or a backlog. Keep decisions alongside the work and use the revisit queue to find projects that need attention.
 
 ![Pocket Synth board with six issues across To do, Doing, Review and Done, alongside the selected issue](docs/screenshots/work.png)
 

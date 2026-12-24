@@ -202,7 +202,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - An agent's step and the work above it, up to its issue, share a reservation of files unless a different session holds a live claim on the other one. Nobody claims an agent's step while another session has a live claim on the work above it. Once those claims have ended, a new session can take up the issue and its steps.
 - A hold refuses new claims beneath it, except by the session that holds the held item. A live claim at or below the held item goes on: its holder can report, review, release, and add or close steps beneath it. A held step can't be claimed or closed, and its issue's holder can't get round that by adding a step under it.
 - The owner is above both rules. A claim through the owner's own window shares the files and isn't refused for an agent's claim above a step, so **Take over** works. It never ends a live claim on the item itself and never lifts a hold. No agent's grant or session can use that path.
-- Lists, dispatch and the agents' tools go by the rules for agents. The issue panel and All work show what the owner's own claim would meet.
+- Lists, dispatch and the agents' tools go by the rules for agents. The issue panel shows what the owner's own claim would meet.
 
 ## Work sessions, time and the feed
 

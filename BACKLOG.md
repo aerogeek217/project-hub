@@ -132,7 +132,7 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B130 · built | Who is who, after B129 | W24, H27. An agent says its model once in a session, and the runner fills it in. Hub works out who coordinates whom. |
 | B131 · built | The Agents page, after B130 | W24, H27, W19. Who is stuck, what each works on, what comes next and what is finished, with a page for each agent. Replaces the control room and Moving. |
 | B132 · built | The big picture, after B127 and B129 | W21, W23, H40. Epics in Now, Next and Later with their criteria and issues, ideas below. Decide there what becomes of an idea. It replaces the window with ideas and those on the project page. |
-| B133 · proposed | List, board and backlog, after B127 | W21, H33. Filters, drag and order over one or several projects, with agents' own issues behind a switch. |
+| B133 · built | List, board and backlog, after B127 | W21, H33. Filters, drag and order over one or several projects, with agents' own issues behind a switch. Replaces All work, Plan, In work and Up next. |
 | B134 · proposed | Projects, after B125 | W21, H23. Cards with the current epic and what waits. Details one click away. |
 | B135 · proposed | Messages, after B127 | W21. Discussions of all chosen projects in one place, to read and reply. |
 | B136 · proposed | Clear out, last | W21. No old page or unused file is left. The guide and its pictures match. |

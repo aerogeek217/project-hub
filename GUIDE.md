@@ -7,7 +7,8 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 | Find my way around, or find something | [Finding your way](#finding-your-way) |
 | Answer a question, check finished work, approve something | [When something needs you](#when-something-needs-you) |
 | Decide how much agents may finish without me | [How much you check](#how-much-you-check) |
-| See how a project stands, and add or order work | [A project's page](#a-projects-page) |
+| See how a project stands, and add work | [A project's page](#a-projects-page) |
+| Find an issue, or set what agents take next | [Finding an issue](#finding-an-issue) |
 | See what my projects are heading for | [The big picture](#the-big-picture) |
 | Report a bug, add an idea, sort what agents report | [Bugs and ideas](#bugs-and-ideas), [Triage](#triage), [Ideas](#ideas) |
 | Write down what a project must do, or write release notes | [Requirements](#requirements) |
@@ -18,7 +19,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 | Let agents take one item after another | [Running work with agents](#running-work-with-agents) |
 | See all projects, change covers, find paused ones | [All your projects](#all-your-projects) |
 | Link, move or discover folders, or use GitHub | [Link folders](#link-folders-and-repositories), [Move a folder](#move-a-project-folder), [Discover](#discover-projects), [GitHub](#git-and-github) |
-| Change statuses, priorities and stages | [Settings and All work](#settings-and-all-work) |
+| Change statuses, priorities and stages | [Settings](#settings) |
 | Use AI, checks, tools or drafts | [Optional AI](#optional-ai-for-housekeeping), [Extra tools](#extra-tools) |
 | Back up, restore, or fix something that went wrong | [Catalog and recovery](#catalog-and-recovery) |
 | Install a build, or work on Hub itself | [Desktop builds](#desktop-builds-and-releases), [Setup](#setup) |
@@ -27,7 +28,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 
 Hub opens on the **Inbox**, which lists what needs you.
 
-- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, More and Settings. **Agents** shows what they are doing, who is stuck and what comes next. **Issues** has the big picture of every project and a list of all work. **More** has Workflows and the Revisit queue.
+- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, More and Settings. **Agents** shows what they are doing, who is stuck and what comes next. **Issues** has the big picture of every project, and all issues as a list, a board and a backlog. **More** has Workflows and the Revisit queue.
 - **The bar above every page** has the projects to show, the search and **New issue**.
 - **Back** or Escape takes you to where you were.
 - **Amber** always means that something waits on you. Blocked work is red-brown and says Blocked.
@@ -94,14 +95,12 @@ The button **Your checks** at the top of a project says how much you check there
 Everything about a project is on one page. At the top are the brief, the next action and what needs you here.
 
 - **Areas** shows each large piece of work (a top-level epic), how much of it is done and what is open. Items without one are under **Other**. Once you've written or accepted a [requirement](#requirements), your requirements take this place.
-- **In work** lists what is in progress, who has it, when an agent was last heard from and how many of its tasks are done.
-- **Up next** has the first five things to do. Drag a row or use its arrows to set the order. A link below leads to what is planned for later.
 - **Triage** is described below. **See its ideas in the big picture** leads to [Issues](#the-big-picture).
-- **Links** lead to Docs, All work, Discussions, History, and Details and locations. **More** has Plan, which compares areas, Release notes, and Tools & runs.
+- **Links** lead to Docs, [Issues](#finding-an-issue) of this project, Discussions, History, and Details and locations. **More** has Release notes, and Tools & runs.
 
 **To add something,** type in **Add to** beside the areas and choose **Idea** or **Planned**. It goes into the area you chose. If the project changed elsewhere, your text stays until you choose **Reload work** and add it again. Choose an area or a piece of work to see it in the panel. **Open** with its key shows all of it beside the page, where you can change it.
 
-**Agents' own tasks are hidden.** Agents split work into small steps, and Hub shows you only a count, such as "2 of 5 agent tasks done, 1 blocked". Tick **Show agent work** to see them. It counts for the whole app, and is off again when Hub starts.
+**Agents' own issues are hidden.** Agents split work into small steps, and Hub shows you only a count, such as "2 of 5 agent tasks done, 1 blocked". Tick **Show agents' own issues** to see them. It counts for the whole app, and is off again when Hub starts.
 
 **You can use Markdown** in briefs, descriptions, notes and documents. Links show their address and never open, and images show as `[image]`.
 
@@ -109,7 +108,7 @@ Everything about a project is on one page. At the top are the brief, the next ac
 
 Choose **Report bug** or **Add idea** at the top of a project's page, or in the search. The first line becomes the title, and the other fields are optional.
 
-- **A bug** goes to triage, where it gets its place. An agent does that while one with full access is connected, and otherwise you. In Hands-on it's always you. Tick **This is a priority** to skip that: then it stands first in Up next at once.
+- **A bug** goes to triage, where it gets its place. An agent does that while one with full access is connected, and otherwise you. In Hands-on it's always you. Tick **This is a priority** to skip that: then it stands first in the [backlog](#finding-an-issue) at once.
 - **An idea** is kept under Ideas, in [the big picture](#the-big-picture). No agent works on it until you plan it. If it belongs to no project, choose **No project yet**.
 - **Pictures.** Add up to four to a bug: paste them, drop them on the form or use **Choose a picture**. Hub takes PNG, JPEG and WebP and saves each anew, so the place and camera in a photo don't come along. What the picture shows does. It makes one smaller when it is too large. Agents on the project can open them. Hub deletes them seven days after the bug is fixed or dropped, unless you open one and choose **Keep**.
 
@@ -126,14 +125,14 @@ What waits for you is in the Inbox, as **New**, and on the project's page. A pro
 - **Accept** to plan it.
 - **Merge…** when other work is about the same thing. Find that by its key or title, or under **This looks like**. The report stays with that work, for whoever does it or checks it.
 - **Keep for later** to put it under Ideas.
-- **Drop** to put it away. It stays in All work.
+- **Drop** to put it away. You can still find it in Issues by its number.
 - **Make it a requirement…** to open a requirement with its text filled in. It leaves triage when you save.
 
 You can add a reason, which the agent that reported it reads. If an agent has said what it would do, **Do that** does it in one press. **Undo** takes an answer back, and later **Put back in triage** in the item's panel does the same.
 
 **Your answer counts only for what you have read.** If the report has changed since, Hub saves nothing and offers **Read it again**. What you typed stays.
 
-**Hub tells you what else an answer does,** such as when a bug of yours was merged into the report, or when other work waits for it. Agents don't work on anything under a report in triage or something that was put away, even when it's in Up next. The panel then says why.
+**Hub tells you what else an answer does,** such as when a bug of yours was merged into the report, or when other work waits for it. Agents don't work on anything under a report in triage or something that was put away, even when it's in the backlog. The panel then says why.
 
 **Several at once.** Unfold a project's row and tick them, or choose **Select all**, then **Do what's advised**, **Keep for later** or **Drop**. If one changes after you ticked it, its box is empty again and Hub leaves it alone. At the end Hub says which it couldn't answer, with **Undo all**. **Do what's advised** leaves those an agent would accept for you to read. You can't accept several at once, since agents start on what is accepted and somebody should have read it.
 
@@ -161,6 +160,20 @@ After you save, **Link work** finds work that's already there or adds something 
 - What you typed stays when you pick another day, until you choose **Replace my text with a new draft**.
 - Hub doesn't know when you released, so it starts 30 days back. For the day of a Git tag, use `git log -1 --format=%cs v0.19.0`. The day you pick counts too, so take the day after if you checked things that day that were already released.
 
+## Finding an issue
+
+**Issues** shows the issues of every project, or of those you chose at the top. It has four views: **List**, **Board**, **Backlog** and [**Big picture**](#the-big-picture).
+
+**List** starts with tasks and bugs that aren't done. Choose a type, a status or a person above it, or type words from the title. Type a number, such as PS-12, to see just that issue. If a filter hides it, Hub says so, and **Show it** brings it up. Click a heading to sort. **Save this view** keeps your choices under a name.
+
+**Board** has a column for each status. Drag a card to another one, or use the menu on it. Dropping work on **Done** never approves it: if it waits for your check, the check opens instead. What an agent is working on stays where it is.
+
+**Backlog** has what comes next in each project. Agents take the top one first, so put what matters most there: drag it, or use its arrows. Each says why it can't start yet, if something is in the way. What you planned for later is folded below.
+
+**Show agents' own issues** adds the steps agents made for themselves, under the issue they belong to.
+
+With the keyboard, **j** and **k** go up and down in the list and the backlog, **Enter** opens an issue and **Escape** closes it.
+
 ## The big picture
 
 **Issues → Big picture** shows what your projects are heading for. Choose one at the top to see it alone, with the first line of its brief as its goal.
@@ -169,7 +182,7 @@ After you save, **Link work** finds work that's already there or adds something 
 
 **To move an epic,** drag its card to another column, or use the menu on it. **Undo** puts it back.
 
-**Nothing moves while you are in it.** What agents change shows once you leave the page, or after a minute in which you touch nothing. **Changed since. Show** at the top shows it at once.
+**Nothing moves while you are in it.** What agents change shows once you leave the page, or after a minute in which you touch nothing. **Show new changes** at the top shows it at once. The list, the board and the backlog do the same.
 
 **At the end** are folded lines, such as the issues that belong to no epic. Open one to see them.
 
@@ -207,9 +220,7 @@ The first two can't be undone, and the conversation stays here to read. A projec
 - **What can go wrong** stands at the top, such as a hold, or what has to be done first. **It waits for your answer** leads to its place in the Inbox.
 - **The rest is folded:** requests and checks, files, pull requests, claims, activity and details.
 
-Open **All work** on a project's page. **Board** groups by stage, **Roadmap** by Now, Next and Later, and **Table** and **Hierarchy** show the same work. What isn't planned says **Parked**, **Merged** or **Dropped**.
-
-- **New item** adds an epic, milestone, issue or subtask, and so does **New issue** at the top with **Task**. A subtask needs the work it is part of. What you rarely need, such as dates, is under **More fields**, which says what is set there.
+- **New issue** at the top, with **Task**, adds a task, an epic, a milestone or a subtask. A subtask needs the work it is part of. What you rarely need, such as dates, is under **More fields**, which says what is set there.
 - **Edit** sets who it is for, who does it and who checks it, under **More fields**. These are labels and start no agent.
 - **Status** moves it on or back. **Approve** and **Send back…** are under **Requests and checks** while a check is open. Other work in Review has **Return for corrections**, which needs a note, and **Accept as Done**, both under **Activity**.
 - **Claim,** under **Claim and hold**, takes it for yourself for 30 minutes. **Progress** or **Review** with a note renews that. **Hand off** names who goes on, and **Release** lets it go.
@@ -224,7 +235,7 @@ Open **All work** on a project's page. **Board** groups by stage, **Roadmap** by
 
 - From Doing until Done an item keeps what it writes, and another one that writes the same shows **Reserved by** and can't start.
 - When the work is merged or given up, mark it Done, move it back to To do, or choose **Release reservation**. While somebody has a claim on it, release that first.
-- Tick **Require Writes** above the board to refuse work that doesn't say what it writes.
+- Tick **Ask which files an issue changes** in the project's backlog to refuse work that doesn't say what it writes.
 - Hub only compares what you typed. It can't stop a program from changing a file.
 
 ## Work sessions
@@ -308,7 +319,7 @@ A program's session that Hub can't match to an agent has a row of its own. You a
 
 You can let agents work through your list one item after another, with one checking what another did. It's optional, and Hub works the same without it. **More → Running work with agents** says how, step by step, with texts and commands to copy. It shows beside each step what Hub can see, such as whether a coordinator is connected. Hub never starts an agent itself.
 
-- **A coordinator** is an agent with full access that you ask to keep the backlog in order. It can move items in Up next, and set a lane, a priority, a due date, what an item belongs to and what it waits for. Each change has a reason. One line under **Up next** on the project's page, such as **Coordinator changed 4 items today**, opens the list. **Put back** undoes a change. Where that can't be done any more, the list says why, such as **Changed since**. Of several moves, put back the last one first. The list goes back seven days.
+- **A coordinator** is an agent with full access that you ask to keep the backlog in order. It can move items in the backlog, and set a lane, a priority, a due date, what an item belongs to and what it waits for. Each change has a reason. One line at the end of the project's [backlog](#finding-an-issue), such as **Coordinator changed 4 issues today**, opens the list. **Put back** undoes a change. Where that can't be done any more, the list says why, such as **Changed since**. Of several moves, put back the last one first. The list goes back seven days.
 - **Names.** Give a worker, a reviewer and a coordinator a name each under **Settings → Agent access**. Under **Set up**, choose whether the name is for the whole app, one folder or one run.
 - **Runs.** When a program that starts agents reports to Hub, **Runs** in the Overview of **Agents** shows each run: what it works on, since when, and how it ended. One that has said nothing for 15 minutes reads **Silent**. It counts as silent only while somebody still waits for it.
 - **A limit on returns.** Agents can send the same work back and forth for a long time. On that page you can choose, for a project, that it comes to you after a number of returns. The check then says how often it was sent back, and why. It's off until you choose it.
@@ -325,7 +336,7 @@ A harness is the program an agent runs in, such as Claude Code or Codex.
 **See their sessions.** Open **Settings → Agent sessions** and choose **Turn on**. Hub then reads Claude Code's and Codex's own files on this computer, in `~/.claude` and `~/.codex` unless you moved them. Nothing needs installing. Claude Code says when a session needs you. Codex doesn't, so Hub shows how long it has been quiet. Hub can't start, stop or answer a session.
 
 - A session belongs to the issue whose key is in its branch name, which **Copy branch name** gives you, and otherwise to the project whose linked folder it runs in. Choose a session to link it yourself, unlink it, or **Create project…** from it.
-- A session that needs you is in the Inbox. Others show under **In work** and on the item. **Agent sessions** lists them all. **Rows → By holder** on the board shows what people, agents and sessions hold.
+- A session that needs you is in the Inbox, and the list and the board say so on its issue. Others show on the item. **Agent sessions** lists them all.
 - For other harnesses and other computers, run Agent Lookout too. In **Session sources** tick **Read Agent Lookout** and keep port 4777 or enter its port.
 
 **Answer Claude Code's permission requests from Hub.** In Sources, tick **Answer Claude Code permission requests from the inbox** and run the two commands it shows once in a terminal. While Hub is open, each request then also waits in the Inbox, where you can **Allow** or **Deny** it. The first answer counts, here or in Claude Code, and after nine minutes Hub lets it go. To stop, untick the box and run the uninstall commands. Install it again if you move Hub to another folder.
@@ -419,7 +430,7 @@ Hub then looks when you open a check or an issue, or press **Refresh**. **Turn o
 
 **For a private repository** choose **Use a private repository…** in the same place and follow the steps. You make a key on GitHub that can only read, copy it and choose **Save key from clipboard**. This works for your own repositories or those of an organization you are in, but not one you were only invited to. It needs Windows or a Mac with its Keychain. The key lasts 90 days, and the check tells you when it needs renewing. Removing it from Hub doesn't delete it on GitHub, so do that too. If Hub says that it couldn't delete something yet, it is off already. If you close Hub before it is done, do it again next time.
 
-## Settings and All work
+## Settings
 
 **Settings** has the names, colors and order of your statuses, priorities, categories, tags, kinds of work, stages and roadmap lanes. **Save settings** changes them everywhere, also in history.
 
@@ -428,7 +439,7 @@ Hub then looks when you open a check or an issue, or press **Refresh**. **Turn o
 - For a stage of your own, choose what it **Behaves like**. Inspection could behave like Review, for example.
 - When you type a category or tag, use the arrows and Enter to pick one or make a new one. The × removes it.
 
-**Issues → List** shows the work of every project, or of those you chose at the top. Filter it, or use **Awaiting review**. A piece of work has its project's priority unless you give it its own. **Reload work** gets changes from elsewhere.
+A piece of work has its project's priority unless you give it its own.
 
 ## Optional AI for housekeeping
 

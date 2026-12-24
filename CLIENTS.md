@@ -456,7 +456,7 @@ A row with `ready` can be claimed now. Any other says why under `bars`: `inactiv
 - It is stored as an ordinary order or edit, and goes through every rule of those, so a level refuses here what it refuses there.
 - The reply gives the item's `lane`, `priority`, `due`, `parent` and `dependencies` as they are now.
 
-The owner sees each change with its reason under Up next, for seven days, and can put it back.
+The owner sees each change with its reason in the project's backlog, under Issues, for seven days, and can put it back.
 
 **Runs.** A program that starts agents can report each run with `run`, with full access. Hub starts none itself.
 
