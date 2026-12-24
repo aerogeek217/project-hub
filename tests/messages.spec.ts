@@ -101,6 +101,32 @@ test("the topics of all projects are listed, the last written first, and one is 
   hub.close();
 });
 
+for (const inList of [false, true])
+  test(`what was only just written to the owner is what Messages opens with, ${inList ? "unless they are in the list by then" : "also before Hub has read it"} (B148, W21)`, async ({
+    page,
+  }) => {
+    const hub = await openHub(page, {
+      before: (hub) => void hub.agent("App", "discuss", start("Which bus?", "CAN or ARINC?")),
+    });
+    await unread(page, true);
+    const read = hub.hold("read");
+    hub.agent("Nav", "discuss", start("Which map?", "Paper or none?", toOwner));
+    await goTo(page, "Messages");
+    // What it knows shows, and nothing opens by itself.
+    await expect(topics(page)).toHaveText([/Which bus/]);
+    await expect(heading(page)).toHaveCount(0);
+    if (inList) await topics(page).first().hover();
+    read();
+    const whose = view(page).getByRole("group", { name: "Which topics" });
+    await expect(
+      whose.getByRole("button", { name: inList ? "Everything" : "For you" }),
+    ).toHaveAttribute("aria-pressed", "true", soon);
+    if (inList) await expect(newer(page)).toBeVisible();
+    else await expect(topics(page)).toHaveText([/Which map/]);
+    await expect(heading(page)).toHaveText(inList ? "Which bus?" : "Which map?");
+    hub.close();
+  });
+
 test("a decision for the owner is in the Inbox and in Messages, and an answer in one shows in the other (PH-15)", async ({
   page,
 }) => {

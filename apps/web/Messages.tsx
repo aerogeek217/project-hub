@@ -161,10 +161,29 @@ export function Messages(props: MessagesProps) {
   /** Whose topics they chose, unless what led here is about one agent or project. */
   const [cameFor] = useState(() => page.whose ?? (page.of || page.agent ? "all" : chosenWhose()));
   const [picked, pick] = useState(cameFor);
-  /** Until they choose it's theirs, or everything when there are none as the page opens. */
+  const [opened] = useState(() => Date.now());
+  const place = usePlace(start);
+  const { narrow, showsPane, showsList } = place;
+  const at = useRef<HTMLElement | null>(null);
+  /** Nothing changes by itself once the owner is in the list. */
+  const inList = () => {
+    const rows = at.current?.querySelector(".ip-rows");
+    return !!rows && (rows.matches(":hover") || rows.contains(document.activeElement));
+  };
+  /**
+   * Until they choose it's theirs, or everything when there are none as the page opens. What was
+   * read before that may lack what was only just written to them. So everything shows until the next
+   * read says whether there is any, and nothing is open by itself before.
+   */
   const [usual, settle] = useState<Whose>();
-  if (!usual && !topics.loading) settle(chosen.some((row) => row.yours) ? "you" : "all");
-  const whose = picked ?? usual ?? "you";
+  const undecided = !picked && !usual;
+  if (undecided && !topics.loading) {
+    const yours = chosen.some((row) => row.yours);
+    const busy = place.here !== start || inList();
+    if (yours && !busy) settle("you");
+    else if (yours || topics.readSince(opened)) settle("all");
+  }
+  const whose = picked ?? usual ?? (topics.loading ? "you" : "all");
   // Typing doesn't wait for the list.
   const asked = useDeferredValue(filter);
   const found = useMemo(() => {
@@ -175,7 +194,6 @@ export function Messages(props: MessagesProps) {
     const all = new Set(rows);
     return chosen.filter((row) => all.has(row) || row.id === start);
   }, [chosen, asked, whose, came, picked, cameFor, start]);
-  const [opened] = useState(() => Date.now());
   const latest = useMemo(
     () => ({
       ids: found.map((row) => row.id),
@@ -188,13 +206,7 @@ export function Messages(props: MessagesProps) {
     }),
     [found, asked, whose, choice, topics.rows, topics.at, opened],
   );
-  const at = useRef<HTMLElement | null>(null);
   const caughtUp = useRef(false);
-  /** The first read shows its order at once, unless the owner is in the list by then. */
-  const catchesUp = () => {
-    const rows = at.current?.querySelector(".ip-rows");
-    return !rows?.matches(":hover") && !rows?.contains(document.activeElement);
-  };
   // The order stays while the owner is here. What a row says is live.
   const {
     value,
@@ -207,7 +219,8 @@ export function Messages(props: MessagesProps) {
       !had.ids.length ||
       had.asked !== now.asked ||
       had.own !== now.own ||
-      (now.read && !caughtUp.current && catchesUp()),
+      // The first read shows its order at once.
+      (now.read && !caughtUp.current && !inList()),
     same: (had, now) => had.ids.join() === now.ids.join() && had.first.join() === now.first.join(),
   });
   // Reading one is no news: it keeps its place for now, and nothing says that there are changes.
@@ -226,10 +239,8 @@ export function Messages(props: MessagesProps) {
     new Set(value.first),
   );
 
-  const place = usePlace(start);
-  const { narrow, showsPane, showsList } = place;
   // Beside the list there is always one open: the first, until the owner chooses.
-  const [first] = listed;
+  const first = undecided ? undefined : listed[0];
   if (!place.here && !narrow && first) place.show(first.id);
   const here = place.here ?? (narrow ? undefined : first?.id);
   // As many as it takes for the one that is open to be among them.
@@ -612,7 +623,7 @@ export function Messages(props: MessagesProps) {
           }
         />
       );
-    if (topics.loading) return null;
+    if (topics.loading || undecided) return null;
     if (!here && chosen.length)
       return (
         <aside className="inbox-detail" aria-label="Topic">

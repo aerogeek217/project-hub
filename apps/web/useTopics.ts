@@ -199,6 +199,8 @@ export function useTopics(
     /** When all of them were as they were in Hub. */
     at,
     loading: available && !!projects?.length && !talks,
+    /** Whether they were read since then, or no read is to come. */
+    readSince: (time: number) => at >= time || failed || !ready,
     /** A read takes long enough to say so. */
     reading,
     refresh,
