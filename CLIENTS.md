@@ -129,6 +129,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 20, 21 | `triage`, so an older one without full access can't advise or withdraw. What Later means |
 | 24 | Agents' ideas are sorted before the owner sees them: `nobody` in `decides`, and who may merge, park and drop in `checkpoints`. `me`, and `model` in `run` |
 | 25 | Nothing new. `operate` and `launch` are gone from `desktop` |
+| 26 | `coordinator` in `list`, `inspect`, `queue` and the reply to `review`, and `package` in `workSession` |
 
 ## Tools
 
@@ -215,6 +216,7 @@ Actions of `work` that only full access can send. They take IDs, not keys.
 | `returned` | It was sent back and waits for a claim |
 | `request`, `ownerCheck` | The first open request (`id`, `kind`, `for`), one that holds it first. The owner checks it themselves, so no agent may close it |
 | `requirements` | The keys of those it serves |
+| `coordinator` | The only agent that closes what others finish there, if the owner chose one (see Review settings) |
 | `triage` | It isn't planned work: `state` (`waiting`, `parked`, `merged`, `dropped` or `requirement`), `decides` while it waits, `into` |
 | `assignment`, `timeGate` | See Work sessions and time |
 
@@ -227,9 +229,9 @@ The reply also has `scopeRequired: true` when the project wants `resources` befo
 - up to 50 `tasks` (key, title, stage) and their `rollup` (done, inWork, blocked, toDo, total);
 - `requests`, the latest ten with how each was settled, `bugs`, the open bugs failed checks filed under it, and `unchecked`, who closed it last without the owner's check, and when;
 - each of its `requirements` with `status`, `statement`, `criteria` and `lastCheck`, and `changed: true` when the text has moved since you last claimed the item, or anyone did. Past 16,000 characters in all, one comes without its text, as `cut`;
-- `level`, `levelSays` and `plan` (see Review settings), and `triage`, `advice`, `alsoReported` and `images` (see Triage).
+- `level`, `coordinator`, `levelSays` and `plan` (see Review settings), and `triage`, `advice`, `alsoReported` and `images` (see Triage).
 
-**`queue`** gives up to 50 rows, oldest first, each with its project, revision, key, stage, lane, `level`, `plan`, open blockers, `hold`, `request`, `requirements` and lease. Claim one before you work on it, but not to review it or to decide on a report. A row is there because of one or more of these:
+**`queue`** gives up to 50 rows, oldest first, each with its project, revision, key, stage, lane, `level`, `coordinator`, `plan`, open blockers, `hold`, `request`, `requirements` and lease. Claim one before you work on it, but not to review it or to decide on a report. A row is there because of one or more of these:
 
 | Field | Why it is there |
 |---|---|
@@ -280,7 +282,7 @@ All of these are checked on every claim, also for work already in Doing. Replies
 | `criteria` | Your report on its requirements (see Requirements) |
 | `images` | See Pictures |
 
-- **The owner's work** moves to Review and goes to the agent it names as reviewer first, in `delegated` to any coordinator, and otherwise to the owner. `request` in the reply says which.
+- **The owner's work** moves to Review and goes to the agent it names as reviewer first, in `delegated` to any coordinator, and otherwise to the owner. `request` in the reply says which. In `delegated` that is the one the owner chose, if they did, and it comes before any reviewer the item names (see Review settings).
 - **Your own task** closes to Done at once and lets go of its claim and resources. A concern on it counts for the owner's work above.
 - **A review that is sent back** returns to Doing with nobody holding it. Your `queue` has it as `returned`. Inspect it and claim it. Any session may. A bug that a failed check filed is a subtask for you, which shares the resources of the work above and closes with your `review`. When that review has to go to the owner, the bug needs a claim of its own, and the refusal says so.
 - **Closing the owner's work** takes full access and `close`. You may close what somebody else did, unless it is marked `ownerCheck`, its last review or a task under it had a concern, it is on hold (`held`), somebody has a live claim (`claimed`), or it may be the last piece of a user requirement. Close only small, low-risk fixes with passing tests and evidence. Leave new features, visible changes, and anything about security or the owner's data to the owner. Hub records that they didn't check it (`unchecked: true`). Settle a Review that names you without a claim, since a claim ends it. The owner's review setting changes this rule (see Review settings).
@@ -315,6 +317,15 @@ The owner sets how much they check for each project or area, with a default for 
 
 **In `delegated`, finished work waits for a coordinator:** any agent with full access that didn't do it. `request` in the reply to `review` then says `for: "coordinator"`. It says `for: "owner"` when no such agent is connected, the item names a person, only the owner could close it, or their last check of it ended without an answer.
 
+**Where the owner chose who coordinates** (B138), `coordinator` gives its name beside the level. Only that agent or the owner closes what others finish there: for all projects, for one, or in the `package` of a work session until that ends.
+
+- **It goes by the name of the access,** compared exactly, in every session and under every grant of that name.
+- **If it isn't you,** send your work to `review` and go on. You find no `review` rows there in `delegated`. `close` and an edit to Done are `forbidden`, and so is `approved` on a check that waits for that agent. You can still `return` work that isn't right.
+- **If it is you,** you may close any of it that you had no part in, also past a review that names another agent: pass that one's ID as `request`. In `checkpoints` keep to small things.
+- **Your own work** goes to the owner and to no other agent. In `delegated` you can still say with `doneBy` that a helper did it.
+- **When Hub hasn't heard from that agent** in the last hours, finished work goes to the owner at once. It can still be first once it's back.
+- **Changing the reviewer** changes nobody who closes, though a person you name sends the work to the owner. Moving the owner's work to where somebody else closes it is `forbidden`.
+
 - **What you can check** is in your `queue` with `review`: `by`, who delivered it, `request`, and `says`. When the check is the owner's and an agent may be first, there is no `request`, and you settle it without one. Time that is over or paused stops nobody from checking.
 - **Settle it** without a claim: `close`, `return`, or `answer` with `approved`, which hands it to the owner. The first one counts, and the next is told who was first. What an agent left to the owner, and work that names a person to check it, only the owner closes. You can still return it.
 - **A `note`** that says what you checked and how is needed for `close` wherever a part of the project is `delegated`. Close it from Review. An edit to Done is `forbidden`.
@@ -325,7 +336,7 @@ The owner sets how much they check for each project or area, with a default for 
 
 **A concern has to reach the owner,** at every level. One on a task of yours is `invalid` once the work above is Done or put away: report the problem with `issue`, leave that to the owner with `triage` and `leave: true`, and send the review again without it. Putting away work with one, or the task it is on, or moving that task under work that is Done or put away, is `forbidden`. A bug that was with the owner goes to them again.
 
-**Setting a level** is the owner's. A `level` action, a change of `review` in `preferences`, and a write that would leave the owner's work where they check less are `forbidden`.
+**Setting a level or a coordinator** is the owner's. A `level` action, a change of `review` in `preferences`, and a write that would leave the owner's work where they check less are `forbidden`.
 
 ## Triage
 
@@ -386,7 +397,7 @@ Show the owner a change instead of describing it (B61).
 
 ## Work sessions and time
 
-**A work session** is a stretch of time the owner sets aside for a project (ADR 0051). `workSession` gives `id`, `state` (`running`, `paused`, `finished` or `over`), `start`, `end`, `timeZone`, and while it is open `minutesLeft`, `objectives` and `coordinator`. No agent changes it. It limits only the items with an assignment in it, and isn't the harness session that holds your claims.
+**A work session** is a stretch of time the owner sets aside for a project (ADR 0051). `workSession` gives `id`, `state` (`running`, `paused`, `finished` or `over`), `start`, `end`, `timeZone`, and while it is open `minutesLeft`, `objectives`, `coordinator` and, if it sets both for some work, `package`: its `level` and the keys of its `items`, with all that is under them. No agent changes it. It limits only the items with an assignment in it, and isn't the harness session that holds your claims.
 
 **An assignment** says what to deliver and how long it may take (ADR 0054). `list` and `queue` give its times, `inspect` and `claim` all of it.
 
@@ -499,7 +510,7 @@ The owner sees each change with its reason under Up next, for seven days, and ca
 
 | `kind` | What it is |
 |---|---|
-| `review` | Work delivered to be checked. With nobody in `to`, any agent with full access that didn't do it can check it |
+| `review` | Work delivered to be checked. With nobody in `to`, any agent with full access that didn't do it can check it. A name there is a reviewer, or the coordinator the owner chose |
 | `handoff` | Work given to someone, or sent back for corrections |
 | `blocker` | Unfinished work was released, or a hold was set or lifted |
 | `decision` | A question, a proposed requirement or something in triage that waits, or what the owner decided |

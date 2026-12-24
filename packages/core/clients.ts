@@ -36,10 +36,18 @@ import { agentGuide } from "./guide";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
-import { claimWaits, levelFor, planOn, planWaits, type Standard } from "./levels";
+import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
 import { inactiveStatuses, nextPage, nextRows, rankBy } from "./next";
 import { isPlan, planAsk, planWords } from "./plans";
-import { isCheck, isSpot, openOn, type Request, requestRef, requests } from "./requests";
+import {
+  forCoordinator,
+  isCheck,
+  isSpot,
+  openOn,
+  type Request,
+  requestRef,
+  requests,
+} from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import {
   citedKeys,
@@ -670,10 +678,24 @@ function sessionNow(p: Project, now = new Date()) {
             minutesLeft: Math.floor(left / 60_000),
             objectives: s.objectives,
             coordinator: s.coordinator,
+            // The work whose level and coordinator it sets, until it ends (B138).
+            ...(s.package
+              ? {
+                  package: {
+                    level: s.package.level,
+                    items: s.package.items.map((id) => keyOf(p, id)),
+                  },
+                }
+              : {}),
           }
         : {}),
     },
   };
+}
+/** The one agent that closes what others finish, for a row that says nothing of the level (B138). */
+function closerOf(...of: Parameters<typeof toldOf>) {
+  const { coordinator } = toldOf(...of);
+  return coordinator === undefined ? {} : { coordinator };
 }
 /** How one worker's hold on an item ended. Never the grant behind it. */
 function endOf(p: Project, { worker, session, ended }: Stint, note = false) {
@@ -1375,7 +1397,6 @@ export function dispatch(
       const back = ready.returned;
       // How much the owner checks here, and what that means for this agent (B63).
       const standard = standards();
-      const level = levelFor(p, item, items, standard);
       const caller = {
         agent: creator.name,
         client,
@@ -1397,7 +1418,7 @@ export function dispatch(
         description: item.description,
         stage: item.stage,
         ...placing(p, item, numbers),
-        ...(level ? { level } : {}),
+        ...toldOf(p, item, items, standard),
         ...(says ? { levelSays: says } : {}),
         // How it stands with the plan the owner approves before work starts there (B63).
         ...(plan ? { plan: plan.state } : {}),
@@ -1452,6 +1473,7 @@ export function dispatch(
         ...readiness(p, item, items, numbers, sentBack),
         ...citedKeys(p, item),
         ...inTriage(standingOf(p, item, items, standard, present)),
+        ...closerOf(p, item, items, standard),
         ...holding(item, client, last),
         ...timing(p, item),
       }));
@@ -2069,6 +2091,10 @@ export function dispatch(
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).
       ...(operation === "claim" ? wholeAssignment(now, current, standard) : timing(now, current)),
       ...(opened && isCheck(opened) ? { request: requestRef(opened) } : {}),
+      // Which coordinator it waits for, where the owner chose one (B138).
+      ...(opened && sent && forCoordinator(opened)
+        ? closerOf(result, sent, workspace(result).items, standard)
+        : {}),
       ...(waits ? { says: waits.says } : {}),
       // What the work is linked to now, or that nobody reads what the review said of it (B62).
       ...(reports

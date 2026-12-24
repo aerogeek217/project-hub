@@ -76,9 +76,9 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 | `groom` | A `note` and either `place` (`top`, before or after) or `change` (field, from, to). Stored as `order` with a comment, or as `edit`. The owner sends it to put a change back (B115) |
 | `cite` | `add` and `remove` links to requirements. An agent can only add |
 | `propose` | An agent's: `fields`, `why` and `of` |
-| `session` | Owner: `start` (`objectives`, `coordinator` or null, `timeZone`, and `length` as `minutes` or `until`), `pause`, `resume`, `extend` (`was` and the new `end`) or `finish`. The requestId becomes the session's ID (ADR 0051) |
+| `session` | Owner: `start` (`objectives`, `coordinator` or null, `timeZone`, `length` as `minutes` or `until`, and with an agent as coordinator `package`: a `level` and the IDs of its `items`), `pause`, `resume`, `extend` (`was` and the new `end`) or `finish`. The requestId becomes the session's ID (ADR 0051) |
 | `ownerCheck` | Owner: `on` or off |
-| `level` | Owner: `level`, or null to follow the one above, for the project or the area in `capability` |
+| `level` | Owner: `level`, or null to follow the one above, for the project or the area in `capability`. For the project also `coordinator`: the one agent that closes what others finish, by name, or null for that of the other projects |
 | `requirement` | Owner: writes one from `fields`, with `from` the note or entry it was made from, which that settles. With `id` it changes fields or the `state`, and `same` says that only the wording changed |
 | `settle` | Owner: answers the `proposal` at a revision with `accept`, `drop`, or `keep` for a change. An accept gives in `read` the revision the owner read, and can have `fields` of its own |
 | `verify` | Owner: checks one to four whole requirements in one write, each with `id`, `wording` (the revision of its text), `met` and `unmet`, and up to ten `requests` it settles. Also `followUps`, `closes`, and on a failure `note`, the requests in `back` and a `bug`. A met one with open work refuses the write when none fails, and stays unchecked when another does |

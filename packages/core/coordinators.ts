@@ -26,6 +26,7 @@ import {
 } from "./requests";
 import { lastPieceIn } from "./requirements";
 import { agentTasks } from "./tiers";
+import type { There } from "./trail";
 import { mergedKeys, triageFirst } from "./triageSays";
 import { openSession, projectSessions } from "./workSession";
 
@@ -215,14 +216,14 @@ export function waitsFor(
 /**
  * What an agent is told about an item: what to do about it when it waits for a coordinator and
  * this agent can be one, or when it is in triage or was put away from there (B64), else what its
- * level means for this agent. `connected` is whether any agent with full access is there.
+ * level means for this agent. `there` is who with full access Hub has heard from.
  */
 export function agentSays(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
   standard: Standard,
-  reader: { agent: string; client: string; full: boolean; now: number; connected?: boolean },
+  reader: { agent: string; client: string; full: boolean; now: number; there?: There | undefined },
 ) {
   const waits = reader.full ? waitsFor(p, item, items, standard, reader) : undefined;
   const says = waits?.says ?? triageFirst(p, item, items, standard, reader);

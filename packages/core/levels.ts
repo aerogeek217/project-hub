@@ -686,6 +686,20 @@ export function levelFor(
 ) {
   return agentTasks(p).has(item.id) ? undefined : levelOf(p, item, items, standard).level;
 }
+/**
+ * What agents read beside an item of how it is checked there: its level, and the one agent the
+ * owner chose to close what others finish, where they chose one (B138). Neither for a task.
+ */
+export function toldOf(
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  standard: Standard,
+): { level?: ReviewLevel; coordinator?: string } {
+  if (agentTasks(p).has(item.id)) return {};
+  const { level, coordinator } = levelOf(p, item, items, standard);
+  return { level, ...(coordinator === undefined ? {} : { coordinator }) };
+}
 /** What a level means for an agent, in one sentence. None may promise what Hub would refuse. */
 export const agentWords = {
   held: "This is on hold, so nobody closes it until the hold is lifted. Read this again then.",
@@ -719,6 +733,26 @@ export const agentWords = {
     "Finished work here goes to the owner, but you may close a small, low-risk fix with passing tests that someone else did, with close and a note that says what you checked and how.",
   delegated:
     "Agents check each other's work here: look at what someone else delivers, then close it with a note that says what you checked and how, send it back, or leave it to the owner.",
+} as const;
+/**
+ * The same where the owner chose the one agent that closes what others finish (B138). The first
+ * four are for all the others, and `away` is for when Hub hasn't heard from that agent.
+ */
+export const ledWords = {
+  delegated: (name: string) =>
+    `Send finished work here to review. ${name} checks and closes it, so don't ask the owner to.`,
+  away: (name: string) =>
+    `Send finished work here to review. ${name} checks and closes work here, but Hub hasn't heard from it for a while, so for now it goes to the owner.`,
+  checkpoints: (name: string) =>
+    `Send finished work here to review. It goes to the owner, and ${name} may close small things.`,
+  sent: (name: string) =>
+    `This is in review, and only ${name} or the owner closes it, so go on with something else.`,
+  /** What that agent reads itself. */
+  yours:
+    "You check finished work here. Close it with a note that says what you checked and how, send it back, or leave it to the owner.",
+  own: "You did or filed this yourself, so you can't close it: once it's in review, only the owner does.",
+  ownDelegated:
+    "This is your own, so only the owner closes it once it's in review. If a helper of yours does it, you may, once you have checked it.",
 } as const;
 /** The same for work that other agents still have to review. */
 export const waitsWords = (names: string[]) =>
@@ -771,14 +805,22 @@ const planSays: Record<PlanState, string> = {
  * `agentSays` in coordinators.ts comes first, so nothing else gives this to an agent. It comes with the
  * item, so a connector with an older guide learns it as well. `full` is full access, the
  * only kind of grant that can close the owner's work, and `now` tells a live claim from one
- * that has run out. Undefined for an agent's task, unless that can't start yet.
+ * that has run out. `there` is who with full access Hub has heard from: without the agent the
+ * owner chose, finished work goes to the owner. Undefined for an agent's task, unless that
+ * can't start yet.
  */
 export function levelSays(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
   standard: Standard,
-  { agent, client, full, now }: { agent: string; client: string; full: boolean; now: number },
+  {
+    agent,
+    client,
+    full,
+    now,
+    there,
+  }: { agent: string; client: string; full: boolean; now: number; there?: There | undefined },
 ) {
   if (agentTasks(p).has(item.id)) {
     const on = item.stage === "To do" ? stepWaits(p, item, items, standard) : undefined;
@@ -801,23 +843,33 @@ export function levelSays(
   const who = { agent, client, level, shared: partDelegated(p, standard), closer };
   if (open && keptForOwner(item, who) && leftToOwner(p, item))
     return item.check?.kind === "verify" ? agentWords.withOwner : agentWords.owners;
+  const lead = closer !== undefined && closer === agent && full;
+  if (closer !== undefined && !lead) {
+    if (item.stage === "Review") return ledWords.sent(closer);
+    if (level !== "delegated") return ledWords.checkpoints(closer);
+    return there?.some(({ name }) => name === closer)
+      ? ledWords.delegated(closer)
+      : ledWords.away(closer);
+  }
   if (!full) return level === "delegated" ? agentWords.sendDelegated : agentWords.sendCheckpoints;
-  if (openOn(p, item).some((r) => namesItsOwn(p, r, item, who))) return itsOwnWords;
+  if (!lead && openOn(p, item).some((r) => namesItsOwn(p, r, item, who))) return itsOwnWords;
   if (open && ownWork(p, item, who)) {
     // What somebody else sent since is no helper's of this agent.
     const helped = sessionsCount(item, who) && (item.stage !== "Review" || sentIt(p, item, who));
-    return helped ? agentWords.ownDelegated : agentWords.own;
+    const says = lead ? ledWords : agentWords;
+    return helped ? says.ownDelegated : says.own;
   }
-  const names = reviewsBefore(p, item, who);
+  // The agent the owner chose waits for no other agent's review.
+  const names = lead ? [] : reviewsBefore(p, item, who);
   if (names.length) return waitsWords(names);
   // Another's, since work this agent has a claim on is its own.
   const claimed = !!item.lease && Date.parse(item.lease.until) > now;
   // Its review will ask that agent first, unless it is the one working on it.
-  const first = open && item.stage !== "Review" ? reviewerOf(item) : undefined;
+  const first = open && !lead && item.stage !== "Review" ? reviewerOf(item) : undefined;
   const itself =
     first && ((claimed && item.worker?.name === first) || reviewsItself(p, item, first, who));
   if (first && first !== agent && !itself) return reviewerWords(first);
   if (claimed) return claimedWords(item.worker);
-  if (level === "delegated") return agentWords.delegated;
+  if (level === "delegated") return lead ? ledWords.yours : agentWords.delegated;
   return who.shared ? agentWords.smallNote : agentWords.small;
 }

@@ -11,7 +11,7 @@ import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
-import { levelFor, levelOf, partDelegated, planOn, type Standard } from "./levels";
+import { levelOf, partDelegated, planOn, type Standard, toldOf } from "./levels";
 import { barsOn, byPriority, plannedWork } from "./next";
 import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
@@ -154,6 +154,8 @@ export type QueueRow = {
   lane: string;
   /** How much the owner checks there (B63). None on an agent's own task. */
   level?: ReviewLevel;
+  /** The one agent that closes what others finish there, where the owner chose one (B138). */
+  coordinator?: string;
   /** Whether the owner has approved a plan for it, where they do that before work starts (B63). */
   plan?: PlanState;
   blocked: number;
@@ -393,7 +395,6 @@ export function queueFor(
       if (!item || (item.stage === "Done" && !decide)) continue;
       // Put away, but finished all the same: it waits for a check like any other (B63).
       if (item.suggestion === "dismissed" && !review) continue;
-      const level = levelFor(p, item, items, standard);
       const plan = planOn(p, item, items, standard);
       const triage: QueueRow["triage"] = write
         ? (decide ?? entryOf(p, item, items, standard, reader))
@@ -407,7 +408,7 @@ export function queueFor(
         title: item.title,
         stage: item.stage,
         lane: item.lane,
-        ...(level ? { level } : {}),
+        ...toldOf(p, item, items, standard),
         ...(plan ? { plan: plan.state } : {}),
         blocked: blockedBy(item, items).length,
         ...(item.hold ? { hold: item.hold } : {}),

@@ -3,9 +3,9 @@ import type { RequirementEvent } from "../contracts/requirements";
 import type { Item, WorkEvent } from "../contracts/work";
 import { waitsForWorker } from "./assignments";
 import { author } from "./index";
-import type { Standard } from "./levels";
+import { levelOf, type Standard } from "./levels";
 import { isPlan } from "./plans";
-import { isSpot, type Request, requests } from "./requests";
+import { forCoordinator, isSpot, type Request, requests } from "./requests";
 import { agentTasks, perProject, setAside, sortedByHub } from "./tiers";
 import type { There } from "./trail";
 import { decides } from "./triage";
@@ -257,6 +257,8 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
  * The same with whom each report and idea in triage waits for now: nobody in particular when any
  * coordinator may sort it, or when nobody is there to (B129). It goes by the level where it is, by
  * what is with the owner and by who with full access is there, so it is worked out each time (B64).
+ * And a check that waits for a coordinator waits for the one the owner chose, by name (B138): they
+ * may choose another at any time, and a work session sets it only until it ends.
  */
 export function feedNow(
   p: Project,
@@ -265,8 +267,16 @@ export function feedNow(
 ): readonly FeedEvent[] {
   const { items } = workspace(p);
   return feedEvents(p).map((e) => {
-    if (e.state !== "waiting" || !("until" in e) || e.until !== "triaged") return e;
+    if (e.state !== "waiting" || !("until" in e)) return e;
     const item = items.get(e.about);
+    if (e.until === "checked") {
+      const asked = e.request ? requests(p).get(e.request) : undefined;
+      if (!item || asked?.kind !== "review") return e;
+      const { level, coordinator } = levelOf(p, item, items, standard);
+      const its = forCoordinator(asked) || level === "delegated";
+      return coordinator !== undefined && its ? { ...e, to: coordinator } : e;
+    }
+    if (e.until !== "triaged") return e;
     const who = item && decides(p, item, items, standard, there);
     return who && who !== "owner" ? { ...e, to: null } : e;
   });

@@ -9,7 +9,7 @@ It is optional. Hub works the same without it, and you can go on by hand or in c
 - Hub, open. When you close it, nothing new starts. See **Keep Hub open when I close its window** in [the guide](../GUIDE.md#running-work-with-agents).
 - Claude Code or Codex, installed and signed in. The runner uses your sign-in as it is, and never reads it.
 - Git, and each project in a Git repository on this computer.
-- A remembered name with full access for the worker, under **Settings → Agent access**. Give a reviewer a name of its own, because nobody closes their own work.
+- A remembered name with full access for the worker, under **Settings → Agent access**. Give a reviewer a name of its own, because nobody closes their own work. If you choose who coordinates in Hub, choose the reviewer's name: the reviewer is the one that closes, and not what is called `coordinator` here.
 
 ## Set it up
 
