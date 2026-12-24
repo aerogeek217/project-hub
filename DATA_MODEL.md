@@ -143,4 +143,4 @@ None of these is in the catalog, backups, exports, the context folder or logs. D
 | github-ACCOUNT.sealed.json | One for each account, readable only by the owner: the key sealed by the operating system, when it was saved, its end and when it was last refused. It opens for no other user or computer (B67) |
 | destinations-v1.json, pending-move-v1.json | Destinations with their folder's identity, names and status IDs. The notice of a move that isn't finished, with both paths |
 | `_hub` | Pictures of agents and of the owner's bugs. Hub deletes them after 7 or 30 days (SECURITY, Evaluation images) |
-| Browser storage | `hub.views.v1`, up to 50 saved views, and `hub.density.v1`, the size of cards. A list that isn't valid reads as empty (ADR 0031) |
+| Browser storage | `hub.sessionsSeen.v1`, up to 50 ended work sessions whose line in the Inbox the owner hid (B138). `hub.views.v1`, up to 50 saved views, and `hub.density.v1`, the size of cards. A list that isn't valid reads as empty (ADR 0031) |

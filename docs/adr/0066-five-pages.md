@@ -18,7 +18,7 @@ Accepted for B125 to B136 (W21 to W24), with H23, H27, H33, H36, H40 and I01. Re
 
 - **The frame comes first, and pages move into it one by one.** Old pages keep working inside the frame until their replacement is there. There is no switch between an old and a new interface: it would mean two navigations and every browser test twice.
 - **The owner tries each of the three parts before it is merged.** Hub is in daily use.
-- **No schema change.** Stored data stays at schema 36, so the build before still opens it. A new field that would need one is left out or kept in the profile.
+- **No schema change,** but for the one coordinator (ADR 0068), which takes schema 37 and which the build before refuses. The other parts leave out a new field that would need one, or keep it in the profile.
 - **Navigation stays in memory.** There are no URL routes, so the desktop's navigation lock is unchanged.
 - **The filter hides, and says so.** A page that leaves something out because of the choice of projects says how much. Nothing that needs the owner is ever left out without a word: every kind of need has a place in the Inbox, and the type check fails when one has none.
 - **A requirement can be drawn as an epic,** and is grouped under its area. The requirement and its criteria stay records of their own (ADR 0044). It is never met because its issues are done.
@@ -31,4 +31,4 @@ Accepted for B125 to B136 (W21 to W24), with H23, H27, H33, H36, H40 and I01. Re
 
 **Tests.** A browser test goes only when what it covers goes, and the pull request names what replaces it. None is skipped.
 
-**Roll back** with the build before.
+**Roll back** with the build before, and since schema 37 with the backup made before it as well (ADR 0068).

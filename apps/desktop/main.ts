@@ -1660,6 +1660,90 @@ app
         [ownFolders().join() === ownBefore, "the owner's own folder changed"],
       ] as const)
         if (!good) throw Error(`Triage smoke failed: ${part}`);
+      // One coordinator (B138), chosen over IPC by its name. Another agent with full access can't
+      // choose, and closes nothing that a third one did. The chosen one does. For the work of a
+      // session the owner names another, and there the first is refused in turn, until it ends.
+      const second = await agents.open({ type: "session", name: "Smoke second" });
+      const seconds = from(second.secret);
+      const chosen = (name: string | null) => ({
+        type: "level",
+        level: "delegated",
+        coordinator: name,
+      });
+      const workAs = (by: typeof works, action: Record<string, unknown>) =>
+        by("desktop", {
+          method: "work",
+          input: {
+            requestId: crypto.randomUUID(),
+            projectId,
+            expectedRevision: revisionNow(),
+            action,
+          },
+        });
+      const choice = await owned(chosen("Smoke coordinator"));
+      const chosenByAgent = await workAs(seconds, chosen("Smoke second"));
+      const claimedPiece = async (title: string) => {
+        const one = await pieceOf(title);
+        await one.to("claim");
+        return one;
+      };
+      const closeAs = async (by: typeof works, id: string) => {
+        const rows = (await by("queue", {})).items;
+        return workAs(by, {
+          type: "close",
+          id,
+          request: rowIn(rows, id)?.review?.request,
+          note: "Read the change and ran the tests",
+        });
+      };
+      const ledOne = await claimedPiece("Glue the foot");
+      const ledSent = await ledOne.to("review", review);
+      const refusedOther = await closeAs(seconds, ledOne.id);
+      const closedByChosen = await closeAs(leads, ledOne.id);
+      const inSession = await claimedPiece("Polish the case");
+      const sessionId = crypto.randomUUID();
+      const sessionStarted = await owned(
+        {
+          type: "session",
+          action: {
+            type: "start",
+            objectives: ["Polish"],
+            coordinator: { kind: "Agent", name: "Smoke second" },
+            timeZone: "UTC",
+            length: { type: "minutes", minutes: 60 },
+            package: { level: "delegated", items: [inSession.id] },
+          },
+        },
+        sessionId,
+      );
+      await inSession.to("review", review);
+      const refusedFirst = await closeAs(leads, inSession.id);
+      const closedInSession = await closeAs(seconds, inSession.id);
+      const sessionEnded = await owned({
+        type: "session",
+        action: { type: "finish", id: sessionId },
+      });
+      const anyAgain = await owned(chosen(null));
+      const only = (reply: Record<string, unknown>, name: string) =>
+        reply.reason === "forbidden" &&
+        String(reply.why).startsWith(`Only ${name} or the owner closes work here`);
+      for (const [good, part] of [
+        [choice.ok && anyAgain.ok, "the owner's choice"],
+        [chosenByAgent.reason === "forbidden", "an agent chose the coordinator"],
+        [requestOf(ledSent)?.kind === "review", "the check that waits for the chosen one"],
+        [only(refusedOther, "Smoke coordinator"), "another agent closed it"],
+        [
+          closedByChosen.ok === true && itemNow(ledOne.id)?.stage === "Done",
+          "the chosen one's close",
+        ],
+        [sessionStarted.ok && sessionEnded.ok, "the session with work of its own"],
+        [only(refusedFirst, "Smoke second"), "the project's coordinator closed a session's work"],
+        [
+          closedInSession.ok === true && itemNow(inSession.id)?.stage === "Done",
+          "the close by the session's coordinator",
+        ],
+      ] as const)
+        if (!good) throw Error(`One coordinator smoke failed: ${part}`);
       const later = agents.gate.hold(
         { client: synthetic.id, agent: "Smoke", action: "x", message: "x", detail: "" },
         async () => false,

@@ -98,10 +98,11 @@ One list of everything that waits for the owner in the chosen projects, and besi
 **The list**
 
 - A row has one word for its kind, the title, the project and how long it has waited. The words are Decide, Check, New, Allow, Session, Message and Handoff. A plan is under Check. A proposed requirement and a project due for a revisit are under Decide. What agents report or suggest, and a dropped note, are New.
+- **After a work session that had work of its own,** a line stands above the rows: "The work session in Synth ended at 11:20 AM. Planner finished 7 issues, and 1 thing waits for you." It leads to both lists in Details. It is there for a week, until the owner hides it or starts another session (B138).
 - What stops an agent comes first, under a heading of its own: held approvals by when they run out, then questions, plans, sessions and whatever planned work can't start without. The rest follows, the oldest first. The other order is newest first. Filters for the kind and the order stand at the top, and stay while Hub is open. A line under the list says how many a filter leaves out.
 - All the work a requirement was waiting for is one row, named for the requirement. A piece with others still to come has its own.
 - A project with more than three new entries has one row, which unfolds to them. Each opens by itself, and several can be ticked and answered together (see [New bugs and ideas](#new-bugs-and-ideas)).
-- **Worth a look** is folded at the end. It holds spot checks, work another agent reviews, and finished work that waits for a coordinator, with the reason on the row when nobody has come for it. Below it one line says what isn't sorted yet, such as "3 ideas aren't sorted yet", and unfolds it (B129). None of either is counted, amber or opened by itself.
+- **Worth a look** is folded at the end. It holds spot checks, work another agent reviews, and finished work that waits for a coordinator, with the reason on the row when nobody has come for it. Where the owner chose who finishes work, it names that agent, as in "Waiting for Planner". Below it one line says what isn't sorted yet, such as "3 ideas aren't sorted yet", and unfolds it (B129). None of either is counted, amber or opened by itself.
 
 **The pane**
 
@@ -149,6 +150,7 @@ One list of everything that waits for the owner in the chosen projects, and besi
 - On hold no agent can check it, so the row and the pane give the hold as the reason, or name the question that holds it.
 - What the owner hasn't answered stays with them, however often it is sent again. Once they took the work back, or answered in another window, the next one can go to a coordinator, and the old pane leads to the new check with what they wrote. Follow-ups have no place there, and stay to be copied.
 - **A note** on its row says when the work may need the owner after all: it waited more than a day, no agent that could check it is connected, it is the owner's to check by now, or it is on hold. It is the owner's when they marked it or check more there, when it may be the last piece of a user requirement, when an agent reported a problem, when it was left to them before, or when a person is named.
+- **Where the owner chose who finishes work,** what is theirs by now is counted, with what waits for them, and not under Worth a look. The row and the pane say why: "Planner did this itself", "Planner isn't connected" or "The work session ended". An epic or a milestone with everything done is such a row too, and leads to its panel (B138, ADR 0068).
 - When a coordinator leaves such work to the owner, it is an ordinary check with the coordinator's note on top. The check says so when no other agent has looked at it.
 
 ## Issues
@@ -282,9 +284,17 @@ Projects (B134) shows where each project is heading and what waits there. It has
 **Details** is a page with Back. At the top stand the name, the key and the status, the button for how much the owner checks, and Edit project. Links lead to Docs, Release notes once there is a requirement, History, the big picture and Messages of this project, and to its issues. "Issues (6 open)" leads to [the list](#issues) of just these: with this project chosen, no other filter, and new bugs among them. Then come where the project stands, the next action and the other facts the owner wrote, and the idea it came from. Everything else is in folds that start closed and stay as the owner left them.
 
 - **Requirements,** each epic with its own, as below.
-- **Work sessions** says when the latest ended and counts its work by outcome. **Show summary** opens what came of it in place (ADR 0057). Sessions with no open issue are listed there as well.
+- **Work sessions** says when the latest ended and counts its work by outcome. **Show summary** opens what came of it in place (ADR 0057). Sessions with no open issue are listed there as well. For one with work of its own, what waits for the owner and what the agent finished are listed without asking (ADR 0068).
 - **Folders and repositories, Git and GitHub, Program shortcuts, Design a cover,** and the simulated drafts. While one of them is open, what agents write waits until it closes.
 - **For agents** has what agents are told about writing issues, and the way to Agent access.
+
+**Starting a work session** is a dialog, all of it in sight at 1280 by 740 (B138).
+
+- **Work in this session** comes first and can stay empty. The owner types part of a name or a number. Epics come first, each with how many issues are open. An epic stands alone, or up to 20 issues do.
+- With work picked, the usual choices are made: the agent they chose before, or the only one there is, and "Planner checks finished work". Goals can stay empty. The length is theirs to give, with 2, 4 and 8 hours as one press.
+- **What still comes to you** lists it before they start, with the number of each issue that they check themselves, and under the choice stands what the session changes for an epic where they check everything.
+- Closed with Escape it keeps what was chosen. Cancel forgets it.
+- The open session names the work, how many of its issues are open and who checks them.
 
 **Requirements in Details**
 
@@ -312,6 +322,7 @@ Projects (B134) shows where each project is heading and what waits there. It has
 **How much you check.** The button says it in words, such as "You check finished work", and how many epics differ. An epic with a setting of its own says so under its name in Requirements. Each of the three choices leads with what it means, with its name small beside it: "You check everything" is Hands-on, "You check finished work" is Checkpoints, and "Your coordinator checks finished work" is Delegated. The same three levels are in Settings for every project without its own setting, which lists those that have one.
 
 - The dialog offers Same as my other projects, with what that is now, Hands-on, Checkpoints and Delegated, each with what it means, and what no agent can finish or decide at any level. Epics are folded until one has its own setting. One that no longer counts as part of the project can only lose its setting.
+- **Coordinator** stands under the choices, but not under Hands-on: Same as my other projects, or in Settings Any agent with full access, then the names of those with full access. Under it is one line, such as "Only Planner may finish what other agents did. What Planner did itself comes to you.", or that it isn't connected (B138).
 - Lines appear only when they matter: that no agent with full access is connected while Delegated is chosen, how much agents closed in the last 30 days without the owner's check and what became of what they looked at, that Hub also picks spot checks outside the Delegated part, and what the choice means for the work that waits now. That last one counts what the Inbox lists, never what is on hold, and says when a user requirement keeps one back. It also says what a choice does to plans, to started work and to what waits for a coordinator.
 - Nothing is saved until Save, and Escape doesn't close it over unsaved choices. The project and epics are saved one after another, in an order that never leaves work checked less than both before and after. When one fails, it says what was saved, what wasn't and what is uncertain, and Save sends only the rest. When a level changes elsewhere meanwhile, it says which, and Save waits until the owner goes on.
 - In Settings, a default that changed in another window shows first, and Save again overwrites it. When other definitions changed too, nothing is overwritten. Closing Settings, or a tool opened from it, asks first while a choice isn't saved.

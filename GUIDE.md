@@ -83,7 +83,16 @@ A button at the top of a project's Details says how much you check there, such a
 
 **A coordinator** is any agent with full access that didn't do the work itself. You don't have to choose one, and it finds the work by itself. But Hub can't start an agent, so ask it to look. In Delegated the work reads **Waiting for a coordinator** until one comes, and isn't counted. You can answer it yourself under **Worth a look** in the Inbox, with **Approve** or **Send back…**.
 
-- **If no such agent is connected,** finished work comes to you. An app that stays connected counts as connected while Hub is open, even if it isn't running.
+**To let only one agent finish work,** choose its name under **Coordinator** in the same window, for this project or in Settings for all of them. The names are those with full access under **Settings → Agent access**, so give your coordinator one of its own.
+
+- Only that agent or you can then finish what others did. The others can still send work back. The work reads **Waiting for Planner**, if that's its name.
+- What it did itself comes to you, and so does work with a problem somebody reported. If it says that a helper did the work, Hub takes its word and shows you that.
+- If Hub hasn't heard from it for four hours, finished work comes to you, is counted in the Inbox, and says why. When it's back it goes on with what you haven't answered.
+- Agents still finish their own steps, and a bug you filed by sending work back is finished once an agent says it's fixed.
+
+For one piece of work alone, choose it when you start a [work session](#work-sessions).
+
+- **If no agent with full access is connected,** finished work comes to you. An app that stays connected counts as connected while Hub is open, even if it isn't running.
 - **A line on its row** says when work has waited for more than a day, when no agent can check it any more, when it is yours to check by now, or when it is on hold.
 - **What a coordinator closed** is in the Overview of **Agents** under **Closed without your check**, with what Hub picked for you first. When it says that a helper did the work, Hub shows that as its word.
 
@@ -243,7 +252,15 @@ The first two can't be undone, and the conversation stays here to read. A projec
 
 ## Work sessions
 
-A work session is time you set aside for a project, for one agent or several. Open the project's **Details**, unfold **Work sessions** and choose **Start a work session**. Write what it is for, and say how long it lasts or when it ends. It then shows the time left, who works on what, whose report is late, and what waits for you.
+A work session is time you set aside for a project, for one agent or several. Open the project's **Details**, unfold **Work sessions** and choose **Start a work session**. Say how long it lasts or when it ends, and write what it is for, or pick the work. It then shows the time left, who works on what, whose report is late, and what waits for you.
+
+**To leave some work to an agent and walk away,** type part of the name or the number of an epic, or of up to 20 issues, under **Work in this session**. Choose the agent that coordinates it and how much you check. Your settings for the rest of the project stay as they are.
+
+- Before you start, the window lists what will still come to you, such as an issue you marked **I check this myself**. It says so when you check everything in that epic now and the session changes that.
+- Until the session ends, only you and that agent can finish this work. You can't change the work while it runs. Finish the session and start another.
+- Agents have to say what they checked whenever they finish something in this project meanwhile, and Hub picks some of it for you to look at.
+- When it ends, your project's settings hold again. What already waited for you stays with you until you answer it.
+- A line on top of the Inbox then says what the agent finished and what waits for you. It leads to both lists, under **Last work session** in Details, and is there for a week or until you hide it.
 
 - **Pause** tells agents to stop for now. The end stays where it is.
 - **Extend** adds time, and shows the new end first.

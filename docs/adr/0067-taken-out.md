@@ -8,7 +8,7 @@ Accepted for B137, with C06, S02, S03 and A04. Replaces ADRs 0007, 0013, 0014 an
 
 **Decision.**
 
-- **What you've stored in them stays.** No row is deleted and the schema stays at 36, so the build before still opens the catalog and finds everything. Backup and restore copy it along.
+- **What you've stored in them stays.** No row is deleted and this needs no new schema. Backup and restore copy it along.
 - **An old launch is one plain line in a project's history.** The contract keeps only the fields that line needs and passes the rest through as it was. A history is read strictly, so without that a project with an old launch wouldn't open.
 - **The export goes on holding the records of Tools & runs** as they are stored. Nothing else in Hub reads them, so their contract is gone.
 - **The browser demo keeps what an older one stored** and never looks at it.
