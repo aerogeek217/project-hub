@@ -19,8 +19,7 @@ export async function goTo(page: Page, name: MenuPage) {
 export const ready = (page: Page) =>
   expect(page.getByRole("heading", { name: "Inbox", exact: true, level: 1 })).toBeVisible();
 /** What the menu says about the Inbox when so many things need the owner. */
-export const needYou = (n: number) =>
-  n ? `Inbox, ${n} waiting for you` : "Inbox";
+export const needYou = (n: number) => (n ? `Inbox, ${n} waiting for you` : "Inbox");
 export const expectNeedYou = (page: Page, n: number) =>
   expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n));
 
@@ -100,21 +99,23 @@ export async function newTask(page: Page, project?: string) {
   await expect(issue(page).getByLabel("Title", { exact: true })).toBeFocused();
 }
 type FoldName =
-  | "Agents' own steps"
-  | "Requests and checks"
-  | "Merged into it"
-  | "What it waits for"
+  | "Agents' own issues"
+  | "Questions and checks"
+  | "Merged into this"
+  | "What this waits for"
   | "Sessions"
-  | "Files and reservations"
+  | "Files it changes"
+  | "Files and version"
+  | "Version"
   | "Pull requests"
   | "Discussions"
-  | "Claim and hold"
+  | "Who's working on this"
   | "Conversation"
   | "Activity"
   | "Details";
 /** A part of the open issue that starts closed. Opens it. */
 export async function fold(page: Page, name: FoldName) {
-  const summary = page.locator(":scope > summary", { hasText: new RegExp(`^${name}( · |$)`) });
+  const summary = page.locator(":scope > summary", { hasText: new RegExp(`^${name}( \\(|$)`) });
   const part = issue(page).locator("details.fold", { has: summary });
   if (!(await part.evaluate((d) => (d as HTMLDetailsElement).open)))
     await part.locator("summary").first().click();
@@ -147,7 +148,7 @@ export async function command(page: Page, name: string) {
 /** Opens one of the pages about agents from Settings. */
 export async function agentsPage(
   page: Page,
-  name: "Agent access" | "Agent sessions" | "Session sources",
+  name: "Agent access" | "Claude Code and Codex sessions" | "Where sessions come from",
 ) {
   await settingsButton(page).click();
   await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name }).click();

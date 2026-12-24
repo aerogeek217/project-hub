@@ -1,13 +1,12 @@
 import type { Project } from "../contracts";
 import { type Concern, type CriterionReport, requestLimits } from "../contracts/requests";
 import { requirementLimits } from "../contracts/requirements";
-import type { Item, WorkEvent } from "../contracts/work";
+import type { Item } from "../contracts/work";
 import { handedWords } from "./coordinatorPage";
 import { inAgentReview, reviewersOf } from "./focus";
 import { clip } from "./index";
 import { itemKeys } from "./keys";
-import { levelNames } from "./levels";
-import { nextPlan, planEntry, planLate, planSettled } from "./planPage";
+import { nextPlan, planLate, planSettled } from "./planPage";
 import { isPlan } from "./plans";
 import {
   concernsOf,
@@ -29,12 +28,7 @@ import {
   spotUntil,
   uncheckedWords,
 } from "./requests";
-import {
-  type RequirementView,
-  requirementKey,
-  requirements,
-  requirementWords,
-} from "./requirements";
+import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { agentTasks, perProject, setAside } from "./tiers";
 import { blockedBy, workspace } from "./work";
 
@@ -229,15 +223,15 @@ export function foundBugs(p: Project, r: Request): FoundBugs {
     if (item.stage === "Done") continue;
     if (setAside(item)) {
       const parked = item.suggestion === "parked";
-      stays.push({ item, why: parked ? "Parked, stays open" : "Put away, stays that way" });
+      stays.push({ item, why: parked ? "kept for later, stays open" : "dropped, stays that way" });
       continue;
     }
     const why = item.hold
-      ? "On hold"
+      ? "on hold"
       : blockedBy(item, items).length
-        ? "Blocked"
+        ? "blocked"
         : item.parent !== r.on
-          ? "Moved"
+          ? "moved"
           : undefined;
     if (why) stays.push({ item, why: `${why}, stays open` });
     else open.push(item);
@@ -255,7 +249,7 @@ export function foundBugs(p: Project, r: Request): FoundBugs {
 /** The same where the owner accepts what waits for a coordinator, which closes no bug with it (B63). */
 export function bugsLeft(p: Project, r: Request): FoundBugs {
   const bugs = foundBugs(p, r);
-  const open = bugs.open.map((item) => ({ item, why: "Stays open" }));
+  const open = bugs.open.map((item) => ({ item, why: "stays open" }));
   return { ...bugs, open: [], stays: [...open, ...bugs.stays] };
 }
 
@@ -482,9 +476,9 @@ export function sinceWords(p: Project, close: { agent?: string; spot?: string; d
   if (!needs) return undefined;
   const names =
     needs.length > 3
-      ? `all ${needs.length} requirements it is for`
+      ? `all ${needs.length} requirements it was made for`
       : listed(needs.map((view) => needName(p, view)));
-  const by = `Closed by ${close.agent ?? "an agent"}${doneByWords(close.doneBy)}`;
+  const by = `Closed by ${close.agent ?? "an agent"}${doneByWords(close.doneBy, close.agent)}`;
   return `${by}. You checked ${names} since.`;
 }
 
@@ -541,7 +535,7 @@ export function settledWords(r: Request, p?: Project): string {
   const plan = p && planSettled(p, r);
   if (plan) return plan.replace(/^You /, "you ").replace(/\.$/, "");
   const s = r.resolution;
-  if (!s && isSpot(r)) return "picked for you to look at";
+  if (!s && isSpot(r)) return "worth a look";
   if (!s && r.for?.kind === "Agent") return `with ${r.for.name}`;
   if (!s) return r.for ? "waiting for a coordinator" : "waiting for you";
   const by = s.by.agent ?? "you";
@@ -560,27 +554,26 @@ export function settledWords(r: Request, p?: Project): string {
     case "failed":
       return "you sent it back";
     case "approved":
-      // The owner accepts what waits for a coordinator, in the button's own word (B63).
-      if (forCoordinator(r) && !s.by.agent) return `accepted by ${by}`;
       // Handed on by a coordinator, it opened the owner's own check.
       return forCoordinator(r) && s.next ? `left to you by ${by}` : `approved by ${by}`;
     case "changes":
       return `sent back by ${by}`;
     case "ended":
       if (s.why === "superseded") return "replaced by a newer check";
-      if (s.why === "closed") return `${by} closed the work`;
-      if (isSpot(r)) return `${by} reopened the work`;
-      return s.why === "returned" ? "the work was sent back" : "the work left Review";
+      if (s.why === "closed") return `${by} closed it`;
+      if (isSpot(r)) return `${by} reopened it`;
+      return s.why === "returned" ? "the work was sent back" : "it was taken back";
   }
 }
 
 /** An item inside a sentence: its key, or its title in quotation marks. */
 export function nameOf(p: Project, id: string) {
   const item = workspace(p).items.get(id);
-  return itemKeys(p).get(id) ?? (item ? quoted(item.title, 60) : "This item");
+  return itemKeys(p).get(id) ?? (item ? quoted(item.title, 60) : "This issue");
 }
 /** Who did the work an agent closed, on that agent's word, as a sentence of its own (B63). */
-export const helperLine = (doneBy: string) => `${doneByWords(doneBy).replace(/^\. /, "")}.`;
+export const helperLine = (doneBy: string, agent?: string) =>
+  `${doneByWords(doneBy, agent).replace(/^\. /, "")}.`;
 /** A requirement inside a sentence: its key, or its title in quotation marks (B62). */
 export const needName = (p: Project, view: RequirementView) =>
   p.key || view.record.ref ? requirementKey(p, view) : quoted(view.record.title, 60);
@@ -603,14 +596,14 @@ export function wentWords(
   // It leaves the list by itself, and nothing else has happened to it (B63).
   if (!s && isSpot(r)) {
     const left =
-      now >= spotUntil(r) ? `left this list after ${spotDays} days` : "isn't listed here";
-    return { text: `${key} ${left}. You can still check it on the work itself.` };
+      now >= spotUntil(r) ? `left this list after ${spotDays} days` : "isn't in this list any more";
+    return { text: `${key} ${left}. You can still check it on its own page.` };
   }
   if (!s)
     return {
       text: item?.heldFor
-        ? `${key} waits for your decision first. This check comes back after it.`
-        : `${key} is on hold. This check comes back when the hold is lifted.`,
+        ? `${key} waits for your answer to a question first. This check comes back after that.`
+        : `${key} is on hold. This check comes back once you take it off hold.`,
     };
   if (isPlan(r)) {
     const next = nextPlan(p, r);
@@ -628,7 +621,7 @@ export function wentWords(
   const to = newer && r.kind !== "decide" ? { next: newer.id } : {};
   // An agent's close is never told as a check, whichever request it settled.
   if (s.unchecked) return { text: `${uncheckedWords(by, s.doneBy)}.`, ...to };
-  if (r.kind === "decide") return { text: "This question was already settled." };
+  if (r.kind === "decide") return { text: "This question isn't open any more." };
   // Left to the owner by a coordinator, which opened a check of their own in the same write (B63).
   const left =
     forCoordinator(r) &&
@@ -636,78 +629,24 @@ export function wentWords(
   const handed = left && handedWords(p, left);
   if (handed) return { text: handed, ...to };
   if (s.outcome === "changes") return { text: `${by} sent ${key} back.`, ...to };
-  if (s.outcome === "approved") {
-    const did = forCoordinator(r) && !s.by.agent ? "accepted" : "approved";
-    return { text: `${by} ${did} ${key}.`, ...to };
-  }
+  if (s.outcome === "approved") return { text: `${by} approved ${key}.`, ...to };
   if (newer) {
     // It was the owner's to check, and now an agent may come first (B63).
     const moved = r.kind === "verify" && !isSpot(r) && forCoordinator(newer);
     return {
       text: isSpot(newer)
-        ? `${closerOf(newer)} closed ${key} again${doneByWords(newer.doneBy)}.`
-        : `${sentBy(p, newer) ?? "The agent"} sent ${key} for review again${moved ? ", this time to a coordinator" : ""}.`,
+        ? `${closerOf(newer)} closed ${key} again${doneByWords(newer.doneBy, closerOf(newer))}.`
+        : `${sentBy(p, newer) ?? "The agent"} finished ${key} again${moved ? ", and this time a coordinator checks it" : ""}.`,
       ...to,
     };
   }
   if (s.outcome !== "ended") return { text: `${key} was already checked.` };
   const soon = first ? " first" : "";
   const text = {
-    superseded: `${by} sent ${key} for review again.`,
+    superseded: `${by} finished ${key} again.`,
     closed: `${by} closed ${key}${soon}.`,
     returned: `${by} sent ${key} back${soon}.`,
-    moved: isSpot(r) ? `${by} reopened ${key}${soon}.` : `${by} took ${key} out of review${soon}.`,
+    moved: isSpot(r) ? `${by} reopened ${key}${soon}.` : `${by} took ${key} back${soon}.`,
   }[s.why ?? "moved"];
   return { text };
-}
-/** A level the owner set or cleared, for the project or an area, which goes by its title now (B63). */
-function levelSet(
-  { level, capability }: Extract<WorkEvent, { type: "level" }>,
-  items?: ReadonlyMap<string, Item>,
-) {
-  const area = capability && (items?.get(capability)?.title ?? "an area");
-  const own = level && `${levelNames[level]}${area ? ` for ${area}` : ""}`;
-  const cleared = area ? `${area} no longer has its own setting` : "same as your other projects";
-  return `You set how much you check: ${own ?? cleared}`;
-}
-const answers = {
-  accept: "Accepted",
-  merge: "Merged",
-  park: "Parked",
-  drop: "Dropped",
-  back: "Put back in triage",
-} as const;
-/** What was decided on a report or an idea, or what an agent would do with it (B64). */
-function triagedWords(triage: NonNullable<Extract<WorkEvent, { item: Item }>["triage"]>) {
-  const { outcome, into, advice, left } = triage;
-  if (into?.type === "requirement") return "Made a requirement";
-  if (!advice) return outcome ? answers[outcome] : "Triage";
-  const would = outcome && `dvice to ${outcome} it`;
-  if (!left) return would ? `A${would}` : "Advice";
-  return would ? `Left to you, with a${would}` : "Left to you";
-}
-/**
- * What a history entry is called where the owner reads the activity: requests in words, the
- * rest by type. `items` has the titles, for an entry about an area.
- */
-export function entryWords(work: WorkEvent, items?: ReadonlyMap<string, Item>): string {
-  const plan = planEntry(work);
-  if (plan) return plan;
-  if (work.type === "ask") return work.raise?.kind === "review" ? "Review request" : "Question";
-  if (work.type === "answer") {
-    const outcome = work.resolve?.[0]?.outcome;
-    if (outcome === "approved") return "Review approved";
-    // An agent that leaves what it did itself to the owner gives no verdict on it (B63).
-    if (outcome === "ended") return "Left to you";
-    return outcome === "dismissed" ? "Question dismissed" : "Answer";
-  }
-  if (work.type === "triage" && work.triage) return triagedWords(work.triage);
-  if (work.type === "keep") return "Picture kept";
-  if (work.type === "ownerCheck")
-    return work.item.ownerCheck ? "You'll check this yourself" : "Your check mark was cleared";
-  if (work.type === "assign") return work.item.assignment ? "Assignment" : "Assignment removed";
-  if (work.type === "cite") return "Requirement links";
-  if (work.type === "requirement") return requirementWords(work);
-  if (work.type === "level") return levelSet(work, items);
-  return work.type;
 }

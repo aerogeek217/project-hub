@@ -1,0 +1,235 @@
+import type { Project } from "../contracts";
+import { helperLimit } from "../contracts/requests";
+import type { RequirementEvent } from "../contracts/requirements";
+import type { Item, ReviewLevel, WorkEvent } from "../contracts/work";
+import type { SessionEvent } from "../contracts/workSession";
+import { workerName } from "./agentsPage";
+import { dayOf, moment, zoneOf } from "./dates";
+import { agentName, quoted } from "./requests";
+import { sortedByHub } from "./tiers";
+
+/**
+ * What the owner reads of the history of some work or of a project: a sentence for each entry that
+ * says who did what, as "Coordinator closed this without your check" (W21, B64). Pure.
+ */
+
+type Entry = Project["history"][number];
+type ItemEntry = Entry & { work: Extract<WorkEvent, { item: unknown }> };
+export const ofItem = (entry: Entry): entry is ItemEntry => !!entry.work && "item" in entry.work;
+/** Who wrote an entry. What Hub writes when it is updated is stored as a migration's (B65). */
+export const whoDid = ({ actor, agent }: Pick<Entry, "actor" | "agent">) =>
+  agent ? agentName(agent) : actor === "Migration" ? "Hub" : actor === "Agent" ? "An agent" : "You";
+
+/** What became of a report or an idea, or what an agent would do with it (B64). */
+function sorted(entry: ItemEntry, it: string, name: (id: string) => string): string {
+  const { item, triage } = entry.work;
+  if (sortedByHub(entry)) return `kept ${it} as an idea during an update`;
+  const { outcome, into, under, advice, left } = triage ?? {};
+  if (into?.type === "requirement") return `turned ${it} into a requirement`;
+  const to = into ? ` into ${name(into.id)}` : under ? ` under ${name(under)}` : "";
+  const as = outcome === "accept" && item.kind === "Epic" ? " as an epic" : "";
+  if (advice) {
+    const would =
+      outcome &&
+      {
+        accept: `accept ${it}${to}`,
+        merge: `merge ${it}${to}`,
+        park: `keep ${it} for later`,
+        drop: `drop ${it}`,
+        back: `sort ${it} again`,
+      }[outcome];
+    if (left) return `left ${it} to you${would ? ` and would ${would.replace(it, "it")}` : ""}`;
+    return would ? `would ${would}` : `can't tell what to do with ${it}`;
+  }
+  if (!outcome) return `sorted ${it}`;
+  return {
+    accept: `accepted ${it}${as}${to}`,
+    merge: `merged ${it}${to}`,
+    park: `kept ${it} for later`,
+    drop: `dropped ${it}`,
+    back:
+      item.suggestion === "parked"
+        ? `made ${it} an idea again`
+        : `put ${it} back with the new ones`,
+  }[outcome];
+}
+
+/** What somebody asked or answered on some work (B60, B69). */
+function asked({ work, actor }: ItemEntry, it: string) {
+  if (work.type === "ask") {
+    if (work.raise?.kind === "review") return `asked for a check of ${it}`;
+    return work.raise?.decide?.plan ? `sent you a plan for ${it}` : `asked you about ${it}`;
+  }
+  const [said] = work.resolve ?? [];
+  const { outcome, choice, decision } = said ?? {};
+  if (outcome === "approved")
+    return actor === "Owner" ? `approved ${it}` : `checked ${it} and found it right`;
+  // An agent that leaves what it did itself to the owner gives no verdict on it (B63).
+  if (outcome === "ended") return `left the check of ${it} to you`;
+  if (outcome === "dismissed") return `dismissed the question about ${it}`;
+  // The answer to every other question comes with a Decision document (ADR 0050).
+  if (outcome === "answered" && !decision && choice !== undefined)
+    return `${choice === 0 ? "approved" : "sent back"} the plan for ${it}`;
+  return `answered the question about ${it}`;
+}
+
+/** The words after the name, with `it` for the work. */
+function did(entry: ItemEntry, it: string, name: (id: string) => string): string {
+  const { work, actor } = entry;
+  const { item } = work;
+  if (work.unchecked)
+    return work.type === "answer"
+      ? `checked ${it} and closed it without your check`
+      : `closed ${it} without your check`;
+  switch (work.type) {
+    case "create":
+      if (item.origin === "idea") return `suggested ${it}`;
+      return `${item.origin ? "reported" : "added"} ${it}`;
+    case "accept":
+      return `accepted ${it}`;
+    case "dismiss":
+      return `dropped ${it}`;
+    case "edit":
+      return `changed ${it}`;
+    case "claim":
+      return `started on ${it}`;
+    case "progress":
+      return `reported on ${it}`;
+    case "review":
+      return `finished ${it}, and it's ready to check`;
+    case "handoff":
+      return `gave ${it} to ${item.worker ? workerName(item.worker) : "somebody else"}`;
+    // The one who works on it, or the owner who takes it from them: it is free either way.
+    case "release":
+      return `made ${it} free again`;
+    case "return":
+      return `sent ${it} back`;
+    case "close":
+      return `closed ${it}`;
+    case "comment":
+      return `commented on ${it}`;
+    case "hold":
+      return `put ${it} on hold`;
+    case "unhold":
+      return `took ${it} off hold`;
+    case "unreserve":
+      return `let others change the files of ${it}`;
+    case "attach":
+      return `attached a file to ${it}`;
+    case "ask":
+    case "answer":
+      return asked(entry, it);
+    case "ownerCheck":
+      return item.ownerCheck
+        ? `want to check ${it} yourself`
+        : `don't need to check ${it} yourself any more`;
+    case "keep":
+      return `kept a picture of ${it}`;
+    case "retest":
+      return `changed which version ${it} is about`;
+    case "writes":
+      return `said which files ${it} changes`;
+    case "assign":
+      return item.assignment
+        ? `gave ${it} out in a work session`
+        : `took ${it} out of ${actor === "Owner" ? "the" : "its"} work session`;
+    case "cite":
+      return `changed which requirements ${it} is for`;
+    case "triage":
+      return sorted(entry, it, name);
+  }
+}
+
+/**
+ * The sentence for an entry about some work, without the full stop, and the names in it, for
+ * `Named`. `it` is what the work is called there, and `name` gives the name of other work.
+ */
+export function entrySaid(entry: ItemEntry, name: (id: string) => string, it = "this") {
+  const who = whoDid(entry);
+  const { type, doneBy, item } = entry.work;
+  const helper = doneBy
+    ? `. ${who} says ${quoted(doneBy, helperLimit)} ${type === "triage" ? "reported it" : "did the work"}`
+    : "";
+  const to = type === "handoff" && item.worker ? [workerName(item.worker)] : [];
+  return { text: `${who} ${did(entry, it, name)}${helper}`, names: [who, ...to] };
+}
+
+const acts = {
+  start: "started a work session",
+  pause: "paused the work session",
+  resume: "resumed the work session",
+  extend: "extended the work session",
+  finish: "finished the work session",
+} as const;
+/** The end in the session's own zone, as the owner set it (PH-2). */
+function sessionDid({ act, session }: SessionEvent) {
+  if (act !== "start" && act !== "extend") return acts[act];
+  const timeZone = zoneOf(session.timeZone);
+  return `${acts[act]}, which runs until ${moment(session.end, { timeZone })} (${timeZone})`;
+}
+/** What was done to a requirement (B62). */
+function requirementDid({ act, requirement: r }: RequirementEvent) {
+  const it = quoted(r.title);
+  const words = {
+    write: `wrote the requirement ${it}`,
+    propose: `suggested ${r.pending ? "a change to " : ""}the requirement ${it}`,
+    settle: `decided on the requirement ${it}`,
+    verify: `checked the requirement ${it}, and it's met`,
+    fail: `checked the requirement ${it}, and it isn't met`,
+  }[act];
+  const away = { deferred: "kept for later", dropped: "dropped" } as const;
+  return r.state === "deferred" || r.state === "dropped"
+    ? `${words}. It's ${away[r.state]}`
+    : words;
+}
+const chose: Record<ReviewLevel, string> = {
+  "hands-on": "decided to check everything",
+  checkpoints: "decided to check finished work",
+  delegated: "left it to your coordinator to check finished work",
+};
+/** How much the owner checks, for the project or an epic, which goes by its title now (B63). */
+function levelDid(
+  { level, capability }: Extract<WorkEvent, { type: "level" }>,
+  title: (id: string) => string,
+) {
+  const epic = capability && title(capability);
+  if (level) return `${chose[level]}${epic ? ` in ${epic}` : ""}`;
+  return epic
+    ? `decided to check ${epic} like the rest of the project again`
+    : "decided to check this project like your others again";
+}
+/** The sentence for any entry about work, where the page is about the whole project. */
+export function workSaid(entry: Entry, items: ReadonlyMap<string, Item>): string | undefined {
+  const { work } = entry;
+  if (!work) return undefined;
+  const who = whoDid(entry);
+  const title = (id: string, none = "another issue") => {
+    const one = items.get(id);
+    return one ? quoted(one.title) : none;
+  };
+  if (ofItem(entry)) {
+    const { item, type } = entry.work;
+    const { text } = entrySaid(entry, title, quoted(item.title));
+    if (type !== "assign" || !item.assignment) return text;
+    const to = item.assignee ? workerName(item.assignee) : "anyone";
+    return `${text}, to ${to} for ${item.assignment.minutes} minutes`;
+  }
+  switch (work.type) {
+    case "document":
+      return `${who} saved ${quoted(work.document.title)} in Docs`;
+    case "snooze":
+      return `${who} put this project off until ${dayOf(`${work.date}T00:00:00`)}`;
+    case "order":
+      return `${who} changed the order of Up next`;
+    case "scope":
+      return work.required
+        ? `${who} asked agents to say which files an issue changes before they start`
+        : `${who} let agents start without saying which files an issue changes`;
+    case "session":
+      return `${who} ${sessionDid(work)}`;
+    case "requirement":
+      return `${who} ${requirementDid(work)}`;
+    case "level":
+      return `${who} ${levelDid(work, (id) => title(id, "an epic"))}`;
+  }
+}

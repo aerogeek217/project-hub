@@ -1,16 +1,14 @@
 import { expect, test } from "vitest";
-import type { Project } from "../packages/contracts";
 import type { ReviewLevel, WorkInput } from "../packages/contracts/work";
 import { carriedFrom, goesAlong, wentWords } from "../packages/core/answers";
 import { ownerRows } from "../packages/core/attention";
-import { entryWords, settledWords, wholeText } from "../packages/core/checks";
+import { settledWords, wholeText } from "../packages/core/checks";
 import { Drafts, keptWords } from "../packages/core/drafts";
 import { waitingLine } from "../packages/core/levelPage";
 import { needsYou, needWords } from "../packages/core/now";
 import {
   nextPlan,
   planCovers,
-  planEntry,
   planPane,
   planSaved,
   planSettled,
@@ -20,6 +18,7 @@ import { planAsk, planChoice } from "../packages/core/plans";
 import { type Request, requests } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
 import { asBuilder, asCoordinator, bench, issue, now } from "./fixtures/requirements";
+import { said } from "./fixtures/said";
 
 /* What the owner's screens say about a plan (B63): in the pane, on the work and in the activity. */
 
@@ -101,8 +100,8 @@ test("a plan's pane says who wants to start on what, and what a go-ahead also co
     wrote: { said: "PS-1, as you wrote it", own: true },
     under: `Under it: PS-2 ${apart("Cut it")}.`,
     also: "Approving it also lets Builder start on PS-2.",
-    until: "Nobody starts on it until you answer.",
-    afterNo: "Nobody starts on PS-1 until you've approved a new plan.",
+    until: "No agent starts on this before you've answered.",
+    afterNo: "No agent starts on PS-1 until you've approved a new plan.",
   });
   // What an agent changes since isn't covered, so it isn't said to be. What they add is.
   b.move(early, { title: "Cut it short" }, asBuilder);
@@ -111,9 +110,7 @@ test("a plan's pane says who wants to start on what, and what a go-ahead also co
   expect(planCovers(b.state.p, read(request)).map((i) => i.id)).toEqual(more);
   expect(pane(request).also).toBe("Approving it also lets Builder start on PS-7 and PS-8.");
   for (const title of ["Pack it", "Ship it", "Sell it", "Bill it"]) part(title);
-  expect(pane(request).also).toBe(
-    "Approving it also lets Builder start on 6 pieces of work under it.",
-  );
+  expect(pane(request).also).toBe("Approving it also lets Builder start on 6 issues under it.");
   expect(pane(request).under).toBe(
     `Under it: PS-7 ${apart("Sand it")}, PS-8 ${apart("Paint it")}, PS-9 ${apart("Pack it")}, PS-10 ${apart("Ship it")}, PS-11 ${apart("Sell it")} and 1 more.`,
   );
@@ -133,7 +130,7 @@ test("a bug from a failed check needs no plan, so a go-ahead isn't said to cover
   expect(starts(bug.id)).toBe(true);
   const request = send();
   expect(planCovers(b.state.p, read(request))).toEqual([]);
-  expect(pane(request).until).toBe("Nobody starts on it until you answer.");
+  expect(pane(request).until).toBe("No agent starts on this before you've answered.");
 });
 
 test("where the owner checks less by now, a plan says that nobody waits for it (B63)", () => {
@@ -147,7 +144,7 @@ test("where the owner checks less by now, a plan says that nobody waits for it (
   expect(starts()).toBe(true);
   // By the owner's default too, once the project has no level of its own.
   level(null);
-  expect(pane(request, "hands-on").until).toBe("Nobody starts on it until you answer.");
+  expect(pane(request, "hands-on").until).toBe("No agent starts on this before you've answered.");
   expect(pane(request, "delegated").until).toMatch(/^You check less here now/);
   // Another question is no plan.
   const ask = { question: "Which op-amp?", options: [], fallback: "The 741" };
@@ -160,7 +157,7 @@ test("a plan says what else keeps the work from starting, and so does the line o
   const { b, id, read, send, go, trying, starts, pane } = planning();
   const [parts, case_] = ["Order parts", "Print the case"].map((title) => b.act(issue(title)));
   const said = (request: string) => {
-    const until = pane(request).until.match(/Even then PS-1 waits until (.*)\.$/)?.[1];
+    const until = pane(request).until.match(/After that, PS-1 still waits until (.*)\.$/)?.[1];
     const saved = planSaved(b.state.p, read(request), planChoice.go);
     expect(saved).toBe(`Builder can start on PS-1${until ? ` once ${until}` : ""}.`);
     // What it says is what the claim does once they say go ahead.
@@ -178,12 +175,12 @@ test("a plan says what else keeps the work from starting, and so does the line o
   b.move(id, { dependencies: [parts, case_] });
   expect(said(request)).toBe("PS-2 and PS-3 are done");
   b.act({ type: "hold", id, reason: "Waiting for parts" });
-  expect(said(request)).toBe("you lift its hold and PS-2 and PS-3 are done");
+  expect(said(request)).toBe("you've taken it off hold and PS-2 and PS-3 are done");
   b.act({ type: "unhold", id } as WorkInput);
   b.move(id, { dependencies: [] });
   const four = ["One", "Two"].map((title) => b.act(issue(title)));
   b.move(id, { dependencies: [parts, case_, ...four] });
-  expect(said(request)).toBe("the 4 pieces it comes after are done");
+  expect(said(request)).toBe("the 4 issues it waits for are done");
   // Work they moved back while a question stops it waits for that answer first.
   const held = planning();
   held.b.move(held.id, { stage: "Doing" });
@@ -196,16 +193,16 @@ test("a plan says what else keeps the work from starting, and so does the line o
   held.b.act({ type: "release", id: held.id }, asBuilder);
   held.b.move(held.id, { stage: "To do" });
   expect(held.pane(held.send()).until).toMatch(
-    / Even then PS-1 waits until you answer the question that stops it\.$/,
+    / After that, PS-1 still waits until you've answered the question about it\.$/,
   );
   // A plan for a piece under it isn't in its way. One for the work above is in the way of that piece.
   const { id: piece, ...other } = planning();
   const sub = other.part("Cut it");
   const below = other.send(sub);
   const above = other.send(piece);
-  expect(other.pane(above).until).toBe("Nobody starts on it until you answer.");
+  expect(other.pane(above).until).toBe("No agent starts on this before you've answered.");
   expect(other.pane(below).until).toBe(
-    "Nobody starts on it until you answer. Even then PS-2 waits until you answer the plan for PS-1.",
+    "No agent starts on this before you've answered. After that, PS-2 still waits until you've answered the plan for PS-1.",
   );
   other.go(below);
   expect(other.starts(sub)).toBe(false);
@@ -276,7 +273,7 @@ test("a plan says what became of the ones before it (B63)", () => {
   const third = send();
   expect(pane(third).before).toEqual([
     { said: "You sent back an earlier plan and wrote:", note: "Keep the 741" },
-    { said: "Coordinator changed PS-1 after the last plan, so this one takes its place." },
+    { said: "Coordinator changed PS-1 after the last plan, so here's a new one." },
   ]);
   go(third);
   b.move(id, { title: "Trim it" }, asBuilder);
@@ -284,6 +281,13 @@ test("a plan says what became of the ones before it (B63)", () => {
   expect(pane(fourth).before).toEqual([
     { said: "You approved the last plan, but Builder has changed PS-1 since." },
   ]);
+  // The agent that changed it is the one that sent this plan.
+  b.move(id, { title: "Trim it twice" }, asBuilder);
+  send();
+  b.move(id, { title: "Trim it once" }, asBuilder);
+  expect(pane(send()).before.at(-1)).toEqual({
+    said: "Builder changed PS-1 and sent you a new plan.",
+  });
   // One that ended because they started the work themselves is nothing to say.
   const other = planning();
   other.send();
@@ -295,9 +299,10 @@ test("a plan says what became of the ones before it (B63)", () => {
 test("a settled plan says what became of it, on the work and in the activity (B63)", () => {
   type Play = (x: ReturnType<typeof planning>, request: string) => unknown;
   const go: Play = (x, request) => x.go(request);
+  const sent = "Builder sent you a plan for this";
   const cases: [Play, string, string | undefined, waits?: true][] = [
-    [go, "You approved this plan.", "Plan approved"],
-    [(x, request) => x.no(request), "You sent this plan back.", "Plan sent back"],
+    [go, "You approved this plan.", "You approved the plan for this"],
+    [(x, request) => x.no(request), "You sent this plan back.", "You sent back the plan for this"],
     [
       ({ say }, request) => say(request, { outcome: "dismissed" }),
       "You dismissed this plan.",
@@ -315,7 +320,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
     ],
     [
       ({ b, id }) => b.act({ type: "dismiss", id }),
-      "You put PS-1 away, so this plan needs no answer.",
+      "You dropped PS-1, so this plan needs no answer.",
       undefined,
     ],
     [
@@ -331,7 +336,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
         x.send();
       },
       "You approved this plan, but Coordinator has changed PS-1 since.",
-      "Plan",
+      sent,
     ],
     [
       (x, request) => {
@@ -422,11 +427,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
     const { p: before } = x.b.state;
     expect(planSettled(before, x.read(request))).toBeUndefined();
     expect(settledWords(x.read(request), before)).toBe("waiting for you");
-    const named = (p: Project) => {
-      const work = p.history.at(-1)?.work;
-      return work && planEntry(work);
-    };
-    expect(named(before)).toBe("Plan");
+    expect(said(before)).toBe(sent);
     // Now's row names it as a plan, and it goes once it is settled.
     const row = () => ownerRows([x.b.state.p], now).filter((one) => one.kind === "decide");
     expect(row()).toMatchObject([{ title: question, line: "Plan for Trim the oscillator" }]);
@@ -435,8 +436,9 @@ test("a settled plan says what became of it, on the work and in the activity (B6
     expect(settledWords(x.read(request), x.b.state.p)).toBe(
       words.replace(/^You/, "you").replace(/\.$/, ""),
     );
-    expect(named(x.b.state.p)).toBe(entry);
-    expect(row()).toHaveLength(entry === "Plan" ? 1 : 0);
+    if (entry) expect(said(x.b.state.p)).toBe(entry);
+    else expect(said(x.b.state.p)).not.toContain("plan");
+    expect(row()).toHaveLength(entry === sent ? 1 : 0);
   }
   const x = planning();
   const r = x.read(x.send());
@@ -446,26 +448,23 @@ test("a settled plan says what became of it, on the work and in the activity (B6
 
 test("an answer to any other question keeps its name in the activity (B63)", () => {
   const { b, id, read, send, say } = planning();
-  const last = () => {
-    const work = b.state.p.history.at(-1)?.work;
-    return work && entryWords(work);
-  };
+  const last = () => said(b.state.p);
   const options = [{ title: "741" }, { title: "TL072" }];
   const ask = { question: "Which op-amp?", options, fallback: "The 741" };
   const other = b.act(
     { type: "ask", id, kind: "decide", decide: { ...ask, options: [] } } as WorkInput,
     asBuilder,
   );
-  expect(last()).toBe("Question");
+  expect(last()).toBe("Builder asked you about this");
   say(other, { note: "The 741", decision: { id: crypto.randomUUID() } });
-  expect(last()).toBe("Answer");
+  expect(last()).toBe("You answered the question about this");
   const third = b.act({ type: "ask", id, kind: "decide", decide: ask } as WorkInput, asBuilder);
   say(third, { choice: 0, decision: { id: crypto.randomUUID() } });
-  expect(last()).toBe("Answer");
+  expect(last()).toBe("You answered the question about this");
   const plan = send();
-  expect(last()).toBe("Plan");
+  expect(last()).toBe("Builder sent you a plan for this");
   say(plan, { choice: planChoice.go });
-  expect(last()).toBe("Plan approved");
+  expect(last()).toBe("You approved the plan for this");
   expect(read(plan).resolution?.decision).toBeUndefined();
 });
 
@@ -542,8 +541,8 @@ test("the work says where its plan stands, as a claim would find it (B63)", () =
   says(id, `An agent has to send you a plan ${unless}`);
   says(sub, `An agent has to send you a plan ${unless}`);
   const first = send();
-  says(id, "Nobody starts on this until you've answered the plan.");
-  says(sub, "Nobody starts on this until you've answered the plan for PS-1.", {
+  says(id, "No agent starts on this before you've answered the plan.");
+  says(sub, "No agent starts on this before you've answered the plan for PS-1.", {
     label: "Read the plan",
     request: first,
   });
@@ -557,7 +556,7 @@ test("the work says where its plan stands, as a claim would find it (B63)", () =
   );
   go(send());
   says(id, "You approved the plan, so agents don't have to ask again.");
-  says(sub, "You approved the plan for PS-1, and that covers this.", above);
+  says(sub, "You approved the plan for PS-1, and this is part of it.", above);
   b.move(sub, { title: "Cut it short" }, asCoordinator);
   says(
     sub,
@@ -593,14 +592,14 @@ test("a choice of level says what becomes of the plans that wait, and of started
   expect(line("delegated")).toBeUndefined();
   send();
   const one =
-    "The plan waiting for you stays with you, but an agent may start without your answer.";
+    "The plan waiting for you stays in the Inbox, but an agent can start without your answer.";
   expect(line("delegated")).toBe(one);
   expect(line("checkpoints")).toBe(one);
   expect(line("hands-on")).toBeUndefined();
   const second = b.act(issue("Fit the jack"));
   const plan = send(second);
   expect(line("delegated")).toBe(
-    "The 2 plans waiting for you stay with you, but agents may start without your answer.",
+    "The 2 plans waiting for you stay in the Inbox, but agents can start without your answer.",
   );
   go(plan);
   claim(second);
@@ -615,7 +614,7 @@ test("a choice of level says what becomes of the plans that wait, and of started
   );
   level("delegated");
   // With nothing to check, the work that goes on is all there is to say.
-  expect(line("hands-on")).toBe("Work that has started goes on without a plan.");
+  expect(line("hands-on")).toBe("Agents go on with what they've started, without a plan.");
   expect(line("checkpoints")).toBeUndefined();
   b.act({ type: "release", id: second }, asBuilder);
   b.move(second, { stage: "To do" });

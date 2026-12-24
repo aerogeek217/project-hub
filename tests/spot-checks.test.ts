@@ -17,7 +17,6 @@ import {
   checksOf,
   checkText,
   deliveryOf,
-  entryWords,
   foundBugs,
   sentBy,
   settledWords,
@@ -48,6 +47,7 @@ import {
   refusal,
   temp,
 } from "./fixtures/requirements";
+import { said } from "./fixtures/said";
 
 /*
  * The closes Hub picks for the owner to look at where agents check each other (B63).
@@ -451,9 +451,9 @@ test("an ignored spot check blocks nothing and lets its pictures go", () => {
   ]);
   expect(list(at + 14 * day - 1)).toEqual([spot]);
   expect(list(at + 14 * day)).toEqual([]);
-  expect(settledWords(b.request(spot))).toBe("picked for you to look at");
+  expect(settledWords(b.request(spot))).toBe("worth a look");
   expect(wentWords(p, b.request(spot)).text).toBe(
-    "PS-1 left this list after 14 days. You can still check it on the work itself.",
+    "PS-1 left this list after 14 days. You can still check it on its own page.",
   );
   // The pictures stay that long, and then a week as after any answer.
   const gone = () => imageReferences([b.state.p]).map((r) => r.resolvedAt);
@@ -591,7 +591,7 @@ test("an agent can't settle or shake off a spot check", () => {
     reopen(b, one.id, third, stage);
     const r = b.request(one.spot);
     expect(r.resolution).toMatchObject({ outcome: "ended", why: "moved", by: { agent: "Third" } });
-    expect(settledWords(r)).toBe("Third reopened the work");
+    expect(settledWords(r)).toBe("Third reopened it");
     expect(wentWords(b.state.p, r).text).toMatch(/^Third reopened PS-\d+\.$/);
     // Settled or not, an agent is told the same.
     expect(
@@ -1068,7 +1068,7 @@ test("a backup, a restore and an export keep every spot check", async () => {
 test("the history says what happened to a spot check in the owner's words", () => {
   const b = free();
   const { id, spot } = picked(b);
-  expect(entryWords(last(b.state.p) as never)).toBe("close");
+  expect(said(b.state.p)).toBe("Coordinator closed this without your check");
   pass(b, id, spot);
   expect(settledWords(b.request(spot))).toBe("you approved it");
   expect(wentWords(b.state.p, b.request(spot)).text).toBe("PS-1 was already checked.");

@@ -429,7 +429,7 @@ export function moving(
         state,
         // The session's words, naming it when the row names an agent's claim instead.
         ...(wait
-          ? { text: wait.name === agent ? wait.text : `${wait.text} · ${wait.name}` }
+          ? { text: wait.name === agent ? wait.text : `${wait.name}: ${wait.text}` }
           : (state === "waiting" || state === "review") && reviewed
             ? { text: reviewText(reviewed) }
             : {}),

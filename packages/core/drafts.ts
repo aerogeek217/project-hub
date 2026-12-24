@@ -132,7 +132,7 @@ const says = (d: Draft, fields: readonly (typeof spoken)[number][number][]) =>
   fields.some((field) => d[field]?.trim());
 const worded = (d: Draft) => says(d, spoken.flat());
 
-/** Where what the owner ticked and wrote went when their check split: "What you wrote went with PS-R1." */
+/** Where what the owner ticked and wrote went when their check split: "What you wrote is with PS-R1 now." */
 export function splitWords(p: Project, { ticks, words }: Went): string {
   const known = requirements(p);
   const name = (ids: readonly string[]) =>
@@ -143,12 +143,12 @@ export function splitWords(p: Project, { ticks, words }: Went): string {
       }),
     );
   if (ticks?.all && words && ticks.to.join() === words)
-    return `What you ticked and wrote went with ${name([words])}.`;
+    return `What you ticked and wrote is with ${name([words])} now.`;
   return [
     ...(ticks
-      ? [`${ticks.all ? "What" : "Some of what"} you ticked went with ${name(ticks.to)}.`]
+      ? [`${ticks.all ? "What" : "Some of what"} you ticked is with ${name(ticks.to)} now.`]
       : []),
-    ...(words ? [`What you wrote went with ${name([words])}.`] : []),
+    ...(words ? [`What you wrote is with ${name([words])} now.`] : []),
   ].join(" ");
 }
 

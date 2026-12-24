@@ -3,7 +3,7 @@ import type { AgentPause } from "../contracts/clients";
 import { type Me, type Told, toldKept, toldKeptMs, toldPerName } from "../contracts/crew";
 import type { Run } from "../contracts/runs";
 import type { Item } from "../contracts/work";
-import { entriesOf, ownEntries, runsOut, stints } from "./assignments";
+import { entriesOf, heardOn, ownEntries, runsOut, stints } from "./assignments";
 import { holderSession } from "./index";
 import { itemKeys } from "./keys";
 import { plannedWork, rankBy } from "./next";
@@ -100,12 +100,18 @@ export type Rest = "paused" | "held";
 const restWords: Record<Rest, string> = { paused: "Paused", held: "On hold" };
 /** `back` marks what was sent back from review, for whoever puts it right. */
 export type CrewWork = { project: Project; item: Item; key?: string; back?: true };
-/** What stopped without a word: a claim that ran out, or a run that was last heard from then. */
-export type Lapsed = CrewWork & { at: number; by: "claim" | "run" };
+/**
+ * What stopped without a word: a claim that ran out, or a run that was last heard from then. `heard`
+ * is the last sign of that agent on that work, which is before its claim ran out.
+ */
+export type Lapsed = CrewWork & { at: number; heard: number; by: "claim" | "run" };
 /** Work whose claim ran out through what the owner did: they paused all agents, or put it on hold. */
-export type Resting = CrewWork & { at: number; why: Rest };
-/** Who coordinates an agent: the owner, or an agent by name, with its row when it has one. */
-export type Lead = { owner: true } | { owner?: never; name: string; row?: string };
+export type Resting = CrewWork & { at: number; heard: number; why: Rest };
+/**
+ * Who coordinates an agent: the owner, or an agent by name, with its row when it has one. The owner
+ * stands in where nobody does, and only `named` when something says that it is them.
+ */
+export type Lead = { owner: true; named?: true } | { owner?: never; name: string; row?: string };
 export type CrewRow = {
   id: string;
   name: string;
@@ -129,7 +135,7 @@ export type CrewRow = {
   state: CrewState;
   /** Why it is idle, when that is what the owner did. */
   rest?: Rest;
-  /** Since when it is in that state. Undefined when nobody knows. */
+  /** Since when it is in that state, or was last heard from. Undefined when nobody knows. */
   since?: number;
   /** What it does after that: corrections first, then what follows, then what is assigned to it. */
   next?: CrewWork;
@@ -144,8 +150,9 @@ export type CrewRow = {
   depth: number;
 };
 /** "Claude Opus 5.6" as the agent said it, or that nobody did. */
-export const modelWords = ({ model }: Pick<CrewRow, "model">) => model?.text ?? "not said";
-export const leadWords = (lead: Lead) => (lead.owner ? "You" : agentName(lead.name));
+export const modelWords = ({ model }: Pick<CrewRow, "model">) => model?.text ?? "Unknown";
+export const leadWords = (lead: Lead) =>
+  lead.owner ? (lead.named ? "You" : "Nobody") : agentName(lead.name);
 /** Its state in a word or two. */
 export const crewSays = ({ state, rest }: Pick<CrewRow, "state" | "rest">) =>
   rest ? restWords[rest] : crewStates[state];
@@ -192,9 +199,13 @@ type Read = {
   wrote: (Who & { last: number; finished: (Work & { at: number })[] })[];
   /**
    * Claims that nobody ended, with when they began and run out. `lapses` marks those that then
-   * stop without a word, and `held` says since when the work is on hold.
+   * stop without a word, `heard` is when that agent last wrote on the owner's work they are for,
+   * and `held` says since when that work is on hold.
    */
-  claims: (Who & { work: Work; lapses: boolean; held?: number; began: number; until: number })[];
+  claims: (Who & { work: Work; lapses: boolean; held?: number } & Record<
+      "began" | "until" | "heard",
+      number
+    >)[];
   /** What was sent back to somebody, and what waits for whom it is assigned to. */
   sent: (Who & { work: Work })[];
   given: { name: string; work: Work; id: string; until: number }[];
@@ -257,6 +268,10 @@ const readIn = perProject((p): Read => {
         name: worker.name,
         session: (lease ? holderSession(lease.client) : end?.session) ?? undefined,
         ...{ work, until: end?.at ?? until, lapses: !!end },
+        heard: Math.max(
+          end?.heard ?? 0,
+          heardOn(p, work.item.id, worker.name, end?.session ?? null),
+        ),
         ...(held ? { held: heldFrom(p, held) } : {}),
         began:
           end?.from ?? (Date.parse(stints(p, id, new Date(until)).at(-1)?.from ?? "") || until),
@@ -372,13 +387,17 @@ export function silentRuns({
     return last <= r.seen && !runOver(r, on);
   });
 }
-/** Each of the owner's work once, with what stopped on it last, and a claim before a run. */
+/**
+ * Each of the owner's work once, with what stopped on it last, and a claim before a run. The last
+ * sign of the agent counts, whichever of them it was.
+ */
 function onceEach(list: Lapsed[]): Lapsed[] {
   const found = new Map<string, Lapsed>();
   for (const one of list) {
     const had = found.get(one.item.id);
     const first = !had || (had.by === one.by ? one.at > had.at : one.by === "claim");
-    if (first) found.set(one.item.id, one);
+    const heard = Math.max(one.heard, had?.heard ?? 0);
+    found.set(one.item.id, { ...(first ? one : had), heard });
   }
   return [...found.values()];
 }
@@ -431,7 +450,7 @@ export function crew(input: CrewInput): CrewRow[] {
         if (at >= today && !row.finished.has(work.item.id))
           row.finished.set(work.item.id, { project, ...work, at });
     }
-    for (const { name, session, work, lapses, held, began, until } of read.claims) {
+    for (const { name, session, work, lapses, held, began, until, ...sign } of read.claims) {
       if (until <= now && !lapses) continue;
       const row = of(name, session);
       heard(row, project, began);
@@ -440,11 +459,11 @@ export function crew(input: CrewInput): CrewRow[] {
           row.works.push({ project, ...work });
         row.from = Math.min(row.from ?? began, began);
       } else if (held !== undefined) {
-        row.rests.push({ project, ...work, at: held, why: "held" });
+        row.rests.push({ project, ...work, at: held, ...sign, why: "held" });
       } else if (pause && until >= pause.from && now < (pause.to ?? now) + leaseMs) {
         // It has its usual time again once the pause is over.
-        row.rests.push({ project, ...work, at: until, why: "paused" });
-      } else row.lapsed.push({ project, ...work, at: until, by: "claim" });
+        row.rests.push({ project, ...work, at: until, ...sign, why: "paused" });
+      } else row.lapsed.push({ project, ...work, at: until, ...sign, by: "claim" });
     }
     for (const { work, ...to } of read.sent)
       given.push({ ...to, work: { project, ...work, back: true }, at: -1 });
@@ -474,7 +493,7 @@ export function crew(input: CrewInput): CrewRow[] {
     if (on) {
       const key = keys.get(on.id);
       const work = { project, item: on, ...(key ? { key } : {}) };
-      if (!goes) row.lapsed.push({ ...work, at: r.seen, by: "run" });
+      if (!goes) row.lapsed.push({ ...work, at: r.seen, heard: r.seen, by: "run" });
       else if (!row.works.length) row.works.push(work);
     }
     row.from ??= r.started;
@@ -537,7 +556,7 @@ export function crew(input: CrewInput): CrewRow[] {
     }
     const works = d.works.length > 0 || !!running;
     const stops = asked.filter((one) => one.stops || !works).map((one) => one.at);
-    const gone = [...lapsed.map((one) => one.at), ...(quiet === undefined ? [] : [quiet])];
+    const gone = [...lapsed.map((one) => one.heard), ...(quiet === undefined ? [] : [quiet])];
     const state: CrewState = stops.length
       ? "waits"
       : works
@@ -642,6 +661,7 @@ function leads(rows: CrewRow[], { told, runs = [], now }: CrewInput) {
       const lead = way(row);
       if (!lead) continue;
       if (lead === "owner") {
+        row.coordinator = { owner: true, named: true };
         settled.add(row);
         continue;
       }

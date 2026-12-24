@@ -14,6 +14,11 @@ export function zoneOf(timeZone: string) {
     return "UTC";
   }
 }
+/** A time zone as a person says it: "New York time" for America/New_York. */
+export const zoneName = (timeZone: string) =>
+  timeZone.includes("/")
+    ? `${timeZone.slice(timeZone.lastIndexOf("/") + 1).replaceAll("_", " ")} time`
+    : timeZone;
 const yearOf = (at: Moment, timeZone?: string) =>
   new Date(at).toLocaleDateString("en-US", { year: "numeric", timeZone });
 const dated = (at: Moment, { now = Date.now(), timeZone }: In): Intl.DateTimeFormatOptions => ({
@@ -35,3 +40,6 @@ export const timeOf = (at: Moment, { timeZone }: Pick<In, "timeZone"> = {}) =>
 /** "8:51 AM" for a moment today, and with its day for any other. */
 export const lately = (at: Moment, o: In = {}) =>
   dayOf(at, o) === dayOf(o.now ?? Date.now(), o) ? timeOf(at, o) : moment(at, o);
+/** The same in a sentence: "at 8:51 AM" today, and "on December 21 at 8:51 AM" for any other day. */
+export const atTime = (at: Moment, o: In = {}) =>
+  `${dayOf(at, o) === dayOf(o.now ?? Date.now(), o) ? "at" : "on"} ${lately(at, o)}`;

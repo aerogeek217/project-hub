@@ -129,13 +129,24 @@ export function noteSearch(projects: Project[], query: string, limit = 4): NoteH
   return hits;
 }
 
+/** How far a requirement is, as agents read it in what Hub writes for them. */
 export const statusWords: Record<RequirementStatus, string> = {
   proposed: "Proposed",
   accepted: "Accepted",
-  inWork: "Being worked on",
+  inWork: "In work",
   delivered: "Delivered",
   verified: "Verified",
   deferred: "Deferred",
+  dropped: "Dropped",
+};
+/** The same for the owner. */
+const statusSaid: Record<RequirementStatus, string> = {
+  proposed: "Suggested by an agent",
+  accepted: "Not started yet",
+  inWork: "Being worked on",
+  delivered: "Built",
+  verified: "Met",
+  deferred: "Kept for later",
   dropped: "Dropped",
 };
 export type RequirementHit = {
@@ -166,7 +177,7 @@ export function requirementSearch(projects: Project[], query: string, limit = 4)
       id: view.record.id,
       key: requirementKey(project, view),
       title: view.record.title,
-      text: statusWords[view.status],
+      text: statusSaid[view.status],
     });
     if (named) exact.push({ ...hit(named), exact: true });
     for (const view of requirements(project).values()) {

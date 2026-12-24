@@ -554,7 +554,7 @@ test("project page: in work lists agent, session and owner work with tasks, wait
   const asking = [{ id: "h3", name: "Tuner", itemId: measure, needsYou: true, text: "Needs you" }];
   const again = inWork(b.p, data.areas, ms(2), asking);
   expect(again.find((r) => r.item.id === tune)).toMatchObject({
-    text: "Needs you · Tuner",
+    text: "Tuner: Needs you",
     wait: true,
     who: "Builder",
   });
