@@ -565,7 +565,7 @@ export function SessionPane({
   openInbox,
   openSettings,
 }: PaneProps & { row: AgentRow; session: SessionRow; answer: Answer }) {
-  const { session, presence, harness } = from;
+  const { session, presence, harness, quietMs } = from;
   const [work] = row.works;
   return (
     <>
@@ -583,6 +583,7 @@ export function SessionPane({
       <Facts
         facts={[
           ["Session in", <bdi key="program">{harness}</bdi>],
+          !!session.model && ["Model", <bdi key="model">{session.model}</bdi>],
           !!session.machine && ["Computer", <bdi key="machine">{session.machine}</bdi>],
           projectFact(row.project),
           asksFact(from),
@@ -598,6 +599,7 @@ export function SessionPane({
       <p className="agents-none">
         Hub can't tell which agent this is. Hub can only read the session, so you answer it in its
         own window.
+        {quietMs !== null && ` ${harness} doesn't tell Hub when it waits for you.`}
       </p>
     </>
   );

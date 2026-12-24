@@ -132,7 +132,7 @@ const asksFirst =
 /** What is set up for agents, each a page of its own (B131), by its name. */
 export const agentViews = {
   access: "Agent access",
-  sessions: "Claude Code and Codex sessions",
+  sessions: "Agent sessions",
   sources: "Where sessions come from",
   running: "Running work with agents",
 } as const;

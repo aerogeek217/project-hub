@@ -1,9 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import {
+  type AntigravityState,
   defaultHarnessPort,
   type HarnessRequest,
   type HarnessSession,
+  type HarnessSource,
   type HarnessState,
   harnessCapabilities,
   harnessOn,
@@ -29,8 +31,10 @@ import {
   sessionViews,
 } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
+import { antigravitySourceId } from "../../packages/core/localSessions";
 import { takenIn } from "../../packages/core/tiers";
 import { workspace } from "../../packages/core/work";
+import { copyText } from "./copy";
 import { Help } from "./Help";
 import { onReturn } from "./keepUp";
 
@@ -166,6 +170,7 @@ const sourceWords: Record<string, string> = {
   ok: "Works",
   "not found": "Not found",
   unreadable: "Can't be read",
+  "not heard": "Nothing yet",
 };
 const reportWords = { yes: "Yes", no: "No", partly: "Partly", unknown: "Not reported" } as const;
 const ruleWords: Record<SessionLink["by"], string> = {
@@ -277,12 +282,21 @@ export function SessionsView({
   const groups = useMemo(() => groupRows(rows, by, titles), [rows, by, titles]);
   if (!state)
     return <p role="status">{error ? "Hub can't read the sessions at the moment." : "Loading…"}</p>;
-  if (!state.local.enabled && (!state.enabled || state.state !== "ok"))
+  if (
+    !state.local.enabled &&
+    !state.antigravity?.enabled &&
+    (!state.enabled || state.state !== "ok")
+  )
     return (
       <section className="sessions-view" aria-label="Sessions">
         {!state.local.decided && <LocalNotice />}
         {(state.local.decided || state.enabled) && (
           <p className={`harness-state ${state.state}`}>{describe[state.state](state.port)}</p>
+        )}
+        {state.antigravity && (
+          <p className="note">
+            To see sessions in Antigravity too, turn them on where sessions come from.
+          </p>
         )}
         <button type="button" className="soft" onClick={openSources}>
           Choose where sessions come from
@@ -473,7 +487,7 @@ function Answering({ answering }: { answering: NonNullable<HarnessState["answeri
           Once you've installed Hub's plugin, what Claude Code asks you to allow also comes to your
           Inbox. You can answer here or in Claude Code, and the first answer counts. Before Hub
           allows a command, it shows you the command in a separate window. A request waits for nine
-          minutes at most. This doesn't work for Codex.
+          minutes at most. This doesn't work for Codex or Antigravity.
         </Help>
       </h3>
       <label className="check">
@@ -516,6 +530,99 @@ function Answering({ answering }: { answering: NonNullable<HarnessState["answeri
 }
 
 /**
+ * Antigravity's sessions (ADR 0073). It keeps no list that Hub may read, so the owner adds a hook of
+ * Hub's to its settings. Hub shows the text and never writes it there.
+ */
+function Antigravity({
+  antigravity: { enabled, file, hooks },
+  source,
+}: {
+  antigravity: AntigravityState;
+  source: HarnessSource | undefined;
+}) {
+  const { message, busy, send } = useSend();
+  const [copied, setCopied] = useState("");
+  return (
+    <section className="answering" aria-label="Antigravity">
+      <h3>
+        Antigravity{" "}
+        <Help label="About Antigravity's sessions">
+          Antigravity tells Hub when a session starts, goes on and stops, once you've added a few
+          lines to its settings. For a day Hub keeps the conversation's ID, the folder, the model
+          and the times, and nothing that you or Antigravity write.
+        </Help>
+      </h3>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={enabled}
+          disabled={busy}
+          onChange={(e) => {
+            setCopied("");
+            void send(
+              { type: "antigravity", enabled: e.target.checked },
+              e.target.checked
+                ? "Now add the lines below to Antigravity's settings."
+                : "Hub has forgotten Antigravity's sessions and hears of no more.",
+            );
+          }}
+        />
+        Show sessions from Antigravity
+      </label>
+      {enabled && (
+        <>
+          {source && (
+            <p className="source-line">
+              <span className={`tile-status${source.state === "ok" ? "" : " wait"}`}>
+                {sourceWords[source.state] ?? source.state}
+              </span>{" "}
+              <small>{source.detail}</small>
+            </p>
+          )}
+          <p className="note">
+            Do this once. Add these lines to <code>{file}</code>, then restart Antigravity. If there
+            is no such file, make one. If it has other hooks, keep them and add only the project-hub
+            part. Hub never changes that file itself.
+          </p>
+          <figure className="commands" aria-label="Lines for Antigravity's settings">
+            <pre>{hooks}</pre>
+          </figure>
+          <div className="row">
+            <button
+              type="button"
+              className="soft"
+              onClick={() =>
+                setCopied(
+                  copyText(hooks)
+                    ? "The lines are copied. There's nothing secret in them."
+                    : "Hub couldn't copy the lines. Select them and copy them yourself.",
+                )
+              }
+            >
+              Copy the lines
+            </button>
+          </div>
+          <p className="note">
+            Hub can't see a session's title in Antigravity, or when it waits for you.
+          </p>
+          <p className="note">
+            These steps follow Google's documentation. Nobody has tried them in Antigravity itself
+            yet.
+          </p>
+          <details>
+            <summary>Remove it from Antigravity</summary>
+            <p className="note">
+              Untick the box above, and take the project-hub part out of that file again.
+            </p>
+          </details>
+        </>
+      )}
+      <div role="status">{copied || message}</div>
+    </section>
+  );
+}
+
+/**
  * The one-time notice for the built-in reader (ADR 0035): names the folders
  * before Hub reads them. Either answer is saved on this computer.
  */
@@ -534,6 +641,7 @@ function LocalNotice() {
       <div className="row">
         <button
           type="button"
+          className="primary"
           disabled={busy}
           onClick={() =>
             void send(
@@ -612,7 +720,7 @@ export function SourcesView({ projects }: { projects: Project[] }) {
       {state.local.enabled && (
         <ul className="local-sources" aria-label="This computer">
           {state.sources
-            .filter((s) => s.local)
+            .filter((s) => s.local && s.id !== antigravitySourceId)
             .map((s) => (
               <li key={s.id}>
                 <b>{s.label}</b>
@@ -625,6 +733,12 @@ export function SourcesView({ projects }: { projects: Project[] }) {
         </ul>
       )}
       {state.answering && <Answering answering={state.answering} />}
+      {state.antigravity && (
+        <Antigravity
+          antigravity={state.antigravity}
+          source={state.sources.find((s) => s.local && s.id === antigravitySourceId)}
+        />
+      )}
       <h3>
         Agent Lookout{" "}
         <Help label="About Agent Lookout">
@@ -873,6 +987,12 @@ export function SessionDetails({
       <dl>
         <dt>Program</dt>
         <dd>{harness}</dd>
+        {s.model && (
+          <>
+            <dt>Model</dt>
+            <dd>{s.model}</dd>
+          </>
+        )}
         <dt>Computer</dt>
         <dd>{s.machine ?? "This computer"}</dd>
         {s.cwd && (

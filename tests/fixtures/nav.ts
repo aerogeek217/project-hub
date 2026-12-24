@@ -186,7 +186,7 @@ export async function command(page: Page, name: string) {
 /** Opens one of the pages about agents from Settings. */
 export async function agentsPage(
   page: Page,
-  name: "Agent access" | "Claude Code and Codex sessions" | "Where sessions come from",
+  name: "Agent access" | "Agent sessions" | "Where sessions come from",
 ) {
   await settingsButton(page).click();
   await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name }).click();

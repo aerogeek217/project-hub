@@ -2334,9 +2334,9 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
     { prefs: defaults(), projects },
   );
   await page.goto("/");
-  await agentsPage(page, "Claude Code and Codex sessions");
+  await agentsPage(page, "Agent sessions");
   const d = view(page);
-  await expect(d).toHaveAccessibleName("Claude Code and Codex sessions");
+  await expect(d).toHaveAccessibleName("Agent sessions");
   // B40: a one-time notice names the folders before Hub reads this computer.
   const notice = d.getByRole("region", { name: "Read sessions on this computer" });
   await expect(notice).toContainText("/home/owner/.claude");
@@ -2388,7 +2388,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
 
   // B31 Sessions: Needs you, then quiet sources labelled as unable to report waits, then the table.
   await d.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(d).toHaveAccessibleName("Claude Code and Codex sessions");
+  await expect(d).toHaveAccessibleName("Agent sessions");
   const board = d.getByRole("region", { name: "Sessions" });
   const waits = board.getByRole("region", { name: /Waiting for you/ });
   await expect(waits).toContainText("Sweep agent");
@@ -2439,7 +2439,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await details.getByRole("button", { name: "Open project" }).click();
   await expect(view(page)).toHaveAccessibleName("Tuner idea");
   await view(page).locator(".crumbs").getByRole("button", { name: "Back" }).click();
-  await expect(d).toHaveAccessibleName("Claude Code and Codex sessions");
+  await expect(d).toHaveAccessibleName("Agent sessions");
   // Back on the Inbox, the session that needs you is a row, counted in the menu, that leads to Sessions.
   await page.keyboard.press("Escape");
   await openRow(page, "Sweep agent");
