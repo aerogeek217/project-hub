@@ -1,6 +1,6 @@
 # 0071 · A question is answered before the work is approved
 
-Accepted for B144, with W26.
+Accepted for B144 and B149, with W26.
 
 **Problem.** An issue had a question for the owner, and on 24 December 2026 they didn't notice it before they answered. A question sent with `decide` is a row of its own in the Inbox, apart from the check of the same work. Many never get that far: agents end a review with "Should it show on phones too?", as one sentence among others, and an approval says nothing about it.
 
@@ -11,6 +11,8 @@ Accepted for B144, with W26.
 - **The owner can say that one needs no answer.** The rules will take some for a question that isn't, so one tick has to be enough.
 - **The answer is part of the approval's note,** which has been stored all along, and no new record. Agents read it in `queue` under `answered`, now also on finished work, for a week.
 - **Only the window holds back.** The desktop still takes an approval without an answer, since what a sentence means is no rule to refuse a write by.
+- **A button says what comes next** (B149): Approve and close, Approve and start work, Add to backlog. Approve and Accept stood beside each other, and the owner asked whether they were the same. Accept is gone from what the owner reads, and all the names are in `answerNames.ts`. The stored outcomes keep theirs.
+- **A question is dismissed with one press,** with Undo and without a note. Who wants to say more chooses Something else and writes their own answer, which is a decision like any other.
 - **The guide asks agents** to use `decide`, which gives the owner options to choose from.
 
 **Rejected.** Refusing a review whose text has a question: an agent that is refused leaves the question out, and the owner never hears of it. An AI service that finds questions: it costs money, needs a connection and sends text away. A warning beside a working Approve: that is what was missed.

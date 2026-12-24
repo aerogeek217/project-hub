@@ -759,7 +759,7 @@ test("an answer that fails says so, and says it elsewhere once the owner has lef
   d.down = 2;
   await button(pane(page), "Won't do").click();
   await expect(after(page)).not.toHaveText("");
-  await expect(after(page)).not.toContainText("Dropped");
+  await expect(after(page)).not.toContainText("won't be done");
   await expect(title(page)).toHaveText(/Hum at 50 Hz/);
   await expect(why(page)).toHaveValue("Not ours");
   expect(d.item(hum).suggestion).toBe("open");
@@ -829,7 +829,7 @@ test("a proposed requirement is read and answered on the Inbox like the rest (B6
   ]);
   await expect(title(page)).toHaveText("Play without a hum");
   await expect(pane(page)).toContainText("Three reports are about it.");
-  await button(pane(page), "Add to backlog").click();
+  await button(pane(page), "Approve the requirement").click();
   // What came of it is said in the same place as for the reports, and the next one opens.
   await expect(after(page).getByRole("status")).toContainText("SY-R1 is approved.");
   await expect(title(page)).toHaveText("Hum at 50 Hz");
@@ -1309,7 +1309,7 @@ for (const width of [1280, 360])
     await expect(button(fold, "Put back: Hum at 50 Hz")).toBeHidden();
     await fold.locator("summary").click();
     await expect(fold.getByRole("listitem")).toHaveText([
-      /Pop at night.*Coordinator decided not to do this after it was accepted.*Bring back/s,
+      /Pop at night.*Coordinator decided not to do this after it was planned.*Bring back/s,
       /It buzzes.*reported by you.*Coordinator merged this into SY-1.*It is the same coil.*Put back/s,
       /Hum at 50 Hz.*reported by Scout.*Coordinator decided not to do this.*I can't hear it.*Put back/s,
     ]);
