@@ -358,14 +358,15 @@ test("a reply to the owner stands out from what agents say to each other (PH-15)
   await goTo(page, "Messages");
   await showWhose(page, "Everything");
   await topicRow(page, /Which map/).click();
-  await expect(topicRow(page, /Which plug/)).toContainText("Replied to you");
+  // The quote says it, and nothing says it again.
+  await expect(topicRow(page, /Which plug/)).toContainText("App to you: It is wired");
   await expect(topicRow(page, /Which plug/)).toContainText("1 new for you.");
-  await expect(topicRow(page, /Which map/)).not.toContainText("Replied to you");
+  await expect(topicRow(page, /Which map/)).not.toContainText("to you");
   // Nothing waits for them: it isn't in the Inbox, nor in the color of what is.
   await expect(topicRow(page, /Which plug/).locator("[data-tone=wait]")).toHaveCount(0);
   await expect(entry(page, "Inbox")).toHaveAccessibleName("Inbox");
   await topicRow(page, /Which plug/).click();
-  await expect(topicRow(page, /Which plug/)).not.toContainText("Replied to you", soon);
+  await expect(topicRow(page, /Which plug/)).not.toContainText("to you", soon);
   hub.close();
 });
 
