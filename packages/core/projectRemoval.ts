@@ -47,7 +47,7 @@ export function removalWords(p: Pick<Project, "title" | "locations">, l: Leaves)
   return {
     ask: `Remove ${titled(p)} from Hub?`,
     what: `You won't see its issues, requirements and messages any more, and neither will agents. ${files}`,
-    back: "Nothing is erased. You can put it back any time: open Projects, then More, then Removed projects.",
+    back: "Nothing is erased. You can put it back any time: open Projects, press the three dots and choose Removed projects.",
     agents,
   };
 }

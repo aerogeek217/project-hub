@@ -21,7 +21,7 @@ export function hadFolder(holders: readonly Holder[]) {
   const [one = "", ...more] = had;
   if (!one) return undefined;
   const [have, back] = more.length ? ["they have", "one of them"] : ["it has", one];
-  return `You removed ${listed(had)} from Hub, and ${have} this folder. This adds a new project. To get ${back} back instead, open Projects, then More, then Removed projects.`;
+  return `You removed ${listed(had)} from Hub, and ${have} this folder. This adds a new project. To get ${back} back instead, open Projects, press the three dots and choose Removed projects.`;
 }
 /**
  * Whether the folder can be the new project's: `held` when a project in Hub has it, and `removed`

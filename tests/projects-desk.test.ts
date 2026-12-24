@@ -303,7 +303,7 @@ test("the search finds a removed project's folder, and asks before it makes a se
         { ...had, title: "B" },
       ]),
     ).toBe(
-      "You removed “A” and “B” from Hub, and they have this folder. This adds a new project. To get one of them back instead, open Projects, then More, then Removed projects.",
+      "You removed “A” and “B” from Hub, and they have this folder. This adds a new project. To get one of them back instead, open Projects, press the three dots and choose Removed projects.",
     );
   } finally {
     b.end();

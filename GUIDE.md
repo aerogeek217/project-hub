@@ -7,7 +7,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 | Find my way around, or find something | [Finding your way](#finding-your-way) |
 | Answer a question, check finished work, approve something | [When something needs you](#when-something-needs-you) |
 | Decide how much agents may finish without me | [How much you check](#how-much-you-check) |
-| See how your projects stand, and what is known of one | [Projects](#projects) |
+| See how your projects stand, add one, or take one out of Hub | [Projects](#projects) |
 | Find an issue, or set what agents take next | [Finding an issue](#finding-an-issue) |
 | See what my projects are heading for | [The big picture](#the-big-picture) |
 | Report a bug, add an idea, sort what agents report | [Bugs and ideas](#bugs-and-ideas), [New bugs and ideas](#new-bugs-and-ideas), [Ideas](#ideas) |
@@ -111,7 +111,7 @@ For one piece of work alone, choose it when you start a [work session](#work-ses
 - **You see your active projects first,** and among them those where something waits for you. Choose another status or another order at the top. A line below that says what isn't shown, and whether something there waits for you.
 - **Search** looks in everything you wrote about a project. Press **/** to start. **Filter** has your categories, tags and priorities.
 - **When Hub can't find a folder,** a line at the top says how many projects that is, and shows only those if you like.
-- **New project** needs only a name.
+- **New project** needs only a name. **Start from a folder on this computer** opens a window where you choose the project's folder. Hub fills in the name and often a category, and links the folder when you press **Create project**. It only reads the folder. If you have a project with that folder already, Hub tells you which. For a whole folder full of projects, use [Find projects on this computer](#find-projects-on-this-computer).
 - **Several at once.** Choose **Change several projects** under **"…"**, tick them, choose a change and press **Change 3 projects**, or however many there are. Hub names any project it couldn't save.
 - **Ideas without a project** stand below the cards.
 
@@ -119,6 +119,12 @@ For one piece of work alone, choose it when you start a [work session](#work-ses
 
 - **Agents' own issues are hidden.** Agents split work into small steps, and Hub shows you only a count, such as "Agents' own issues: 2 of 5 done, 1 blocked". Tick **Show agents' own issues** to see them. It counts for the whole app, and is off again when Hub starts.
 - **You can use Markdown** in descriptions, notes, documents and what you write about a project. Links show their address and never open, and images show as `[image]`.
+
+**To remove a project,** open its **Details**, choose **Remove from Hub…** at the very end, and confirm. You won't see the project any more, and neither will agents. An agent that had access to this project alone loses it.
+
+- **Your files stay where they are,** and Hub erases nothing. The project stays in Hub's own file and in your backups, so removing one isn't a way to get rid of something private.
+- **To put it back,** press **Undo** in the bar right after, or later open **Projects**, press **"…"** and choose **Removed projects**. Everything is as you left it, but agents need new access to it.
+- **If you choose its folder for a new project,** Hub asks whether you'd rather have the old one back.
 
 **Projects to come back to,** under More, lists projects by when you should look at them again: overdue, due today, quiet for 30 days, then later dates. **Ask me again in 7 days** moves the date on.
 
@@ -449,7 +455,7 @@ Choose **Find projects on this computer** in the search or in Settings and pick 
 | **Undo** | Takes back the last correction |
 
 - You can review up to 500 new projects at once. Then scan again for more. A result is good for thirty minutes. If a scan stops at a limit, choose a smaller folder.
-- **Show what's in Hub already** also shows projects you already have.
+- **Show what's in Hub already** also shows projects you already have. The folder of a project you've removed counts as new, and Hub tells you before it adds one again.
 - To import one with a cover, choose its title, tick **Include this project** and pick a picture.
 
 **Watched folders,** under Settings, are scanned by themselves while Hub is open. Set how often (1 to 1,440 minutes), names to leave out, pause one or remove it. **Look at them** on Projects opens what was found, and **Look through it now** looks at once. A correction there can be kept with **••• → Remember this**, and **Forget what Hub remembers here** takes those back.
@@ -525,7 +531,7 @@ node dist/service.cjs "$HOME/HubRecovered/catalog.sqlite"
 node dist/recovery.cjs export "$HOME/HubRecovered" "$HOME/HubExport"
 ```
 
-To restore an older backup, leave out the second line and use the backup's folder, one with a manifest.json in it, as `$snapshotDir`. Stop at any error. The export is for reading: projects.md has a summary, projects.json all history and planning.json your ideas. It is private, and has no pictures.
+To restore an older backup, leave out the second line and use the backup's folder, one with a manifest.json in it, as `$snapshotDir`. Stop at any error. The export is for reading: projects.md has a summary, projects.json all history, planning.json your ideas, and removed.json says which projects you've removed from Hub, since those are in it too. It is private, and has no pictures.
 
 **To use the restored catalog:**
 

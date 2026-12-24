@@ -34,6 +34,7 @@ import { list } from "../packages/core";
 import { generate } from "../packages/core/inference";
 import { conversation, stillTo } from "../packages/core/planning";
 import { callOwner } from "../packages/platform/channel";
+import { inspectLocation } from "../packages/platform/locations";
 import { shortcutSession } from "../packages/platform/shortcuts";
 import { type RemovedHub, removedHub, uuid, word } from "./fixtures/removed";
 
@@ -408,6 +409,23 @@ test("context pages, docs and pictures of a removed project are out of reach, an
     });
     await late.sweep();
     expect(existsSync(join(folder, "syn-1-old.png"))).toBe(true);
+    // Nor is anything deleted or written where a removed project's own folder is.
+    const own = join(h.dir, "_hub", "RAD");
+    mkdirSync(own);
+    writeFileSync(join(own, "rad-1-old.png"), "made up");
+    h.store.putBack(h.synth);
+    const at = h.store.get(h.synth)?.revision ?? 0;
+    const location = await inspectLocation(own, "folder");
+    h.store.setLocation(
+      { action: "attach", kind: "folder", projectId: h.synth, expectedRevision: at },
+      location,
+    );
+    h.store.remove(h.synth);
+    expect((await late.sweep())?.state).toBe("inside-project");
+    expect(existsSync(join(own, "rad-1-old.png"))).toBe(true);
+    const got = await late.place(h.radio, () => {});
+    expect(JSON.stringify(got)).toContain("linked to a project");
+    expect(JSON.stringify(got)).not.toContain(word);
     late.stop();
   });
 });
