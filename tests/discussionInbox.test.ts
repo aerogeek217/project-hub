@@ -137,7 +137,8 @@ test("an agent with an empty queue finds a question to its name, and the reply r
       to: { kind: "Agent", name: "App" },
       replyTo: { number: 1 },
       body: "In knots.",
-      ...{ count: 1, unread: 1 },
+      // The one it is about is here, so nothing else is left to read.
+      ...{ count: 1, unread: 0 },
     },
   ]);
   resolve("App/two", id, { answer });
@@ -619,10 +620,10 @@ test("the feed has one short row for each discussion, and gives a text once (B14
   const [had] = rows("App/two");
   expect(had).toMatchObject({ event: `reply@${last}`, count: 31, unread: 30, given: iso(1) });
   for (const field of ["body", "cut", "length", "replyTo"]) expect(had).not.toHaveProperty(field);
-  // Another one brings its own text, and nothing older.
+  // Another one brings its own text, and nothing older. Whole, it isn't left to read.
   at(2);
   reply("Nav/a", id, "Or meters");
-  expect(rows()[1]).toMatchObject({ body: "Or meters", count: 32 });
+  expect(rows()[1]).toMatchObject({ body: "Or meters", count: 32, unread: 30 });
   // What they are told to deal with is the last of the news, and that goes for all before it.
   const { event } = rows()[1];
   expect(deal("App/one", id, event)).toMatchObject({ ok: true });
@@ -656,10 +657,52 @@ test("the feed has one short row for each discussion, and gives a text once (B14
   b.store.close();
 });
 
+test("what an agent was never given stays in its feed, and what turns a discussion leads (B148)", async () => {
+  const b = await bench();
+  const { start, reply, feed, read, resolve, write } = talk(b);
+  const rows = (who = "App/one", payload: object = { mine: true }) =>
+    feed(who, payload).discussions;
+  const id = start("App/one");
+  const stop = reply("Systems/a", id, "Don't merge before I've checked the pins.");
+  reply("Nav/a", id, "Nice question!");
+  expect(rows()).toMatchObject([{ body: "Nice question!", count: 2, unread: 1 }]);
+  at(1);
+  // It says something of its own, which answers neither. The one it never got comes now.
+  reply("App/one", id, "I'll look at the panel meanwhile.");
+  expect(rows()).toMatchObject([{ event: `reply@${stop}`, count: 1, unread: 0 }]);
+  // How it was settled comes before what somebody said to that.
+  at(2);
+  const long = `${"Because of the pins. ".repeat(80)}But never above 40 knots.`;
+  resolve("Systems/a", id, { rationale: long });
+  reply("Nav/a", id, "Thanks!");
+  const [settled] = rows();
+  expect(settled).toMatchObject({ kind: "outcome", count: 2, unread: 1, cut: true });
+  expect(settled.rationale).toHaveLength(300);
+  // Once they were given that, the thanks can follow.
+  expect(rows()).toMatchObject([{ body: "Thanks!", count: 2 }]);
+  // So does that it was reopened, with why, up to 1,500 characters.
+  at(3);
+  const { resolution } = read("Systems/a", { id }).discussion;
+  write("Systems/a", id, { type: "reopen", resolution: resolution.id, reason: long });
+  reply("Nav/a", id, "Oh");
+  const [again] = rows();
+  expect(again).toMatchObject({ kind: "reopened", count: 3, reopened: { cut: true } });
+  expect(again.reopened.reason).toHaveLength(1500);
+  // A coordinator still sees the question nobody answers once somebody chats in it.
+  const open = start("App/one", { subject: "Which map?" });
+  write("Lead/one", open, { type: "watch", how: "follow" });
+  const lead = () => rows("Lead/one", {}).filter((row: Reply) => row.discussion === open);
+  expect(lead()).toMatchObject([{ kind: "question", to: { name: "Systems" } }]);
+  at(4);
+  reply("Nav/a", open, "No idea");
+  expect(lead()).toMatchObject([{ kind: "question", count: 2, unread: 1 }]);
+  b.store.close();
+});
+
 test("what came of the owner's question waits in the Inbox once, until they have read it (B148)", async () => {
   const b = await bench();
   const { p } = b;
-  const { start, says, waits, reply, desk, resolve, feed } = talk(b);
+  const { start, says, waits, reply, desk, resolve, feed, write } = talk(b);
   const ask = (subject: string, more: object = {}) => {
     const { discussions } = says(null, { ...question, subject, ...more });
     return String(discussions.find(([one]) => (one as Reply)?.subject === subject)?.[0]?.id);
@@ -682,7 +725,7 @@ test("what came of the owner's question waits in the Inbox once, until they have
   expect(waits()).toHaveLength(1);
   // Reading something else in it takes nothing away.
   const read = (entries: string[]) =>
-    desk({ type: "seen", projectId: p, discussion: id, revision: 9, entries });
+    desk({ type: "seen", projectId: p, discussion: id, revision: 99, entries });
   read([answer]);
   expect(waits()).toHaveLength(1);
   const first = outcome();
@@ -693,9 +736,35 @@ test("what came of the owner's question waits in the Inbox once, until they have
   // Another answer in its place is news again.
   expect(resolve("Systems/a", id, { text: "In meters" }).ok).toBe(true);
   expect(waits()).toMatchObject([{ line: "In meters" }]);
-  expect(outcome()).not.toBe(first);
+  const second = outcome();
+  expect(second).not.toBe(first);
   // They have read it all by opening the topic to its end.
-  desk({ type: "seen", projectId: p, discussion: id, revision: 99 });
+  const readAll = () => desk({ type: "seen", projectId: p, discussion: id, revision: 99 });
+  readAll();
+  expect(waits()).toEqual([]);
+  // So is that the answer they had is taken back, until they have read why.
+  const reopen = (reason: string) => {
+    const { resolution } = b.ask(p, "Systems/a", "discussions", { id }).discussion;
+    write("Systems/a", id, { type: "reopen", resolution: resolution.id, reason });
+  };
+  at(3);
+  reopen("The map has\nneither");
+  expect(waits()).toMatchObject([
+    { event: `reopened@${second}`, discussion: id, line: "The map has neither", who: "Systems" },
+  ]);
+  // The row leads to the reopening itself. That they had read the answer says nothing of it.
+  expect(outcome()).not.toBe(second);
+  read([outcome()]);
+  expect(waits()).toEqual([]);
+  // Whoever has read on has read it, and a new answer takes its place.
+  resolve("Systems/a", id, { text: "In feet" });
+  readAll();
+  reopen("Not in flight");
+  expect(waits()).toHaveLength(1);
+  const feet = reply("Systems/a", id, "In feet, then", { answer: true });
+  expect(waits().map((w) => w.event)).toEqual([`answer@${feet}`]);
+  says(id, { type: "acknowledge", message: feet });
+  read([feet]);
   expect(waits()).toEqual([]);
 
   // Not what they muted, what they closed themselves, or what agents settle between them.
