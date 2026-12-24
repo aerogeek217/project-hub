@@ -444,8 +444,9 @@ const action = z.discriminatedUnion("type", [
       a.kind === "decide" ? !!a.decide && !a.for : !!a.for && !a.decide && !a.blocks && !a.images,
     ),
   /**
-   * The owner answers or dismisses a Decide; the owner or the named reviewer
-   * approves a Review, which passes the work on to the owner's Verify (B60).
+   * The owner answers or dismisses a Decide; the owner or the named reviewer, or
+   * another in its place while that isn't there (B89), approves a Review, which
+   * passes the work on to the owner's Verify (B60).
    * An answer writes the Decision document `decision` names.
    */
   z.strictObject({

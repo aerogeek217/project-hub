@@ -453,6 +453,56 @@ test("an epic in Review is one row, one that waits is none of yours yet, and a m
   await shot(page, "inbox-hand");
 });
 
+test("forty reviews by an agent that left wait under Can wait, each with its reason (B89)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.who({ Scout: true });
+  const reviewer = { kind: "Agent", name: "Flight" };
+  const old = Array.from({ length: 40 }, (_, n) => {
+    const id = d.issue(`Old fix ${n + 1}`);
+    d.edit(id, { reviewer }, -280 + n);
+    d.send(id, "Builder", -240 + n);
+    return id;
+  });
+  const fresh = d.issue("Show the total sooner");
+  d.edit(d.issue("Pay with one button"), { lane: "Now", dependencies: [fresh] }, -30);
+  d.send(fresh, "Builder", -20);
+  await open(page, d);
+  await expectNeedYou(page, 41);
+  // What came today and holds up work is on top, and not under what has waited for so long.
+  await expect(rows(page).first()).toContainText("Show the total sooner");
+  const list = view(page).locator(".ip-list");
+  await expect(list.getByText("Holding up work (1)")).toBeVisible();
+  await expect(list.getByText("Can wait (40)")).toBeVisible();
+  await expect(rows(page).filter({ hasText: "Flight isn't connected" })).toHaveCount(40);
+  await expect(view(page).getByText(/^Worth a look/)).toHaveCount(0);
+  const first = rows(page).filter({ hasText: /Old fix 1(?!\d)/ });
+  await first.click();
+  await expect(is(page)).toHaveText(
+    "Finished work from Builder to check. It comes to you because Flight isn't connected.",
+  );
+  await expect(next(page)).toHaveText(/^If you approve, SY-\d+ is done\.$/);
+  await shot(page, "inbox-forty");
+  await pane(page).getByRole("button", { name: "Approve", exact: true }).click();
+  await page.clock.runFor(10_000);
+  await expectNeedYou(page, 40);
+  expect(d.stage(old[0] ?? "")).toBe("Done");
+
+  // Once Flight is back it goes on with the rest, and none of them is counted.
+  await meanwhile(page, () => d.who({ Scout: true, Flight: true }));
+  await expectNeedYou(page, 1);
+  await view(page).getByText("Worth a look (39)").click();
+  await expect(rows(page).filter({ hasText: "Flight is checking this" })).toHaveCount(39);
+  // Where agents check each other's work, another has them while Flight is away.
+  await meanwhile(page, () => {
+    d.who({ Scout: true });
+    d.act({ type: "level", level: "delegated" }, 1);
+  });
+  await expectNeedYou(page, 1);
+  await expect(rows(page).filter({ hasText: "Waiting for a coordinator" })).toHaveCount(39);
+});
+
 test("once a session ends, the Inbox leads to what was finished and what waits (B138)", async ({
   page,
 }) => {

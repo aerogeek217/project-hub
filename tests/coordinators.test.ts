@@ -1053,9 +1053,10 @@ test("the owner accepts what waits for a coordinator by its request, over the wo
   const extra = { id: crypto.randomUUID(), title: "Tune it by ear" };
   for (const more of [{ followUps: [extra] }, { closes: [extra.id] }])
     expect(refusal(() => close(b, id, owner, { request, ...more })).reason).toBe("invalid");
-  // A second Review that waits goes with it. That one is the named agent's to answer.
+  // A second Review that waits goes with it. The owner may answer either, by the same rule (B89).
   const second = b.act({ type: "ask", id, kind: "review", for: "Third" } as WorkInput, lead);
-  expect(refusal(() => close(b, id, owner, { request: second })).reason).toBe("invalid");
+  const more = { request: second, followUps: [extra] };
+  expect(refusal(() => close(b, id, owner, more)).reason).toBe("invalid");
 
   // Drawn for a spot check, if it were an agent's.
   b.state.pick = true;

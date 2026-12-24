@@ -35,7 +35,7 @@ import {
   unstarted,
 } from "./assignments";
 import { blockedBy, landed } from "./blockers";
-import { asksFor, helperWords, helperWrong, lateWords, passesOn } from "./coordinators";
+import { asksFor, helperWords, helperWrong, lateWords, passesOn, standsIn } from "./coordinators";
 import { type Groomed, GroomRefused, groomed } from "./groom";
 import { imageFolders, imageKeys, imagesWrong, keptOf, namedByHub, picturesOn } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
@@ -1554,7 +1554,10 @@ function update(
   // that was. Until then its check can be settled past the claim of whoever did it (B63).
   const settles = a.type === "answer" || a.type === "return" || a.type === "close";
   if (me && settles && (a.request || !inside)) {
-    const late = lateWords(p, current, a.request, here.coordinator !== undefined);
+    // One that came in the place of an agent Hub hadn't heard from hears it as well (B89).
+    const other = about?.for?.kind === "Agent" && about.for.name !== agent;
+    const instead = other && here.level === "delegated" && !!judged?.there;
+    const late = lateWords(p, current, a.request, here.coordinator !== undefined || instead);
     if (late) throw refused("invalid", late);
   }
   /** An agent's answer to a Review it can't settle. The one it names is told why. */
@@ -1562,10 +1565,13 @@ function update(
     namesItsOwn(p, r, current, by) ? refused("forbidden", itsOwnWords) : new WorkError("forbidden");
   /** Whether it is the one agent the owner chose that writes, which waits for no other's review (B138). */
   const leads = !!me && me.closer === agent;
+  /** Whether it settles a Review in the place of an agent that Hub hasn't heard from for hours (B89). */
+  const instead = (r: Request, who = me) => !!who && standsIn(p, r, current, who, judged?.there);
+  const maySettle = (r: Request, who: Who) => mayReview(p, r, current, who) || instead(r, who);
   const coordinated =
     !!about &&
     about.on === current.id &&
-    (forCoordinator(about) || (leads && about.kind === "review"));
+    (forCoordinator(about) || (leads && about.kind === "review") || instead(about));
   /** Entries composed ahead of this write's own. */
   const before: WorkEvent[] = [];
   /** Entries that only end what waited on parts of this, which stay as they are (B65). */
@@ -1730,7 +1736,7 @@ function update(
       // the owner chose who that is, nobody else passes it on past that agent (B138).
       if (me?.closer !== undefined && forCoordinator(r) && !closesHere(me))
         throw refused("forbidden", closerWords.settle(me.closer));
-      if (me && !forCoordinator(r) && !mayReview(p, r, current, me)) throw notYours(r, me);
+      if (me && !forCoordinator(r) && !maySettle(r, me)) throw notYours(r, me);
       if (r.resolution) throw new WorkError("invalid");
       // A Review is approved only while it is open on work in Review (B60).
       if (r.kind === "review" && current.stage !== "Review")
@@ -1800,9 +1806,7 @@ function update(
       // From the agent that did the work this is no verdict on it. The check ends, and the
       // owner's opens in its place (B63).
       const over: Resolution | undefined =
-        me && !mayReview(p, r, current, me)
-          ? { id: r.id, outcome: "ended", why: "superseded" }
-          : undefined;
+        me && !maySettle(r, me) ? { id: r.id, outcome: "ended", why: "superseded" } : undefined;
       if (left.length)
         return [
           {
@@ -1921,7 +1925,7 @@ function update(
         // What waits for a coordinator, the one that did the work may take back as well. Any other
         // agent may send it back too, also where the owner chose who closes it (B138).
         const back = me && forCoordinator(r) && ownWork(p, current, me);
-        if (me && !forCoordinator(r) && !mayReview(p, r, current, me)) throw notYours(r, me);
+        if (me && !forCoordinator(r) && !maySettle(r, me)) throw notYours(r, me);
         if (r.resolution) throw new WorkError("invalid");
         plainText(a.note);
         if (r.kind === "verify") {
@@ -1989,7 +1993,7 @@ function update(
         // the check waits for any coordinator, and this one did the work (B63).
         const r = checkOn(a.request);
         const named = r.kind === "review" && !forCoordinator(r);
-        if (me && named && !mayReview(p, r, current, me)) throw notYours(r, me);
+        if (me && named && !maySettle(r, me)) throw notYours(r, me);
         if (me && (a.followUps?.length || a.closes?.length)) throw new WorkError("forbidden");
         if (r.resolution) throw new WorkError("invalid");
         plainText(a.note);
@@ -1999,15 +2003,10 @@ function update(
               ? { id: r.id, outcome: "approved" }
               : { id: r.id, outcome: "ended", why: "closed" },
           );
-        else if (
-          (forCoordinator(r) || (named && here.coordinator !== undefined)) &&
-          !a.followUps?.length &&
-          !a.closes?.length
-        )
+        else if (r.kind === "review" && !a.followUps?.length && !a.closes?.length)
           // The owner may come before any coordinator (B63), and before an agent that was asked to
-          // look first where they chose who closes it, since nobody else may once it is silent
-          // (B138). Follow-ups, and bugs closed with the work, come only with a check of their own,
-          // which lists them.
+          // look at it, since nobody else may be left once that is silent (B89, B138). Follow-ups,
+          // and bugs closed with the work, come only with a check of their own, which lists them.
           resolve.push({ id: r.id, outcome: "approved" });
         else {
           if (r.kind !== "verify") throw new WorkError("invalid");
@@ -2386,7 +2385,7 @@ function update(
     if (backTooOften(p, current.id, judged?.returns))
       throw refused("forbidden", returnsWords.owners(agentReturns(p, current.id).length));
     if (!closesItself) {
-      const waiting = checks.filter(
+      const open = checks.filter(
         (r) =>
           r.kind === "review" && !resolve.some((s) => s.id === r.id && s.outcome === "approved"),
       );
@@ -2403,16 +2402,18 @@ function update(
       if (takes && !may.ok) throw refused("forbidden", finishedWords(who));
       // Nothing about how to close it to an agent the owner didn't choose for that.
       if (!may.ok && !closesHere(who)) throw refused("forbidden", may.why);
-      // The one they chose needn't wait for another's review: naming one ends them all.
-      const [first] = closer === agent && about ? [] : waiting;
+      // The one they chose needn't wait for another's review: naming one ends them all. Nor does
+      // any that may close it wait for an agent Hub hasn't heard from for hours (B89).
+      const passes = (r: Request) => closer === agent || instead(r, who);
+      const waiting = about ? open.filter((r) => !passes(r)) : open;
+      const [first] = waiting;
       if (first) {
         // The agent the only open Review names closes by settling it, if it may close at all.
         // So does any that coordinates, when it waits for one (B63).
         const names = reviewersIn(waiting);
-        if (may.ok && closer === agent && names.length && !names.includes(agent))
+        if (may.ok && names.length && !names.includes(agent) && waiting.every(passes))
           throw refused("forbidden", theirReviewWords(names, first.id));
-        const yours =
-          waiting.length === 1 && (forCoordinator(first) || mayReview(p, first, current, who));
+        const yours = waiting.length === 1 && (forCoordinator(first) || maySettle(first, who));
         if (!yours && names.length) throw refused("forbidden", reviewsOpenWords(names));
         if (!may.ok) throw refused("forbidden", may.why);
         // One close settles one of them, so with a second it says which to settle first (B63).

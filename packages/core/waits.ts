@@ -61,6 +61,15 @@ export const namedOnly = (p: Project, { id, stage, reviewer }: Item) =>
   stage === "Review" && reviewer?.kind === "Agent" && !openOn(p, id).some(isCheck)
     ? reviewer.name
     : undefined;
+/**
+ * The agents that finished work waits for by name: those that were asked to check it, or the one it
+ * names while nobody was (`namedOnly`). None once the owner has a check of their own on it.
+ */
+export function namesOn(p: Project, item: Item): string[] {
+  const open = openOn(p, item).filter(isCheck);
+  if (open.some(({ kind }) => kind === "verify")) return [];
+  return open.length ? reviewersIn(open) : [namedOnly(p, item) ?? []].flat();
+}
 /** Since when each piece of work is in Review: when it was last sent there, or moved by hand. */
 export const reviewSince = perProject((p): ReadonlyMap<string, string> => {
   const sent = new Map<string, string>();
@@ -132,7 +141,7 @@ export function waitsWhere(
     // What it filed and nobody has worked on it can't close either.
     const own = ledItself(p, item, name) || filedAlone(p, item, who) !== undefined;
     const [other] = names;
-    if (own && other) return { kind: "silent", name: other };
+    if (other && (own || who.level !== "delegated")) return { kind: "silent", name: other };
     // Where the owner checks more, an agent may be first with something small, and no more.
     if (own || who.level !== "delegated" || ownersToClose(p, item) || withTheOwner(p, item, who))
       return { kind: "owner", name };

@@ -11,7 +11,7 @@ import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
-import { planOn, type Standard, toldOf, whoAt } from "./levels";
+import { levelOf, planOn, type Standard, toldOf, whoAt } from "./levels";
 import { barsOn, byPriority, plannedWork } from "./next";
 import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
@@ -372,7 +372,12 @@ export function queueFor(
       // Nor has work that was moved to Review by hand, which isn't with the owner either.
       const item = items.get(id);
       const free = item && (item.stage !== "Review" || namedOnly(p, item) !== undefined);
-      const of = asked ? (forCoordinator(asked) ? "any" : "mine") : free ? "any" : "owner";
+      // A Review that names another is this agent's only where the owner chose it, or in the place
+      // of one that Hub hasn't heard from, as any other's (B89).
+      const led = item && levelOf(p, item, items, standard).coordinator !== undefined;
+      const other = asked?.for?.kind === "Agent" && asked.for.name !== agent && !led;
+      const any = asked ? forCoordinator(asked) || other : free;
+      const of = any ? "any" : asked ? "mine" : "owner";
       toCheck.set(id, of);
     }
     // And what waits in triage for an agent with full access, whatever its stage says (B64).

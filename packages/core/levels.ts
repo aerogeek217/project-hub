@@ -93,7 +93,9 @@ export type Judged = {
   coordinator?: boolean;
   /**
    * Who with full access Hub has heard from in the last hours. Where the owner chose a coordinator,
-   * finished work waits for it only while it is one of them (B138). Left out it is nobody.
+   * finished work waits for it only while it is one of them (B138). Where they chose nobody, another
+   * agent may settle the review of one that isn't (B89), but not when this is left out. Else left
+   * out it is nobody.
    */
   there?: There | undefined;
   /**
@@ -935,7 +937,9 @@ export function levelSays(
   const first = open && !lead && item.stage !== "Review" ? reviewerOf(item) : undefined;
   const itself =
     first && ((claimed && item.worker?.name === first) || reviewsItself(p, item, first, who));
-  if (first && first !== agent && !itself) return reviewerWords(first);
+  // Nor does it wait for one that isn't there, where any other may settle that review (B89).
+  const gone = first && level === "delegated" && there && !heard(there, first);
+  if (first && first !== agent && !itself && !gone) return reviewerWords(first);
   if (claimed) return claimedWords(item.worker);
   if (level === "delegated") return lead ? asked(ledWords.yours) : agentWords.delegated;
   const small = who.shared ? agentWords.smallNote : agentWords.small;

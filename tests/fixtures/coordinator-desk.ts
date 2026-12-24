@@ -41,6 +41,10 @@ export class CoordinatorDesk extends LevelsDesk {
     if (!item) throw Error("Nothing goes by that");
     this.act({ type: "edit", id, fields: { ...fieldsOf(item), ...more } }, minutes, agent);
   }
+  /** How far some work is. */
+  stage(id: string) {
+    return workspace(this.p).items.get(id)?.stage;
+  }
   /** Planner checks what an agent sent some minutes before, and finishes it. */
   finish(id: string, agent: string, minutes: number) {
     const request = this.send(id, agent, minutes);

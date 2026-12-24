@@ -380,13 +380,14 @@ test("others' work that names a silent agent is the coordinator's, and the owner
   // Before Hub has said who is there, nobody is called silent.
   b.state.there = undefined;
   expect(on(b, id)).toEqual({ kind: "reviewer", name: "Third" });
-  // On hold it waits for nobody, and with nobody chosen there is nothing to say.
+  // On hold it waits for nobody, and with nobody chosen it is the owner's for the one it names (B89).
   b.state.there = [];
   b.act({ type: "hold", id, reason: "Not yet" });
   expect(needs(b)).toEqual([]);
   b.act({ type: "unhold", id });
   b.act(choose(null, "delegated"));
-  expect(on(b, id)).toBeUndefined();
+  expect(now()).toEqual({ kind: "silent", name: "Third" });
+  expect(now("Third")).toBeUndefined();
 });
 
 test("work that is sent while nobody is there to look at it first goes to the owner at once", () => {
