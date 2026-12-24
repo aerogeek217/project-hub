@@ -519,7 +519,7 @@ Where any part of a project is Delegated, an agent's close of one of the owner's
 
 - **Two grants of one agent count as two agents,** and in Delegated two of its sessions do too. A session is a name the connector gives and no credential (ADR 0043), and it can be new after every restart. In Delegated that gets round the only check there is on most work.
 - **An agent's part can go unseen.** A release with a note, a comment and steps under the work don't count as work on it. An agent that did the only subtask may close the issue above when another agent sent that.
-- **A chosen coordinator goes by its name,** so every access the owner gives that name is that agent. It can do part of some work, hand it on with a note, and close it once another agent has sent it to review.
+- **A chosen coordinator goes by its name,** so every access the owner gives that name is that agent. It can do part of some work, hand it on with a note, and close it once another agent has sent it to review. All of this holds for agents that use the access they were given. A program that runs as the same user can read another's grant file and act in its name.
 - **`doneBy` is a word on trust,** and so are a closing note and a missing concern. Hub checks that there is a note, not that it is true. The owner decided to trust the coordinator.
 - **Four in five closes in Delegated are never looked at,** unless the owner opens them. Ten in a row go by unpicked about one time in nine. Pictures go 7 days after a spot check leaves the list, seen or not.
 - An agent can leave picked work reopened, file the same thing anew and have that closed with a new draw. Filed as an epic or a milestone it closes with no draw and no note. The reopened work stays in the owner's list.
@@ -527,7 +527,7 @@ Where any part of a project is Delegated, an agent's close of one of the owner's
 - **A default of Delegated reaches every project without a level of its own,** new ones included.
 - **An agent that works without telling Hub isn't seen.** Hub refuses the claim, the step or the close, not the typing. It can't tell that work began before the go-ahead or does more than the plan says. What is delivered still comes to the owner's check.
 - **Work can drift from its plan.** An agent can reword work once it is started, add steps under it, or assign it with an objective of its own words. None of that ends the go-ahead. The history and the item show it, and the check at the end is what catches it.
-- Finished work can wait up to a day for a coordinator before the owner sees a sign of it. A remembered app counts as connected while Hub is open, whether or not it is running. Work that names an agent as reviewer waits with no such sign, under Agent reviews. When it was moved to Review by hand, that agent's `queue` doesn't show it either (B89).
+- Finished work can wait up to a day for a coordinator before the owner sees a sign of it, or four hours for the one they chose. A remembered app counts as connected while Hub is open, whether or not it is running. Work that names an agent as reviewer waits with no such sign, under Agent reviews. When it was moved to Review by hand, that agent's `queue` doesn't show it either (B89).
 - A build from before B63 would skip a level and check less than the owner asked, so it can't open the catalog (schema 34).
 
 ### Triage

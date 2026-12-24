@@ -30,4 +30,4 @@ Accepted for B138 (W25), with H36 and W03. Builds on ADR 0043, 0044, 0051 and 00
 - Changing the work of a session while it runs. What agents were told would no longer hold, and the end would mean something else for each issue.
 - A length that is filled in, for the reason in ADR 0061.
 
-**What can still go wrong** is in SECURITY, under What can still go wrong at any level. The most important: two agents that the owner gives the same name are one agent to Hub, and a program that runs as the same user can read another's key.
+**What can still go wrong** is in SECURITY, under What can still go wrong at any level. The most important: two agents that the owner gives the same name are one agent to Hub, and a program that runs as the same user can read the access of another and act in its name.

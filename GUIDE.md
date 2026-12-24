@@ -83,6 +83,10 @@ A button at the top of a project's Details says how much you check there, such a
 
 **A coordinator** is any agent with full access that didn't do the work itself. You don't have to choose one, and it finds the work by itself. But Hub can't start an agent, so ask it to look. In Delegated the work reads **Waiting for a coordinator** until one comes, and isn't counted. You can answer it yourself under **Worth a look** in the Inbox, with **Approve** or **Send back…**.
 
+- **If no agent with full access is connected,** finished work comes to you. An app that stays connected counts as connected while Hub is open, even if it isn't running.
+- **A line on its row** says when work has waited for more than a day, when no agent can check it any more, when it is yours to check by now, or when it is on hold.
+- **What a coordinator closed** is in the Overview of **Agents** under **Closed without your check**, with what Hub picked for you first. When it says that a helper did the work, Hub shows that as its word.
+
 **To let only one agent finish work,** choose its name under **Coordinator** in the same window, for this project or in Settings for all of them. The names are those with full access under **Settings → Agent access**, so give your coordinator one of its own.
 
 - Only that agent or you can then finish what others did. The others can still send work back. The work reads **Waiting for Planner**, if that's its name.
@@ -91,10 +95,6 @@ A button at the top of a project's Details says how much you check there, such a
 - Agents still finish their own steps, and a bug you filed by sending work back is finished once an agent says it's fixed.
 
 For one piece of work alone, choose it when you start a [work session](#work-sessions).
-
-- **If no agent with full access is connected,** finished work comes to you. An app that stays connected counts as connected while Hub is open, even if it isn't running.
-- **A line on its row** says when work has waited for more than a day, when no agent can check it any more, when it is yours to check by now, or when it is on hold.
-- **What a coordinator closed** is in the Overview of **Agents** under **Closed without your check**, with what Hub picked for you first. When it says that a helper did the work, Hub shows that as its word.
 
 **Always yours, at every level:** agents' questions, work they report a problem with, the last issue of a user requirement, changes to your requirements, actions that need your approval, and what you marked **I check this myself**.
 
