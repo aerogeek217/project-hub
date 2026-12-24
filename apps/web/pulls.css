@@ -24,7 +24,7 @@
 .pulls dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin-top:4px;font-size:12.5px}
 .pulls dl[hidden]{display:none}
 .pulls dt{color:#63716d}
-.pulls code{font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;user-select:all}
+.pulls code{font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;user-select:text}
 /* In a project's Git and GitHub: on or off, private repositories and the keys. */
 .pull-settings{margin-top:18px;padding:16px 0 0;border-top:1px solid #eef1ee}
 .pull-settings :is(h3,h4){margin:0;outline:none;color:#17221f}

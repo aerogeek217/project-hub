@@ -56,7 +56,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **A question** shows the options, which one the agent suggests, and what happens if you don't answer. If the agent can't go on without you, the issue reads **Waiting for your answer**. Your answer is saved as a decision in the project's Docs, and the agent sees it.
 
-**A check** tells you what changed, how to test it, what you should see and where to get it.
+**A check** tells you what changed, how to test it, what you should see and where to get it. If that is a web page, a PDF or a picture on this computer, **Open** opens it. For any file you can also copy its path or see it in its folder.
 
 - **Approve** closes the work. **Approve with follow-ups…** also adds new issues, one per line.
 - **Send back…** asks what went wrong, sends the work back and files a bug under it. The next check lists those bugs.

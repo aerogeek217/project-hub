@@ -28,6 +28,7 @@ import {
   type PictureResult,
   pictureResult,
 } from "../../packages/contracts/pictures";
+import { type PlaceRequest, placeResult } from "../../packages/contracts/places";
 import {
   type Action,
   type PlanningEntry,
@@ -298,6 +299,10 @@ export async function readPulls(input: PullsRequest): Promise<PullsResult> {
   if (demo) return demoPulls(input, Date.now());
   return pullsResult.parse(await window.portfolio?.pulls?.(input));
 }
+/** Opens a file an agent named, or shows it in its folder (B140). Desktop only. */
+export const canOpen = () => !demo && !!window.portfolio?.place;
+export const openPlace = async (input: PlaceRequest) =>
+  placeResult.parse(await window.portfolio?.place?.(input));
 /** The owner's GitHub keys: which are saved, never a key. Desktop only. */
 export const githubKeys = async (input: GithubKeysRequest) =>
   githubKeysResult.parse(await window.portfolio?.githubKeys?.(input));

@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
+import { grow } from "./fixtures/grow";
 import { moreAbout, openRow, pane, rows, title as titleOf } from "./fixtures/inbox";
 import {
   fold,
@@ -283,6 +284,25 @@ test("the owner says they have checked a requirement themselves, and that it is 
       requirements: [expect.objectContaining({ id: day, met: true })],
     },
   ]);
+});
+
+test("a scroll in the moment the answer in a project's Details grows isn't taken back (B62, W21)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.underWay();
+  await open(page, d);
+  await page.setViewportSize({ width: 1280, height: 620 });
+  await chip(page, "SY-R4").click();
+  const asked = panel(page, "SY-R4");
+  await press(asked, "I've checked it");
+  await asked.getByRole("checkbox", { name: "Not met: Eight hours of play" }).check();
+  await asked.getByLabel("What went wrong (optional)").focus();
+  await page.clock.runFor(500);
+  const left = await grow(page, null, false);
+  expect(left.asked).toBe(1);
+  expect(left.is).toBeGreaterThan(left.was);
+  expect(await grow(page, null, true)).toMatchObject({ asked: 1, is: 0 });
 });
 
 test("the owner checks a technical requirement and finds it isn't met (B62)", async ({ page }) => {

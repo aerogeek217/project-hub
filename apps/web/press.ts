@@ -15,9 +15,12 @@ export const firstClick = (press: () => void) => (e: MouseEvent) => {
  */
 export function afterPress(move: () => void) {
   let frame = 0;
+  let still: (() => boolean) | undefined;
   const soon = () => {
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(move);
+    frame = requestAnimationFrame(() => {
+      if (!still || still()) move();
+    });
   };
   let pressed = false;
   let late = false;
@@ -30,7 +33,9 @@ export function afterPress(move: () => void) {
   const presses = ["pointerdown", "pointerup", "pointercancel", "keydown"];
   for (const one of presses) window.addEventListener(one, press, true);
   return {
-    settle: () => {
+    /** With `unscrolled` it moves nothing once the owner has scrolled. */
+    settle: (unscrolled?: () => boolean) => {
+      still = unscrolled;
       if (pressed) late = true;
       else soon();
     },
@@ -39,4 +44,14 @@ export function afterPress(move: () => void) {
       for (const one of presses) window.removeEventListener(one, press, true);
     },
   };
+}
+
+/**
+ * Whether what has the focus is still where it was. Only the owner's own scrolling moves both the
+ * page and what is on it: the browser moves the page alone, to keep a place when text comes above
+ * it, and such text by itself moves only what is below. `scrolled` says how far down the page is.
+ */
+export function unscrolled(at: DOMRect, scrolled: () => number) {
+  const was = scrolled();
+  return () => scrolled() === was || document.activeElement?.getBoundingClientRect().top === at.top;
 }

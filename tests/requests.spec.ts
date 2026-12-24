@@ -508,6 +508,61 @@ test("request text and a build address stay plain text, with Copy and no link (B
   expect(outside).toEqual([]);
 });
 
+test("a file an agent names opens, shows in its folder, and gives its path alone (B140)", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const d = await desk();
+  const mock = d.issue("Mock the panel");
+  const kit = d.issue("Pack the kit");
+  const path = "/Users/ada/synth/New panel.html";
+  const request = d.deliver(mock, -40, { verify: { build: `open ${path} in the terminal` } });
+  d.deliver(kit, -30, { verify: { build: `/Users/ada/synth/${"a-very-long-name-".repeat(9)}.zip` } });
+  await openDesktop(page, [d.p]);
+  await page.evaluate(() => {
+    const asked: unknown[] = [];
+    Object.assign(window, { asked });
+    Object.assign(window.portfolio ?? {}, {
+      place: async (input: { place: number; how: string }) => {
+        asked.push(input);
+        return asked.length > 1 && input.how === "open" ? { problem: "gone" } : {};
+      },
+    });
+  });
+  await openRow(page, /Check.*Mock the panel/s);
+  const get = details(page).locator(".ip-get");
+  // Any part of the text can be selected, not only all of it.
+  await get.locator("code").evaluate((e) => {
+    const words = e.firstChild as Text;
+    getSelection()?.setBaseAndExtent(words, 5, words, 5 + 27);
+  });
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe("/Users/ada/synth/New panel.");
+  await expect(get.locator("code")).toHaveCSS("user-select", "text");
+  await get.getByRole("button", { name: "Copy the path of New panel.html" }).click();
+  await expect(get.getByRole("status")).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(path);
+  await button(page, "Copy where to get it").click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    `open ${path} in the terminal`,
+  );
+  await button(page, "Open New panel.html").click();
+  await expect(get.getByRole("status")).toHaveText("");
+  await get.getByRole("button", { name: /^Show New panel.html in/ }).click();
+  await button(page, "Open New panel.html").click();
+  await expect(get.getByRole("status")).toContainText("There's nothing there any more.");
+  await page.screenshot({ path: "test-results/request-places.png" });
+  const asked = await page.evaluate(() => (window as unknown as { asked: object[] }).asked);
+  expect(asked).toEqual(
+    ["open", "show", "open"].map((how) => ({ projectId: d.p.id, request, place: 0, how })),
+  );
+  // What Hub doesn't open is only shown in its folder, and a text that is only a path has one Copy.
+  await openRow(page, /Check.*Pack the kit/s);
+  await expect(get.getByRole("button")).toHaveText([/^Show in/, "Copy path"]);
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
 test("a coordinator's review is only worth a look, and isn't counted (B60)", async ({ page }) => {
   const d = await desk();
   const sweep = d.issue("Filter sweep", { reviewer: { kind: "Agent", name: "Coordinator" } });
