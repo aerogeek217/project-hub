@@ -306,7 +306,7 @@ test("a start keeps the opening question the owner typed, and fills in any other
   // With nothing typed, each start brings its own question, also in place of another start's.
   await start.selectOption("Workshop");
   await expect(question).toHaveValue(/^What materials/);
-  await start.selectOption("Reuse · Plant shelf");
+  await start.selectOption("Reuse “Plant shelf”");
   await expect(question).toHaveValue(prompt);
   await start.selectOption("Freeform");
   await expect(question).toHaveValue("");
@@ -315,7 +315,7 @@ test("a start keeps the opening question the owner typed, and fills in any other
   await question.fill("How heavy can it be?");
   for (const [name, its] of [
     ["Electronics", "Electronics"],
-    ["Reuse · Plant shelf", "Home"],
+    ["Reuse “Plant shelf”", "Home"],
     ["Freeform", "General"],
     ["Workshop", "Workshop"],
   ] as const) {

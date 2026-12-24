@@ -1181,7 +1181,7 @@ test("many are answered one after another, and each that is refused is named", a
   expect(saved).toHaveLength(79);
   expect(steps).toHaveLength(80);
   expect(text).toBe(
-    `79 of 80 are dropped. ${nameOf(d.p, first)} wasn't: It has changed. Read it again.`,
+    `79 of 80 are dropped. ${nameOf(d.p, first)} has changed since you looked, so it's still waiting for you.`,
   );
   expect(d.item(first).suggestion).toBe("open");
   // Each has an entry of its own in the history, so each can be undone by itself.
@@ -1219,10 +1219,10 @@ test("a tick is for what the owner had read then, the advice on it included", as
       )
     ).text;
   expect(await send("advised")).toBe(
-    `1 of 2 is done as agents advised. ${nameOf(d.p, pop)} wasn't: It has changed. Read it again.`,
+    `1 of 2 is done as agents advised. ${nameOf(d.p, pop)} has changed since you looked, so it's still waiting for you.`,
   );
   owner(d, hiss, { outcome: "back" });
-  const why = "wasn't: It has changed. Read it again.";
+  const why = "has changed since you looked, so it's still waiting for you.";
   expect(await send("drop")).toBe(
     `None of them is dropped. ${[hum, pop, hiss].map((id) => `${nameOf(d.p, id)} ${why}`).join(" ")}`,
   );
@@ -1262,7 +1262,7 @@ test("a reason goes with the answer to its own entry, also with several at once"
     kept.notes,
   );
   expect(text).toBe(
-    `2 of 3 are dropped. ${nameOf(d.p, pop)} wasn't: It has changed. Read it again.`,
+    `2 of 3 are dropped. ${nameOf(d.p, pop)} has changed since you looked, so it's still waiting for you.`,
   );
   expect([hum, pop, hiss].map((id) => trailOf(d.p, id)?.answer?.note)).toEqual([
     "Not ours",

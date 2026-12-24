@@ -774,7 +774,7 @@ function stands(p: Project, id: string, { outcome, into, under, kind, lane }: Tr
 }
 export const changedWords = "This has changed since you read it, so nothing was saved.";
 /** The same where it is in a list and not open. */
-export const readAgainWords = "It has changed. Read it again.";
+export const readAgainWords = "This has changed since you looked. Read it again.";
 /** What the owner had read of each entry when they ticked it, by the ID of its row. */
 export type Ticks = ReadonlyMap<string, string>;
 const readRow = ({ project, item }: EntryRow) => readOfEntry(project, item.id, true);
@@ -1310,7 +1310,12 @@ export async function answerMany(
       if (sent.stuck) after.push(sent.stuck);
       if (sent.link) after.push(sent.link.words);
     } else {
-      left.push(`${nameOf(sent.project, id)} wasn't: ${sent.changed ? readAgainWords : sent.text}`);
+      const name = nameOf(sent.project, id);
+      left.push(
+        sent.changed
+          ? `${name} has changed since you looked, so it's still waiting for you.`
+          : `${name} wasn't: ${sent.text}`,
+      );
     }
     step(row, sent);
   }

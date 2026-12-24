@@ -899,10 +899,10 @@ test("what Tools & runs and named launches left stays, and nothing leads to them
     projectLinks(page).locator("details.project-more").getByRole("link"),
   ).toHaveAccessibleName("Plan");
   await projectLink(page, "Details and locations");
-  await expect(view(page).getByRole("heading", { name: "Linked locations" })).toBeVisible();
+  await expect(view(page).getByRole("heading", { name: "Folders and repositories" })).toBeVisible();
   await expect(view(page)).not.toContainText(/launches|file check/i);
   await page.keyboard.press("Control+k");
-  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const palette = page.getByRole("dialog", { name: "Search", exact: true });
   await palette.getByRole("combobox").fill("Tools");
   await expect(palette.getByRole("option", { name: /Tools|launch/ })).toHaveCount(0);
   await page.keyboard.press("Escape");

@@ -384,7 +384,7 @@ test("a project's row that had changed is read again before it is answered (B64)
   for (const _ of [1, 2]) {
     await button(list, "Accept Hum at 50 Hz").click();
     await expect(onProject(page).getByRole("status")).toHaveText(changed);
-    await expect(list).toContainText("It has changed. Read it again.");
+    await expect(list).toContainText("This has changed since you looked. Read it again.");
   }
   expect(d.item(hum).suggestion).toBe("open");
   await button(list, "Hum at 50 Hz").click();
@@ -777,7 +777,7 @@ test("eighty reports can be ticked and dropped at once (B64)", async ({ page }) 
   d.retell(ids[1] ?? "", "It smokes.", 1, "Scout");
   await button(many(page), "Drop (80)").click();
   await expect(after(page).getByRole("status")).toHaveText(
-    "79 of 80 are dropped. SY-2 wasn't: It has changed. Read it again.",
+    "79 of 80 are dropped. SY-2 has changed since you looked, so it's still waiting for you.",
     { timeout: 20_000 },
   );
   await expect(rows(page)).toHaveText([/Hum 2/]);
@@ -856,7 +856,7 @@ test("what was ticked and changed since isn't answered until it is ticked again 
     d.retell(hum, "Every night.\n\nNever drop this: the case smokes.");
     d.decide(hiss, { outcome: "drop", note: "It is the lamp" }, 1, "Rival");
   });
-  const again = "It has changed. Read it again.";
+  const again = "This has changed since you looked. Read it again.";
   await expect(rows(page).filter({ hasText: again })).toHaveText([/Hum at night/, /Hiss at night/]);
   await expect(tick(page, "Hum at night")).not.toBeChecked();
   await expect(tick(page, "Pop at night")).toBeChecked();
@@ -872,7 +872,7 @@ test("what was ticked and changed since isn't answered until it is ticked again 
   d.decide(pop, { outcome: "drop", note: "It is the lamp" }, 2, "Rival");
   await button(many(page), "Do what's advised (2)").click();
   await expect(after(page).getByRole("status")).toHaveText(
-    `1 of 2 is done as agents advised. SY-3 wasn't: ${again}`,
+    "1 of 2 is done as agents advised. SY-3 has changed since you looked, so it's still waiting for you.",
   );
   await expect(tick(page, "Pop at night")).not.toBeChecked();
   expect([hum, hiss, pop].map((id) => d.item(id).suggestion)).toEqual([
@@ -930,7 +930,9 @@ test("what the owner typed and ticked, and where they were, is there when they c
   await meanwhile(page, () => d.retell(hum, "Every night.\n\nThe case smokes."));
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(tick(page, "Hum at night")).not.toBeChecked();
-  await expect(rows(page).nth(1)).toContainText("It has changed. Read it again.");
+  await expect(rows(page).nth(1)).toContainText(
+    "This has changed since you looked. Read it again.",
+  );
   await expect(button(many(page), "Drop (1)")).toBeVisible();
   // Saved, the note has gone out and is no start for the next answer.
   await button(pane(page), "Drop").click();
@@ -961,7 +963,7 @@ test("a reason goes with its own report when several are answered at once (B64)"
   d.retell(pop, "Every night.\n\nThe case smokes.");
   await button(many(page), "Drop (3)").click();
   await expect(after(page).getByRole("status")).toHaveText(
-    "2 of 3 are dropped. SY-3 wasn't: It has changed. Read it again.",
+    "2 of 3 are dropped. SY-3 has changed since you looked, so it's still waiting for you.",
   );
   expect(d.sent).toContainEqual({ type: "triage", id: hum, outcome: "drop" });
   expect(d.sent).toContainEqual({ type: "triage", id: hiss, outcome: "drop", note: "Not ours" });
@@ -986,7 +988,7 @@ test("a report that changed since its reason was typed says so when the owner is
     d.bug(`${name} at night`, "Every night.", { minutes: -90 + n }),
   ) as [string, string];
   await open(page, d);
-  const again = "It has changed. Read it again.";
+  const again = "This has changed since you looked. Read it again.";
   const stale = "This has changed since you wrote your reason. Check that it still fits.";
   await expect(title(page)).toHaveText(/Hum at night/);
   await (await reason(page)).fill("Not ours");
@@ -1048,7 +1050,7 @@ test("what came of several is there after a look at another page, with Undo all 
   await expect(button(many(page), "Drop (3)")).toBeDisabled();
   go();
   await expect(after(page).getByRole("status")).toHaveText(
-    "2 of 3 are dropped. SY-3 wasn't: It has changed. Read it again.",
+    "2 of 3 are dropped. SY-3 has changed since you looked, so it's still waiting for you.",
   );
   await expect(rows(page)).toHaveText(each([/Pop at night/]));
   await expect(title(page)).toHaveText(/Pop at night/);

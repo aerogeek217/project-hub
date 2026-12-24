@@ -21,7 +21,8 @@ export const connectHosts: { id: ConnectHost; label: string; where: string }[] =
   {
     id: "claude-code",
     label: "Claude Code",
-    where: "Run this once in a terminal, then restart Claude Code.",
+    where:
+      "Run this once in a terminal, then restart Claude Code, or the Claude app if you use it there.",
   },
 ];
 export const serverName = "project-hub";

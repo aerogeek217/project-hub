@@ -729,7 +729,7 @@ test("the same plan for other work says what is different about the work (W22)",
   expect(seen(again)).toEqual({
     changes: 0,
     around: [
-      "PS-1 reads differently since your last answer.",
+      "The text of PS-1 has changed since your last answer.",
       "New under it since your last answer: PS-2 “Cut the board”.",
     ],
   });

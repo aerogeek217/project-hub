@@ -193,7 +193,7 @@ const paths = {
 test("a setup for a whole app is as it was, and others keep that name to one place (B119)", () => {
   for (const { id } of connectHosts) {
     expect(connectSetup(id, paths)).toBe(connectSetup(id, paths, "app"));
-    expect(connectWhere(id, "app")).toContain("then restart the app");
+    expect(connectWhere(id, "app")).toMatch(/, then restart (the app|Claude Code)/);
   }
   expect(connectSetup("claude-code", paths)).toContain("--scope user project-hub");
   const folder = connectSetup("claude-code", paths, "folder");

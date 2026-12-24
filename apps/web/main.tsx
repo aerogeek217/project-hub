@@ -553,7 +553,7 @@ function App() {
     : activity.error
       ? { text: "Unknown", short: "?", says: "Hub can't tell how they're doing" }
       : activity.state.paused
-        ? { text: "Paused", short: "Paused", says: "paused" }
+        ? { text: "Paused", short: "II", says: "paused" }
         : menuWords(everyone, activity.state.events);
   const notes = {
     // Of every project, whatever is chosen.

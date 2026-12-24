@@ -1280,7 +1280,7 @@ test("a go-ahead never counts for work that was changed after the plan was sent 
   await expect(title(page)).toHaveText("Plan for Take the oscillator out");
   await expect(pane(page)).toContainText("The plan reads the same as last time");
   await expect(pane(page).getByRole("listitem").first()).toHaveText(
-    "SY-1 reads differently since your last answer.",
+    "The text of SY-1 has changed since your last answer.",
   );
   await shot(page, "plan-again");
 });
