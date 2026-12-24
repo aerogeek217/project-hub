@@ -17,8 +17,10 @@ import { projectsDesk } from "../apps/desktop/projects";
 import type { ChosenFolder, ProjectsResult } from "../packages/contracts/projects";
 import { projectsResult } from "../packages/contracts/projects";
 import { list } from "../packages/core";
+import type { AgentRow } from "../packages/core/agentsPage";
 import { classify } from "../packages/core/discovery";
-import { hadFolder, signalsIn } from "../packages/core/projectFolder";
+import { folderIs, hadFolder, heldWords, signalsIn } from "../packages/core/projectFolder";
+import { hadWords, leavesBehind, removalWords } from "../packages/core/projectRemoval";
 import { scan } from "../packages/platform/discovery";
 import { openCatalog } from "../packages/sqlite";
 
@@ -306,4 +308,49 @@ test("the search finds a removed project's folder, and asks before it makes a se
   } finally {
     b.end();
   }
+});
+
+test("the question before a removal says what goes, what stays and whom it stops (B145, W27)", () => {
+  const p = { id: "p", title: "Synth" };
+  const at = (id: string, key: string) => ({ project: { id }, item: {}, key });
+  const rows = [
+    { name: "Builder", works: [at("p", "SYN-1"), at("other", "RAD-1")] },
+    { name: "Tester", works: [at("p", "SYN-2")] },
+    { name: "Tuner", works: [at("other", "RAD-2")] },
+  ] as unknown as AgentRow[];
+  const access = [
+    { name: "Builder", scope: { projectId: "p" } },
+    { name: "Tuner", scope: { projectId: "other" } },
+    { name: "Planner" },
+  ];
+  const left = leavesBehind(p, rows, access);
+  expect(left).toEqual({
+    ...{ agents: ["Builder", "Tester"], works: ["SYN-1", "SYN-2"], alone: ["Builder"] },
+  });
+  const folder = {} as never;
+  const words = removalWords({ ...p, locations: [folder] }, left);
+  expect(words.ask).toBe("Remove “Synth” from Hub?");
+  expect(words.what).toContain("Its folder and files stay where they are.");
+  expect(words.agents.map(({ text }) => text)).toEqual([
+    "Builder and Tester are working on SYN-1 and SYN-2, and can't tell Hub about that any more.",
+    "Builder has access to this project alone, and that ends.",
+  ]);
+  const none = removalWords({ ...p, locations: [] }, leavesBehind(p, [], undefined));
+  expect(none.what).toContain("Nothing on your disk changes.");
+  expect(none.agents).toEqual([]);
+  expect(removalWords({ ...p, locations: [folder, folder] }, left).what).toContain("Its folders");
+  expect(hadWords({ key: "SYN", issues: 12 })).toBe("SYN, 12 issues");
+  expect(hadWords({ issues: 1 })).toBe("1 issue");
+  expect(hadWords({ issues: 0 })).toBe("no issues");
+  const [here, away] = [
+    { id: "a", title: "A" },
+    { id: "b", title: "B", removed: "2026" },
+  ];
+  expect(["free", "held", "removed"]).toEqual(
+    [[], [here], [away]].map((holders) => folderIs({ holders })),
+  );
+  expect(heldWords({ holders: [here, { ...here, title: "C" }] })).toBe(
+    "“A” and “C” have this folder in Hub already, so a new project can't start from it.",
+  );
+  expect(heldWords({ holders: [away] })).toBe("You removed “B” from Hub, and it has this folder.");
 });

@@ -85,6 +85,7 @@ export function ProjectDetails({
   openProposal,
   edit,
   update: put,
+  removal,
 }: {
   project: Project;
   page: ProjectPageState;
@@ -116,6 +117,8 @@ export function ProjectDetails({
   openProposal: (requirement: string) => void;
   edit: () => void;
   update: (p: Project) => void;
+  /** The way to take the project out of Hub (B145), at the end. */
+  removal: ReactNode;
 }) {
   const prefs = useContext(Config);
   const { view } = page;
@@ -265,6 +268,7 @@ export function ProjectDetails({
           openPicture={openPicture}
           openProposal={openProposal}
           update={update}
+          removal={removal}
         />
       )}
     </section>
@@ -339,6 +343,7 @@ function Details({
   openPicture,
   openProposal,
   update,
+  removal,
 }: {
   project: Project;
   data: Focus;
@@ -361,6 +366,7 @@ function Details({
   openPicture: () => void;
   openProposal: (requirement: string) => void;
   update: (p: Project) => void;
+  removal: ReactNode;
 }) {
   const keys = useMemo(() => itemKeys(project), [project]);
   const counts = useMemo(() => requirementCounts(project), [project]);
@@ -444,6 +450,7 @@ function Details({
             <ForAgents rules={rulesFor(project)} access={agents} />
           </Fold>
         </div>
+        {removal}
       </div>
     </FoldsOf.Provider>
   );

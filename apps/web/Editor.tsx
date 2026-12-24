@@ -1,16 +1,21 @@
 import { type FormEvent, useContext, useEffect, useRef, useState } from "react";
 import { change, type Fields, type Project } from "../../packages/contracts";
 import { display, labelIds } from "../../packages/contracts/preferences";
+import type { ChosenFolder, ProjectsResult } from "../../packages/contracts/projects";
 import { details } from "../../packages/core";
+import { classify } from "../../packages/core/discovery";
 import {
   changedIn,
   type FieldName,
   fieldNames,
   fieldText,
 } from "../../packages/core/projectFields";
+import { folderIs } from "../../packages/core/projectFolder";
 import { Artwork, type DraftCover, prepareCover } from "./Artwork";
-import { submit } from "./catalog";
+import { askProjects, submit, wholeProjects } from "./catalog";
+import { FolderStart } from "./FolderStart";
 import { Labels } from "./Labels";
+import { locationMessages } from "./Locations";
 import { Config, Options } from "./Settings";
 import { SureDialog } from "./SureDialog";
 import { saveFields } from "./saveFields";
@@ -22,18 +27,27 @@ const errors = {
   taken: "Another project has those letters, or had them before. Choose different ones.",
   storage:
     "Nothing was saved. Check what you typed and that there's enough free disk space, then try again.",
+  gone: "This project isn't in Hub any more, so nothing was saved. What you typed is still here to copy.",
 };
+/** What Hub fills in from a folder. Where it recognises nothing it suggests no category. */
+const nothingFilled = { title: "", categories: "" };
 export function Editor({
   project: current,
   title: suggested,
   close,
   saved,
+  openProject,
+  putBack,
 }: {
   project?: Project;
   /** A title to start from, such as a harness session name. Nothing else is copied. */
   title?: string;
   close: () => void;
   saved: (item: Project) => void;
+  /** Opens the project that has the folder already (B145). */
+  openProject: (id: string) => void;
+  /** Puts back the removed one that has it and opens that, or gives what to say when Hub couldn't. */
+  putBack: (id: string, title: string) => Promise<string | undefined>;
 }) {
   const prefs = useContext(Config);
   // The project as it was when the form opened. Only what the owner changed since is written (B134).
@@ -42,7 +56,8 @@ export function Editor({
   const [base, setBase] = useState(() => p && details(p));
   /** What somebody else changed too, to something else. */
   const [clash, setClash] = useState<{ now: Fields; mine: Fields; names: FieldName[] }>();
-  const [asks, ask] = useState(false);
+  /** What the owner wants to go on with, while Hub asks whether what they typed may be lost. */
+  const [asks, ask] = useState<{ then: () => void }>();
   const form = useRef<HTMLFormElement>(null);
   const first = useRef<Fields>(undefined);
   /** The project as it was when they were asked, which the page may not have yet. */
@@ -80,6 +95,14 @@ export function Editor({
     }
   }
   const [title, setTitle] = useState(p?.title ?? suggested ?? "");
+  const [folder, setFolder] = useState<ChosenFolder>();
+  const [fresh, setFresh] = useState(false);
+  const filled = useRef(nothingFilled);
+  const folderAsks = useRef<HTMLButtonElement>(null);
+  const [choosing, setChoosing] = useState(false);
+  const undecided = !!folder && folderIs(folder) === "removed" && !fresh;
+  /** The folder this project starts from, if it has one. */
+  const from = folder && (fresh || folderIs(folder) === "free") ? folder : undefined;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const retry = useRef({ body: "", id: "" });
@@ -106,10 +129,53 @@ export function Editor({
     first.current = typed();
   }, []);
   /** Closes, and asks first when something typed would be lost with it. */
-  function leave() {
+  function leave(then = close) {
     if (busy) return;
-    if (JSON.stringify(typed()) === JSON.stringify(first.current)) close();
-    else ask(true);
+    if (JSON.stringify(typed()) === JSON.stringify(first.current)) then();
+    else ask({ then });
+  }
+  /** Fills in what Hub has read, where the owner has typed nothing. */
+  function fill(next: typeof nothingFilled) {
+    const had = filled.current;
+    const free = (now: string, before: string) => !now.trim() || now === before;
+    if (free(title, had.title)) setTitle(next.title);
+    if (free(categories, had.categories)) setCategories(next.categories);
+    filled.current = next;
+    // None of it is theirs, so nothing they typed is lost when they leave.
+    const { title: named, categories: labels } = next;
+    first.current &&= {
+      ...first.current,
+      title: suggested || named,
+      categories: labelIds(prefs.categories, labels),
+    };
+  }
+  function start(next: ChosenFolder, anew = false) {
+    setFolder(next);
+    setFresh(anew);
+    const kind = classify(next.signals);
+    fill(
+      anew || folderIs(next) === "free"
+        ? {
+            title: next.title,
+            categories: kind === "General" ? "" : display(prefs.categories, kind),
+          }
+        : nothingFilled,
+    );
+  }
+  function drop() {
+    setFolder(undefined);
+    setFresh(false);
+    fill(nothingFilled);
+  }
+  async function chooseFolder() {
+    setError("");
+    setChoosing(true);
+    await sending(async () => {
+      const reply = await askProjects({ type: "folder" });
+      if (reply.type === "folder") start(reply.folder);
+      else if (reply.type === "problem") setError(locationMessages[reply.problem]);
+    }, "Hub couldn't open the window to choose a folder. Try again.");
+    setChoosing(false);
   }
   /** Takes over what is there now where they were asked, and keeps the rest of what they typed. */
   function takeTheirs() {
@@ -131,10 +197,13 @@ export function Editor({
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
+    if (undecided) return folderAsks.current?.focus();
     const fields = typed();
     setError("");
     if (base && current) return void saveChanges(base, current, fields);
-    const body = JSON.stringify(fields);
+    // It went out of Hub while the owner had it open, and this is no new project.
+    if (base) return setError(errors.gone);
+    const body = JSON.stringify([fields, from?.id]);
     if (retry.current.body !== body) retry.current = { body, id: crypto.randomUUID() };
     const parsed = change.safeParse({
       version: 2,
@@ -144,10 +213,27 @@ export function Editor({
     });
     if (!parsed.success) return setError(errors.invalid);
     await sending(async () => {
-      const response = await submit(parsed.data, draft?.jpeg);
-      if (response.ok) saved(response.project);
-      else setError(errors[response.reason]);
+      const jpeg = draft?.jpeg;
+      const response = from
+        ? started(await askProjects({ type: "start", folder: from.id, change: parsed.data, jpeg }))
+        : await submit(parsed.data, jpeg);
+      if (response?.ok) saved(response.project);
+      else if (response) setError(errors[response.reason]);
     });
+  }
+  /** What came of a project that starts from a folder, unless that is about the folder itself. */
+  function started(reply: ProjectsResult) {
+    if (reply.type === "started") return reply.result;
+    if (reply.type === "problem")
+      setError(
+        `${locationMessages[reply.problem]} Nothing was saved. Choose the folder again, or create the project without it.`,
+      );
+    else if (reply.type === "folder") {
+      // Another project got it in the meantime. What the owner typed stays, and so does the title.
+      setFolder(reply.folder);
+      setFresh(false);
+    } else setError(errors.storage);
+    return undefined;
   }
   async function saveChanges(opened: Fields, latest: Project, mine: Fields) {
     const changed = changedIn(opened, mine);
@@ -170,14 +256,15 @@ export function Editor({
       setClash({ now, mine, names: response.names });
     });
   }
-  async function sending(send: () => Promise<void>) {
+  async function sending(
+    send: () => Promise<void>,
+    failed = "Hub couldn't confirm that this was saved. Try again, or close this and look at the project.",
+  ) {
     setBusy(true);
     try {
       await send();
     } catch {
-      setError(
-        "Hub couldn't confirm that this was saved. Try again, or close this and look at the project.",
-      );
+      setError(failed);
     } finally {
       setBusy(false);
     }
@@ -206,6 +293,21 @@ export function Editor({
         onInput={() => clash && setClash({ ...clash, mine: typed() })}
       >
         <h2 id="editor-title">{p ? "Edit project" : "New project"}</h2>
+        {!p && wholeProjects() && (
+          <FolderStart
+            folder={folder}
+            fresh={fresh}
+            busy={busy}
+            asks={folderAsks}
+            choose={() => void chooseFolder()}
+            drop={drop}
+            open={(id) => leave(() => openProject(id))}
+            putBack={(id, title) =>
+              leave(() => void sending(async () => setError((await putBack(id, title)) ?? "")))
+            }
+            startFresh={() => folder && start(folder, true)}
+          />
+        )}
         <div className="cover-editor">
           <Artwork id={p?.id} title={title} cover={cover} draft={draft} />
           <div>
@@ -335,11 +437,27 @@ export function Editor({
           </div>
         )}
         <footer>
-          <button type="button" onClick={leave} disabled={busy}>
+          <button type="button" onClick={() => leave()} disabled={busy}>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !title.trim()}>
-            {busy ? "Saving…" : clash ? "Save mine" : p ? "Save changes" : "Create project"}
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || (!title.trim() && !undecided)}
+            aria-disabled={undecided}
+            onClick={(e) => {
+              if (!undecided) return;
+              e.preventDefault();
+              folderAsks.current?.focus();
+            }}
+          >
+            {busy && !choosing
+              ? "Saving…"
+              : clash
+                ? "Save mine"
+                : p
+                  ? "Save changes"
+                  : "Create project"}
           </button>
         </footer>
       </form>
@@ -349,8 +467,8 @@ export function Editor({
           yes="Close without saving"
           no="Keep editing"
           answer={(sure) => {
-            ask(false);
-            if (sure) close();
+            ask(undefined);
+            if (sure) asks.then();
           }}
         />
       )}

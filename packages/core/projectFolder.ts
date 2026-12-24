@@ -1,5 +1,5 @@
 import type { Signal } from "../contracts/discovery";
-import type { Holder } from "../contracts/projects";
+import type { ChosenFolder, Holder } from "../contracts/projects";
 import { listed, quoted } from "./requests";
 
 /* A project's folder, for the owner who starts one from it or took it out of Hub (B145). */
@@ -22,4 +22,17 @@ export function hadFolder(holders: readonly Holder[]) {
   if (!one) return undefined;
   const [have, back] = more.length ? ["they have", "one of them"] : ["it has", one];
   return `You removed ${listed(had)} from Hub, and ${have} this folder. This adds a new project. To get ${back} back instead, open Projects, then More, then Removed projects.`;
+}
+/**
+ * Whether the folder can be the new project's: `held` when a project in Hub has it, and `removed`
+ * when only one the owner took out of Hub has, which is for them to say.
+ */
+export const folderIs = ({ holders }: Pick<ChosenFolder, "holders">) =>
+  holders.some(({ removed }) => !removed) ? "held" : holders.length ? "removed" : "free";
+/** Who has the folder already, in the form for a new project. */
+export function heldWords({ holders }: Pick<ChosenFolder, "holders">) {
+  const names = listed(holders.map(({ title }) => quoted(title, 60)));
+  if (folderIs({ holders }) === "held")
+    return `${names} ${holders.length > 1 ? "have" : "has"} this folder in Hub already, so a new project can't start from it.`;
+  return `You removed ${names} from Hub, and ${holders.length > 1 ? "they have" : "it has"} this folder.`;
 }

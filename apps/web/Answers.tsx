@@ -91,6 +91,8 @@ export type AnswersApi = {
   unsay: (id: string) => void;
   /** Holds the window while something else is saved, as for an answer. It gives whether that went well. */
   waitFor: (save: Promise<boolean>) => void;
+  /** Saves what still waits at once, before the project it is about goes out of Hub (B145). */
+  saveNow: () => Promise<unknown>;
   /** The answer to a request, if there is one. */
   of: (request: string) => Entry | undefined;
   /** Whether this window answered a request, so its row may simply go. */
@@ -219,6 +221,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       say: (line) => setTold((all) => toldWith(all, line)),
       unsay: (id) => setTold((all) => all.filter((one) => one.id !== id)),
       waitFor: (save) => outbox.waitFor(save),
+      saveNow: () => outbox.flush(),
       of: (request) => outbox.of(request),
       savedHere: (request) => outbox.savedHere(request),
       wholeHere: (all) => outbox.wholeHere(all),

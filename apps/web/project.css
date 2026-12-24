@@ -36,6 +36,23 @@
 .project-details .fold-body,.project-forms>details[open]{font-size:14px}
 .project-forms>details[open]{padding-bottom:16px}
 .project-details .fold-body>*{max-width:100%}
+.project-remove{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+
+/* The folder a project starts from, and the projects that are out of Hub (B145). */
+.folder-start{display:grid;justify-items:start;gap:8px;padding:0}
+.folder-start[data-asks]{padding:12px 14px;border:1px solid #e6cd9c;border-radius:8px;background:#fbf0dc}
+.folder-start p{margin:0;white-space:normal;line-height:1.5}
+.folder-start [role=alert]{color:#7a4600}
+.folder-start .actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0}
+.folder-start .actions .soft{min-height:38px;padding:6px 14px;text-align:left}
+.folder-path{display:flex;align-items:flex-start;gap:8px;overflow-wrap:anywhere}
+.folder-path svg{flex:none;margin-top:3px}
+.removed-projects p{margin:0 0 6px}
+.removed-projects p:empty{display:none}
+.removed-projects ul{display:grid;margin:0;padding:0;list-style:none}
+.removed-projects li{display:flex;align-items:flex-start;gap:14px;padding:14px 0;border-top:1px solid #dde3de}
+.removed-projects li>div{display:grid;flex:1;gap:4px;min-width:0;overflow-wrap:anywhere}
+.removed-projects li>button{flex:none}
 
 /* Areas: one row per area with its open work as chips, and the chosen one beside them. */
 .map{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,340px);gap:18px;align-items:start}
