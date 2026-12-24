@@ -82,11 +82,20 @@ export function Draft({ project, update }: { project: Project; update: (p: Proje
     setBusy(true);
     setError("");
     try {
-      const result = draftResult.parse(
-        demo
-          ? await generate(project, input, demoLedger, adapters)
-          : await window.portfolio?.draft(input),
-      );
+      const ask = async (p: Project) => {
+        const req = { ...input, expectedRevision: p.revision };
+        return draftResult.parse(
+          demo ? await generate(p, req, demoLedger, adapters) : await window.portfolio?.draft(req),
+        );
+      };
+      let result = await ask(project);
+      if (!result.ok && result.reason === "conflict") {
+        // What agents wrote elsewhere in the project is no reason to stop, as long as the same
+        // excerpts are sent that the owner looked at (B141).
+        const now = (await load()).find((p) => p.id === project.id);
+        const same = now && plan(now, { ...input, expectedRevision: now.revision });
+        if (now && JSON.stringify(same) === JSON.stringify(preview)) result = await ask(now);
+      }
       if (result.ok)
         setDraft({ text: result.text, actual: result.actual, task, from: details(project) });
       else {

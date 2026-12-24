@@ -1,7 +1,6 @@
 import { FolderSearch, X } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { DiscoveryResult, Project } from "../../packages/contracts";
-import { change } from "../../packages/contracts";
 import type {
   AIState,
   Candidate,
@@ -18,11 +17,12 @@ import { setupWords } from "../../packages/core/githubKey";
 import { repositoryNamed } from "../../packages/core/pulls";
 import { Artwork, type DraftCover, prepareCover } from "./Artwork";
 import { type Assignment, Attributes, Collection, metadata } from "./Collection";
-import { demo, discover, submit } from "./catalog";
+import { demo, discover } from "./catalog";
 import { useKept } from "./DiscussionForm";
 import { useFold } from "./Fold";
 import { PullSettings, useGitHub } from "./PullSettings";
 import { Config } from "./Settings";
+import { saveFields } from "./saveFields";
 
 const messages = {
   disabled: "Switch this on first, in Settings under AI providers.",
@@ -675,22 +675,14 @@ export function CoverDesigner({
               onClick={async () => {
                 start(true);
                 try {
-                  const result = await submit(
-                    change.parse({
-                      version: 2,
-                      id: project.id,
-                      requestId: crypto.randomUUID(),
-                      expectedRevision: project.revision,
-                      fields: { ...details(project), cover: draft.digest },
-                    }),
-                    draft.jpeg,
-                  );
+                  const { digest: cover, jpeg } = draft;
+                  const result = await saveFields(details(project), project, { cover }, jpeg);
                   if (!result.ok) throw Error();
                   update(result.project);
                   set(undefined);
                   say("The cover is saved.");
                 } catch {
-                  say("The cover wasn't saved. Open the project again, then try once more.");
+                  say("Hub couldn't save the cover. Try again.");
                 } finally {
                   start(false);
                 }

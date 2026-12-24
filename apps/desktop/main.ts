@@ -920,7 +920,8 @@ app
         });
         authorize(event);
         if (choice.response !== 1) return status();
-        if (p && store.get(p.id)?.revision !== p.revision) throw Error("Changed");
+        // The question named the project, and agents write in it all the time (B141).
+        if (p && store.get(p.id)?.title !== p.title) throw Error("Changed");
         if (action.type === "remember") {
           const r = remembered.add(action.name);
           try {

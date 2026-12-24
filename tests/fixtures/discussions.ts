@@ -42,6 +42,7 @@ export async function hub() {
   }
   return {
     id,
+    store,
     close: () => store.close(),
     /** Calls back once for each write that was saved, whoever made it, as the desktop does. */
     onSaved: store.onSaved,

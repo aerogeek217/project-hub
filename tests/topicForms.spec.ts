@@ -206,6 +206,28 @@ test("what couldn't be confirmed is sent again without a second copy (PH-12)", a
   hub.close();
 });
 
+test("an issue is made from a topic whatever agents save in that moment (B141)", async ({
+  page,
+}) => {
+  const hub = await openHub(page);
+  hub.agent("App", "discuss", start(question, "Indicated or calibrated?"));
+  await openTopic(page, question);
+  const { discuss } = hub;
+  let writes = 0;
+  // Just before it arrives, an agent reports something in the same project.
+  hub.discuss = (input) => {
+    if ((input as { type: string }).type === "write" && ++writes === 1) hub.report("Hum at 50 Hz");
+    return discuss(input);
+  };
+  await pick(page, "Make an issue from this…");
+  const form = topic(page).getByRole("form", { name: "Make an issue from this" });
+  await form.getByRole("button", { name: "Make issue" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(topic(page).getByText("made an issue from this topic")).toHaveCount(1);
+  expect(writes).toBe(2);
+  hub.close();
+});
+
 test("what is typed is there again after a look elsewhere, until it is sent or cancelled (PH-12)", async ({
   page,
 }) => {
