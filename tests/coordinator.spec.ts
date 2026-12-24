@@ -406,16 +406,11 @@ test("an epic in Review is one row, one that waits is none of yours yet, and a m
   await expect(page.locator(".issue-panel .what-it-is")).toHaveText(later);
   await page.keyboard.press("Escape");
 
-  // Scout moves it there for an agent that Hub hasn't heard from, and Planner isn't there either.
+  // Scout moves work there that names an agent Hub hasn't heard from, and Planner isn't there either.
   await meanwhile(page, () => {
     d.who({ Planner: false, Scout: true });
-    const worker = { kind: "Agent", name: "Scout" };
-    d.edit(
-      loose,
-      { stage: "Review", worker, reviewer: { kind: "Agent", name: "Flight" } },
-      1,
-      "Scout",
-    );
+    d.edit(loose, { reviewer: { kind: "Agent", name: "Flight" } }, 0);
+    d.edit(loose, { stage: "Review", worker: { kind: "Agent", name: "Scout" } }, 1, "Scout");
   });
   await expectNeedYou(page, 1);
   const lost = rows(page).filter({ hasText: "Tidy the footer" });

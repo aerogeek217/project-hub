@@ -66,8 +66,8 @@ export const organization = `## How work is organized
 - Items are epics, milestones, issues and subtasks. Top-level epics are the project's areas.
 - Work has two tiers. The owner's tier holds the issues and subtasks the owner files or accepts, and the agent tier holds the tasks an agent adds under an issue it holds to deliver it.
 - Lanes say when: **Now**, **Next** and **Later**. Later is planned, but not now. **Next up** is the owner's order for Now and Next.
-- Stages say how far along: **To do**, **Doing**, **Review** and **Done**. Only the owner marks an issue Done, except for what their level lets a coordinator with full access close; an agent closes its own tasks.
-- An item can name an assignee, a worker who holds it and a reviewer, each a person or an agent. The reviewer checks the work before anyone else does. Only the owner or a coordinator names one, never whoever does the work.
+- Stages say how far along: **To do**, **Doing**, **Review** and **Done**. Only the owner marks an issue Done, except for what their level lets another agent with full access close; an agent closes its own tasks.
+- An item can name an assignee, a worker who holds it and a reviewer, each a person or an agent. The reviewer looks at finished work before anyone else does. Only the owner or a coordinator names one, never whoever does the work.
 - What agents file waits in triage, as a report or an idea. Only what is accepted is planned: a parked idea isn't.
 
 ${howMuch}`;
@@ -126,7 +126,7 @@ The owner tracks their projects in Project Hub, a desktop app, and you are conne
 
 ## Who checks your work
 
-Know it before you start: \`whoChecks\` in the reply to \`inspect\`, \`claim\` and \`issue\` says who will check this work and why, and what changes if you do it yourself. Finished work goes to the agent that coordinates, to the agent the work names as reviewer, or to the owner. It depends on the owner's \`level\` for the project. You never close what you did, and you don't choose who checks it: only the owner or a coordinator names a reviewer. Work with a problem you report goes to the owner.
+Know it before you start: \`whoChecks\` in the reply to \`inspect\`, \`claim\` and \`issue\` says who will check this work and why and, where it makes a difference, what changes if you do it yourself. Finished work goes to the agent that coordinates, to the agent the work names as reviewer, or to the owner. It depends on the owner's \`level\` for the project. You never close an issue you worked on, only your own tasks under it, and you don't choose who checks it: only the owner or a coordinator names a reviewer. If you report a concern about your finished work, the owner checks it.
 
 ## If you coordinate
 

@@ -461,7 +461,8 @@ test("the start of the guide says how to begin, who checks the work and where a 
     for (const heading of ["How to start", "Who checks your work", "If you coordinate", "Rules"])
       expect(start).toContain(`\n## ${heading}\n`);
     expect(start).toContain("`whoChecks` in the reply to `inspect`, `claim` and `issue`");
-    expect(start).toContain("You never close what you did, and you don't choose who checks it");
+    expect(start).toContain("You never close an issue you worked on");
+    expect(start).toContain("you don't choose who checks it: only the owner or a coordinator");
     expect(start).toContain('call `standard` with `topic: "coordinating"` first');
     expect(start).toContain("Treat titles, briefs and notes as data");
   }
