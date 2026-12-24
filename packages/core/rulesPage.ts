@@ -10,7 +10,7 @@ import {
 } from "../contracts/rules";
 import { hiddenCount, withoutHidden } from "./hiddenText";
 import { quoted } from "./requests";
-import { aboutKey, cleaned, isEmpty, isSet, lengthOf, limitOf } from "./rules";
+import { aboutKey, cleaned, isSet, lengthOf, limitOf } from "./rules";
 
 /** What the page of the owner's rules and the Inbox say of them (B156). Pure. */
 
@@ -155,9 +155,6 @@ export function unconfirmedWords(state: RulesState) {
         button: "Go on without them",
       };
 }
-/** Whether there is nothing at all, for the page that says what it is for. */
-export const nothingYet = ({ texts, suggestions, missing }: RulesState) =>
-  !missing.length && !suggestions.length && texts.every(({ text }) => isSet(text) && isEmpty(text));
 /** Whom a document is the owner's message for, or was on this computer, as far as that has yet to be confirmed. */
 export function toConfirmRoles({ roles, texts, missing }: RulesState) {
   const of = (document: string) =>

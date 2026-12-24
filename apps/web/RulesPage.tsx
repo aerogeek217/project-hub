@@ -1,15 +1,25 @@
-import { ArrowLeft, BookOpen } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { RuleAbout } from "../../packages/contracts/rules";
+import type { PlanningEntry } from "../../packages/contracts/planning";
+import type { RuleAbout, RuleRole, RulesState } from "../../packages/contracts/rules";
+import { definitions } from "../../packages/core/planning";
+import { startFor } from "../../packages/core/roleMessages";
 import { aboutKey, isSet } from "../../packages/core/rules";
 import {
   leftOutSaid,
-  nothingYet,
+  markedWords,
   shownAs,
   suggestionWords,
   titleOf,
 } from "../../packages/core/rulesPage";
+import {
+  savedWith,
+  savedWorkflows,
+  versionBy,
+  versionLabel,
+  workflowRow,
+} from "../../packages/core/savedWorkflows";
 import { Slots } from "./AnswerForm";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
 import {
@@ -23,8 +33,10 @@ import {
 } from "./RuleEditor";
 import { RuleOpen } from "./RuleOpen";
 import { SuggestionOpen } from "./RuleSuggestion";
-import type { Rules } from "./rulesData";
+import { type Running, RunningWork } from "./RunningWork";
+import { hasRules, type Rules } from "./rulesData";
 import { Named } from "./Said";
+import { SavedWorkflowOpen, type SavePlan, useWorkflowDrafts } from "./SavedWorkflow";
 import { ProjectDot } from "./TopBar";
 import { AfterLine } from "./Triage";
 import { useInSight } from "./useInSight";
@@ -32,55 +44,71 @@ import { WhatItIs, whatId } from "./WhatNext";
 import "./rulesPage.css";
 
 /**
- * The owner's rules and documents for agents (B156, PH-67), a view of Agents: the list, and what is
- * open beside it. An agent can only suggest a change here. The list and the pane are those of the
- * Inbox, and nothing an agent does moves what the owner reads or types.
+ * How agents work (B156, PH-67), a view of Agents: the owner's rules and documents, how to run work
+ * with agents, and the workflows that were saved. The list, and what is open beside it, are those of
+ * the Inbox. An agent can only suggest a change to a rule or a document, and nothing an agent does
+ * moves what the owner reads or types.
  */
+export const pageName = "How agents work";
+export const runningRow = "running";
+/** What there is while Hub can't read the rules. The rest of the page works without them. */
+const unread: RulesState = { texts: [], roles: [], suggestions: [], missing: [] };
 const fieldsSelector = ".rule-fields :is(input,textarea)";
 const [newRow, addRow] = ["new", "add"];
 const rowOf = aboutKey;
 const byTitle = (projects: readonly Project[]) =>
   [...projects].sort((a, b) => a.title.localeCompare(b.title));
 
-export function RulesPage({
-  crumbs,
-  projects,
-  rules: { state, failed, send },
-  keep,
-  id,
-}: {
+/** A new document that begins as something else, such as a workflow, has a row of its own. */
+const isNewRow = (row: string) => row === newRow || row.startsWith(`${newRow}:`);
+
+type Props = {
   crumbs: ReactNode;
   projects: readonly Project[];
   rules: Rules;
+  /** Undefined in the browser demo, which has no agents to run. */
+  running: Running | undefined;
+  /** The journal that workflows are saved in. */
+  entries: readonly PlanningEntry[] | undefined;
+  plan: SavePlan;
   /** The row that shows now, which Back opens again after the owner has been elsewhere. */
   keep: (id: string | undefined) => void;
   /** The row to open with. */
   id?: string | undefined;
-}) {
-  if (!state)
-    return (
-      <section className="page" aria-label="Rules for agents">
-        {crumbs}
-        {failed ? (
-          <p role="alert">Hub couldn't read your rules. Quit Hub and start it again.</p>
-        ) : (
-          <p>Loading your rules…</p>
-        )}
-      </section>
-    );
-  return <Page {...{ crumbs, projects, state, send, keep, id }} />;
+};
+export function RulesPage(props: Props) {
+  const { state, failed } = props.rules;
+  if (state || failed || !hasRules()) return <Page {...props} />;
+  return (
+    <section className="page" aria-label={pageName}>
+      {props.crumbs}
+      <p>Loading your rules…</p>
+    </section>
+  );
 }
 function Page({
   crumbs,
   projects,
-  state,
-  send,
+  rules: { state: read, send },
+  running,
+  entries,
+  plan,
   keep,
   id,
-}: Omit<Parameters<typeof RulesPage>[0], "rules"> & {
-  state: NonNullable<Rules["state"]>;
-  send: Rules["send"];
-}) {
+}: Props) {
+  const state = read ?? unread;
+  /** Said instead of an empty list, which would look as if there were none. */
+  const without = read
+    ? undefined
+    : "Hub couldn't read your rules and documents. Quit Hub and start it again.";
+  const all = useMemo(() => definitions([...(entries ?? [])]), [entries]);
+  const saved = useMemo(() => savedWorkflows(entries ?? []), [entries]);
+  /** Whichever version of a workflow is open, its row is one. */
+  const known = (row: string) => {
+    const one = row.startsWith("workflow:") && savedWith(saved, row.slice("workflow:".length));
+    return one ? workflowRow(one.series) : row;
+  };
+  const writing = useWorkflowDrafts();
   const drafts = useDrafts();
   const place = usePlace(id, "shared");
   const { narrow, here = "shared", showsPane, showsList } = place;
@@ -88,6 +116,8 @@ function Page({
   const [said, say] = useState("");
   /** New each time the owner saves, so that what is open is drawn from what counts then. */
   const [turn, setTurn] = useState(0);
+  /** Its content is there a moment after the pane is, and only then can its title take the focus. */
+  const [, drawn] = useReducer((n: number) => n + 1, 0);
   /** The document a new one becomes, one for each that is saved. */
   const [fresh, setFresh] = useState(() => crypto.randomUUID() as string);
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
@@ -112,18 +142,25 @@ function Page({
       !suggestions.some((one) => suggestionRow(one.id) === row) &&
       draft,
   );
-  const line = [
+  const begun = Object.entries(drafts).filter(([row]) => row.startsWith(`${newRow}:`));
+  const ofRules = [
     "shared",
-    ...inUse.map(({ about }) => rowOf(about)),
-    newRow,
     ...ofProjects.map((p) => rowOf({ kind: "project", project: p.id })),
     ...(projects.length ? [addRow] : []),
+    ...inUse.map(({ about }) => rowOf(about)),
+    newRow,
+    ...begun.map(([row]) => row),
+  ];
+  const line = [
+    ...(without ? [] : ofRules),
+    ...(running ? [runningRow] : []),
+    ...saved.map(({ latest }) => workflowRow(latest.id)),
     ...suggestions.map((one) => suggestionRow(one.id)),
     ...left.map(([row]) => row),
     ...shelf.map(({ about }) => rowOf(about)),
   ];
   const { openRow, back, ...rows } = useRows({
-    ...{ place, box, line, keep },
+    ...{ place, box, line, known, keep },
     leave: () => say(""),
   });
   /**
@@ -193,16 +230,15 @@ function Page({
         )}
       </div>
       <div className="ip-rows">
-        <h2 id="rules-all">For every project</h2>
-        <ul aria-labelledby="rules-all">
-          {plain("shared", "The rules", sub("shared", versionOf({ kind: "shared" })))}
-          {inUse.map(documentRow)}
-          {plain(newRow, "Add a document…", sub(newRow, undefined))}
-        </ul>
-        {projects.length > 0 && (
+        {without ? (
+          <p className="rule-unread" role="alert">
+            {without}
+          </p>
+        ) : (
           <>
-            <h2 id="rules-one">For one project</h2>
-            <ul aria-labelledby="rules-one">
+            <h2 id="rules-yours">Your rules</h2>
+            <ul aria-labelledby="rules-yours">
+              {plain("shared", "For every project", sub("shared", versionOf({ kind: "shared" })))}
               {ofProjects.map((p) => {
                 const about = { kind: "project", project: p.id } as const;
                 return plain(
@@ -213,7 +249,47 @@ function Page({
                   </>,
                 );
               })}
-              {plain(addRow, "Add rules for a project…")}
+              {projects.length > 0 && plain(addRow, "Add rules for a project…")}
+            </ul>
+            <h2 id="rules-documents">Documents</h2>
+            <ul aria-labelledby="rules-documents">
+              {inUse.map(documentRow)}
+              {plain(newRow, "Add a document…", sub(newRow, undefined))}
+              {begun.map(([row, { about, text }]) =>
+                plain(row, <bdi>{titleOf(about, text)}</bdi>, "Not saved yet"),
+              )}
+            </ul>
+          </>
+        )}
+        {running && (
+          <ul className="rule-running" aria-label="Running work">
+            {plain(
+              runningRow,
+              "Running work with agents",
+              "The runner, and what to tell each agent",
+            )}
+          </ul>
+        )}
+        {saved.length > 0 && (
+          <>
+            <h2 id="rules-workflows">Saved workflows ({saved.length})</h2>
+            <ul aria-labelledby="rules-workflows">
+              {saved.map(({ series, latest }) =>
+                plain(
+                  workflowRow(latest.id),
+                  <bdi>{latest.content.title}</bdi>,
+                  writing[series] ? (
+                    "Not saved yet"
+                  ) : (
+                    <span>
+                      <Named
+                        text={`${latest.kind}, version ${versionLabel(latest)}`}
+                        name={versionBy(latest).name ?? ""}
+                      />
+                    </span>
+                  ),
+                ),
+              )}
             </ul>
           </>
         )}
@@ -277,14 +353,22 @@ function Page({
         shared={shared?.text}
         project={nameOf(about)}
         send={send}
+        state={state}
+        marks={!!running}
+        more={here === newRow}
         close={() => {
           keepDraft(here, undefined);
-          if (here === newRow) openRow("shared", narrow);
+          if (draft.back && line.includes(draft.back)) openRow(draft.back, true);
+          else if (isNewRow(here)) openRow("shared", narrow);
           else openRow(here, true);
         }}
-        saved={(reply, { about }, another) => {
+        saved={(reply, { about, role }, another) => {
           keepDraft(here, undefined);
-          const left = reply.hidden ? ` ${leftOutSaid(reply.hidden)}` : "";
+          const mark =
+            about.kind === "document" && role !== undefined
+              ? ` ${markedWords(state, about.document, role)}`
+              : "";
+          const left = `${mark}${reply.hidden ? ` ${leftOutSaid(reply.hidden)}` : ""}`;
           const n = shownAs(reply.state, about)?.n;
           setFresh(crypto.randomUUID());
           const now = shownAs(reply.state, about);
@@ -300,6 +384,37 @@ function Page({
     );
   }
   function pane() {
+    if (here === runningRow && running)
+      return (
+        <RunningWork
+          {...running}
+          projects={[...projects]}
+          rules={read}
+          openDocument={(document) => openRow(rowOf({ kind: "document", document }), true)}
+          writeMessage={(role) =>
+            begin(`${newRow}:${role}`, { text: startFor(role), role, back: runningRow })
+          }
+        />
+      );
+    const workflow = here.startsWith("workflow:") ? here.slice("workflow:".length) : undefined;
+    const one = workflow && savedWith(saved, workflow);
+    if (one)
+      return (
+        <SavedWorkflowOpen
+          key={one.series}
+          {...{ saved: one, all, plan, say }}
+          id={workflow}
+          show={(row) => {
+            // Another version of the same one is no other row.
+            if (known(row) === known(here)) place.show(row);
+            else openRow(row, true);
+          }}
+          toDocument={(id, text, began) =>
+            begin(`${newRow}:${id}`, { text, back: here, ...(began ? { began } : {}) })
+          }
+        />
+      );
+    if (without) return <p>{without}</p>;
     const draft = drafts[here];
     if (draft) return editor(draft);
     if (here === newRow) {
@@ -347,6 +462,7 @@ function Page({
       <RuleOpen
         key={turn}
         {...{ about, shown, shared, state, send }}
+        marks={!!running}
         project={about.kind === "project" ? byId.get(about.project) : undefined}
         edit={() => start(about)}
         wrote={(text) => wrote(here, text)}
@@ -361,45 +477,37 @@ function Page({
     if (!drafts[row]) keepDraft(row, { about, text, read: shown?.n ?? 0, base: text });
     if (row !== here) openRow(row);
   }
+  /** A new document that begins as something else. What the owner typed in one before is still there. */
+  function begin(
+    row: string,
+    more: Pick<Draft, "text" | "back"> & { role?: RuleRole; began?: string },
+  ) {
+    aim.current = true;
+    const about = { kind: "document", document: crypto.randomUUID() } as const;
+    if (!drafts[row]) keepDraft(row, { about, read: 0, base: emptyText(about), ...more });
+    openRow(row);
+  }
   function startSuggested(one: (typeof suggestions)[number], read: number) {
     aim.current = true;
     editSuggestion(one, state, read);
   }
 
-  if (nothingYet(state) && !Object.keys(drafts).length && here === "shared")
-    return (
-      <section className="page ip rules" aria-label="Rules for agents" data-pane="">
-        <div className="rule-empty-head">{crumbs}</div>
-        <div className="ip-empty">
-          <BookOpen size={36} aria-hidden="true" />
-          <h2>Tell your agents how you want them to work</h2>
-          <p>
-            Write once what they may do, what to ask first and what never to do. Every agent gets it
-            when it connects, in every project.
-          </p>
-          <div className="actions">
-            <button type="button" className="primary" onClick={() => start({ kind: "shared" })}>
-              Write the rules
-            </button>
-          </div>
-        </div>
-      </section>
-    );
   return (
     <section
       className="page ip rules"
-      aria-label="Rules for agents"
+      aria-label={pageName}
       data-pane={showsPane ? "" : undefined}
       ref={box}
       {...rows.page}
     >
-      {list || <h1 className="sr-only">Rules for agents</h1>}
+      {list || <h1 className="sr-only">{pageName}</h1>}
       {showsPane && (
         <div className="ip-right" tabIndex={-1}>
           <Pane
             key={`${here}:${here === newRow ? turn : ""}`}
             nav={here}
             back={narrow ? back : undefined}
+            drawn={drawn}
           >
             {pane()}
           </Pane>
@@ -452,10 +560,13 @@ function PickProject({
 function Pane({
   nav,
   back,
+  drawn,
   children,
 }: {
   nav: string;
   back: (() => void) | undefined;
+  /** Told once what is open is there. */
+  drawn: () => void;
   children: ReactNode;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
@@ -463,6 +574,9 @@ function Pane({
   useInSight(scroll);
   // Nothing here goes into a fold of what isn't needed for the answer.
   const slots = useMemo(() => (bar ? { bar, more: bar } : undefined), [bar]);
+  useEffect(() => {
+    if (slots) drawn();
+  }, [slots, drawn]);
   return (
     <aside className="inbox-detail" aria-label="Details" data-nav={nav} data-stops>
       <div className="ip-scroll" ref={scroll}>

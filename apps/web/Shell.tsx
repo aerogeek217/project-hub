@@ -71,10 +71,11 @@ export type Page =
       /** The row to open, by its ID. */
       id?: string | undefined;
       /**
-       * What is set up for them, each a page of its own that belongs to it. `rules` is the owner's
-       * rules and documents for them (B156), where `id` is the text that is open.
+       * What is set up for them, each a page of its own that belongs to it. `rules` is how they
+       * work (B156): the owner's rules and documents, how to run work with them and the workflows
+       * that were saved, where `id` is what is open.
        */
-      view?: "access" | "sessions" | "sources" | "running" | "rules";
+      view?: "access" | "sessions" | "sources" | "rules";
       /** The project whose access it is. */
       projectId?: string;
     }

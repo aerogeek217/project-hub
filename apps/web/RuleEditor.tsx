@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import {
   type RuleAbout,
+  type RuleRole,
   type RuleShown,
   type RuleSuggested,
   type RulesResult,
@@ -8,6 +9,7 @@ import {
   type RuleText,
   ruleLimits,
 } from "../../packages/contracts/rules";
+import { roleIn } from "../../packages/core/roleMessages";
 import { fieldsOf, ruleChanges } from "../../packages/core/ruleChanges";
 import { cleaned, isSet, noRules, onNow } from "../../packages/core/rules";
 import {
@@ -23,6 +25,7 @@ import { StopLine } from "./asRead";
 import { keep, keptAs, useKept } from "./DiscussionForm";
 import { useIsHere } from "./InboxPanes";
 import { firstClick } from "./press";
+import { RoleChoice } from "./RoleMessage";
 import { RuleBeside, RuleShownText } from "./RuleSaid";
 import type { Rules } from "./rulesData";
 import { Named } from "./Said";
@@ -40,6 +43,12 @@ export type Draft = {
   /** The suggestion it began as, and whose that is. */
   from?: { id: string; by: string };
   note?: string;
+  /** Whom the document is the message for once it is saved, where the owner has chosen that. */
+  role?: RuleRole | null;
+  /** The row Cancel goes back to, for a document that began somewhere else on the page. */
+  back?: string;
+  /** Who wrote what it began as, where that wasn't the owner. */
+  began?: string;
 };
 /** By the row of the page it was opened from, so the owner's own text and a suggested one don't meet. */
 type Drafts = Record<string, Draft>;
@@ -82,14 +91,22 @@ const ownHints: Record<string, string> = {
 export function RuleEditor({
   draft,
   change,
+  state,
   now,
   shared,
   project,
+  marks,
+  more,
   send,
   close,
   saved,
 }: {
   draft: Draft;
+  state: RulesState;
+  /** Whether a document can be marked as a message, which the browser demo has no use for. */
+  marks: boolean;
+  /** Whether the owner can go on with another new document from here. */
+  more: boolean;
   change: (next: Draft) => void;
   /** What counts by now. */
   now: RuleShown | undefined;
@@ -111,6 +128,8 @@ export function RuleEditor({
   const n = now?.n ?? 0;
   const newer = n !== read;
   const isNew = about.kind === "document" && !now;
+  const had = about.kind === "document" ? (roleIn(state, about.document) ?? null) : null;
+  const role = draft.role === undefined ? had : draft.role;
   const length = lengthSaid(about, text);
   const hidden = hiddenIn(text);
   const type = (name: string, value: string) => {
@@ -126,6 +145,7 @@ export function RuleEditor({
       ...{ type: "save", requestId: crypto.randomUUID(), about, text, read },
       ...(from ? { from: from.id } : {}),
       ...(from && draft.note?.trim() ? { note: draft.note } : {}),
+      ...(role === had ? {} : { role }),
     });
     setBusy(false);
     if (reply.ok) return saved(reply, draft, another);
@@ -194,8 +214,21 @@ export function RuleEditor({
         <RuleShownText text={text} />
       ) : (
         <div className="rule-fields">
+          {draft.began && (
+            <p className="rule-warns">
+              {draft.began}. Read it before you save it: agents are told to follow your documents.
+            </p>
+          )}
           {fieldsOf(text).map(({ name, label, text }) => field(name, label, text))}
           <p className="hint">Headings (#), lists (-) and tables (|) work here.</p>
+          {marks && about.kind === "document" && !from && (
+            <RoleChoice
+              state={state}
+              document={about.document}
+              value={role}
+              choose={(role) => change({ ...draft, role })}
+            />
+          )}
         </div>
       )}
       {/* Below what they type in, so that nothing of it moves. */}
@@ -268,7 +301,7 @@ export function RuleEditor({
             >
               {over ? "Save mine" : "Save"}
             </button>
-            {isNew && !from && (
+            {isNew && more && (
               <button
                 type="button"
                 className="soft"

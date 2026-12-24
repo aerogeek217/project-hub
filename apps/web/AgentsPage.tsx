@@ -66,8 +66,8 @@ export type AgentsPageProps = {
   openMessages: (agent: string) => void;
   /** Access, the sessions of programs and where those come from, each a page of its own. */
   openSettings: (view: AgentView) => void;
-  /** The owner's rules for agents, where Hub has them (B156). */
-  openRules: (() => void) | undefined;
+  /** The owner's rules for agents, and how to run work with them (B156). */
+  openRules: () => void;
   /** The row that shows now, which Back opens again after the owner has been elsewhere. */
   keep: (id: string | undefined) => void;
   /** The row to open with. */

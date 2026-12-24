@@ -8,6 +8,7 @@ import {
   title as opened,
   pane as openedPane,
 } from "./fixtures/agents";
+import { rulesDesk } from "./fixtures/idea-page";
 import {
   bar,
   kinds as inboxKind,
@@ -47,6 +48,7 @@ import {
   projectLink,
   projectLinks,
   projects,
+  ready,
   settingsButton,
   status,
   topBar,
@@ -765,9 +767,10 @@ test("independent conversation, editable promotion and linked project survive re
   await expect(project.getByRole("heading", { level: 1 })).toHaveText("Window garden");
   await openProject(page, "Window garden");
   await click("Its workflow");
-  await expect(page.getByRole("dialog", { name: "Workflows" })).toContainText(
-    "Approved acceptance criteria",
-  );
+  // It opens that very workflow, on the page "How agents work" (B156).
+  await expect(view(page)).toHaveAccessibleName("How agents work");
+  await expect(title(page)).toHaveText("Plant shelf, prototype review");
+  await expect(pane(page)).toContainText("Approved acceptance criteria");
   await page.reload();
   await goTo(page, "Projects");
   await page.getByRole("combobox", { name: "Status" }).selectOption("All");
@@ -780,40 +783,58 @@ test("independent conversation, editable promotion and linked project survive re
 });
 
 test("written versions preserve pinned instructions, gates and evidence", async ({ page }) => {
+  // What an earlier version of the demo saved: a workflow that names the first version of a skill.
+  const d = await rulesDesk();
+  const written = (kind: string, title: string, more = {}) => ({
+    ...{ title, purpose: "Check a sample" },
+    steps: [{ instruction: `Original ${kind}`, gate: true, evidence: "Signed notes", ...more }],
+  });
+  const skillId = await d.tell({
+    ...{ type: "publish", kind: "Skill" },
+    content: written("Skill", "Inspect"),
+  });
+  await d.tell({
+    ...{ type: "publish", kind: "Workflow" },
+    content: written("Workflow", "Build", { skillId }),
+  });
+  await page.addInitScript(
+    (data) => {
+      if (!localStorage.getItem("hub.demo.v2"))
+        localStorage.setItem("hub.demo.v2", JSON.stringify({ version: 2, sorted: true, ...data }));
+    },
+    { projects: d.projects(), planning: d.entries },
+  );
   await page.goto("/");
-  const click = async (name: string) => page.getByRole("button", { name, exact: true }).click();
-  const d = page.getByRole("dialog");
-  await more(page, "Workflows");
-  for (const kind of ["Skill", "Workflow"]) {
-    await click(`New ${kind.toLowerCase()}`);
-    await d
-      .getByLabel(`Title of the ${kind.toLowerCase()}`)
-      .fill(kind === "Skill" ? "Inspect" : "Build");
-    await d.getByLabel("What it's for").fill("Check a sample");
-    await d.getByLabel("What to do in step 1").fill(`Original ${kind}`);
-    await d.getByLabel("What shows that step 1 is done").fill("Signed notes");
-    await d.getByLabel("You have to approve this step").check();
-    if (kind === "Workflow")
-      await d.getByLabel("Skill for step 1").selectOption({ label: "Inspect, version 1" });
-    await click("Save version");
-  }
-  for (const kind of ["Workflow", "Skill"]) {
+  await ready(page);
+  const click = async (name: string) =>
+    pane(page).getByRole("button", { name, exact: true }).click();
+  await command(page, "Workflows");
+  for (const [kind, name] of [
+    ["Workflow", "Build"],
+    ["Skill", "Inspect"],
+  ] as const) {
+    await expect(title(page)).toHaveText(name);
     await click("New version");
-    await d.getByLabel("What to do in step 1").fill(`Changed ${kind}`);
+    await pane(page).getByLabel("What to do in step 1").fill(`Changed ${kind}`);
     await click("Save version");
-    await expect(d.locator(".reading")).toContainText(`Changed ${kind}`);
+    await expect(pane(page)).toContainText(`Changed ${kind}`);
     if (kind === "Workflow") await click("Open Inspect, version 1");
   }
   await page.reload();
+  await ready(page);
   await page.setViewportSize({ width: 360, height: 760 });
-  await more(page, "Workflows");
-  await d.locator(".ticket").filter({ hasText: "Build" }).click();
-  await d.getByRole("combobox", { name: "Version", exact: true }).selectOption({ label: "1" });
-  await expect(d.locator(".reading")).toContainText("Original Workflow");
+  await command(page, "Workflows");
+  await expect(title(page)).toHaveText("Build");
+  await pane(page)
+    .getByRole("combobox", { name: "Version", exact: true })
+    .selectOption({ label: "1, by you" });
+  await expect(pane(page)).toContainText("Original Workflow");
   await click("Open Inspect, version 1");
-  for (const text of ["Original Skill", "which you have to approve", "Signed notes"])
-    await expect(d.locator(".reading")).toContainText(text);
-  expect(await d.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  for (const text of ["Original Skill", "You have to approve this step", "Signed notes"])
+    await expect(pane(page)).toContainText(text);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
 });
 
 test("offline discovery reviews one match, preserves a manual cover and dates GitHub data", async ({
@@ -2049,9 +2070,7 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
   const rest = moreButton(page);
   await rest.click();
   await expect(rest).toHaveAttribute("aria-expanded", "true");
-  // The demo has no agents to run work with, so More doesn't offer to say how.
   await expect(menu(page).getByRole("list").getByRole("button")).toHaveText([
-    "Workflows",
     "Projects to come back to",
   ]);
   await page.keyboard.press("Escape");
@@ -3914,6 +3933,7 @@ test("Show agents' own issues reveals agent tasks in every view and changes no c
   await input.fill("agent work");
   await expect(palette.getByRole("option")).toHaveText([
     /Hide agents' own issues\s*Command/,
+    /How agents work\s*Command/,
     /Running work with agents\s*Command/,
   ]);
   await input.press("Enter");
@@ -3924,6 +3944,7 @@ test("Show agents' own issues reveals agent tasks in every view and changes no c
   await input.fill("agent work");
   await expect(palette.getByRole("option")).toHaveText([
     /Show agents' own issues\s*Command/,
+    /How agents work\s*Command/,
     /Running work with agents\s*Command/,
   ]);
   await input.press("Enter");

@@ -1128,7 +1128,7 @@ test("what came of several is there after a look at another page, with Undo all 
     await button(many(page), "Won't do (3)").click();
     await expect(many(page)).toContainText("Saving 1 of 3…");
     // Issues would read what Hub has by now, and this page wouldn't.
-    await leave(page, ["Running work with agents", "Running work with agents"]);
+    await leave(page, ["Running work with agents", "How agents work"]);
     return go;
   };
   // Back before it is done, the page goes on where it was.

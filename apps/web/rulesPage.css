@@ -3,9 +3,9 @@
 .rules .ip-list-head p{margin:0;font-size:13.5px}
 .rules .ip-where:empty{display:none}
 .rules .ip-where bdi:empty{display:none}
-.rule-empty-head{padding:16px 16px 0}
-.rules>.ip-empty{grid-column:1/-1}
-.rules:has(>.ip-empty){grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.rule-unread{padding:12px 16px;color:#7a2e1c}
+/* One row that is no document stands apart from them. */
+.rules .rule-running{margin-top:10px;border-top:1px solid #dde3de}
 
 /* What is open. */
 .rule-top{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px 16px}
@@ -59,7 +59,7 @@
 .rule-field{display:grid;gap:6px}
 .ip .rule-field>label{width:auto;padding:0;border:0;background:none;font-size:15px;font-weight:600;color:#16211d}
 .ip .rule-fields .hint{font-size:13px}
-.rule-fields :is(input,textarea){font-size:15px;line-height:1.55;border-color:#a9b8b0}
+.ip .rule-fields :is(input,textarea){padding:8px 10px;border:1px solid #a9b8b0;border-radius:8px;font-size:15px;line-height:1.55}
 .rule-fields textarea{field-sizing:content;min-height:96px;max-height:60dvh}
 .rule-over{display:grid;justify-items:start;gap:12px;padding-top:14px;border-top:1px solid #dde3de;outline:none}
 .rule-over>.rule-beside{width:100%}
@@ -70,3 +70,24 @@
 .rule-under{margin-top:-10px!important}
 .ip-foot .rule-length{width:100%;margin:0}
 }
+
+/* Whom a document is the message for. */
+.ip .rule-role{display:grid;gap:6px}
+.ip .rule-role>label{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;width:auto;padding:0;border:0;background:none;font-size:14px;font-weight:600;color:#16211d}
+.ip .rule-role select{flex:0 1 auto;width:auto;max-width:100%;min-width:0;font-weight:400}
+.ip .rule-role .hint{font-size:13px}
+
+/* A workflow that was saved. */
+.saved-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.ip .saved-version{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;width:auto;padding:0;border:0;background:none;font-size:14px;font-weight:600}
+.ip .saved-version select{width:auto;max-width:100%;font-weight:400}
+.ip .saved-steps{display:grid;gap:14px;margin:0;padding:0;list-style:none}
+.saved-steps>li{display:grid;justify-items:start;gap:8px;padding:14px 16px;border:1px solid #dde3de;border-radius:10px}
+.saved-gate{padding:4px 10px;border-radius:6px;background:#fbf0dc;color:#7a4600;font-size:13px}
+.ip .saved-form{display:grid;gap:16px;padding:0}
+.ip .saved-form label{display:grid;gap:6px;width:auto;padding:0;border:0;background:none;font-size:14px;font-weight:600;color:#16211d}
+.saved-form :is(input,textarea,select){width:100%;font-weight:400}
+.saved-form .plan-step{display:grid;gap:12px;min-width:0;margin:0;padding:16px;border:1px solid #dde3de;border-radius:12px;background:#f8faf8}
+.ip .saved-form .gate{display:flex;align-items:center;gap:8px;font-weight:400}
+.saved-form .gate input{width:auto;flex:none}
+.saved-form>.soft{justify-self:start}

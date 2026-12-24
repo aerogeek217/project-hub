@@ -141,38 +141,34 @@ export function Overview({
           )}
         </div>
       </FoldsOf.Provider>
-      {(access || openRules) && (
-        <nav className="agents-settings" aria-label="Settings for agents">
-          {openRules && (
-            <button
-              type="button"
-              className="text-link"
-              data-nav="agents-settings:rules"
-              onClick={() => openRules()}
-            >
-              Rules for agents
-            </button>
-          )}
-          {(access
-            ? ([
-                ["access", "Agent access"],
-                ["sessions", "Agent sessions"],
-                ["sources", "Where sessions come from"],
-              ] as const)
-            : []
-          ).map(([view, words]) => (
-            <button
-              key={view}
-              type="button"
-              className="text-link"
-              data-nav={`agents-settings:${view}`}
-              onClick={() => openSettings(view)}
-            >
-              {words}
-            </button>
-          ))}
-        </nav>
-      )}
+      <nav className="agents-settings" aria-label="Settings for agents">
+        <button
+          type="button"
+          className="text-link"
+          data-nav="agents-settings:rules"
+          onClick={() => openRules()}
+        >
+          How agents work
+        </button>
+        {(access
+          ? ([
+              ["access", "Agent access"],
+              ["sessions", "Agent sessions"],
+              ["sources", "Where sessions come from"],
+            ] as const)
+          : []
+        ).map(([view, words]) => (
+          <button
+            key={view}
+            type="button"
+            className="text-link"
+            data-nav={`agents-settings:${view}`}
+            onClick={() => openSettings(view)}
+          >
+            {words}
+          </button>
+        ))}
+      </nav>
     </>
   );
 }

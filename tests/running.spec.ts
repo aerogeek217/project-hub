@@ -7,9 +7,9 @@ import { moreAbout, openRow } from "./fixtures/inbox";
 import type { LevelsDesk } from "./fixtures/levels-desk";
 import {
   command,
+  howAgentsWork,
   issue,
   issuesView,
-  more,
   openProject,
   projectIssues,
   ready,
@@ -46,7 +46,10 @@ async function open(page: Page, d: LevelsDesk, more: Partial<Hub> = {}, width = 
       const state = {
         grants: given.grants ?? [],
         runs: given.runs ?? [],
-        workflow: { stayOpen: false, returns: {} as Record<string, number> },
+        workflow: {
+          ...{ stayOpen: false, returns: {} as Record<string, number> },
+          ...given.workflow,
+        },
         events: [],
         changes: 0,
         script: "/Applications/Project Hub.app/Contents/Resources/client.cjs",
@@ -81,7 +84,7 @@ async function open(page: Page, d: LevelsDesk, more: Partial<Hub> = {}, width = 
         },
       });
     },
-    { grants: more.grants, runs: more.runs },
+    { grants: more.grants, runs: more.runs, workflow: more.workflow },
   );
   await page.setViewportSize({ width, height: 900 });
   await page.goto("/");
@@ -228,7 +231,7 @@ test("the page says how to run work with agents, and its settings are off at fir
 }) => {
   const d = await desk();
   await open(page, d, { grants: [app("Worker"), app("Reviewer"), app("Coordinator")] });
-  await more(page, "Running work with agents");
+  await howAgentsWork(page, /^Running work with agents/);
   const guide = page.getByRole("region", { name: "Running work with agents" });
   await expect(guide).toContainText("It's optional.");
   await expect(guide).toContainText("Worker, Reviewer and Coordinator have full access now.");
@@ -274,11 +277,23 @@ test("the page says how to run work with agents, and its settings are off at fir
   await expect(page.getByText("Agents that can get into Hub")).toBeVisible();
 });
 
+test("settings from before the page moved are as they were (B156, PH-67)", async ({ page }) => {
+  const d = await desk();
+  const workflow = { stayOpen: true, returns: { [d.p.id]: 3 } };
+  await open(page, d, { grants: [app("Worker")], workflow });
+  await howAgentsWork(page, /^Running work with agents/);
+  const guide = page.getByRole("region", { name: "Running work with agents" });
+  await expect(guide.getByRole("checkbox", { name: /^Keep Hub open/ })).toBeChecked();
+  await expect(guide).toContainText("Switched on for Synth (3 times).");
+  expect(await asked(page)).toEqual([]);
+});
+
 test("the page fits a narrow window, and the palette finds it (B121)", async ({ page }) => {
   const d = await desk();
   await open(page, d, { grants: [app("Worker")] }, 390);
   await command(page, "Running work with agents");
   await expect(page.getByRole("heading", { name: "Running work with agents" })).toBeVisible();
+  await expect(view(page)).toHaveAccessibleName("How agents work");
   await page.getByText("Set up the runner").click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await shot(page, "page-narrow");

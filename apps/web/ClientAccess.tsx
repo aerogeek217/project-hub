@@ -18,7 +18,6 @@ import { type There, thereIn } from "../../packages/core/trail";
 import { SessionsView, SourcesView } from "./Harness";
 import { Help } from "./Help";
 import { onNews } from "./keepUp";
-import { RunningWork } from "./RunningWork";
 
 /**
  * How often Hub is asked who is there. Whom finished work waits for goes by when Hub last heard
@@ -134,7 +133,6 @@ export const agentViews = {
   access: "Agent access",
   sessions: "Agent sessions",
   sources: "Where sessions come from",
-  running: "Running work with agents",
 } as const;
 export type AgentView = keyof typeof agentViews;
 export function ClientAccess({
@@ -210,8 +208,6 @@ export function ClientAccess({
             createProject={createProject}
           />
         </section>
-      ) : view === "running" ? (
-        <RunningWork projects={projects} state={activity.state} update={activity.update} go={go} />
       ) : view === "sources" ? (
         <section>
           <SourcesView projects={projects} />

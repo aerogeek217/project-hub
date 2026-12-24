@@ -39,12 +39,23 @@ export async function issuesView(page: Page, name: "Big picture" | "List" | "Boa
   await expect(button).toHaveAttribute("aria-pressed", "true");
 }
 
-type MoreItem = "Workflows" | "Projects to come back to" | "Running work with agents";
+type MoreItem = "Projects to come back to";
 export const moreButton = (page: Page) =>
   menu(page).getByRole("button", { name: "More", exact: true });
 export async function more(page: Page, name: MoreItem) {
   await moreButton(page).click();
   await menu(page).getByRole("button", { name, exact: true }).click();
+}
+/** How agents work, from Agents, with one of its rows open (B156). */
+export async function howAgentsWork(page: Page, row?: string | RegExp) {
+  await goTo(page, "Agents");
+  const link = view(page).getByRole("button", { name: "How agents work", exact: true });
+  const overview = view(page).locator(".ip-rows").getByRole("button", { name: "Overview" });
+  await expect(link.or(overview).first()).toBeVisible();
+  if (!(await link.isVisible())) await overview.click();
+  await link.click();
+  await expect(view(page)).toHaveAccessibleName("How agents work");
+  if (row) await view(page).locator(".ip-rows").getByRole("button", { name: row }).click();
 }
 export const settingsButton = (page: Page) =>
   menu(page).getByRole("button", { name: "Settings", exact: true });

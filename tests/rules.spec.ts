@@ -3,7 +3,7 @@ import { hears, open, rulesDesk, sideways } from "./fixtures/idea-page";
 import {
   command,
   entry,
-  goTo,
+  howAgentsWork,
   menu,
   moreButton,
   openPart,
@@ -24,7 +24,7 @@ async function boats() {
   d.saves({ about: forProject(d.p.id), text: dinghy });
   return d;
 }
-const box = (page: Page) => page.getByRole("region", { name: "Rules for agents" });
+const box = (page: Page) => page.getByRole("region", { name: "How agents work" });
 const pane = (page: Page) => box(page).getByRole("complementary");
 const title = (page: Page) => pane(page).getByRole("heading", { level: 2 });
 const row = (page: Page, name: string | RegExp) =>
@@ -33,10 +33,7 @@ const press = (page: Page, name: string) =>
   pane(page).getByRole("button", { name, exact: true }).click();
 async function openRules(page: Page, d: Desk, size?: typeof phone) {
   await open(page, d, size);
-  await goTo(page, "Agents");
-  if (size) await page.locator(".ip-rows").getByRole("button", { name: "Overview" }).click();
-  await page.getByRole("button", { name: "Rules for agents", exact: true }).click();
-  await expect(box(page)).toBeVisible();
+  await howAgentsWork(page);
 }
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/rules-${name}.png` });
@@ -46,11 +43,10 @@ test("the owner writes, reads and changes their rules and documents (B156, PH-67
 }) => {
   const d = await rulesDesk();
   await openRules(page, d);
-  await expect(box(page).getByRole("heading", { level: 2 })).toHaveText(
-    "Tell your agents how you want them to work",
-  );
+  await expect(title(page)).toHaveText("Rules for every project");
+  await expect(pane(page)).toContainText("Write once what agents may do");
   await shot(page, "empty");
-  await box(page).getByRole("button", { name: "Write the rules" }).click();
+  await press(page, "Write the rules");
   await expect(pane(page).getByLabel("Never")).toBeFocused();
   await pane(page).getByLabel("Never").fill("- Never paint over the name of a boat.");
   await pane(page).getByLabel("Ask first").fill("- Ask before you **launch**.");
@@ -140,10 +136,11 @@ test("Details, the palette and Back lead to the one place for the rules, under A
   await press(page, "Cancel");
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(fold.getByRole("button", { name: "Rules for agents here" })).toBeFocused();
-  // Not a second way in under More, where Workflows are.
+  // More has none of it, not even what it had before.
   await moreButton(page).click();
-  await expect(page.getByRole("button", { name: /^Workflows/ })).toBeVisible();
-  await expect(menu(page).getByRole("button", { name: /Rules/ })).toHaveCount(0);
+  await expect(menu(page).getByRole("list").getByRole("button")).toHaveText([
+    "Projects to come back to",
+  ]);
 });
 
 test("the exact text agents get is there, with its length (B156)", async ({ page }) => {
@@ -232,7 +229,7 @@ test("the owner edits a suggestion or keeps the old text, with a note (B156)", a
   await expect(pane(page).getByLabel("May do without asking")).toHaveValue("- Launch.");
   await pane(page).getByLabel("May do without asking").fill("- Launch at high tide.");
   // Looking elsewhere loses nothing.
-  await row(page, "The rules").click();
+  await row(page, /^For every project/).click();
   await expect(row(page, /^Builder suggests a change/)).toContainText("Not saved yet");
   await row(page, /^Builder suggests a change/).click();
   await pane(page).getByLabel("Note for Builder (optional)").fill("Only at high tide.");
@@ -296,7 +293,7 @@ test("a suggestion is answered in the Inbox, and Edit leads to the editor of the
   d.restored();
   await hears(page);
   await inbox.getByRole("button", { name: /Your rules for agents came with/ }).click();
-  await detail.getByRole("button", { name: "Open the rules" }).click();
+  await detail.getByRole("button", { name: "Open How agents work" }).click();
   await expect(pane(page).getByRole("button", { name: "Use these rules" })).toBeVisible();
 });
 
@@ -345,7 +342,7 @@ test("rules from a restored backup wait until the owner has read them (B156, sec
   await expect(pane(page)).toContainText(
     "These rules came with a restored backup. Read them, then choose Use these rules.",
   );
-  await expect(row(page, "The rules")).toContainText("Not confirmed yet");
+  await expect(row(page, /^For every project/)).toContainText("Not confirmed yet");
   await pane(page).getByText("What agents get", { exact: true }).click();
   await expect(pane(page).locator(".rule-plain")).toContainText("hasn't confirmed them");
   await expect(pane(page).locator(".rule-plain")).not.toContainText("name of a boat");
@@ -354,7 +351,7 @@ test("rules from a restored backup wait until the owner has read them (B156, sec
   await expect(box(page).getByRole("status").last()).toContainText(
     "Agents get these rules from now on.",
   );
-  await expect(row(page, "The rules")).toContainText("Version 1");
+  await expect(row(page, /^For every project/)).toContainText("Version 1");
   await expect(pane(page)).not.toContainText("restored backup");
 });
 
@@ -374,10 +371,10 @@ test("everything works by keyboard and at 390 pixels (B156)", async ({ page }) =
   const d = await boats();
   d.suggests({ of: "shared", version: 1, why: "Quicker.", may: "- Launch." });
   await openRules(page, d, phone);
-  await expect(row(page, "The rules")).toBeVisible();
+  await expect(row(page, /^For every project/)).toBeVisible();
   await shot(page, "390-list");
   expect(await sideways(page)).toBe(0);
-  await row(page, "The rules").focus();
+  await row(page, /^For every project/).focus();
   await page.keyboard.press("Enter");
   await expect(title(page)).toBeFocused();
   await shot(page, "390-shared");
@@ -395,7 +392,7 @@ test("everything works by keyboard and at 390 pixels (B156)", async ({ page }) =
   await expect(title(page)).toBeFocused();
   await expect(pane(page)).toContainText("Version 2,");
   await page.keyboard.press("Escape");
-  await expect(row(page, "The rules")).toBeFocused();
+  await expect(row(page, /^For every project/)).toBeFocused();
   await row(page, /^Builder suggests/).click();
   await expect(title(page)).toBeFocused();
   await shot(page, "390-suggestion");
@@ -405,13 +402,13 @@ test("everything works by keyboard and at 390 pixels (B156)", async ({ page }) =
 test("the demo keeps rules in the browser (B156)", async ({ page }) => {
   await page.goto("/");
   await ready(page);
-  await command(page, "Rules for agents");
+  await command(page, "How agents work");
   await box(page).getByRole("button", { name: "Write the rules" }).click();
   await pane(page).getByLabel("Never").fill("- Never row alone.");
   await press(page, "Save");
   await expect(title(page)).toHaveText("Rules for every project");
   await page.reload();
   await ready(page);
-  await command(page, "Rules for agents");
+  await command(page, "How agents work");
   await expect(pane(page).locator(".rule-text")).toContainText("Never row alone.");
 });

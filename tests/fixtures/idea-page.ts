@@ -48,6 +48,14 @@ export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height
   await page.addInitScript((rules) => {
     const hub = window as unknown as Record<string, (input?: unknown) => Promise<unknown>>;
     let changes = 0;
+    const workflow = { stayOpen: false, returns: {} as Record<string, number> };
+    type Change = { stayOpen?: boolean; projectId?: string; returns?: number | null };
+    const set = ({ stayOpen, projectId, returns }: Change = {}) => {
+      if (stayOpen !== undefined) workflow.stayOpen = stayOpen;
+      if (!projectId) return;
+      delete workflow.returns[projectId];
+      if (returns) workflow.returns[projectId] = returns;
+    };
     Object.assign(window, {
       changed: () => {
         changes++;
@@ -64,10 +72,19 @@ export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height
         usage: async () => 0,
         discover: async () => ({ kind: "watches", roots: [] }),
         inbox: async () => ({ state: { pending: [] } }),
-        access: async () => ({
-          ...{ grants: await hub.hubGrants?.(), events: [], changes },
-          ...(rules ? { rules: await hub.hubRulesAt?.() } : {}),
-        }),
+        access: async (cmd: { change?: Change }) => {
+          set(cmd.change);
+          const run = {
+            script: "/Applications/Project Hub.app/Contents/Resources/client.cjs",
+            runtime: "/Applications/Project Hub.app/Contents/MacOS/Project Hub",
+          };
+          return {
+            ...{ grants: await hub.hubGrants?.(), events: [], changes },
+            ...(rules
+              ? { rules: await hub.hubRulesAt?.(), ...structuredClone({ workflow }), ...run }
+              : {}),
+          };
+        },
         ...(rules ? { rules: (input: unknown) => hub.hubRules?.(input) } : {}),
       },
     });

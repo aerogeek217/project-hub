@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import {
   type RuleAbout,
+  type RuleRole,
   type RuleShown,
   type RulesState,
   type RuleText,
@@ -9,12 +10,17 @@ import {
 } from "../../packages/contracts/rules";
 import { dayOf, moment } from "../../packages/core/dates";
 import { listed } from "../../packages/core/requests";
+import { roleIn } from "../../packages/core/roleMessages";
 import { ruleChanges } from "../../packages/core/ruleChanges";
 import { isEmpty, isSet } from "../../packages/core/rules";
 import { rulesFrom } from "../../packages/core/rulesDesk";
 import {
   letters,
+  markedWords,
+  roleNames,
   titleOf,
+  toConfirm,
+  toConfirmRoles,
   unconfirmed,
   unconfirmedWords,
   wentWrong,
@@ -25,6 +31,7 @@ import { StopLine, useAsRead } from "./asRead";
 import { useIsHere } from "./InboxPanes";
 import { Markdown } from "./Markdown";
 import { firstClick } from "./press";
+import { RoleChoice } from "./RoleMessage";
 import { Fold, RuleBeside, RuleShownText } from "./RuleSaid";
 import type { Rules } from "./rulesData";
 import { whatId } from "./WhatNext";
@@ -46,8 +53,11 @@ export function RuleOpen({
   shown: latest,
   shared: sharedNow,
   edit,
+  marks,
   ...common
 }: Common & {
+  /** Whether a document can be marked as a message, which the browser demo has no use for. */
+  marks: boolean;
   about: RuleAbout;
   shown: RuleShown | undefined;
   /** The rules for every project. */
@@ -80,7 +90,16 @@ export function RuleOpen({
     about.kind === "document" &&
     void write(
       { type: "shelve", requestId: crypto.randomUUID(), document: about.document, away },
-      away ? "Put away. Agents don't get it any more." : "It's back in the list agents get.",
+      away
+        ? `Put away. Agents don't get it any more.${role ? ` What you tell ${roleNames[role]} is Hub's own text until you bring it back.` : ""}`
+        : "It's back in the list agents get.",
+    );
+  const role = about.kind === "document" ? roleIn(state, about.document) : undefined;
+  const mark = (to: RuleRole | null) =>
+    about.kind === "document" &&
+    void write(
+      { type: "role", requestId: crypto.randomUUID(), document: about.document, role: to },
+      markedWords(state, about.document, to),
     );
   return (
     <>
@@ -125,6 +144,20 @@ export function RuleOpen({
           <p>
             <b>When to read it:</b> {document.when}
           </p>
+          {marks && about.kind === "document" && !shown?.away && (
+            <RoleChoice
+              state={state}
+              document={about.document}
+              value={role ?? null}
+              choose={mark}
+            />
+          )}
+          {marks && role && shown?.away && (
+            <p>
+              It's still marked as your message for {roleNames[role]}. Hub gives you its own text
+              there until you bring it back.
+            </p>
+          )}
           <RuleShownText text={document} />
         </>
       ) : above || (about.kind === "project" && own) ? (
@@ -172,7 +205,7 @@ function Nothing({ about, edit }: { about: RuleAbout; edit: () => void }) {
       <p>
         {about.kind === "project"
           ? "This project has no rules of its own, and there are none for every project yet."
-          : "There's nothing here yet."}
+          : "Write once what agents may do, what they ask you first and what they never do. Every agent gets it when it connects, in every project."}
       </p>
       <button type="button" className="primary" onClick={firstClick(edit)}>
         {about.kind === "project" ? "Add rules for this project" : "Write the rules"}
@@ -358,17 +391,23 @@ function WhatAgentsGet({
 export function Restored({ state, send, wrote }: Pick<Common, "state" | "send" | "wrote">) {
   const id = useId();
   const [error, setError] = useState("");
-  if (!unconfirmed(state)) return null;
+  if (!toConfirm(state)) return null;
   const { says, button } = unconfirmedWords(state);
+  const waited = unconfirmed(state);
   const use = async () => {
-    const reply = await send({ type: "use", seen: state.texts.map(({ digest }) => digest) });
-    if (reply.ok) wrote("Agents get these rules from now on.");
+    const seen = [...state.texts, ...state.roles].map(({ digest }) => digest);
+    const reply = await send({ type: "use", seen });
+    if (reply.ok)
+      wrote(waited ? "Agents get these rules from now on." : "These are your messages.");
     else setError(wentWrong(reply));
   };
   return (
     <div className="req-form rule-restored">
       {error && <p role="alert">{error}</p>}
       <p id={id}>{says}</p>
+      {toConfirmRoles(state).map((text) => (
+        <p key={text}>{text}</p>
+      ))}
       <div className="actions">
         <button
           type="button"
@@ -388,13 +427,13 @@ export function RestoredOpen({ state, read }: { state: RulesState; read: () => v
   return (
     <>
       <h2 tabIndex={-1} aria-describedby={whatId}>
-        Your rules for agents
+        {unconfirmed(state) ? "Your rules for agents" : "Your messages for agents"}
       </h2>
       <p>{unconfirmedWords(state).says}</p>
       <InBar>
         <div className="actions">
           <button type="button" className="primary" data-answer onClick={firstClick(read)}>
-            Open the rules
+            Open How agents work
           </button>
         </div>
       </InBar>
