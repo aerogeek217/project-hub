@@ -12,13 +12,13 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B03 · merged #2 | Creating and editing without a folder | C01, C03. ADR 0004 |
 | B04 · merged #3 | Catalog screens and covers | C04. ADR 0005 |
 | B05 · merged #4 | Linked locations | C02. ADR 0006 |
-| B06 · merged #5 | Launching | C05, S02. ADR 0007 |
+| B06 · merged #5 | Launching | Taken out by B137. ADR 0067 |
 | B07 · merged #7 | Work, knowledge and the queue | W01–W05. ADR 0008 |
 | B08 · merged #9 | Work clients and inference | A01–A04. ADRs 0009, 0010 |
 | B09 · merged #11 | Ideas and planning | I01–I02, P01. ADR 0011 |
 | B10 · merged #12 | Discovery | D01–D03. ADR 0012 |
-| B11 · merged #13 | Tools | T01–T02, P02. ADR 0013 |
-| B12 · merged #15 | Execution | P03–P04. ADRs 0014, 0015 |
+| B11 · merged #13 | Tools | Taken out by B137. ADR 0067 |
+| B12 · merged #15 | Execution | Taken out by B137. ADR 0067 |
 | B13 · merged #16 | Harness tracking and shortcuts | H01–H02. ADR 0016 |
 | B14 · merged #17 | Collection onboarding and housekeeping | H03–H05. ADR 0017 |
 | B15 · merged #18 | Catalog definitions and work across projects | H06–H07, W01–W03, C06. ADR 0018 |
@@ -103,7 +103,7 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B101 · proposed | Try the connector after B100 | PH-18 in Hub, A04. A throwaway service with made-up data. A cloud session lists and claims through a custom connector with a key in a header, two sessions on one key keep separate claims by the `session` each passes, and a session can be given a worker's key without the coordinator's. Record how long a call may take and whether a session can read its own ID. Take the service down after. If it fails, ask the owner before B102. |
 | B102 · proposed | The server after B101 | PH-19 in Hub, S01–S03. `apps/server` runs packages/core and packages/sqlite over HTTPS with a health check that says nothing about the catalog, limits on size and rate, and keys and computers in their own file. It uses nothing that only one host offers. |
 | B103 · proposed | Join and remove computers after B102 | PH-20 in Hub, S02. The first computer joins with a setup code that works once, and each other one is approved on a joined computer. Each has its own key in Keychain or DPAPI and signs what it sends. A removed computer or a replayed message is refused. No web page to sign in to. |
-| B104 · proposed | Keep paths and launches on the computer after B100 | PH-21 in Hub, C02, S02, S03. Location and launch details move from a project's history to a table that belongs to the computer, with a checked backup first and revision numbers unchanged. Everything works as before. Can ship before the server exists. |
+| B104 · proposed | Keep paths on the computer after B100 | PH-21 in Hub, C02, S02, S03. Location details, and what named launches left, move from a project's history to a table that belongs to the computer, with a checked backup first and revision numbers unchanged. Everything works as before. Can ship before the server exists. |
 | B105 · proposed | Agent keys after B103 and B63 | PH-22 in Hub, A04, W03. The client tools over HTTPS with a key per agent: chosen projects, a level (read, work or coordinate), an end date and instant revoke. A coordinator hands out, returns and closes work as the project's review setting allows. No level carries the owner's rights, and no agent checks work done with its own key. A key finds nothing of another project. |
 | B106 · proposed | The sync switch after B103 and B104 | PH-23 in Hub, S01, S03, C06. A switch per project that shows what will be sent, a full copy on each chosen computer, changes accepted by the server first, and reading while offline. Moving a project to a computer and back loses nothing and can't conflict. A hostile server changes nothing on a computer, and local agents take work handed out from the cloud only where the owner allows it. |
 | B107 · proposed | Hosting, backups and a recovery drill after B105 and B106 | PH-24 in Hub, C06. On Render, which the owner chose on 22 December 2026. Deployed by hand from a tag with a made-up project, a daily checked backup, a rebuild from a backup and one from a computer's copy, with matching counts and hashes. The steps are in GUIDE.md. |
@@ -136,3 +136,4 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B134 · proposed | Projects, after B125 | W21, H23. Cards with the current epic and what waits. Details one click away. |
 | B135 · built | Messages, after B127 | W21, PH-12 to PH-15. The topics of all chosen projects, with one beside the list to read and answer. Replaces the list of discussions and each project's Discussions page. |
 | B136 · proposed | Clear out, last | W21. No old page or unused file is left. The guide and its pictures match. |
+| B137 · built | Tools & runs and Named launches taken out | C06, S02, S03, A04. The owner used neither. What you've stored in them stays in the catalog, in backups and in the export, and a project's history has a plain line for each old launch. Agents lose `operate` and `launch`, at tools level 25. Shortcuts stay. No schema change. ADR 0067 |

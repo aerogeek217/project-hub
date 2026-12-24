@@ -1,9 +1,7 @@
 import { z } from "zod";
 import {
   type Change,
-  type LaunchResult,
   type LocationResult,
-  launchResult,
   locationResult,
   type Portfolio,
   type Project,
@@ -20,7 +18,6 @@ import {
   discussionResult,
   discussionsWaiting,
 } from "../../packages/contracts/discussions";
-import type { LaunchAction } from "../../packages/contracts/launches";
 import {
   type Location,
   type LocationAction,
@@ -53,7 +50,6 @@ import { applyDiscussion } from "../../packages/core/discussions";
 import { sortLater } from "../../packages/core/ideas";
 import { keptOf } from "../../packages/core/images";
 import { assignPrefixes, suggestPrefix, takenPrefixes } from "../../packages/core/keys";
-import { applyLaunch, prepare } from "../../packages/core/launches";
 import { applyLocation } from "../../packages/core/locations";
 import { InvalidPlan, isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
 import { requests } from "../../packages/core/requests";
@@ -68,19 +64,18 @@ declare global {
 export const demo = location.protocol !== "file:" && !window.portfolio;
 const key = "hub.demo.v2";
 
-import { type Operations, operations } from "../../packages/contracts/operations";
 import {
   defaults,
   type Preferences,
   preferences,
   upgradePreferences,
 } from "../../packages/contracts/preferences";
-import { empty } from "../../packages/core/operations";
 import { configure } from "../../packages/core/preferences";
 
 const browserData = snapshot.extend({
   definitions: preferences.optional(),
-  operations: operations.extend({ projectId: z.string() }).array().default([]),
+  /** What Tools & runs left in an older demo, kept as it is (ADR 0067). */
+  operations: z.unknown().optional(),
   planning: planningEntry.array().default([]),
   discussions: z
     .strictObject({ projectId: z.string(), entries: discussionEntry.array().min(1) })
@@ -120,7 +115,6 @@ function readDemo(): BrowserData {
     version: 2,
     projects: fresh,
     planning: [],
-    operations: [],
     discussions: [],
     sorted: true,
   };
@@ -374,25 +368,6 @@ export async function changeLocation(
   }
 }
 
-export async function changeLaunch(action: LaunchAction): Promise<LaunchResult> {
-  if (!demo) return launchResult.parse(await window.portfolio?.launch(action));
-  if (action.action === "run") return { ok: false, reason: "unavailable" };
-  try {
-    const event =
-      action.action === "add"
-        ? await prepare(action)
-        : { action: "remove" as const, name: action.name };
-    const projects = await load();
-    const p = projects.find((p) => p.id === action.projectId);
-    if (!p) return { ok: false, reason: "conflict" };
-    const project = applyLaunch(p, action.expectedRevision, event);
-    writeDemo(projects.map((p) => (p.id === project.id ? project : p)));
-    return { ok: true, project };
-  } catch (error) {
-    return { ok: false, reason: error instanceof Conflict ? "conflict" : "invalid" };
-  }
-}
-
 /** The project as a form saw it when it opened, so its save is refused if the project changed since. */
 export const openedAt = (p: Project, revision?: number): Project =>
   revision === undefined ? p : { ...p, revision };
@@ -628,31 +603,4 @@ export async function discover(input: Discovery): Promise<DiscoveryResult> {
   } catch (error) {
     return { kind: "error", reason: error instanceof Conflict ? "changed" : "unsafe" };
   }
-}
-
-export function demoOperations(project: Project) {
-  const read = () => {
-    const found = readDemo().operations.find((row) => row.projectId === project.id);
-    if (found) {
-      const { projectId: _, ...data } = found;
-      return data;
-    }
-    return operations.parse(
-      JSON.parse(localStorage.getItem(`hub.operations.v1.${project.id}`) ?? "null") ?? empty(),
-    );
-  };
-  return {
-    read,
-    project: () => readDemo().projects.find((p) => p.id === project.id),
-    write: (data: Operations, expected: number, updated?: Project) => {
-      if (read().revision !== expected) throw new Conflict();
-      const snapshot = readDemo();
-      snapshot.operations = snapshot.operations.filter((r) => r.projectId !== project.id);
-      snapshot.operations.push({ projectId: project.id, ...data });
-      if (updated)
-        snapshot.projects = snapshot.projects.map((p) => (p.id === updated.id ? updated : p));
-      localStorage.setItem(key, JSON.stringify(snapshot));
-    },
-    approve: async () => true,
-  };
 }

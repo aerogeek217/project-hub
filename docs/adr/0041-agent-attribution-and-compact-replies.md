@@ -19,6 +19,6 @@ An agent working through Hub reported two problems.
 
 **Schema 17.** No tables change, as with schema 16: the bump makes older binaries refuse history they cannot read. Upgrade backs up schemas 1–16 first. To downgrade, restore that snapshot with the matching binary.
 
-**Tradeoff.** The other full-access `desktop` writes still record `Owner`: `plan`, `preferences`, `manageLocation`, `launch`, `operate`, `discover` and `destinations`. Most of them wait for the owner's confirmation in the Inbox, and the owner's decision is what the entry records. Their activity still shows the agent in Agents › Live activity. Entries written before schema 17 keep `Owner`. An agent that relied on the full project in a write reply must call `project` instead.
+**Tradeoff.** The other full-access `desktop` writes still record `Owner`: `plan`, `preferences`, `manageLocation`, `discover` and `destinations`. Most of them wait for the owner's confirmation in the Inbox, and the owner's decision is what the entry records. Their activity still shows the agent in Agents › Live activity. Entries written before schema 17 keep `Owner`. An agent that relied on the full project in a write reply must call `project` instead.
 
 Roll back by restoring the pre-upgrade snapshot. Reverting the reply change alone needs no data change.

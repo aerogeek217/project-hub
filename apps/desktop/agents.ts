@@ -17,10 +17,8 @@ import {
 } from "../../packages/contracts/clients";
 import { discovery } from "../../packages/contracts/discovery";
 import { draftRequest } from "../../packages/contracts/inference";
-import { launchAction } from "../../packages/contracts/launches";
 import { locationAction } from "../../packages/contracts/locations";
 import { moveCommand } from "../../packages/contracts/moves";
-import { operationRequest } from "../../packages/contracts/operations";
 import {
   type PlanningEntry,
   type PlanningResult,
@@ -281,12 +279,10 @@ export const inputs = {
   draft: draftRequest,
   usage: empty,
   work: workCommand,
-  operate: operationRequest,
   discover: discovery,
   destinations: moveCommand,
   manageLocation: locationAction,
   checkLocations: z.string().min(1),
-  launch: launchAction,
   shortcut,
   backup: empty,
 } satisfies Record<Method, z.ZodType>;

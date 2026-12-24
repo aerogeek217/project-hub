@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
+import type { LaunchEvent } from "../../packages/contracts/launches";
 import { helperLimit } from "../../packages/contracts/requests";
 import { type DocumentEntry, type Item, topics } from "../../packages/contracts/work";
 import type { SessionEvent } from "../../packages/contracts/workSession";
@@ -28,14 +29,21 @@ function sessionLine({ act, session }: SessionEvent) {
   const { date, time, zone } = localTime(session.end, session.timeZone);
   return `Work session ${acts[act]} · until ${date} ${time} ${zone}`;
 }
+/** What a named launch left in the history: a check that files were there. Hub has none now (ADR 0067). */
+function launchLine(e: LaunchEvent) {
+  if (e.action === "remove") return `Removed the file check “${e.name}”`;
+  if (e.action === "add") {
+    const names = e.data.launches.map(({ name }) => `“${name}”`);
+    const last = names.pop();
+    return `Added the file check${names.length ? `s ${names.join(", ")} and` : ""} ${last}`;
+  }
+  if (e.exit === 0) return `Ran the file check “${e.name}” and found every file`;
+  if (e.exit === 1) return `Ran the file check “${e.name}” and didn't find every file`;
+  return `Started the file check “${e.name}”, but it didn't finish`;
+}
 export function summary(e: Entry) {
   const w = e.work;
-  if (!w)
-    return e.launch
-      ? `Launch · ${e.launch.action}`
-      : e.location
-        ? "Linked location"
-        : e.after.title;
+  if (!w) return e.launch ? launchLine(e.launch) : e.location ? "Linked location" : e.after.title;
   if (w.type === "document") return `${w.document.kind} · ${w.document.title}`;
   if (w.type === "snooze") return `Revisit · ${w.date}`;
   if (w.type === "order") return `Next up reordered · ${w.ids.length}`;

@@ -47,12 +47,10 @@ import { Draft } from "./Draft";
 import { type Act, type Adding, AreaPanel, NextUp, PlanView, QuickAdd, useAct } from "./Focus";
 import { Groomed } from "./Groomed";
 import { SessionsPanel } from "./Harness";
-import { entryLine } from "./Knowledge";
-import { describeLaunch, Launches } from "./Launches";
+import { entryLine, summary } from "./Knowledge";
 import { ChecksButton } from "./Levels";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
-import { OperationsView } from "./Operations";
 import { Pulls } from "./Pulls";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { DecisionHold } from "./Requests";
@@ -240,8 +238,6 @@ export function ProjectPage({
         openArea={(area) => nav.go({ kind: "project", id: project.id, area })}
       />
     );
-  else if (view === "tools")
-    sub = <OperationsView project={project} update={update} back={overview} />;
   else if (view === "release") sub = <ReleaseNotes key={project.id} project={project} />;
   else if (view === "details")
     sub = (
@@ -282,8 +278,8 @@ export function ProjectPage({
       </div>
       {view ? (
         <>
-          {/* Their forms are in many places, so these two hold it for as long as they are open. */}
-          {(view === "details" || view === "tools") && <HoldRefresh />}
+          {/* Its forms are in many places, so nothing refreshes it while it is open. */}
+          {view === "details" && <HoldRefresh />}
           <ProjectLinks top current={view} counts={counts} show={show} messages={openMessages} />
           <div className="project-sub">{sub}</div>
         </>
@@ -1190,7 +1186,7 @@ function ProjectLinks({
       </button>
     </li>
   );
-  const more = current === "plan" || current === "tools" || current === "release";
+  const more = current === "plan" || current === "release";
   return (
     <nav
       className={top ? "project-links top" : "project-links"}
@@ -1214,7 +1210,6 @@ function ProjectLinks({
             <summary>More</summary>
             <ul>
               {link("plan", "Plan")}
-              {link("tools", "Tools & runs")}
               {counts.notes && link("release", "Release notes")}
             </ul>
           </details>
@@ -1245,7 +1240,7 @@ function History({ project }: { project: Project }) {
           {item.after.key && item.before?.key !== item.after.key && (
             <p>Key prefix · {[item.before?.key, item.after.key].filter(Boolean).join(" → ")}</p>
           )}
-          {item.launch && <p>{describeLaunch(item.launch)}</p>}
+          {item.launch && <p>{summary(item)}</p>}
           {item.location && (
             <p>
               {item.location.before ? (item.location.after ? "Relinked" : "Detached") : "Attached"}{" "}
@@ -1280,7 +1275,7 @@ function History({ project }: { project: Project }) {
   );
 }
 
-/** Everything else about the project: classification, drafts, folders, launches and access. */
+/** Everything else about the project: classification, drafts, folders and access. */
 function Details({
   project,
   agents,
@@ -1369,7 +1364,6 @@ function Details({
         {!demo && <Shortcuts project={project} />}
         {!demo && <CoverDesigner project={project} update={update} />}
         <Locations project={project} update={update} />
-        <Launches project={project} update={update} />
         <Repository
           key={JSON.stringify(project.locations)}
           project={project}

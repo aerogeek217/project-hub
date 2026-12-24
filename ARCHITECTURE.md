@@ -23,8 +23,6 @@ Keep vertical slices small. Add these packages at the first consumer.
 | platform | Windows and macOS paths, file identity, clocks, shell launch, credential vault | Concatenating a shell command in React |
 | integrations | Read-only Git and Octokit adapters, import normalization | Running hooks or feeding remote text into policy |
 | inference | Provider adapters, context selection, usage reservation and reconciliation | Provider-specific persisted business types |
-| tools | Registry, approval verifier, restricted child processes, validation | Executing a manifest on discovery |
-| pipelines | Immutable definitions, run ledger, scheduling | Granting itself tool permissions |
 | CLI and MCP apps | Explicit identity and versioned calls to core | Direct SQL or unrestricted filesystem methods |
 
 Use a dedicated owner process before background indexing or concurrent writes. Explore supervised stdio first. A persistent multi-client broker needs an authenticated, per-user Windows transport and crash recovery. Keep read models serializable. Queue expensive parsing, rendering and hashing in bounded isolated workers. Support cancellation and restart via durable checkpoints. Enforce domain invariants and grants again at the owner regardless of client.
@@ -38,7 +36,6 @@ Use a dedicated owner process before background indexing or concurrent writes. E
 | Removable drives, case, UNC and junction aliases | Store references separately | Use device and directory IDs as hints. Reject UNC and junctions. See [ADR 0006](docs/adr/0006-locations.md). Test physical removable media before release. |
 | Concurrent offline clients and stale edits | Revision checks and atomic transactions | Electron main owns desktop writes. See [ADR 0008](docs/adr/0008-work.md) for the race test, 30-minute lease and recovery rules. |
 | Model cost, disclosure and prompt injection | Live housekeeping off by default | Offline drafting stays local. Native approval and user-bound key protection (Windows DPAPI or the macOS Keychain) apply to optional housekeeping. See [ADR 0020](docs/adr/0020-provider-settings.md). |
-| Native tools may escape declared scope | Deny by default | C05 uses a single fixed action under [ADR 0007](docs/adr/0007-launches.md). Decide sandbox and signing policy before expanding to P02. |
 | Shipping unsigned binaries and backups | CI artifacts for testers only | Before release decide certificate owner, recovery keys, backup retention and update trust. |
 
 See [portfolio](docs/adr/0005-portfolio.md), [recovery](docs/adr/0003-recovery.md), [writes](docs/adr/0004-project-writes.md) and [ADRs](docs/adr/0001-foundation.md). Record changes in superseding ADRs with evidence.

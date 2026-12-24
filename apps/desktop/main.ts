@@ -38,7 +38,6 @@ import { docsIndex } from "../../packages/contracts/docs";
 import { inboxRequest } from "../../packages/contracts/inbox";
 import { draftRequest } from "../../packages/contracts/inference";
 import { moveCommand } from "../../packages/contracts/moves";
-import { operationRequest } from "../../packages/contracts/operations";
 import type { PlanningResult } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
@@ -49,14 +48,12 @@ import { Gate } from "../../packages/core/inbox";
 import { generate } from "../../packages/core/inference";
 import { linkPort } from "../../packages/core/issueLink";
 import { itemKeys, PrefixTaken } from "../../packages/core/keys";
-import { operate } from "../../packages/core/operations";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
 import type { There } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
-import { execute } from "../../packages/platform/launch";
 import { listenForLinks } from "../../packages/platform/links";
 import { claudeEntry, localFolders, localReader } from "../../packages/platform/localSessions";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
@@ -81,7 +78,6 @@ import { docsSource, readerBudgetMs } from "./docs";
 import { evaluationRoot, hubHome, pictureDesk } from "./evaluation";
 import { githubKeys } from "./githubKeys";
 import { harnessSource } from "./harness";
-import { manageLaunch } from "./launch";
 import { linkDesk, linksToPage } from "./links";
 import { manageLocation } from "./locations";
 import { moveSession } from "./moves";
@@ -569,35 +565,6 @@ app
         },
       });
     });
-    register("operate", async (event, ...args) => {
-      event.authorize();
-      const req = operationRequest.safeParse(args[0]);
-      if (args.length !== 1 || !req.success) return { ok: false, reason: "invalid" };
-      const id = req.data.projectId;
-      return operate(req.data, {
-        project: () => store.get(id),
-        read: () => store.readOperations(id),
-        write: (data, expected, updated) => {
-          event.authorize();
-          store.writeOperations(id, data, expected, updated);
-        },
-        approve: async (detail) => {
-          return ask(agents.gate, event, "Approve this operation once?", detail, async () => {
-            if (smoke) return false;
-            const result = await dialog.showMessageBox(win, {
-              type: "question",
-              message: prompt(event, "Approve this operation once?"),
-              detail,
-              buttons: ["Cancel", "Approve"],
-              defaultId: 0,
-              cancelId: 0,
-            });
-            event.authorize();
-            return result.response === 1;
-          });
-        },
-      });
-    });
     // Keys use user-bound protection: DPAPI on Windows, the login Keychain on macOS (ADR 0034).
     const vault =
       (process.platform === "win32" || process.platform === "darwin") &&
@@ -746,37 +713,6 @@ app
         return true;
       } catch {
         return false;
-      }
-    });
-    let launching = false;
-    register("launch", async (event, ...args) => {
-      event.authorize();
-      if (smoke || args.length !== 1 || launching) return { ok: false, reason: "conflict" };
-      launching = true;
-      try {
-        return await manageLaunch(
-          store,
-          args[0],
-          async (detail) => {
-            return ask(agents.gate, event, "Run this file check once?", detail, async () => {
-              const answer = await dialog.showMessageBox(win, {
-                type: "question",
-                message: prompt(event, "Run this file check once?"),
-                detail,
-                buttons: ["Cancel", "Run once"],
-                defaultId: 0,
-                cancelId: 0,
-              });
-              event.authorize();
-              return answer.response === 1;
-            });
-          },
-          execute,
-          undefined,
-          event.authorize,
-        );
-      } finally {
-        launching = false;
       }
     });
     register("checkLocations", async (event, ...args) => {
@@ -989,8 +925,6 @@ app
         if((await window.portfolio.shortcut({type:"list"})).status!=="unavailable")return false
         const harness=await window.portfolio.harness({type:"status"})
         if(harness.state!=="off"||harness.sessions.length||await window.portfolio.harness({type:"configure",enabled:true,port:4777}).then(()=>true,()=>false))return false
-        const ops=await window.portfolio.operate({projectId:project.id,projectRevision:1,expected:0,action:{type:"read"}})
-        if(!ops.ok||ops.data.revision!==0)return false
         const edited=await window.portfolio.save({...request,id:project.id,requestId:crypto.randomUUID(),expectedRevision:1,fields:{title:"Updated",brief:"Test context"}})
         const work=await window.portfolio.work({requestId:crypto.randomUUID(),expectedRevision:2,projectId:project.id,action:{type:"create",fields:{kind:"Issue",title:"Smoke issue"}}})
         const draft=await window.portfolio.draft({task:"resume",model:"fake",sources:["brief"],projectId:project.id,expectedRevision:3})
@@ -1801,9 +1735,7 @@ app
           protectedStorage &&
           keyIsSafe &&
           indexed.docs.map((d) => d.path).join() === "README.md" &&
-          found.items.length === 1 &&
-          (await execute(location, ["sample.txt"])) === 0 &&
-          (await execute(location, ["absent.txt"])) === 1;
+          found.items.length === 1;
       } finally {
         rmSync(fixture, { recursive: true, force: true });
       }

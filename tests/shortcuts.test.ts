@@ -3,13 +3,14 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { project } from "../packages/contracts";
 import { inspectLocation } from "../packages/platform/locations";
 import { launchCommand, shortcutSession } from "../packages/platform/shortcuts";
@@ -61,6 +62,54 @@ test("only a picked application and an approved project folder may launch", asyn
     expect((await send(launch)).status).toBe("unavailable");
     expect(calls).toHaveLength(1);
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a yes opens nothing after a minute, or when the project or folder changed meanwhile", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub shortcut yes "));
+  const clock = vi.spyOn(Date, "now");
+  try {
+    const path = join(dir, "Tool.exe");
+    writeFileSync(path, "mock");
+    const root = join(dir, "Shelf");
+    mkdirSync(root);
+    const folder = await inspectLocation(root, "folder");
+    const p = { id: "sample", title: "Sample", revision: 1, history: [], locations: [folder] };
+    const calls: string[][] = [];
+    const session = shortcutSession(
+      dir,
+      () => project.parse(p),
+      async (exe, args) => void calls.push([exe, ...args]),
+      "win32",
+    );
+    let meanwhile = () => {};
+    const confirm = async () => {
+      meanwhile();
+      return true;
+    };
+    const send = (cmd: object) =>
+      session(cmd, { choose: async () => path, confirm, authorize: () => {} });
+    const id = (await send({ type: "add" })).items[0]?.id;
+    const open = { type: "open", id, projectId: p.id, revision: 1, locationId: folder.id };
+    const asked = Date.now();
+    clock.mockReturnValue(asked);
+    meanwhile = () => clock.mockReturnValue(asked + 60_000);
+    expect((await send(open)).status).toBe("unavailable");
+    meanwhile = () => {
+      p.revision = 2;
+    };
+    expect((await send(open)).status).toBe("unavailable");
+    meanwhile = () => {};
+    expect((await send({ ...open, revision: 2 })).status).toBe("opened");
+    meanwhile = () => {
+      renameSync(root, join(dir, "Old shelf"));
+      mkdirSync(root);
+    };
+    expect((await send({ ...open, revision: 2 })).status).toBe("unavailable");
+    expect(calls).toEqual([[path, root]]);
+  } finally {
+    clock.mockRestore();
     rmSync(dir, { recursive: true, force: true });
   }
 });
