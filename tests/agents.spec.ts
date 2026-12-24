@@ -16,7 +16,16 @@ import {
   unchecked,
 } from "./fixtures/agents";
 import { pane as inboxPane, title as inboxTitle } from "./fixtures/inbox";
-import { entry, goTo, issue, menu, more, settingsButton, topBar, view } from "./fixtures/nav";
+import {
+  entry,
+  goTo,
+  howAgentsWork,
+  issue,
+  menu,
+  settingsButton,
+  topBar,
+  view,
+} from "./fixtures/nav";
 
 /* Agents (B131, W19, W21, W24, H27): who works on what and who is stuck, beside the page of one of
    them. Made-up agents, answered by the rules every write follows. */
@@ -1086,8 +1095,8 @@ test("what is set up for agents opens from here and from Settings, with Back (H2
     .getByRole("button", { name: "Agent access" })
     .click();
   await expect(view(page)).toHaveAccessibleName("Agent access");
-  await more(page, "Running work with agents");
-  await expect(view(page)).toHaveAccessibleName("Running work with agents");
+  await howAgentsWork(page, /^Running work with agents/);
+  await expect(pane(page).getByRole("region", { name: "Running work with agents" })).toBeVisible();
 });
 
 test("an agent's own text is only ever text (H27)", async ({ page }) => {
@@ -1187,7 +1196,10 @@ test("the demo shows what moves in the same layout, and that it is a sample (H27
   await goTo(page, "Agents");
   await expect(pane(page)).toContainText("The agent here is a sample.");
   await expect(pane(page).getByRole("button", { name: /Pause all|Give out/ })).toHaveCount(0);
-  await expect(pane(page).getByRole("navigation", { name: "Settings for agents" })).toHaveCount(0);
+  // The owner's rules for agents can be tried there, and access can't (B156).
+  await expect(
+    pane(page).getByRole("navigation", { name: "Settings for agents" }).getByRole("button"),
+  ).toHaveText(["How agents work"]);
   await expect(agents(page)).toHaveCount(2);
   await agents(page).nth(1).click();
   await expect(part(page, "Working on").getByRole("button").first()).toBeVisible();

@@ -33,6 +33,8 @@ import { setPaused } from "./pause";
 import { Queue } from "./Queue";
 import { ReportDialog } from "./Report";
 import { formPlace, useSendAny } from "./Requirements";
+import { pageName, RulesPage, runningRow } from "./RulesPage";
+import { hasRules, useRules } from "./rulesData";
 import { Changes } from "./SessionBoard";
 import { Config, Settings, settings } from "./Settings";
 import {
@@ -58,7 +60,6 @@ import { lineOf } from "./useSaving";
 import { useTopics } from "./useTopics";
 import { Checked, Connected, Leads } from "./Waiting";
 import { Watch } from "./Watches";
-import { Workflows } from "./Workflows";
 import "@fontsource-variable/inter/index.css";
 import "./style.css";
 import "./work.css";
@@ -111,6 +112,7 @@ import {
   undoFree,
   undoReport,
 } from "../../packages/core/report";
+import { firstSaved, workflowRow } from "../../packages/core/savedWorkflows";
 import { newsIn } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
 import { nameOf, triageId } from "../../packages/core/triagePage";
@@ -228,7 +230,6 @@ function App() {
     [],
   );
   /** The window with workflows, and the one to open first. */
-  const [planning, showPlanning] = useState<{ id?: string }>();
   const [discovering, showDiscovery] = useState<boolean | string>(false);
   const [queue, showQueue] = useState(false);
   /** The projects the owner took out of Hub, and whether their list is open (B145). */
@@ -259,6 +260,7 @@ function App() {
   /** Create project… from an unlinked harness session: its name, then a manual link. */
   const [fromSession, setFromSession] = useState<HarnessSession>();
   const activity = useActivity();
+  const rules = useRules(activity.state.rules);
   const harness = useHarnessSource(projects);
   const inbox = useInbox();
   const ownerRows = useOwnerRows(projects);
@@ -310,6 +312,7 @@ function App() {
     there: activity.there,
     entries,
     kept: ideasKept.kept,
+    rules: rules.state,
   });
   const crew = useCrew(projects, activity.state, inbox.pending, tick);
   const everyone = useMemo(
@@ -373,6 +376,8 @@ function App() {
   const openMenu = (to: MenuPage) => nav.open(to);
   /** What is set up for agents: a page with the way back to where it was opened. */
   const openAgentView = (view: AgentView) => nav.go({ kind: "agents", view });
+  /** The owner's rules for agents (B156), with one of them open. */
+  const openRules = (id?: string) => nav.go({ kind: "agents", view: "rules", id });
   /** An idea that belongs to no project, in the panel as an issue (B132). */
   const openIdea = (idea: string, work?: Beside["work"]) =>
     nav.show({ project: "", idea, ...(work ? { work } : {}) });
@@ -610,13 +615,13 @@ function App() {
   // Ctrl+K opens the palette, / focuses the search on Projects or else opens the palette, and
   // Escape goes Back (ADR 0031, B58).
   const lists = queue || removing;
-  const keys = useRef({ nav, page, editing, lists, planning, discovering });
-  keys.current = { nav, page, editing, lists, planning, discovering };
+  const keys = useRef({ nav, page, editing, lists, discovering });
+  keys.current = { nav, page, editing, lists, discovering };
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
       const k = keys.current;
       if (e.isComposing || document.querySelector("dialog[open]")) return;
-      if (k.editing || k.lists || k.planning || k.discovering) return;
+      if (k.editing || k.lists || k.discovering) return;
       const target = e.target as HTMLElement | null;
       const typing = !!target?.closest?.("input, textarea, select, [contenteditable=true]");
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -660,17 +665,8 @@ function App() {
     nav.go(next, settingsButton.current);
   }
   const more: MoreItem[] = [
-    ...(entries ? [{ label: "Workflows", run: () => showPlanning({}) }] : []),
     ...(projects?.length
       ? [{ label: "Projects to come back to", run: () => showQueue(true) }]
-      : []),
-    ...(bridge
-      ? [
-          {
-            label: "Running work with agents",
-            run: () => openAgentView("running"),
-          },
-        ]
       : []),
   ];
   const waits = amount(nowData.needs);
@@ -756,7 +752,16 @@ function App() {
               },
             ]
           : []),
-        ...(entries ? [{ label: "Workflows", run: () => showPlanning({}) }] : []),
+        // By the name it had before, and at the first that was saved (B156).
+        ...(entries
+          ? [
+              {
+                label: "Workflows",
+                also: "saved skills",
+                run: () => openRules(firstSaved(entries)),
+              },
+            ]
+          : []),
         ...(projects.length
           ? [
               {
@@ -768,11 +773,13 @@ function App() {
           : []),
         { label: "Settings", run: () => showSettings(true) },
         // Near the end, so that what people already type still finds the same command first.
+        { label: pageName, also: "rules for agents documents", run: () => openRules() },
         ...(bridge
           ? [
               {
                 label: "Running work with agents",
-                run: () => openAgentView("running"),
+                also: "runner coordinator worker checker",
+                run: () => openRules(runningRow),
               },
             ]
           : []),
@@ -854,9 +861,10 @@ function App() {
                     : undefined
                 }
                 agents={() => nav.go({ kind: "agents", projectId: current.id, view: "access" })}
+                rules={hasRules() ? () => openRules(`project:${current.id}`) : undefined}
                 promotion={entries?.find((e) => e.projectId === current.id)}
                 openIdea={openIdea}
-                openWorkflow={(id) => showPlanning({ id })}
+                openWorkflow={(id) => openRules(workflowRow(id))}
                 openItem={(item) => openItem(current, item)}
                 openPicture={() => openProject(current)}
                 openIssues={() => openIssues(current, "list", true)}
@@ -977,6 +985,8 @@ function App() {
             sessions={nowData.sessions}
             discussions={discussions}
             topics={topics}
+            rules={rules}
+            openRules={openRules}
             left={nowData.left}
             owners={nowData.owners}
             old={nowData.old}
@@ -1022,6 +1032,21 @@ function App() {
             go={nav.go}
             keep={nav.keep}
           />
+        ) : page.kind === "agents" && page.view === "rules" ? (
+          <RulesPage
+            crumbs={<Crumbs path={[crumb("Agents", "agents")]} current={pageName} {...goBack} />}
+            projects={projects}
+            rules={rules}
+            running={
+              bridge
+                ? { state: activity.state, update: activity.update, go: openAgentView }
+                : undefined
+            }
+            entries={entries}
+            plan={plan}
+            keep={(id) => nav.keep({ kind: "agents", view: "rules", id })}
+            id={page.id}
+          />
         ) : page.kind === "agents" && !(bridge && page.view) ? (
           <AgentsPage
             crumbs={plain("Agents")}
@@ -1043,10 +1068,11 @@ function App() {
             openInbox={openInbox}
             openMessages={(agent) => nav.go({ kind: "messages", agent })}
             openSettings={openAgentView}
+            openRules={openRules}
             keep={(id) => nav.keep({ kind: "agents", id })}
             id={page.id}
           />
-        ) : page.kind === "agents" && page.view ? (
+        ) : page.kind === "agents" && page.view && page.view !== "rules" ? (
           <>
             {page.view === "sessions" && leftOut(seen.left)}
             <Harness.Provider
@@ -1224,14 +1250,6 @@ function App() {
             // It can be here already, from a read since it was saved.
             setProjects((old) => [project, ...(old ?? []).filter((p) => p.id !== project.id)]);
           }}
-        />
-      )}
-      {planning && entries && (
-        <Workflows
-          start={planning.id}
-          entries={entries}
-          plan={plan}
-          close={() => showPlanning(undefined)}
         />
       )}
       {reporting && projects && (reportOn || reporting.kind === "idea") && (

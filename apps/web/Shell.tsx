@@ -82,8 +82,12 @@ export type Page =
       kind: "agents";
       /** The row to open, by its ID. */
       id?: string | undefined;
-      /** What is set up for them, each a page of its own that belongs to it. */
-      view?: "access" | "sessions" | "sources" | "running";
+      /**
+       * What is set up for them, each a page of its own that belongs to it. `rules` is how they
+       * work (B156): the owner's rules and documents, how to run work with them and the workflows
+       * that were saved, where `id` is what is open.
+       */
+      view?: "access" | "sessions" | "sources" | "rules";
       /** The project whose access it is. */
       projectId?: string;
     }

@@ -1,8 +1,9 @@
-import { lstatSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Project } from "../contracts";
 import type { DiscussionEntry, Voice } from "../contracts/discussions";
 import type { Outcome } from "../contracts/requests";
+import type { RuleEntry } from "../contracts/rules";
 import { author, list } from "../core";
 import { readDiscussion, whoFrom } from "../core/discussions";
 import { itemKeys } from "../core/keys";
@@ -10,6 +11,8 @@ import { levelNames, levelsIn } from "../core/levels";
 import { isPlan, planEndings } from "../core/plans";
 import { isSpot, type Request, requests } from "../core/requests";
 import { hubKey, type RequirementStatus, requirements } from "../core/requirements";
+import { rulesIn } from "../core/rules";
+import { ruleFile } from "../core/rulesText";
 import { workspace } from "../core/work";
 import { projectSessions } from "../core/workSession";
 import { openCatalog } from "./index";
@@ -166,6 +169,34 @@ function discussionLines(
   }
   return lines.flatMap((text) => text.split(/\r\n?|\n/)).map((text) => `    ${text}`);
 }
+/**
+ * The owner's rules and documents for agents (B156): every version, what agents suggested and what
+ * came of it, and each text that counts now as a page of its own. Nothing reads them back in.
+ */
+function writeRules(dir: string, entries: readonly RuleEntry[], projects: readonly Project[]) {
+  writeFileSync(join(dir, "rules.json"), JSON.stringify({ version: 1, entries }, null, 2));
+  const texts = [...rulesIn(entries).texts.values()].filter(({ away }) => !away);
+  if (!texts.length) return;
+  const folder = join(dir, "rules");
+  mkdirSync(folder);
+  for (const record of texts) {
+    const { about } = record;
+    const at =
+      about.kind === "project" ? projects.findIndex(({ id }) => id === about.project) : undefined;
+    const key = at === undefined ? undefined : projects[at]?.key;
+    // Only made of what is safe in the name of a file, so never of a title.
+    const [name, what] =
+      about.kind === "shared"
+        ? ["shared", "Rules for every project"]
+        : about.kind === "project"
+          ? [
+              `project-${key && /^[A-Z0-9]+$/i.test(key) ? key : (at ?? 0) + 1}`,
+              `Rules for ${projects[at ?? -1]?.title ?? "a project"}`,
+            ]
+          : [`document-${record.number}`, ""];
+    writeFileSync(join(folder, `${name}.md`), ruleFile(record, what));
+  }
+}
 export async function exportCatalog(profile: string, destination: string) {
   const file = join(profile, "catalog.sqlite");
   if (!lstatSync(file).isFile()) throw Error("Expected an existing local catalog");
@@ -210,6 +241,7 @@ export async function exportCatalog(profile: string, destination: string) {
       );
       const titles = new Map(data.projects.map((p) => [p.id, p.title]));
       const titleOf = (id: string) => titles.get(id);
+      writeRules(dir, store.ruleEntries(), data.projects);
       const lines = ["# Project Hub", ""];
       for (const [i, p] of data.projects.entries()) {
         // Indent every user line as literal Markdown, including embedded newlines.

@@ -225,6 +225,7 @@ import { listing, type MoveCommand, moveError } from "./moves";
 import type { PictureRequest, PictureResult } from "./pictures";
 import type { ProjectsRequest, ProjectsResult } from "./projects";
 import type { GithubKeysRequest, GithubKeysResult, PullsRequest, PullsResult } from "./pulls";
+import type { RulesRequest, RulesResult } from "./rules";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
 export const moveResult = z.discriminatedUnion("kind", [
   listing,
@@ -310,4 +311,9 @@ export interface Portfolio {
    * desktop only, not a client method. Takes the ID of a folder that main read, never a path.
    */
   projects?(input: ProjectsRequest): Promise<ProjectsResult>;
+  /**
+   * The owner's rules for agents, with the documents and what agents suggest (ADR 0080, B156). It is
+   * no client method, so no agent has a way to it, whatever its access.
+   */
+  rules?(input: RulesRequest): Promise<RulesResult>;
 }

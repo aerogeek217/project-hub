@@ -11,8 +11,8 @@ How each screen behaves. The owner agreed the main ones on 20 December 2026 (B56
 | [Issues](#issues) | The epics of every project, and the list of all work |
 | [New bugs and ideas](#new-bugs-and-ideas), [Report bug and Add idea](#report-bug-and-add-idea) | What comes in |
 | [Pictures](#pictures), [Pull requests](#pull-requests) | What stands beside a check |
-| [Work](#work), [Docs](#docs), [Workflows](#workflows) | The other pages of a project |
-| [Messages](#messages), [Agents and sessions](#agents-and-sessions), [Settings and tools](#settings-and-tools) | The rest |
+| [Work](#work), [Docs](#docs) | The other pages of a project |
+| [Messages](#messages), [Agents and sessions](#agents-and-sessions), [How agents work](#how-agents-work), [Settings and tools](#settings-and-tools) | The rest |
 
 ## How Hub talks
 
@@ -37,7 +37,7 @@ The reader runs a few projects with AI agents. They know words such as issue, ep
 **The frame** (W21, [ADR 0066](docs/adr/0066-five-pages.md)) is the same around every page: a menu on the left, a bar on top, and the page between them. Neither moves while the page scrolls.
 
 - **The menu** holds Inbox, Agents, Issues, Projects and Messages, then More and Settings. Inbox has a count of what waits for the owner in every project, whatever is chosen, in amber. Agents says how many are stuck, or else how many work, "Paused" or "Unavailable", and Messages how many new ones are for the owner, in amber. A quiet dot there means that agents only wrote to each other.
-- **More** holds what has no page of its own yet: Workflows, Projects to come back to and Running work with agents.
+- **More** holds what has no page of its own yet: Projects to come back to.
 - **The choice of projects** is a list with a box for each, and several can be chosen. Each has a color made from its ID, always beside its name. The chosen ones stand beside the button and can be removed there. The Inbox, Agents, Issues, Projects and Messages then show only those, and a line above says what that leaves out, such as "5 more in other projects", with a button that shows all. It stays while Hub is open and is off at every launch. Only the owner changes it: here, with such a button, or with a count on a project's card, which chooses that project alone. Back from there brings the earlier choice back, unless they have chosen something since. Opening a project or an issue, or going to a page from the menu, never changes it. A page of one project, such as its Details, its issues or its messages, is about that project whatever is chosen. The bar then says "Only Pocket Synth", with its color, in place of the choice, and Projects stays marked in the menu. The choice is kept and shows again on the other pages. Agent access, Where sessions come from and Running work are settings, so it doesn't change them. An issue of another project opens whatever is chosen, and so does its row in the Inbox.
 - **Search** opens the palette. **New issue** asks Task, Bug or Idea and opens its form, for the open project or the only one chosen. For a task or a bug it asks which project otherwise. A task is planned work, and its form opens in the issue panel.
 
@@ -102,7 +102,7 @@ One list of everything that waits for the owner in the chosen projects, and besi
 
 **The list**
 
-- A row has one word for its kind, the title, the project and how long it has waited. The words are Decide, Check, New, Allow, Session, Message and Handoff. A plan is under Check. A proposed requirement and a project due for a revisit are under Decide. What agents report or suggest, and a dropped note, are New.
+- A row has one word for its kind, the title, the project and how long it has waited. The words are Decide, Check, New, Allow, Session, Message and Handoff. A plan is under Check. A proposed requirement, a change an agent suggests to the rules for agents, and a project due for a revisit are under Decide. What agents report or suggest, and a dropped note, are New.
 - **After a work session that had work of its own,** a line stands above the rows: "The work session in Synth ended at 11:20 AM. Planner finished 7 issues, and 1 thing waits for you." What is on hold it adds, as in "and 1 issue is on hold". It leads to the lists in Details. It is there for a week, until the owner hides it or starts another session (B138).
 - What stops an agent comes first, under a heading of its own: held approvals by when they run out, then questions, plans, sessions and whatever planned work can't start without. The rest follows, the oldest first. The other order is newest first. Filters for the kind and the order stand at the top, and stay while Hub is open. A line under the list says how many a filter leaves out.
 - All the work a requirement was waiting for is one row, named for the requirement. A piece with others still to come has its own.
@@ -301,10 +301,6 @@ Bug and Idea under New issue in the bar, both also in the palette. In the Detail
 - A document opens read-only beside the list, or above it below 760 pixels, with its path, size, age and location. What can't be formatted, or takes more than about two seconds, shows as written with a note. One over 256 KiB says to open it in an editor. One that has gone says to Refresh.
 - Notes in Hub searches the project's own documents, with source revisions, activity and earlier versions.
 
-## Workflows
-
-- **Workflows,** under More, shows immutable versions of written skills and workflows, with the pinned skill version, human gates and expected evidence of each step. Project workflow opens the original version.
-
 ## Projects
 
 Projects (B134) shows where each project is heading and what waits there. It has a card for each chosen project, and below them the ideas that belong to none. The page of a project is Issues with only that project, whatever is chosen, under its own name. **Details** beside the name has what is known about it, and search finds it as "Details of Pocket Synth".
@@ -334,7 +330,7 @@ Projects (B134) shows where each project is heading and what waits there. It has
 - **Requirements,** each epic with its own, as below.
 - **Work sessions** says when the latest ended and counts its work by outcome. **Show summary** opens what came of it in place (ADR 0057). Sessions with no open issue are listed there as well. For one with work of its own, what waits for the owner, what is on hold and what the agent finished are listed without asking, and what is left is counted besides those (ADR 0068).
 - **Folders and repositories, Git and GitHub, Program shortcuts, Design a cover,** and the simulated drafts. While one of them is open, what agents write waits until it closes.
-- **For agents** says in a sentence what it's for. **Copy the rules** copies the project's key and the rules for issues that a connected agent gets from Hub, and the way to Agent access is beside it. The rules show only if copying fails. What they come to is in the guide.
+- **For agents** says in a sentence what it's for. **Copy the guide** copies the project's key and what a connected agent gets from Hub about working on issues, and the way to Agent access is beside it. The text shows only if copying fails. **Rules for agents here** leads to the project's rules on [How agents work](#how-agents-work). What they come to is in the guide.
 - **Remove from Hub…** stands last, under every fold, with a line that says that nothing is erased.
 
 **A project from a folder** (B145, W27, [ADR 0072](docs/adr/0072-projects-come-and-go.md)). The form for a new project starts with "Start from a folder on this computer", a quiet button above the title, which has the focus.
@@ -458,7 +454,7 @@ Agents (B131) says who works on what, who is stuck, what comes next and what is 
 - **Comes next** and **Finished today,** each work with its agent. What was sent back says so. Finished is what was delivered or closed. When nothing comes next, a line says why.
 - **Give out work…** opens the work that is free, each with its project, and the agent it goes to. An agent that may only read isn't offered. While it is open every row stays: one that was given or taken says to whom, with the focus on it, so a second press gives nothing else. When the agent that was picked has gone the list says so, and nobody is picked. Hub never starts an agent.
 - One line each, which opens in its place: **Decided by agents this week,** with Put back, **Closed without your check,** with what Hub picked for a spot check first, and **Agent runs** (ADR 0065), which counts those that go and those that stopped reporting. Such a run doesn't count when its work is done, dropped, on hold or somebody else's, or when its agent has written since. A line with nothing in it isn't there.
-- Agent access, Agent sessions and Session sources, which are settings, each a page of its own with Back.
+- **How agents work,** Agent access, Agent sessions and Where sessions come from, each a page of its own with Back.
 
 **One agent** has its name and state, **Answer now** when it waits for the owner, which opens that row in the Inbox, and **Messages**. What it waits for stands with its state, in the words of the Inbox: "A question from Builder. Waiting for you for 5 minutes". A quiet box names the model, who coordinates it, which leads to that agent, the project, and what a session of a program asks for, in the words of that program. Then, when there is something in them:
 
@@ -474,10 +470,23 @@ An agent with nothing in hand shows what it did last. One that is gone from the 
 - **Where sessions come from.** Each source is off by default. Antigravity (ADR 0073) has a tick, whether Hub has heard anything in the last day, the lines to add to its settings with **Copy the lines**, one sentence with what Hub can't see there, that nobody has tried the steps in Antigravity itself, and how to remove them. The page shows the port, the version of Agent Lookout and when it was read, or why nothing shows, a card for each remote machine, what Hub can see of each program with the reason for each gap, how sessions are linked, and manual links with Remove.
 - **Agent sessions** lists what is Waiting for you by longest wait, then sessions quiet for ten minutes or more from sources that can't report waits, labelled so, then a table grouped by project, program, computer or status. A chosen one shows its model where Hub knows it. Below 600 pixels the table leaves out the computer, which the chosen one still has. An unlinked one can be linked to a project and issue, or prefill a new project with its title only. A linked session shows on its issue, and in the list and on the board while it waits for the owner, in amber. Hub never answers a session.
 
+## How agents work
+
+Everything about working with agents on one page of Agents (B156, [ADR 0080](docs/adr/0080-the-owners-rules.md)): a list beside what is open, as in the Inbox, and below 900 pixels one at a time. The palette finds it, also as "rules" and "documents", and finds "Running work with agents" and "Workflows" by the names they had under More. The first opens its row, and the second the first saved workflow, or the top of the page.
+
+- **The list** has Your rules, with the shared ones first and then each project that has its own, Documents, Running work with agents, Saved workflows if there are any, what agents suggest, and what was put away.
+- **Open,** a text shows formatted, with its version and date. **Edit** has a field for each part, a count of characters and a preview. Where formatting would hide something an agent reads, the page says so and shows the plain text. **Earlier versions** shows what differs from now and has **Use this version again**. **What agents get** is the exact text. What the owner types stays with its row until they save or cancel it, also when an agent or another window writes meanwhile. Then the page shows what is new beside it, and saving waits until they have seen it.
+- **It never suggests that Hub enforces a rule.** One line says that Hub can't make agents keep to it.
+- **A suggestion** says who wants what and why, and shows now beside suggested as plain text with the lines that differ marked. Characters that don't show are drawn with their names. **Approve the change**, **Edit…** or **Keep the old text**, each with a note if they like, and for a new document **Add the document** or **Drop**. The Inbox has a row for each, under Decide.
+- **After a restored backup** the page and one row of the Inbox say that agents get none of it. The owner reads what came, then chooses **Use these rules**.
+- **Running work with agents** (ADR 0065) says how to let agents go through the list, by hand or with the runner, with what is needed to copy. Finished work goes to a separate checker first. Then the coordinator merges and closes it, or sends it back. It has two settings, both off at first: how often work may be sent back before it comes to the owner, and whether Hub stays open without its window. Hub runs none of the commands. Agents lists runs once a program reports some.
+- **The messages** for a coordinator, a worker and a checker are Hub's own text until the owner has a document for one. A line under each says which it is and leads to the document, or offers **Write your own**, which starts from Hub's text. A document has **Use this as the message for**, with who has it now. When it changes, the open page changes with it. One that is put away or waits after a restored backup isn't used, and the line says why.
+- **A saved workflow or skill** opens with its steps, what shows that each is done, which steps the owner approves, the version of the skill it uses, and who wrote each version. **New version** keeps the old ones. **Make a document from this** starts a document with the same text and saves nothing itself. A project's **Its workflow** opens the version it names. A note says that agents don't get it as a rule or document.
+- **The demo** keeps rules in the browser. It has no agents, so it leaves out running work and the messages.
+
 ## Settings and tools
 
 - **Settings** separates catalog definitions from device settings: providers, watches, destinations and Backup, which reports success or failure. README has the offline restore. In the lists, an entry Hub needs has a lock in place of the bin, and a line under each says what it does. A project status has two ticks instead: Counts as completed, and Agents leave these projects alone, which a completed one always has. A name that Hub uses for something else is refused, and the line under it says why while it's typed (ADR 0078). An Open group has Agent access, Agent sessions, Where sessions come from, and Find projects on this computer.
 - **Links from chats** (B128) has one switch, on at first, and says so when another program has the address. A link opens its issue in the panel, so the page and what is typed on it stay. While a dialog is open, the panel holds something unsaved or the owner has typed anywhere in the last two seconds, it waits, a line says so, and it opens when that is done. The line can be closed, and then the link is forgotten. A key that nothing has gets the same line, and nothing changes. Only the desktop app has this.
 - **Find projects on this computer** (ADR 0024) opens a bounded review in one searchable tree. A checked folder selects the projects in it, and a mixed box a part. Say what a folder is, leave one out or undo from the row menu or **Change selected**. Only checked projects are reviewed and imported, also those outside the current search. Closing drops what wasn't imported. **Show what's in Hub already** reveals existing projects, which can't be imported again. A new project nested in a linked one stays visible. Suggestions from a provider are optional, reviewed and never move files.
 - **Git and GitHub** has an offline comparison and a fresh look at GitHub, each approved separately, with the time of the last success also after an error.
-- **Running work** (ADR 0065), under More, says how to let agents go through the list, by hand or with the runner, with what is needed to copy. It has two settings, both off at first: how often work may be sent back before it comes to the owner, and whether Hub stays open without its window. Hub runs none of the commands. Agents lists runs once a program reports some.

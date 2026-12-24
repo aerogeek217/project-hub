@@ -206,7 +206,7 @@ test("Settings says what each entry does, by the names the owner gave (B154)", (
   expect(worksLike("tags", own("Lab"), p)).toBeUndefined();
 });
 
-test("schema 39 backs up schema 38 for rollback, and converts nothing (B154)", async () => {
+test("a catalog of schema 38 is backed up for rollback, and its lists stay as they are (B154)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-lists-"));
   const path = join(dir, "catalog.sqlite");
   const version = (file: string) => {
@@ -224,7 +224,7 @@ test("schema 39 backs up schema 38 for rollback, and converts nothing (B154)", a
     db.close();
     const upgraded = await openCatalog(path);
     expect(upgraded.preferences()).toEqual(before);
-    expect(version(path)).toBe(39);
+    expect(version(path)).toBe(40);
     const [name = ""] = readdirSync(`${path}.backups`);
     const manifest = readFileSync(join(`${path}.backups`, name, "manifest.json"), "utf8");
     expect(JSON.parse(manifest)).toMatchObject({ schema: 38 });

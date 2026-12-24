@@ -5,6 +5,7 @@ import { checkSettings } from "../../apps/runner/settings";
 import type { WorkInput } from "../../packages/contracts/work";
 import { agentGuide } from "../../packages/core/guide";
 import {
+  checkerPrompt,
   coordinatorPrompt,
   programLine,
   runnerSettings,
@@ -101,6 +102,8 @@ test("beside each step it says what Hub can see now (B121)", () => {
 test("what the owner is told to say names tools that the guide explains (B115, B121)", () => {
   for (const tool of ["standard", "next", "queue", "feed", "groom", "triage", "decide"])
     expect(`${coordinatorPrompt}\n${workerPrompt}`).toContain(tool);
+  for (const tool of ["standard", "queue", "inspect", "requests", "return", "answer"])
+    expect(checkerPrompt).toContain(tool);
   for (const tool of ["next", "groom", "run"])
     expect(agentGuide).toContain(`- \`${tool}\``.slice(2));
   expect(agentGuide).toContain("## Keeping the backlog in order");

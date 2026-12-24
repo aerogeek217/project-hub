@@ -12,30 +12,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { expect, test } from "vitest";
-import {
-  type Caller,
-  definitionsReply,
-  inputs,
-  planningReply,
-  planReply,
-  Sessions,
-  workReply,
-} from "../apps/desktop/agents";
+import { inputs, planningReply } from "../apps/desktop/agents";
 import { contextFolder } from "../apps/desktop/context";
-import { discoverySession } from "../apps/desktop/discovery";
 import { docsSource } from "../apps/desktop/docs";
 import { pictureDesk } from "../apps/desktop/evaluation";
-import { manageLocation } from "../apps/desktop/locations";
-import { saveReply } from "../apps/desktop/projects";
-import { workflowStore } from "../apps/desktop/workflow";
 import type { Project } from "../packages/contracts";
-import { type Method, tools } from "../packages/contracts/clients";
+import { tools } from "../packages/contracts/clients";
 import { list } from "../packages/core";
-import { generate } from "../packages/core/inference";
 import { conversation, stillTo } from "../packages/core/planning";
-import { callOwner } from "../packages/platform/channel";
 import { inspectLocation } from "../packages/platform/locations";
-import { shortcutSession } from "../packages/platform/shortcuts";
+import { asker, calls, plain, type Reply, windowOf } from "./fixtures/agentCalls";
 import { type RemovedHub, removedHub, uuid, word } from "./fixtures/removed";
 
 /*
@@ -43,55 +29,6 @@ import { type RemovedHub, removedHub, uuid, word } from "./fixtures/removed";
  * (B145, SECURITY). Made-up projects, temporary folders, and Hub's own channel for agents.
  */
 
-type Reply = Record<string, unknown>;
-/** Hub's window as far as an agent reaches it, which says no to every question. */
-function windowOf(h: RemovedHub, dir: string) {
-  const { store } = h;
-  const no = async () => false;
-  const prompts = (caller: Caller) => ({
-    authorize: caller.authorize,
-    choose: async () => undefined,
-    confirm: no,
-  });
-  const discover = discoverySession(store);
-  const shortcuts = shortcutSession(dir, store.get);
-  const methods: Record<Method, (caller: Caller, ...args: never[]) => unknown> = {
-    preferences: (caller, input) => definitionsReply(caller, store, input),
-    save: (caller, input, jpeg) => saveReply(() => store.save(input, jpeg, caller.name)),
-    cover: (_caller, id, key) => store.cover(id, key),
-    planning: (caller) => planningReply(caller, store),
-    plan: (caller, input) => planReply(caller, store, input),
-    draft: async (_caller, input: { projectId: string }) => {
-      const p = store.get(input.projectId);
-      return p
-        ? generate(p, input as never, store.ledger, {} as never)
-        : { ok: false, reason: "conflict" };
-    },
-    usage: () => store.ledger.used(),
-    work: (caller, input) => workReply(store, caller, input),
-    discover: (caller, input) => discover(input, prompts(caller)),
-    destinations: () => ({ kind: "places", places: [] }),
-    manageLocation: (caller, input) => manageLocation(store, input, prompts(caller)),
-    checkLocations: (_caller, id) => {
-      if (!store.get(id)) throw Error("Project unavailable");
-      return {};
-    },
-    shortcut: (caller, input) => shortcuts(input, prompts(caller) as never),
-    backup: () => true,
-  };
-  const pictures = pictureDesk({ root: join(dir, "_hub"), catalog: store });
-  const workflow = workflowStore({ profile: dir });
-  const sessions = new Sessions(
-    store,
-    (caller, method, ...args) => methods[method](caller, ...(args as never[])),
-    Date.now,
-    undefined,
-    undefined,
-    pictures,
-    workflow,
-  );
-  return { sessions, workflow, pictures };
-}
 async function hub(
   run: (h: RemovedHub & ReturnType<typeof windowOf> & { dir: string }) => unknown,
 ) {
@@ -107,86 +44,6 @@ async function hub(
     rmSync(dir, { recursive: true, force: true });
   }
 }
-const asker =
-  (secret: string, session = "one") =>
-  (operation: string, payload: object = {}, requestId = uuid()) =>
-    callOwner(secret, {
-      schemaVersion: 1,
-      ...{ requestId, operation, payload, session },
-    }) as Promise<Reply>;
-
-/** One call of every tool that is about a project, and of every method that is, for project `p`. */
-function calls(p: string, h: RemovedHub, key?: string) {
-  const at = { projectId: p };
-  const id = key ?? h.oscillator;
-  const on = { ...at, id, expectedRevision: 5 };
-  const digest = "a".repeat(64);
-  const review = { note: "x", evidence: "x", verification: "x", remaining: "x" };
-  const ofTools: Record<Exclude<keyof typeof tools, "schema" | "desktop">, object> = {
-    ...{ list: at, standard: at, inspect: { ...at, id }, next: at, queue: at, requests: at },
-    ...{ feed: { ...at, after: 0 }, closing: at, images: at, requirements: at },
-    discussions: { ...at, id: h.ofSynth },
-    issue: {
-      ...at,
-      expectedRevision: 5,
-      title: "x",
-      scope: "x",
-      acceptance: "x",
-      dependencies: [],
-    },
-    task: { ...at, expectedRevision: 5, parent: id, title: "x" },
-    idea: { ...at, expectedRevision: 5, title: "x" },
-    triage: { ...on, outcome: "park", note: "x" },
-    ...{ claim: on, progress: { ...on, note: "x" }, release: on },
-    review: { ...on, ...review },
-    handoff: { ...on, note: "x", recipient: "Tester", kind: "Agent" },
-    groom: { ...on, place: "top", note: "x" },
-    decide: { ...on, question: "x?", default: "x" },
-    acknowledge: { ...at, id, event: 1 },
-    discuss: { ...at, discussion: h.ofSynth, action: { type: "reply", to: null, body: "x" } },
-    propose: { ...at, expectedRevision: 5, title: "x", why: "x" },
-    ...{ projects: {}, project: at, me: { ...at, model: "made-up" } },
-    run: { ...at, run: uuid(), role: "worker", service: "claude", state: "running" },
-  };
-  const change = { version: 2, id: p, expectedRevision: 5, fields: { title: "x" } };
-  const target = { projectId: p, revision: 5 };
-  const ofMethods: Record<Method, unknown[]> = {
-    ...{ preferences: [undefined], planning: [undefined], usage: [undefined], backup: [undefined] },
-    save: [{ ...change, requestId: uuid() }],
-    cover: [{ projectId: p, key: digest }],
-    plan: [],
-    draft: [
-      { task: "resume", model: "fake", sources: ["brief"], projectId: p, expectedRevision: 5 },
-    ],
-    work: [
-      {
-        ...{ projectId: p, requestId: uuid(), expectedRevision: 5 },
-        action: { type: "comment", id: h.oscillator, note: "x" },
-      },
-    ],
-    discover: [
-      { action: "status", ...target, locationId: uuid() },
-      { action: "sync", ...target, repo: "demo/sample" },
-    ],
-    destinations: [],
-    manageLocation: [{ action: "attach", kind: "folder", projectId: p, expectedRevision: 5 }],
-    checkLocations: [p],
-    shortcut: [{ type: "open", id: uuid(), projectId: p, revision: 5 }],
-  };
-  return [
-    ...Object.entries(ofTools).map(([name, payload]) => ({ name, operation: name, payload })),
-    ...Object.entries(ofMethods).flatMap(([method, all]) =>
-      all.map((input) => ({
-        name: `desktop ${method}`,
-        operation: "desktop",
-        payload: { method, ...(input === undefined ? {} : { input }) },
-      })),
-    ),
-  ];
-}
-/** A reply without what is new in every one. */
-const plain = ({ requestId: _id, ...reply }: Reply) => JSON.stringify(reply);
-
 test("a removed project answers every tool as one that never was (B145)", async () => {
   await hub(async (h) => {
     const { secret } = await h.sessions.open({ type: "session", name: "Planner" });

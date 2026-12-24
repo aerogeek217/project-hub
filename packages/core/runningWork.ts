@@ -10,6 +10,10 @@ import { levelsIn } from "./levels";
  * it: the owner copies a text or a command, and starts it themselves. Pure.
  */
 
+/*
+ * Hub's own text for each of the three, until the owner has a document for it (`roleMessages.ts`,
+ * B156). A separate checker looks at finished work first. Then the coordinator merges and closes it.
+ */
 /** What the owner tells an agent in a chat that is to coordinate. */
 export const coordinatorPrompt = `You coordinate my work in Project Hub. Read its guide first, with standard, and then its page for coordinators, with standard and the topic coordinating.
 
@@ -17,13 +21,25 @@ Then keep my backlog in order:
 - Look at what comes next with next, and at what waits for you with queue and feed.
 - Keep the first five items ready to start: small enough for one session, with a clear result and the right prerequisites.
 - Make each change with groom, one at a time, and say why in a sentence.
-- Decide on what waits for you in triage, and check finished work that waits for you.
+- Decide on what waits for you in triage.
+
+Have a separate checker look at finished work before you do. Name it as the reviewer with groom before anybody takes the issue. Once the checker has passed the work on to you, merge it and close it with a note, or return it with what to correct. Leave to me what the guide says I check myself.
 
 Leave my goals as they are. When a choice is mine, ask me with decide. Don't do the work itself.`;
-/** And one that is to take the next item, for an owner who starts each session by hand. */
+/** One that is to take the next item, for an owner who starts each session by hand. */
 export const workerPrompt = `Take the next piece of work from Project Hub. Read its guide first, with standard.
 
-Look at queue first: work sent back to you comes before new work. Otherwise claim the first item in next that is ready. Do that one item only, in the project's own folder, and say with progress how far you are. Finish with review, and list your concerns honestly. If you can't go on without me, ask with decide and stop.`;
+Look at queue first: work sent back to you comes before new work. Otherwise claim the first item in next that is ready. Do that one item only, in the project's own folder, and say with progress how far you are. Finish with review: say how to try it, and list your concerns honestly. A separate checker looks at it next, so don't merge it yourself. If you can't go on without me, ask with decide and stop.`;
+/** And one that is to check what others finished, before the coordinator does. */
+export const checkerPrompt = `Check what other agents finished in Project Hub. Read its guide first, with standard.
+
+Look at queue: what waits for you to check is under review, and says on each row tells you what you may do. Take only work that you had no part in, and don't claim it.
+
+For each piece, read what was asked with inspect, and what was done and the evidence for it with requests. Then look at the change itself, run the tests, and try to break it.
+- If something is wrong, return it and say what to correct.
+- If it's right, use answer with approved, and say in the note what you checked and how. That passes it on to the coordinator, or to me.
+
+Don't change the work, and don't close it where there is a coordinator. Where there is none, close it only if says on its row tells you that you may. If it touches security or my data, or you have doubts, say so in the note.`;
 
 /** A row of what Hub can see now, beside a step of the page. */
 export type Seen = { ok: boolean; says: string };

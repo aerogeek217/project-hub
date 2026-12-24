@@ -1,0 +1,93 @@
+/* The owner's rules for agents (B156): the list and the pane of the Inbox, with texts in them. */
+.rules .ip-title .crumbs{flex-wrap:wrap}
+.rules .ip-list-head p{margin:0;font-size:13.5px}
+.rules .ip-where:empty{display:none}
+.rules .ip-where bdi:empty{display:none}
+.rule-unread{padding:12px 16px;color:#7a2e1c}
+/* One row that is no document stands apart from them. */
+.rules .rule-running{margin-top:10px;border-top:1px solid #dde3de}
+
+/* What is open. */
+.rule-top{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px 16px}
+.rule-top>h2{flex:1 1 220px;min-width:0}
+.ip .rule-top .actions{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0}
+.ip .rule-top .soft{min-height:36px;padding:0 14px}
+.ip .rule-top .soft[aria-pressed=true]{border-color:#1b6b55;background:#e3eee8;color:#14513f}
+.rule-under{margin-top:-14px!important}
+.rule-tells{padding:10px 14px;border-radius:8px;background:#f1f4f2;color:#33433c}
+.rule-none{display:grid;justify-items:start;gap:12px}
+.rule-text{display:grid;gap:18px;font-size:15px;line-height:1.6}
+.rule-text section{display:grid;gap:6px}
+.ip .inbox-detail .rule-text h3{font-size:16px;font-weight:700}
+.rule-text .md ul{list-style:disc}
+.rule-text .md :is(ul,ol){padding-left:22px}
+.rule-text .md>:is(p,ul,ol,pre,h4,h5,h6,.md-table)+*{margin-top:10px}
+.rule-shared,.rule-own{display:grid;gap:4px;padding:10px 14px;border-radius:8px}
+.rule-shared{background:#f1f4f2;color:#33433c}
+.rule-own{border:1px solid #cbd4ce}
+.rule-own:only-of-type{border:0;padding:0}
+.rule-shared:has(+.rule-own)+.rule-own{padding:10px 14px;border:1px solid #cbd4ce}
+:is(.rule-shared,.rule-own) small{font-size:12px;font-weight:600;color:#55625c}
+.rule-field .rule-shared p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px}
+.rule-hides,.rule-warns{padding:10px 14px;border:1px solid #e6cd9c;border-radius:8px;background:#fbf0dc;color:#7a4600}
+.rule-plain{margin:0;padding:12px 14px;max-height:420px;overflow:auto;border-radius:8px;background:#f6f8f6;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.rule-fold{border-top:1px solid #dde3de;padding-top:12px}
+.rule-fold+.rule-fold{margin-top:-6px}
+.rule-fold>summary{font-weight:600;color:#14513f;cursor:pointer}
+.rule-fold>div{display:grid;gap:12px;padding-top:12px}
+.rule-versions{display:grid;gap:2px}
+.rule-versions>li{display:grid;justify-items:start;gap:2px;padding:6px 0;border-bottom:1px solid #eaeeeb}
+.rule-past{display:grid;gap:12px;width:100%;padding:8px 0}
+.ip .rule-past .actions{display:flex;margin:0;padding:0}
+.rule-why{white-space:pre-wrap;overflow-wrap:anywhere}
+.rule-pick>li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:4px 0;border-bottom:1px solid #eaeeeb}
+.ip .rule-pick .text-link{display:inline-flex;align-items:center;gap:8px;min-height:36px;font-size:15px}
+
+/* Two texts beside each other. What is hidden in one stands there by its name. */
+.rule-beside{display:grid;gap:8px}
+.rule-beside>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.rule-beside>div>div{min-width:0;border:1px solid #cbd4ce;border-radius:10px;overflow:hidden}
+.ip .inbox-detail .rule-beside h4{padding:8px 14px;border-bottom:1px solid #dde3de;background:#f8faf8}
+.rule-beside .ip-plan-text{padding:10px 18px;font-size:14px}
+/* As it was written: the font would make an arrow of a dash and a bracket. */
+:is(.rule-beside,.rule-why,.rule-field) :is(p,input,textarea),.rule-why{font-variant-ligatures:none;font-feature-settings:"calt" 0}
+.rule-beside>div>div>.ip-dim{padding:12px 14px}
+.rule-hidden{padding:0 4px;border-radius:4px;background:#7a2e1c;color:white;font-size:12px;white-space:normal}
+
+/* Writing. */
+.rule-fields{display:grid;gap:20px}
+.rule-field{display:grid;gap:6px}
+.ip .rule-field>label{width:auto;padding:0;border:0;background:none;font-size:15px;font-weight:600;color:#16211d}
+.ip .rule-fields .hint{font-size:13px}
+.ip .rule-fields :is(input,textarea){padding:8px 10px;border:1px solid #a9b8b0;border-radius:8px;font-size:15px;line-height:1.55}
+.rule-fields textarea{field-sizing:content;min-height:96px;max-height:60dvh}
+.rule-over{display:grid;justify-items:start;gap:12px;padding-top:14px;border-top:1px solid #dde3de;outline:none}
+.rule-over>.rule-beside{width:100%}
+.ip-foot .rule-length{align-self:center;margin-left:auto;font-size:13px;color:#55625c}
+.ip-foot .rule-length[data-over]{font-weight:600;color:#a3321b}
+@media(max-width:899px){
+.rule-beside>div{grid-template-columns:minmax(0,1fr)}
+.rule-under{margin-top:-10px!important}
+.ip-foot .rule-length{width:100%;margin:0}
+}
+
+/* Whom a document is the message for. */
+.ip .rule-role{display:grid;gap:6px}
+.ip .rule-role>label{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;width:auto;padding:0;border:0;background:none;font-size:14px;font-weight:600;color:#16211d}
+.ip .rule-role select{flex:0 1 auto;width:auto;max-width:100%;min-width:0;font-weight:400}
+.ip .rule-role .hint{font-size:13px}
+
+/* A workflow that was saved. */
+.saved-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.ip .saved-version{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;width:auto;padding:0;border:0;background:none;font-size:14px;font-weight:600}
+.ip .saved-version select{width:auto;max-width:100%;font-weight:400}
+.ip .saved-steps{display:grid;gap:14px;margin:0;padding:0;list-style:none}
+.saved-steps>li{display:grid;justify-items:start;gap:8px;padding:14px 16px;border:1px solid #dde3de;border-radius:10px}
+.saved-gate{padding:4px 10px;border-radius:6px;background:#fbf0dc;color:#7a4600;font-size:13px}
+.ip .saved-form{display:grid;gap:16px;padding:0}
+.ip .saved-form label{display:grid;gap:6px;width:auto;padding:0;border:0;background:none;font-size:14px;font-weight:600;color:#16211d}
+.saved-form :is(input,textarea,select){width:100%;font-weight:400}
+.saved-form .plan-step{display:grid;gap:12px;min-width:0;margin:0;padding:16px;border:1px solid #dde3de;border-radius:12px;background:#f8faf8}
+.ip .saved-form .gate{display:flex;align-items:center;gap:8px;font-weight:400}
+.saved-form .gate input{width:auto;flex:none}
+.saved-form>.soft{justify-self:start}

@@ -63,6 +63,7 @@ import { checkLocation, inspectLocation } from "../../packages/platform/location
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
+import { AgentRules } from "./agentRules";
 import {
   agentName,
   ask,
@@ -91,6 +92,7 @@ import { chooseProfile, profileTitle } from "./profile";
 import { projectsDesk, saveReply } from "./projects";
 import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
+import { rulesHere } from "./rules";
 import { workflowStore } from "./workflow";
 
 const smoke = process.argv.includes("--smoke");
@@ -789,6 +791,7 @@ app
       });
     });
     let granting = false;
+    const rules = rulesHere({ store, profile, readOnly: smoke });
     const agents = new Sessions(
       store,
       (caller, method, ...args) => {
@@ -802,6 +805,7 @@ app
       pictures,
       workflow,
       links.opens,
+      new AgentRules(rules, store),
     );
     // Projects as a whole (B145, ADR 0072): one that starts from a folder, and one that goes out of
     // Hub or comes back. Renderer only, not a client method, so no agent can do or read any of it.
@@ -830,6 +834,13 @@ app
       });
       authorize(event);
       return reply;
+    });
+    // The owner's rules for agents (B156, ADR 0080). Renderer only, not a client method, so no agent
+    // can write them, say yes to its own suggestion or confirm what came with a backup.
+    ipcMain.handle("portfolio:rules", (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      return rules.answer(args[0]);
     });
     coordinator = () => agents.coordinator();
     there = () => agents.there();
@@ -870,6 +881,7 @@ app
         ...agents.status(),
         saved: store.saved(),
         talks: store.talks(),
+        rules: store.rulesAt(),
         script,
         runtime: process.execPath,
       });

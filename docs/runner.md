@@ -13,7 +13,7 @@ It is optional. Hub works the same without it, and you can go on by hand or in c
 
 ## Set it up
 
-**More → Running work with agents → Set up the runner** fills in the settings file and has each command to copy. In a checkout, after `pnpm build`, the runner is `node` (version 24) and the full path to `dist/runner.cjs`. Below, `hub-runner` stands for that command.
+**Agents → How agents work → Running work with agents → Set up the runner** fills in the settings file and has each command to copy. In a checkout, after `pnpm build`, the runner is `node` (version 24) and the full path to `dist/runner.cjs`. Below, `hub-runner` stands for that command.
 
 A full example, with a worker in Claude Code and a reviewer in Codex:
 

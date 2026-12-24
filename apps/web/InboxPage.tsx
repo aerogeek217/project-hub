@@ -85,6 +85,10 @@ import { OldIdeas } from "./OldIdeas";
 import { OwnerOpened } from "./Pulls";
 import { alone, CopyText, EndedPane, KeptNote, keptOf, Section } from "./Requests";
 import { useSendAny } from "./Requirements";
+import { editSuggestion, suggestionRow } from "./RuleEditor";
+import { RestoredOpen } from "./RuleOpen";
+import { SuggestionOpen } from "./RuleSuggestion";
+import type { Rules } from "./rulesData";
 import { Named, Said } from "./Said";
 import { EndedSessions } from "./SessionResult";
 import { LeftOutLine } from "./TopBar";
@@ -123,7 +127,7 @@ export type InboxDesk = {
   send: (request: InboxRequest) => Promise<InboxResult | undefined>;
   note: (request: { type: "accept" | "dismiss"; id: string }) => Promise<ContextResult | undefined>;
 };
-export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
+export type InboxPageProps = Omit<InboxInput, "now" | "open" | "rules"> & {
   /** The page's name, with a way back when something on another page led here. */
   crumbs: ReactNode;
   inbox: InboxDesk;
@@ -139,6 +143,9 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
   openDiscussion: (projectId: string, discussion: string, message?: string) => void;
   /** What was said in every project, for a message that is open. */
   topics: Topics;
+  /** The owner's rules for agents, and the page of them with one open (B156). */
+  rules: Rules;
+  openRules: (row?: string) => void;
   openSessions: () => void;
   /** What needs the owner, as every page has it, and the work sessions of a project (B138). */
   needs: readonly NeedRow[];
@@ -219,6 +226,8 @@ export function InboxPage({
   sessions,
   discussions,
   topics,
+  rules,
+  openRules,
   left,
   owners,
   old,
@@ -296,6 +305,7 @@ export function InboxPage({
         drops,
         sessions,
         discussions,
+        rules: rules.state,
         left,
         owners,
         old,
@@ -306,7 +316,7 @@ export function InboxPage({
       }),
     [
       ...[projects, owner, triage, pending, drops, sessions, discussions, left, owners, old],
-      ...[standard, there, now, openId],
+      ...[rules.state, standard, there, now, openId],
     ],
   );
   /** Whether the owner answered it in this window, and it isn't undone. */
@@ -1147,6 +1157,25 @@ export function InboxPage({
             busy={busy}
             answer={(accept) => void settleNote(here, opens.note, accept)}
           />
+        );
+      case "rules":
+        return opens.one ? (
+          <SuggestionOpen
+            one={opens.one}
+            state={opens.state}
+            project={row.projectId ? (row.project ?? undefined) : undefined}
+            send={rules.send}
+            edit={(one, read) => {
+              editSuggestion(one, opens.state, read);
+              openRules(suggestionRow(one.id));
+            }}
+            done={(text) => {
+              say(text);
+              finish(here);
+            }}
+          />
+        ) : (
+          <RestoredOpen state={opens.state} read={() => openRules()} />
         );
       case "review": {
         const { project: p, item, key: name } = opens.row;

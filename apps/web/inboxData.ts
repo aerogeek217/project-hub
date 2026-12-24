@@ -15,6 +15,7 @@ import {
   type PendingRequest,
 } from "../../packages/contracts/inbox";
 import type { PlanningEntry } from "../../packages/contracts/planning";
+import type { RulesState } from "../../packages/contracts/rules";
 import type { ReviewSetting } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
 import { leftWaiting, type OwnersNow, ownersNow } from "../../packages/core/coordinatorPage";
@@ -188,6 +189,7 @@ export function useNowData({
   there,
   entries,
   kept,
+  rules,
 }: {
   projects: Project[] | undefined;
   inbox: ReturnType<typeof useInbox>;
@@ -207,6 +209,8 @@ export function useNowData({
   /** The ideas that belong to no project, and which of them the owner has kept since. */
   entries: PlanningEntry[] | undefined;
   kept: KeptHere;
+  /** The owner's rules for agents, and what agents suggest for them (B156). */
+  rules: RulesState | undefined;
 }) {
   const list = projects ?? none;
   const sessions = useMemo(
@@ -233,13 +237,14 @@ export function useNowData({
         drops: inbox.drops,
         ...(sessions ? { sessions } : {}),
         discussions,
+        rules,
         standard: goesBy.review,
         there,
         now: goesBy.now,
       }),
     [
       ...[list, owner, triage, owners, inbox.available, inbox.pending, inbox.drops],
-      ...[sessions, discussions, goesBy, there],
+      ...[sessions, discussions, rules, goesBy, there],
     ],
   );
   // Apart from the needs, since it waits for a coordinator and nothing counts it (B63).

@@ -13,6 +13,7 @@ import {
   visible,
 } from "./requests";
 import { requirementFor } from "./requirements";
+import { readRules, suggestRules } from "./rules";
 import { type Run, runReport, type WorkflowSettings, workflowChange } from "./runs";
 import { candidate, resources, triageOutcomes } from "./work";
 
@@ -395,6 +396,10 @@ export const tools = {
    * changes no project, and the reply lists the agents of the grant's own project.
    */
   me,
+  /** The owner's rules and documents, the one text here that agents follow (B156). */
+  rules: readRules,
+  /** Suggests a change to them. The owner answers it, and nothing changes before that. */
+  suggest: suggestRules,
   schema: z.strictObject({ method }),
   desktop: z.strictObject({
     method,
@@ -511,6 +516,8 @@ export type AccessState = {
   talks?: Record<string, number>;
   /** Moves with every write to the catalog that was saved, whoever made it (B141). */
   saved?: number;
+  /** Moves with everything that is added to the owner's rules, suggestions too (B156). */
+  rules?: number;
   script?: string;
   /** Hub's own executable, which runs the client with ELECTRON_RUN_AS_NODE=1 (ADR 0038). */
   runtime?: string;

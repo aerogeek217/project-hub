@@ -30,6 +30,7 @@ const api: Portfolio = {
   githubKeys: (input) => ipcRenderer.invoke("portfolio:githubKeys", input),
   links: (input) => ipcRenderer.invoke("portfolio:links", input),
   projects: (input) => ipcRenderer.invoke("portfolio:projects", input),
+  rules: (input) => ipcRenderer.invoke("portfolio:rules", input),
   holding: (...said) => ipcRenderer.invoke("portfolio:holding", ...said),
 };
 // Main asks once, with nothing in it, when a closing window has an answer to save (B60).

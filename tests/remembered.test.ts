@@ -5,10 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { afterEach, expect, test } from "vitest";
+import { AgentRules } from "../apps/desktop/agentRules";
 import { Sessions } from "../apps/desktop/agents";
 import { rememberedApps } from "../apps/desktop/remembered";
+import { rulesHere } from "../apps/desktop/rules";
 import { connectSetup, grantFileName } from "../packages/core/connect";
 import { agentGuide } from "../packages/core/guide";
+import { closedAtConnect, instructionsWith } from "../packages/core/rulesText";
 import { openCatalog } from "../packages/sqlite";
 import { acceptAll } from "./fixtures/requirements";
 
@@ -113,10 +116,12 @@ test("a remembered app reconnects after a restart with the same setup, until rev
       expectedRevision: 0,
       fields: { title: "Pocket Synth", key: "PS", brief: "" },
     });
-    const sessions = () =>
-      new Sessions(db, () => {
-        throw Error("unexpected");
-      });
+    const rules = new AgentRules(rulesHere({ store: db, profile: dir }), db);
+    const refuse = () => {
+      throw Error("unexpected");
+    };
+    const none = undefined;
+    const sessions = () => new Sessions(db, refuse, Date.now, none, none, none, none, none, rules);
     const r = apps.add("Claude");
     const kept = apps.kept(r);
     async function call(name: string, args: Record<string, unknown>) {
@@ -144,10 +149,14 @@ test("a remembered app reconnects after a restart with the same setup, until rev
         .trim()
         .split("\n")
         .map((l) => JSON.parse(l));
-      // Every connection starts with the workflow guide (ADR 0039).
-      expect(lines.find((m) => m.id === 1)?.result.instructions).toBe(agentGuide);
-      const reply = lines.find((m) => m.id === 2);
-      return JSON.parse(reply.result.content[0].text);
+      const reply = JSON.parse(lines.find((m) => m.id === 2).result.content[0].text);
+      // Every connection starts with the workflow guide (ADR 0039). When Hub doesn't answer, it says
+      // first that the owner may have rules (B156).
+      const closed = reply.reason === "unavailable";
+      expect(lines.find((m) => m.id === 1)?.result.instructions).toBe(
+        instructionsWith(closed ? closedAtConnect : undefined, agentGuide),
+      );
+      return reply;
     }
 
     // Before Hub opens the grant, calls report Hub as unavailable.
