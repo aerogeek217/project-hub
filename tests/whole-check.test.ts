@@ -743,7 +743,7 @@ test("a bug to close with the check is said when it comes, goes or can't be clos
 
 test("a Pass of the whole leaves a bug as it is that was put away or parked (B64)", () => {
   for (const [suggestion, how, stays] of [
-    ["dismissed", "won't be done", "dropped, stays that way"],
+    ["dismissed", "won't be done", "won't be done, stays that way"],
     ["parked", "is kept for later", "kept for later, stays open"],
   ] as const) {
     const { b, tune, work, checks } = three();
