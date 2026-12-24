@@ -289,7 +289,7 @@ export function AgentPane({
           type="button"
           className="soft"
           data-nav="agents:messages"
-          onClick={props.openMessages}
+          onClick={() => props.openMessages(agent.name)}
         >
           Messages
         </button>
@@ -396,7 +396,7 @@ export function AgentPane({
           </Rows>
         ) : (
           <p className="agents-none">
-            Nothing yet. <bdi>{row.name}</bdi> can take the first issue in Up next that's ready.
+            Nothing yet. <bdi>{row.name}</bdi> can take the first issue in the backlog that's ready.
           </p>
         )}
       </Part>

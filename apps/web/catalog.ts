@@ -30,6 +30,7 @@ import {
   type PictureResult,
   pictureResult,
 } from "../../packages/contracts/pictures";
+import { type PlaceRequest, placeResult } from "../../packages/contracts/places";
 import {
   type Action,
   type PlanningEntry,
@@ -151,13 +152,12 @@ export async function discuss(request: DiscussionRequest): Promise<DiscussionRes
     if (!demo) {
       const result = discussionResult.parse(await window.portfolio?.discuss?.(request));
       // What waits on the owner may have changed with it (PH-15).
-      if (result.ok && request.type !== "read") window.dispatchEvent(new Event(discussed));
-      return result;
+      return said(request, result);
     }
     const projects = await load();
     const get = (id: string) => projects.find((p) => p.id === id);
     const rows = () => readDemo().discussions;
-    return discussionDesk({
+    const result = discussionDesk({
       get,
       discussions: (id, only) =>
         rows().flatMap((d) =>
@@ -197,12 +197,27 @@ export async function discuss(request: DiscussionRequest): Promise<DiscussionRes
         return project ? { project } : {};
       },
     })(request);
+    return said(request, result);
   } catch {
     return { ok: false, reason: "storage" };
   }
 }
-/** Said by this window when the owner wrote in a discussion, opened one, or follows or mutes it. */
+/** Said by this window when the owner wrote in a discussion, read one, or mutes it. */
 export const discussed = "portfolio:discussed";
+/** What it left: the discussions of the project it was written from, which has that one or shares it. */
+export type Discussed = {
+  projectId: string;
+  discussion: string | null;
+  result: Extract<DiscussionResult, { ok: true }>;
+};
+function said(request: DiscussionRequest, result: DiscussionResult) {
+  if (result.ok && request.type !== "read") {
+    const { projectId, discussion } = request.type === "write" ? request.command : request;
+    const detail: Discussed = { projectId, discussion, result };
+    window.dispatchEvent(new CustomEvent(discussed, { detail }));
+  }
+  return result;
+}
 /** What waits on the owner in discussions, across projects (PH-15). The demo has no agents to ask. */
 export async function loadDiscussionsWaiting(): Promise<DiscussionsWaiting> {
   const read = demo ? undefined : window.portfolio?.discussionsWaiting;
@@ -295,6 +310,10 @@ export async function readPulls(input: PullsRequest): Promise<PullsResult> {
   if (demo) return demoPulls(input, Date.now());
   return pullsResult.parse(await window.portfolio?.pulls?.(input));
 }
+/** Opens a file an agent named, or shows it in its folder (B140). Desktop only. */
+export const canOpen = () => !demo && !!window.portfolio?.place;
+export const openPlace = async (input: PlaceRequest) =>
+  placeResult.parse(await window.portfolio?.place?.(input));
 /** The owner's GitHub keys: which are saved, never a key. Desktop only. */
 export const githubKeys = async (input: GithubKeysRequest) =>
   githubKeysResult.parse(await window.portfolio?.githubKeys?.(input));

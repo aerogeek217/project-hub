@@ -1,10 +1,13 @@
 import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
+import { defaults } from "../packages/contracts/preferences";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { indexPortfolio, list } from "../packages/core";
 import { ownerRows } from "../packages/core/attention";
 import { checksOf } from "../packages/core/checks";
 import { fieldsOf } from "../packages/core/control";
+import { firstSort, type IssueList, noFilters } from "../packages/core/issuesPage";
+import { type IssuesFrom, issuesView } from "../packages/core/issuesView";
 import { landed, moving, needsYou, projectLines } from "../packages/core/now";
 import { finishes, requirements } from "../packages/core/requirements";
 import { facts } from "../packages/core/rollup";
@@ -100,12 +103,17 @@ function median(run: () => unknown, runs = 7) {
 }
 
 /**
- * A synthetic project with 30 work items: an area, 29 issues and 10 closed 40
+ * A synthetic project with 30 work items: an area, 29 issues or as many as asked, and 10 closed 40
  * days ago. `recent` closes two more yesterday; `busy` has an agent working on
  * one issue and waiting for review on another, and 40 requirements, each with
  * three of its issues (B62).
  */
-function template(now: number, kind: "quiet" | "recent" | "busy"): Project {
+function template(
+  now: number,
+  kind: "quiet" | "recent" | "busy",
+  many = 29,
+  description = "",
+): Project {
   const minute = (m: number) => new Date(now + m * 60_000);
   const fields = { title: "Template", status: "Active", key: "TP" };
   let p = project.parse({
@@ -133,9 +141,12 @@ function template(now: number, kind: "quiet" | "recent" | "busy"): Project {
   };
   run({ type: "create", fields: { kind: "Epic", title: "Area" } } as WorkInput, -80_000);
   const area = [...workspace(p).items.keys()][0] as string;
-  for (let i = 0; i < 29; i++)
+  for (let i = 0; i < many; i++)
     run(
-      { type: "create", fields: { kind: "Issue", title: `Issue ${i}`, parent: area } } as WorkInput,
+      {
+        type: "create",
+        fields: { kind: "Issue", title: `Issue ${i}`, parent: area, description },
+      } as WorkInput,
       -80_000 + i,
     );
   const issues = [...workspace(p).items.values()].filter((i) => i.kind === "Issue");
@@ -223,4 +234,46 @@ test("10,000 projects with work: Now's lists per tick (B58)", () => {
   expect(moves).toHaveLength(400);
   // An agent's review opens a check for the owner (B60).
   expect(needs.filter((r) => r.kind === "verify")).toHaveLength(200);
+}, 120000);
+
+test("2,000 issues in 50 projects draw and filter within 100 ms (B133)", () => {
+  const now = Date.now();
+  // The words are looked for in the descriptions too, of about 2,000 characters each.
+  const text = "What it is for, how to try it and what should happen then. ".repeat(34);
+  const kinds = (["quiet", "recent", "busy"] as const).map((kind) => template(now, kind, 40, text));
+  const projects = Array.from({ length: 50 }, (_, i): Project => {
+    const tpl = kinds[i % 3] as Project;
+    return { ...tpl, id: crypto.randomUUID(), title: `Project ${i}`, key: `P${i}` };
+  });
+  const { stages, priorities, statuses } = defaults();
+  const from: IssuesFrom = {
+    ...{ tab: "list", projects, choice: new Set(), filters: noFilters, sort: firstSort },
+    ...{ steps: false, today: new Date(now).toISOString().slice(0, 10), now, most: () => 5 },
+    ...{ doing: new Map(), placing: new Map(), asks: new Map() },
+    prefs: { stages, priorities, statuses },
+  };
+  // What each project has is worked out once and kept until somebody writes there.
+  const t = performance.now();
+  issuesView(from);
+  const coldMs = performance.now() - t;
+  const everything = { ...noFilters, type: "all", status: "any" };
+  const find = (words: string) =>
+    issuesView({ ...from, filters: { ...everything, words } }) as { list: IssueList };
+  const t1 = performance.now();
+  const found = find("happen");
+  const firstFindMs = performance.now() - t1;
+  const took = {
+    listMs: median(() => issuesView({ ...from, filters: everything }), 21),
+    titleMs: median(() => find("issue 7"), 21),
+    textMs: median(() => find("happen"), 21),
+    noneMs: median(() => find("nowhere"), 21),
+    boardMs: median(() => issuesView({ ...from, tab: "board" }), 21),
+    backlogMs: median(() => issuesView({ ...from, tab: "backlog" }), 21),
+  };
+  console.log({ coldMs, firstFindMs, ...took });
+  const all = issuesView({ ...from, filters: everything });
+  expect(all.tab === "list" && all.list.count).toBe(50 * 41);
+  expect(found.list.rows.filter((row) => row.inText)).toHaveLength(50 * 40);
+  expect(firstFindMs).toBeLessThan(100);
+  for (const ms of Object.values(took)) expect(ms).toBeLessThan(100);
 }, 120000);

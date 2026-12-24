@@ -41,11 +41,11 @@ These examples use a simulated desktop connection. Read the [move and recovery g
 
 ## Keep work connected to the project
 
-Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together, with filters for overdue, blocked, unassigned and review work.
+Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together as a list, a board and a backlog, with filters for type, status, who has it and words.
 
 ![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
 
-Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. Open a project to see what waits for you there, its epics or requirements, what is in work and who has it. Use **Details and locations** to edit the project and to draft where the project stands or its next action from selected notes offline. **Back** or Escape returns to where you were.
+Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. **Projects** has a card for each one, with what it is heading for, how far that is and what waits for you there. Its **Details** has the summary, the requirements, the folders and the documents, and there you can edit the project and draft where it stands or its next action from selected notes offline. **Back** or Escape returns to where you were.
 
 ![A project page: what waits for you here, its epics, work in progress, Up next, and new bugs and ideas](docs/screenshots/project.png)
 
@@ -55,13 +55,13 @@ Choose **how much you check**, for all projects, one project or one of its epics
 
 What agents report waits under **New bugs and ideas**, and nobody works on it before it's accepted. A coordinating agent sorts it first and says why, so an idea reaches you only when one passes it on. Hands-on leaves every answer to you. In Checkpoints it drops what isn't needed, and in Delegated it also decides what gets done, but for ideas. A bug you report yourself it puts with the work it belongs to, in Checkpoints too.
 
-Write down what a project must do as **requirements**, each with how you can tell it's met, and link the work to them. The project page then shows how far each one has come. When all the work for one is ready, you check it once, as a whole. Agents can suggest requirements, but nothing counts until you accept it, and only you can say that one is met. See [how requirements work](GUIDE.md#requirements). **Release notes**, under More on the project, drafts a list of what you've checked since a day you choose.
+Write down what a project must do as **requirements**, each with how you can tell it's met, and link the work to them. The project's Details then show how far each one has come. When all the work for one is ready, you check it once, as a whole. Agents can suggest requirements, but nothing counts until you accept it, and only you can say that one is met. See [how requirements work](GUIDE.md#requirements). **Release notes**, in the project's Details, drafts a list of what you've checked since a day you choose.
 
 A check can show **pictures** of before and after, side by side, and the **pull request** it belongs to with whether its tests passed. Hub reads GitHub only after you allow it for a project, and never writes there.
 
 ![A check in the Inbox with pictures before and after, and what to try](docs/screenshots/check.png)
 
-Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or hierarchy. Keep decisions alongside the work and use **Projects to come back to** to find those that need attention.
+Track issues, dependencies, owners and reviewers. Use a list, a board or a backlog. Keep decisions alongside the work and use **Projects to come back to** to find those that need attention.
 
 ![Pocket Synth board with six issues across To do, Doing, Review and Done, alongside the selected issue](docs/screenshots/work.png)
 

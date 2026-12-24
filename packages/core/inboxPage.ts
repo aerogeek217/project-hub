@@ -370,7 +370,7 @@ const waits = {
 
 /** What nothing counts today: it waits for somebody else or for nobody, and the owner can answer it. */
 const looks = {
-  // Those nobody has come for say so, and have one line on their project's page as well.
+  // Those nobody has come for say so.
   agents: ({ projects, left, holdsUp }) => {
     const whys = new Map(left.map(({ request, why }) => [request.id, why]));
     return agentReviews(projects).map((r) => {

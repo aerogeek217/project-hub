@@ -8,7 +8,6 @@ import {
   type LocationAction,
 } from "../../packages/contracts/locations";
 import { changeLocation, demo } from "./catalog";
-import { Help } from "./Help";
 import { MoveDialog } from "./Moves";
 
 const states: Record<Availability, string> = {
@@ -143,13 +142,10 @@ export function Locations({ project, update }: Props) {
         />
       )}
       <div className="row">
-        <h3>
-          Folders and repositories{" "}
-          <Help label="About folders and repositories">
-            Link the folders and Git repositories this project lives in. Your files stay where they
-            are, whether you link or unlink them.
-          </Help>
-        </h3>
+        <p>
+          Link the folders and Git repositories this project lives in. Your files stay where they
+          are, whether you link or unlink them.
+        </p>
         {!demo && project.locations.length > 0 && (
           <button
             type="button"

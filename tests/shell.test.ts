@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
-import { noteSearch, openWork, paletteSearch } from "../packages/core/shell";
+import { openCount } from "../packages/core/issuesPage";
+import { noteSearch, paletteSearch } from "../packages/core/shell";
 import { applyWork } from "../packages/core/work";
 
 const now = new Date(2026, 2, 14, 12);
@@ -40,8 +41,8 @@ function synth() {
 
 test("open work counts issues and subtasks that are not Done (B30, B58)", () => {
   const p = synth();
-  expect(openWork(p)).toBe(2);
-  expect(openWork(fixture("lamp", "Desk lamp", paused))).toBe(0);
+  expect(openCount(p)).toBe(2);
+  expect(openCount(fixture("lamp", "Desk lamp", paused))).toBe(0);
 });
 
 test("palette finds an exact item key first, then projects, then item titles (B30)", () => {

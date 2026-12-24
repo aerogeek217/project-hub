@@ -112,8 +112,6 @@ body:has(.answer) .panel-news{bottom:0}
 #root:has(>.issue-panel[data-beside]){grid-template-columns:var(--menu) minmax(0,1fr) 460px}
 #root:has(>.issue-panel[data-beside])>.topbar{grid-column:2/span 2}
 .issue-panel[data-beside]{position:sticky;grid-column:3;grid-row:2;right:auto;bottom:auto;height:calc(100vh - var(--top));box-shadow:none}
-#root:has(>.issue-panel[data-beside]) .columns{grid-template-columns:repeat(4,minmax(170px,1fr));overflow-x:auto}
-#root:has(>.issue-panel[data-beside]) .columns.roadmap{grid-template-columns:repeat(3,minmax(170px,1fr))}
 }
 @media(max-width:899px){
 .issue-panel{left:0;width:auto;border-left:0;box-shadow:none}

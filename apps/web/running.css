@@ -17,9 +17,8 @@
 .runs li>.muted{flex:1 1 180px}
 .runs li>small{margin-left:auto;color:#63716d}
 .runs li[data-state=silent]>small,.runs li[data-state=failed]>small{color:#9a3d12}
-.runs li[data-state=limited]>small,.runs-limit{color:#7a4600}
+.runs li[data-state=limited]>small{color:#7a4600}
 .runs-who{font-weight:600}
-.runs-limit{margin:0 0 6px;font-size:13px}
 /* The page (B121). */
 .agent-panel .running-work{padding-top:16px}
 .agent-panel .running-work section{padding:0}

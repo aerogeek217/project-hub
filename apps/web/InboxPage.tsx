@@ -120,7 +120,8 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
   /** One project as a write left it. */
   update: (p: Project) => void;
   open: (p: Project, item?: string) => void;
-  openRequirement: (p: Project, requirement: string) => void;
+  /** Opens a requirement, or its form: for it, or for the change an agent proposes to it. */
+  openRequirement: (p: Project, requirement: string, write?: { change?: true }) => void;
   openDiscussion: (projectId: string, discussion: string, message?: string) => void;
   openSessions: () => void;
   openAgents: () => void;
@@ -993,7 +994,13 @@ export function InboxPage({
           <ProposalOpen
             row={opens.row}
             sends={sends(p)}
-            edit={() => openRequirement(p, view.record.id)}
+            edit={() =>
+              openRequirement(
+                p,
+                view.record.id,
+                view.record.state === "proposed" ? {} : { change: true },
+              )
+            }
             done={(text, wait) => {
               say(text, wait);
               finish(here);

@@ -604,7 +604,7 @@ export type LineContext = {
   needs: NeedRow[];
   moving: MovingRow[];
 };
-/** How much waits on the owner in each project: what project pages and Projects count (B88). */
+/** How much waits on the owner in each project: what Projects counts (B88). */
 export function needsByProject(rows: NeedRow[]) {
   const needs = new Map<string, number>();
   for (const r of rows)

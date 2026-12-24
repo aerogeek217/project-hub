@@ -23,6 +23,7 @@ import {
   nativeImage,
   safeStorage,
   session,
+  shell,
   Tray,
 } from "electron";
 import {
@@ -83,6 +84,7 @@ import { linkDesk, linksToPage } from "./links";
 import { manageLocation } from "./locations";
 import { moveSession } from "./moves";
 import { newsTo } from "./news";
+import { placeDesk } from "./places";
 import { chooseProfile, profileTitle } from "./profile";
 import { pullsSource } from "./pulls";
 import { rememberedApps } from "./remembered";
@@ -430,6 +432,27 @@ app
       authorize(event);
       if (args.length !== 1) throw Error("Invalid request");
       const result = await pictures.request(args[0], () => authorize(event));
+      authorize(event);
+      return result;
+    });
+    // A file an agent named in where to get its work (ADR 0069, B140). Renderer only. A smoke run
+    // opens nothing and says what it would have.
+    const opened: string[] = [];
+    const pretend = async (path: string) => {
+      opened.push(`open ${path}`);
+      return "";
+    };
+    const places = placeDesk({
+      project: store.get,
+      home,
+      platform: process.platform,
+      open: smoke ? pretend : shell.openPath,
+      show: smoke ? (path) => opened.push(`show ${path}`) : shell.showItemInFolder,
+    });
+    ipcMain.handle("portfolio:place", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const result = await places.request(args[0]);
       authorize(event);
       return result;
     });
@@ -1374,6 +1397,7 @@ app
           id: pictured,
           expectedRevision: revisionNow(),
           ...review,
+          build: `open ${picture}`,
           images: [{ name, side: "after" }],
         });
       if (placed.folder === pictureFolder && home !== ownHome)
@@ -1411,8 +1435,13 @@ app
         const bitmap=await createImageBitmap(new Blob([p.bytes]))
         if(bitmap.width!==2||bitmap.height!==1||p.width!==2||p.height!==1)return "it doesn't decode"
         const kept=await window.portfolio.images({type:"keep",id:crypto.randomUUID(),...at,image:0,digest:p.digest})
+        for(const input of [{...at,place:1,how:"open"},{...at,place:0,how:"run"},{...at,place:0,how:"open",path:"/"}])if(await window.portfolio.place(input).then(()=>true,()=>false))return "a file nobody named was opened"
+        for(const how of ["open","show"])if((await window.portfolio.place({...at,place:0,how})).problem)return "the file it names didn't open"
         return kept.problem==="storage"?"seen":"a catalog in memory kept it"})()`,
       )) as string;
+      const named = realpathSync(picture);
+      if (seen === "seen" && opened.join() !== `open ${named},show ${named}`)
+        throw Error(`Places smoke failed: ${opened.join()}`);
       const cleanUp = () =>
         pictureDesk({
           root: hubRoot,

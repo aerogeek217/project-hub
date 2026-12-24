@@ -2,7 +2,6 @@ import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
 import type { Action, Idea, PlanningEntry } from "../packages/contracts/planning";
 import { author } from "../packages/core";
-import { focus } from "../packages/core/focus";
 import {
   becameWords,
   longest,
@@ -12,6 +11,7 @@ import {
   waitWords,
 } from "../packages/core/ideaPage";
 import { sortLater } from "../packages/core/ideas";
+import { plannedLater } from "../packages/core/picture";
 import {
   conversation,
   messagesIn,
@@ -376,11 +376,10 @@ test("a project that Hub sorted says so once, as Hub's doing (B65)", () => {
   add("Tape echo");
   add("Fold flat");
   add("Order the case", { priority: "High" });
-  const later = (p: Project) => focus(p, () => 0, now).later;
-  expect(sortedWords([d.p], later(d.p))).toBeUndefined();
+  expect(sortedWords([d.p], plannedLater(d.p))).toBeUndefined();
   const sorted = sortLater(d.p, new Set(), now);
-  expect(later(sorted)).toBe(1);
-  expect(sortedWords([sorted], later(sorted))).toBe(
+  expect(plannedLater(sorted)).toBe(1);
+  expect(sortedWords([sorted], plannedLater(sorted))).toBe(
     "When Hub was updated, it turned 2 issues from Later into ideas. The other one in Later counts as planned now.",
   );
   expect(sortedWords([sorted], 0)).toBe(

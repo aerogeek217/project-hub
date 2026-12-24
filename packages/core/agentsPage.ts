@@ -274,6 +274,23 @@ export function agentsView(
       : "",
   };
 }
+/**
+ * How many agents have to do with each project: what the page lists once only that one is chosen.
+ * `rows` are those of all projects.
+ */
+export function agentsByProject(rows: readonly AgentRow[]) {
+  const counts = new Map<string, number>();
+  for (const { project, agent } of rows) {
+    const works = agent
+      ? [agent.works, agent.lapsed, agent.rests, agent.later, agent.finished]
+      : [];
+    const own = new Set(works.flatMap((list) => list.map((w) => w.project.id)));
+    if (agent?.next) own.add(agent.next.project.id);
+    if (project) own.add(project.id);
+    for (const id of own) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
 /** "3 more in other projects. 1 of them is waiting for you." */
 function leftWords(left: LeftOut, out: readonly AgentRow[]) {
   const waits = out.filter((row) => row.state === "waits").length;

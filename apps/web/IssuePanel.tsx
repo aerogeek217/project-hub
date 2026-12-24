@@ -63,8 +63,7 @@ export function Main({
   );
 }
 /** The pages that give the panel room beside their list. The big picture needs all of its own. */
-const hasRoom = (page: Page) =>
-  page.kind === "issues" || (page.kind === "project" && page.view === "work");
+const hasRoom = (page: Page) => page.kind === "issues";
 
 const fields = "textarea, input:not([type=checkbox], [type=radio], [type=file])";
 /** Whether something in the panel is typed and not saved. */
@@ -99,8 +98,11 @@ type Props = {
   needs: readonly NeedRow[];
   openNeed: (row: NeedRow) => void;
   openProject: (p: Project) => void;
+  openTopic: (projectId: string, topic: string) => void;
   /** It lies over the page, which has no room to give. */
   over: boolean;
+  /** What of Issues it covers in a narrow window, such as "list". */
+  covers: string;
   /** An idea that belongs to no project, or undefined when the journal has no such one. */
   idea: (id: string) => ReactNode;
 };
@@ -108,17 +110,24 @@ type Props = {
  * One issue beside any page, or the form for a new one (B127, W21). The frame holds it, so the page
  * stays as it is. What is typed in it is kept when it closes.
  */
-export function IssuePanel({ nav, keys, changes, projects, over, idea, ...props }: Props) {
+export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, ...props }: Props) {
   const shown = nav.beside.at(-1);
   const project = projects.find((p) => p.id === shown?.project);
   const panel = useRef<HTMLElement>(null);
   const latest = useRef(nav);
   latest.current = nav;
-  const { turn, left } = shown ?? {};
+  const { turn, left, fold } = shown ?? {};
   // What opened the next one, on the way back to it. Else its heading.
   useEffect(() => {
     if (turn === undefined) return;
     panel.current?.scrollTo(0, 0);
+    const part =
+      fold && panel.current?.querySelector<HTMLDetailsElement>(`[data-fold="${CSS.escape(fold)}"]`);
+    if (part) {
+      part.open = true;
+      part.querySelector("summary")?.focus();
+      return;
+    }
     const link =
       left && panel.current?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(left)}"]`);
     if (link) link.focus();
@@ -127,11 +136,11 @@ export function IssuePanel({ nav, keys, changes, projects, over, idea, ...props 
         panel.current?.querySelector<HTMLElement>(".work-form [name=title]") ??
         panel.current?.querySelector<HTMLElement>("h2")
       )?.focus({ preventScroll: true });
-  }, [turn, left]);
+  }, [turn, left, fold]);
   const open = turn !== undefined;
   /** What was open in it is closed again the next time. */
   function close() {
-    forget("fold");
+    forget("fold:issue");
     latest.current.hide();
   }
   // On the body: after a menu, a form or a field in it has heard the key, and before the page does.
@@ -153,7 +162,7 @@ export function IssuePanel({ nav, keys, changes, projects, over, idea, ...props 
   // On this page an issue takes the place of the list where there is no room for both (W21).
   const back = nav.page.kind === "issues" && (
     <button type="button" className="soft panel-list" onClick={close}>
-      <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+      <ArrowLeft size={16} aria-hidden="true" /> Back to the {covers}
     </button>
   );
   return (
@@ -250,8 +259,9 @@ function Content({
   needs,
   openNeed,
   openProject,
+  openTopic,
   close,
-}: Omit<Props, "projects" | "keys" | "changes" | "over" | "idea"> & {
+}: Omit<Props, "projects" | "keys" | "changes" | "over" | "covers" | "idea"> & {
   project: Project | undefined;
   shown: Shown;
   /** Goes back to a list that the panel covers. */
@@ -426,7 +436,7 @@ function Content({
             cancel={() => (item ? nav.turn(at, shown) : close())}
           />
         ) : (
-          <FoldsOf.Provider value={`${p.id}:${item.id}`}>
+          <FoldsOf.Provider value={`issue:${p.id}:${item.id}`}>
             <h2 tabIndex={-1}>
               <bdi>{item.title}</bdi>
             </h2>
@@ -438,9 +448,7 @@ function Content({
               asks={asks}
               send={send}
               select={(id) => nav.show({ project: p.id, item: id })}
-              openDiscussion={(discussion) =>
-                nav.go({ kind: "project", id: p.id, view: "discussions", discussion })
-              }
+              openTopic={(topic) => openTopic(p.id, topic)}
             />
           </FoldsOf.Provider>
         )}

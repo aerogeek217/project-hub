@@ -78,20 +78,27 @@ export function pictureView(from: PictureFrom) {
 }
 export type PictureView = ReturnType<typeof pictureView>;
 
+/** Whether the owner wrote to one of these projects since, in this window or another. */
+export function ownerWrote(had: readonly Project[], now: readonly Project[]) {
+  const before = new Map(had.map((p) => [p.id, p]));
+  return now.some((p) => {
+    const was = before.get(p.id);
+    if (!was || was.revision >= p.revision) return false;
+    return p.history.some((e) => e.revision > was.revision && e.actor === "Owner");
+  });
+}
+/** Whether both choose the same projects. The set is made anew whenever a project changes. */
+export const sameChoice = (a: Choice, b: Choice) =>
+  a.size === b.size && [...a].every((id) => b.has(id));
+
 /**
  * Whether what is new shows at once, also while the owner reads: they did it themselves, in this
  * window or another, or they chose other projects. What an agent did waits.
  */
 export function showsAtOnce(had: PictureFrom, now: PictureFrom) {
-  const chosen = [had, now].map(({ choice }) => [...choice].sort().join());
-  if (chosen[0] !== chosen[1] || had.doing !== now.doing || !had.entries !== !now.entries)
-    return true;
-  const before = new Map(had.projects.map((p) => [p.id, p]));
-  for (const p of now.projects) {
-    const was = before.get(p.id);
-    if (!was || was.revision >= p.revision) continue;
-    if (p.history.some((e) => e.revision > was.revision && e.actor === "Owner")) return true;
-  }
+  if (!sameChoice(had.choice, now.choice)) return true;
+  if (had.doing !== now.doing || !had.entries !== !now.entries) return true;
+  if (ownerWrote(had.projects, now.projects)) return true;
   const read = new Set(had.entries?.map(({ requestId }) => requestId));
   return !!now.entries?.some((e) => e.by?.actor === "Owner" && !read.has(e.requestId));
 }

@@ -19,9 +19,26 @@ export const zoneName = (timeZone: string) =>
   timeZone.includes("/")
     ? `${timeZone.slice(timeZone.lastIndexOf("/") + 1).replaceAll("_", " ")} time`
     : timeZone;
+type Shape = Intl.DateTimeFormatOptions;
+/** Kept by what they show: making one takes longer than all the rest of a row that has a date. */
+const formats = new Map<string, Intl.DateTimeFormat>();
+/**
+ * What `toLocaleString` gives. A format keeps the time zone it was made in, and a laptop goes to
+ * another one while Hub is open, so without a zone the computer's own is counted in here.
+ */
+function written(at: Moment, { timeZone, ...shape }: Shape, locale?: string) {
+  const then = new Date(at);
+  if (Number.isNaN(then.getTime())) return String(then);
+  const here = timeZone ? 0 : then.getTimezoneOffset() * 60_000;
+  const as = { ...shape, timeZone: timeZone ?? "UTC" };
+  const of = JSON.stringify([locale, as]);
+  const format = formats.get(of) ?? new Intl.DateTimeFormat(locale, as);
+  formats.set(of, format);
+  return format.format(then.getTime() - here);
+}
 const yearOf = (at: Moment, timeZone?: string) =>
-  new Date(at).toLocaleDateString("en-US", { year: "numeric", timeZone });
-const dated = (at: Moment, { now = Date.now(), timeZone }: In): Intl.DateTimeFormatOptions => ({
+  written(at, { year: "numeric", timeZone }, "en-US");
+const dated = (at: Moment, { now = Date.now(), timeZone }: In): Shape => ({
   month: "long",
   day: "numeric",
   timeZone,
@@ -29,14 +46,12 @@ const dated = (at: Moment, { now = Date.now(), timeZone }: In): Intl.DateTimeFor
 });
 const timed = { hour: "numeric", minute: "2-digit" } as const;
 /** "December 21 at 8:51 AM". */
-export const moment = (at: Moment, o: In = {}) =>
-  new Date(at).toLocaleString(undefined, { ...dated(at, o), ...timed });
+export const moment = (at: Moment, o: In = {}) => written(at, { ...dated(at, o), ...timed });
 /** "December 21". */
-export const dayOf = (at: Moment, o: In = {}) =>
-  new Date(at).toLocaleDateString(undefined, dated(at, o));
+export const dayOf = (at: Moment, o: In = {}) => written(at, dated(at, o));
 /** "8:51 AM". */
 export const timeOf = (at: Moment, { timeZone }: Pick<In, "timeZone"> = {}) =>
-  new Date(at).toLocaleTimeString(undefined, { ...timed, timeZone });
+  written(at, { ...timed, timeZone });
 /** "8:51 AM" for a moment today, and with its day for any other. */
 export const lately = (at: Moment, o: In = {}) =>
   dayOf(at, o) === dayOf(o.now ?? Date.now(), o) ? timeOf(at, o) : moment(at, o);

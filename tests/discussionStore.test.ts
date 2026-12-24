@@ -368,11 +368,8 @@ test("the window writes as the owner and is told why it was refused (PH-12)", as
   // Someone wrote after the owner read it.
   act(p, id, say("One more thing"), flight);
   const settle = { type: "resolve", text: "Systems", rationale: "It publishes it", seen: 1 };
-  expect(write(id, settle)).toEqual({
-    ok: false,
-    reason: "changed",
-    why: expect.stringContaining("since you read it"),
-  });
+  // The window has words of its own for that. Those for agents stay with them.
+  expect(write(id, settle)).toEqual({ ok: false, reason: "changed" });
   expect(write(id, { ...settle, seen: 2 })).toMatchObject({ ok: true });
   expect(read(p, id).resolution?.by).toEqual(owner);
   const made = write(

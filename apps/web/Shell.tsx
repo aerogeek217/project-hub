@@ -23,29 +23,23 @@ import { isAgentTask } from "../../packages/core/tiers";
 import { awayWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 
-/** A project's sub-pages, under its one-page overview (B58). */
-export type ProjectView =
-  "work" | "docs" | "discussions" | "history" | "details" | "plan" | "release";
+/** The pages that belong to a project's Details (B134). */
+export type ProjectView = "docs" | "history" | "release";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =
-  /** Projects in the menu: the grid, table and board. */
+  /** Projects in the menu. */
   | { kind: "portfolio" }
+  /** The Details of a project (B134). */
   | {
       kind: "project";
       id: string;
-      /** A sub-page; none is the overview. */
+      /** A page that belongs to them; none is Details itself. */
       view?: ProjectView;
-      /** The chosen work: a chip on the overview. */
-      item?: string;
-      /** All work opens by lane, where what is planned for later has its own (B65). */
-      lanes?: true;
-      /** The chosen area on the overview. */
-      area?: string;
-      /** The chosen requirement on the overview (B62). With an `item` as well, that work shows and closes back to it. */
+      /** The requirement that is open there (B62). */
       requirement?: string;
       /**
-       * The form for a requirement is open on the overview (B62): for the chosen one, or for a
+       * The form for a requirement is open there (B62): for the chosen one, or for a
        * new one when none is. `change` edits what an agent proposes for it before accepting that.
        * `note` is the note in Docs a new one starts from, and `rest` goes on to the other notes
        * that wait. `entry` is what it starts from in triage (B64).
@@ -55,10 +49,7 @@ export type Page =
       doc?: string;
       /** On Docs: one of Hub's own notes to select (B66). */
       note?: string;
-      /** On Discussions: the open one, and a message in it to show first (PH-12). */
-      discussion?: string;
-      message?: string;
-      /** On Details: Git and GitHub open, or its private repositories and keys (B67). */
+      /** Git and GitHub open there, or its private repositories and keys (B67). */
       github?: "open" | "key";
     }
   | { kind: "issues" }
@@ -81,8 +72,19 @@ export type Page =
       /** Hub opened on it by itself. */
       start?: true;
     }
-  /** Every discussion, across projects (W21). */
-  | { kind: "messages" };
+  /** What agents and the owner write to each other, across projects (W21, B135). */
+  | {
+      kind: "messages";
+      /** The topic to open, and a message in it to show first (PH-12). */
+      id?: string;
+      message?: string;
+      /** What the list shows: the topics of one agent, of one kind, or with these words. */
+      agent?: string;
+      show?: "new" | "waits" | "open" | "closed";
+      words?: string;
+      /** Set anew to open a message that was opened before. */
+      again?: number;
+    };
 /** The pages the menu has an entry for (W21). */
 export type MenuPage = "inbox" | "agents" | "issues" | "portfolio" | "messages";
 /** The menu entry a page stands under. */
@@ -100,6 +102,8 @@ export type Beside = {
   item?: string;
   /** The form for all of its fields. */
   editing?: true;
+  /** The fold of it that opens and takes the focus, by its name (B133). */
+  fold?: string;
   /** In place of both: an idea that belongs to no project, by its entry in the journal (B132). */
   idea?: string;
 };
@@ -117,6 +121,8 @@ type Entry = Opener & {
   beside?: readonly Shown[];
   from?: Opener;
   within?: boolean;
+  /** What else the way back takes back, such as a choice of projects (B134). */
+  undo?: (() => void) | undefined;
 };
 const none: readonly Shown[] = [];
 const panelOf = (el: Element | null) => el?.closest<HTMLElement>(".issue-panel") ?? null;
@@ -144,8 +150,7 @@ const placeOf = (page: Page) =>
   JSON.stringify([page.kind, "id" in page && page.id, "view" in page && page.view]);
 
 /** Where the focus goes in a row that can't take it: what it is read from, else its first button. */
-export const startOf = (row: Element) =>
-  row.querySelector<HTMLElement>("[data-triage]") ?? row.querySelector("button");
+export const startOf = (row: Element) => row.querySelector("button");
 /**
  * In-memory Back stack. No URL routes, so the desktop navigation lock is unchanged.
  * Going back restores the scroll position and focuses the control that opened the page.
@@ -215,9 +220,15 @@ export function useNavigation() {
   }
   /**
    * Opens a page. Back returns focus to `by`, else to what had focus. It returns to `here`,
-   * for a page that keeps what the owner chose on it to itself, such as a note in Docs.
+   * for a page that keeps what the owner chose on it to itself, such as a note in Docs. `undo` runs
+   * when the owner is there again.
    */
-  function go(next: Page, by?: Element | null, here: Page = kept.current ?? page) {
+  function go(
+    next: Page,
+    by?: Element | null,
+    here: Page = kept.current ?? page,
+    undo?: () => void,
+  ) {
     const opener = by ?? document.activeElement;
     if (same(next, page)) {
       // It is under the panel already.
@@ -232,6 +243,7 @@ export function useNavigation() {
       scroll: window.scrollY,
       beside,
       within: !!panelOf(opener),
+      undo,
       ...(from.current ? { from: from.current } : {}),
     });
     restore.current = null;
@@ -248,6 +260,7 @@ export function useNavigation() {
     setDepth(trail.current.length);
     setBeside(entry.beside ?? none);
     setPage(entry.page);
+    entry.undo?.();
   }
   /** Goes to the top of the page that is open, which then has nothing behind it. */
   function top() {
@@ -279,6 +292,7 @@ export function useNavigation() {
     setDepth(0);
     setBeside(none);
     setPage(typeof next === "string" ? (entry?.page ?? { kind: next }) : next);
+    entry?.undo?.();
   }
   // Before the page is drawn, so that nobody sees it jump. Hub itself opens at the top.
   useLayoutEffect(() => {

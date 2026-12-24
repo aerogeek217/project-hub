@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
+import { leave } from "./fixtures/idea-page";
 import { pane as inboxPane, rows as inboxRows, openRow } from "./fixtures/inbox";
 import {
   entry,
@@ -7,8 +8,12 @@ import {
   fold,
   goTo,
   issue,
+  issueRow,
   needYou,
+  openPart,
   openProject,
+  projectLink,
+  projectLinks,
   ready,
   status,
   view,
@@ -38,8 +43,14 @@ function progress(hub: Hub, id: string, note: string, agent = "Scout") {
   if (free) hub.agent(agent, "claim", { id, expectedRevision: revision() });
   hub.agent(agent, "progress", { id, note, expectedRevision: revision() });
 }
-const issueRow = (page: Page, title: string) =>
-  view(page).locator("tbody tr", { hasText: title }).getByRole("button").first();
+/** The title in the form for a new requirement, on the open project. */
+async function requirement(page: Page) {
+  const wants = await openPart(page, "Requirements");
+  await wants.getByRole("button", { name: "Add requirement", exact: true }).click();
+  return view(page).getByRole("textbox", { name: "Title" });
+}
+/** What a page offers while the owner is in it, where a row that came by itself would move others. */
+const newer = (page: Page) => view(page).getByRole("button", { name: "Show new changes" });
 const until = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 test("what an agent saves is on screen within about a second, on every page", async ({ page }) => {
@@ -53,6 +64,7 @@ test("what an agent saves is on screen within about a second, on every page", as
     await until(700);
   }
   await goTo(page, "Issues");
+  await leave(page);
   for (const title of ["Hum at 50 Hz", "Click on start"]) {
     hub.report(title);
     await expect(issueRow(page, title)).toBeVisible(soon);
@@ -62,7 +74,7 @@ test("what an agent saves is on screen within about a second, on every page", as
   for (const n of [6, 7]) {
     hub.report(`Report ${n}`);
     await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n), soon);
-    await expect(view(page)).toContainText(`${n}`, soon);
+    await expect(projectLinks(page)).toContainText(`Issues (${n + 1} open)`, soon);
     await until(700);
   }
   hub.close();
@@ -74,6 +86,7 @@ test("what the owner answers in Hub's own window, which no agent wrote, shows as
   const hub = await openHub(page, { before: alone });
   await ready(page);
   await goTo(page, "Issues");
+  await leave(page);
   hub.issue("From another window");
   await expect(issueRow(page, "From another window")).toBeVisible(soon);
   hub.close();
@@ -139,7 +152,7 @@ test("a form stops nothing outside it, and keeps what is typed, the focus and th
   await note.press("ArrowLeft");
   await note.press("ArrowLeft");
   hub.report("Softer attack");
-  await expect(issueRow(page, "Softer attack")).toBeVisible(soon);
+  await expect(newer(page)).toBeVisible(soon);
   await expectNeedYou(page, 1);
   await expect(note).toBeFocused();
   expect(await note.evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBe(6);
@@ -148,6 +161,34 @@ test("a form stops nothing outside it, and keeps what is typed, the focus and th
   await issue(page).getByRole("button", { name: "Comment" }).click();
   await expect(note).toHaveValue("");
   await expect(issue(page).locator("article").first()).toContainText("Try 5 ms");
+  hub.close();
+});
+
+test("a part of Details that is left open stops nothing, and stays open as it was", async ({
+  page,
+}) => {
+  const hub = await openHub(page, { before: alone });
+  await ready(page);
+  await openProject(page, "Radio");
+  const part = await openPart(page, "Folders and repositories");
+  const title = await requirement(page);
+  await title.fill("Stay in tu");
+  for (const n of [1, 2]) {
+    hub.report(`Report ${n}`);
+    await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n), soon);
+    await expect(projectLinks(page)).toContainText(`Issues (${n + 1} open)`, soon);
+    await expect(part).toHaveAttribute("open", "");
+    await expect(title).toBeFocused();
+    await expect(title).toHaveValue("Stay in tu");
+  }
+  // It opens again as they come back, and stops nothing then either.
+  await projectLink(page, "History");
+  hub.report("Report 3");
+  await expect(view(page)).toContainText("Report 3", soon);
+  await projectLink(page, "Details");
+  await expect(part).toHaveAttribute("open", "");
+  hub.report("Report 4");
+  await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(4), soon);
   hub.close();
 });
 
@@ -278,7 +319,6 @@ test("nothing the owner reads in a long list of issues moves, nor in the panel b
   });
   await ready(page);
   await goTo(page, "Issues");
-  await view(page).getByLabel("Sort").selectOption("Recently updated");
   await issueRow(page, "Part 60").click();
   const activity = await fold(page, "Activity");
   const entryAt = activity.locator("article", { hasText: "Step 6" });
@@ -292,7 +332,7 @@ test("nothing the owner reads in a long list of issues moves, nor in the panel b
   hub.report("Click on start");
   progress(hub, id, "Step 13");
   await expect(activity).toContainText("Step 13", soon);
-  await expect(issueRow(page, "Click on start")).toBeAttached(soon);
+  await expect(newer(page)).toBeVisible(soon);
   await until(200);
   const now = [await top(rowAt), await top(entryAt)];
   expect(now.map((y, n) => Math.abs(y - (was[n] ?? 0)) <= 1)).toEqual([true, true]);

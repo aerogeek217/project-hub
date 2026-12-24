@@ -1,7 +1,19 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { IdeaDesk } from "./fixtures/idea-desk";
 import { desk, hears, open, openPicture } from "./fixtures/idea-page";
-import { choose, fold, issue, openProject, projectLink, topBar, view } from "./fixtures/nav";
+import {
+  choose,
+  everyIssue,
+  fold,
+  issue,
+  issueRow,
+  issuesView,
+  openProject,
+  projectIssues,
+  projectLink,
+  topBar,
+  view,
+} from "./fixtures/nav";
 
 /* One kind of idea in the owner's window (H38, B65): every idea in the big picture, what can become
    of a loose one in the panel (B132), the form with its project, and what is planned for later. A
@@ -222,8 +234,13 @@ test("the form adds an idea to a project or to none, and keeps the words when th
 }) => {
   const d = await desk();
   await open(page, d);
+  // From the page of a project, the form starts with it.
   await openProject(page);
-  await button(view(page), "Add idea").click();
+  const add = async () => {
+    await topBar(page).getByRole("button", { name: "New issue" }).click();
+    await topBar(page).getByRole("button", { name: "Idea", exact: true }).click();
+  };
+  await add();
   const said = form(page).getByLabel("What's the idea?");
   const project = form(page).getByLabel("Project");
   await expect(said).toBeFocused();
@@ -247,7 +264,7 @@ test("the form adds an idea to a project or to none, and keeps the words when th
   await project.selectOption("No project yet");
   // Closed and opened again, it is all still there.
   await page.keyboard.press("Escape");
-  await button(view(page), "Add idea").click();
+  await add();
   await expect(said).toHaveValue("Desk lamp\nWarm light");
   await expect(project.locator("option:checked")).toHaveText("No project yet");
   await expect(form(page)).toContainText("This is what you had before, for no project yet.");
@@ -268,10 +285,6 @@ test("the form adds an idea to a project or to none, and keeps the words when th
 
   // Issues shows what the same form saves, for a project and for none.
   await openPicture(page);
-  const add = async () => {
-    await topBar(page).getByRole("button", { name: "New issue" }).click();
-    await topBar(page).getByRole("button", { name: "Idea", exact: true }).click();
-  };
   await add();
   await expect(project.locator("option:checked")).toHaveText("No project yet");
   await said.fill("Tape echo");
@@ -348,7 +361,7 @@ test("a start keeps the opening question the owner typed, and fills in any other
   });
 });
 
-test("the project page has what is planned for later, and the big picture says once what Hub sorted (B65, B132)", async ({
+test("the backlog has what is planned for later, and the big picture says once what Hub sorted (B65, B132)", async ({
   page,
 }) => {
   const d = await desk();
@@ -357,9 +370,8 @@ test("the project page has what is planned for later, and the big picture says o
   d.sort();
   await open(page, d);
   await openProject(page);
-  await expect(part(page, "Up next")).toContainText("Nothing is planned to come next.");
-  // The page of a project leads to its ideas, with that project chosen.
-  await button(view(page), "See its ideas in the big picture").click();
+  // Its Details lead to its ideas, with that project chosen.
+  await projectLink(page, "Big picture");
   await expect(topBar(page).getByRole("list", { name: "Chosen projects" })).toHaveText("Synth");
   const note =
     "When Hub was updated, it turned 2 issues from Later into ideas. The other one in Later counts as planned now.";
@@ -373,12 +385,18 @@ test("the project page has what is planned for later, and the big picture says o
   await expect(ideas(page)).toContainText("Tape echo");
   await expect(ideas(page)).not.toContainText("When Hub was updated");
 
+  // The backlog is empty, with the one that is planned for later.
   await openProject(page);
-  await button(part(page, "Up next"), "1 planned for later").click();
-  await expect(button(view(page), "Roadmap")).toHaveAttribute("aria-pressed", "true");
-  await view(page)
-    .getByRole("button", { name: /Tape echo/ })
-    .click();
+  await projectIssues(page);
+  await issuesView(page, "Backlog");
+  const backlog = part(page, "Backlog");
+  await expect(backlog).toContainText("The backlog is empty until you put something in it.");
+  await backlog.getByText("1 planned for later").click();
+  await expect(issueRow(page, "Order the case")).toBeVisible();
+  // What Hub kept as an idea says so in its panel.
+  await issuesView(page, "List");
+  await everyIssue(page);
+  await issueRow(page, "Tape echo").click();
   const panel = issue(page);
   await fold(page, "Activity");
   await expect(panel).toContainText("Hub kept this as an idea during an update");
@@ -393,14 +411,13 @@ test("the owner makes an idea of planned work nobody has started (B65)", async (
   d.claim(begun, -5);
   await open(page, d);
   await openProject(page);
-  await projectLink(page, "All work");
+  await projectIssues(page);
   const panel = issue(page);
-  const ticket = (name: RegExp) => view(page).locator(".ticket").filter({ hasText: name });
-  await ticket(/Wire the jack/).click();
+  await issueRow(page, "Wire the jack").click();
   await expect(panel.getByRole("heading", { name: "Wire the jack" })).toBeVisible();
   await fold(page, "Details");
   await expect(button(panel, "Make it an idea")).toHaveCount(0);
-  await ticket(/Order the case/).click();
+  await issueRow(page, "Order the case").click();
   await expect(panel.getByRole("heading", { name: "Order the case" })).toBeFocused();
   await fold(page, "Details");
   await shot(page, "make");
@@ -408,8 +425,8 @@ test("the owner makes an idea of planned work nobody has started (B65)", async (
   await expect(panel.getByRole("heading", { name: "Order the case" })).toBeFocused();
   await expect(button(panel, "Make it an idea")).toHaveCount(0);
   expect(d.sent).toMatchObject([{ type: "triage", outcome: "park" }]);
-  await view(page).getByRole("link", { name: "Overview", exact: true }).click();
-  await expect(part(page, "Up next")).not.toContainText("Order the case");
+  await issuesView(page, "Backlog");
+  await expect(issueRow(page, "Order the case")).toHaveCount(0);
   await openPicture(page);
   await expect(row(page, "Order the case")).toContainText("from you");
 });

@@ -37,7 +37,6 @@ import {
   tookOut,
   touched,
   unsavedWords,
-  waitingProposals,
 } from "../packages/core/requirementPage";
 import { asBuilder, asCoordinator, bench, issue, now, texts } from "./fixtures/requirements";
 
@@ -438,7 +437,7 @@ describe("work and requirements", () => {
     expect(list()).toEqual([
       [mine, "To do", false, undefined],
       [theirs, "To do", false, { did: "Linked", agent: "Coordinator" }],
-      [found, "New", false, undefined],
+      [found, "Not sorted yet", false, undefined],
     ]);
     b.cite(theirs, [id]);
     expect(list()[1]).toEqual([theirs, "To do", false, undefined]);
@@ -538,20 +537,9 @@ describe("what agents propose", () => {
     const { b, id } = start();
     b.propose({ title: "Stay in tune all day" }, id);
     b.change(id, { title: "Stay in tune all day" });
-    const [one] = waitingProposals(b.state.p);
-    expect(one).toMatchObject({ key: "PS-R1", changes: [] });
+    expect(proposedDifferences(b.state.p, b.view(id))).toEqual([]);
     b.settle(id, "keep");
-    expect(waitingProposals(b.state.p)).toEqual([]);
-  });
-
-  test("proposals wait oldest first, and a new one has no differences to show", () => {
-    const { b, id } = start();
-    const [first] = [b.propose({ title: "Sync to a clock" })];
-    b.propose({ title: "Stay in tune all day" }, id);
-    expect(waitingProposals(b.state.p).map((w) => [w.view.record.id, w.changes?.length])).toEqual([
-      [first, undefined],
-      [id, 1],
-    ]);
+    expect(b.view(id).proposal).toBeUndefined();
   });
 
   test("accepting says at once when all the work is already done, and by whom it wasn't checked", () => {

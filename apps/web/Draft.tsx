@@ -39,7 +39,12 @@ const errors = {
 };
 type Task = DraftRequest["task"];
 type Model = DraftRequest["model"];
-export function Draft({ project, update }: { project: Project; update: (p: Project) => void }) {
+type Props = { project: Project; update: (p: Project) => void };
+/** A draft takes the place of a text the owner has seen, so it is gone once that text changes. */
+export const Draft = (props: Props) => (
+  <Drafting key={JSON.stringify(details(props.project))} {...props} />
+);
+function Drafting({ project, update }: Props) {
   const [task, setTask] = useState<Task>("resume");
   const [models, setModels] = useState<Record<Task, Model>>({ ...defaults });
   const [sources, select] = useState<string[]>([]);
