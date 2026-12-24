@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import { type Project, project, type WorkResult } from "../packages/contracts";
 import type { Item, WorkInput } from "../packages/contracts/work";
+import { backlogIds } from "../packages/core/backlog";
 import { bugsLeft, checksOf, foundBugs } from "../packages/core/checks";
-import { focus } from "../packages/core/focus";
 import { needsByProject, needsYou } from "../packages/core/now";
 import {
   entryMoved,
@@ -54,7 +54,6 @@ import {
   triageRows,
   undoneWords,
   waitedLong,
-  waitedWords,
   waitsForOwner,
   waitsForWords,
   waitsWords,
@@ -246,13 +245,6 @@ test("what a coordinator decides on is in no need, until nobody has come for it 
   expect(titles(needsYou({ projects: d.projects() }))).toEqual(["Hum", "Hiss"]);
   const waited = waitedLong(rows, at.getTime());
   expect(waited.map((r) => r.item.id)).toEqual([late, old]);
-  expect(waitedWords(waited)).toBe(
-    "2 bugs and ideas have been waiting for your coordinator for over a day.",
-  );
-  expect(waitedWords(waited.slice(0, 1))).toBe(
-    "1 idea has been waiting for your coordinator for over a day.",
-  );
-  expect(waitedWords([])).toBeUndefined();
   // The owner's own are not late for anybody.
   expect(waitedLong(rowsOf(d, alone), at.getTime())).toEqual([]);
   // One the owner parked and took back waits for a coordinator from then on.
@@ -443,7 +435,7 @@ test("planned work under an entry is told before an answer and after it, with th
   };
   const after = `${c} is still under ${key}. Move it somewhere else so that agents can work on it.`;
   expect(await said({ outcome: "park" })).toBe(
-    `Kept ${key} for later. You'll find it under Ideas. ${after}`,
+    `Kept ${key} for later. You'll find it under Ideas in the big picture. ${after}`,
   );
   expect(await said({ outcome: "merge", into: power })).toBe(
     `Merged ${key} into ${nameOf(d.p, power)}. ${after}`,
@@ -463,10 +455,12 @@ test("planned work under an entry is told before an answer and after it, with th
   expect(stuckWords(d.p, d.item(id))).toEqual([]);
   // Accepted, all of it goes on.
   d.issue("Test it", { parent: id });
-  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Accepted. ${key} is planned now.`);
+  expect((await page(d, id)({ outcome: "accept" })).text).toBe(
+    `Accepted. ${key} is in the backlog.`,
+  );
 });
 
-test("an accepted entry is said to be in Up next only when it is certain to show there", async () => {
+test("an accepted entry is said to be in the backlog only when it stands there", async () => {
   const d = new TriageDesk(at);
   const accepted = async (id: string) => {
     const { text } = await page(d, id)({ outcome: "accept" });
@@ -482,23 +476,17 @@ test("an accepted entry is said to be in Up next only when it is certain to show
   // None of these takes a place there: work in Later, work that has begun, and an agent's own step.
   d.issue("Paint it", { lane: "Later" });
   d.move(d.issue("Wind the coil"), "Doing");
-  const four = [1, 2, 3, 4].map((n) => d.issue(`Record ${n}`));
-  expect(await accepted(hum)).toBe(`Accepted. ${h} is in Up next.`);
+  for (let n = 1; n < 7; n++) d.issue(`Record ${n}`);
+  expect(await accepted(hum)).toBe(`Accepted. ${h} is in the backlog.`);
+  owner(d, hum, { outcome: "accept" });
+  expect(backlogIds(d.p, [])).toContain(hum);
   // An area or a milestone never stands there.
   expect(await accepted(epic)).toBe(`Accepted. ${e} is planned now.`);
   expect(await accepted(milestone)).toBe(`Accepted. ${m} is planned now.`);
-  // It shows five, and the owner's own order can put any of six last.
-  const fifth = d.issue("Record 5");
-  expect(await accepted(hum)).toBe(`Accepted. ${h} is planned now.`);
-  const shown = (id: string) => {
+  for (const id of [epic, milestone]) {
     owner(d, id, { outcome: "accept" });
-    const ids = focus(d.p, () => 0, at).nextUp.map((i) => i.id);
-    owner(d, id, { outcome: "back" });
-    return ids;
-  };
-  expect(shown(hum)).toHaveLength(5);
-  d.act({ type: "dismiss", id: fifth }, -5);
-  expect(shown(hum).sort()).toEqual([...four, hum].sort());
+    expect(backlogIds(d.p, [])).not.toContain(id);
+  }
 });
 
 test("a report under another is told as well, before an answer and after it", async () => {
@@ -666,8 +654,8 @@ test("what of the owner's is in a report is said wherever it can be parked or dr
   ]);
   // The answer says it too. Merged, it goes along and nothing of theirs is put away.
   for (const [call, does] of [
-    [{ outcome: "drop" }, "You'll find it in All work."],
-    [{ outcome: "park" }, "You'll find it under Ideas."],
+    [{ outcome: "drop" }, "You can still find it in Issues by its number."],
+    [{ outcome: "park" }, "You'll find it under Ideas in the big picture."],
   ] as const) {
     const { text } = await page(d, bug)(call);
     expect(text).toContain(`${does} It also covers ${m}, which you reported.`);
@@ -825,7 +813,7 @@ test("each answer says what it did and where the entry is, and Undo brings it ba
     await back();
     return sent.text;
   };
-  expect(await said({ outcome: "accept" })).toBe(`Accepted. ${key} is in Up next.`);
+  expect(await said({ outcome: "accept" })).toBe(`Accepted. ${key} is in the backlog.`);
   expect(await said({ outcome: "accept", under: area })).toBe(
     `Accepted. ${key} is under ${nameOf(d.p, area)} now.`,
   );
@@ -833,10 +821,10 @@ test("each answer says what it did and where the entry is, and Undo brings it ba
     `Merged ${key} into ${nameOf(d.p, power)}.`,
   );
   expect(await said({ outcome: "park" })).toBe(
-    `Kept ${key} for later. You'll find it under Ideas.`,
+    `Kept ${key} for later. You'll find it under Ideas in the big picture.`,
   );
   expect(await said({ outcome: "drop", note: "Not ours" })).toBe(
-    `Dropped ${key}. You'll find it in All work.`,
+    `Dropped ${key}. You can still find it in Issues by its number.`,
   );
   expect(d.sent).toHaveLength(10);
   expect(d.sent[8]).toEqual({ type: "triage", id, outcome: "drop", note: "Not ours" });
@@ -855,7 +843,7 @@ test("work that was made an idea goes back to the ideas, and the page says so (B
   expect(canGoBack(d.p, d.item(id), at)).toBe(true);
   // The reply gets lost, but it is saved, and the page finds that out.
   d.lost = 2;
-  const text = `${nameOf(d.p, id)} is an idea again. You'll find it under Ideas.`;
+  const text = `${nameOf(d.p, id)} is an idea again. You'll find it under Ideas in the big picture.`;
   expect(await page(d, id)({ outcome: "back" })).toMatchObject({ ok: true, text });
   expect(d.item(id).suggestion).toBe("parked");
   expect(canGoBack(d.p, d.item(id), at)).toBe(false);
@@ -984,7 +972,9 @@ test("what an answer leaves stuck is said, and a requirement it was for can be l
   const waits = d.issue("Record it", { dependencies: [id] });
   const [w, p, key] = [waits, power, id].map((one) => nameOf(d.p, one));
   // Accepted, it can be done, so nothing waits in vain.
-  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Accepted. ${key} is in Up next.`);
+  expect((await page(d, id)({ outcome: "accept" })).text).toBe(
+    `Accepted. ${key} is in the backlog.`,
+  );
   owner(d, id, { outcome: "back" });
   const parked = await page(d, id)({ outcome: "park" });
   expect(parked.text).toContain(`${w} waits for ${key}, and can't go on now.`);
@@ -1551,25 +1541,31 @@ test("lists and activity say triage in words, never as Hub stores it", () => {
   const name = (one: string) => nameOf(d.p, one);
   const away = () => awayWords(d.item(id));
   const last = () => said(d.p, name);
-  expect(away()).toBe("New");
+  expect(away()).toBe("Not sorted yet");
   expect(awayWords(d.item(power))).toBeUndefined();
   const p = name(power);
   const does = (call: TriageCall, agent = "Scout") => {
     d.decide(id, call, -5, agent);
     return [last(), away()];
   };
-  expect(does({ outcome: "drop", note: "Lamp" })).toEqual(["Scout suggests dropping this", "New"]);
+  expect(does({ outcome: "drop", note: "Lamp" })).toEqual([
+    "Scout suggests dropping this",
+    "Not sorted yet",
+  ]);
   expect(does({ leave: true, outcome: "drop", note: "Lamp" })).toEqual([
     "Scout left this to you and suggests dropping it",
-    "New",
+    "Not sorted yet",
   ]);
   expect(does({ outcome: "merge", into: power }, "")).toEqual([
     `You merged this into ${p}`,
     "Merged",
   ]);
-  expect(does({ outcome: "back" }, "")).toEqual(["You put this back with the new ones", "New"]);
+  expect(does({ outcome: "back" }, "")).toEqual([
+    "You put this back with the new ones",
+    "Not sorted yet",
+  ]);
   expect(does({ outcome: "park" }, "")).toEqual(["You kept this for later", "Kept for later"]);
-  expect(does({ outcome: "back" }, "")[1]).toBe("New");
+  expect(does({ outcome: "back" }, "")[1]).toBe("Not sorted yet");
   expect(does({ outcome: "drop" }, "")).toEqual(["You dropped this", "Dropped"]);
 });
 

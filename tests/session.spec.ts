@@ -2,9 +2,19 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { Project } from "../packages/contracts";
-import { fold, issue, openProject, projectLink, settingsButton, view } from "./fixtures/nav";
+import { waits } from "./fixtures/inbox";
+import {
+  fold,
+  issue,
+  openPart,
+  openProject,
+  projectLink,
+  settingsButton,
+  topBar,
+  view,
+} from "./fixtures/nav";
 
-/* The work session on the project page (PH-9), in the browser demo with synthetic data. */
+/* The work session in the Details of a project (PH-9, B134), in the browser demo with synthetic data. */
 const nine = Date.parse("2026-12-21T14:00:00.000Z");
 /** The fixture runs the real rules, which import folders as Vite resolves them. */
 const fixture = async () =>
@@ -21,12 +31,16 @@ async function open(page: Page, project: Project, minutes: number, zone = {}) {
       localStorage.setItem("hub.demo.v2", JSON.stringify({ version: 2, projects: [p] }));
   }, project);
   await page.goto("/");
+  await openSession(page);
+}
+/** The part about work sessions in the Details of the project. */
+async function openSession(page: Page) {
   await openProject(page, "Pocket Synth");
+  await openPart(page, "Work sessions");
 }
 test("a project without a work session only offers to start one (PH-5, PH-9)", async ({ page }) => {
   await open(page, (await fixture()).quiet(), 5);
-  await expect(view(page).getByRole("heading", { name: "Areas" })).toBeVisible();
-  await expect(view(page).getByText("work session")).toHaveCount(1);
+  await expect(view(page).getByText("work session")).toHaveCount(2);
   await expect(view(page).getByRole("button", { name: "Start a work session" })).toBeVisible();
   await expect(view(page).getByRole("timer")).toHaveCount(0);
 });
@@ -76,12 +90,14 @@ test("an open session shows its time, its workers and what waits, as the items d
   };
   await check();
   await page.screenshot({ path: "test-results/session-open.png", fullPage: true });
-  // The number that waits is the strip's, and leads there.
+  // The number that waits leads to the Inbox, with only this project chosen.
   await fact(page, "Waiting for you").getByRole("button").click();
-  await expect(view(page).locator(".project-needs button").first()).toBeFocused();
-  await expect(view(page).getByRole("heading", { name: /1 needs you here/ })).toBeVisible();
+  await expect(waits(page)).toHaveText("1 waiting for you");
+  await expect(topBar(page).getByRole("list", { name: "Chosen projects" })).toHaveText(
+    "Pocket Synth",
+  );
   await page.reload();
-  await openProject(page, "Pocket Synth");
+  await openSession(page);
   await check();
   // The item says the same in its own detail.
   const row = panel.getByRole("listitem").filter({ hasText: "Case drawing" });
@@ -368,7 +384,7 @@ test("an item closes, and Back returns, to the closing handoff as it was (PH-9)"
   await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(item).toBeFocused();
-  await projectLink(page, "All work");
+  await projectLink(page, "Issues");
   await expect(panel).toHaveCount(0);
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(item).toBeVisible();
@@ -382,7 +398,7 @@ test("a session that is being set up keeps what was typed, and a pause leaves th
   const form = view(page).getByRole("form", { name: "Start a work session" });
   await form.getByLabel(/Goals/).fill("Ship\tthe filter");
   await form.getByLabel("Hours").fill("2");
-  await openProject(page, "Pocket Synth");
+  await openSession(page);
   await view(page).getByRole("button", { name: "Start a work session" }).click();
   await expect(form.getByLabel("Hours")).toHaveValue("2");
   // A tab in a pasted line is a space.

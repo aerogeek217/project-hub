@@ -1,10 +1,11 @@
-import { ArrowLeft, Lightbulb, X } from "lucide-react";
+import { ArrowLeft, Bug, Lightbulb, X } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { WorkInput } from "../../packages/contracts/work";
 import { refusalText } from "../../packages/core/control";
 import { leftWaiting } from "../../packages/core/coordinatorPage";
 import { inboxRows } from "../../packages/core/inboxPage";
+import { isBug, typeName } from "../../packages/core/issuePanel";
 import { itemKeys } from "../../packages/core/keys";
 import type { NeedRow } from "../../packages/core/now";
 import { drawnAsIdea } from "../../packages/core/picture";
@@ -13,7 +14,6 @@ import { waitsInTriage } from "../../packages/core/tiers";
 import { triageRows } from "../../packages/core/triagePage";
 import { waitsOn } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
-import { useAnswerDesk } from "./Answers";
 import { load, openedAt, submitWork } from "./catalog";
 import { forget } from "./DiscussionForm";
 import { FoldsOf } from "./Fold";
@@ -60,8 +60,7 @@ export function Main({
   );
 }
 /** The pages that give the panel room beside their list. The big picture needs all of its own. */
-const hasRoom = (page: Page) =>
-  page.kind === "issues" || (page.kind === "project" && page.view === "work");
+const hasRoom = (page: Page) => page.kind === "issues";
 
 const fields = "textarea, input:not([type=checkbox], [type=radio], [type=file])";
 /** Whether something in the panel is typed and not saved. */
@@ -96,8 +95,11 @@ type Props = {
   needs: readonly NeedRow[];
   openNeed: (row: NeedRow) => void;
   openProject: (p: Project) => void;
+  openTopic: (projectId: string, topic: string) => void;
   /** It lies over the page, which has no room to give. */
   over: boolean;
+  /** What of Issues it covers in a narrow window, such as "list". */
+  covers: string;
   /** An idea that belongs to no project, or undefined when the journal has no such one. */
   idea: (id: string) => ReactNode;
 };
@@ -105,17 +107,24 @@ type Props = {
  * One issue beside any page, or the form for a new one (B127, W21). The frame holds it, so the page
  * stays as it is. What is typed in it is kept when it closes.
  */
-export function IssuePanel({ nav, keys, changes, projects, over, idea, ...props }: Props) {
+export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, ...props }: Props) {
   const shown = nav.beside.at(-1);
   const project = projects.find((p) => p.id === shown?.project);
   const panel = useRef<HTMLElement>(null);
   const latest = useRef(nav);
   latest.current = nav;
-  const { turn, left } = shown ?? {};
+  const { turn, left, fold } = shown ?? {};
   // What opened the next one, on the way back to it. Else its heading.
   useEffect(() => {
     if (turn === undefined) return;
     panel.current?.scrollTo(0, 0);
+    const part =
+      fold && panel.current?.querySelector<HTMLDetailsElement>(`[data-fold="${CSS.escape(fold)}"]`);
+    if (part) {
+      part.open = true;
+      part.querySelector("summary")?.focus();
+      return;
+    }
     const link =
       left && panel.current?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(left)}"]`);
     if (link) link.focus();
@@ -124,11 +133,11 @@ export function IssuePanel({ nav, keys, changes, projects, over, idea, ...props 
         panel.current?.querySelector<HTMLElement>(".work-form [name=title]") ??
         panel.current?.querySelector<HTMLElement>("h2")
       )?.focus({ preventScroll: true });
-  }, [turn, left]);
+  }, [turn, left, fold]);
   const open = turn !== undefined;
   /** What was open in it is closed again the next time. */
   function close() {
-    forget("fold");
+    forget("fold:issue");
     latest.current.hide();
   }
   // On the body: after a menu, a form or a field in it has heard the key, and before the page does.
@@ -150,7 +159,7 @@ export function IssuePanel({ nav, keys, changes, projects, over, idea, ...props 
   // On this page an issue takes the place of the list where there is no room for both (W21).
   const back = nav.page.kind === "issues" && (
     <button type="button" className="soft panel-list" onClick={close}>
-      <ArrowLeft size={16} aria-hidden="true" /> Back to the list
+      <ArrowLeft size={16} aria-hidden="true" /> Back to the {covers}
     </button>
   );
   return (
@@ -199,8 +208,9 @@ const question = { says: "Waiting for your answer", go: "Answer" };
 const check = { says: "Waiting for you", go: "Check" };
 /** How the panel says that the issue waits for the owner, and what the way there is called. */
 const asksWords: Partial<Record<string, typeof check>> & { other: typeof check } = {
-  ...{ decide: question, plan: question, verify: check, review: check },
-  other: { says: "Waiting for you", go: "Open" },
+  ...{ decide: question, verify: check, review: check },
+  plan: { says: "Waiting for you", go: "Read the plan" },
+  other: { says: "Waiting for you", go: "Open in the Inbox" },
 };
 /** What stands above an idea, in place of its kind. */
 const IdeaMark = () => (
@@ -247,8 +257,9 @@ function Content({
   needs,
   openNeed,
   openProject,
+  openTopic,
   close,
-}: Omit<Props, "projects" | "keys" | "changes" | "over" | "idea"> & {
+}: Omit<Props, "projects" | "keys" | "changes" | "over" | "covers" | "idea"> & {
   project: Project | undefined;
   shown: Shown;
   /** Goes back to a list that the panel covers. */
@@ -256,7 +267,6 @@ function Content({
   close: () => void;
 }) {
   const prefs = useContext(Config);
-  const answers = useAnswerDesk();
   const there = useContext(Connected);
   const coordinator = useContext(Checked);
   const now = useNow();
@@ -348,22 +358,14 @@ function Content({
   const { items } = workspace(p);
   const form = !item || shown.editing;
   const mark = item && agentMark(p, item);
-  // What an idea asks is what the panel itself asks below, so nothing leads away from there.
+  // What a new bug or an idea asks is what the panel itself asks below, so nothing leads away from there.
   const idea = !!item && drawnAsIdea(item);
   const need =
     item &&
-    needs.find(
-      (row) => row.projectId === p.id && row.itemId === item.id && !(idea && row.kind === "triage"),
-    );
-  // Several entries of one project are a single row there, which names none of them.
+    needs.find((row) => row.projectId === p.id && row.itemId === item.id && row.kind !== "triage");
   const asks: Asks | undefined = need
     ? { ...(asksWords[need.kind] ?? asksWords.other), open: () => openNeed(need) }
-    : entry?.waits === "owner" && !idea
-      ? {
-          ...asksWords.other,
-          open: () => answers.open(p.id, { entry: entry.item.id, label: "Open" }),
-        }
-      : undefined;
+    : undefined;
   return (
     <>
       <header className="panel-head">
@@ -374,6 +376,10 @@ function Content({
             <>
               {idea ? (
                 <IdeaMark />
+              ) : isBug(item) && !mark ? (
+                <span className="bug-mark">
+                  <Bug size={16} aria-hidden="true" /> {typeName(item, prefs.kinds)}
+                </span>
               ) : (
                 <span>{mark ?? <Mark rows={prefs.kinds} id={item.kindId ?? item.kind} />}</span>
               )}
@@ -421,7 +427,7 @@ function Content({
             cancel={() => (item ? nav.turn(at, shown) : close())}
           />
         ) : (
-          <FoldsOf.Provider value={`${p.id}:${item.id}`}>
+          <FoldsOf.Provider value={`issue:${p.id}:${item.id}`}>
             {is && <WhatItIs is={is} id={panelId} />}
             <h2 tabIndex={-1} aria-describedby={is && panelId}>
               <bdi>{item.title}</bdi>
@@ -434,9 +440,7 @@ function Content({
               asks={asks}
               send={send}
               select={(id) => nav.show({ project: p.id, item: id })}
-              openDiscussion={(discussion) =>
-                nav.go({ kind: "project", id: p.id, view: "discussions", discussion })
-              }
+              openTopic={(topic) => openTopic(p.id, topic)}
             />
           </FoldsOf.Provider>
         )}

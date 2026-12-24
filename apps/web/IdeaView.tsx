@@ -23,7 +23,7 @@ import {
   stuckWords,
   waitsWords,
 } from "../../packages/core/triagePage";
-import { entryNext, otherAnswer } from "../../packages/core/whatNext";
+import { entryNext, entryStarts, otherAnswer } from "../../packages/core/whatNext";
 import { useAnswerDesk } from "./Answers";
 import { useBecomingDesk } from "./Becoming";
 import { firstClick } from "./press";
@@ -171,7 +171,7 @@ export function IdeaView(props: Props) {
           )}
         </IdeaChoices>
       ) : (
-        <ReportChoices {...props} triage={triage} less={less} />
+        <ReportChoices {...props} triage={triage} less={less} next={!call} />
       )}
       <div className="idea-more">
         <button
@@ -201,6 +201,7 @@ function IdeaChoices({
   project,
   item,
   row,
+  now,
   go,
   less,
   children,
@@ -209,7 +210,7 @@ function IdeaChoices({
   less: TriageCall["outcome"];
   children: React.ReactNode;
 }) {
-  const { lanes } = useContext(Config);
+  const { lanes, review } = useContext(Config);
   const { doing } = useBecomingDesk();
   const epics = useMemo(() => epicsFor(project, item), [project, item]);
   // Where it is already is the likeliest place, and of one epic there is nothing to choose.
@@ -221,7 +222,9 @@ function IdeaChoices({
   const busy = doing.has(pictureId(project, item.id));
   const lane = planned(project, item);
   const noEpic = becomesWrong(project, item.id, { to: "epic", lane: "Next" }, new Date());
-  const counts = epic && epic !== alone ? linkWords(project, epic) : undefined;
+  const under = epic && epic !== alone ? epic : undefined;
+  const counts = under && linkWords(project, under);
+  const starts = entryStarts(project, item, under, review, new Date(now));
   function add(e: FormEvent) {
     e.preventDefault();
     if (epic) void go({ to: "issue", epic: epic === alone ? null : epic });
@@ -253,7 +256,10 @@ function IdeaChoices({
       </div>
       <form className="idea-choice" onSubmit={add}>
         <b>{epics.length ? "An issue in an epic" : "An issue"}</b>
-        <p>One piece of work. It's planned under {display(lanes, lane)} then.</p>
+        <p>
+          One piece of work, planned under {display(lanes, lane)}.{" "}
+          {starts && <Said text={starts} />}
+        </p>
         <div className="idea-into">
           {epics.length > 0 && (
             <select
@@ -307,12 +313,18 @@ function ReportChoices({
   project,
   item,
   send,
+  now,
   triage,
   less,
+  next,
 }: Props & {
   triage: (call: TriageCall) => ReturnType<typeof firstClick>;
   less: TriageCall["outcome"];
+  /** Whether what accepting does has to be said here, since no answer is suggested above. */
+  next: boolean;
 }) {
+  const id = useId();
+  const { review } = useContext(Config);
   const [epic, setEpic] = useState("");
   const epics = useMemo(() => epicsFor(project, item), [project, item]);
   return (
@@ -346,9 +358,19 @@ function ReportChoices({
           </div>
         </form>
       )}
+      {next && (
+        <NextStep
+          next={entryNext(project, item, { outcome: "accept" }, review, new Date(now))}
+          id={id}
+        />
+      )}
       <div className="actions">
         {less !== "accept" && (
-          <button type="button" onClick={triage({ outcome: "accept" })}>
+          <button
+            type="button"
+            aria-describedby={next ? id : undefined}
+            onClick={triage({ outcome: "accept" })}
+          >
             Accept
           </button>
         )}

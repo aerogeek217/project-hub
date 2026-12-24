@@ -1,19 +1,8 @@
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-  useContext,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import { landed } from "../../packages/core/blockers";
 import { itemKeys } from "../../packages/core/keys";
-import { gist } from "../../packages/core/now";
 import { servedBy, stageText } from "../../packages/core/project";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
@@ -39,8 +28,6 @@ import {
   decidedWords,
   type EntryAnswered,
   type EntryRow,
-  entriesShown,
-  fromWords,
   heldWords,
   type LinkLeft,
   type Many,
@@ -54,13 +41,11 @@ import {
   passedOn,
   putAwayHolds,
   type Running,
-  readAgainWords,
   readOfEntry,
   restoreEntry,
   stuckByMany,
   stuckWords,
   type TriageDrafts,
-  unsortedWords,
   waitsForOwner,
   waitsForWords,
   waitsWords,
@@ -73,18 +58,16 @@ import { AlsoShown } from "./CheckShown";
 import { BugPictures } from "./Pictures";
 import { firstClick } from "./press";
 import { OwnText, onePress, PlainText, Section, saving, useOpened } from "./Requests";
-import { spot, useFocusKept, useHere } from "./Requirements";
 import { Named, Parts, Said } from "./Said";
 import { Config } from "./Settings";
 import { age, ago } from "./time";
-import { LateLine } from "./Waiting";
 import { Line, NextStep, whatId } from "./WhatNext";
 import type { Send } from "./WorkForm";
 
 /**
- * Where the owner says what becomes of what is reported (H37, B64): the pane of an entry on the
- * the Inbox, its short list on the project's page and its line in the item's panel. What can
- * be answered and how it is said is in core. What an agent wrote is plain text in a marked block.
+ * Where the owner says what becomes of what is reported (H37, B64): the pane of an entry in the
+ * Inbox and its line in the item's panel. What can be answered and how it is said is in core.
+ * What an agent wrote is plain text in a marked block.
  */
 
 /** An answer to take back: which entry it was on, and which of its answers it is. */
@@ -842,250 +825,6 @@ export function ManyBar({
         )
       )}
     </fieldset>
-  );
-}
-
-/**
- * Triage on the project's page: the requirements agents propose, which are read whole here
- * (B62), and the first few reports and ideas. All of those are in the Inbox.
- */
-export function TriageSection({
-  project,
-  rows,
-  late,
-  now,
-  sends,
-  heading,
-  proposals,
-  proposed,
-  open,
-  openAll,
-  openItem,
-  openNeed,
-}: {
-  project: Project;
-  /** The reports and ideas of this project, in the order of the tab. */
-  rows: EntryRow[];
-  /** Those no coordinator has come for in more than a day. */
-  late: EntryRow[];
-  now: number;
-  sends: Sends;
-  /** Takes focus when the last row goes. */
-  heading: RefObject<HTMLHeadingElement | null>;
-  /** What agents propose. What came of an answer there is said here, as for the rest. */
-  proposals: (say: (after: After) => void) => ReactNode;
-  proposed: number;
-  open: (row: EntryRow) => void;
-  openAll: () => void;
-  /** Opens some work on this page. */
-  openItem: (item: string) => void;
-  openNeed: (requirement: string) => void;
-}) {
-  const box = useRef<HTMLDivElement>(null);
-  const [after, setAfter] = useState<After>();
-  const [under, setUnder] = useState<ReadonlySet<string>>(new Set());
-  /** Those that had changed when the owner answered them. They are read again before that counts. */
-  const [stale, setStale] = useState<ReadonlySet<string>>(new Set());
-  const answers = useAnswerDesk();
-  const onPage = useHere();
-  useFocusKept(box, () => heading.current);
-  const mine = useMemo(() => [project], [project]);
-  const decided = useState(false);
-  const waiting = rows.filter(waitsForOwner);
-  const others = rows.length - waiting.length;
-  const count = waiting.length + proposed;
-  async function save(item: string, answer: () => Promise<Settled>) {
-    setUnder((had) => new Set(had).add(item));
-    const { sent, after } = await answer();
-    setUnder((had) => new Set([...had].filter((one) => one !== item)));
-    setAfter(after);
-    if (!sent.ok && !onPage.current) answers.tell(unsaved(sent.project, item, sent.text));
-    return sent;
-  }
-  async function give(item: string, call: TriageCall, onAdvice = false) {
-    if (stale.has(item)) return setAfter({ text: changedWords });
-    const read = readOfEntry(project, item, onAdvice);
-    const still = (p: Project) => readOfEntry(p, item, onAdvice) === read;
-    const sent = await save(item, () => settle(sends, project, item, call, still));
-    if (!sent.ok && sent.changed) setStale((had) => new Set(had).add(item));
-  }
-  return (
-    <section
-      className="project-triage"
-      aria-labelledby="project-triage"
-      data-wide={proposed > 0 || undefined}
-    >
-      <h2 id="project-triage" tabIndex={-1} ref={heading}>
-        New bugs and ideas
-        {count > 0 && (
-          <span className="review-count" data-tone="wait">
-            {count} to decide
-          </span>
-        )}
-      </h2>
-      <div ref={box}>
-        <AfterLine
-          after={after}
-          undo={() => {
-            for (const one of after?.undo ?? [])
-              void save(one.item, () => putBack(sends, project, one));
-          }}
-          link={() => after?.link && void linkOn(sends, after.link).then(setAfter)}
-          open={openNeed}
-        />
-        {proposals(setAfter)}
-        {waiting.length > 0 && (
-          <ul className="suggestions" aria-label="New bugs and ideas">
-            {waiting.slice(0, entriesShown).map((row) => (
-              <Entry
-                key={row.id}
-                row={row}
-                now={now}
-                under={under.has(row.item.id)}
-                stale={stale.has(row.item.id)}
-                give={(call, onAdvice) => void give(row.item.id, call, onAdvice)}
-                open={() => open(row)}
-              />
-            ))}
-          </ul>
-        )}
-        {waiting.length > entriesShown && (
-          <button type="button" className="text-link" data-nav="triage-all" onClick={openAll}>
-            See all {waiting.length}
-          </button>
-        )}
-        {late.length > 0 ? (
-          <LateLine rows={late} open={open} />
-        ) : (
-          others > 0 && (
-            <p className="left-waiting">
-              {unsortedWords(rows.filter((r) => !waitsForOwner(r)))}.{" "}
-              <button type="button" className="text-link" data-nav="triage-rest" onClick={openAll}>
-                See it
-              </button>
-            </p>
-          )
-        )}
-        {!rows.length && !proposed && <p className="quiet">Nothing new.</p>}
-        <DecidedFold
-          projects={mine}
-          now={now}
-          shown={decided}
-          under={(row) => under.has(row.item.id)}
-          undo={(row) => void save(row.item.id, () => takeBack(sends, row))}
-          open={(row) => openItem(row.item.id)}
-        />
-      </div>
-    </section>
-  );
-}
-/** One of the few on the project's page: what it is, and two answers, or the one an agent suggests with the way to the others. */
-function Entry({
-  row,
-  now,
-  under,
-  stale,
-  give,
-  open,
-}: {
-  row: EntryRow;
-  now: number;
-  under: boolean;
-  /** It had changed when the owner answered it. */
-  stale: boolean;
-  give: (call: TriageCall, onAdvice?: boolean) => void;
-  open: () => void;
-}) {
-  const { project, item, title } = row;
-  const advice = advised(project, item);
-  const { call } = advice ?? {};
-  const serves = servedBy(project, item).map((view) => requirementKey(project, view));
-  const line = gist(item.description);
-  const own = ownWords(project, item);
-  return (
-    <li data-row data-nav={spot.proposal(item.id)}>
-      {/* Focus comes here and never to an answer, or a second Enter would give one unread. */}
-      <button type="button" className="text-link entry-title" data-triage onClick={open}>
-        <bdi>{title}</bdi>
-      </button>
-      <small>
-        <Parts
-          parts={[
-            row.key && <span className="key">{row.key}</span>,
-            <Named
-              key="from"
-              text={inLine(fromWords(row))}
-              name={row.mine ? undefined : row.who}
-            />,
-            ago(age(Date.parse(row.since), now)),
-            serves.length > 0 && `for ${serves.join(", ")}`,
-          ]}
-        />
-      </small>
-      {line && (
-        <span className="entry-line">
-          <bdi>{line}</bdi>
-        </span>
-      )}
-      {advice && (
-        <span className="entry-said">
-          <Named text={advice.words} name={advice.by} />
-        </span>
-      )}
-      {[...(own ? [own] : []), ...stuckWords(project, item)].map((words) => (
-        <span className="entry-said" key={words}>
-          <Said text={words} />
-        </span>
-      ))}
-      {stale && <span className="entry-said">{readAgainWords}</span>}
-      {under ? (
-        <small>Saving…</small>
-      ) : (
-        <span className="decide">
-          {call ? (
-            <>
-              {/* Another one when any of what was read changes, so no press goes from one to the next. */}
-              <button
-                key={readOfEntry(project, item.id, true)}
-                type="button"
-                className="soft"
-                aria-label={`${callWords(project, call)}: ${title}`}
-                onClick={firstClick(() => give(call, true))}
-              >
-                <Said text={callWords(project, call)} />
-              </button>
-              <button
-                type="button"
-                className="text-link"
-                aria-label={`Answer ${title} differently`}
-                onClick={open}
-              >
-                Answer differently
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="soft"
-                aria-label={`Accept ${title}`}
-                onClick={firstClick(() => give({ outcome: "accept" }))}
-              >
-                Accept
-              </button>
-              <button
-                type="button"
-                className="text-link"
-                aria-label={`Drop ${title}`}
-                onClick={firstClick(() => give({ outcome: "drop" }))}
-              >
-                Drop
-              </button>
-            </>
-          )}
-        </span>
-      )}
-    </li>
   );
 }
 

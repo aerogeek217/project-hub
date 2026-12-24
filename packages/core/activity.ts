@@ -220,7 +220,7 @@ export function workSaid(entry: Entry, items: ReadonlyMap<string, Item>): string
     case "snooze":
       return `${who} put this project off until ${dayOf(`${work.date}T00:00:00`)}`;
     case "order":
-      return `${who} changed the order of Up next`;
+      return `${who} changed the order of the backlog`;
     case "scope":
       return work.required
         ? `${who} asked agents to say which files an issue changes before they start`

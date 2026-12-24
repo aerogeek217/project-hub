@@ -233,7 +233,7 @@ test("one agent's page says what it is, what it works on with its reports, and w
     /The first note clicks\s*Merged into PS-3: “The same click\.”/,
   ]);
   await expect(part(page, "Comes next")).toContainText(
-    "Nothing yet. Planner can take the first issue in Up next that's ready.",
+    "Nothing yet. Planner can take the first issue in the backlog that's ready.",
   );
   await part(page, "Coordinates").getByRole("button").click();
   await expect(title(page)).toHaveText("Builder");
@@ -297,9 +297,10 @@ test("Answer now opens the question in the Inbox, and Back leads to the agent ag
     "You answered: “Band-pass”",
   );
   await expect(pane(page).getByRole("button", { name: "Answer now" })).toHaveCount(0);
-  // Messages are one press away.
+  // Messages are one press away, with the topics of this agent.
   await pane(page).getByRole("button", { name: "Messages" }).click();
   await expect(entry(page, "Messages")).toHaveAttribute("aria-current", "page");
+  await expect(view(page).getByRole("combobox", { name: "Agent" })).toHaveValue("Builder");
 });
 
 test("the page stays as it is while the owner is in it, and is current again once they leave (W21)", async ({

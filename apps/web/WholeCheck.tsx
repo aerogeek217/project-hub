@@ -53,7 +53,7 @@ import { aboutOf, useAnswerDesk } from "./Answers";
 import { AlsoShown, CheckShown } from "./CheckShown";
 import { useKept } from "./DiscussionForm";
 import { Pictures } from "./Pictures";
-import { Pulls } from "./Pulls";
+import { Pulls, useOpenPulls } from "./Pulls";
 import { afterPress, unscrolled } from "./press";
 import {
   Bugs,
@@ -248,6 +248,10 @@ export function WholeCheck({
   }, [to]);
 
   const { requests, requirements } = current;
+  const pulls = useOpenPulls(
+    project,
+    requests.map((r) => r.on),
+  );
   const [first] = requirements;
   const page = requests.length > 0;
   const fails = failing(current, draft);
@@ -540,7 +544,7 @@ export function WholeCheck({
             )}
             {!fails && !stop && (
               <NextStep
-                next={wholeNext(project, current, closesWith(project, current, draft))}
+                next={wholeNext(project, current, closesWith(project, current, draft), pulls)}
                 id={`${id}-next`}
               />
             )}
@@ -954,6 +958,8 @@ function Piece({ project, request: r, now }: { project: Project; request: Reques
     <>
       <Handed project={project} request={r} />
       <CheckBody
+        project={project}
+        request={r}
         text={bodyText(project, r)}
         who={sentBy(project, r) ?? "An agent"}
         pictures={<Pictures project={project} request={r} />}

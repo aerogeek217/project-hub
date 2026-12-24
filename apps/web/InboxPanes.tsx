@@ -80,6 +80,7 @@ import { refusals, text, useKept, WriteForm } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Markdown } from "./Markdown";
 import { Pictures } from "./Pictures";
+import { useOpenPulls } from "./Pulls";
 import { firstClick } from "./press";
 import {
   alone,
@@ -100,7 +101,7 @@ import {
   VerifyAnswer,
   WaitAnswer,
 } from "./Requests";
-import { Differences } from "./Requirements";
+import { Differences, tellFailed } from "./Requirements";
 import { Said } from "./Said";
 import { SentBack } from "./SentBack";
 import { Config } from "./Settings";
@@ -764,7 +765,7 @@ export function ProposalOpen({
 }: {
   row: ProposalRow;
   sends: Sends;
-  /** To its form, on the project's page. */
+  /** To its form, in the project's Details. */
   edit: () => void;
   /** It was answered. Says what came of it. */
   done: (text: string, wait?: boolean) => void;
@@ -807,9 +808,7 @@ export function ProposalOpen({
     setBusy(false);
     if (!sent.ok) {
       if (here.current) return setError(sent.text);
-      const about = `${key}, ${record.title}`;
-      const told = { about, text: sent.text, projectId: project.id, item: record.id };
-      return answers.tell(told);
+      return tellFailed(answers, sent.project, view, sent, `${key}, ${record.title}`);
     }
     setError("");
     if (outcome === "drop") return done(`You dropped ${key}.`);
@@ -1392,6 +1391,7 @@ export function ReviewOpen({
 }) {
   const id = useId();
   const { item } = r;
+  const pulls = useOpenPulls(r.project, item ? [item.id] : []);
   const [refusing, setRefusing] = useKept(`denying:${r.id}`, false);
   const { opener } = useOpened(refusing);
   return (
@@ -1414,7 +1414,7 @@ export function ReviewOpen({
           />
         ) : (
           <div className="req-form">
-            {item && <NextStep next={checkNext(r.project, item.id)} id={id} />}
+            {item && <NextStep next={checkNext(r.project, item.id, [], pulls)} id={id} />}
             <div className="actions">
               <button
                 type="button"

@@ -3,18 +3,23 @@ import type { Project } from "../packages/contracts";
 import type { DroppedNote } from "../packages/contracts/context";
 import type { DiscussionsWaiting } from "../packages/contracts/discussions";
 import type { PendingRequest } from "../packages/contracts/inbox";
+import { defaults } from "../packages/contracts/preferences";
 import type { ReviewLevel, WorkInput } from "../packages/contracts/work";
 import { answerAction, dismissAction, goAction, noAction } from "../packages/core/answers";
+import { backlogOf } from "../packages/core/backlog";
 import { checksOf, foundBugs } from "../packages/core/checks";
 import { noteWork } from "../packages/core/context";
 import { queueFor } from "../packages/core/control";
 import { leftWaiting } from "../packages/core/coordinatorPage";
 import type { SessionRow } from "../packages/core/harness";
-import { ideaList } from "../packages/core/ideas";
 import { type InboxInput, inboxRows, type Opens } from "../packages/core/inboxPage";
+import { doneDays, issueBoard } from "../packages/core/issuesBoard";
+import { issueList, noFilters } from "../packages/core/issuesPage";
 import { itemKeys } from "../packages/core/keys";
+import { pictureOf } from "../packages/core/picture";
 import { planPane, planSaved } from "../packages/core/planPage";
 import { planAsk, planChoice } from "../packages/core/plans";
+import { openPulls } from "../packages/core/pulls";
 import { requests } from "../packages/core/requests";
 import { requirements } from "../packages/core/requirements";
 import { trailOf } from "../packages/core/trail";
@@ -189,7 +194,7 @@ test("every kind says in one line what it is and who it is from (B139)", () => {
     "Metal or plastic?": "A question from Builder.",
     "Which case fits?": "A question from Planner in Messages.",
     "About the case": "A message from Planner.",
-    "Plan for Swap the tuner": "A plan from Builder to approve. Nothing is built yet.",
+    "Plan: Swap the tuner": "A plan from Builder to approve. Nothing is built yet.",
     "Quiet when idle": "A finished requirement to check, with 1 issue from Builder.",
     "Trim the oscillator": "Finished work from Builder to check, with 2 pictures.",
     "Check the dial": "Finished work to check.",
@@ -225,6 +230,33 @@ function starts(d: Desk, id: string, name = "Builder") {
   } finally {
     d.p = p;
   }
+}
+/**
+ * Where the owner finds some work, by what each page shows of its own accord: the views of Issues,
+ * and its number typed into the search there.
+ */
+function found({ p }: Desk, id: string, now = at) {
+  const { stages, priorities, statuses, lanes } = defaults();
+  const projects = [p];
+  const words = itemKeys(p).get(id) ?? "";
+  const input = {
+    ...{ projects, choice: new Set<string>(), steps: false, stages, priorities },
+    ...{ today: "2026-12-22", now: now.getTime(), doing: new Map() },
+  };
+  const has = (rows: readonly { item?: { id: string } }[]) =>
+    rows.some(({ item }) => item?.id === id);
+  const list = (more: object) =>
+    issueList({ ...input, filters: { ...noFilters, ...more } }, { by: "key", down: false });
+  const typed = list({ words });
+  const picture = pictureOf({ projects, needs: [], triage: [], moves: [], lanes });
+  const { columns } = issueBoard({ ...input, filters: noFilters });
+  return {
+    list: has(list({}).rows),
+    number: typed.asked?.text ?? has(typed.rows),
+    board: columns.find(({ cards }) => has(cards))?.name,
+    backlog: backlogOf({ ...input, statuses, most: () => 100 }).groups.some((g) => has(g.rows)),
+    ideas: has(picture.ideas),
+  };
 }
 /** Does the owner's answer. */
 const does = (d: Desk, action: unknown) => d.act(action as WorkInput, tick());
@@ -344,6 +376,53 @@ test("approving finished work closes it with the bugs that are ticked, and nothi
   );
   expect(checkNext(d.p, trim, Array(4).fill(bug)).text).toBe(
     "If you approve, SY-1 is done, and so are 4 bugs.",
+  );
+});
+
+test("work that is done stays on the board for a week, and in the list after that (B139)", () => {
+  const d = new TriageDesk(at);
+  const trim = d.issue("Trim the oscillator");
+  const request = d.send(trim, "Builder", -90);
+  expect(checkNext(d.p, trim).text).toBe("If you approve, SY-1 is done.");
+  does(d, { type: "close", id: trim, request });
+  const done = { list: false, backlog: false, ideas: false };
+  const number = "SY-1 is done, so the filters leave it out.";
+  expect(found(d, trim)).toEqual({ ...done, number, board: "Done" });
+  const later = new Date(ms((doneDays + 1) * 24 * 60));
+  expect(found(d, trim, later)).toEqual({ ...done, number, board: undefined });
+});
+
+test("approving says that a pull request stays open only while Hub knows of an open one (B139)", () => {
+  const d = new TriageDesk(at);
+  const tune = d.need("Stay in tune");
+  const trim = d.piece("Trim the oscillator", [tune]);
+  d.piece("Warm up in the box", [tune]);
+  const pull = (number: number, state?: "open" | "draft" | "merged" | "closed") => ({
+    ...{ number, url: `https://github.com/demo/synth/pull/${number}`, linked: {} },
+    ...(state ? { pull: { number, state } } : { missing: true }),
+  });
+  const rows = [pull(9, "open"), pull(8, "draft"), pull(7, "merged"), pull(6, "closed"), pull(5)];
+  expect(openPulls(rows as Parameters<typeof openPulls>[0])).toEqual([9, 8]);
+  const says = (n: number) => checkNext(d.p, trim, [], n).text;
+  expect([0, 1, 2].map(says)).toEqual([
+    "If you approve, SY-1 is done.",
+    "If you approve, SY-1 is done. Its pull request stays open until someone merges it.",
+    "If you approve, SY-1 is done. Its 2 pull requests stay open until someone merges them.",
+  ]);
+
+  const whole = new TriageDesk(at);
+  whole.three();
+  const [check] = checksOf(whole.p);
+  if (!check) throw Error("No check");
+  expect(wholeNext(whole.p, check, [], 1).text).toBe(
+    "If you approve, SY-R1 is met and these 3 issues are done. Their pull request stays open until someone merges it.",
+  );
+  const single = new TriageDesk(at);
+  single.one();
+  const [alone] = checksOf(single.p);
+  if (!alone) throw Error("No check");
+  expect(wholeNext(single.p, alone, [], 2).text).toBe(
+    "If you approve, SY-R1 is met and SY-2 is done. Its 2 pull requests stay open until someone merges them.",
   );
 });
 
@@ -559,10 +638,13 @@ test("accepting a new bug plans it, and says rightly who can start on it (B139)"
     expect(starts(d, id)).toBe(false);
     const got = give({ outcome: "accept" });
     expect([got.next, got.starts]).toEqual([
-      `If you accept this, SY-4 goes to Up next. ${who}`,
+      `If you accept this, SY-4 goes to the backlog. ${who}`,
       can,
     ]);
     expect(got.item).toMatchObject({ suggestion: "accepted", lane: "Next", stage: "To do" });
+    expect(found(d, id)).toEqual({
+      ...{ list: true, number: true, board: "To do", backlog: true, ideas: false },
+    });
     const under = give({ outcome: "accept", under: sound });
     expect([under.next, under.starts]).toEqual([
       `If you accept this, SY-4 goes under SY-1. ${who}`,
@@ -573,14 +655,14 @@ test("accepting a new bug plans it, and says rightly who can start on it (B139)"
       d.change(id, { dependencies: [first] }, tick()),
     );
     expect([waits.next, waits.starts]).toEqual([
-      "If you accept this, SY-4 goes to Up next. Nobody starts on it until SY-3 is done.",
+      "If you accept this, SY-4 goes to the backlog. Nobody starts on it until SY-3 is done.",
       false,
     ]);
     const held = give({ outcome: "accept" }, () =>
       does(d, { type: "hold", id, reason: "Parts are late" }),
     );
     expect([held.next, held.starts]).toEqual([
-      "If you accept this, SY-4 goes to Up next. Nobody starts on it while it's on hold.",
+      "If you accept this, SY-4 goes to the backlog. Nobody starts on it while it's on hold.",
       false,
     ]);
   }
@@ -599,16 +681,23 @@ test("the other answers to a new bug leave it where they say, and nobody starts 
   });
   const park = give({ outcome: "park" });
   expect(park).toMatchObject({
-    next: "If you keep this for later, nobody works on SY-4. You'll find it under Ideas.",
+    next: "If you keep this for later, nobody works on SY-4. You'll find it under Ideas in the big picture.",
     item: { suggestion: "parked" },
     starts: false,
   });
-  expect(ideaList([d.p], []).ideas.map((one) => one.id)).toEqual([id]);
+  expect(found(d, id)).toEqual({
+    ...{ list: false, board: undefined, backlog: false, ideas: true },
+    number: "SY-4 is an idea, so the filters leave it out.",
+  });
   const drop = give({ outcome: "drop" });
   expect(drop).toMatchObject({
-    next: "If you drop this, nobody works on SY-4. You'll find it in All work.",
+    next: "If you drop this, nobody works on SY-4. You can still find it in Issues by its number.",
     item: { suggestion: "dismissed" },
     starts: false,
+  });
+  expect(found(d, id)).toEqual({
+    ...{ list: false, board: undefined, backlog: false, ideas: false },
+    number: "SY-4 was dropped, so the filters leave it out.",
   });
   // Into something that waits itself, nobody works on that yet either.
   const more = d.bug("Soft hiss", "", { minutes: -30 });

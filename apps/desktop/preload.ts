@@ -25,6 +25,7 @@ const api: Portfolio = {
   discuss: (input) => ipcRenderer.invoke("portfolio:discuss", input),
   discussionsWaiting: () => ipcRenderer.invoke("portfolio:discussions-waiting"),
   images: (input) => ipcRenderer.invoke("portfolio:images", input),
+  place: (input) => ipcRenderer.invoke("portfolio:place", input),
   pulls: (input) => ipcRenderer.invoke("portfolio:pulls", input),
   githubKeys: (input) => ipcRenderer.invoke("portfolio:githubKeys", input),
   links: (input) => ipcRenderer.invoke("portfolio:links", input),

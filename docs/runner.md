@@ -110,7 +110,7 @@ hub-runner --settings /Users/me/hub-runner/settings.json
 
 ## What it does with an item
 
-1. It takes work in this order: sent back or unfinished, then checks, then what is assigned to the worker's name, then the first ready item in **Up next**. The order is yours. The runner ranks nothing.
+1. It takes work in this order: sent back or unfinished, then checks, then what is assigned to the worker's name, then the first ready issue in the **backlog**. The order is yours. The runner ranks nothing.
 2. The worker claims the item, works in its folder, commits on the branch `hub/<key>`, and sends the work to review. It is told not to merge or push.
 3. The reviewer, if you have one, looks at it in a new session and a folder of its own.
 4. If a session needs a choice from you, it asks and ends. The item goes on after your answer.

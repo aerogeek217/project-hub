@@ -298,7 +298,7 @@ const waits = {
       if (!r.request || !isPlan(r.request)) return [];
       const { project: p, item } = r;
       const stops = !!item && planWaits(p, item, facts(p).items, read.standard) === "waiting";
-      return ownerRow("plan", r, stops, { title: `Plan for ${item?.title ?? r.title}` });
+      return ownerRow("plan", r, stops, { title: `Plan: ${item?.title ?? r.title}` });
     }),
   // Only a question that holds its item. Of any other the agent said what it does without an answer.
   decide: (read) =>
@@ -370,7 +370,7 @@ const waits = {
 
 /** What nothing counts today: it waits for somebody else or for nobody, and the owner can answer it. */
 const looks = {
-  // Those nobody has come for say so, and have one line on their project's page as well.
+  // Those nobody has come for say so.
   agents: ({ projects, left, holdsUp }) => {
     const whys = new Map(left.map(({ request, why }) => [request.id, why]));
     return agentReviews(projects).map((r) => {

@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
-import { goTo, openProject, projectLinks, view } from "./fixtures/nav";
+import { goTo, openPart, openProject, projectLinks, view } from "./fixtures/nav";
 import type { RequirementDesk } from "./fixtures/requirements-desk";
 
 /* Release notes, a page of a project (B68). A stubbed desktop answers by the rules every write
@@ -86,9 +86,6 @@ async function start(page: Page, desks: RequirementDesk[], width = 1280) {
   await page.goto("/");
 }
 async function openNotes(page: Page) {
-  const more = projectLinks(page).locator("details.project-more");
-  if (!(await more.evaluate((d) => (d as HTMLDetailsElement).open)))
-    await more.locator("summary").click();
   await projectLinks(page).getByRole("link", { name: "Release notes", exact: true }).click();
   await expect(notes(page)).toBeVisible();
 }
@@ -98,7 +95,7 @@ async function open(page: Page, d: RequirementDesk, width?: number) {
   await openNotes(page);
 }
 const overview = (page: Page) =>
-  projectLinks(page).getByRole("link", { name: "Overview", exact: true }).click();
+  projectLinks(page).getByRole("link", { name: "Details", exact: true }).click();
 /** Something else writes while the project page is open, and the page sees it at its next look. */
 async function meanwhile(page: Page, write: () => void) {
   write();
@@ -282,7 +279,7 @@ test("an answer saved while the notes are open changes the draft, never what was
   await start(page, [d]);
   await openProject(page, "Synth");
   /** The owner checks the one whose work was done, and opens the notes before that is saved. */
-  const map = view(page).getByRole("region", { name: "Requirements", exact: true });
+  const map = await openPart(page, "Requirements");
   await map.locator(".req-chip", { hasText: "SY-R4" }).click();
   const panel = map.getByRole("region", { name: /^SY-R4 / });
   await panel.getByRole("button", { name: "I've checked it", exact: true }).click();
@@ -413,8 +410,9 @@ test("a project without requirements has no link to release notes (B68)", async 
   d.issue("Tune the filter");
   await start(page, [d]);
   await openProject(page, "Synth");
-  await projectLinks(page).locator("details.project-more summary").click();
-  await expect(projectLinks(page).getByRole("link", { name: "Plan", exact: true })).toBeVisible();
+  await expect(
+    projectLinks(page).getByRole("link", { name: "History", exact: true }),
+  ).toBeVisible();
   await expect(projectLinks(page).getByRole("link", { name: "Release notes" })).toHaveCount(0);
 });
 
@@ -425,9 +423,6 @@ test("release notes work by keyboard at 360 pixels (B68)", async ({ page }) => {
   d.check([long], on(12, 7));
   await start(page, [d], 360);
   await openProject(page, "Synth");
-  const more = projectLinks(page).locator("details.project-more summary");
-  await more.focus();
-  await page.keyboard.press("Enter");
   await projectLinks(page).getByRole("link", { name: "Release notes", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(range(page)).toContainText("made from 3 requirements");

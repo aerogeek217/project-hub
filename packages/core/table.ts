@@ -34,7 +34,7 @@ type Static = {
   decision: string | null;
 };
 const cache = new WeakMap<Project, Static>();
-/** As `openWork` counts it, agent tasks among them. */
+/** Issues and subtasks that were taken in and aren't done, agent tasks among them. */
 const isOpen = (i: Item) =>
   (i.kind === "Issue" || i.kind === "Subtask") && takenIn(i) && i.stage !== "Done";
 

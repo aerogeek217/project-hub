@@ -538,6 +538,12 @@ function deliveries(p: Project, ids: ReadonlySet<string>) {
   return out;
 }
 
+/** The numbers of those that were open when Hub last read them. */
+export const openPulls = (rows: readonly PullRow[]) =>
+  rows.flatMap(({ number, pull }) =>
+    pull?.state === "open" || pull?.state === "draft" ? [number] : [],
+  );
+
 /**
  * The pull requests of these items: those a delivered review links, then those
  * that name an item, or an agent's task under it (B59), newest first. A linked

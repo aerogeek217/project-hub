@@ -4,6 +4,7 @@ import type { DiscussionRequest, DiscussionResult, DiscussionsWaiting } from "./
 import type { DraftRequest, DraftResult } from "./inference";
 import { launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
+import type { PlaceRequest, PlaceResult } from "./places";
 import type { Command, PlanningEntry, PlanningResult } from "./planning";
 import { type Preferences, priorityKey, statusKey } from "./preferences";
 import { type WorkCommand, workEvent } from "./work";
@@ -259,6 +260,11 @@ export interface Portfolio {
    * never a path.
    */
   images?(input: PictureRequest): Promise<PictureResult>;
+  /**
+   * Opens a file an agent named in where to get its work, or shows it in its folder (ADR 0069,
+   * B140); desktop only, not a client method. Takes a request and which of its paths, never a path.
+   */
+  place?(input: PlaceRequest): Promise<PlaceResult>;
   /**
    * Pull requests of the linked repository (ADR 0044, B67); desktop only, not a
    * client method. Takes a project ID and item IDs, never a repository, an

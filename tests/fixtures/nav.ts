@@ -30,8 +30,8 @@ export async function choose(page: Page, ...names: string[]) {
   for (const name of names) await topBar(page).getByRole("checkbox", { name, exact: true }).click();
   await button.click();
 }
-/** One of the views of Issues (W21, B132). */
-export async function issuesView(page: Page, name: "Big picture" | "List") {
+/** One of the views of Issues (W21, B132, B133). */
+export async function issuesView(page: Page, name: "Big picture" | "List" | "Board" | "Backlog") {
   const button = view(page)
     .getByRole("navigation", { name: "Views of issues" })
     .getByRole("button", { name, exact: true });
@@ -50,33 +50,71 @@ export const settingsButton = (page: Page) =>
   menu(page).getByRole("button", { name: "Settings", exact: true });
 
 export const projects = (page: Page) => page.getByRole("region", { name: "Projects", exact: true });
-/** Opens a project from its card on Projects, from any page. */
-export async function openProject(page: Page, name = "Synth") {
+/** The card of a project on Projects, which shows those with every status. */
+export async function projectCard(page: Page, name: string) {
   await goTo(page, "Projects");
-  await projects(page).getByRole("button", { name, exact: true }).click();
+  await projects(page).getByRole("combobox", { name: "Status" }).selectOption("All");
+  return projects(page)
+    .locator(".project-card")
+    .filter({ has: page.getByRole("button", { name, exact: true }) });
+}
+/** The window that finds projects on this computer, from Projects. */
+export async function findProjects(page: Page) {
+  await projects(page).getByRole("button", { name: "More for projects" }).click();
+  await projects(page).getByRole("button", { name: "Find projects on this computer" }).click();
+}
+/** Opens the Details of a project from its card, from any page. */
+export async function openProject(page: Page, name = "Synth") {
+  const card = await projectCard(page, name);
+  await card.getByRole("button", { name: `Details of ${name}`, exact: true }).click();
   await expect(view(page)).toHaveAccessibleName(name);
 }
 export const projectLinks = (page: Page) =>
   view(page).getByRole("navigation", { name: "More about this project" });
 type ProjectLink =
-  | "Overview"
-  | "Docs"
-  | "All work"
-  | "Discussions"
-  | "History"
-  | "Details and locations"
-  | "Plan"
-  | "Release notes";
+  "Details" | "Docs" | "Issues" | "Big picture" | "Messages" | "History" | "Release notes";
 /** Opens a page of the open project. */
 export async function projectLink(page: Page, name: ProjectLink) {
-  const links = projectLinks(page);
-  if (name === "Plan" || name === "Release notes") {
-    const rest = links.locator("details.project-more");
-    if (!(await rest.evaluate((d) => (d as HTMLDetailsElement).open)))
-      await rest.locator("summary").click();
-  }
-  await links.getByRole("link", { name: new RegExp(`^${name}( \\(\\d+( open)?\\))?$`) }).click();
+  await projectLinks(page)
+    .getByRole("link", { name: new RegExp(`^${name}( \\(\\d+( open)?\\))?$`) })
+    .click();
 }
+type DetailsPart =
+  | "Requirements"
+  | "Work sessions"
+  | "Folders and repositories"
+  | "Git and GitHub"
+  | "Program shortcuts"
+  | "Design a cover"
+  | "Draft where the project stands or what's next"
+  | "For agents";
+/** A part of a project's Details, which starts closed. Opens it. */
+export async function openPart(page: Page, name: DetailsPart) {
+  const summary = page.locator(":scope > summary", { hasText: new RegExp(`^${name}( \\(|$)`) });
+  const part = view(page).locator(".project-details .folds details", { has: summary });
+  if (!(await part.evaluate((d) => (d as HTMLDetailsElement).open)))
+    await part.locator("summary").first().click();
+  return part;
+}
+
+/**
+ * The issues of the open project as a list, by the link on its page (B133). With `all` it has what
+ * is done, kept for later or dropped as well.
+ */
+export async function projectIssues(page: Page, all = false) {
+  await projectLink(page, "Issues");
+  await issuesView(page, "List");
+  if (all) await everyIssue(page);
+}
+/** Takes every filter off the list, those that are there at first included. */
+export async function everyIssue(page: Page) {
+  const filter = (name: string) => view(page).getByRole("combobox", { name, exact: true });
+  await filter("Type").selectOption({ label: "Everything" });
+  await filter("Status").selectOption({ label: "Every status" });
+}
+/** An issue in the list, on the board or in the backlog, by some of its words. */
+export const issueRow = (page: Page, words: string | RegExp) =>
+  view(page).locator("[data-row]").filter({ hasText: words });
 
 /** The panel with one issue, or with the form for a new one, beside any page (B127). */
 export const issue = (page: Page) => page.locator(".issue-panel");
@@ -107,7 +145,7 @@ type FoldName =
   | "Files and version"
   | "Version"
   | "Pull requests"
-  | "Discussions"
+  | "Messages"
   | "Who's working on this"
   | "Conversation"
   | "Activity"

@@ -33,7 +33,7 @@ import { useSend } from "./Requirements";
 import { Checked } from "./Waiting";
 
 /**
- * How much the owner checks (B63, ADR 0044): the button on a project's page with its
+ * How much the owner checks (B63, ADR 0044): the button in a project's Details with its
  * dialog, and the page in Settings. The words and the saving are in core's levelPage.ts.
  */
 
@@ -365,8 +365,8 @@ export function LevelSettings({
       <p>{alwaysYours}</p>
       <h4>Projects with their own setting</h4>
       <p>
-        {own.length ? "You can change these" : "None yet. You can choose it"} on the project's page,
-        with the button that says how much you check.
+        {own.length ? "You can change these" : "None yet. You can choose it"} in the project's
+        Details, with the button that says how much you check.
       </p>
       {own.length > 0 && (
         <ul>

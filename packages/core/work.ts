@@ -188,12 +188,25 @@ export function workspace(p: Project) {
 }
 export { blockedBy };
 /** Item IDs of the newest Next up order event, or none. */
-export function nextUpOrder(p: Project) {
+export const nextUpOrder = (p: Project) => ordersOf(p).next().value ?? [];
+/** Every order somebody set, the newest first. */
+function* ordersOf(p: Project) {
   for (let i = p.history.length - 1; i >= 0; i--) {
     const work = p.history[i]?.work;
-    if (work?.type === "order") return work.ids;
+    if (work?.type === "order") yield work.ids;
   }
-  return [];
+}
+/**
+ * The order to go by: the newest one, and then what fell out of it. An order has `orderMost` places,
+ * so when it is full, whatever is put in it pushes the last one out, which then comes right after.
+ */
+export function orderKept(p: Project) {
+  const kept = new Set<string>();
+  for (const ids of ordersOf(p)) {
+    for (const id of ids) kept.add(id);
+    if (ids.length < orderMost) break;
+  }
+  return [...kept];
 }
 /**
  * The live claims on an item and on the subtasks above it, up to and including
@@ -2021,7 +2034,7 @@ function update(
       item.suggestion = "accepted";
       break;
     case "dismiss":
-      // Keep the item and its history, hidden from the project page and Plan. An agent answers
+      // Keep the item and its history, hidden from Up next and Plan. An agent answers
       // what is in triage with `triage`, which has it say why (B64).
       if (!owner && waitsInTriage(current)) throw refused("forbidden", triageWords.instead);
       if (current.suggestion === "dismissed") throw new WorkError("invalid");

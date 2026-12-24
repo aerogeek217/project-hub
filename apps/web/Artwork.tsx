@@ -56,6 +56,11 @@ export async function prepareCover(file: File): Promise<DraftCover> {
   }
 }
 
+const isSample = (id?: string) => demo && samples.some((p) => p.id === id);
+/** Whether a project has a cover of its own, as the samples of the demo do. */
+export const hasCover = ({ id, cover }: { id: string; cover?: string | undefined }) =>
+  !!cover || isSample(id);
+
 export function Artwork({
   id,
   title,
@@ -82,7 +87,7 @@ export function Artwork({
     };
   }, [id, cover, draft]);
   const jpeg = draft?.jpeg ?? (image?.digest === cover ? image?.jpeg : undefined);
-  const sample = demo && samples.some((p) => p.id === id);
+  const sample = isSample(id);
   const src = jpeg ? `data:image/jpeg;base64,${jpeg}` : sample && !cover ? `./${id}.svg` : "";
   const initials = title
     .trim()

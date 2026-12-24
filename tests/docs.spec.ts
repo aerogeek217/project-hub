@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openProject, projectLinks, view } from "./fixtures/nav";
+import { openPart, openProject, projectLink, projectLinks, view } from "./fixtures/nav";
 
 /* B66: Docs from linked folders, with a stubbed desktop bridge and synthetic data only. */
 
@@ -277,6 +277,8 @@ test("Docs lists linked-folder docs by folder with their states, reads one and r
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog", { name: "Search" }).getByRole("combobox").fill("lamp");
   await page.keyboard.press("Enter");
+  await expect(view(page)).toHaveAccessibleName("Issues");
+  await openProject(page, "Lamp");
   await projectLinks(page).getByRole("link", { name: "Docs", exact: true }).click();
   await expect(d.getByRole("region", { name: "lamp · Folder" })).toContainText(
     "This folder is in OneDrive. Hub reads it only when you open Docs, because reading can download files.",
@@ -446,7 +448,8 @@ test("the browser demo keeps Hub's notes and says the desktop app reads linked f
     .click();
   await expect(d.getByLabel("Search docs")).toBeVisible();
   await expect(d).not.toContainText("Docs from linked folders");
-  await projectLinks(page).getByRole("link", { name: "Details and locations" }).click();
+  await projectLink(page, "Details");
+  await openPart(page, "Folders and repositories");
   await d.getByRole("button", { name: "Add folder" }).click();
   await d.getByLabel("Sample folder").selectOption("Design");
   await d.getByRole("button", { name: "Link this folder" }).click();

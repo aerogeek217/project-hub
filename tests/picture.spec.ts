@@ -1,7 +1,16 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { IdeaDesk } from "./fixtures/idea-desk";
-import { desk, hears, open, openPicture } from "./fixtures/idea-page";
-import { choose, issue, issuesView, openProject, projectLink, topBar, view } from "./fixtures/nav";
+import { desk, drawn, hears, leave, open, openPicture, sideways } from "./fixtures/idea-page";
+import {
+  choose,
+  issue,
+  issueRow,
+  issuesView,
+  openProject,
+  projectIssues,
+  topBar,
+  view,
+} from "./fixtures/nav";
 
 /* The big picture of the chosen projects on Issues (W21, W23, H37, H38, B132): epics in columns,
    ideas below, and what belongs to no epic. A stubbed desktop answers by the store's rules.
@@ -22,13 +31,6 @@ const idea = (page: Page, title: string) =>
   });
 const what = (page: Page) =>
   issue(page).getByRole("region", { name: "What would you like to do with this?" });
-/** The pointer leaves the page's own part, so that everything goes where it belongs. */
-const leave = async (page: Page) => {
-  await page.mouse.move(4, 4);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-};
-const sideways = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const kept = (d: IdeaDesk, title: string) => {
   const id = d.idea(title, "", { agent: "" });
   d.decide(id, { outcome: "park" }, -10, "");
@@ -241,8 +243,8 @@ test("the panel lies over the big picture alone, and beside every list (W21, B13
   await expect(issue(page)).not.toHaveAttribute("data-beside", "true");
   // The project's own list has room for it, also after the big picture was looked at.
   await openProject(page);
-  await projectLink(page, "All work");
-  await view(page).getByRole("button", { name: "Follow a clock" }).first().click();
+  await projectIssues(page, true);
+  await issueRow(page, "Follow a clock").click();
   await expect(issue(page)).toHaveAttribute("data-beside", "true");
 });
 
@@ -321,15 +323,6 @@ test("an idea becomes an epic where it is dropped, or an issue in the epic under
   await expect(idea(page, "Plant shelf")).not.toHaveAttribute("draggable", "true");
 });
 
-/** Where everything on the page stands, and what it says. */
-const drawn = (page: Page) =>
-  view(page).evaluate((on) => {
-    const all = on.querySelectorAll<HTMLElement>("h1,h2,h3,p,li,summary,button,article,section");
-    return [...all].map((e) => {
-      const { x, y, width, height } = e.getBoundingClientRect();
-      return [x, y, width, height, e.textContent].join(" ");
-    });
-  });
 /** An agent moves, finishes, adds and files. All of it would show. */
 function busy(d: IdeaDesk, box: string, minutes = 2) {
   const fields = { kind: "Epic", title: "Print the case", lane: "Now" };
@@ -340,7 +333,7 @@ function busy(d: IdeaDesk, box: string, minutes = 2) {
   d.decide(fan, { leave: true, note: "It hums" }, minutes + 1);
   d.act({ type: "create", fields: { kind: "Issue", title: "Loose end" } } as never, 3, "Scout");
 }
-const newer = (page: Page) => button(view(page), "Changed since. Show");
+const newer = (page: Page) => button(view(page), "Show new changes");
 
 test("nothing at all moves while the owner is in the page, and it is all there once they leave (W21, B132)", async ({
   page,
@@ -591,7 +584,9 @@ test("the panel says where an idea came from, and each thing it can become can b
 
   const form = what(page).locator("form");
   await form.getByLabel("Epic").selectOption({ label: "SY-1: Play a tune" });
-  await expect(form).toContainText("It's planned under Next then.");
+  await expect(form).toContainText(
+    "One piece of work, planned under Next. Agents can start on it then.",
+  );
   await expect(form).toContainText("It counts toward SY-R1 then.");
   await button(form, "Add it").click();
   await expect(card(page, "Play a tune")).toContainText("1 of 3 done");
@@ -620,7 +615,9 @@ test("the panel says where an idea came from, and each thing it can become can b
 
   await button(what(page), "Drop it").click();
   await expect(idea(page, "A second voice")).toHaveCount(0);
-  await expect(bar(page)).toContainText(/Dropped SY-\d+\. You'll find it in All work\./);
+  await expect(bar(page)).toContainText(
+    /Dropped SY-\d+\. You can still find it in Issues by its number\./,
+  );
   await button(bar(page), "Undo").last().click();
   await expect(idea(page, "A second voice")).toBeVisible();
 });

@@ -43,7 +43,9 @@ form.req-form{padding:0;gap:12px}
 .req-form .req-bugs label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;font-size:13.5px;font-weight:500}
 .req-bugs p{font-size:13.5px;overflow-wrap:anywhere}
 .req-copy{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-.req-copy code{flex:1 1 200px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;background:#f3f5f3;border-radius:7px;padding:6px 9px;user-select:all}
+.req-copy code{flex:1 1 200px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;background:#f3f5f3;border-radius:7px;padding:6px 9px;user-select:text}
+.req-copy .actions{flex:1 1 100%}
+.req-copy .actions button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .copying{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none}
 .req-more{border-top:1px solid #eef1ee;padding-top:10px}
 .req-more .req-section{margin-top:10px}
@@ -163,12 +165,7 @@ html:has(.whole-answer):has(.whole-answer textarea){scroll-padding-bottom:0}
 .item-request .req-kind,.item-requests .req-kind{font-size:11.5px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67}
 .decision-hold{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid #e4e9e5;border-radius:10px;background:#fbfcfb}
 .decision-hold p{margin:0}
-.decision-hold .actions{margin:0}
-.decision-hold [data-tone=wait],.item-requests [data-tone=wait],.hold-mark[data-tone=wait]{color:#7a4600;font-weight:650}
-.ticket .hold-mark{padding:0;background:none;color:inherit}
-.ticket .hold-mark[data-tone=wait]{color:#7a4600}
-.work-request{margin:0;font-size:13px;overflow-wrap:anywhere}
-.work-request q{color:#22332f}
+.decision-hold .actions{margin:0}.decision-hold [data-tone=wait],.item-requests [data-tone=wait]{color:#7a4600;font-weight:650}
 .owner-check{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin:10px 0}
 .owner-check label,.work .owner-check label{display:inline-flex;align-items:center;gap:8px;width:auto;border:0;padding:0;background:none;font-size:13px;font-weight:600;color:#22332f}
 .owner-check input,.work .owner-check input{width:auto;flex:none;margin:0;accent-color:#155747}
@@ -197,9 +194,6 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .triage-after .inbox-message{margin:0}
 .triage-after .text-link{padding:2px 0;font-size:13px}
 .triage-after p{flex-basis:100%;margin:2px 0 0;color:#22332f}
-.project-triage .triage-after{margin:0}
-.project-triage .triage-after:has(small:not(:empty)){margin-bottom:10px}
-.project-triage .inbox-message{min-height:0}
 .req-spot .text-link,.triage-after p .text-link{display:inline;padding:0;font-size:inherit}
 /* What the owner is looking at, above its title, and what their answer does, beside it (B139). */
 .what-it-is{margin:0;font-size:14px;font-weight:600;line-height:1.45;color:#46544d;overflow-wrap:anywhere}
@@ -241,7 +235,6 @@ html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
 .decided small{font-size:12px;color:#63716d}
 .decided .text-link{padding:2px 0;font-size:13px}
 .decided .entry-title{padding:0;text-align:left;font-size:13.5px;font-weight:600}
-.project-triage .decided{margin-top:10px}
 @media(max-width:650px){.triage-after,.many{margin-inline:12px}.req-form .entry-answers,.many .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.many .actions{flex-basis:100%}}
 /* A link from a chat that waits, or that names nothing (B128). In a dialog it is at the top, away from what saves or closes it. */
 .link-line{display:flex;align-items:center;gap:6px 12px;padding:9px 14px;border-radius:11px;background:#17332d;color:white;font-size:14px;line-height:1.4}

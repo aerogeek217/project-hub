@@ -65,6 +65,8 @@ body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);s
 .idea-into select{flex:1;min-width:0;min-height:38px}
 .idea-choice .soft{min-height:38px}
 .panel-head p .idea-mark{display:inline-flex;color:#8a5a00}
+.panel-head p .bug-mark{display:inline-flex;align-items:center;gap:6px}
+.bug-mark svg{color:#a03a1c}
 .panel-head .panel-list{display:none}
 .idea-text{white-space:pre-wrap}
 .loose-idea fieldset{min-width:0;margin:0;padding:0;border:0}
@@ -102,8 +104,6 @@ body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);s
 #root:has(>.issue-panel[data-beside]){grid-template-columns:var(--menu) minmax(0,1fr) 460px}
 #root:has(>.issue-panel[data-beside])>.topbar{grid-column:2/span 2}
 .issue-panel[data-beside]{position:sticky;grid-column:3;grid-row:2;right:auto;bottom:auto;height:calc(100vh - var(--top));box-shadow:none}
-#root:has(>.issue-panel[data-beside]) .columns{grid-template-columns:repeat(4,minmax(170px,1fr));overflow-x:auto}
-#root:has(>.issue-panel[data-beside]) .columns.roadmap{grid-template-columns:repeat(3,minmax(170px,1fr))}
 }
 @media(max-width:899px){
 .issue-panel{left:0;width:auto;border-left:0;box-shadow:none}

@@ -16,7 +16,17 @@ import {
   worthALook,
 } from "./fixtures/inbox";
 import type { InboxHub } from "./fixtures/inbox-hub";
-import { entry, expectNeedYou, fold, goTo, issue, openProject, topBar, view } from "./fixtures/nav";
+import {
+  entry,
+  expectNeedYou,
+  fold,
+  goTo,
+  issue,
+  openPart,
+  openProject,
+  topBar,
+  view,
+} from "./fixtures/nav";
 import { drawing } from "./fixtures/pictures";
 
 /* The Inbox (B126, W22): one list of all that waits for the owner, beside what is open. A stubbed
@@ -134,7 +144,7 @@ const soon = { timeout: 15_000 };
 /** Each kind: a part of its row, its word, its title, and what only its pane says. */
 const each: [string, string, string, string][] = [
   ["Fixer wants to install", "Allow", "Fixer wants to install the test tools", "Command: npm ci"],
-  ["Plan for", "Check", "the second key layer", "The knob turns blue."],
+  ["Plan:", "Check", "Add a second key layer", "The knob turns blue."],
   ["Which filter", "Decide", "Which filter should the synth start with?", "Right for bass."],
   ["Sweep agent", "Session", "Sweep agent", "Run: npm test"],
   ["from-the-train.txt", "New", "from-the-train.txt", "<b>Check</b> the numbers."],
@@ -185,7 +195,17 @@ function more(hub: InboxHub) {
   }));
   const changed = "The knob has a round edge, so it no longer cuts your thumb.";
   orbit.deliver(knob, -100, { verify: { changed, test: "Turn the knob." }, images });
+  const at = Date.now() - 2 * 60_000;
+  const pull = {
+    ...{ number: 12, title: "Round the knob", author: "builder", branch: "round-knob" },
+    ...{ state: "open", sha: "a".repeat(40), items: [knob], at },
+    checks: { at, passed: 3, skipped: 0, neutral: 0, running: 0, failed: 0, failing: [] },
+  };
   Object.assign(hub.desktop, {
+    pulls: (cmd: { itemIds?: string[] }) => ({
+      ...{ access: "on", repo: "demo/orbit", at, more: 0 },
+      rows: cmd.itemIds?.includes(knob) ? [{ number: 12, pull }] : [],
+    }),
     images: (cmd: { image: number }) => {
       const [width, height] = [960, 600];
       const { digest } = images[cmd.image] ?? {};
@@ -214,7 +234,7 @@ const told: [string, string, string, string | RegExp][] = [
     "If you allow it, Hub asks you again in a separate window. Nothing runs before that.",
   ],
   [
-    "Plan for",
+    "Plan:",
     "Check",
     "A plan from Builder to approve. Nothing is built yet.",
     "If you approve, Builder can start on MP-1. You check the result before it's done.",
@@ -241,13 +261,13 @@ const told: [string, string, string, string | RegExp][] = [
     "Volume jumps",
     "New",
     "A new bug from Builder, not planned yet.",
-    /^If you accept this, MP-2 goes to Up next\. An agent has to send you a plan/,
+    /^If you accept this, MP-2 goes to the backlog\. An agent has to send you a plan/,
   ],
   [
     "The top shelf wobbles",
     "New",
     "A new bug from Builder, not planned yet.",
-    "If you drop this, nobody works on MS-2. You'll find it in All work.",
+    "If you drop this, nobody works on MS-2. You can still find it in Issues by its number.",
   ],
   [
     "Keys stick",
@@ -271,7 +291,7 @@ const told: [string, string, string, string | RegExp][] = [
     "Round the knob",
     "Check",
     "Finished work from Builder to check, with 2 pictures.",
-    "If you approve, OS-9 is done.",
+    "If you approve, OS-9 is done. Its pull request stays open until someone merges it.",
   ],
   [
     "Stay in tune",
@@ -314,7 +334,7 @@ const aside: [string, string, string | RegExp][] = [
   [
     "A second filter",
     "An idea from Builder, not planned yet.",
-    /^If you accept this, PS-2 goes to Up next\. /,
+    /^If you accept this, PS-2 goes to the backlog\. /,
   ],
 ];
 
@@ -359,12 +379,16 @@ for (const size of [
     }
   });
 
-test("the issue's panel, the project's page and Agents say it in the same words (W26)", async ({
+test("the issue's panel, a project's Details and Agents say it in the same words (W26)", async ({
   page,
 }) => {
-  await open(page, { size: { width: 1280, height: 740 }, before: more });
+  const before = (hub: InboxHub) => {
+    more(hub);
+    hub.orbit.propose({ title: "Show the time" }, "Nobody can tell how fast it runs.");
+  };
+  await open(page, { size: { width: 1280, height: 740 }, before });
   for (const [part, key, is] of [
-    ["Plan for", "MP-1", "A plan from Builder to approve. Nothing is built yet."],
+    ["Plan:", "MP-1", "A plan from Builder to approve. Nothing is built yet."],
     ["Which filter", "PS-1", "A question from Builder."],
     ["Round the knob", "OS-9", "Finished work from Builder to check, with 2 pictures."],
     ["The top shelf wobbles", "MS-2", "A new bug from Builder, not planned yet."],
@@ -381,24 +405,29 @@ test("the issue's panel, the project's page and Agents say it in the same words 
   await expect(issue(page).locator(".what-it-is")).toHaveText("Work Builder handed to Sam.");
   await issue(page).getByRole("button", { name: "Close", exact: true }).click();
 
-  await openProject(page, "Macro Pad");
-  await view(page)
-    .getByRole("button", { name: /the second key layer/ })
-    .first()
-    .click();
-  await expect(view(page).locator(".work-request")).toHaveText(
-    "A plan from Builder to approve. Nothing is built yet. A second layer for the keys Read the plan",
-  );
-  await shot(page, "project-plan");
-  await openProject(page, "Modular Shelving");
-  const list = view(page).getByRole("list", { name: "New bugs and ideas" });
-  await expect(list.getByRole("button")).toHaveText([
-    "The top shelf wobbles",
-    "Drop",
-    "Answer differently",
-  ]);
-  await list.scrollIntoViewIfNeeded();
-  await shot(page, "project-suggested");
+  // A requirement says it in Details, whether its wording waits or all of its work.
+  await openProject(page, "Orbit Simulator");
+  const part = await openPart(page, "Requirements");
+  for (const [key, is, next] of [
+    [
+      "OS-R2",
+      "The wording of a new requirement, from Builder. Nobody works on it yet.",
+      "If you accept it, OS-R2 counts as agreed. Nobody starts before there's an issue for it.",
+    ],
+    ["OS-R1", "A finished requirement to check, with 3 issues from Builder and Third.", undefined],
+  ] as const) {
+    await part.getByRole("button", { name: new RegExp(`^${key}`) }).click();
+    const panel = part.getByRole("region", { name: new RegExp(`^${key} `) });
+    await expect(panel.locator(".what-it-is")).toHaveText(is);
+    await expect(panel.getByRole("heading", { level: 3 })).toHaveAccessibleDescription(is);
+    if (next) {
+      await expect(panel.locator(".next-step")).toHaveText(next);
+      await expect(
+        panel.getByRole("button", { name: "Accept", exact: true }),
+      ).toHaveAccessibleDescription(next);
+    }
+    await shot(page, `details-${key}`);
+  }
   await goTo(page, "Agents");
   for (const [name, is] of [
     ["Fixer", "Fixer wants to do something that needs your permission."],
@@ -417,7 +446,7 @@ test("what stops an agent comes first, and what is only worth a look is folded a
   const stops = view(page).getByRole("list", { name: /^Holding up work/ });
   await expect(stops.getByRole("button")).toHaveText([
     /Allow.*Fixer wants to install/s,
-    /Check.*Plan for the second key layer/s,
+    /Check.*Plan: Add a second key layer/s,
     /Decide.*Which filter should/s,
     /Session.*Sweep agent/s,
   ]);
@@ -517,7 +546,7 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await page.keyboard.type("Not now");
   await press(page, "Deny");
   await expect(did(page)).toContainText("You said no, and the agent knows.");
-  await expect(title(page)).toHaveText("the second key layer");
+  await expect(title(page)).toHaveText("Add a second key layer");
   await openRow(page, "Shelves open");
   await press(page, "Accept");
   await expect(did(page)).toContainText("accepted");
@@ -622,8 +651,8 @@ test("the keys move, reach the answer and the no, and never answer (W22)", async
   const hub = await open(page);
   await row(page, "Fixer wants").focus();
   await page.keyboard.press("j");
-  await expect(title(page)).toHaveText("the second key layer");
-  await expect(row(page, "Plan for")).toBeFocused();
+  await expect(title(page)).toHaveText("Add a second key layer");
+  await expect(row(page, "Plan:")).toBeFocused();
   await page.keyboard.press("a");
   await expect(bar(page).getByRole("button", { name: "Approve the plan" })).toBeFocused();
   // Escape goes back to the button, from where the keys work on.
@@ -633,14 +662,14 @@ test("the keys move, reach the answer and the no, and never answer (W22)", async
   await page.keyboard.press("Escape");
   await expect(bar(page).getByRole("button", { name: "Deny…" })).toBeFocused();
   await page.keyboard.press("j");
-  await expect(title(page)).toHaveText("the second key layer");
+  await expect(title(page)).toHaveText("Add a second key layer");
   await page.keyboard.press("d");
   const no = pane(page).getByLabel("What should be different?");
   await expect(no).toBeFocused();
   // Where text goes, a letter is a letter.
   await page.keyboard.type("jade");
   await expect(no).toHaveValue("jade");
-  await expect(title(page)).toHaveText("the second key layer");
+  await expect(title(page)).toHaveText("Add a second key layer");
   await row(page, "Which filter").focus();
   await page.keyboard.press("Enter");
   await expect(title(page)).toBeFocused();
@@ -863,7 +892,7 @@ test("the keys go on to the next one from Undo, and typing keeps the focus (W22)
   page,
 }) => {
   await open(page);
-  await row(page, "Plan for").focus();
+  await row(page, "Plan:").focus();
   await page.keyboard.press("a");
   await page.keyboard.press("Enter");
   await expect(title(page)).toHaveText("Which filter should the synth start with?");

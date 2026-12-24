@@ -15,7 +15,7 @@ import { agentName, isSpot, listed, type Request } from "./requests";
 import { type RequirementView, sameText, withChange } from "./requirements";
 import { waitsInTriage } from "./tiers";
 import { answered, ownerTriage, type TriageCall } from "./triage";
-import { entriesWords, inNextUp } from "./triagePage";
+import { droppedAt, entriesWords, inBacklog, keptAt } from "./triagePage";
 import { checksLeft, staysWords } from "./wholeCheck";
 import { blockedBy, reservedBy, sharing, workspace } from "./work";
 
@@ -80,6 +80,24 @@ export function requestIs(p: Project, r: Request): Told {
   if (isSpot(r)) return told(`Already closed by ${who ?? "an agent"}. ${lookOnly}`, who);
   return finishedWork(r, senderOf(p, r), " to check");
 }
+/** The line for whole requirements that are ready to check. */
+export function checkIs(p: Project, { requests, requirements: { length: needs } }: Check): Told {
+  const what = needs === 1 ? "A finished requirement" : `${needs} finished requirements`;
+  const names = requests.map((one) => senderOf(p, one));
+  const pictures = picturesIn(requests);
+  const pieces = `${count(requests.length, "issue")}${from(several(names))}`;
+  return told(
+    `${what} to check, with ${pieces}${pictures ? ` and ${pictures}` : ""}.`,
+    ...(new Set(names).size > 2 ? [] : new Set(names)),
+  );
+}
+/** The line for a requirement an agent suggests, or for a change to one. */
+export function proposalIs(p: Project, view: RequirementView, who: string): Told {
+  const by = agentName(who);
+  if (view.record.state !== "proposed") return told(`A change to a requirement, from ${by}.`, by);
+  const now = begunOn(p, view.work) ? "" : " Nobody works on it yet.";
+  return told(`The wording of a new requirement, from ${by}.${now}`, by);
+}
 /**
  * What it is that waits, whoever it is from: a plan, finished work, the wording of a requirement.
  * `shown` is the check as the owner has it open, when that isn't the one there is by now.
@@ -110,18 +128,9 @@ export function whatItIs(opens: Opens, shown?: Check): Told {
     case "verify": {
       const { project: p, request } = opens.row;
       const check = shown ?? opens.row.check;
-      const requests = check?.requests ?? (request ? [request] : []);
-      const [r] = requests;
-      const needs = check?.requirements.length ?? 0;
-      if (!needs) return r ? requestIs(p, r) : finishedWork(r, undefined, " to check");
-      const what = needs === 1 ? "A finished requirement" : `${needs} finished requirements`;
-      const names = requests.map((one) => senderOf(p, one));
-      const pictures = picturesIn(requests);
-      const pieces = `${count(requests.length, "issue")}${from(several(names))}`;
-      return told(
-        `${what} to check, with ${pieces}${pictures ? ` and ${pictures}` : ""}.`,
-        ...(new Set(names).size > 2 ? [] : new Set(names)),
-      );
+      const [r] = check?.requests ?? (request ? [request] : []);
+      if (check?.requirements.length) return checkIs(p, check);
+      return r ? requestIs(p, r) : finishedWork(r, undefined, " to check");
     }
     // From before there were requests, so all Hub has is who worked on it.
     case "review": {
@@ -155,11 +164,7 @@ export function whatItIs(opens: Opens, shown?: Check): Told {
       return told(`${entriesWords(opens.row.entries)} to look at, not planned yet.`);
     case "proposal": {
       const { view, project: p, who } = opens.row;
-      const by = agentName(who);
-      if (view.record.state !== "proposed")
-        return told(`A change to a requirement, from ${by}.`, by);
-      const now = begunOn(p, view.work) ? "" : " Nobody works on it yet.";
-      return told(`The wording of a new requirement, from ${by}.${now}`, by);
+      return proposalIs(p, view, who);
     }
     case "note":
       return told("A note someone left for you. Hub doesn't know who wrote it.");
@@ -206,15 +211,23 @@ function andBugs(p: Project, bugs: readonly Item[]) {
   const names = listed(bugs.map(({ id }) => nameOf(p, id)));
   return bugs.length === 1 ? `, and so is the bug ${names}` : `, and so are the bugs ${names}`;
 }
+/** What approving leaves as it is: Hub never merges a pull request. `n` is how many are open. */
+const stayOpen = (n: number, whose: string) =>
+  !n
+    ? ""
+    : n === 1
+      ? ` ${whose} pull request stays open until someone merges it.`
+      : ` ${whose} ${n} pull requests stay open until someone merges them.`;
 /**
  * Approving finished work by itself, also in a coordinator's place. `bugs` are those that are
- * ticked to close with it. It is no check of a requirement it finishes, so that one still asks.
+ * ticked to close with it, and `pulls` how many of its pull requests are open. It is no check of a
+ * requirement it finishes, so that one still asks.
  */
-export function checkNext(p: Project, on: string, bugs: readonly Item[] = []): Told {
+export function checkNext(p: Project, on: string, bugs: readonly Item[] = [], pulls = 0): Told {
   const views = checksLeft(p, on);
   const needs = `${listed(views.map((view) => needName(p, view)))} still ${views.length === 1 ? "needs" : "need"}`;
   return told(
-    `If you approve, ${nameOf(p, on)} is done${andBugs(p, bugs)}.${views.length ? ` ${needs} your check after that.` : ""}`,
+    `If you approve, ${nameOf(p, on)} is done${andBugs(p, bugs)}.${stayOpen(pulls, "Its")}${views.length ? ` ${needs} your check after that.` : ""}`,
   );
 }
 /** The same for work an agent closed. Whatever the owner does but send it back, it stays closed. */
@@ -233,7 +246,7 @@ export function backNext(p: Project, item: Item, bug: boolean): Told {
   return told(`${nameOf(p, item.id)} goes back${to ? ` to ${to}` : ""}${rest}.`, to);
 }
 /** Approving whole requirements, with every piece of the check and the bugs that close with it. */
-export function wholeNext(p: Project, check: Check, bugs: readonly Item[]): Told {
+export function wholeNext(p: Project, check: Check, bugs: readonly Item[], pulls = 0): Told {
   const { requests, requirements } = check;
   const over = new Set([...requests.map(({ on }) => on), ...bugs.map(({ id }) => id)]);
   const ids = requirements.map((view) => view.record.id);
@@ -247,7 +260,8 @@ export function wholeNext(p: Project, check: Check, bugs: readonly Item[]): Told
     pieces && `${pieces} ${more.length ? "are" : "is"} done${andBugs(p, bugs)}`,
   ].filter(Boolean);
   const left = staysWords(p, ids, over);
-  return told([`If you approve, ${does.join(" and ")}.`, ...left].join(" "));
+  const stay = stayOpen(pulls, more.length ? "Their" : "Its");
+  return told([`If you approve, ${does.join(" and ")}.${stay}`, ...left].join(" "));
 }
 
 /** Answering a question, or dismissing it. */
@@ -358,8 +372,8 @@ export function entryNext(
         return told(`If you accept this, ${name} is part of the plan, just as it is.`);
       const place = call.under
         ? `goes under ${nameOf(p, call.under)}`
-        : inNextUp(p, then)
-          ? "goes to Up next"
+        : inBacklog(p, then)
+          ? "goes to the backlog"
           : "is planned";
       const who = whoStarts(p, then, standard, now);
       return told(`If you accept this, ${name} ${place}.${who ? ` ${who}` : ""}`);
@@ -378,13 +392,19 @@ export function entryNext(
       );
     }
     case "park":
-      return told(
-        `If you keep this for later, nobody works on ${name}. You'll find it under Ideas.`,
-      );
+      return told(`If you keep this for later, nobody works on ${name}. ${keptAt}`);
     default:
-      return told(`If you drop this, nobody works on ${name}. You'll find it in All work.`);
+      return told(`If you drop this, nobody works on ${name}. ${droppedAt}`);
   }
 }
+/** Who can start on a new bug or an idea once it is accepted, where the rest is said already. */
+export const entryStarts = (
+  p: Project,
+  item: Item,
+  under: string | undefined,
+  standard: ReviewSetting | undefined,
+  now: Date,
+) => whoStarts(p, answered(p, item, { outcome: "accept", under }), standard, now);
 /**
  * How the owner says no to what an agent suggests, and who can see that. `reasons` is whether they
  * can say why right there.

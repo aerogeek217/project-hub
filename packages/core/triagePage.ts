@@ -5,7 +5,7 @@ import type { Image } from "../contracts/requests";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { alike } from "./alike";
 import { landed } from "./blockers";
-import { forNextUp, nextUpLimit } from "./focus";
+import { forNextUp } from "./focus";
 import { picturesOn, pictureWords } from "./images";
 import { itemKeys } from "./keys";
 import { agentName, listed, quoted } from "./requests";
@@ -47,8 +47,8 @@ import { workspace } from "./work";
  */
 
 const day = 86_400_000;
-/** More entries than this from one project are one row in the Inbox, and "See all" on its page. */
-export const entriesShown = 3;
+/** More entries than this from one project are one row in the Inbox, which opens them all. */
+const entriesShown = 3;
 /** How much of a title stands in for a key, for something that has none. */
 export const titleShown = 60;
 /** The longest title an item takes, where all of it is told. */
@@ -75,7 +75,7 @@ export type EntryRow = {
 };
 /** Who passed an entry on to the owner, and the reason that agent gave. */
 export type Passed = { by: string; why: string };
-/** A requirement an agent proposes, or proposes to change. It is read and answered on the project's page. */
+/** A requirement an agent proposes, or proposes to change. It is read and answered in the Inbox. */
 export type ProposalRow = {
   kind: "proposal";
   id: string;
@@ -240,12 +240,6 @@ export function waitedLong(rows: readonly TriageRow[], now: number): EntryRow[] 
     })
     .sort((a, b) => a.since.localeCompare(b.since));
 }
-/** The quiet line for those. Undefined when there are none. */
-export const waitedWords = (rows: readonly EntryRow[]) =>
-  rows.length
-    ? `${entriesWords(rows)} ${rows.length === 1 ? "has" : "have"} been waiting for your coordinator for over a day.`
-    : undefined;
-
 /** What an item goes by in a sentence: its key, else its title in quotation marks. */
 export const nameOf = (p: Project, id: string) => {
   const key = itemKeys(p).get(id);
@@ -918,32 +912,30 @@ function ofAll(n: number, of: number) {
   if (n < of) return `${n} of ${of} ${n === 1 ? "is" : "are"}`;
   return n === 1 ? "It's" : `${n === 2 ? "Both" : `All ${n}`} are`;
 }
-/**
- * Whether Up next shows it for certain: it can stand there, and no more stand there than fit.
- * `item` is some work as it is, or as an answer would leave it.
- */
-export function inNextUp(p: Project, item: Item) {
-  const tasks = agentTasks(p);
-  const fits = (i: Item) => forNextUp(i) && !tasks.has(i.id);
-  const others = [...workspace(p).items.values()].filter((i) => i.id !== item.id && fits(i));
-  return fits(item) && others.length < nextUpLimit;
-}
+/** How the owner still gets to what was dropped, and to what is kept for later. */
+export const droppedAt = "You can still find it in Issues by its number.";
+export const keptAt = "You'll find it under Ideas in the big picture.";
+/** What became of one that was dropped. */
+export const droppedWords = (name: string) => `Dropped ${name}. ${droppedAt}`;
+/** Whether the backlog shows some work, as it is or as an answer would leave it. */
+export const inBacklog = (p: Project, item: Item) =>
+  forNextUp(item) && !agentTasks(p).has(item.id) && !waitsAbove(p, item, workspace(p).items);
 /** What an answer did, and where the entry is now. */
 function answeredText(p: Project, id: string, { outcome, into, under, kind }: TriageCall) {
   const name = nameOf(p, id);
   const item = workspace(p).items.get(id);
   if (outcome === "back")
     return item?.suggestion === "parked"
-      ? `${name} is an idea again. You'll find it under Ideas.`
+      ? `${name} is an idea again. ${keptAt}`
       : `${name} is waiting for you again.`;
   if (outcome === "merge" && into) return `Merged ${name} into ${nameOf(p, into)}.`;
-  if (outcome === "park") return `Kept ${name} for later. You'll find it under Ideas.`;
-  if (outcome === "drop") return `Dropped ${name}. You'll find it in All work.`;
+  if (outcome === "park") return `Kept ${name} for later. ${keptAt}`;
+  if (outcome === "drop") return droppedWords(name);
   if (kind === "Epic")
     return `Accepted. ${name} is an epic now${under ? `, under ${nameOf(p, under)}` : ""}.`;
   if (under) return `Accepted. ${name} is under ${nameOf(p, under)} now.`;
   if (item?.stage !== "To do") return `Accepted ${name}.`;
-  return `Accepted. ${name} is ${inNextUp(p, item) ? "in Up next" : "planned now"}.`;
+  return `Accepted. ${name} is ${inBacklog(p, item) ? "in the backlog" : "planned now"}.`;
 }
 function stuckAfter(
   p: Project,
@@ -1351,7 +1343,7 @@ const did = {
 } as const;
 /** What an item outside the plan is called in a list. Undefined for planned work. */
 export function awayWords({ suggestion, into }: Item) {
-  if (suggestion === "open") return "New";
+  if (suggestion === "open") return "Not sorted yet";
   if (suggestion === "parked") return "Kept for later";
   if (suggestion !== "dismissed") return undefined;
   if (into) return into.type === "item" ? "Merged" : "Now a requirement";

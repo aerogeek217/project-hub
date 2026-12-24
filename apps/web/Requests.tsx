@@ -73,9 +73,11 @@ import { aboutOf, useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
 import { KeyText } from "./KeyText";
 import { BugPictures, FoldedPictures } from "./Pictures";
+import { useOpenPulls } from "./Pulls";
 import { Named, Parts, Said } from "./Said";
 import { age, ago } from "./time";
 import { NextStep } from "./WhatNext";
+import { WhereToGet } from "./WhereToGet";
 
 /**
  * The owner's request pages (ADR 0044, B60): a question to answer, delivered
@@ -140,7 +142,7 @@ export function PlanText({ text }: { text: string }) {
   );
 }
 
-/** Where to get a build, as text to copy. Hub never opens or runs it, and never links it. */
+/** Text to select or to copy with a button. It is never a link. */
 export function CopyText({ text, label }: { text: string; label: string }) {
   const [said, say] = useState("");
   return (
@@ -391,11 +393,15 @@ export function Reported({
  * then its pull requests (`pulls`, B67). Then the rest, folded.
  */
 export function CheckBody({
+  project,
+  request,
   text,
   who,
   pictures,
   pulls,
 }: {
+  project: Project;
+  request: Request;
   text: CheckText;
   who: string;
   pictures?: ReactNode;
@@ -431,7 +437,7 @@ export function CheckBody({
       )}
       {text.build && (
         <Section title="Where to get it">
-          <CopyText text={text.build} label="where to get it" />
+          <WhereToGet project={project} request={request} text={text.build} />
         </Section>
       )}
       {pictures}
@@ -769,7 +775,10 @@ export function VerifyAnswer({
   const { titles, unfit } = followUpsIn(draft);
   const bug = cleaned(draft.bug ?? "") || bugTitle(draft.wrong ?? "");
   const closes = bugs.open.filter((b) => !left.has(b.id));
-  const next = (isSpot(r) ? spotNext : checkNext)(project, item.id, closes);
+  const pulls = useOpenPulls(project, [item.id]);
+  const next = isSpot(r)
+    ? spotNext(project, item.id, closes)
+    : checkNext(project, item.id, closes, pulls);
   // On hold, or with news to read first, they can't approve it, so what that would do waits too.
   const says = !item.hold && !news && `${id}-next`;
   const cancel = (
@@ -920,6 +929,7 @@ export function WaitAnswer({
   const wrong = useOpened(back);
   const key = itemKeys(project).get(item.id) ?? "this issue";
   const note = cleaned(draft.wrong ?? "");
+  const pulls = useOpenPulls(project, [item.id]);
   // As in the owner's own check.
   const says = !item.hold && !news && `${id}-next`;
   if (under) return <InBar>{saving}</InBar>;
@@ -948,7 +958,7 @@ export function WaitAnswer({
         </p>
       )}
       <NewsLine news={news} id={id} />
-      {says && !back && <NextStep next={checkNext(project, item.id)} id={says} />}
+      {says && !back && <NextStep next={checkNext(project, item.id, [], pulls)} id={says} />}
       {back ? (
         <>
           <label className="req-field">
