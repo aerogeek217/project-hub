@@ -6,6 +6,7 @@ import {
   bar,
   kinds,
   moreAbout,
+  notSorted,
   openRow,
   pane,
   row,
@@ -15,7 +16,8 @@ import {
   worthALook,
 } from "./fixtures/inbox";
 import type { InboxHub } from "./fixtures/inbox-hub";
-import { entry, expectNeedYou, fold, goTo, issue, topBar, view } from "./fixtures/nav";
+import { entry, expectNeedYou, fold, goTo, issue, openProject, topBar, view } from "./fixtures/nav";
+import { drawing } from "./fixtures/pictures";
 
 /* The Inbox (B126, W22): one list of all that waits for the owner, beside what is open. A stubbed
    desktop answers by the rules every write follows, on made-up projects. */
@@ -74,6 +76,12 @@ async function open(
           ...Object.fromEntries(
             names.map((name) => [name, (cmd: unknown) => desk[`desk_${name}`]?.(cmd)]),
           ),
+          // A picture's bytes come as a list, since only plain values reach the page from here.
+          images: async (cmd: unknown) => {
+            const read = (await desk.desk_images?.(cmd)) as { picture?: { bytes: number[] } };
+            const bytes = Uint8Array.from(read?.picture?.bytes ?? []);
+            return read?.picture ? { ...read, picture: { ...read.picture, bytes } } : read;
+          },
           planning: async () => [],
           preferences: async () => prefs,
           checkLocations: async () => ({}),
@@ -126,17 +134,12 @@ const soon = { timeout: 15_000 };
 /** Each kind: a part of its row, its word, its title, and what only its pane says. */
 const each: [string, string, string, string][] = [
   ["Fixer wants to install", "Allow", "Fixer wants to install the test tools", "Command: npm ci"],
-  ["Plan for", "Check", "Plan for the second key layer", "The knob turns blue."],
+  ["Plan for", "Check", "the second key layer", "The knob turns blue."],
   ["Which filter", "Decide", "Which filter should the synth start with?", "Right for bass."],
   ["Sweep agent", "Session", "Sweep agent", "Run: npm test"],
-  ["from-the-train.txt", "New", "Note: from-the-train.txt", "<b>Check</b> the numbers."],
+  ["from-the-train.txt", "New", "from-the-train.txt", "<b>Check</b> the numbers."],
   ["Volume jumps", "New", "Volume jumps", "Turning the knob quickly skips from 20 to 80."],
-  [
-    "Shelves open",
-    "Decide",
-    "New requirement: Shelves open from chat",
-    "One click opens the shelf.",
-  ],
+  ["Shelves open", "Decide", "Shelves open from chat", "One click opens the shelf."],
   ["Speed control", "Check", "Speed control", "You can now slow time down and stop it."],
   ["Cut the legs", "Handoff", "Cut the legs", "Needs a saw"],
   ["The case colour", "Message", "The case colour", "Is dark green fine?"],
@@ -168,6 +171,245 @@ test("every kind has a row with its word, and opens beside the list with its ans
   await shot(page, "every");
 });
 
+/** What more there can be: a whole requirement, pictures, suggestions and a change to a requirement. */
+function more(hub: InboxHub) {
+  const { orbit, shelf, pad } = hub;
+  orbit.three();
+  const knob = orbit.issue("Round the knob");
+  const images = (["before", "after"] as const).map((side, i) => ({
+    folder: "OS",
+    name: `OS-9-1-${side}.png`,
+    digest: `${i + 1}`.padStart(64, "0"),
+    side,
+    pair: "The knob",
+  }));
+  const changed = "The knob has a round edge, so it no longer cuts your thumb.";
+  orbit.deliver(knob, -100, { verify: { changed, test: "Turn the knob." }, images });
+  Object.assign(hub.desktop, {
+    images: (cmd: { image: number }) => {
+      const [width, height] = [960, 600];
+      const { digest } = images[cmd.image] ?? {};
+      const bytes = [...drawing(width, height, cmd.image ? 0xf4 : 0xc8)];
+      const picture = { bytes, type: "png", width, height, digest, changed: false, kept: "no" };
+      return { type: "read", picture };
+    },
+  });
+  const wobbles = shelf.bug("The top shelf wobbles", "It moves when you put a book on it.", {
+    minutes: -230,
+  });
+  const note = "The new brackets hold it already.";
+  shelf.decide(wobbles, { outcome: "drop", leave: true, note }, -220, "Coordinator");
+  const mine = pad.mine("Keys stick in the cold", "Below ten degrees the corner key stays down.");
+  const layer = pad.p.history.find(({ work }) => work && "item" in work)?.work;
+  const into = layer && "item" in layer ? layer.item.id : "";
+  pad.decide(mine, { outcome: "merge", leave: true, into, note: "The same key." }, -20);
+}
+
+/** Each kind: its row, the line above its title, and what its main button does. */
+const told: [string, string, string, string | RegExp][] = [
+  [
+    "Fixer wants to install",
+    "Allow",
+    "Fixer wants to do something that needs your permission.",
+    "If you allow it, Hub asks you again in a separate window. Nothing runs before that.",
+  ],
+  [
+    "Plan for",
+    "Check",
+    "A plan from Builder to approve. Nothing is built yet.",
+    "If you approve, Builder can start on MP-1. You check the result before it's done.",
+  ],
+  [
+    "Which filter",
+    "Decide",
+    "A question from Builder.",
+    "Builder gets your answer, and Hub keeps it in Docs.",
+  ],
+  [
+    "Sweep agent",
+    "Session",
+    "A session in Claude Code is waiting for you.",
+    "Answer in Claude Code, in VS Code. Once it continues, you won't see it here any more.",
+  ],
+  [
+    "from-the-train.txt",
+    "New",
+    "A note someone left for you. Hub doesn't know who wrote it.",
+    "If you accept it, Hub makes a new issue from this note.",
+  ],
+  [
+    "Volume jumps",
+    "New",
+    "A new bug from Builder, not planned yet.",
+    /^If you accept this, MP-2 goes to Up next\. An agent has to send you a plan/,
+  ],
+  [
+    "The top shelf wobbles",
+    "New",
+    "A new bug from Builder, not planned yet.",
+    "If you drop this, nobody works on MS-2. You'll find it in All work.",
+  ],
+  [
+    "Keys stick",
+    "New",
+    "A new bug you reported, not planned yet.",
+    "If you merge this, MP-3 becomes part of MP-1. Whoever works on MP-1 sees it too.",
+  ],
+  [
+    "Shelves open",
+    "Decide",
+    "The wording of a new requirement, from Builder. Nobody works on it yet.",
+    "If you accept it, MS-R1 counts as agreed. Nobody starts before there's an issue for it.",
+  ],
+  [
+    "Speed control",
+    "Check",
+    "Finished work from Builder to check.",
+    "If you approve, OS-5 is done.",
+  ],
+  [
+    "Round the knob",
+    "Check",
+    "Finished work from Builder to check, with 2 pictures.",
+    "If you approve, OS-9 is done.",
+  ],
+  [
+    "Stay in tune",
+    "Check",
+    "A finished requirement to check, with 3 issues from Builder and Third.",
+    "If you approve, OS-R1 is met and these 3 issues are done.",
+  ],
+  [
+    "Cut the legs",
+    "Handoff",
+    "Work Builder handed to Sam.",
+    "MS-1 leaves the Inbox once somebody works on it or changes it.",
+  ],
+  [
+    "The case colour",
+    "Message",
+    "A question from Builder in Messages.",
+    "Builder gets your reply. A reply doesn't approve any work.",
+  ],
+  [
+    "Look at Modular",
+    "Decide",
+    "A reminder you set for January 5.",
+    "Modular Shelving stays in the Inbox until you set another date.",
+  ],
+];
+
+/** What the owner can look at, but doesn't have to. */
+const aside: [string, string, string | RegExp][] = [
+  [
+    "Tint the case",
+    "Already closed by Coordinator. You can look, but you don't have to.",
+    "PS-3 stays closed, whether you approve it or do nothing.",
+  ],
+  [
+    "Tune the filter",
+    "Finished work from Builder. You can look, but you don't have to.",
+    "If you approve, PS-4 is done.",
+  ],
+  [
+    "A second filter",
+    "An idea from Builder, not planned yet.",
+    /^If you accept this, PS-2 goes to Up next\. /,
+  ],
+];
+
+for (const size of [
+  { width: 1280, height: 740 },
+  { width: 360, height: 740 },
+])
+  test(`every kind says what it is and what the answer does, all in sight at ${size.width} by ${size.height} (W26)`, async ({
+    page,
+  }) => {
+    await open(page, { size, before: more });
+    for (const [part, word, is, next] of told) {
+      const one = row(page, part).filter({ hasText: word }).first();
+      await one.click();
+      await expect.soft(pane(page).locator(".what-it-is")).toHaveText(is);
+      await expect.soft(bar(page).locator(".next-step")).toHaveText(next);
+      // The title and the button say it too, to whoever only hears them.
+      await expect.soft(title(page)).toHaveAccessibleDescription(is);
+      if (!["Handoff", "Session", "Message"].includes(word) && !part.startsWith("Look"))
+        await expect
+          .soft(bar(page).getByRole("button", { description: next }).first())
+          .toBeVisible();
+      for (const says of [pane(page).locator(".what-it-is"), title(page), bar(page)])
+        await expect.soft(says, part).toBeInViewport({ ratio: 1 });
+      expect.soft(await fits(page), part).toEqual([]);
+      await expect(pane(page).getByText("Reading…")).toHaveCount(0);
+      await shot(page, `next-${part.replace(/\W+/g, "-").toLowerCase()}-${size.width}`);
+      if (size.width < 700) await press(page, "Back to the list");
+    }
+    await shot(page, `next-list-${size.width}`);
+    // What is only worth a look says so, and nothing in it stands out as if it had to be answered.
+    await worthALook(page);
+    await notSorted(page);
+    for (const [part, is, next] of aside) {
+      await row(page, part).first().click();
+      await expect.soft(pane(page).locator(".what-it-is")).toHaveText(is);
+      await expect.soft(bar(page).locator(".next-step")).toHaveText(next);
+      await expect.soft(pane(page).locator(".primary"), part).toHaveCount(0);
+      expect.soft(await fits(page), part).toEqual([]);
+      await shot(page, `next-${part.replace(/\W+/g, "-").toLowerCase()}-${size.width}`);
+      if (size.width < 700) await press(page, "Back to the list");
+    }
+  });
+
+test("the issue's panel, the project's page and Agents say it in the same words (W26)", async ({
+  page,
+}) => {
+  await open(page, { size: { width: 1280, height: 740 }, before: more });
+  for (const [part, key, is] of [
+    ["Plan for", "MP-1", "A plan from Builder to approve. Nothing is built yet."],
+    ["Which filter", "PS-1", "A question from Builder."],
+    ["Round the knob", "OS-9", "Finished work from Builder to check, with 2 pictures."],
+    ["The top shelf wobbles", "MS-2", "A new bug from Builder, not planned yet."],
+  ] as const) {
+    await openRow(page, part);
+    await pane(page).getByRole("button", { name: key, exact: true }).click();
+    await expect(issue(page).locator(".what-it-is")).toHaveText(is);
+    await expect(issue(page).locator("h2").first()).toHaveAccessibleDescription(is);
+    await shot(page, `panel-${key}`);
+    await issue(page).getByRole("button", { name: "Close", exact: true }).click();
+  }
+  await openRow(page, "Cut the legs");
+  await pane(page).getByRole("button", { name: "MS-1", exact: true }).click();
+  await expect(issue(page).locator(".what-it-is")).toHaveText("Work Builder handed to Sam.");
+  await issue(page).getByRole("button", { name: "Close", exact: true }).click();
+
+  await openProject(page, "Macro Pad");
+  await view(page)
+    .getByRole("button", { name: /the second key layer/ })
+    .first()
+    .click();
+  await expect(view(page).locator(".work-request")).toHaveText(
+    "A plan from Builder to approve. Nothing is built yet. A second layer for the keys Read the plan",
+  );
+  await shot(page, "project-plan");
+  await openProject(page, "Modular Shelving");
+  const list = view(page).getByRole("list", { name: "New bugs and ideas" });
+  await expect(list.getByRole("button")).toHaveText([
+    "The top shelf wobbles",
+    "Drop",
+    "Answer differently",
+  ]);
+  await list.scrollIntoViewIfNeeded();
+  await shot(page, "project-suggested");
+  await goTo(page, "Agents");
+  for (const [name, is] of [
+    ["Fixer", "Fixer wants to do something that needs your permission."],
+    ["Builder", "A plan from Builder to approve. Nothing is built yet."],
+  ] as const) {
+    await view(page).locator(".ip-list .inbox-row", { hasText: name }).click();
+    await expect(pane(page).locator(".agents-facts")).toContainText(`Waiting for${is}`);
+  }
+  await shot(page, "agents");
+});
+
 test("what stops an agent comes first, and what is only worth a look is folded and not counted (W22)", async ({
   page,
 }) => {
@@ -192,7 +434,9 @@ test("what stops an agent comes first, and what is only worth a look is folded a
   await worthALook(page);
   await expect(row(page, "Tune the filter")).toBeVisible();
   await openRow(page, "Tint the case");
-  await expect(pane(page)).toContainText("If you do nothing, PS-3 stays closed.");
+  await expect(pane(page)).toContainText(
+    "PS-3 stays closed, whether you approve it or do nothing.",
+  );
   // An idea nobody has put to the owner yet is one quiet line (B129).
   const ideas = view(page).locator(".ip-rows > details").last();
   await expect(ideas.locator("summary")).toHaveText("1 idea is waiting for your coordinator");
@@ -273,7 +517,7 @@ test("an answer opens the next one, and Undo puts it back as it was (W22)", asyn
   await page.keyboard.type("Not now");
   await press(page, "Deny");
   await expect(did(page)).toContainText("You said no, and the agent knows.");
-  await expect(title(page)).toHaveText("Plan for the second key layer");
+  await expect(title(page)).toHaveText("the second key layer");
   await openRow(page, "Shelves open");
   await press(page, "Accept");
   await expect(did(page)).toContainText("accepted");
@@ -378,7 +622,7 @@ test("the keys move, reach the answer and the no, and never answer (W22)", async
   const hub = await open(page);
   await row(page, "Fixer wants").focus();
   await page.keyboard.press("j");
-  await expect(title(page)).toHaveText("Plan for the second key layer");
+  await expect(title(page)).toHaveText("the second key layer");
   await expect(row(page, "Plan for")).toBeFocused();
   await page.keyboard.press("a");
   await expect(bar(page).getByRole("button", { name: "Approve the plan" })).toBeFocused();
@@ -389,14 +633,14 @@ test("the keys move, reach the answer and the no, and never answer (W22)", async
   await page.keyboard.press("Escape");
   await expect(bar(page).getByRole("button", { name: "Deny…" })).toBeFocused();
   await page.keyboard.press("j");
-  await expect(title(page)).toHaveText("Plan for the second key layer");
+  await expect(title(page)).toHaveText("the second key layer");
   await page.keyboard.press("d");
   const no = pane(page).getByLabel("What should be different?");
   await expect(no).toBeFocused();
   // Where text goes, a letter is a letter.
   await page.keyboard.type("jade");
   await expect(no).toHaveValue("jade");
-  await expect(title(page)).toHaveText("Plan for the second key layer");
+  await expect(title(page)).toHaveText("the second key layer");
   await row(page, "Which filter").focus();
   await page.keyboard.press("Enter");
   await expect(title(page)).toBeFocused();

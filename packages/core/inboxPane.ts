@@ -12,9 +12,9 @@ export function stopWords({ opens, stops, who, look }: InboxRow): { text: string
     case "approve":
     case "decide":
       return { text: `${asks} can't go on until you answer.`, wait: true };
-    // It hasn't begun, so nothing of it stands still yet.
+    // What approving it does says already who starts then (B139).
     case "plan":
-      return { text: `${asks} can't start until you answer.`, wait: true };
+      return { text: "", wait: false };
     // Whoever sent it has gone on. What comes after it hasn't.
     // What an agent answers is no wait for the owner, so it says so without amber.
     default:

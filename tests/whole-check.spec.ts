@@ -147,7 +147,9 @@ test("the owner passes a requirement made of three pieces with one answer (B62)"
   await expect(rows(page)).toHaveCount(1);
   await expect(title(page)).toHaveText("Stay in tune for an hour");
   await expect(button(pane(page), "SY-R1")).toBeVisible();
-  await expect(pane(page)).toContainText("Synth, from Builder and Third");
+  await expect(pane(page)).toContainText(
+    "A finished requirement to check, with 3 issues from Builder and Third.",
+  );
   await expect(pane(page)).toContainText("It holds its pitch from a cold start");
   // Each criterion with what the agents say of it, as their word. Nothing is ticked for the owner.
   await expect(pane(page).locator(".whole-criteria > li")).toHaveText([
@@ -878,7 +880,7 @@ test("what the agents say against a Pass stands out, and is said above it (B62)"
   const doubt = pane(page).locator(".whole-doubt");
   await expect(doubt).toHaveText("Builder says criterion 2 isn't met.");
   await expect(button(pane(page), "Approve")).toHaveAccessibleDescription(
-    "Builder says criterion 2 isn't met.",
+    "Builder says criterion 2 isn't met. If you approve, SY-R2 is met and SY-5 is done.",
   );
   // By its weight and in words, since color alone says nothing to some.
   const says = (text: string) => pane(page).locator(".whole-reports small", { hasText: text });
@@ -1099,7 +1101,7 @@ test("requirements that share work are checked together, each by itself (B62)", 
   d.send(shield, "Third", -20);
   await open(page, d);
   await openRow(page, "Stay in tune and 1 more");
-  await expect(title(page)).toHaveText("2 requirements you can check together");
+  await expect(title(page)).toHaveText("Stay in tune and 1 more");
   for (const key of ["SY-R1", "H33"]) await expect(button(pane(page), key)).toBeVisible();
   await expect(pane(page).getByRole("region", { name: "SY-R1 Stay in tune" })).toBeVisible();
   // What the same work counts toward and this doesn't ask about is said.
@@ -1134,7 +1136,7 @@ test("what one check has no room for is said, and has its own way (B62)", async 
   );
   await expect(button(pane(page), "Approve")).toBeEnabled();
   await rows(page).last().click();
-  await expect(title(page)).toHaveText("4 requirements you can check together");
+  await expect(title(page)).toHaveText("Promise 1 and 3 more");
   await expect(pane(page)).toContainText(
     "Also part of SY-R6. One check covers up to 4 requirements, so check SY-R6 on its page after this.",
   );

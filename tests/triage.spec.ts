@@ -177,7 +177,7 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
   ]);
   await rows(page).first().click();
   await expect(title(page)).toHaveText("Hum at 50 Hz");
-  await expect(pane(page)).toContainText(/SY-2.*Synth, from Builder/s);
+  await expect(pane(page)).toContainText("A new bug from Builder, not planned yet.");
   await expect(pane(page)).toContainText("It hums when the lamp is on.");
   await shot(page, "pane");
 
@@ -238,31 +238,133 @@ test("one press does what an agent advised, unless it says something else by the
   d.decide(hum, { outcome: "merge", into: power, note: same }, -30, "Scout");
   d.decide(buzz, { outcome: "drop", note: "The lamp does it." }, -30, "Scout");
   await open(page, d);
-  await expect(pane(page)).toContainText("Scout would merge this into SY-1.");
+  await expect(pane(page)).toContainText("Scout suggests merging this into SY-1.");
   await expect(pane(page)).toContainText(same);
-  await button(pane(page), "Yes, do that").click();
+  await button(pane(page), "Merge into SY-1").click();
   await expect(after(page)).toContainText("Merged SY-2 into SY-1.");
   expect(d.sent).toEqual([{ type: "triage", id: hum, outcome: "merge", into: power }]);
 
   // Another agent says otherwise while the owner reads what the first one said.
-  await expect(pane(page)).toContainText("Scout would drop this.");
+  await expect(pane(page)).toContainText("Scout suggests dropping this.");
   await meanwhile(page, () =>
     d.decide(buzz, { outcome: "accept", note: "I hear it as well." }, 1, "Tester"),
   );
-  await expect(pane(page)).toContainText("Scout would drop this.");
+  await expect(pane(page)).toContainText("Scout suggests dropping this.");
   await expect(pane(page)).toContainText("This has changed since you opened it.");
   // It keeps what the owner read, so a second press isn't an answer to something else.
   for (const _ of [1, 2]) {
-    await button(pane(page), "Yes, do that").click();
+    await button(pane(page), "Drop").click();
     await expect(refused(page)).toContainText(changed);
-    await expect(pane(page)).toContainText("Scout would drop this.");
+    await expect(pane(page)).toContainText("Scout suggests dropping this.");
     await expect(pane(page)).not.toContainText("Tester");
   }
   expect(d.sent).toHaveLength(1);
   await button(pane(page), "Read it again").click();
-  await expect(pane(page)).toContainText("Tester would accept this.");
-  await button(pane(page), "Yes, do that").click();
+  await expect(pane(page)).toContainText("Tester suggests accepting this.");
+  await button(pane(page), "Accept").click();
   await expect(after(page)).toContainText("Accepted. SY-3 is in Up next.");
+});
+
+test("what an agent suggests is one of the answers, and another one is how to say no (W26, B139)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const hum = d.bug("Hum at 50 Hz", "It hums when the lamp is on.", { minutes: -90 });
+  d.decide(hum, { outcome: "drop", note: "The new lamp ended it." }, -30, "Scout");
+  await open(page, d);
+  await rows(page).first().focus();
+  await expect(pane(page).locator(".entry-advice")).toHaveText(
+    "Scout suggests dropping this.The new lamp ended it.",
+  );
+  // It has its real name and stands first, and none of the others is missing.
+  await expect(pane(page).locator(".entry-answers").getByRole("button")).toHaveText([
+    "Drop",
+    "Accept",
+    "Merge…",
+    "Keep for later",
+  ]);
+  const next = pane(page).locator(".next-step");
+  const dropped = "If you drop this, nobody works on SY-1. You'll find it in All work.";
+  await expect(next).toHaveText(dropped);
+  await expect(button(pane(page), "Drop")).toHaveAccessibleDescription(
+    `Scout suggests this ${dropped}`,
+  );
+  await expect(pane(page).locator(".entry-why")).toHaveText(
+    "Not what you want? Choose another answer. Scout and Builder can see what you chose, and why if you add a reason. Add a reason",
+  );
+  // The keys lead to the one that is suggested, and to the first that isn't. They answer nothing.
+  await page.keyboard.press("a");
+  await expect(button(pane(page), "Drop")).toBeFocused();
+  await page.keyboard.press("d");
+  await expect(button(pane(page), "Accept")).toBeFocused();
+  // Choosing where it goes, the sentence is about that.
+  await button(pane(page), "Merge…").click();
+  await expect(next).toHaveText(
+    "If you merge this, SY-1 becomes part of the issue you choose here.",
+  );
+  await button(pane(page), "Merge…").click();
+  await expect(next).toHaveText(dropped);
+  expect(d.sent).toEqual([]);
+
+  await button(pane(page), "Add a reason").click();
+  await expect(pane(page).getByLabel("Why? (optional)")).toBeFocused();
+  await page.keyboard.type("It still hums at night.");
+  await shot(page, "suggested");
+  await button(pane(page), "Accept").click();
+  await expect(after(page)).toContainText("Accepted. SY-1 is in Up next.");
+  const note = "It still hums at night.";
+  expect(d.sent).toEqual([{ type: "triage", id: hum, outcome: "accept", note }]);
+});
+
+test("on the project's page and in the panel a suggestion has its name and a way to say no (W26, B139)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const power = d.issue("Quiet the supply");
+  const hum = d.bug("Hum at 50 Hz", "It hums when the lamp is on.", { minutes: -90 });
+  const merge = { outcome: "merge", into: power, note: "The same hum." } as const;
+  d.decide(hum, merge, -30, "Scout");
+  await open(page, d);
+  await openProject(page);
+  const row = onProject(page).getByRole("list", { name: "New bugs and ideas" });
+  await expect(row).toContainText("Scout suggests merging this into SY-1.");
+  const press = button(row, "Merge into SY-1: Hum at 50 Hz");
+  await expect(press).toHaveText("Merge into SY-1");
+  // A press that began before another agent said otherwise answers nothing.
+  await press.hover();
+  await page.mouse.down();
+  await meanwhile(page, () => d.decide(hum, { outcome: "drop", note: "It is gone." }, 1, "Tester"));
+  await expect(button(row, "Drop: Hum at 50 Hz")).toBeVisible();
+  await page.mouse.up();
+  await expect(button(row, "Drop: Hum at 50 Hz")).toBeVisible();
+  expect(d.sent).toEqual([]);
+  // The other button opens it, where every answer is.
+  await button(row, "Answer Hum at 50 Hz differently").click();
+  await expect(title(page)).toHaveText("Hum at 50 Hz");
+  await expect(button(pane(page), "Accept")).toBeVisible();
+
+  await pane(page).getByRole("button", { name: "SY-2", exact: true }).click();
+  const what = issue(page).getByRole("region", { name: "What would you like to do with this?" });
+  await expect(issue(page).locator(".what-it-is")).toHaveText(
+    "A new bug from Builder, not planned yet.",
+  );
+  await expect(what).toContainText("Tester suggests dropping this.");
+  await expect(what).toContainText(
+    "Not what you want? Choose another answer. Tester and Builder can see what you chose.",
+  );
+  // The one that is suggested isn't there a second time.
+  await expect(button(what, "Drop")).toHaveCount(1);
+  await shot(page, "suggested-panel");
+  await button(what, "Drop").hover();
+  await page.mouse.down();
+  await meanwhile(page, () =>
+    d.decide(hum, { outcome: "accept", note: "I hear it." }, 2, "Tester"),
+  );
+  await expect(what).toContainText("Tester suggests accepting this.");
+  await page.mouse.up();
+  expect(d.sent).toEqual([]);
+  await button(what, "Accept").click();
+  await expect.poll(() => d.item(hum).suggestion).toBe("accepted");
 });
 
 test("who passed it on and why stays in view, whatever is said after that (B129)", async ({
@@ -284,7 +386,7 @@ test("who passed it on and why stays in view, whatever is said after that (B129)
   await button(pane(page), "Show it as it is now").click();
   await expect(pane(page).locator(".entry-advice")).toHaveText([
     `Coordinator left this to you.${reason}`,
-    /^Builder would accept this\.Everybody wants this/,
+    /^Builder suggests accepting this\.Everybody wants this/,
   ]);
   await expect(pane(page).getByText("Coordinator left this to you.")).toHaveCount(1);
   await shot(page, "passed-on");
@@ -357,7 +459,7 @@ test("a second Enter never answers a report that wasn't read (B64)", async ({ pa
   // The next has another button, and the one after that has none that fits: it is on the title each time.
   for (const [press, next] of [
     ["Accept Hum", "Hiss"],
-    ["Yes, do that with Hiss", "Pop"],
+    ["Accept: Hiss", "Pop"],
   ] as const) {
     await button(list, press).focus();
     await page.keyboard.press("Enter");
@@ -517,7 +619,7 @@ test("everything fits and can be pressed on a narrow page (B64)", async ({ page 
   await rows(page).first().click();
   await expect(title(page)).toBeInViewport();
   await fits(page, 360);
-  for (const name of ["Accept", "Merge…", "Keep for later", "Drop", "Yes, do that"]) {
+  for (const name of ["Accept", "Merge…", "Keep for later", "Drop", "Merge into SY-1"]) {
     const box = await button(pane(page), name).boundingBox();
     expect(box?.height).toBeGreaterThanOrEqual(40);
   }
@@ -554,13 +656,13 @@ test("a project page has the first three, and the Inbox has them all (B64)", asy
   await openProject(page);
   const list = onProject(page).getByRole("list", { name: "New bugs and ideas" });
   await expect(list.getByRole("listitem")).toHaveText([
-    /Hum 5.*reported by Builder.*Scout would drop this/s,
+    /Hum 5.*reported by Builder.*Scout suggests dropping this/s,
     /Hum 1.*Take 1/s,
     /Hum 2.*Take 2/s,
   ]);
   await expect(onProject(page).locator(".review-count")).toHaveText("5 to decide");
   await shot(page, "project");
-  await button(onProject(page), "Yes, do that with Hum 5").click();
+  await button(onProject(page), "Drop: Hum 5").click();
   await expect(onProject(page).getByRole("status")).toHaveText(
     "Dropped SY-6. You'll find it in All work.",
   );
@@ -711,7 +813,9 @@ test("an item's panel says where it stands, and brings it back (B64)", async ({ 
   await expect(idea).toContainText("Next year");
   await button(idea, "Put back").click();
   await expect(ticket("A strap")).toContainText("New");
-  await expect(idea).toContainText("From Scout");
+  await expect(issue(page).locator(".what-it-is")).toHaveText(
+    "An idea from Scout, not planned yet.",
+  );
   await expect(idea).toContainText("Nobody has sorted this yet. You can also decide yourself.");
   await button(idea, "Open in the Inbox").click();
   await expect(title(page)).toHaveText(/A strap/);
@@ -738,7 +842,7 @@ test("a proposed requirement is read and answered on the Inbox like the rest (B6
     /Decide.*New requirement: Play without a hum.*Synth/s,
     /New.*Hum at 50 Hz/s,
   ]);
-  await expect(title(page)).toHaveText("New requirement: Play without a hum");
+  await expect(title(page)).toHaveText("Play without a hum");
   await expect(pane(page)).toContainText("Three reports are about it.");
   await button(pane(page), "Accept").click();
   // What came of it is said in the same place as for the reports, and the next one opens.
@@ -812,14 +916,14 @@ test("a few can be ticked by key, and what was advised is done for each (B64)", 
   // A key ticks and never answers.
   expect(d.sent).toEqual([]);
   await expect(many(page).getByRole("button")).toHaveText([
-    "Do what's advised (1)",
+    "Do what's suggested (1)",
     "Keep for later (2)",
     "Drop (2)",
   ]);
-  await button(many(page), "Do what's advised (1)").click();
-  await expect(after(page).getByRole("status")).toHaveText("It's done as agents advised.");
+  await button(many(page), "Do what's suggested (1)").click();
+  await expect(after(page).getByRole("status")).toHaveText("It's done as agents suggested.");
   expect(d.sent).toEqual([{ type: "triage", id: hum, outcome: "merge", into: power }]);
-  // What an agent would accept is still there to be read, and still ticked.
+  // What an agent suggests accepting is still there to be read, and still ticked.
   await expect(tick(page, "Pop at night")).toBeChecked();
   await tick(page, "Hiss at night").check();
   await expect(many(page)).toContainText(
@@ -861,7 +965,7 @@ test("what was ticked and changed since isn't answered until it is ticked again 
   await expect(tick(page, "Hum at night")).not.toBeChecked();
   await expect(tick(page, "Pop at night")).toBeChecked();
   await expect(many(page).getByRole("button")).toHaveText([
-    "Do what's advised (1)",
+    "Do what's suggested (1)",
     "Keep for later (1)",
     "Drop (1)",
   ]);
@@ -870,9 +974,9 @@ test("what was ticked and changed since isn't answered until it is ticked again 
   await expect(rows(page).filter({ hasText: again })).toHaveText([/Hum at night/]);
   // The page hasn't seen this one yet, and says so once it has tried.
   d.decide(pop, { outcome: "drop", note: "It is the lamp" }, 2, "Rival");
-  await button(many(page), "Do what's advised (2)").click();
+  await button(many(page), "Do what's suggested (2)").click();
   await expect(after(page).getByRole("status")).toHaveText(
-    "1 of 2 is done as agents advised. SY-3 has changed since you looked, so it's still waiting for you.",
+    "1 of 2 is done as agents suggested. SY-3 has changed since you looked, so it's still waiting for you.",
   );
   await expect(tick(page, "Pop at night")).not.toBeChecked();
   expect([hum, hiss, pop].map((id) => d.item(id).suggestion)).toEqual([
@@ -1176,12 +1280,12 @@ test("ticked reports fit a narrow page (B64)", async ({ page }) => {
   await many(page).getByRole("checkbox", { name: "Select all" }).check();
   await fits(page, 360);
   const buttons = many(page).getByRole("button");
-  await expect(buttons).toHaveText(["Do what's advised (1)", "Keep for later (7)", "Drop (7)"]);
+  await expect(buttons).toHaveText(["Do what's suggested (1)", "Keep for later (7)", "Drop (7)"]);
   for (const one of await buttons.all())
     expect((await one.boundingBox())?.height).toBeGreaterThanOrEqual(40);
   await shot(page, "many-narrow");
   await tick(page, "Hiss").uncheck();
-  await expect(buttons).toHaveText(["Do what's advised (1)", "Keep for later (6)", "Drop (6)"]);
+  await expect(buttons).toHaveText(["Do what's suggested (1)", "Keep for later (6)", "Drop (6)"]);
 });
 
 for (const width of [1280, 360])

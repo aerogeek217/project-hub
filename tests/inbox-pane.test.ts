@@ -14,7 +14,8 @@ describe("what the end of the answer bar says (B126, W22)", () => {
     expect(stopWords(row("approve", true, null)).text).toBe(
       "An agent can't go on until you answer.",
     );
-    expect(stopWords(row("plan", true)).text).toBe("Builder can't start until you answer.");
+    // What approving a plan does says it already (B139).
+    expect(stopWords(row("plan", true)).text).toBe("");
     expect(stopWords(row("session", true)).text).toBe("This session can't go on until you answer.");
     for (const pane of ["verify", "review", "entry", "handoff"] as const)
       expect(stopWords(row(pane, true)).text).toBe("Other work is waiting for this.");

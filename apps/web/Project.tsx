@@ -5,7 +5,6 @@ import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, historical } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
-import { sentBy } from "../../packages/core/checks";
 import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { awaitingDecision, holdWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
@@ -38,6 +37,7 @@ import { facts, rollUp, rollupWords, tasksOf } from "../../packages/core/rollup"
 import { openWork } from "../../packages/core/shell";
 import { issueStandard } from "../../packages/core/standard";
 import type { EntryRow, TriageRow } from "../../packages/core/triagePage";
+import { requestIs } from "../../packages/core/whatNext";
 import { blockedBy, workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { Artwork } from "./Artwork";
@@ -85,6 +85,7 @@ import { TriageSection } from "./Triage";
 import { agoFrom } from "./time";
 import { useFocus } from "./useFocus";
 import { LeftLine } from "./Waiting";
+import { Line } from "./WhatNext";
 import { Workspace } from "./Workspace";
 
 type ProjectPageState = Extract<Page, { kind: "project" }>;
@@ -1026,16 +1027,13 @@ function WorkDetail({
       )}
       {asked.map((r) => (
         <p className="work-request" key={r.id}>
-          {r.kind === "decide" ? (
+          <Line is={requestIs(project, r)} />{" "}
+          {r.kind === "decide" && (
             <>
-              <bdi>{r.by.agent ?? "An agent"}</bdi>{" "}
-              {isPlan(r) ? "wants to start on this:" : "asks:"}{" "}
               <q>
                 <bdi>{r.raise.decide?.question}</bdi>
               </q>{" "}
             </>
-          ) : (
-            `${sentBy(project, r) ?? "An agent"} sent this for you to check. `
           )}
           <button
             type="button"

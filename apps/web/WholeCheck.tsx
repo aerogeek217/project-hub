@@ -13,7 +13,9 @@ import { goneWords } from "../../packages/core/drafts";
 import { itemKeys } from "../../packages/core/keys";
 import { listed, type Request } from "../../packages/core/requests";
 import { type RequirementView, requirementKey } from "../../packages/core/requirements";
+import { wholeNext } from "../../packages/core/whatNext";
 import {
+  closesWith,
   criterionId,
   failing,
   failTitle,
@@ -73,6 +75,7 @@ import {
 } from "./Requests";
 import { Parts, Said } from "./Said";
 import { useNow } from "./useNow";
+import { NextStep, whatId } from "./WhatNext";
 
 /** Work done earlier that a check names before "and 4 more". */
 const doneShown = 6;
@@ -272,8 +275,9 @@ export function WholeCheck({
   const gone = goneWords(project, { cleared, went }, !!(draft.wrong || draft.followUps));
   /** What a button that does nothing now is stopped by, and what speaks against a Pass. */
   const why = (stopped: boolean, pass = false) =>
-    [stopped && `${id}-moved`, pass && doubt && `${id}-doubt`].filter(Boolean).join(" ") ||
-    undefined;
+    [stopped && `${id}-moved`, pass && doubt && `${id}-doubt`, pass && !stopped && `${id}-next`]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   const single = alone.length > 0 && (
     <div className="actions">
@@ -355,12 +359,9 @@ export function WholeCheck({
       above={
         <>
           {page && (
-            <h2 tabIndex={-1}>
-              {first && requirements.length === 1 ? (
-                <bdi>{first.record.title}</bdi>
-              ) : (
-                `${requirements.length} requirements you can check together`
-              )}
+            <h2 tabIndex={-1} aria-describedby={whatId}>
+              <bdi>{first?.record.title}</bdi>
+              {requirements.length > 1 && ` and ${requirements.length - 1} more`}
             </h2>
           )}
           {(since.length > 0 || gone.length > 0) && (
@@ -536,6 +537,12 @@ export function WholeCheck({
                   )
                 )}
               </div>
+            )}
+            {!fails && !stop && (
+              <NextStep
+                next={wholeNext(project, current, closesWith(project, current, draft))}
+                id={`${id}-next`}
+              />
             )}
             <div className="actions">
               {fails ? (

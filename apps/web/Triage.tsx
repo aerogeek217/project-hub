@@ -2,6 +2,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -30,6 +31,7 @@ import {
   backEntry,
   backLeaves,
   backWords,
+  callWords,
   canGoBack,
   changedWords,
   type DecidedRow,
@@ -63,6 +65,7 @@ import {
   waitsForWords,
   waitsWords,
 } from "../../packages/core/triagePage";
+import { entryNext, otherAnswer } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
 import { InBar, More } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
@@ -72,8 +75,10 @@ import { firstClick } from "./press";
 import { OwnText, onePress, PlainText, Section, saving, useOpened } from "./Requests";
 import { spot, useFocusKept, useHere } from "./Requirements";
 import { Named, Parts, Said } from "./Said";
+import { Config } from "./Settings";
 import { age, ago } from "./time";
 import { LateLine } from "./Waiting";
+import { Line, NextStep, whatId } from "./WhatNext";
 import type { Send } from "./WorkForm";
 
 /**
@@ -229,7 +234,7 @@ const readNow = (p: Project, item: Item): ReadEntry => ({
   withAdvice: readOfEntry(p, item.id, true),
 });
 
-/** One entry: what it says, what an agent would do with it, and the owner's answer. */
+/** One entry: what it says, what an agent suggests, and the owner's answer. */
 export function EntryPane({
   project,
   row,
@@ -266,7 +271,8 @@ export function EntryPane({
   const [refused, refuse] = useState<Extract<EntryAnswered, { ok: false }>>();
   const heading = useRef<HTMLHeadingElement>(null);
   const { item, also, advice, passed } = read;
-  const { origin, mine, who } = row;
+  const { mine, who } = row;
+  const { review } = useContext(Config);
   const changed = readOfEntry(project, item.id, true) !== read.withAdvice;
   const near = alikeRows(project, item, new Date(now));
   const stuck = stuckWords(project, item);
@@ -289,6 +295,14 @@ export function EntryPane({
     heading.current?.focus();
   }
   const { call } = advice ?? {};
+  const ready: TriageCall = call ?? { outcome: "accept" };
+  const next = entryNext(
+    project,
+    item,
+    merging ? { outcome: "merge" } : ready,
+    review,
+    new Date(now),
+  );
   const requirement = (
     <button
       type="button"
@@ -300,7 +314,23 @@ export function EntryPane({
       Make it a requirement…
     </button>
   );
-  /** The answers, with why one would be stopped. */
+  const no = call && advice && otherAnswer(advice.by, mine ? undefined : who);
+  const plain = (outcome: "accept" | "park" | "drop", refuses = false) =>
+    // What an agent suggests stands first. With an epic to go under, a plain Accept is another answer.
+    (call?.outcome !== outcome || call.under) && (
+      <button
+        type="button"
+        // What isn't theirs yet asks nothing of them, so nothing there stands out.
+        className={call || outcome !== "accept" || !waitsForOwner(row) ? "soft" : "primary"}
+        data-answer={(!call && outcome === "accept") || undefined}
+        data-refuse={refuses ? "focus" : undefined}
+        aria-describedby={!call && outcome === "accept" ? `${id}-next` : undefined}
+        onClick={firstClick(() => void give({ outcome }))}
+      >
+        {callWords(project, { outcome })}
+      </button>
+    );
+  /** The answers, with what the one that stands ready does and why one would be stopped. */
   const rest = (
     <>
       {[...(own ? [own] : []), ...stuck].map((words) => (
@@ -321,15 +351,44 @@ export function EntryPane({
           )}
         </p>
       )}
+      {saying && (
+        <label className="req-field">
+          Why? (optional)
+          <textarea
+            ref={field}
+            rows={2}
+            value={typed?.text ?? ""}
+            maxLength={4000}
+            aria-describedby={`${id}-why`}
+            onChange={(e) => write(e.target.value, read)}
+          />
+        </label>
+      )}
+      {saying && !no && !mine && (
+        <p className="hint" id={`${id}-why`}>
+          <Named text={`${who ?? "Whoever reported it"} will read this.`} name={who} />
+        </p>
+      )}
+      <NextStep next={next} id={`${id}-next`} />
       <div className="actions entry-answers">
-        <button
-          type="button"
-          className={call ? "soft" : "primary"}
-          data-answer
-          onClick={firstClick(() => void give({ outcome: "accept" }))}
-        >
-          Accept
-        </button>
+        {call && advice && (
+          <span className="entry-suggested">
+            <button
+              type="button"
+              className="primary"
+              data-answer
+              aria-describedby={`${id}-by ${id}-next`}
+              onClick={firstClick(() => void give(call, true))}
+            >
+              <Said text={callWords(project, call)} />
+            </button>
+            <em id={`${id}-by`}>
+              <bdi>{advice.by}</bdi> suggests this
+            </em>
+          </span>
+        )}
+        {/* No is another answer than the one suggested, and else it is Drop. */}
+        {plain("accept", call?.outcome === "drop")}
         <button
           type="button"
           className="soft"
@@ -338,21 +397,8 @@ export function EntryPane({
         >
           Merge…
         </button>
-        <button
-          type="button"
-          className="soft"
-          onClick={firstClick(() => void give({ outcome: "park" }))}
-        >
-          Keep for later
-        </button>
-        <button
-          type="button"
-          className="soft"
-          data-refuse="focus"
-          onClick={firstClick(() => void give({ outcome: "drop" }))}
-        >
-          Drop
-        </button>
+        {plain("park")}
+        {plain("drop", true)}
       </div>
       {merging && (
         <MergeBox
@@ -363,13 +409,27 @@ export function EntryPane({
           close={() => setMerging(false)}
         />
       )}
+      {(no || !saying) && (
+        <p className="entry-why" id={`${id}-why`}>
+          {no && <Line is={no} />}{" "}
+          {!saying && (
+            <button
+              type="button"
+              className="text-link entry-reason"
+              ref={opener}
+              onClick={onePress(() => say(true))}
+            >
+              Add a reason
+            </button>
+          )}
+        </p>
+      )}
       <More>{requirement}</More>
     </>
   );
   return (
     <div className="req entry">
-      <h2 tabIndex={-1} ref={heading}>
-        {origin === "idea" && "Idea: "}
+      <h2 tabIndex={-1} ref={heading} aria-describedby={whatId}>
         <bdi>{item.title}</bdi>
       </h2>
       {/* Once an answer was refused for it, that is said beside the buttons instead. */}
@@ -410,17 +470,6 @@ export function EntryPane({
           </p>
           {advice.note && <PlainText text={advice.note} />}
           {advice.gone && <p className="hint">{advice.gone}</p>}
-          {call && !under && (
-            <div className="actions">
-              <button
-                type="button"
-                className="primary"
-                onClick={firstClick(() => void give(call, true))}
-              >
-                Yes, do that
-              </button>
-            </div>
-          )}
         </div>
       )}
       {item.description &&
@@ -453,7 +502,8 @@ export function EntryPane({
                   {one.key && <span className="key">{one.key}</span>} <bdi>{one.title}</bdi>
                   <small>{alikeWords[one.state]}</small>
                 </span>
-                {one.merges && !under && (
+                {/* The one an agent suggests stands with the answers. */}
+                {one.merges && !under && one.id !== call?.into && (
                   <button
                     type="button"
                     className="text-link"
@@ -477,35 +527,6 @@ export function EntryPane({
             ),
         )}
       </More>
-      {!under && !saying && (
-        <button
-          type="button"
-          className="text-link entry-reason"
-          ref={opener}
-          onClick={onePress(() => say(true))}
-        >
-          Add a reason
-        </button>
-      )}
-      {!under && saying && (
-        <div className="req-form">
-          <label className="req-field">
-            Why? (optional)
-            <textarea
-              ref={field}
-              value={typed?.text ?? ""}
-              maxLength={4000}
-              aria-describedby={mine ? undefined : `${id}-why`}
-              onChange={(e) => write(e.target.value, read)}
-            />
-          </label>
-          {!mine && (
-            <p className="hint" id={`${id}-why`}>
-              <Named text={`${who ?? "Whoever reported it"} will read this.`} name={who} />
-            </p>
-          )}
-        </div>
-      )}
       <InBar>{under ? saving : <div className="req-form">{rest}</div>}</InBar>
     </div>
   );
@@ -958,7 +979,7 @@ export function TriageSection({
     </section>
   );
 }
-/** One of the few on the project's page: what it is, and the two answers or what an agent would do. */
+/** One of the few on the project's page: what it is, and two answers, or the one an agent suggests with the way to the others. */
 function Entry({
   row,
   now,
@@ -1022,14 +1043,26 @@ function Entry({
       ) : (
         <span className="decide">
           {call ? (
-            <button
-              type="button"
-              className="soft"
-              aria-label={`Yes, do that with ${title}`}
-              onClick={firstClick(() => give(call, true))}
-            >
-              Yes, do that
-            </button>
+            <>
+              {/* Another one when any of what was read changes, so no press goes from one to the next. */}
+              <button
+                key={readOfEntry(project, item.id, true)}
+                type="button"
+                className="soft"
+                aria-label={`${callWords(project, call)}: ${title}`}
+                onClick={firstClick(() => give(call, true))}
+              >
+                <Said text={callWords(project, call)} />
+              </button>
+              <button
+                type="button"
+                className="text-link"
+                aria-label={`Answer ${title} differently`}
+                onClick={open}
+              >
+                Answer differently
+              </button>
+            </>
           ) : (
             <>
               <button

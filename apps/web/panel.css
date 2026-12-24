@@ -17,6 +17,7 @@ body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);s
 .issue-panel .panel-body{display:flex;flex-direction:column;gap:16px;min-width:0;margin:0;padding:18px 22px 28px;border:0;font-size:14px}
 .panel-body>*{margin:0}
 .panel-body h2{margin:0;font-size:20px;line-height:1.3;letter-spacing:-.3px;outline:none}
+.panel-body>.what-it-is+h2{margin-top:-12px}
 .panel-body h3{margin:0;font-size:14px;letter-spacing:0}
 .panel-body section{padding:0}
 .panel-body form{padding:0}

@@ -3,12 +3,15 @@ import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from
 import type { Project } from "../../packages/contracts";
 import type { WorkInput } from "../../packages/contracts/work";
 import { refusalText } from "../../packages/core/control";
+import { leftWaiting } from "../../packages/core/coordinatorPage";
+import { inboxRows } from "../../packages/core/inboxPage";
 import { itemKeys } from "../../packages/core/keys";
 import type { NeedRow } from "../../packages/core/now";
 import { drawnAsIdea } from "../../packages/core/picture";
 import { agentMark } from "../../packages/core/project";
 import { waitsInTriage } from "../../packages/core/tiers";
 import { triageRows } from "../../packages/core/triagePage";
+import { waitsOn } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { load, openedAt, submitWork } from "./catalog";
@@ -22,9 +25,12 @@ import { Config, Mark } from "./Settings";
 import type { Navigation, Page, Shown } from "./Shell";
 import { ProjectDot } from "./TopBar";
 import { useNow } from "./useNow";
-import { Connected } from "./Waiting";
+import { Checked, Connected } from "./Waiting";
+import { WhatItIs } from "./WhatNext";
 import { WorkForm } from "./WorkForm";
 
+/** The line above the title of the issue, which that is described by. */
+const panelId = "what-waits";
 /** Below this the panel covers the page, which then takes no focus. */
 const narrow = "(max-width: 899px)";
 /** The page. Where the open panel covers it, nothing in it takes the focus. */
@@ -252,6 +258,7 @@ function Content({
   const prefs = useContext(Config);
   const answers = useAnswerDesk();
   const there = useContext(Connected);
+  const coordinator = useContext(Checked);
   const now = useNow();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -270,6 +277,15 @@ function Content({
         : undefined,
     [project, item, prefs.review, there],
   );
+  // What waits on it, in the words of the Inbox (B139).
+  const is = useMemo(() => {
+    if (!project || !item) return undefined;
+    const projects = [project];
+    const standard = prefs.review;
+    const left = leftWaiting(projects, { standard, coordinator, now });
+    const triage = entry ? [entry] : [];
+    return waitsOn(inboxRows({ projects, triage, left, standard, now }), item.id);
+  }, [project, item, entry, prefs.review, coordinator, now]);
   // A field that saves is off for a moment, and a button can be gone after it: the focus stays here.
   useEffect(() => {
     const from = had.current;
@@ -406,7 +422,8 @@ function Content({
           />
         ) : (
           <FoldsOf.Provider value={`${p.id}:${item.id}`}>
-            <h2 tabIndex={-1}>
+            {is && <WhatItIs is={is} id={panelId} />}
+            <h2 tabIndex={-1} aria-describedby={is && panelId}>
               <bdi>{item.title}</bdi>
             </h2>
             <IssueView

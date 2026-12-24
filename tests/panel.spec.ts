@@ -530,7 +530,8 @@ test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)"
   await ready(page);
   await find(page, "ra-2");
   const idea = issue(page).getByRole("region", { name: "What would you like to do with this?" });
-  await expect(idea).toContainText(/From App, (just now|\d+ (s|sec|min)).*/);
+  await expect(issue(page).locator(".what-it-is")).toHaveText("An idea from App, not planned yet.");
+  await expect(idea).toContainText(/Added (just now|\d+ (s|sec|min)).*/);
   await expect(issue(page)).toContainText("This is waiting for your coordinator.");
   await expect(idea).toContainText("An issue in an epic");
   await expect(idea.getByLabel("Epic", { exact: true }).locator("option:checked")).toHaveText(

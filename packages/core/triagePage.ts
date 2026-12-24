@@ -286,25 +286,34 @@ export function waitsWords(
     : { words: `${by} left this to you.`, by };
 }
 
-/** What an agent would do, as the pane shows it. */
+/** What an agent suggests, as the pane shows it. */
 export type Advised = {
   by: string;
   words: string;
-  /** What it would do with an entry it left to the owner, for where that it did so is told already. */
+  /** What it suggests for an entry it left to the owner, for where that it did so is told already. */
   would?: string;
   note?: string;
-  /** What "Do that" sends. None when it said nothing it would do, or that can't be done any more. */
+  /** The answer it suggests. None when it named none, or when that can't be given any more. */
   call?: TriageCall;
   /** Why it can't be done any more. */
   gone?: string;
 };
-const would = (p: Project, { outcome, into, under }: Advice, what: string) =>
+const doing = (p: Project, { outcome, into, under }: Advice, what: string) =>
   ({
-    accept: `accept ${what}${under ? ` and put it under ${nameOf(p, under)}` : ""}`,
-    merge: `merge ${what}${into ? ` into ${nameOf(p, into.id)}` : ""}`,
-    park: `keep ${what} for later`,
-    drop: `drop ${what}`,
+    accept: `accepting ${what}${under ? ` and putting it under ${nameOf(p, under)}` : ""}`,
+    merge: `merging ${what}${into ? ` into ${nameOf(p, into.id)}` : ""}`,
+    park: `keeping ${what} for later`,
+    drop: `dropping ${what}`,
     back: "",
+  })[outcome ?? "back"];
+/** What the button for an answer says, wherever the answer is suggested (B139). */
+export const callWords = (p: Project, { outcome, into, under }: TriageCall) =>
+  ({
+    accept: `Accept${under ? ` under ${nameOf(p, under)}` : ""}`,
+    merge: into ? `Merge into ${nameOf(p, into)}` : "Merge",
+    park: "Keep for later",
+    drop: "Drop",
+    back: "Put back",
   })[outcome ?? "back"];
 /** The newest advice on an entry, in the owner's words. */
 export function advised(p: Project, item: Item): Advised | undefined {
@@ -312,17 +321,17 @@ export function advised(p: Project, item: Item): Advised | undefined {
   if (!advice) return undefined;
   const { outcome, into, under, note, left, gone } = advice;
   const by = advice.by.agent ?? "An agent";
-  const it = would(p, advice, "it");
+  const it = doing(p, advice, "it");
   const words = !left
-    ? `${by} would ${would(p, advice, "this")}.`
-    : `${by} left this to you${it ? `, but would ${it}` : ""}.`;
+    ? `${by} suggests ${doing(p, advice, "this")}.`
+    : `${by} left this to you${it ? ` and suggests ${it}` : ""}.`;
   // Core says why for whoever asks. Its first sentence is what the owner needs of it.
   const why = gone && `That can't be done any more. ${gone.split(/(?<=\.) /)[0]}`;
   const does = outcome && outcome !== "back" && !why;
   return {
     by,
     words,
-    ...(left && it ? { would: `${by} would ${it}.` } : {}),
+    ...(left && it ? { would: `${by} suggests ${it}.` } : {}),
     ...(note ? { note } : {}),
     ...(why ? { gone: why } : {}),
     ...(does
@@ -675,7 +684,8 @@ export function bugPictures(p: Project, id: string): BugPictures | undefined {
 
 /**
  * What of an entry the owner answers: its text, what is in it and that it waits. An answer goes
- * only for that. `advice` is for "Do that" and for a tick, which answer what an agent said as well.
+ * only for that. `advice` is for the answer an agent suggests and for a tick, which go by what
+ * that agent said as well.
  */
 export function readOfEntry(p: Project, id: string, advice = false) {
   const { items } = workspace(p);
@@ -908,11 +918,15 @@ function ofAll(n: number, of: number) {
   if (n < of) return `${n} of ${of} ${n === 1 ? "is" : "are"}`;
   return n === 1 ? "It's" : `${n === 2 ? "Both" : `All ${n}`} are`;
 }
-/** Whether Up next shows it for certain: it can stand there, and no more stand there than fit. */
-function inNextUp(p: Project, item: Item) {
+/**
+ * Whether Up next shows it for certain: it can stand there, and no more stand there than fit.
+ * `item` is some work as it is, or as an answer would leave it.
+ */
+export function inNextUp(p: Project, item: Item) {
   const tasks = agentTasks(p);
-  const all = [...workspace(p).items.values()].filter((i) => forNextUp(i) && !tasks.has(i.id));
-  return all.length <= nextUpLimit && all.includes(item);
+  const fits = (i: Item) => forNextUp(i) && !tasks.has(i.id);
+  const others = [...workspace(p).items.values()].filter((i) => i.id !== item.id && fits(i));
+  return fits(item) && others.length < nextUpLimit;
 }
 /** What an answer did, and where the entry is now. */
 function answeredText(p: Project, id: string, { outcome, into, under, kind }: TriageCall) {
@@ -1263,7 +1277,7 @@ export function manyCalls(
   });
 }
 export const manyWords = {
-  advised: { button: "Do what's advised", done: "done as agents advised" },
+  advised: { button: "Do what's suggested", done: "done as agents suggested" },
   park: { button: "Keep for later", done: "kept for later" },
   drop: { button: "Drop", done: "dropped" },
 } as const satisfies Record<Many, { button: string; done: string }>;
