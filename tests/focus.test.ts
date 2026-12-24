@@ -18,6 +18,7 @@ import {
 import { triageRows } from "../packages/core/triagePage";
 import { applyWork, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { goesBy } from "./fixtures/levels";
 
 const now = new Date(2026, 2, 14, 12);
 const rank = (id: string) => ["High", "Normal", "Low"].indexOf(id);
@@ -264,7 +265,7 @@ test("an agent issue through an existing write grant waits in triage, then count
     if (!current) throw Error("missing project");
     const f = focus(current, rank, now);
     expect(f.areas.map((a) => a.id)).toEqual([otherArea]);
-    const waits = triageRows([current], { standard: undefined, there: undefined });
+    const waits = triageRows([current], { standard: goesBy(), there: undefined });
     expect(waits.map((row) => row.title)).toEqual(["Check limits"]);
     expect(f.nextUp).toEqual([]);
     // Once the owner accepts it, it is planned work in Next up.

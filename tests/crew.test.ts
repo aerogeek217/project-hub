@@ -22,7 +22,7 @@ import { inboxCount, inboxRows } from "../packages/core/inboxPage";
 import { decides } from "../packages/core/triage";
 import { triageRows } from "../packages/core/triagePage";
 import { applyWork, workspace } from "../packages/core/work";
-import { noDefault } from "./fixtures/levels";
+import { goesBy, noDefault } from "./fixtures/levels";
 import { another, fixture, issue } from "./fixtures/requirements";
 
 /*
@@ -704,14 +704,14 @@ test("neither a model nor a coordinator changes a right, a count or a check", ()
     const p = d.state.p;
     // The page and the agents read it beside everything else, and nothing else takes it.
     const rows = see(d, { told });
-    const triage = triageRows([p], { standard: undefined, there: another });
+    const triage = triageRows([p], { standard: goesBy(), there: another });
     const { items } = workspace(p);
     const entry = items.get(idea);
     return {
       states: rows.map((r) => [r.name, r.state, keys(r.works), r.next?.key]),
       count: inboxCount(inboxRows({ projects: [p], now: at, triage })),
-      feed: feedNow(p, undefined, another).map((e) => JSON.stringify(e)),
-      decides: entry && decides(p, entry, items, undefined, another),
+      feed: feedNow(p, goesBy(), another).map((e) => JSON.stringify(e)),
+      decides: entry && decides(p, entry, items, goesBy(), another),
       project: JSON.stringify(p),
     };
   };

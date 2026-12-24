@@ -52,7 +52,7 @@ export function leftWaiting(
     const { items } = workspace(project);
     for (const item of items.values()) {
       const request = item.stage === "Review" && openOn(project, item).find(forCoordinator);
-      const level = request && levelFor(project, item, items, standard);
+      const level = request && levelFor(project, item, items, { review: standard, now });
       if (!request || !level) continue;
       const theirs =
         level !== "delegated" || ownersToClose(project, item) || !!leftToOwner(project, item);

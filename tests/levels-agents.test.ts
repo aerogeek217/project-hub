@@ -16,6 +16,7 @@ import { triageSays } from "../packages/core/triageSays";
 import { savedSays } from "../packages/core/triageTools";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
+import { goesBy } from "./fixtures/levels";
 import { asBuilder, asCoordinator, bench, catalog, issue, refusal } from "./fixtures/requirements";
 import { descriptions } from "./fixtures/toolTexts";
 
@@ -240,7 +241,7 @@ test("once a review with a concern is sent back, the next one decides who closes
       expect([says(id), says(bug)]).toEqual([offer, agentWords.bug]);
       // So does the item's own line on the owner's screen, which asks the same question.
       const line = (on: string) =>
-        itemLine(c.get(), c.item(on), workspace(c.get()).items, undefined);
+        itemLine(c.get(), c.item(on), workspace(c.get()).items, goesBy());
       expect(line(id)).not.toMatch(/^Only you/);
       expect(line(bug)).toBe("This closes once an agent says it's fixed.");
       // The same for the bug, whose clean review closes it at once.

@@ -22,6 +22,7 @@ import { triageSays } from "../packages/core/triageSays";
 import { filedSays, savedSays } from "../packages/core/triageTools";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
+import { goesBy } from "./fixtures/levels";
 import {
   type As,
   another,
@@ -56,13 +57,13 @@ function hub(level: Level) {
       full: true,
     });
   const waits = (id: string, there: There | undefined) =>
-    decides(b.state.p, b.item(id), workspace(b.state.p).items, undefined, there);
+    decides(b.state.p, b.item(id), workspace(b.state.p).items, goesBy(), there);
   const counted = (there: There | undefined) =>
     inboxCount(
       inboxRows({
         projects: [b.state.p],
         now: now.getTime(),
-        triage: triageRows([b.state.p], { standard: undefined, there }),
+        triage: triageRows([b.state.p], { standard: goesBy(), there }),
       }).filter((r) => r.opens.pane === "entry"),
     );
   return { ...b, file, tell, waits, counted };
@@ -96,7 +97,7 @@ test("an entry waits for a coordinator only while one is there that could sort i
       const got = (ids: string[]) => ids.map((id) => h.waits(id, there));
       expect([got(both), got(bare)], where).toEqual([known, unknown]);
       // The feed goes by the same.
-      const feed = feedNow(h.state.p, undefined, there).filter((e) => e.state === "waiting");
+      const feed = feedNow(h.state.p, goesBy(), there).filter((e) => e.state === "waiting");
       expect(
         [...both, ...bare].map((id) => feed.find((e) => e.about === id)?.to),
         where,
@@ -142,7 +143,7 @@ async function app(level: Level) {
     );
   const idea = (title: string, session?: string) =>
     write("idea", { title, note: "It would be handy" }, session);
-  const entries = () => triageRows([c.get()], { standard: undefined, there: open.there() });
+  const entries = () => triageRows([c.get()], { standard: goesBy(), there: open.there() });
   const row = async (one: string, session: string) =>
     ((await call("queue", {}, session)).items as { id: string; triage?: object }[]).find(
       (r) => r.id === one,
@@ -452,7 +453,7 @@ test("the quiet line says how many have waited for more than a day", () => {
       i < first ? { ...e, at: new Date(now.getTime() - days * day).toISOString() } : e,
     );
     const p = { ...h.state.p, id: crypto.randomUUID(), history };
-    const triage = triageRows([p], { standard: undefined, there });
+    const triage = triageRows([p], { standard: goesBy(), there });
     const { groups } = inboxView(inboxRows({ projects: [p], now: now.getTime(), triage }));
     return groups.find((g) => g.id === "unsorted")?.says;
   };

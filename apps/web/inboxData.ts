@@ -23,6 +23,7 @@ import { triageRows, waitedLong } from "../../packages/core/triagePage";
 import { localDay } from "../../packages/core/work";
 import { discussed, loadDiscussionsWaiting } from "./catalog";
 import type { HarnessView } from "./Harness";
+import { useStandard } from "./useNow";
 
 const pollMs = 2000;
 
@@ -148,7 +149,11 @@ export function useNowData({
     [harness.state, harness.links, harness.now],
   );
   // All of it, also what a coordinator decides on, which is in none of the needs (B64).
-  const triage = useMemo(() => triageRows(list, { standard, there }), [list, standard, there]);
+  const goesBy = useStandard(list, standard, now);
+  const triage = useMemo(
+    () => triageRows(list, { standard: goesBy, there }),
+    [list, goesBy, there],
+  );
   const needs = useMemo(
     () =>
       needsYou({

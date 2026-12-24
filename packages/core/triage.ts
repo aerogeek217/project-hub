@@ -1,8 +1,8 @@
 import type { Project } from "../contracts";
-import type { Item, ReviewLevel, ReviewSetting, WorkCommand, WorkEvent } from "../contracts/work";
+import type { Item, ReviewLevel, WorkCommand, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
 import { itemKeys } from "./keys";
-import { levelOf, levelWords, partDelegated, stricter } from "./levels";
+import { levelOf, levelWords, partDelegated, type Standard, stricter } from "./levels";
 import { helperNameWrong, quoted, type Who } from "./requests";
 import { agentTasks, takenIn, waitsInTriage } from "./tiers";
 import {
@@ -56,7 +56,7 @@ export function decides(
   p: Project,
   item: Item,
   items: Items,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   there: There | undefined,
 ): WaitsFor | undefined {
   if (!waitsInTriage(item)) return undefined;
@@ -362,7 +362,7 @@ export function agentTriage(
   call: TriageCall,
   asker: Asker,
   items: Items,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ): Verdict {
   if ((call.kind ?? call.lane) !== undefined) return forbidden(triageWords.ownersKind);
   const wrong = callWrong(call);
@@ -441,7 +441,7 @@ export function leftWhy(
   item: Item,
   call: TriageCall,
   items: Items,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ) {
   const level = (i: Item) => levelOf(p, i, items, standard).level;
   const here = level(item);

@@ -1,10 +1,10 @@
 import type { Project } from "../contracts";
-import type { Item, ReviewSetting, TriageOutcome, WorkEvent } from "../contracts/work";
+import type { Item, TriageOutcome, WorkEvent } from "../contracts/work";
 import { type Alike, alike } from "./alike";
 import { imagesNamed, picturesOn } from "./images";
 import { author, brief } from "./index";
 import { itemKeys } from "./keys";
-import { levelOf, partDelegated } from "./levels";
+import { anyStandard, levelOf, partDelegated, type Standard } from "./levels";
 import { setAside } from "./tiers";
 import {
   type Answer,
@@ -55,7 +55,7 @@ export const filedSays = {
 export function filed(
   p: Project,
   id: string,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   there: There | undefined,
 ): {
   suggestion: "open";
@@ -83,7 +83,7 @@ export function filed(
 export function outcomeOf(p: Project, item: Item, answer: Answer) {
   const { outcome, under, by, at, revision, note, doneBy } = answer;
   // It may have become a requirement, which `standingOf` names as well.
-  const into = item.into && standingOf(p, item, workspace(p).items, undefined, undefined)?.into;
+  const into = item.into && standingOf(p, item, workspace(p).items, anyStandard, undefined)?.into;
   return {
     outcome: did[outcome],
     ...(into ? { into } : {}),
@@ -215,7 +215,7 @@ export const savedSays = {
 export function triageReply(
   p: Project,
   reader: TriageReader,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
 ):
   | { settled: true; outcome?: TriageOutcome; into?: string; under?: string; says?: string }
   | { advice: true; left?: true; says: string }

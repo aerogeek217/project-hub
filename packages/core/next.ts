@@ -82,7 +82,7 @@ export function barsOn(
   const reserved = reservedBy(item, items, sharing(p, now));
   if (reserved.length)
     bars.push({ reason: "reserved", by: named([...new Set(reserved.map((r) => r.id))]) });
-  if (claimWaits(p, item, items, standard)) bars.push({ reason: "plan" });
+  if (claimWaits(p, item, items, { review: standard, now })) bars.push({ reason: "plan" });
   return bars;
 }
 

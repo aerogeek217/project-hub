@@ -1007,7 +1007,10 @@ function App() {
           projects={projects}
           entries={entries ?? []}
           // The demo has no agents, and never hears who is there.
-          places={{ standard: prefs.review, there: demo ? [] : activity.there }}
+          places={{
+            standard: { review: prefs.review, now: tick },
+            there: demo ? [] : activity.there,
+          }}
           sendsFor={sendsFor}
           plan={plan}
           close={() => report(undefined)}

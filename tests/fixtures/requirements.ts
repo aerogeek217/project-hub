@@ -106,9 +106,16 @@ export function bench(key?: string) {
   /**
    * `standard` is the default for every project, which the owner may change at any time,
    * and `pick` the draw for the writes to come: whether a close may be a spot check (B63).
-   * `coordinator` is whether an agent with full access is connected.
+   * `coordinator` is whether an agent with full access is connected, `there` who with full access
+   * Hub has heard from, and `now` the clock.
    */
-  const state = { p: fixture(key), coordinator: false, ...noDefault };
+  const state = {
+    p: fixture(key),
+    coordinator: false,
+    there: undefined as There | undefined,
+    now,
+    ...noDefault,
+  };
   const act: Act = (action, as = owner, requestId = crypto.randomUUID()) => {
     const cmd = workCommand.parse({
       projectId: state.p.id,
@@ -116,9 +123,9 @@ export function bench(key?: string) {
       expectedRevision: state.p.revision,
       action,
     });
-    const { standard, pick, coordinator } = state;
-    const judged = { standard, pick, coordinator, full: !!as.full };
-    state.p = applyWork(state.p, cmd, as.client, now, as.agent, judged);
+    const { standard, pick, coordinator, there } = state;
+    const judged = { standard, pick, coordinator, there, full: !!as.full };
+    state.p = applyWork(state.p, cmd, as.client, state.now, as.agent, judged);
     return cmd.requestId;
   };
   const read = reads(() => state.p);

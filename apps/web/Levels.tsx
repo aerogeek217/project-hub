@@ -351,7 +351,8 @@ export function LevelSettings({
 }) {
   const own = ownSettings(projects);
   const coordinator = useContext(Checked);
-  const leaves = useMemo(() => defaultLine(projects, had, level), [projects, had, level]);
+  const [now] = useState(Date.now);
+  const leaves = useMemo(() => defaultLine(projects, had, level, now), [projects, had, level, now]);
   return (
     <div className="reading levels-body levels-settings">
       <h3>How much you check</h3>

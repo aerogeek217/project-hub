@@ -15,7 +15,7 @@ import {
 import type { LeftWaiting, LeftWhy } from "./coordinatorPage";
 import { forNextUp } from "./focus";
 import type { SessionRow } from "./harness";
-import { planWaits } from "./levels";
+import { planWaits, type Standard } from "./levels";
 import { amount, type NeedKind, type NeedsInput, sessionWork } from "./now";
 import { isPlan } from "./plans";
 import { facts } from "./rollup";
@@ -135,7 +135,7 @@ type Read = {
   triage: TriageRow[];
   open: string | undefined;
   now: number;
-  standard: ReviewSetting | undefined;
+  standard: Standard;
   /** Whether planned work can't start before the owner has answered on one of these items. */
   holdsUp: (p: Project, items: readonly string[]) => boolean;
 };
@@ -415,7 +415,8 @@ const looks = {
 
 /** Everything in the Inbox, in no order: `inboxView` sorts and filters it. */
 export function inboxRows(input: InboxInput): InboxRow[] {
-  const { projects, now, standard } = input;
+  const { projects, now } = input;
+  const standard = { review: input.standard, now };
   const needed = new Map<string, ReadonlySet<string>>();
   const read: Read = {
     projects,

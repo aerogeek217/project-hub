@@ -35,6 +35,7 @@ import {
   whatBecame,
 } from "../packages/core/triage";
 import { workspace } from "../packages/core/work";
+import { goesBy } from "./fixtures/levels";
 import {
   type As,
   asBuilder,
@@ -102,7 +103,7 @@ function desk(level?: Level) {
   const ask = (id: string, call: TriageCall, as: As = asCoordinator): Verdict => {
     const said = { note: "Looked at it", ...call };
     const asker = { agent: as.agent ?? "", client: as.client, full: full(as) };
-    return agentTriage(b.state.p, b.item(id), said, asker, items(), undefined);
+    return agentTriage(b.state.p, b.item(id), said, asker, items(), goesBy());
   };
   /**
    * What an agent's or the owner's call does, written. The write does what the rule says: it
@@ -136,7 +137,7 @@ function desk(level?: Level) {
     return verdict ?? { does: "settle" };
   };
   const waitsFor = (id: string, connected = true) =>
-    decides(b.state.p, b.item(id), items(), undefined, thereWhen(connected));
+    decides(b.state.p, b.item(id), items(), goesBy(), thereWhen(connected));
   const who = (as: As, level: Level, shared = level === "delegated") => ({
     agent: as.agent ?? "",
     client: as.client,

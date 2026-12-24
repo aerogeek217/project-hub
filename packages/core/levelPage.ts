@@ -11,7 +11,7 @@ import {
   levelsIn,
   levelWords,
   partDelegated,
-  sameSetting,
+  type Standard,
   stricter,
 } from "./levels";
 import { isPlan, takesPlans } from "./plans";
@@ -180,17 +180,26 @@ export function ownSettings(projects: readonly Project[]) {
 function asIf(p: Project, chosen: Chosen): Project {
   const last = p.history.at(-1);
   if (!last) return p;
-  const entry = (level: ReviewLevel, capability?: string) => ({
+  const entry = (work: {
+    level: ReviewLevel | null;
+    capability?: string;
+    coordinator?: string;
+  }) => ({
     ...last,
     actor: "Owner" as const,
-    work: { type: "level" as const, level, ...(capability ? { capability } : {}) },
+    work: { type: "level" as const, ...work },
   });
+  // Who coordinates, and the package of an open work session, stay as they are (B138).
+  const { coordinator } = levelsIn(p);
   return {
     ...p,
     id: `${p.id}:${JSON.stringify(chosen)}`,
     history: [
-      ...(chosen.own ? [entry(chosen.own)] : []),
-      ...Object.entries(chosen.areas).map(([area, level]) => entry(level, area)),
+      ...p.history.filter(({ work }) => work?.type === "session"),
+      ...(chosen.own || coordinator
+        ? [entry({ level: chosen.own, ...(coordinator ? { coordinator } : {}) })]
+        : []),
+      ...Object.entries(chosen.areas).map(([capability, level]) => entry({ level, capability })),
     ],
   };
 }
@@ -220,10 +229,11 @@ export function waitingLine(
   now: Date,
 ) {
   const then = asIf(p, next);
+  const goesBy = { review: standard, now: now.getTime() };
   const said = [
-    checksLine(p, next, standard, now),
-    leavingLine(leavingIn(p, standard, then, standard)),
-    ...plansLines(p, next, standard),
+    checksLine(p, next, goesBy),
+    leavingLine(leavingIn(p, goesBy, then, goesBy)),
+    ...plansLines(p, next, goesBy),
   ];
   return said.filter((line) => line !== undefined).join(" ") || undefined;
 }
@@ -232,12 +242,7 @@ export function waitingLine(
  * may still close it, by the project and the default as they will be once this is saved.
  */
 type Leaving = { closable: boolean };
-function leavingIn(
-  p: Project,
-  was: ReviewSetting | undefined,
-  then: Project,
-  standard: ReviewSetting | undefined,
-): Leaving[] {
+function leavingIn(p: Project, was: Standard, then: Project, standard: Standard): Leaving[] {
   const { items } = workspace(p);
   const shared = partDelegated(then, standard);
   return [...items.values()].flatMap((item) => {
@@ -270,11 +275,13 @@ export function defaultLine(
   projects: readonly Project[],
   was: ReviewSetting | undefined,
   level: ReviewLevel,
+  now: number,
 ) {
-  return leavingLine(projects.flatMap((p) => leavingIn(p, was, p, { level })));
+  const then = { review: { ...was, level }, now };
+  return leavingLine(projects.flatMap((p) => leavingIn(p, { review: was, now }, p, then)));
 }
 /** What a choice changes about plans (B63): what goes on without one, and who no longer waits for an answer. */
-function plansLines(p: Project, next: Chosen, standard: ReviewSetting | undefined) {
+function plansLines(p: Project, next: Chosen, standard: Standard) {
   const { items } = workspace(p);
   const agent = agentTasks(p);
   const then = asIf(p, next);
@@ -308,9 +315,9 @@ function plansLines(p: Project, next: Chosen, standard: ReviewSetting | undefine
  * it first. It never says more than agents could close, and gives a number only where that
  * is how many.
  */
-function checksLine(p: Project, next: Chosen, standard: ReviewSetting | undefined, now: Date) {
+function checksLine(p: Project, next: Chosen, standard: Standard) {
   const { items } = workspace(p);
-  const ids = ownerRows([p], now).flatMap((row) =>
+  const ids = ownerRows([p], new Date(standard.now)).flatMap((row) =>
     row.check
       ? row.check.requests.map((r) => r.on)
       : row.kind === "review" && row.item
@@ -402,12 +409,7 @@ export function closedLine(p: Project, now: number) {
  * Undefined where that tick says it already, and for anything but open work of the
  * owner's: an area, an idea or an agent's own step.
  */
-export function itemLine(
-  p: Project,
-  item: Item,
-  items: Map<string, Item>,
-  standard: ReviewSetting | undefined,
-) {
+export function itemLine(p: Project, item: Item, items: Map<string, Item>, standard: Standard) {
   if ((item.kind !== "Issue" && item.kind !== "Subtask") || !takenIn(item)) return undefined;
   if (item.stage === "Done" || item.ownerCheck || agentTasks(p).has(item.id)) return undefined;
   if (item.hold) return "Nobody can finish this while it's on hold.";
@@ -429,7 +431,7 @@ export function itemLine(
  */
 const withOwnerAt = (p: Project, item: Item, where: Parameters<typeof keptForOwner>[1]) =>
   keptForOwner(item, where) && !!leftToOwner(p, item);
-const staysTheirs = (p: Project, item: Item, level: ReviewLevel, standard?: ReviewSetting) =>
+const staysTheirs = (p: Project, item: Item, level: ReviewLevel, standard: Standard) =>
   withOwnerAt(p, item, { level, shared: partDelegated(p, standard) });
 /** Why, in the owner's words. */
 const withOwner = ({ reviewer }: Item) =>
@@ -462,7 +464,7 @@ export function waitLine(p: Project, item: Item, why: LeftWhy | undefined) {
 export function waitWords(
   p: Project,
   item: Item,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   why: LeftWhy | undefined,
   there?: boolean,
 ) {
@@ -482,7 +484,7 @@ export function waitWords(
   return `${who} You can also approve it or send it back yourself.`;
 }
 /** Why it is the owner's to check by now. */
-function yoursWords(p: Project, item: Item, standard: ReviewSetting | undefined) {
+function yoursWords(p: Project, item: Item, standard: Standard) {
   if (item.ownerCheck) return "You said you'd check this yourself.";
   // An idea that was put away can wait here too, and is as much theirs as the rest.
   const { hold: _hold, suggestion: _idea, ...plain } = item;
@@ -639,7 +641,7 @@ export type DefaultSaved =
   | { ok: false; text: string; stored?: Preferences };
 /**
  * Saves the default for every project without its own, and nothing else: it goes on top
- * of the definitions as they are stored now. `was` is the default the owner chose from,
+ * of the definitions as they are stored now, and who coordinates stays (B138). `was` is the default the owner chose from,
  * so one another window set is shown and never overwritten unseen.
  */
 export async function saveDefault(
@@ -662,9 +664,13 @@ export async function saveDefault(
   // Once more when other definitions moved between the read and the write.
   for (let again = true; ; again = false) {
     if (stored.review?.level === level) return { ok: true, stored };
-    if (!sameSetting(stored.review, was)) return elsewhere(stored);
+    // Who coordinates may have changed: it stays as it is there, so nothing of it is overwritten.
+    if (stored.review?.level !== was?.level) return elsewhere(stored);
     try {
-      return { ok: true, stored: await desk.write({ ...stored, review: { level } }) };
+      return {
+        ok: true,
+        stored: await desk.write({ ...stored, review: { ...stored.review, level } }),
+      };
     } catch {
       const now = await read();
       if (!now) return { ok: false, text: "Hub couldn't confirm that this was saved. Try again." };

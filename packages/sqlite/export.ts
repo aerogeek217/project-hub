@@ -82,9 +82,12 @@ function requestLines(p: Project) {
   });
   return [...asked, ...kept];
 }
-/** How much the owner checks here, where they set it: for the project and for its areas (B63). */
+/**
+ * How much the owner checks here, where they set it: for the project and for its areas (B63), and
+ * who alone may close work here (B138).
+ */
 function levelLines(p: Project) {
-  const { own, areas } = levelsIn(p);
+  const { own, areas, coordinator } = levelsIn(p);
   const { items } = workspace(p);
   const keys = itemKeys(p);
   const set = [
@@ -94,7 +97,10 @@ function levelLines(p: Project) {
         `${levelNames[level]} for ${keys.get(id) ?? id.slice(0, 8)} ${JSON.stringify(items.get(id)?.title ?? "")}`,
     ),
   ];
-  return set.length ? [`    review level · ${set.join(" · ")}`] : [];
+  return [
+    ...(set.length ? [`    review level · ${set.join(" · ")}`] : []),
+    ...(coordinator ? [`    coordinator · ${JSON.stringify(coordinator)}`] : []),
+  ];
 }
 const statusWords: Record<RequirementStatus, string> = {
   proposed: "proposed",

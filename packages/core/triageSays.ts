@@ -1,7 +1,7 @@
 import type { Project } from "../contracts";
-import type { Item, ReviewSetting } from "../contracts/work";
+import type { Item } from "../contracts/work";
 import { itemKeys } from "./keys";
-import { levelOf, partDelegated } from "./levels";
+import { levelOf, partDelegated, type Standard } from "./levels";
 import { requirementKey, requirements } from "./requirements";
 import { agentMade, takenIn, waitsInTriage } from "./tiers";
 import {
@@ -112,7 +112,7 @@ export function standingOf(
   p: Project,
   item: Item,
   items: Items,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   there: There | undefined,
 ): Standing | undefined {
   // Most of a project is planned, and `list` asks this of every item.
@@ -147,7 +147,7 @@ export function entryOf(
   p: Project,
   item: Item,
   items: Items,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   reader: TriageReader,
 ): Entry | undefined {
   const { agent, client, full } = reader;
@@ -215,7 +215,7 @@ export function saidAll(
   p: Project,
   item: Item,
   items: Items,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   reader: Pick<TriageReader, "agent" | "client">,
 ) {
   if (levelOf(p, item, items, standard).level !== "hands-on") return false;
@@ -237,7 +237,7 @@ export function triageFirst(
   p: Project,
   item: Item,
   items: Items,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   reader: TriageReader,
 ) {
   const entry = entryOf(p, item, items, standard, reader);

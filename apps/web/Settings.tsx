@@ -167,7 +167,7 @@ export function Settings({
         if (stored) setHad(stored.review);
         return say(done.text);
       }
-      sent = preferences.parse(unsaved ? { ...p, review: { level: chosen } } : p);
+      sent = preferences.parse(unsaved ? { ...p, review: { ...p.review, level: chosen } } : p);
       const updated = await settings(sent);
       saved(updated, await load());
       close();

@@ -732,7 +732,10 @@ export class Sessions {
       const asker = { agent: info.name, client: holder, full: true };
       const triaged = (changed: Project) =>
         cmd?.action.type === "triage"
-          ? triageReply(changed, asker, this.db.preferences().review)
+          ? triageReply(changed, asker, {
+              review: this.db.preferences().review,
+              now: Date.now(),
+            })
           : undefined;
       const reply = compact(result, touched, cmd?.requestId, criteria, triaged);
       return { ok: true, requestId, result: reply };

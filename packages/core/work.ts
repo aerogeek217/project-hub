@@ -51,9 +51,11 @@ import {
   loosened,
   noteMissing,
   owed,
+  packageWrong,
   partDelegated,
   pickable,
   planWrong,
+  type Standard,
   startBars,
   stillOwed,
   stricter,
@@ -1281,9 +1283,10 @@ function update(
   };
   const live = (i: Item) => (i.lease && Date.parse(i.lease.until) > now.getTime() ? i.lease : null);
   /** How much the owner checks an item where it stands, or where this write would put it (B63). */
-  const levelAt = (i: Item) => levelOf(p, i, items, judged?.standard).level;
+  const standard: Standard = { review: judged?.standard, now: now.getTime() };
+  const levelAt = (i: Item) => levelOf(p, i, items, standard).level;
   // Whether agents check each other's work anywhere in it, for who counts as having done some.
-  const shared = partDelegated(p, judged?.standard);
+  const shared = partDelegated(p, standard);
   /** Whether an agent writes where the owner checks everything themselves (B63). */
   const handsOn = (i: Item) => !owner && levelAt(i) === "hands-on";
   /** Refuses what bars any claim of work as it would be, beside a hold and a live claim (B52, B72). */
@@ -1317,7 +1320,12 @@ function update(
   if (a.type === "session") {
     if (a.action.type === "start") fresh(requestId);
     try {
-      return [nextSession(projectSessions(p), a.action, { id: requestId, revision, now, owner })];
+      const write = { id: requestId, revision, now, owner };
+      const event = nextSession(projectSessions(p), a.action, write);
+      const { package: work } = a.action.type === "start" ? a.action : {};
+      const wrong = work && packageWrong(p, work, items);
+      if (wrong) throw refused("invalid", wrong);
+      return [event];
     } catch (e) {
       if (!(e instanceof SessionError)) throw e;
       const reason = e.reason === "owner" ? "forbidden" : e.reason;
@@ -1602,7 +1610,7 @@ function update(
         // A question raised on an agent's task is on the owner's work above it (B59).
         const on = ownerOf(current, items, agentTasks(p));
         // How it means to do the work, for the owner to approve before anyone starts (B63).
-        const wrong = a.decide.plan && planWrong(p, on, items, judged?.standard, a, now);
+        const wrong = a.decide.plan && planWrong(p, on, items, standard, a, now);
         if (wrong) throw refused("invalid", wrong);
         // Nor for a part of what nobody works on, or one that has just ended would be back (B65).
         const at = a.decide.plan && waitsAbove(p, on, items);
@@ -1987,7 +1995,7 @@ function update(
         break;
       }
       const asker = { agent, client, full: !!judged?.full };
-      const verdict = agentTriage(p, current, call, asker, items, judged?.standard);
+      const verdict = agentTriage(p, current, call, asker, items, standard);
       if (verdict.does === "refuse") throw refused(verdict.reason, verdict.why);
       // Advice leaves the item as it is.
       if (verdict.does === "advise")
@@ -2119,8 +2127,8 @@ function update(
             !backTooOften(p, current.id, judged?.returns) &&
             !mergedInto(current.id, items).length &&
             !lastPieceOf(p, current.id).length &&
-            !(handsOn(current) && !fixCloses(p, current, items, judged?.standard)) &&
-            !stillOwed(p, current, judged?.standard)))
+            !(handsOn(current) && !fixCloses(p, current, items, standard)) &&
+            !stillOwed(p, current, standard)))
       ) {
         const claim =
           active ?? (above ? coveringClaim(above, items, now) : null) ?? (late ? { client } : null);
@@ -2167,7 +2175,7 @@ function update(
         // The claim it is told to make would be refused for its time first (PH-4).
         refuseTime(gate);
         // One an agent has changed needs a go-ahead before anyone can claim it (B63).
-        const early = handsOn(current) && startBars(p, current, items, judged?.standard);
+        const early = handsOn(current) && startBars(p, current, items, standard);
         throw early ? refused("forbidden", early) : refused("expired", why.claimBug);
       }
       if (active && active.client !== client) throw new WorkError("claimed");
@@ -2254,7 +2262,6 @@ function update(
       refuseTime(gateOf(p, current, items, now));
       claimable(item);
     }
-    const standard = judged?.standard;
     const early = startBars(p, current, items, standard);
     if (early) throw refused("forbidden", early);
     const closes = closesByReview(p, current, items, standard);
@@ -2328,7 +2335,7 @@ function update(
         throw refused("forbidden", words(first.id));
       }
       if (!may.ok) throw refused("forbidden", may.why);
-      if (pickable(p, current, judged?.standard)) {
+      if (pickable(p, current, standard)) {
         // The close says what was checked, and may be picked for the owner to look at. Nothing
         // refused here depends on the draw, the write's ID included, or an agent could tell
         // from a refusal, or send closes that only go through when they aren't picked (B63).
@@ -2422,9 +2429,10 @@ export function applyWork(
     const items = { before: workspace(p).items, after: workspace(next).items };
     const { action } = cmd;
     const wrote = "id" in action ? action.id : undefined;
-    const loose = loosened(p, items, judged, wrote);
+    const standard = { review: judged.standard, now: now.getTime() };
+    const loose = loosened(p, items, standard, wrote);
     if (loose) throw refused("forbidden", loose);
-    const early = unplanned(p, next, items, judged, wrote);
+    const early = unplanned(p, next, items, standard, wrote);
     if (early) throw refused("forbidden", early);
     // What a step reported says more of where it may go than that the owner put that place away.
     const lost = concernLost(p, items, action.type === "review" ? wrote : undefined);

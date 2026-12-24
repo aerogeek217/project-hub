@@ -416,10 +416,10 @@ export async function openCatalog(
     durability(db, platform);
     const version = () => db.prepare("PRAGMA user_version").get()?.user_version;
     const initial = version();
-    if (typeof initial === "number" && initial >= 1 && initial < 36)
+    if (typeof initial === "number" && initial >= 1 && initial < 37)
       await saveBackup(path, "migration");
     // SQLite table rebuild procedure. Check all references before commit.
-    if (typeof initial !== "number" || initial < 13 || initial > 36)
+    if (typeof initial !== "number" || initial < 13 || initial > 37)
       db.exec("PRAGMA foreign_keys=OFF");
     transaction(db, () => {
       const v = version();
@@ -456,7 +456,8 @@ export async function openCatalog(
         v !== 33 &&
         v !== 34 &&
         v !== 35 &&
-        v !== 36
+        v !== 36 &&
+        v !== 37
       )
         throw Error("Unsupported catalog version");
       if (typeof v === "number" && v < 15) {
@@ -519,7 +520,10 @@ export async function openCatalog(
       // entry of the journal, and ideas in Later kept as such (B65), no table change. A v35
       // build can't read such a journal. The sorting comes last and happens once, with the number.
       if (typeof v === "number" && v < 36) sortIdeas(db);
-      if (v !== 36) db.exec("PRAGMA user_version=36");
+      // Schema 37: the one agent that may close work, in the default, a project's levels and a
+      // work session with a package of its own (B138), no table change. A v36 build can't read
+      // any of them, and would let other agents close work there if it could.
+      if (v !== 37) db.exec("PRAGMA user_version=37");
     });
     db.exec("PRAGMA foreign_keys=ON");
     function readPreferences() {

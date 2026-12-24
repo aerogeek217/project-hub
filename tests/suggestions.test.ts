@@ -14,11 +14,12 @@ import { triageRows } from "../packages/core/triagePage";
 import { WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup } from "../packages/sqlite/recovery";
+import { goesBy } from "./fixtures/levels";
 
 const rank = (id: string) => ["High", "Normal", "Low"].indexOf(id);
 /** The titles of what waits in triage, as the window lists it. */
 const waits = (p: Project) =>
-  triageRows([p], { standard: undefined, there: undefined }).map((row) => row.title);
+  triageRows([p], { standard: goesBy(), there: undefined }).map((row) => row.title);
 type Catalog = Awaited<ReturnType<typeof openCatalog>>;
 
 async function withCatalog(run: (db: Catalog) => void) {
@@ -283,7 +284,7 @@ test("schema 16 snapshots a v15 catalog first and the v15 backup restores", asyn
     old.close();
     (await openCatalog(path)).close();
     const check = new DatabaseSync(path);
-    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(36);
+    expect(check.prepare("PRAGMA user_version").get()?.user_version).toBe(37);
     check.close();
     const [backup] = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     const restored = join(dir, "restored");

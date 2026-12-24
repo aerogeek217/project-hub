@@ -27,6 +27,7 @@ import {
 import { requirementKey, requirements } from "../packages/core/requirements";
 import { triageRows } from "../packages/core/triagePage";
 import { IdeaDesk } from "./fixtures/idea-desk";
+import { goesBy } from "./fixtures/levels";
 
 /* The big picture of a project: which card stands for what (W21, W23, B132). */
 
@@ -41,7 +42,7 @@ function look(
   }: Partial<PictureInput> & { coordinator?: boolean } = {},
 ) {
   const there = coordinator ? [{ name: "Coordinator", sessions: [] }] : [];
-  const triage = triageRows([...projects], { standard: undefined, there });
+  const triage = triageRows([...projects], { standard: goesBy(), there });
   const needs = needsYou({ projects: [...projects], triage, now: now.getTime() });
   return pictureOf({ projects, needs, triage, moves: [], lanes, ...more });
 }
@@ -408,7 +409,7 @@ test("what the owner did shows at once while they read, and what an agent did wa
     choice: new Set(),
     entries: [...d.entries],
     needs: [],
-    triage: triageRows([d.p], { standard: undefined, there: [] }),
+    triage: triageRows([d.p], { standard: goesBy(), there: [] }),
     moves: [],
     lanes,
     doing,
@@ -444,7 +445,7 @@ test("a change that can't be seen isn't one, folded as the page is (W21, B132)",
       projects: [d.p],
       choice: new Set(),
       needs: [],
-      triage: triageRows([d.p], { standard: undefined, there: [] }),
+      triage: triageRows([d.p], { standard: goesBy(), there: [] }),
       moves: [],
       lanes,
       doing: new Map(),

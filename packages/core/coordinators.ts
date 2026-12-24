@@ -1,9 +1,9 @@
 import type { Project } from "../contracts";
 import type { Concern } from "../contracts/requests";
-import type { Item, ReviewSetting } from "../contracts/work";
+import type { Item } from "../contracts/work";
 import { timeGate } from "./assignments";
 import { author } from "./index";
-import { type Judged, levelFor, levelSays, partDelegated } from "./levels";
+import { type Judged, levelFor, levelSays, partDelegated, type Standard } from "./levels";
 import {
   deliveredNow,
   forCoordinator,
@@ -144,7 +144,7 @@ export function waitsFor(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   { agent, client, now }: { agent: string; client: string; now: number },
 ): (WaitsFor & { at: string }) | undefined {
   if (item.stage !== "Review" || item.hold) return undefined;
@@ -194,7 +194,7 @@ export function agentSays(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   reader: { agent: string; client: string; full: boolean; now: number; connected?: boolean },
 ) {
   const waits = reader.full ? waitsFor(p, item, items, standard, reader) : undefined;

@@ -1,8 +1,9 @@
 import type { Project } from "../contracts";
 import type { RequirementEvent } from "../contracts/requirements";
-import type { Item, ReviewSetting, WorkEvent } from "../contracts/work";
+import type { Item, WorkEvent } from "../contracts/work";
 import { waitsForWorker } from "./assignments";
 import { author } from "./index";
+import type { Standard } from "./levels";
 import { isPlan } from "./plans";
 import { isSpot, type Request, requests } from "./requests";
 import { agentTasks, perProject, setAside, sortedByHub } from "./tiers";
@@ -259,7 +260,7 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
  */
 export function feedNow(
   p: Project,
-  standard: ReviewSetting | undefined,
+  standard: Standard,
   there: There | undefined,
 ): readonly FeedEvent[] {
   const { items } = workspace(p);

@@ -11,7 +11,7 @@ import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
-import { levelFor, levelOf, partDelegated, planOn } from "./levels";
+import { levelFor, levelOf, partDelegated, planOn, type Standard } from "./levels";
 import { barsOn, byPriority, plannedWork } from "./next";
 import type { PlanState } from "./plans";
 import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
@@ -282,8 +282,7 @@ function reviewsFor(
   agent: string,
   client: string,
   items: Map<string, Item>,
-  standard: ReviewSetting | undefined,
-  now: number,
+  standard: Standard,
 ) {
   const out = new Map<string, { at: string; review: NonNullable<QueueRow["review"]> }>();
   const shared = partDelegated(p, standard);
@@ -295,7 +294,7 @@ function reviewsFor(
     out.set(r.on, { at: r.at, review: { request: r.id, by: deliveredBy(p, item) } });
   }
   for (const item of items.values()) {
-    const waits = waitsFor(p, item, items, standard, { agent, client, now });
+    const waits = waitsFor(p, item, items, standard, { agent, client, now: standard.now });
     if (!waits || out.has(item.id)) continue;
     const { at, ...review } = waits;
     out.set(item.id, { at, review });
@@ -307,7 +306,7 @@ function reviewsFor(
  * returned to it, the questions it asked that the owner has settled, and the
  * Reviews that wait for it. Only a grant that can write asks questions, so only
  * one is shown the answers, and only full access can settle a Review (B60).
- * `standard` is the owner's default level, which every caller has to say: left out,
+ * `review` is the owner's default level, which every caller has to say: left out,
  * a row would call Hands-on Checkpoints without a sound (B63). Past the limit what was sent to
  * this agent stays: work it is only here to check is left out first, the newest first. Of that,
  * first what waits in triage for any agent with full access (B64), then finished work that waits
@@ -319,7 +318,7 @@ export function queueFor(
   projects: Project[],
   agent: string,
   client: string,
-  standard: ReviewSetting | undefined,
+  review: ReviewSetting | undefined,
   now = Date.now(),
   {
     write = true,
@@ -327,6 +326,7 @@ export function queueFor(
     there,
   }: { write?: boolean; full?: boolean; there?: There | undefined } = {},
 ) {
+  const standard = { review, now };
   const rows: QueueRow[] = [];
   /** Since when each is here, which puts them in order. */
   const came = new Map<QueueRow, string>();
@@ -357,7 +357,7 @@ export function queueFor(
     // Review that waits for it, until that is settled or ends (B60).
     const answers = write ? answeredFor(p, agent) : new Map<string, Answered[]>();
     for (const [id, list] of answers) if (!since.has(id)) since.set(id, list[0]?.at ?? "");
-    const reviews = full ? reviewsFor(p, agent, client, items, standard, now) : undefined;
+    const reviews = full ? reviewsFor(p, agent, client, items, standard) : undefined;
     const toCheck = new Map<string, keyof typeof checks>();
     for (const [id, { at, review }] of reviews ?? []) {
       if (since.has(id)) continue;

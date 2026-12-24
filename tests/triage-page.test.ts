@@ -61,6 +61,7 @@ import {
 } from "../packages/core/triagePage";
 import { mergedFor, mergedIn } from "../packages/core/wholeCheck";
 import { workspace } from "../packages/core/work";
+import { goesBy } from "./fixtures/levels";
 import { another } from "./fixtures/requirements";
 import { said } from "./fixtures/said";
 import { TriageDesk } from "./fixtures/triage-desk";
@@ -69,8 +70,8 @@ import { TriageDesk } from "./fixtures/triage-desk";
    in triage.test.ts. Synthetic projects in memory only. */
 const at = new Date(2026, 11, 22, 12);
 const day = 24 * 60;
-const here: Places = { standard: undefined, there: another };
-const alone: Places = { standard: undefined, there: [] };
+const here: Places = { standard: goesBy(), there: another };
+const alone: Places = { standard: goesBy(), there: [] };
 const rowsOf = (d: TriageDesk, places = here) => triageRows(d.projects(), places);
 const entry = (d: TriageDesk, id: string, places = here) => {
   const row = rowsOf(d, places).find((r) => r.id === triageId(d.p, id));
@@ -127,7 +128,7 @@ test("the tab lists what waits for the owner first, each kind in its place and t
   // reports are the owner's, and nobody has sorted the ideas.
   const all = ["Play in the rain", "Loose knob", "Cold solder", "Dead key"];
   for (const there of [[], undefined]) {
-    const other = rowsOf(d, { standard: undefined, there });
+    const other = rowsOf(d, { standard: goesBy(), there });
     expect(titles(other)).toEqual([
       ...all,
       "Hum at 50 Hz",

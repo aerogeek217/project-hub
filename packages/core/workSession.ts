@@ -6,6 +6,7 @@ import {
   type WorkSession,
 } from "../contracts/workSession";
 import { Conflict } from "./index";
+import { perProject } from "./tiers";
 
 /** The rules of a project's work sessions (PH-2, ADR 0051). Every time is passed in. */
 
@@ -73,6 +74,35 @@ export function openSession(sessions: Map<string, WorkSession>, now: Date) {
   for (const s of sessions.values()) if (!ended(s, now)) return s;
   return null;
 }
+/**
+ * The session that was started last, and the latest time Hub has written since. Only that one can
+ * have a package that holds: an earlier one was over when it began, whatever the clock says now.
+ */
+const started = perProject((p) => {
+  let session: WorkSession | null = null;
+  let last = 0;
+  for (const { work, at } of p.history) {
+    if (work?.type === "session" && (work.act === "start" || work.session.id === session?.id)) {
+      if (work.act === "start") last = 0;
+      session = work.session;
+    }
+    if (session) last = Math.max(last, Date.parse(at));
+  }
+  return { session, last };
+});
+/**
+ * The package of work whose level and coordinator the open session sets, or undefined (B138): from
+ * its start to its end, also while it is paused. `now` is in milliseconds. A computer's clock that
+ * is set back opens none again that Hub has written past, and one set forward ends it early: then
+ * the project's own settings hold, which the owner chose for longer.
+ */
+export function openPackage(p: Project, now: number) {
+  const { session, last } = started(p);
+  const { package: work, coordinator } = session ?? {};
+  if (!session || !work || !coordinator) return undefined;
+  if (ended(session, new Date(Math.max(now, last)))) return undefined;
+  return { ...work, coordinator: coordinator.name, session: session.id };
+}
 /** The deadline must lie ahead, by no more than the longest session. */
 function checkEnd(end: number, now: Date) {
   const ahead = end - now.getTime();
@@ -127,6 +157,7 @@ export function nextSession(
       original: { chosen: a.length.type, end: deadline },
       state: "running",
       finished: null,
+      ...(a.package ? { package: a.package } : {}),
     };
     return { type: "session", act: "start", session };
   }

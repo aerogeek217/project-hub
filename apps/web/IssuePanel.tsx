@@ -21,7 +21,7 @@ import { Changes } from "./SessionBoard";
 import { Config, Mark } from "./Settings";
 import type { Navigation, Page, Shown } from "./Shell";
 import { ProjectDot } from "./TopBar";
-import { useNow } from "./useNow";
+import { useNow, useStandard } from "./useNow";
 import { Connected } from "./Waiting";
 import { WorkForm } from "./WorkForm";
 
@@ -261,14 +261,15 @@ function Content({
   const had = useRef<Element | null>(null);
   const item =
     project && shown.item !== undefined ? workspace(project).items.get(shown.item) : undefined;
+  const standard = useStandard(project ? [project] : [], prefs.review, now);
   const entry = useMemo(
     () =>
       project && item && waitsInTriage(item)
-        ? triageRows([project], { standard: prefs.review, there })
+        ? triageRows([project], { standard, there })
             .flatMap((row) => (row.kind === "entry" ? [row] : []))
             .find((row) => row.item.id === item.id)
         : undefined,
-    [project, item, prefs.review, there],
+    [project, item, standard, there],
   );
   // A field that saves is off for a moment, and a button can be gone after it: the focus stays here.
   useEffect(() => {

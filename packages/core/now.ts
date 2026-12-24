@@ -188,7 +188,11 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     };
   };
   const triage = gathered(
-    input.triage ?? triageRows(projects, { standard: undefined, there: undefined }),
+    input.triage ??
+      triageRows(projects, {
+        standard: { review: undefined, now: input.now ?? Date.now() },
+        there: undefined,
+      }),
   ).map((row): NeedRow => {
     const { id, title, project } = row;
     const common = {

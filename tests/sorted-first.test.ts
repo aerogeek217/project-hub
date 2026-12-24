@@ -16,6 +16,7 @@ import {
   triageRows,
   unsortedWords,
 } from "../packages/core/triagePage";
+import { goesBy } from "./fixtures/levels";
 import {
   type As,
   another,
@@ -44,7 +45,7 @@ function told(d: TriageDesk, coordinator: boolean | undefined) {
   const { standard } = d.judged;
   const projects = d.projects();
   const there = thereWhen(coordinator);
-  const triage = triageRows(projects, { standard, there });
+  const triage = triageRows(projects, { standard: goesBy(standard), there });
   const rows = inboxRows({ projects, now: at.getTime(), standard, triage });
   const needs = needsYou({ projects, triage });
   const byProject = needsByProject(needs);
@@ -55,7 +56,7 @@ function told(d: TriageDesk, coordinator: boolean | undefined) {
     projects: [...byProject.values()].reduce((n, m) => n + m, 0),
     ideas: ideaList(projects, []),
     feed: projects.flatMap((p) =>
-      feedNow(p, standard, there).filter((e) => e.state === "waiting" && e.to === "owner"),
+      feedNow(p, goesBy(standard), there).filter((e) => e.state === "waiting" && e.to === "owner"),
     ).length,
     entries: triage.filter((r): r is EntryRow => r.kind === "entry"),
   };
@@ -128,7 +129,7 @@ test("the quiet line says who sorts them, or that nobody has", () => {
   const rows = inboxRows({
     projects: d.projects(),
     now: at.getTime(),
-    triage: triageRows(d.projects(), { standard: undefined, there: another }),
+    triage: triageRows(d.projects(), { standard: goesBy(), there: another }),
   });
   const view = inboxView(rows, { projects: [d.other.p.id] });
   expect(view.groups.map((g) => [g.id, g.says])).toEqual([
@@ -418,7 +419,7 @@ test("the owner accepts an idea as an epic, and takes it back", async () => {
   const d = new TriageDesk(at);
   const area = d.issue("Sound", { kind: "Epic" });
   const id = d.idea("Second voice", "Two at once", { fields: { parent: area } });
-  const key = triageRows([d.p], { standard: undefined, there: [] })[0]?.key;
+  const key = triageRows([d.p], { standard: goesBy(), there: [] })[0]?.key;
   const was = d.item(id);
   const past = d.p.history.length;
   const sent = await answerEntry(sends(d), d.p, id, { outcome: "accept", kind: "Epic" });

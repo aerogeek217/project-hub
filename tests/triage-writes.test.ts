@@ -28,6 +28,7 @@ import {
 } from "../packages/core/triage";
 import { blockedBy, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { goesBy } from "./fixtures/levels";
 import { png } from "./fixtures/pictures";
 import {
   type As,
@@ -1032,7 +1033,7 @@ test("a bug a check found goes to a check of its own once something was merged i
       b.act({ type: "review", id: work, note: "Fixed", release: true }, asCoordinator);
       return b.item(work).stage;
     };
-    const closes = (work: string) => closesItself(b.state.p, b.item(work), items(b), undefined);
+    const closes = (work: string) => closesItself(b.state.p, b.item(work), items(b), goesBy());
     const plain = failed("It drifts");
     const with1 = failed("Still hums");
     expect([plain, with1].map(closes), one).toEqual([true, true]);
@@ -1154,7 +1155,7 @@ test("the feed says whom each report waits for, and what becomes of it", () => {
     report(b, "Click"),
   ] as [string, string, string];
   const events = (about: string, connected = true) =>
-    feedNow(b.state.p, undefined, thereWhen(connected))
+    feedNow(b.state.p, goesBy(), thereWhen(connected))
       .filter((e) => e.about === about)
       .map((e) => [e.type, e.kind, e.state, e.to]);
   // A coordinator's to decide it waits on nobody in particular, and without one on the owner.
@@ -1183,7 +1184,7 @@ test("the feed says whom each report waits for, and what becomes of it", () => {
     ["triage", "decision", "waiting", null],
   ]);
   // Who settled the wait is on it.
-  const [first] = feedNow(b.state.p, undefined, another).filter((e) => e.about === other);
+  const [first] = feedNow(b.state.p, goesBy(), another).filter((e) => e.about === other);
   expect(first?.settled).toMatchObject({ type: "triage", by: "Coordinator (agent, lead)" });
   // The owner starting it ends the wait as well.
   b.move(other, { stage: "Doing" });
@@ -1273,7 +1274,7 @@ test("the feed an agent reads goes by whether somebody with full access is there
     ) as { events: { id: string; to: string | null }[] };
     expect(reply.events.map((e) => [e.id, e.to])).toEqual([[id, connected ? null : "owner"]]);
     expect(
-      decides(h.get(), h.item(id), workspace(h.get()).items, undefined, thereWhen(connected)),
+      decides(h.get(), h.item(id), workspace(h.get()).items, goesBy(), thereWhen(connected)),
     ).toBe(connected ? "coordinator" : "owner");
     h.store.close();
   }

@@ -339,7 +339,7 @@ export function PlanOpen({
   const { field, opener } = useOpened(refusing);
   const { asking, close, button } = useAsking(r);
   const [marked, mark] = useKept("inbox:marks", true);
-  const plan = planPane(project, r, review);
+  const plan = planPane(project, r, { review, now: ask.now });
   if (!plan) return null;
   const changes = planChanges(project, r);
   const show = marked && !!changes?.changes;
@@ -678,7 +678,7 @@ function WaitOpen({
   return (
     <>
       <p className="ip-dim">
-        <Said text={waitWords(project, item, review, why, there)} />
+        <Said text={waitWords(project, item, { review, now }, why, there)} />
       </p>
       <CheckShown
         project={project}

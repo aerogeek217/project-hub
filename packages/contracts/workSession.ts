@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { workPackage } from "./levels";
 import { line, prose } from "./requests";
 
 /**
@@ -38,15 +39,27 @@ const length = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("until"), at: instant }),
 ]);
+/**
+ * For a package of work the session has a level and a coordinator of its own (B138): that agent
+ * alone closes what others finish there, so it has to name one.
+ */
+const led = (s: { coordinator: { kind: "Human" | "Agent" } | null; package?: unknown }) =>
+  !s.package || s.coordinator?.kind === "Agent";
 export const sessionAction = z.discriminatedUnion("type", [
-  /** Starts now: a session is never scheduled to start by itself. */
-  z.strictObject({
-    type: z.literal("start"),
-    objectives,
-    coordinator: coordinator.nullable(),
-    timeZone,
-    length,
-  }),
+  /**
+   * Starts now: a session is never scheduled to start by itself. The package never changes. For
+   * another one the owner finishes this session and starts a new one.
+   */
+  z
+    .strictObject({
+      type: z.literal("start"),
+      objectives,
+      coordinator: coordinator.nullable(),
+      timeZone,
+      length,
+      package: workPackage.optional(),
+    })
+    .refine(led),
   z.strictObject({ type: z.literal("pause"), id, note: note.optional() }),
   z.strictObject({ type: z.literal("resume"), id, note: note.optional() }),
   /**
@@ -62,24 +75,28 @@ export const sessionAction = z.discriminatedUnion("type", [
   }),
   z.strictObject({ type: z.literal("finish"), id, note: note.optional() }),
 ]);
-export const workSession = z.strictObject({
-  id,
-  revision: z.int().positive(),
-  objectives,
-  coordinator: coordinator.nullable(),
-  timeZone,
-  start: instant,
-  /** The deadline. Only an extension moves it. */
-  end: instant,
-  /** The deadline the owner first set, and how they gave it. Never changes. */
-  original: z.strictObject({ chosen: z.enum(["minutes", "until"]), end: instant }),
-  /**
-   * What the owner last did. Reaching the deadline writes nothing, so whether
-   * the session is over is worked out from the clock (`sessionClock`).
-   */
-  state: z.enum(["running", "paused", "finished"]),
-  finished: instant.nullable(),
-});
+export const workSession = z
+  .strictObject({
+    id,
+    revision: z.int().positive(),
+    objectives,
+    coordinator: coordinator.nullable(),
+    timeZone,
+    start: instant,
+    /** The deadline. Only an extension moves it. */
+    end: instant,
+    /** The deadline the owner first set, and how they gave it. Never changes. */
+    original: z.strictObject({ chosen: z.enum(["minutes", "until"]), end: instant }),
+    /**
+     * What the owner last did. Reaching the deadline writes nothing, so whether
+     * the session is over is worked out from the clock (`sessionClock`).
+     */
+    state: z.enum(["running", "paused", "finished"]),
+    finished: instant.nullable(),
+    /** The work it sets a level and who closes it for, while it is open (B138). Never changes. */
+    package: workPackage.optional(),
+  })
+  .refine(led);
 /** Each entry holds the whole session as it then stood, as an item's entries do. */
 export const sessionEvent = z.strictObject({
   type: z.literal("session"),

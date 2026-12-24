@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { allowance, assignment, assignmentTerms } from "./assignment";
 import { groomAction } from "./groom";
+import { levelAction } from "./levels";
 import {
   agentNamed,
   check,
@@ -29,6 +30,8 @@ import {
   settleAction,
 } from "./requirements";
 import { sessionAction, sessionEvent } from "./workSession";
+
+export { type ReviewLevel, type ReviewSetting, reviewLevels, reviewSetting } from "./levels";
 
 const id = z.uuid();
 /**
@@ -214,19 +217,6 @@ const followUps = z
   .max(requestLimits.followUps);
 /** Bugs earlier checks filed that a Pass closes. */
 const closes = id.array().max(requestLimits.closes);
-/** How closely the owner follows the work on something, loosest last (H36, B63). */
-export const reviewLevels = ["hands-on", "checkpoints", "delegated"] as const;
-const level = z.enum(reviewLevels);
-export type ReviewLevel = z.infer<typeof level>;
-/** How much the owner checks, for one project, one area or every project without its own (B63). */
-export const reviewSetting = z.strictObject({ level });
-export type ReviewSetting = z.infer<typeof reviewSetting>;
-/** A level for the project, or for the area `capability`. `null` follows the level above again. */
-const levelFields = {
-  type: z.literal("level"),
-  level: level.nullable(),
-  capability: id.optional(),
-};
 /** The bug a Fail files. */
 const bug = z.strictObject({ id, title, note: prose(textLimits.note).optional() });
 const unique = (ids: string[]) => new Set(ids).size === ids.length;
@@ -487,7 +477,7 @@ const action = z.discriminatedUnion("type", [
   citeAction,
   /** Whether work in this project must declare its resources before it starts (B72). */
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
-  z.strictObject(levelFields).describe("Only the owner sets how much they check."),
+  levelAction.describe("Only the owner sets how much they check, and who coordinates."),
   /** The owner starts, pauses, resumes, extends or finishes a work session (PH-2). */
   z.strictObject({ type: z.literal("session"), action: sessionAction }),
   z.strictObject({ type: z.literal("attach"), id, attachment }),
@@ -507,7 +497,7 @@ export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("scope"), required: z.boolean() }),
   sessionEvent,
   requirementEvent,
-  z.strictObject(levelFields),
+  levelAction,
   z
     .strictObject({
       type: z.enum([

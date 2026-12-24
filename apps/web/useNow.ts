@@ -1,4 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Project } from "../../packages/contracts";
+import type { ReviewSetting } from "../../packages/contracts/work";
+import type { Standard } from "../../packages/core/levels";
+import { openPackage } from "../../packages/core/workSession";
 
 const tickMs = 15_000;
 
@@ -10,4 +14,21 @@ export function useNow() {
     return () => clearInterval(timer);
   }, []);
   return now;
+}
+
+/**
+ * How much the owner checks by default, and the time it is asked for. What a level goes by changes
+ * with the time only when a work session with a package of its own starts or ends (B138), so this
+ * is a new object only then, or once the owner chooses differently: a lot is worked out from it.
+ */
+export function useStandard(
+  projects: readonly Project[],
+  review: ReviewSetting | undefined,
+  now: number,
+): Standard {
+  const open = projects.map((p) => openPackage(p, now)?.session ?? "").join();
+  const kept = useRef({ open, standard: { review, now } });
+  if (kept.current.open !== open || kept.current.standard.review !== review)
+    kept.current = { open, standard: { review, now } };
+  return kept.current.standard;
 }

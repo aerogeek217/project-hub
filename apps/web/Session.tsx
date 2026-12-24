@@ -288,7 +288,7 @@ function HandoffView({
   const { session, ended, rows, triage, next, updated } = handoff;
   const { items } = workspace(project);
   const start = (i: Item) => {
-    const plan = planWaits(project, i, items, review);
+    const plan = planWaits(project, i, items, { review, now });
     return startWords(project, i, new Date(now), (id) => keys.get(id) ?? "", plan);
   };
   const zone = session.timeZone;
