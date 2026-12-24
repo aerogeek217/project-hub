@@ -472,25 +472,25 @@ export const sizeWords = ({ cards, ideas }: Pick<Picture, "cards" | "ideas">) =>
 export const issuesWords = (n: number) => many(n, "issue");
 export const doneWords = ({ done, issues }: Pick<Card, "done" | "issues">) =>
   `${done} of ${issues.length} done`;
-export const waitsForYou = (n: number) =>
-  n ? `${n} ${n === 1 ? "waits" : "wait"} for you` : undefined;
+export const waitsForYou = (n: number) => (n ? `${n} waiting for you` : undefined);
 /** Two are named, and of more than that the first. */
 export function worksWords(agents: readonly string[]) {
   const [first, ...more] = agents;
   if (!first) return undefined;
   const who = more.length > 1 ? [first, `${more.length} more`] : [...agents];
-  return `${listed(who)} ${more.length ? "work" : "works"} on it`;
+  return `${listed(who)} ${more.length ? "are" : "is"} working on this`;
 }
-export const looseWords = (n: number) => `${many(n, "issue belongs", "issues belong")} to no epic`;
+export const looseWords = (n: number) =>
+  `${many(n, "issue doesn't", "issues don't")} belong to an epic`;
 export const withoutWords = (n: number) =>
-  `${many(n, "requirement has", "requirements have")} no epic yet`;
+  `${many(n, "requirement doesn't", "requirements don't")} have an epic yet`;
 export const overWords = (n: number) => `${many(n, "epic is", "epics are")} done`;
 
 /** Why an agent's ideas aren't with the owner's: for some of them, and for one. */
 const apart = {
-  sorting: ["a coordinator still sorts", "a coordinator still sorts it"],
-  nobody: ["nobody has sorted", "nobody has sorted it"],
-  kept: ["a coordinator kept for later", "a coordinator kept it for later"],
+  sorting: ["your coordinator hasn't sorted yet", "your coordinator hasn't sorted it yet"],
+  nobody: ["nobody has sorted yet", "nobody has sorted it yet"],
+  kept: ["your coordinator kept for later", "your coordinator kept it for later"],
 } as const;
 /** The line that shows the ideas of agents: how many, and why they aren't with the owner's. */
 export function theirsWords(rows: readonly IdeaCard[]) {
@@ -551,6 +551,6 @@ export function leftOutHere({ cards, ideas, loose, without }: Omit<Picture, "ove
   const words = leftOutWords(left);
   const wait = rows.filter(({ waits }) => waits).length;
   if (!words || !wait) return words;
-  if (left.others + left.none === 1) return `${words}, and it waits for you`;
-  return `${words}, and ${wait} of them ${wait === 1 ? "waits" : "wait"} for you`;
+  if (left.others + left.none === 1) return `${words}, and it's waiting for you`;
+  return `${words}, and ${wait} of them ${wait === 1 ? "is" : "are"} waiting for you`;
 }

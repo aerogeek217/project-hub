@@ -255,15 +255,15 @@ function Block({ project, items, check, fold, now }: Props) {
       )}
       {(none || reading || !!result?.more || (refresh && rows.length !== 1)) && (
         <p className="pulls-line">
-          <Dots>
+          <Facts>
             {reading ? "Reading pull requests…" : none}
             {!reading &&
               none === pullWords.none &&
               listed !== undefined &&
-              `checked ${ago(age(listed, now))}`}
-            {!!result?.more && `and ${result.more} more`}
-            {!reading && rows.length !== 1 && refresh}
-          </Dots>
+              `Checked ${ago(age(listed, now))}.`}
+            {!!result?.more && `There are ${result.more} more.`}
+          </Facts>
+          {!reading && rows.length !== 1 && refresh}
         </p>
       )}
       {others && <p className="pulls-line">{pullWords.others}</p>}
@@ -281,15 +281,14 @@ function Block({ project, items, check, fold, now }: Props) {
   );
 }
 
-/** Facts in a row, with a dot between the ones there are. */
-function Dots({ children }: { children: ReactNode[] }) {
-  // Each keeps its place as its key, so a button stays itself, with the focus, as others come.
+/** The facts there are, with `between` them. */
+function Facts({ children, between = " " }: { children: ReactNode[]; between?: string }) {
   return children
     .map((one, place) => ({ one, place }))
     .filter(({ one }) => !!one)
     .map(({ one, place }, i) => (
       <span key={place}>
-        {i > 0 && " · "}
+        {i > 0 && between}
         {one}
       </span>
     ));
@@ -342,26 +341,26 @@ function Row({
     <li>
       <p className="pull-state">
         <b>{name}</b>
-        {" · "}
+        {": "}
         {missing ? (
           pullWords.missing
         ) : !pull ? (
           pullWords.unread
         ) : (
           <>
-            {stateWords[pull.state]}
-            {" · "}
+            {stateWords[pull.state].toLowerCase()}
+            {". "}
             <span className="pull-checks" data-verdict={verdict}>
               <Icon size={15} aria-hidden="true" /> {text}
             </span>
             {failing.length > 0 && <>: {names(failing.slice(0, namesShown))}</>}
             {unnamed(namesShown)}
-            {changed && ` · ${pullWords.changed}`}
+            {changed && `. ${pullWords.changed}.`}
           </>
         )}
       </p>
       <p className="pull-more">
-        <Dots>
+        <Facts between=", ">
           {pull && (
             <span className="pull-said">
               “<bdi className="pull-title">{quotable(pull.title, pullLimits.title)}</bdi>”
@@ -374,34 +373,34 @@ function Row({
           )}
           {pull?.fork && pullWords.fork}
           {checked !== undefined && `checked ${ago(age(checked, now))}`}
-          {refresh}
-          {address && (
-            <button
-              type="button"
-              className="text-link"
-              aria-label={`Copy address of pull request ${number}`}
-              onClick={() => {
-                const ok = copyText(address);
-                say(ok ? "Copied" : "Couldn't copy. Select the address instead.");
-                if (!ok) setOpen(true);
-              }}
-            >
-              Copy address
-            </button>
-          )}
-          {(pull || address) && (
-            <button
-              type="button"
-              className="text-link"
-              aria-label={`More about pull request ${number}`}
-              aria-expanded={open}
-              aria-controls={id}
-              onClick={() => setOpen(!open)}
-            >
-              More
-            </button>
-          )}
-        </Dots>
+        </Facts>
+        {refresh}
+        {address && (
+          <button
+            type="button"
+            className="text-link"
+            aria-label={`Copy address of pull request ${number}`}
+            onClick={() => {
+              const ok = copyText(address);
+              say(ok ? "Copied" : "Couldn't copy. Select the address instead.");
+              if (!ok) setOpen(true);
+            }}
+          >
+            Copy address
+          </button>
+        )}
+        {(pull || address) && (
+          <button
+            type="button"
+            className="text-link"
+            aria-label={`More about pull request ${number}`}
+            aria-expanded={open}
+            aria-controls={id}
+            onClick={() => setOpen(!open)}
+          >
+            More
+          </button>
+        )}
         <small role="status">{said}</small>
       </p>
       <dl id={id} hidden={!open}>

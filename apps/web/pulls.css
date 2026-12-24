@@ -9,6 +9,8 @@
 .pull-more,.pulls-line{font-size:12.5px;color:#53635e}
 .pulls .pulls-notice,.pull-settings .pulls-notice{padding:8px 12px;border-radius:8px;background:#f3f5f3;color:#22332f}
 .pulls .text-link{padding:3px 0;font-size:12.5px}
+:is(.pull-more,.pulls-line) .text-link{margin-left:10px}
+:is(.pull-more,.pulls-line)>.text-link:first-child{margin-left:0}
 .pulls [aria-disabled=true],.pull-settings [aria-disabled=true]{opacity:.55;cursor:default}
 /* GitHub's names: each a box of one line, so neither its width nor tall marks reach what is beside it. */
 .pulls bdi{display:inline-block;max-width:100%;overflow:clip;text-overflow:ellipsis;white-space:nowrap;line-height:1.5;vertical-align:baseline}

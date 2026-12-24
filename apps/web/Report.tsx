@@ -514,7 +514,7 @@ function Beginning({
       a.type === "idea"
         ? [
             {
-              name: `Reuse · ${a.title}`,
+              name: `Reuse “${a.title}”`,
               category: a.category,
               question: a.prompt,
               template: requestId,
