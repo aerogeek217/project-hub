@@ -196,9 +196,9 @@ test("a removed project answers every tool as one that never was (B145)", async 
     expect(new Set(named.map(({ operation }) => operation))).toEqual(
       new Set(Object.keys(tools).filter((name) => name !== "schema")),
     );
-    const before = await Promise.all(
-      named.map(async ({ operation, payload }) => plain(await ask(operation, payload))),
-    );
+    // One by one, since Hub takes only so many calls at once and turns the others away.
+    const before: string[] = [];
+    for (const { operation, payload } of named) before.push(plain(await ask(operation, payload)));
     // They do reach it before it goes, so what is compared below means something.
     const told = named.flatMap(({ name }, i) => (before[i]?.includes(word) ? [name] : []));
     expect(told).toEqual(
