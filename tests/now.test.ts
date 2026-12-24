@@ -527,13 +527,13 @@ test("project page: in work lists agent, session and owner work with tasks, wait
       name: "Sweep agent",
       itemId: linked,
       needsYou: true,
-      text: "Waiting for you: permission",
+      text: "Waiting for your permission",
     },
     { id: "h2", name: "Loose", needsYou: false, text: "Working" },
   ];
   const rows = inWork(b.p, data.areas, ms(2), holds);
   expect(rows.map((r) => [r.key, r.item.title, r.area, r.who, r.agent, r.text, r.wait])).toEqual([
-    ["SY-7", "Wire jack", "Other", "Sweep agent", true, "Waiting for you: permission", true],
+    ["SY-7", "Wire jack", "Other", "Sweep agent", true, "Waiting for your permission", true],
     ["SY-6", "Filter sweep", "Other", null, false, "Waiting for you", true],
     ["SY-2", "Tune resonance", "Sound", "Builder", true, "Working", false],
     ["SY-5", "Paint case", "Sound", "Sam", false, "Being worked on", false],
@@ -613,7 +613,7 @@ test("a chip says what In work says of the same work, as the rows of agents have
       name: "Sweep agent",
       itemId: sweep,
       needsYou: true,
-      text: "Waiting for you: permission",
+      text: "Waiting for your permission",
     },
     { id: "h2", name: "Wirer", itemId: wire, needsYou: false, text: "Working · 5 min" },
     { id: "h3", name: "Knobber", itemId: knobs, needsYou: false, text: "Idle · 1 h" },
@@ -625,7 +625,7 @@ test("a chip says what In work says of the same work, as the rows of agents have
   const [area] = areaRows(data.areas, items, held);
   expect(area?.chips.map((c) => [c.item.title, c.state, stageText(c.item, items, c.held)])).toEqual(
     [
-      ["Filter sweep", "waiting", "Waiting for you: permission"],
+      ["Filter sweep", "waiting", "Waiting for your permission"],
       ["Tune resonance", "inWork", "Working"],
       ["Wire jack", "inWork", "Working · 5 min"],
       ["Pick knobs", "blocked", "Blocked"],
@@ -633,7 +633,7 @@ test("a chip says what In work says of the same work, as the rows of agents have
     ],
   );
   expect(rows.map((r) => [r.item.title, r.text, r.wait])).toEqual([
-    ["Filter sweep", "Waiting for you: permission", true],
+    ["Filter sweep", "Waiting for your permission", true],
     ["Tune resonance", "Working", false],
     ["Wire jack", "Working · 5 min", false],
     ["Pick knobs", "Idle · 1 h", false],
@@ -644,7 +644,7 @@ test("a chip says what In work says of the same work, as the rows of agents have
   // The rows of agents take the session's wait too, so all of them agree.
   const now = moving([b.p], ms(1), new Map([[b.p.id, holds]]));
   expect(now.map((r) => [r.item.title, r.agent, r.state, r.text])).toEqual([
-    ["Filter sweep", "Sweep agent", "waiting", "Waiting for you: permission"],
+    ["Filter sweep", "Sweep agent", "waiting", "Waiting for your permission"],
     ["Tune resonance", "Builder", "working", undefined],
   ]);
   expect(moving([b.p], ms(1)).map((r) => r.item.title)).toEqual(["Tune resonance"]);

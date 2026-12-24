@@ -61,7 +61,9 @@ function stillBars(p: Project, r: Request): string[] {
     ...(item.hold
       ? [item.heldFor ? "you've answered the question about it" : "you've taken it off hold"]
       : []),
-    ...(state === "waiting" ? [`you've answered the plan for ${nameOf(p, on)}`] : []),
+    ...(state === "waiting"
+      ? [`you've answered the ${on === r.on ? "new plan for it" : `plan for ${nameOf(p, on)}`}`]
+      : []),
     ...(first.length > 3
       ? [`the ${first.length} issues it waits for are done`]
       : first.length

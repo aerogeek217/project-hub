@@ -151,7 +151,7 @@ export function metWords(views: readonly RequirementView[]) {
   const { criteria } = one.record;
   if (!criteria.length) return `Requirement, ${isMet(one) ? "met" : "not met yet"}`;
   const met = criteria.filter(({ n }) => criterionMet(one, n)).length;
-  return `Requirement, ${met} of ${criteria.length} met`;
+  return `${met} of ${criteria.length} ${criteria.length === 1 ? "criterion" : "criteria"} met`;
 }
 
 /** Whether something is still an idea, or waits to be one. */

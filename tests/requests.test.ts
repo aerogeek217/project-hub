@@ -3015,7 +3015,7 @@ test("a request and its entries read in the owner's words (B60)", () => {
   const small = act(issue("Label", { reviewer: { kind: "Agent", name: "Coordinator" } }));
   const own = deliver(small);
   act({ type: "close", id: small, request: own }, asCoordinator);
-  expect(words(own)).toBe("Closed by Coordinator, not checked by you");
+  expect(words(own)).toBe("closed by Coordinator, not checked by you");
   expect(state.p.history.at(-1)?.agent).toBe("Coordinator");
 });
 

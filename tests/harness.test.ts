@@ -311,9 +311,15 @@ test("Needs you only when reported; other sources show quiet time, never a guess
   expect(
     presence(session({ status: "needs-you", waitingReason: "permission" }), waits, now),
   ).toEqual({
-    text: "Waiting for you: permission",
+    text: "Waiting for your permission",
     needsYou: true,
   });
+  const waiting = (waitingReason?: "question" | "other") =>
+    presence(session({ status: "needs-you", ...(waitingReason && { waitingReason }) }), waits, now);
+  expect(waiting("question").text).toBe("Waiting for your answer");
+  // Hub has no word for what else a session waits for, so it names nothing.
+  expect(waiting("other").text).toBe("Waiting for you");
+  expect(waiting().text).toBe("Waiting for you");
   expect(presence(session({ statusSince: now - 600_000 }), waits, now).text).toBe(
     "Working for 10 min",
   );

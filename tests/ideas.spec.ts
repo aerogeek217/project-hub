@@ -212,6 +212,8 @@ test("a long conversation has a height of its own, and shows its last message (B
   await expect(log.getByText("Thought 30", { exact: true })).toBeInViewport();
   await button(issue(page), "Send message").click();
   await expect(log.getByText("In brass", { exact: true })).toBeInViewport();
+  await expect(log.getByText(/^31\. Note from Scout, /)).toHaveCount(1);
+  await expect(log.getByText(/^32\. Note from you, /)).toHaveCount(1);
   await expect.poll(last).toBe(true);
 });
 

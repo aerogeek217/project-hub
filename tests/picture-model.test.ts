@@ -112,13 +112,13 @@ test("an epic that serves one requirement is one card, met only by the owner's c
   expect(piece).toBeTruthy();
   // All of its issues are done, and that says nothing about what is met.
   expect(look(d).cards).toHaveLength(1);
-  expect(card(look(d), "Sound")).toMatchObject({ done: 1, met: "Requirement, 0 of 3 met" });
+  expect(card(look(d), "Sound")).toMatchObject({ done: 1, met: "0 of 3 criteria met" });
   d.check([tune], -90, [2]);
-  expect(card(look(d), "Sound").met).toBe("Requirement, 2 of 3 met");
+  expect(card(look(d), "Sound").met).toBe("2 of 3 criteria met");
   const bug = [...requirements(d.p).values()][0]?.work.at(-1);
   if (bug) d.move(bug, "Done", -80);
   d.check([tune], -70);
-  expect(card(look(d), "Sound").met).toBe("Requirement, 3 of 3 met");
+  expect(card(look(d), "Sound").met).toBe("3 of 3 criteria met");
 });
 
 test("a requirement with no criteria says so in words (B132)", () => {
@@ -140,7 +140,7 @@ test("several requirements of one epic share its card, and only accepted ones co
   expect(card(page, "Power").met).toBe("2 requirements, 0 met");
   // One that is put off leaves one, which is told with its criteria again.
   d.set(way.charge, "deferred");
-  expect(card(look(d), "Power").met).toBe("Requirement, 0 of 2 met");
+  expect(card(look(d), "Power").met).toBe("0 of 2 criteria met");
   // A dropped one stands nowhere, and one with no epic is listed below the columns.
   expect(page.without).toEqual([]);
   const quiet = d.need("Make no noise", met(["At night"]));
@@ -148,7 +148,7 @@ test("several requirements of one epic share its card, and only accepted ones co
   expect(look(d).without).toMatchObject([
     {
       title: "Make no noise",
-      met: "Requirement, 0 of 1 met",
+      met: "0 of 1 criterion met",
       key: view && requirementKey(d.p, view),
     },
   ]);

@@ -2375,7 +2375,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   const board = d.getByRole("region", { name: "Sessions" });
   const waits = board.getByRole("region", { name: /Waiting for you/ });
   await expect(waits).toContainText("Sweep agent");
-  await expect(waits).toContainText("Waiting for you: permission");
+  await expect(waits).toContainText("Waiting for your permission");
   await expect(waits).toContainText("Run: npm test");
   await expect(waits).toContainText("PS-2, Pocket Synth");
   const quietList = board.getByRole("region", { name: /Quiet for 10 minutes/ });
@@ -2447,13 +2447,13 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
     "Session PS-2 Sweep agent",
   );
   const sweep = p.locator(".map-row", { hasText: "Audio" }).locator(".chip");
-  await expect(sweep).toHaveText([/PS-2.*Filter sweep.*Waiting for you: permission/]);
+  await expect(sweep).toHaveText([/PS-2.*Filter sweep.*Waiting for your permission/]);
   await expect(sweep).toHaveAttribute("data-state", "waiting");
-  await expect(sweep.locator("[data-tone=wait]")).toHaveText("Waiting for you: permission");
+  await expect(sweep.locator("[data-tone=wait]")).toHaveText("Waiting for your permission");
   const held = p.locator(".inwork-row", { hasText: "Filter sweep" });
   await expect(held).toContainText("Audio");
   await expect(held).toContainText("Sweep agent (agent)");
-  await expect(held.locator("[data-tone=wait]")).toHaveText("Waiting for you: permission");
+  await expect(held.locator("[data-tone=wait]")).toHaveText("Waiting for your permission");
   // A linked session is shown on its work, not again as a loose session.
   await expect(p.getByRole("region", { name: "Sessions" })).toHaveCount(0);
   await page.screenshot({ path: "test-results/harness-project.png" });
@@ -2463,7 +2463,7 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   // B29: the linked session shows on its card and, read-only, in the inspector.
   const card = p.locator(".ticket", { hasText: "Filter sweep" });
   await expect(card.locator(".session-chip.wait")).toHaveText(
-    "Claude Code · Waiting for you: permission",
+    "Claude Code · Waiting for your permission",
   );
   await card.click();
   const inspector = await fold(page, "Sessions");

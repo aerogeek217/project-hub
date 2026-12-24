@@ -39,14 +39,15 @@ const drafts = new Map<string, Draft>();
 /** A message as it was written, with who wrote it. `n` is its place in the conversation. */
 function Message({ entry: { action: a, at, by }, n }: { entry: PlanningEntry; n: number }) {
   if (a.type !== "idea" && a.type !== "turn") return null;
+  const what = a.type === "idea" ? "The idea" : a.kind;
+  const who = wroteWords(by);
+  const from = who === "You" ? "you" : who;
   return (
     <article>
       <small>
         <Parts
           parts={[
-            `Message ${n}`,
-            a.type === "idea" ? "The idea" : a.kind,
-            wroteWords(by),
+            <Named key="who" text={`${n}. ${what}${from ? ` from ${from}` : ""}`} name={who} />,
             moment(at),
           ]}
         />

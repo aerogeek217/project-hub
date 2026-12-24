@@ -33,7 +33,7 @@ import {
   sharedWith,
 } from "../../packages/core/discussions";
 import { holdWords } from "../../packages/core/focus";
-import type { SessionRow } from "../../packages/core/harness";
+import { type SessionRow, wantsWords } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { heldLine, waitWords } from "../../packages/core/levelPage";
 import { planChanges } from "../../packages/core/planChanges";
@@ -1064,7 +1064,7 @@ export function SessionOpen({
         <Lead text={s.waitingText} />
       ) : (
         <p>
-          <bdi>{s.name}</bdi> is waiting for you{s.waitingReason ? `: ${s.waitingReason}` : ""}.
+          <bdi>{s.name}</bdi> is waiting for {wantsWords(s.waitingReason)}.
         </p>
       )}
       <p>
@@ -1072,7 +1072,10 @@ export function SessionOpen({
       </p>
       <Facts
         rows={[
-          ["Waiting for", s.waitingText && s.waitingReason],
+          [
+            "Waiting for",
+            s.waitingText && s.waitingReason !== "other" && wantsWords(s.waitingReason),
+          ],
           ["Folder", s.cwd],
           ["Branch", s.branch],
         ]}

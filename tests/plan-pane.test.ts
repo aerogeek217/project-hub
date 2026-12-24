@@ -206,6 +206,16 @@ test("a plan says what else keeps the work from starting, and so does the line o
   );
   other.go(below);
   expect(other.starts(sub)).toBe(false);
+  // A plan sent after the one they just answered isn't called the same.
+  const again = planning();
+  const first = again.send();
+  again.go(first);
+  again.b.move(again.id, { title: "Trim it" }, asBuilder);
+  again.send();
+  expect(planSaved(again.b.state.p, again.read(first), planChoice.go)).toBe(
+    "Builder can start on PS-1 once you've answered the new plan for it.",
+  );
+  expect(again.starts()).toBe(false);
 });
 
 test("the work is said to be in the words of everyone who wrote what shows (B63)", () => {
