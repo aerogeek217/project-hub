@@ -175,7 +175,14 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
     // What goes back to being an idea is the one it was before it was planned (B132).
     if (parks && !again) trail.wasPlanned = true;
     const settled = had && !waitsInTriage(had) && !parks && trail.answer?.outcome === "accept";
-    if (settled || (had && had.suggestion === item.suggestion && !said)) {
+    // The owner kept an idea of theirs once more (B153). Nothing was decided, so nobody hears of it.
+    const longer =
+      had?.suggestion === "parked" &&
+      said?.outcome === "park" &&
+      !byAgent(by) &&
+      !!trail.answer &&
+      !byAgent(trail.answer.by);
+    if (settled || longer || (had && had.suggestion === item.suggestion && !said)) {
       if (!byAgent(by)) trail.touched = true;
       if (settled && takenIn(item)) delete trail.away;
       else if (settled && takenIn(had)) trail.away = { revision, at, by };

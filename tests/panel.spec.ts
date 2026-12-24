@@ -9,6 +9,7 @@ import {
   expectNeedYou,
   fold,
   goTo,
+  ideaIn,
   issue,
   issueRow,
   moreButton,
@@ -533,24 +534,22 @@ test("an idea in the panel becomes an issue in an epic, or stays an idea (B127)"
   });
   await ready(page);
   await find(page, "ra-2");
-  const idea = issue(page).getByRole("region", { name: "What would you like to do with this?" });
-  await expect(issue(page).locator(".what-it-is")).toHaveText("An idea from App, not planned yet.");
-  await expect(idea).toContainText(/Added (just now|\d+ (s|sec|min)).*/);
+  const idea = ideaIn(page);
+  await expect(idea).toContainText(/^App's idea, (just now|\d+ (s|sec|min))/);
   await expect(issue(page)).toContainText("This is waiting for your coordinator.");
-  await expect(idea).toContainText("An issue in an epic");
-  await expect(idea.getByLabel("Epic", { exact: true }).locator("option:checked")).toHaveText(
-    "RA-1: Filter",
-  );
-  await button(idea, "Add it").click();
+  // Nobody named an epic, so it goes into none by itself.
+  const where = idea.getByLabel(/^Epic/);
+  await expect(where.locator("option:checked")).toHaveText("None");
+  await where.selectOption({ label: "RA-1: Filter" });
+  await button(idea, "Add to backlog").click();
   await expect(idea).toHaveCount(0);
   await expect(field(page, "Epic").locator("option:checked")).toHaveText("Filter");
   await page.keyboard.press("Escape");
   await find(page, "ra-3");
-  await button(idea, "Keep it as an idea").click();
+  await button(idea, "Keep for later").click();
   await expect(idea).toContainText("You kept this for later.");
   await expect(issue(page)).not.toContainText("This is waiting for your coordinator.");
-  await expect(button(idea, "Keep it as an idea")).toHaveCount(0);
-  await expect(button(idea, "Add it")).toBeVisible();
+  await expect(button(idea, "Add to backlog")).toBeVisible();
   await expectNeedYou(page, 0);
   await expect(both(page).getByRole("alert")).toHaveCount(0);
   hub.close();

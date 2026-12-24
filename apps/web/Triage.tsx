@@ -1,11 +1,12 @@
-import { type KeyboardEvent, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import { decidedNow } from "../../packages/core/agentsStill";
+import { callOf, countToward, unbecome } from "../../packages/core/becomes";
 import { landed } from "../../packages/core/blockers";
 import { itemKeys } from "../../packages/core/keys";
 import { changedBy, lastByAgent } from "../../packages/core/newer";
-import { servedBy, stageText } from "../../packages/core/project";
+import { servedBy } from "../../packages/core/project";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
 import { outOfPlan, ownersAway, trailOf } from "../../packages/core/trail";
@@ -18,11 +19,9 @@ import {
   alikeWords,
   alsoReported,
   answerEntry,
-  awayWords,
   backEntry,
   backLeaves,
   backWords,
-  callWords,
   canGoBack,
   changedWords,
   type DecidedRow,
@@ -35,7 +34,6 @@ import {
   type Many,
   manyCalls,
   manyWords,
-  mergeFinds,
   type Note,
   nameOf,
   ownByMany,
@@ -52,7 +50,6 @@ import {
   waitsForWords,
   waitsWords,
 } from "../../packages/core/triagePage";
-import { entryNext, otherAnswer } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
 import { InBar, More } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
@@ -62,10 +59,10 @@ import { BugPictures } from "./Pictures";
 import { firstClick } from "./press";
 import { OwnText, onePress, PlainText, Section, saving, useOpened } from "./Requests";
 import { Named, Parts, Said } from "./Said";
-import { Config } from "./Settings";
 import { age, ago } from "./time";
-import { Line, NextStep, whatId } from "./WhatNext";
+import { whatId } from "./WhatNext";
 import type { Send } from "./WorkForm";
+import { WorkOnThis } from "./WorkOnThis";
 
 /**
  * Where the owner says what becomes of what is reported (H37, B64): the pane of an entry in the
@@ -73,8 +70,16 @@ import type { Send } from "./WorkForm";
  * What an agent wrote is plain text in a marked block.
  */
 
-/** An answer to take back: which entry it was on, and which of its answers it is. */
-export type Undo = { project: string; item: string; answer: number | undefined };
+/**
+ * An answer to take back: which entry it was on, which of its answers it is, and the requirement
+ * it was linked to with that.
+ */
+export type Undo = {
+  project: string;
+  item: string;
+  answer: number | undefined;
+  linked?: string;
+};
 /** What an answer led to, with the ways on from there. */
 export type After = {
   text: string;
@@ -159,12 +164,19 @@ export async function settle(
   still: (p: Project) => boolean,
 ): Promise<Settled> {
   const sent = await answerEntry(sends, project, item, call, still);
-  const link = sent.ok && sent.link;
+  if (!sent.ok) return { sent, after: { text: sent.text } };
+  const { link, answer } = sent;
+  // An epic with one requirement is chosen with the same words here as in the panel (B153).
+  const counts =
+    call.outcome === "accept"
+      ? await countToward(sends, sent.project, item)
+      : { ...sent, text: "" };
+  const linked = "linked" in counts && counts.linked ? { linked: counts.linked } : {};
   return {
-    sent,
+    sent: { ...sent, project: counts.project },
     after: {
-      text: sent.text,
-      ...(sent.ok ? { undo: [{ project: project.id, item, answer: sent.answer }] } : {}),
+      text: [sent.text, counts.text].filter(Boolean).join(" "),
+      undo: [{ project: project.id, item, answer, ...linked }],
       ...(link ? { link: { ...link, project: project.id } } : {}),
     },
   };
@@ -173,9 +185,11 @@ export async function settle(
 export async function putBack(
   sends: Sends,
   project: Project,
-  { item, answer }: Omit<Undo, "project">,
+  { item, answer, linked }: Omit<Undo, "project">,
 ): Promise<Settled> {
-  const sent = await backEntry(sends, project, item, answer);
+  const sent = linked
+    ? await unbecome(sends, project, { id: item, answer, linked })
+    : await backEntry(sends, project, item, answer);
   return { sent, after: { text: sent.text } };
 }
 /** Takes back what an agent decided. */
@@ -254,7 +268,6 @@ export function EntryPane({
     type(next);
     keep(next);
   };
-  const [merging, setMerging] = useState(false);
   /** A reason is rarely wanted, so its field opens on demand, or with what they typed before. */
   const [saying, say] = useState(!!note);
   const { field, opener } = useOpened(saying);
@@ -263,7 +276,6 @@ export function EntryPane({
   const heading = useRef<HTMLHeadingElement>(null);
   const { item, also, advice, passed } = read;
   const { mine, who } = row;
-  const { review } = useContext(Config);
   const changed = readOfEntry(project, item.id, true) !== read.withAdvice;
   const news = changedBy(project, item.id, read.at);
   const by = lastByAgent(project, item.id);
@@ -289,43 +301,8 @@ export function EntryPane({
     heading.current?.focus();
   }
   const { call } = advice ?? {};
-  const ready: TriageCall = call ?? { outcome: "accept" };
-  const next = entryNext(
-    project,
-    item,
-    merging ? { outcome: "merge" } : ready,
-    review,
-    new Date(now),
-  );
-  const requirement = (
-    <button
-      type="button"
-      className="text-link entry-becomes"
-      onClick={firstClick(() =>
-        answers.open(project.id, { requirementFrom: item.id, label: "Open" }),
-      )}
-    >
-      Make it a requirement…
-    </button>
-  );
-  const no = call && advice && otherAnswer(advice.by, mine ? undefined : who);
-  const plain = (outcome: "accept" | "park" | "drop", refuses = false) =>
-    // What an agent suggests stands first. With an epic to go under, a plain Accept is another answer.
-    (call?.outcome !== outcome || call.under) && (
-      <button
-        type="button"
-        // What isn't theirs yet asks nothing of them, so nothing there stands out.
-        className={call || outcome !== "accept" || !waitsForOwner(row) ? "soft" : "primary"}
-        data-answer={(!call && outcome === "accept") || undefined}
-        data-refuse={refuses ? "focus" : undefined}
-        aria-describedby={!call && outcome === "accept" ? `${id}-next` : undefined}
-        onClick={firstClick(() => void give({ outcome }))}
-      >
-        {callWords(project, item, { outcome })}
-      </button>
-    );
-  /** The answers, with what the one that stands ready does and why one would be stopped. */
-  const rest = (
+  /** What the owner may have to know before they answer, and why their last answer wasn't saved. */
+  const notes = (
     <>
       {[...(own ? [own] : []), ...stuck].map((words) => (
         <p className="hint" key={words}>
@@ -337,80 +314,26 @@ export function EntryPane({
           <Said text={refused.text} />
         </p>
       )}
-      {saying && (
-        <label className="req-field">
-          Why? (optional)
-          <textarea
-            ref={field}
-            rows={2}
-            value={typed?.text ?? ""}
-            maxLength={4000}
-            aria-describedby={`${id}-why`}
-            onChange={(e) => write(e.target.value, read)}
-          />
-        </label>
-      )}
-      {saying && !no && !mine && (
+    </>
+  );
+  const why = saying && (
+    <>
+      <label className="req-field">
+        Why? (optional)
+        <textarea
+          ref={field}
+          rows={2}
+          value={typed?.text ?? ""}
+          maxLength={4000}
+          aria-describedby={!call && !mine ? `${id}-why` : undefined}
+          onChange={(e) => write(e.target.value, read)}
+        />
+      </label>
+      {!call && !mine && (
         <p className="hint" id={`${id}-why`}>
           <Named text={`${who ?? "Whoever reported it"} will read this.`} name={who} />
         </p>
       )}
-      <NextStep next={next} id={`${id}-next`} />
-      <div className="actions entry-answers">
-        {call && advice && (
-          <span className="entry-suggested">
-            <button
-              type="button"
-              className="primary"
-              data-answer
-              aria-describedby={`${id}-by ${id}-next`}
-              onClick={firstClick(() => void give(call, true))}
-            >
-              <Said text={callWords(project, item, call)} />
-            </button>
-            <em id={`${id}-by`}>
-              <bdi>{advice.by}</bdi> suggests this
-            </em>
-          </span>
-        )}
-        {/* No is another answer than the one suggested, and else it is Drop. */}
-        {plain("accept", call?.outcome === "drop")}
-        <button
-          type="button"
-          className="soft"
-          aria-expanded={merging}
-          onClick={onePress(() => setMerging(!merging))}
-        >
-          Merge into another issue…
-        </button>
-        {plain("park")}
-        {plain("drop", true)}
-      </div>
-      {merging && (
-        <MergeBox
-          project={project}
-          item={item}
-          now={now}
-          merge={(into) => void give({ outcome: "merge", into })}
-          close={() => setMerging(false)}
-        />
-      )}
-      {(no || !saying) && (
-        <p className="entry-why" id={`${id}-why`}>
-          {no && <Line is={no} />}{" "}
-          {!saying && (
-            <button
-              type="button"
-              className="text-link entry-reason"
-              ref={opener}
-              onClick={onePress(() => say(true))}
-            >
-              Add a reason
-            </button>
-          )}
-        </p>
-      )}
-      <More>{requirement}</More>
     </>
   );
   return (
@@ -516,86 +439,35 @@ export function EntryPane({
                   : undefined
           }
         />
-        {under ? saving : <div className="req-form">{rest}</div>}
+        {under ? (
+          saving
+        ) : (
+          <div className="req-form">
+            <WorkOnThis
+              project={project}
+              item={item}
+              now={now}
+              advice={advice}
+              theirs={waitsForOwner(row)}
+              give={(to, advised) => void give(callOf(project, item.id, to), advised)}
+              notes={notes}
+              reason={{
+                field: why,
+                open: !saying && (
+                  <button
+                    type="button"
+                    className="text-link entry-reason"
+                    ref={opener}
+                    onClick={onePress(() => say(true))}
+                  >
+                    Add a reason
+                  </button>
+                ),
+              }}
+            />
+          </div>
+        )}
       </InBar>
-    </div>
-  );
-}
-
-/** Finds what an entry is the same as. Choosing one merges it, and that can be undone. */
-function MergeBox({
-  project,
-  item,
-  now,
-  merge,
-  close,
-}: {
-  project: Project;
-  item: Item;
-  now: number;
-  merge: (into: string) => void;
-  close: () => void;
-}) {
-  const id = useId();
-  const [query, setQuery] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLUListElement>(null);
-  const { items } = workspace(project);
-  const keys = itemKeys(project);
-  const finds = mergeFinds(project, item, query, new Date(now));
-  useEffect(() => input.current?.focus(), []);
-  /** Escape closes the box and leaves the page where it is. */
-  const leave = (e: KeyboardEvent) => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    const opener = e.currentTarget
-      .closest(".req-form")
-      ?.querySelector<HTMLElement>("[aria-expanded]");
-    close();
-    opener?.focus();
-  };
-  return (
-    <div className="req-linker">
-      <label htmlFor={id}>What is it the same as?</label>
-      <input
-        id={id}
-        ref={input}
-        value={query}
-        maxLength={160}
-        autoComplete="off"
-        placeholder="Number or title"
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
-          if (e.key === "Enter" || e.key === "ArrowDown") {
-            e.preventDefault();
-            list.current?.querySelector("button")?.focus();
-          } else leave(e);
-        }}
-      />
-      {finds.length ? (
-        <ul className="req-finds" ref={list} aria-label="Merge into">
-          {finds.map((one) => (
-            <li key={one.id}>
-              <button
-                type="button"
-                data-gives
-                className="item-row"
-                onKeyDown={leave}
-                onClick={firstClick(() => merge(one.id))}
-              >
-                <small className="key">{keys.get(one.id)}</small>
-                <span>{one.title}</span>
-                <small className="tile-status">{awayWords(one) ?? stageText(one, items)}</small>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="hint" role="status">
-          {query.trim() ? "No open issue has these words." : "There's no other open issue here."}
-        </p>
-      )}
     </div>
   );
 }

@@ -6,7 +6,9 @@ import {
   type Before,
   become,
   becomesWrong,
+  fromIdea,
   moveTo,
+  toIdea,
   unbecome,
 } from "../../packages/core/becomes";
 import { type Doing, pictureId } from "../../packages/core/picture";
@@ -24,6 +26,8 @@ export type Becoming = {
   become: (p: Project, id: string, to: Becomes, seen?: Project) => Promise<boolean>;
   /** The same for an epic that goes to another lane. */
   move: (p: Project, id: string, lane: string, seen?: Project) => Promise<boolean>;
+  /** Planned work nobody has started goes back to the ideas (B153). */
+  toIdea: (p: Project, id: string, seen?: Project) => Promise<boolean>;
   /** Says why something can't be, where nothing was saved. */
   refuse: (p: Project, id: string, text: string) => void;
 };
@@ -73,6 +77,20 @@ export function useBecoming({
         ...(undo ? { undo: () => void undo() } : {}),
       });
       return made.ok;
+    },
+    async toIdea(p, id, seen = p) {
+      const sent = await run(pictureId(p, id), undefined, () => toIdea(sendsFor(p), p, id, seen));
+      if (!sent) return false;
+      const undo =
+        sent.ok && sent.was
+          ? undoing(sent.project, id, sent.was, (now, was) => fromIdea(sendsFor(now), now, was))
+          : undefined;
+      say({
+        ...lineOf(sent.project, id),
+        text: sent.text,
+        ...(undo ? { undo: () => void undo() } : {}),
+      });
+      return sent.ok;
     },
     async move(p, id, lane, seen = p) {
       const sent = await run(pictureId(p, id), { to: "epic", lane }, () =>

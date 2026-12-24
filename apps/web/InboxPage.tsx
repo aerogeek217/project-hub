@@ -28,6 +28,7 @@ import {
   inboxRows,
   inboxView,
   inboxWords,
+  inThese,
   partOf,
 } from "../../packages/core/inboxPage";
 import { nearIn, stopWords } from "../../packages/core/inboxPane";
@@ -35,6 +36,7 @@ import { itemKeys } from "../../packages/core/keys";
 import { waitLine } from "../../packages/core/levelPage";
 import { stoppedBy } from "../../packages/core/newer";
 import { amount, type NeedRow } from "../../packages/core/now";
+import type { OldIdea } from "../../packages/core/oldIdeas";
 import { forCoordinator, quoted, type Request, requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
@@ -79,6 +81,7 @@ import {
   VerifyOpen,
 } from "./InboxPanes";
 import { MessageOpen } from "./MessageOpen";
+import { OldIdeas } from "./OldIdeas";
 import { OwnerOpened } from "./Pulls";
 import { alone, CopyText, EndedPane, KeptNote, keptOf, Section } from "./Requests";
 import { useSendAny } from "./Requirements";
@@ -141,6 +144,8 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
   needs: readonly NeedRow[];
   openWorkSessions: (p: Project) => void;
   openAgents: () => void;
+  /** Goes through these ideas, one after the other. */
+  look: (ideas: readonly OldIdea[]) => void;
   newProject: () => void;
   /** The projects that are out of Hub, when there are any (B145). */
   removed: (() => void) | undefined;
@@ -216,6 +221,8 @@ export function InboxPage({
   topics,
   left,
   owners,
+  old,
+  look,
   standard,
   inbox,
   choice,
@@ -291,13 +298,14 @@ export function InboxPage({
         discussions,
         left,
         owners,
+        old,
         standard,
         there,
         now,
         open: openId,
       }),
     [
-      ...[projects, owner, triage, pending, drops, sessions, discussions, left, owners],
+      ...[projects, owner, triage, pending, drops, sessions, discussions, left, owners, old],
       ...[standard, there, now, openId],
     ],
   );
@@ -327,7 +335,7 @@ export function InboxPage({
   /** A row by its ID, one of a group's entries, or the one that asks about the same work now. */
   const find = (one: string): InboxRow | undefined => {
     const own = every.find((r) => r.id === one);
-    if (own) return own;
+    if (own) return inThese(own, choice)[0] ?? own;
     for (const { opens } of every) {
       const entry = opens.pane === "group" && opens.row.entries.find((e) => e.id === one);
       if (entry) return inboxRows({ projects: [], owner: [], triage: [entry], now })[0];
@@ -1177,6 +1185,8 @@ export function InboxPage({
             open={() => open(opens.row.project)}
           />
         );
+      case "ideas":
+        return <OldIdeas ideas={opens.ideas} now={now} look={look} />;
       // Its entries open, each on its own.
       case "group":
         return null;
@@ -1528,7 +1538,9 @@ const goneWords = (row: InboxRow | undefined) =>
     ? "This request isn't waiting any more. Its time ran out, or you answered it somewhere else."
     : row?.opens.pane === "session"
       ? "The session continues, so it isn't waiting for you any more."
-      : "This isn't waiting for you any more.";
+      : row?.opens.pane === "ideas"
+        ? "You've been through all of these."
+        : "This isn't waiting for you any more.";
 /** What became of the row that was open, rather than another in its place. */
 function Gone({
   here,

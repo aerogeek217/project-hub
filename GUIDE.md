@@ -135,12 +135,12 @@ For one piece of work alone, choose it when you start a [work session](#work-ses
 Choose **New issue** at the top, then **Bug** or **Idea**, or type it in the search. The first line becomes the title, and the other fields are optional.
 
 - **A bug** needs somebody to find its place. An agent does that while one with full access is connected, and otherwise you. In Hands-on it's always you. Tick **This is a priority** to skip that: then it stands first in the [backlog](#finding-an-issue) at once.
-- **An idea** is kept under Ideas, in [the big picture](#the-big-picture). No agent works on it until you plan it. If it belongs to no project, choose **No project yet**.
+- **An idea** is kept under [Ideas](#ideas), the first column of the board. No agent works on it until you plan it. If it belongs to no project, choose **No project yet**.
 - **Pictures.** Add up to four to a bug: paste them, drop them on the form or use **Choose a picture**. Hub takes PNG, JPEG and WebP and saves each anew, so the place and camera in a photo don't come along. What the picture shows does. It makes one smaller when it is too large. Agents on the project can open them. Hub deletes them seven days after the bug is closed, unless you open one and choose **Keep**.
 
 You can close the form at any time. What you typed is there when you open it again, until you save it, choose **Cancel** or close Hub. If Hub couldn't confirm a save, press the button again: the same bug is never saved twice. Afterwards a line says where it went, with **Undo**. Once somebody has gone on with it, it stays, and the line says why.
 
-**To make an idea of planned work** nobody has started, open it and choose **Make it an idea**.
+**To make an idea of planned work** nobody has started, drag it to **Ideas** on the board, or open it and choose **Make it an idea**.
 
 ## New bugs and ideas
 
@@ -148,11 +148,16 @@ What agents report or suggest waits here, and nobody works on it until it's plan
 
 What waits for you is in the Inbox, as **New**. A project with more than three has one row, which unfolds, and each of them counts. Read one, then choose:
 
-- **Add to backlog** when it should be done. If an agent suggests where it belongs, the button names that issue or epic.
-- **Merge into another issue…** when another issue is about the same thing. Find that by its number or title, or under **This looks like**. The report stays with that work, for whoever does it or checks it.
-- **Keep for later** to put it under Ideas in the big picture.
+- **Add to backlog** when it should be done. Choose its **Priority** first, and an **Epic** if it belongs to one. The line above the buttons says where it'll stand and when agents can start.
+- **Keep for later** to put it under Ideas on the board.
 - **Won't do** when nobody should work on it. You can still find it in Issues by its number.
+
+The **…** beside them has the rest:
+
+- **Make it an epic…** for a bigger goal, under Now, Next or Later. Nobody works on it until it has issues. Only an idea can become one.
+- **Merge into another issue…** when another issue is about the same thing. Find that by its number or title, or under **This looks like**. The report stays with that work, for whoever does it or checks it.
 - **Make it a requirement…** to open a requirement with its text filled in. It leaves this list when you save.
+- **Ask something first…** to start a topic about it. It stays as it is until you decide.
 
 You can add a reason, which the agent that reported it reads. **Undo** takes an answer back, and later the button in the issue's panel does the same.
 
@@ -196,7 +201,11 @@ After you save, **Link an issue** finds work that's already there or adds someth
 
 **Board** has a column for each status. Drag a card to another one, or use the menu on it. Moving a card never approves an agent's work: if that waits for a check, the check opens instead, so you can answer it. If opening something again would undo a check or an approval, Hub asks first. What an agent is working on stays where it is.
 
-**Backlog** has what comes next in each project. Agents start with the first one that's ready, so put what matters most at the top: drag it, or use its arrows. Each says why it can't start yet, if something is in the way. What you planned for later is folded below. Hub keeps the order you set for 50 issues in each project.
+**Backlog** has what comes next in each project. Agents start with the first one that's ready, so put what matters most at the top: drag it, or use its arrows. Each says why it can't start yet, if something is in the way. Hub keeps the order you set for 50 issues in each project.
+
+What you haven't put in order goes by its priority. With the same priority, what belongs to an epic under **Now** comes first, then what is due sooner, then the oldest.
+
+**An epic under Later** keeps its issues out of the backlog, and agents leave them alone. They are folded below, as in **7 wait for epics under Later**. Move the epic to **Now** or **Next** and they come back. What an agent has started goes on. You can still start one of them yourself, give it to an agent by name, or put it in a work session.
 
 **Show agents' own issues** adds the steps agents made for themselves, under the issue they belong to.
 
@@ -218,23 +227,22 @@ With the keyboard, **j** and **k** go from card to card and **Enter** opens one.
 
 ## Ideas
 
-Your ideas are in the big picture, below the epics, those of every project and those of none. **Add an idea** needs one line. An idea that an agent had is there once another agent has passed it on, and says that it waits for you. A line above says how many more ideas agents had that nobody has put to you yet. Tick it to see those too.
+Your ideas are the first column of the board, those of every project and those of none. They're also in the big picture, below the epics. Choose **+** to write one down in a line. An idea that an agent had is there once another agent has passed it on, and says that it waits for you. A line below says how many more ideas agents had that nobody has put to you yet. Choose it to see those too.
 
-**An idea in a project** asks what should become of it. Open it and choose:
+If the column is in your way, fold it to the side with the arrows at its top. It stays folded until you open it again.
 
-- **An epic,** under Now, Next or Later, for a bigger goal with its own issues. You can also drag the idea to a column.
-- **An issue in an epic,** for one piece of work. Pick the epic or **No epic**, or drag the idea on a card.
-- **Keep it as an idea** or **Won't do.**
+**Ideas come back.** When nobody has touched one for a month, a line at the top of the column says so, and the Inbox has one row for all of them under **Worth a look**, which it doesn't count. **Look** opens them one by one. **Keep for later** gives an idea another month.
 
-It stays the same issue with the same number. **Undo** takes it back, and later the button in its panel does the same.
+**An idea in a project** asks **Work on this?** when you open it, with the answers from [New bugs and ideas](#new-bugs-and-ideas). Dragging it to **To do** on the board asks the same, and saves nothing until you answer. In the big picture you can drag it to a column to make it an epic there, or on a card to make it an issue in that epic.
 
-**An idea without a project** is a conversation you can come back to, under **Conversation** when you open it. Add alternatives and compare them side by side, and note what you found with its source. When you add it with **New issue**, you can give it a category and an opening question. **Start from** fills in both, and keeps a question you typed yourself. Hub asks fixed follow-up questions. It never opens links or uses AI for this. It can go three ways, and only you decide that:
+It stays the same issue with the same number. **Undo** takes it back, and later **Put back** under **…** does the same.
 
-- **Make it a project…** first shows everything it would start with, such as its requirements, notes and issues. Change what you like, then choose **Create project**. What you change is kept until you do, or until you choose **Cancel**.
-- **Put it there** makes it an idea in a project you have, with every message. Agents that work there can then read all of it.
+**An idea without a project** asks the same, and first which **Project** it goes to. Agents that work there can then read all of it, and it can't be taken out again. **Undo** only makes it an idea in that project. To put it there without planning it, choose **Put it there as an idea** under **…**.
+
+- **Make it a project…** first shows everything it would start with, such as its requirements, notes and issues. Change what you like, then choose **Create project**. What you change is kept until you do, or until you choose **Cancel**. This can't be undone.
 - **Won't do** when nothing should come of it. **Undo** takes that back, and later you find it at the end of the big picture under **What became of…**, with **Put back**.
 
-The first two can't be undone, and the conversation stays here to read. A project's Details has **The idea it came from** and **Its workflow**, which open the originals.
+It's also a conversation you can come back to, under **Conversation** when you open it. Add alternatives and compare them side by side, and note what you found with its source. When you add it with **New issue**, you can give it a category and an opening question. **Start from** fills in both, and keeps a question you typed yourself. Hub asks fixed follow-up questions. It never opens links or uses AI for this. All of it stays there to read once something came of the idea. A project's Details has **The idea it came from** and **Its workflow**, which open the originals.
 
 ## Workflows
 
@@ -383,7 +391,7 @@ A program's session that Hub can't match to an agent has a row of its own. You a
 
 You can let agents work through your list one issue after another, with one checking what another did. It's optional, and Hub works the same without it. **More → Running work with agents** says how, step by step, with texts and commands to copy. It shows beside each step what Hub can see, such as whether a coordinator is connected. Hub never starts an agent itself.
 
-- **A coordinator** is an agent with full access that you ask to keep the backlog in order. It can move issues in the backlog, and set when one comes, its priority, its due date, what it belongs to and what it waits for. Each change has a reason. One line at the end of the project's [backlog](#finding-an-issue), such as **Coordinator changed 4 issues today**, opens the list. **Put back** undoes a change. Where that can't be done any more, the list says why, such as **Changed since**. Of several moves, put back the last one first. The list goes back seven days.
+- **A coordinator** is an agent with full access that you ask to keep the backlog in order. It can move issues in the backlog, and set its priority, its due date, what it belongs to and what it waits for, and when an epic comes. Each change has a reason. One line at the end of the project's [backlog](#finding-an-issue), such as **Coordinator changed 4 issues today**, opens the list. **Put back** undoes a change. Where that can't be done any more, the list says why, such as **Changed since**. Of several moves, put back the last one first. The list goes back seven days.
 - **Names.** Give a worker, a reviewer and a coordinator a name each under **Settings → Agent access**. Under **Set up**, choose whether the name is for the whole app, one folder or one run.
 - **Runs.** When a program that starts agents reports to Hub, **Runs** in the Overview of **Agents** shows each run: what it works on, since when, and how it ended. One that has said nothing for 15 minutes reads **stopped reporting**. It counts only while somebody still waits for it.
 - **A limit on returns.** Agents can send the same work back and forth for a long time. On that page you can choose, for a project, that it comes to you after a number of returns. The check then says how often it was sent back, and why. It's off until you choose it.
@@ -487,7 +495,7 @@ Hub then looks when you open a check or an issue, or press **Refresh**. **Turn o
 
 ## Settings
 
-**Settings** has the names, colors and order of your statuses, priorities, categories, tags, kinds of work, stages and roadmap lanes. **Save settings** changes them everywhere, also in history. Only you can change them. Agents can add categories and tags, and nothing else.
+**Settings** has the names, colors and order of your statuses, priorities, categories, tags, kinds of work and stages, and of the columns for epics. **Save settings** changes them everywhere, also in history. Only you can change them. Agents can add categories and tags, and nothing else.
 
 - Tick **Counts as completed** on any status. Such projects leave Projects to come back to until you choose **Show completed**. Completing a project closes none of its work.
 - Tick **Agents leave these projects alone** on a status such as On hold, and Hub offers agents no work from those projects. An agent you ask yourself can still do it. Paused has the tick already, and a completed status always has it.

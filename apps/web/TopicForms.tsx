@@ -295,6 +295,7 @@ export function MakeForm({
 }: FormProps & InProjects) {
   const prefs = useContext(Config);
   const { project, gone, choice, more } = useFrom(d, home, projects, draft);
+  const [kind, setKind] = useKept(`${draft}:kind`, "Issue");
   /** The answer it began with, so that an agent who changes that changes nothing here. */
   const [standing] = useState(d.resolution);
   // Another project gets only what it may read, whatever was filled in for the topic's own (PH-14).
@@ -334,7 +335,7 @@ export function MakeForm({
             description: description.value,
             kind: (kind?.semantic ?? "Issue") as Item["kind"],
             kindId: kind && kind.id !== kind.semantic ? kind.id : undefined,
-            lane: text(data, "lane"),
+            ...(data.has("lane") ? { lane: text(data, "lane") } : {}),
           },
         };
         return send({ type: "followUp" }, requestId, { item, ...more });
@@ -348,16 +349,18 @@ export function MakeForm({
       <div className="pair">
         <label>
           Type
-          <select name="kind" defaultValue="Issue">
+          <select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
             <Options rows={prefs.kinds.filter((k) => k.semantic !== "Subtask")} />
           </select>
         </label>
-        <label>
-          When
-          <select name="lane" defaultValue="Next">
-            <Options rows={prefs.lanes} />
-          </select>
-        </label>
+        {prefs.kinds.find((k) => k.id === kind)?.semantic === "Epic" && (
+          <label>
+            When
+            <select name="lane" defaultValue="Next">
+              <Options rows={prefs.lanes} />
+            </select>
+          </label>
+        )}
       </div>
       <label>
         Description
@@ -502,6 +505,7 @@ type Made = { id: string; subject: string; project: string };
 export function NewTopic({
   draft,
   projects,
+  about,
   start,
   agents,
   reaches,
@@ -513,6 +517,8 @@ export function NewTopic({
 }: {
   draft: string;
   projects: readonly Project[];
+  /** The issue or idea it is about, which it is linked to, with whom it is for (B153). */
+  about?: { item: string; subject: string; to: string | undefined } | undefined;
   /** The project it is for, until the owner chooses another or begins to write. */
   start: string | undefined;
   /** The agents Hub knows in a project. */
@@ -536,7 +542,7 @@ export function NewTopic({
   const gone = goneProject(of.gone);
   const project = of.id;
   /** Nobody, somebody who is named below, or `@` with an agent of the project. */
-  const [to, setTo] = useKept(`${draft}:to`, "");
+  const [to, setTo] = useKept(`${draft}:to`, about?.to ? `@${about.to}` : "");
   const known = project ? agents(project) : [];
   // Who was chosen stays, whoever has access by now.
   const chosen = to.startsWith("@") ? to.slice(1) : undefined;
@@ -574,6 +580,13 @@ export function NewTopic({
           };
           const refused = await write(project, { requestId, discussion: null, action });
           if (refused) return refused;
+          // It is there already by now, so a link that isn't saved is no reason to send it again.
+          if (about && project === start)
+            await write(project, {
+              requestId: crypto.randomUUID(),
+              discussion: requestId,
+              action: { type: "link", item: about.item },
+            });
           const made = { id: requestId, subject: subject.current, project };
           (here.current ? opened : started)(made);
           return undefined;
@@ -620,7 +633,12 @@ export function NewTopic({
         )}
         <label>
           Title
-          <input name="subject" required maxLength={discussionLimits.subject} />
+          <input
+            name="subject"
+            required
+            defaultValue={about?.subject.slice(0, discussionLimits.subject)}
+            maxLength={discussionLimits.subject}
+          />
         </label>
         <label>
           Message

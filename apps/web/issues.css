@@ -149,6 +149,7 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 
 .issue-backlog{display:grid;gap:26px;padding:0 0 48px;background:white;font-size:14px;color:#16211d}
 /* A project out of sight isn't laid out until it is near: fifty of them take a while (B133). */
+.issue-backlog .issue-told{margin:0;padding:14px 20px 0;color:#40534e}
 .issue-backlog section{min-width:0;padding:0;content-visibility:auto;contain-intrinsic-size:auto 370px}
 .issue-backlog h2{display:flex;align-items:center;gap:8px;margin:0;padding:18px 20px 8px;font-size:15px;font-weight:700;letter-spacing:0}
 .issue-backlog h2 span:last-child{font-weight:400;color:#55625c}
@@ -247,7 +248,7 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-column h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .issue-backlog :is(ol,details:not(.groomed) ul)>li{flex-wrap:wrap;gap:4px 10px;padding:8px 12px}
 .issue-backlog ol>li>div{flex:1 1 calc(100% - 150px)}
-.issue-backlog h2,.issue-backlog section>:is(p,.groomed,[role=alert]),.issue-backlog section>details:not(.groomed)>summary{padding-inline:12px}
+.issue-backlog h2,.issue-backlog .issue-told,.issue-backlog section>:is(p,.groomed,[role=alert]),.issue-backlog section>details:not(.groomed)>summary{padding-inline:12px}
 .issue-priority{width:auto;margin-left:32px}
 .issue-arrows{margin-left:auto}
 .issue-arrows button{width:40px;height:40px}

@@ -14,11 +14,14 @@ import {
   inboxResult,
   type PendingRequest,
 } from "../../packages/contracts/inbox";
+import type { PlanningEntry } from "../../packages/contracts/planning";
 import type { ReviewSetting } from "../../packages/contracts/work";
 import { type OwnerRow, ownerRows } from "../../packages/core/attention";
 import { leftWaiting, type OwnersNow, ownersNow } from "../../packages/core/coordinatorPage";
 import { type SessionHold, sessionRows } from "../../packages/core/harness";
 import { moving, needsYou } from "../../packages/core/now";
+import { type KeptHere, oldIdeas } from "../../packages/core/oldIdeas";
+import { ideasOf } from "../../packages/core/picture";
 import type { There } from "../../packages/core/trail";
 import { triageRows, waitedLong } from "../../packages/core/triagePage";
 import { localDay } from "../../packages/core/work";
@@ -183,6 +186,8 @@ export function useNowData({
   standard,
   coordinator,
   there,
+  entries,
+  kept,
 }: {
   projects: Project[] | undefined;
   inbox: ReturnType<typeof useInbox>;
@@ -199,6 +204,9 @@ export function useNowData({
   coordinator: boolean | undefined;
   /** Who could sort what waits in triage, once that is known (B129). */
   there: There | undefined;
+  /** The ideas that belong to no project, and which of them the owner has kept since. */
+  entries: PlanningEntry[] | undefined;
+  kept: KeptHere;
 }) {
   const list = projects ?? none;
   const sessions = useMemo(
@@ -239,6 +247,12 @@ export function useNowData({
     () => leftWaiting(list, { standard, coordinator, now }),
     [list, standard, coordinator, now],
   );
+  // The owner's ideas that nobody has touched for a month, for the Inbox (B153).
+  const ideas = useMemo(
+    () => ideasOf({ projects: list, entries, needs, triage }).ideas,
+    [list, entries, needs, triage],
+  );
+  const old = useMemo(() => oldIdeas(ideas, { entries, kept, now }), [ideas, entries, kept, now]);
   const late = useMemo(() => waitedLong(triage, now), [triage, now]);
   const moves = useMemo(() => moving(list, now, holds), [list, now, holds]);
   return {
@@ -246,6 +260,7 @@ export function useNowData({
     triage,
     owners,
     left,
+    old,
     late,
     sessions,
     moves,

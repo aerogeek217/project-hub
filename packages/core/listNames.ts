@@ -26,9 +26,9 @@ const uses: Partial<Record<Group, Record<string, string>>> = {
     Done: "It's checked and closed.",
   },
   lanes: {
-    Now: "What you want worked on first.",
-    Next: "What you want worked on after that.",
-    Later: "Agents don't start on this until you move it.",
+    Now: "The epics you want worked on first.",
+    Next: "The epics you want worked on after that.",
+    Later: "Epics that can wait. Agents leave the issues in them alone.",
   },
 };
 
@@ -36,7 +36,8 @@ const uses: Partial<Record<Group, Record<string, string>>> = {
 export const roleOf = (group: Group, id: string): string | undefined => uses[group]?.[id];
 /** What Hub does with an entry the owner added, where it does anything. */
 export function worksLike(group: Group, { semantic }: Definition, p: Preferences) {
-  if (group === "lanes") return uses.lanes?.Later;
+  if (group === "lanes")
+    return `Agents can work on the issues in these epics, as under ${display(p.lanes, "Next")}.`;
   if (group !== "kinds" && group !== "stages") return undefined;
   const like = p[group].find(({ id }) => id === semantic);
   return (
@@ -66,9 +67,9 @@ const taken: Partial<Record<Group, Taken[]>> = {
     { names: ["done"], of: "Done", is: "issues that are closed" },
   ],
   lanes: [
-    { names: ["now"], of: "Now", is: "what you want worked on first" },
+    { names: ["now"], of: "Now", is: "the epics you want worked on first" },
     { names: ["next"], of: "Next", is: "what comes after Now" },
-    { names: ["later"], of: "Later", is: "what agents don't start on yet" },
+    { names: ["later"], of: "Later", is: "epics that can wait" },
     { names: ["done"], is: "epics that are closed" },
     { names: ["idea", "ideas"], is: "ideas that you haven't decided on" },
   ],

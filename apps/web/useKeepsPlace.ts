@@ -47,10 +47,10 @@ export function useKeepsPlace(box: RefObject<HTMLElement | null>, turn: unknown)
       const [is, all] = [one.getBoundingClientRect(), at.getBoundingClientRect()];
       return is.bottom > all.top && is.top < all.bottom;
     };
-    /** It, or what is there for the same when it went to another part of a list. */
+    /** It, or what is there for the same when it went to another part of a list. A menu that closed is nowhere. */
     const asNow = (one: Element) => {
       const name = one.getAttribute("data-nav");
-      if (one.isConnected || !name) return one.isConnected ? one : undefined;
+      if (one.isConnected || !name) return one.getClientRects().length ? one : undefined;
       return at.querySelector(`[data-nav="${CSS.escape(name)}"]`) ?? undefined;
     };
     const set = (above: number, below: number) => {

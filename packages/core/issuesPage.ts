@@ -143,7 +143,7 @@ export type IssuesInput = {
   /** Today, as due dates have it. */
   today: string;
 };
-/** On the board an idea has no place, and neither has everything there is. */
+/** On the board ideas have a column of their own, whatever the type, and everything has none. */
 export const boardType = (type: string) => (type === "idea" || type === "all" ? "work" : type);
 
 const isWork = ({ sign }: IssueRow) => sign === "task" || sign === "bug" || sign === "subtask";
@@ -191,8 +191,9 @@ const bareNumber = /^#?([1-9][0-9]{0,5})$/;
 /**
  * Whether a row has what the owner looks for, in its number and title or only in its description.
  * A number on its own finds the issues that have it, and is a word like any other when none does.
+ * `inTitle` is for what has only a title.
  */
-function finder(projects: readonly Project[], typed: string) {
+export function finder(projects: readonly Project[], typed: string) {
   const words = wordsIn(typed);
   const number = bareNumber.exec(typed)?.[1];
   const has = ({ number: own }: IssueRow) => own === Number(number);
@@ -201,6 +202,7 @@ function finder(projects: readonly Project[], typed: string) {
     return {
       what: "this number",
       find: (row: IssueRow) => (has(row) || whole.test(row.item.title) ? "name" : undefined),
+      inTitle: (title: string) => whole.test(title),
     };
   }
   return {
@@ -210,6 +212,7 @@ function finder(projects: readonly Project[], typed: string) {
       if (!text || words.every((word) => text.name.includes(word))) return "name";
       return words.every((word) => text.all.includes(word)) ? "text" : undefined;
     },
+    inTitle: (title: string) => words.every((word) => title.toLowerCase().includes(word)),
   };
 }
 
@@ -253,7 +256,10 @@ export type Let = {
     show?: Pick<IssuesInput, "filters" | "steps"> & { list: boolean };
   };
 };
-/** What the filters let through, in every project, and of that what is chosen. */
+/**
+ * What the filters let through, in every project, and of that what is chosen. On the board an idea
+ * is neither found nor hidden, since the column of ideas has it (ideasColumn.ts).
+ */
 export function letThrough(input: IssuesInput, board = false): Let {
   const { projects, choice, steps, shown } = input;
   const filters = board ? { ...input.filters, type: boardType(input.filters.type) } : input.filters;
@@ -272,6 +278,7 @@ export function letThrough(input: IssuesInput, board = false): Let {
       const here = !choice.size || choice.has(row.project.id);
       if (row.id === shown || (here && fits(row)))
         return { rows: [row], left: { others: 0, none: 0 } };
+      if (board && here && drawnAsIdea(row.item)) return { rows: [], left: { others: 0, none: 0 } };
       const text = whyAway(row, { ...input, filters }, board) ?? `${row.key} isn't shown here.`;
       return { rows: [], left: { others: 0, none: 0 }, asked: { text, row } };
     }
@@ -281,6 +288,7 @@ export function letThrough(input: IssuesInput, board = false): Let {
   const hides: IssueRow[] = [];
   for (const p of projects)
     for (const row of issueRows(p).values()) {
+      if (board && drawnAsIdea(row.item)) continue;
       const there = fits(row) || row.id === shown;
       if (!there && (!look || (choice.size && !choice.has(p.id)))) continue;
       const at = look ? look.find(row) : "name";

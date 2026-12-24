@@ -181,7 +181,9 @@ for (let from = 1; from <= 121; from += 20)
       expect({ ...sorted(p, plain), id: p.id }).toEqual(after);
       const [was, is] = [seen(p), seen(after)];
       const others = was["everything else"].filter((i) => !ids.has(i.id));
-      expect({ seed, ...is }).toEqual({ seed, ...was, "everything else": others });
+      // An issue's own lane keeps it from nobody (B153), so until then they were offered as well.
+      const offered = was.offered.filter((id) => !ids.has(id));
+      expect({ seed, ...is }).toEqual({ seed, ...was, offered, "everything else": others });
       // Hub parked them from the plan, so they never go to triage, where an agent could decide.
       for (const id of ids) {
         expect(itemsOf(after).get(id)?.suggestion).toBe("parked");

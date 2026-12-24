@@ -65,7 +65,8 @@ export const organization = `## How work is organized
 - Each project has a short key prefix, such as \`PS\`, and every item has a key, such as \`PS-12\`. Keys never change or repeat. Use them in branch names, commits and notes, for example \`ps-12-filter-sweep\`.
 - Items are epics, milestones, issues and subtasks. Top-level epics are the project's areas.
 - Work has two tiers. The owner's tier holds the issues and subtasks the owner files or accepts, and the agent tier holds the tasks an agent adds under an issue it holds to deliver it.
-- Lanes say when: **Now**, **Next** and **Later**. Later is planned, but not now. **Next up** is the owner's order for Now and Next.
+- Lanes say when an epic's turn is: **Now**, **Next** and **Later**. Leave the issues of an epic under Later alone, unless the owner gives you one by name or puts it in a work session. An issue has no lane of its own that counts.
+- The **backlog** is the one order of planned issues: what the owner put in order by hand first, and then by priority. With the same priority, those in an epic under Now come first.
 - Stages say how far along: **To do**, **Doing**, **Review** and **Done**. Only the owner marks an issue Done, except for what their level lets another agent with full access close; an agent closes its own tasks.
 - An item can name an assignee, a worker who holds it and a reviewer, each a person or an agent. The reviewer looks at finished work before anyone else does. Only the owner or a coordinator names one, never whoever does the work.
 - What agents file waits in triage, as a report or an idea. Only what is accepted is planned: a parked idea isn't.
@@ -97,7 +98,7 @@ ${issueStandard
 
 export const ownerSees = `## What the owner sees
 
-Hub opens on the Inbox, one list of everything that needs the owner: questions you ask with \`decide\`, work you send with \`review\`, requests waiting for approval, reports and ideas that wait for them, work handed to a person, dropped notes and due revisits. It never lists your tasks: on each issue the owner sees how many of its tasks are done, in work and blocked, and sees them only with Show agents' own issues on. What waits for a coordinator, or an idea nobody has sorted, is folded at its end and never counted. Projects has a card for each project with the first line of its brief, the epic in Now with how much of it is done, and how much waits for the owner. Issues has all the work as a big picture, a list and a board by status, and as the backlog, which is Up next with the order the owner gave it. Keep your notes short and specific so they are quick to act on there. Hub renders Markdown in briefs, descriptions and notes. A project's brief is a short status summary that starts with what the project is for in one line, not a copy of its README.`;
+Hub opens on the Inbox, one list of everything that needs the owner: questions you ask with \`decide\`, work you send with \`review\`, requests waiting for approval, reports and ideas that wait for them, work handed to a person, dropped notes and due revisits. It never lists your tasks: on each issue the owner sees how many of its tasks are done, in work and blocked, and sees them only with Show agents' own issues on. What waits for a coordinator, or an idea nobody has sorted, is folded at its end and never counted. Projects has a card for each project with the first line of its brief, the epic in Now with how much of it is done, and how much waits for the owner. Issues has all the work as a big picture, a list and a board by status, and as the backlog, in the order that \`next\` gives you. Keep your notes short and specific so they are quick to act on there. Hub renders Markdown in briefs, descriptions and notes. A project's brief is a short status summary that starts with what the project is for in one line, not a copy of its README.`;
 
 /** What an agent that hasn't said which model it is hears, once in a session (B130). */
 export const askWho =
@@ -120,7 +121,7 @@ The owner tracks their projects in Project Hub, a desktop app, and you are conne
 
 1. Say once with \`me\` which \`model\` you are, in your own words, and who your \`coordinator\` is if you know. Say it again when that changes. The owner reads it, and it changes nothing you may do.
 2. Call \`queue\`. Check what is under \`review\` first, then sort what is under \`triage\`, then prefer items the owner dispatched to you.
-3. Otherwise work on what the owner asked for. Without a specific ask, find the project with \`projects\` and \`list\`, take a To do issue in Now, then Next, that nobody holds, with no \`blockedBy\`, \`hold\`, \`reservedBy\` or \`timeGate\`, and confirm it with the owner if you can. A row's \`hold\` stops you unless you hold the live claim on the held work.
+3. Otherwise work on what the owner asked for. Without a specific ask, find the project with \`projects\` and take the first issue that \`next\` has as \`ready\`, and confirm it with the owner if you can. A row's \`hold\` stops you unless you hold the live claim on the held work.
 4. \`inspect\` the issue and \`claim\` it before you change anything. If it has a \`plan\` that isn't \`approved\`, send yours first and wait. If the owner will be able to see the change, save a before picture now, in the folder \`images\` gives. Do the work in the project's own folder or repository, as usual.
 5. Split the work into tasks under the issue with \`task\`, and close each with \`review\` as you finish it. File anything outside the issue with \`issue\` or \`idea\`.
 

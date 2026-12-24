@@ -278,7 +278,7 @@ test("nor on planned work under it, whoever put that there, while reports still 
   // The write it is about comes first in the words, then whatever is first in the project.
   expect(untakenWords(b.state.p, { item: b.item(part), at: b.item(id), added: false })).toBe(why);
   b.act({ type: "accept", id });
-  expect(ready()).toEqual([part, id]);
+  expect(ready()).toEqual([id, part]);
   claim(b, part);
 });
 
@@ -723,7 +723,7 @@ test("no agent puts away planned work with something of the owner's in it", () =
   }
 });
 
-test("a bug the owner needs first is planned at once and stands first in Up next", () => {
+test("a bug the owner needs first is planned at once and stands first in the backlog", () => {
   const b = at("delegated");
   const [one, two] = [b.act(issue("One", { lane: "Now" })), b.act(issue("Two"))];
   b.act({ type: "order", ids: [two, one] });
@@ -759,7 +759,7 @@ test("only the owner marks a bug as first or parks something from the start", ()
   for (const as of [asBuilder, asCoordinator]) {
     expect(refusal(() => b.act(issue("Sparks", {}, { first: true }), as))).toMatchObject(
       no(
-        "Only the owner puts a bug first in Up next. Send it to triage with issue, and say there how urgent it is.",
+        "Only the owner puts a bug first in the backlog. Send it to triage with issue, and say there how urgent it is.",
       ),
     );
     expect(refusal(() => b.act(issue("A voice", {}, { suggest: "park" }), as))).toEqual(

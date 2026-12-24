@@ -1,5 +1,7 @@
-import { type DragEvent, type RefObject, useContext, useState } from "react";
+import { type DragEvent, type ReactNode, type RefObject, useContext, useState } from "react";
 import type { Definition } from "../../packages/contracts/preferences";
+import { toIdeaWrong } from "../../packages/core/becomes";
+import { type IdeaNow, type IdeasIn, ideasId } from "../../packages/core/ideasColumn";
 import {
   type Board,
   type BoardColumn,
@@ -20,6 +22,12 @@ import { useFollow } from "./useFollow";
 /** How many cards a column shows at first, and how many more each time. */
 export const boardStep = 50;
 
+/** Whether nobody has started it, so that it can go back to the ideas. */
+export const isNew = (row: Listed) =>
+  !row.gone &&
+  !row.away &&
+  row.item.stage === "To do" &&
+  !toIdeaWrong(row.project, row.item.id, new Date());
 /** The issues by status (W21, B133). A card goes to another one by dragging it, or by its menu. */
 export function IssueBoard({
   board,
@@ -37,6 +45,10 @@ export function IssueBoard({
   toFresh,
   today,
   asks,
+  ideas,
+  idea,
+  work,
+  toIdea,
   ...opens
 }: {
   board: Board;
@@ -62,6 +74,14 @@ export function IssueBoard({
   today: string;
   /** What agents' sessions ask of the owner, by row. */
   asks: ReadonlyMap<string, string>;
+  /** The ideas, which stand first (B153), and how many there are now. */
+  ideas: IdeasIn & { count: number; draw: (alone: boolean) => ReactNode };
+  /** The idea the owner drags. */
+  idea: IdeaNow | undefined;
+  /** Opens "Work on this?" for it. A drop saves nothing. */
+  work: (idea: IdeaNow) => void;
+  /** Makes an idea of an issue nobody has started. */
+  toIdea: (row: Listed) => Promise<unknown>;
 } & Opens) {
   const { stages } = useContext(Config);
   const [over, setOver] = useState<string>();
@@ -72,20 +92,28 @@ export function IssueBoard({
   const [opened, open] = useState<{ looksAt: string; id: string }>();
   let start = opened?.looksAt === looksAt ? opened.id : undefined;
   if (!start) {
-    start = opensOn(board, asks);
+    start = opensOn(board, asks, ideas);
     if (start) open({ looksAt, id: start });
   }
-  const alone = [column, start, first?.id].find((one) =>
-    board.columns.some(({ id }) => id === one),
+  const alone = [column, start, first?.id].find(
+    (one) => one === ideasId || board.columns.some(({ id }) => id === one),
   );
   /** Wherever a card would go that waits for a check, that opens instead. */
   const checked = !!held && waitsForCheck(held.project, held.item);
   function onColumn({ id }: BoardColumn) {
-    const takes = !!held && !held.gone && (!!held.away || stageOf(held, stages) !== id);
-    const review = stages.find((stage) => stage.id === id)?.semantic === "Review";
+    const semantic = stages.find((stage) => stage.id === id)?.semantic;
+    const takes = idea
+      ? semantic === "To do" && !idea.gone
+      : !!held && !held.gone && (!!held.away || stageOf(held, stages) !== id);
     return {
       "data-over": (over === id && takes) || undefined,
-      "data-drop": takes && checked && !review ? "Opens its check" : undefined,
+      "data-drop": !takes
+        ? undefined
+        : idea
+          ? "Opens “Work on this?”"
+          : checked && semantic !== "Review"
+            ? "Opens its check"
+            : undefined,
       onDragOver: (e: DragEvent) => {
         if (!takes) return;
         e.preventDefault();
@@ -97,7 +125,8 @@ export function IssueBoard({
       onDrop: (e: DragEvent) => {
         e.preventDefault();
         const to = stages.find((stage) => stage.id === id);
-        if (held && to && takes) void move(held, to);
+        if (idea && takes) work(idea);
+        else if (held && to && takes) void move(held, to);
         hold(undefined);
         setOver(undefined);
       },
@@ -106,6 +135,14 @@ export function IssueBoard({
   return (
     <>
       <nav className="issue-one" aria-label="Status to show">
+        <button
+          type="button"
+          data-keeps="size"
+          aria-pressed={alone === ideasId}
+          onClick={() => setColumn(ideasId)}
+        >
+          Ideas <span>{ideas.count}</span>
+        </button>
         {board.columns.map(({ id, name, count }) => (
           <button
             key={id}
@@ -119,6 +156,7 @@ export function IssueBoard({
         ))}
       </nav>
       <div className="issue-board">
+        {ideas.draw(alone === ideasId)}
         {board.columns.map((one) => {
           const { id, name, cards, count, done, older } = one;
           const shown = cards.slice(0, most(id));
@@ -171,11 +209,15 @@ export function IssueBoard({
                       <MoveMenu
                         title={row.item.title}
                         at={row.away ? "" : stageOf(row, stages)}
-                        places={row.gone ? [] : stages}
+                        places={
+                          row.gone
+                            ? []
+                            : [...stages, ...(isNew(row) ? [{ id: ideasId, name: "Ideas" }] : [])]
+                        }
                         move={(to) => {
                           const stage = stages.find((s) => s.id === to);
-                          if (stage)
-                            void follow(row.id, [".move-menu>button"], () => move(row, stage));
+                          const go = () => (stage ? move(row, stage) : toIdea(row));
+                          void follow(row.id, [".move-menu>button", ".pick"], go);
                         }}
                       />
                     </div>

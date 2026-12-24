@@ -1,11 +1,20 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Action, PlanningEntry, Proposal, Turn } from "../../packages/contracts/planning";
 import { topics } from "../../packages/contracts/planning";
 import { wontDo } from "../../packages/core/answerNames";
+import type { Becomes } from "../../packages/core/becomes";
 import { moment } from "../../packages/core/dates";
 import { becameWords, type Planned } from "../../packages/core/ideaPage";
 import {
+  isOld,
+  type KeptHere,
+  keptOn,
+  touchedFree,
+  untouchedWords,
+} from "../../packages/core/oldIdeas";
+import {
+  asPutIn,
   conversation,
   definitions,
   messagesIn,
@@ -15,13 +24,16 @@ import {
   wroteWords,
 } from "../../packages/core/planning";
 import { quoted } from "../../packages/core/requests";
+import { addIt } from "../../packages/core/triagePage";
 import { useAnswerDesk } from "./Answers";
+import type { CameBy } from "./IdeaView";
 import { KeyText } from "./KeyText";
 import { Markdown } from "./Markdown";
 import { Promotion } from "./Promotion";
 import { firstClick } from "./press";
 import { Named, Parts } from "./Said";
 import { agoFrom } from "./time";
+import { askWords, WorkOnThis } from "./WorkOnThis";
 
 /** A message the owner typed and didn't send, by idea, so looking at another one loses nothing. */
 const unsent = new Map<string, string>();
@@ -70,17 +82,25 @@ type Props = {
   now: number;
   /** Saves one of the owner's writes to the journal of ideas, and shows what it left. */
   plan: (action: Action) => Promise<Planned>;
+  /** Puts it in a project, and makes it there what the owner chose. Without that it is an idea there. */
+  put: (projectId: string, to?: Becomes) => Promise<Planned>;
   /** Opens the project an idea became. */
   openMade: (id: string) => Promise<void>;
   openProject: (p: Project) => void;
   openItem: (p: Project, item: string) => void;
+  /** Which ones the owner has kept for later, and what keeps this one. */
+  kept: KeptHere;
+  keep: (id: string) => void;
+  work?: CameBy;
 };
 /**
  * An idea that belongs to no project, in the panel (H38, B65, B132): what it says, what can become
  * of it, and the conversation about it.
  */
 export function LooseIdea(props: Props) {
-  const { id, entries, projects, now, plan, openMade, openProject, openItem } = props;
+  const { id, now, plan, put, openMade, openProject, openItem, kept, keep, work } = props;
+  const [held, hold] = useState<Pick<Props, "entries" | "projects">>();
+  const { entries, projects } = held ?? props;
   const answers = useAnswerDesk();
   const [draft, showDraft] = useState(() => drafts.get(id));
   const [busy, setBusy] = useState(false);
@@ -160,6 +180,7 @@ export function LooseIdea(props: Props) {
     if (!(await end({ type: "drop", ideaId: id }))) return;
     const line = { id, projectId: "", open: { idea: id, label: "Open" } };
     const name = quoted(idea.title, 60);
+    work?.done?.();
     const undo = async () => {
       answers.say({ ...line, text: "Taking it back…", busy: true });
       const back = await plan({ type: "back", ideaId: id });
@@ -167,6 +188,33 @@ export function LooseIdea(props: Props) {
     };
     answers.say({ ...line, text: `${name} won't be done.`, undo: () => void undo() });
   }
+
+  /** Puts it in a project, where it becomes what the owner chose, and goes on there with them. */
+  async function putIt(projectId: string, to?: Becomes) {
+    setBusy(true);
+    // It ends here with the first of two writes, and what is on screen waits for the second.
+    hold({ entries, projects });
+    try {
+      const saved = await put(projectId, to);
+      const into = saved.ok ? saved.entry.into : undefined;
+      setError(saved.ok ? "" : saved.text);
+      if (!saved.ok) setTalk(true);
+      next.current = heading;
+      if (into) work?.done?.({ project: into.projectId, item: into.item });
+    } finally {
+      hold(undefined);
+      setBusy(false);
+    }
+  }
+  function keepIt() {
+    keep(id);
+    const line = { id, projectId: "", open: { idea: id, label: "Open" } };
+    answers.say({ ...line, text: keptOn(quoted(idea.title, 60)) });
+    // The line above goes, and the focus stays in the panel.
+    next.current = heading;
+    work?.done?.();
+  }
+  const touched = touchedFree(entries, id, kept);
 
   if (draft && !ended) {
     const since = thread.slice(draft.read);
@@ -213,7 +261,7 @@ export function LooseIdea(props: Props) {
         </p>
       )}
       {error && <p role="alert">{error}</p>}
-      <section className="idea-view" aria-label="What would you like to do with this?">
+      <div className="idea-view">
         {first && (
           <p className="dim">
             {who && (
@@ -252,16 +300,26 @@ export function LooseIdea(props: Props) {
         )}
         {!ended && (
           <>
-            <h3>What would you like to do with this?</h3>
-            <div className="idea-choice">
-              <b>A project of its own</b>
-              <p>
-                It gets its own page, epics and issues. You see what it starts with before Hub makes
-                it.
-              </p>
+            <WorkOnFree
+              id={id}
+              entries={entries}
+              projects={projects}
+              now={now}
+              busy={busy}
+              notes={
+                touched &&
+                isOld(touched, now) && (
+                  <p className="hint">{untouchedWords(touched, now, work?.left)}</p>
+                )
+              }
+              put={(project, to) => sentFirst(() => void putIt(project, to))}
+              keep={keepIt}
+              drop={() => sentFirst(() => void drop())}
+            />
+            <p className="idea-own">
               <button
                 type="button"
-                className="soft"
+                className="text-link"
                 onClick={() =>
                   sentFirst(() => {
                     setError("");
@@ -272,27 +330,10 @@ export function LooseIdea(props: Props) {
               >
                 Make it a project…
               </button>
-            </div>
-            {projects.length > 0 && (
-              <PutIn
-                projects={projects}
-                put={(projectId) =>
-                  sentFirst(() => void end({ type: "move", ideaId: id, projectId }))
-                }
-              />
-            )}
-            <div className="idea-more">
-              <button
-                type="button"
-                className="text-link"
-                onClick={firstClick(() => sentFirst(() => void drop()))}
-              >
-                {wontDo}
-              </button>
-            </div>
+            </p>
           </>
         )}
-      </section>
+      </div>
       <div className="folds">
         <details
           className="fold"
@@ -401,48 +442,98 @@ export function LooseIdea(props: Props) {
   );
 }
 
-/** Where a loose idea goes, and who can read it from then on (SECURITY, "Ideas"). */
-function PutIn({
-  projects,
-  put,
-}: {
-  projects: readonly Project[];
-  put: (projectId: string) => void;
-}) {
+type StepProps = Pick<Props, "id" | "entries" | "projects" | "now"> & {
+  busy: boolean;
+  /** What the owner has to know first. */
+  notes: ReactNode;
+  put: (projectId: string, to?: Becomes) => void;
+  keep: () => void;
+  drop: () => void;
+};
+/**
+ * The same step as for an idea in a project (B153). It asks first which one, and says who can read
+ * all of it there from then on (SECURITY, "Ideas"). Later and no leave it where it is.
+ */
+function WorkOnFree({ id, entries, projects, now, busy, notes, put, keep, drop }: StepProps) {
+  const at = useId();
   const [chosen, choose] = useState(projects.length === 1 ? projects[0]?.id : undefined);
+  const field = useRef<HTMLSelectElement>(null);
   const project = projects.find((p) => p.id === chosen);
+  /** The project with this in it, so that the line above the buttons says what would be. */
+  const there = useMemo(
+    () => project && asPutIn(entries, id, project, new Date()),
+    [entries, id, project],
+  );
   return (
-    <form
-      className="idea-choice"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (project) put(project.id);
-      }}
-    >
-      <b>An idea in a project</b>
-      <p>It waits there until you plan it.</p>
-      <div className="idea-into">
-        <select
-          aria-label="Project"
-          required
-          value={project?.id ?? ""}
-          onChange={(e) => choose(e.target.value || undefined)}
-        >
-          <option value="">Choose a project</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.title}
-            </option>
-          ))}
-        </select>
-        <button type="submit" className="soft">
-          Put it there
-        </button>
-      </div>
-      <p role="status">
-        Agents that work in {project ? <bdi>{project.title}</bdi> : "that project"} can then read
-        all of this, every message included. It can't be taken out again.
-      </p>
-    </form>
+    <section className="work-on" aria-labelledby={`${at}-ask`} aria-busy={busy}>
+      <h3 id={`${at}-ask`} tabIndex={-1}>
+        {askWords}
+      </h3>
+      {notes}
+      {projects.length > 0 && (
+        <>
+          <div className="work-rows">
+            <label>
+              <span>Project</span>
+              <select
+                ref={field}
+                value={project?.id ?? ""}
+                onChange={(e) => choose(e.target.value || undefined)}
+              >
+                <option value="">Choose a project</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p className="hint" role="status" id={`${at}-says`}>
+            Agents that work in {project ? <bdi>{project.title}</bdi> : "that project"} can then
+            read all of this, every message included. It can't be taken out again.
+          </p>
+        </>
+      )}
+      {project && there ? (
+        <WorkOnThis
+          key={project.id}
+          within={{ says: `${at}-says` }}
+          project={there.project}
+          item={there.item}
+          now={now}
+          advice={undefined}
+          theirs
+          busy={busy}
+          give={(to) =>
+            to.to === "idea" ? keep() : to.to === "drop" ? drop() : put(project.id, to)
+          }
+          more={[{ label: "Put it there as an idea", run: () => put(project.id) }]}
+        />
+      ) : (
+        <div className="actions work-answers">
+          {projects.length > 0 && (
+            <button
+              type="button"
+              className="primary"
+              aria-disabled={!project || undefined}
+              aria-describedby={`${at}-says`}
+              onClick={firstClick(() => {
+                if (project) put(project.id, { to: "issue", epic: null });
+                else field.current?.focus();
+              })}
+            >
+              {addIt}
+            </button>
+          )}
+          <button type="button" className="soft" onClick={firstClick(keep)}>
+            Keep for later
+          </button>
+          <button type="button" className="soft" onClick={firstClick(drop)}>
+            {wontDo}
+          </button>
+        </div>
+      )}
+    </section>
   );
 }

@@ -17,6 +17,7 @@ import { isBug, typeName } from "../../packages/core/issuePanel";
 import { itemKeys } from "../../packages/core/keys";
 import { heldLine } from "../../packages/core/levelPage";
 import type { NeedRow } from "../../packages/core/now";
+import type { IdeaAt } from "../../packages/core/oldIdeas";
 import { drawnAsIdea } from "../../packages/core/picture";
 import { startLine } from "../../packages/core/planPage";
 import { agentMark } from "../../packages/core/project";
@@ -27,12 +28,13 @@ import { type Told, waitsOn } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
 import { forget } from "./DiscussionForm";
 import { FoldsOf } from "./Fold";
+import { type CameBy, whoseId } from "./IdeaView";
 import { type Asks, IssueView } from "./IssueView";
 import { type KeyPlace, Keys } from "./KeyText";
 import { Said } from "./Said";
 import { Changes } from "./SessionBoard";
 import { Config, Mark } from "./Settings";
-import type { Navigation, Page, Shown } from "./Shell";
+import type { Beside, Navigation, Page, Shown } from "./Shell";
 import { ProjectDot } from "./TopBar";
 import { useKeepsPlace } from "./useKeepsPlace";
 import { useNow, useStandard } from "./useNow";
@@ -119,19 +121,32 @@ type Props = {
   /** What of Issues it covers in a narrow window, such as "list". */
   covers: string;
   /** An idea that belongs to no project, or undefined when the journal has no such one. */
-  idea: (id: string) => ReactNode;
+  idea: (id: string, work: CameBy) => ReactNode;
+  /** The next of the ideas the owner goes through (B153), while there is one. */
+  nextIdea: (rest: readonly IdeaAt[]) => Beside | undefined;
 };
 /**
  * One issue beside any page, or the form for a new one (B127, W21). The frame holds it, so the page
  * stays as it is. What is typed in it is kept when it closes.
  */
-export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, ...props }: Props) {
+export function IssuePanel({
+  nav,
+  keys,
+  changes,
+  projects,
+  over,
+  covers,
+  idea,
+  nextIdea,
+  ...props
+}: Props) {
   const shown = nav.beside.at(-1);
   const project = projects.find((p) => p.id === shown?.project);
   const panel = useRef<HTMLElement>(null);
   const latest = useRef(nav);
   latest.current = nav;
   const { turn, left, fold } = shown ?? {};
+  const work = !!shown?.work;
   useKeepsPlace(panel, turn);
   // What opened the next one, on the way back to it. Else its heading.
   useEffect(() => {
@@ -144,6 +159,12 @@ export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, .
       part.querySelector("summary")?.focus();
       return;
     }
+    const step = work && panel.current?.querySelector<HTMLElement>(".work-on h3");
+    if (step && !left) {
+      step.focus({ preventScroll: true });
+      step.closest(".work-on")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const link =
       left && panel.current?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(left)}"]`);
     if (link) link.focus();
@@ -152,7 +173,7 @@ export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, .
         panel.current?.querySelector<HTMLElement>(".work-form [name=title]") ??
         panel.current?.querySelector<HTMLElement>("h2")
       )?.focus({ preventScroll: true });
-  }, [turn, left, fold]);
+  }, [turn, left, fold, work]);
   const open = turn !== undefined;
   /** What was open in it is closed again the next time. */
   function close() {
@@ -175,6 +196,15 @@ export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, .
     return () => document.body.removeEventListener("keydown", onKey);
   }, [open]);
   if (!shown) return null;
+  const { rest = [] } = shown.work ?? {};
+  /**
+   * What comes once an idea is answered, unless the owner has gone somewhere else since. One that
+   * had no project goes on `at` the one it was put in.
+   */
+  function done(at?: Beside) {
+    const next = nextIdea(rest) ?? at;
+    if (next && shown) latest.current.turn(next, shown);
+  }
   // On this page an issue takes the place of the list where there is no room for both (W21).
   const back = nav.page.kind === "issues" && (
     <button type="button" className="soft panel-list" onClick={close}>
@@ -199,10 +229,11 @@ export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, .
               project={project}
               back={back}
               close={close}
+              done={done}
             />
           ) : (
             <Loose key={shown.idea} nav={nav} back={back} close={close}>
-              {idea(shown.idea)}
+              {idea(shown.idea, { left: rest.length, done })}
             </Loose>
           )}
         </Changes.Provider>
@@ -284,12 +315,15 @@ function Content({
   openTopic,
   topics,
   close,
-}: Omit<Props, "projects" | "keys" | "changes" | "over" | "covers" | "idea"> & {
+  done,
+}: Omit<Props, "projects" | "keys" | "changes" | "over" | "covers" | "idea" | "nextIdea"> & {
   project: Project | undefined;
   shown: Shown;
   /** Goes back to a list that the panel covers. */
   back: ReactNode;
   close: () => void;
+  /** An idea was answered. */
+  done: () => void;
 }) {
   const prefs = useContext(Config);
   const there = useContext(Connected);
@@ -480,8 +514,9 @@ function Content({
           />
         ) : (
           <FoldsOf.Provider value={`issue:${p.id}:${item.id}`}>
-            {!asks && is && <WhatItIs is={is} id={panelId} />}
-            <h2 tabIndex={-1} aria-describedby={asks || is ? panelId : undefined}>
+            {/* A new bug or an idea says below its text whose it is (B153). */}
+            {!asks && !entry && is && <WhatItIs is={is} id={panelId} />}
+            <h2 tabIndex={-1} aria-describedby={entry ? whoseId : asks || is ? panelId : undefined}>
               <bdi>{item.title}</bdi>
             </h2>
             {/* Drawn above the title, where the focus starts, so Tab goes from there to the answer. */}
@@ -491,6 +526,7 @@ function Content({
               item={item}
               now={now}
               entry={entry}
+              work={shown.work && { epic: shown.work.epic, left: shown.work.rest?.length, done }}
               asks={asks}
               send={send}
               select={(id) => nav.show({ project: p.id, item: id })}

@@ -11,8 +11,10 @@ import { dayOf } from "./dates";
 import { reviewersOf } from "./focus";
 import type { SessionRow } from "./harness";
 import type { InboxRow, Opens } from "./inboxPage";
+import { heldByEpic } from "./later";
 import { awayWords, yoursWords } from "./levelPage";
 import { claimWaits, heard, levelFor, noAgent, type Standard, whoAt } from "./levels";
+import { placeThen, type Rank } from "./next";
 import { writesTo } from "./planPage";
 import { isPlan, takesPlans } from "./plans";
 import {
@@ -32,7 +34,7 @@ import { wholeOf } from "./rounds";
 import { waitsInTriage } from "./tiers";
 import { type Away, awayOf, type There } from "./trail";
 import { answered, ownerTriage, type TriageCall } from "./triage";
-import { droppedAt, entriesWords, inBacklog, keptAt } from "./triagePage";
+import { droppedAt, entriesWords, keptAt } from "./triagePage";
 import { keptSince } from "./waits";
 import { checksLeft, staysWords } from "./wholeCheck";
 import { blockedBy, reservedBy, sharing, workspace } from "./work";
@@ -296,6 +298,8 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
     }
     case "group":
       return told(`${entriesWords(opens.row.entries)} to look at, not planned yet.`);
+    case "ideas":
+      return told("Ideas you kept, for another look.");
     case "proposal": {
       const { view, project: p, who } = opens.row;
       return proposalIs(p, view, who);
@@ -530,12 +534,17 @@ export function proposalNext(
   );
 }
 
+/** What an idea is while it is an epic with nothing in it, said before the owner makes it one. */
+export const noIssuesYet = "Nobody works on it until it has issues.";
 /** Who can start on some work once an answer has left it like this. Undefined when Hub can't tell. */
 function whoStarts(p: Project, then: Item, review: ReviewSetting | undefined, now: Date) {
   const standard = { review, now: now.getTime() };
   const items = new Map(workspace(p).items).set(then.id, then);
   if (!takesPlans(then) || then.stage !== "To do") return undefined;
   if (then.hold) return "Nobody starts on it while it's on hold.";
+  const later = heldByEpic(p, then, items, { now: now.getTime() });
+  if (later)
+    return `${nameOf(p, later.id)} is under Later, so agents leave this alone until you move it to Now or Next.`;
   const first = blockedBy(then, items);
   if (first.length)
     return `Nobody starts on it until ${
@@ -545,15 +554,25 @@ function whoStarts(p: Project, then: Item, review: ReviewSetting | undefined, no
     } done.`;
   if (reservedBy(then, items, sharing(p, now.getTime())).length) return undefined;
   return claimWaits(p, then, items, standard)
-    ? "An agent has to send you a plan before it starts."
+    ? "An agent has to send you a plan first."
     : levelFor(p, then, items, standard) && "Agents can start on it then.";
 }
-/** What an answer to a new bug or an idea does with it, by the answer that stands ready. */
+/** A place in a list, as it is said: first, 2nd, 3rd, 11th. */
+export function nth(n: number) {
+  if (n === 1) return "first";
+  const last = n % 100 > 10 && n % 100 < 14 ? 0 : n % 10;
+  return `${n}${["th", "st", "nd", "rd"][last] ?? "th"}`;
+}
+/**
+ * What an answer to a new bug or an idea does with it. A yes says where it stands in the backlog
+ * then, with the priority and the epic the owner chose, and who can start on it (B153).
+ */
 export function entryNext(
   p: Project,
   item: Item,
-  call: Pick<TriageCall, "outcome" | "into" | "under">,
+  call: Pick<TriageCall, "outcome" | "into" | "under" | "kind" | "priority">,
   standard: ReviewSetting | undefined,
+  rank: Rank,
   now: Date,
 ): Told {
   const { items } = workspace(p);
@@ -564,15 +583,11 @@ export function entryNext(
   switch (call.outcome) {
     case "accept": {
       const then = answered(p, item, call);
-      if (then.stage !== "To do")
-        return told(`If you add this, ${name} is part of the plan, just as it is.`);
-      const place = call.under
-        ? `goes under ${nameOf(p, call.under)}`
-        : inBacklog(p, then)
-          ? "goes to the backlog"
-          : "is planned";
-      const who = whoStarts(p, then, standard, now);
-      return told(`If you add this, ${name} ${place}.${who ? ` ${who}` : ""}`);
+      if (then.kind === "Epic") return told(noIssuesYet);
+      const at = placeThen(p, then, rank, now.getTime());
+      const place = at === undefined ? "" : `It'll be ${nth(at)} in the backlog.`;
+      const who = whoStarts(p, then, standard, now) ?? "";
+      return told([place, who].filter(Boolean).join(" ") || "It'll be part of the plan as it is.");
     }
     case "merge": {
       const into = call.into === undefined ? undefined : items.get(call.into);
@@ -593,14 +608,6 @@ export function entryNext(
       return told(`If you say no to this, nobody works on ${name}. ${droppedAt}`);
   }
 }
-/** Who can start on a new bug or an idea once it is accepted, where the rest is said already. */
-export const entryStarts = (
-  p: Project,
-  item: Item,
-  under: string | undefined,
-  standard: ReviewSetting | undefined,
-  now: Date,
-) => whoStarts(p, answered(p, item, { outcome: "accept", under }), standard, now);
 /**
  * How the owner says no to what an agent suggests, and who can see that. `reasons` is whether they
  * can say why right there.

@@ -270,7 +270,7 @@ export function contextPages(
         ...(p.resumeConditions.trim() ? ["## Resume when", "", block(p.resumeConditions), ""] : []),
         ...(wanted ? ["## Requirements", "", wanted, ""] : []),
         section("Decisions", decisions, "No decisions recorded."),
-        section("Next up", nextUp, "Nothing planned in Now or Next."),
+        section("Next up", nextUp, "Nothing is planned."),
         section("Doing", byStage("Doing"), "Nothing in Doing."),
         section("Review", byStage("Review"), "Nothing in Review."),
         section("To do", byStage("To do"), "Nothing to do."),

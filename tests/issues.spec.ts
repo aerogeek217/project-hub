@@ -251,14 +251,16 @@ test("a number finds its issue, also when a filter hides it (B133)", async ({ pa
   await words(page).fill("SY-99");
   await expect(asked(page)).toHaveText(/^There's no issue SY-99\.\s*$/);
 
-  // An idea has no column on the board, so there it only opens.
+  await words(page).fill("SY-8");
+  await expect(asked(page)).toContainText("SY-8 is an idea, so the filters leave it out.");
+
+  // On the board it stands in the first column (B153).
   await page.keyboard.press("Escape");
   await issuesView(page, "Board");
   await words(page).fill("SY-8");
-  await expect(asked(page)).toContainText("SY-8 is an idea, so the filters leave it out.");
-  await button(asked(page), "Show it").click();
-  await expect(issue(page).getByRole("heading", { name: "Tape echo" })).toBeVisible();
-  await expect(rows(page)).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(asked(page)).toHaveCount(0);
+  await expect(row(page, "Tape echo")).toBeVisible();
 });
 
 test("a click on a head sorts the list, and another one turns it round (W21, B133)", async ({
@@ -372,7 +374,9 @@ for (const name of ["List", "Board", "Backlog"] as const)
 
     // Once they leave, it is all there by itself.
     await row(page, "Cut the holes").hover();
-    d.act({ type: "create", fields: { ...fields, title: "Sand the edges" } } as never, 4, "Scout");
+    // The backlog has it among the few that show by its priority.
+    const more = { ...fields, title: "Sand the edges", priority: "High" };
+    d.act({ type: "create", fields: more } as never, 4, "Scout");
     await hears(page);
     await expect(row(page, "Sand the edges")).toHaveCount(0);
     await leave(page);
@@ -564,7 +568,10 @@ test("a check under a hold opens in the panel (B70, B133)", async ({ page }) => 
   const checks = issue(page).locator("summary", { hasText: "Questions and checks" });
   await checks.click();
   await expect(answer).toBeHidden();
-  await row(page, "Print the case").dragTo(column(page, "To do"));
+  // The panel covers most of the card, and what shows of it is enough to take hold of.
+  await row(page, "Print the case").dragTo(column(page, "To do"), {
+    sourcePosition: { x: 8, y: 60 },
+  });
   await expect(checks).toBeFocused();
   await expect(answer).toBeVisible();
   await checks.click();
@@ -695,7 +702,7 @@ test("words say when a filter hides an issue that has them, and show it (B133)",
   await expect(filter(page, "Status")).toHaveValue("any");
   await expect(filter(page, "Type")).toHaveValue("work");
 
-  // Beside what fits. On the board an idea has no card, so it shows in the list.
+  // Beside what fits. On the board an idea has a card (B153), so nothing is hidden there.
   await button(view(page), "Clear filters").click();
   await words(page).fill("the");
   await expect(asked(page)).toContainText(
@@ -704,8 +711,11 @@ test("words say when a filter hides an issue that has them, and show it (B133)",
   await words(page).fill("");
   await issuesView(page, "Board");
   await words(page).fill("echo");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(row(page, "Tape echo")).toBeVisible();
+  await expect(asked(page)).toHaveCount(0);
+  await issuesView(page, "List");
   await button(asked(page), "Show it").click();
-  await expect(button(view(page), "List")).toHaveAttribute("aria-pressed", "true");
   await expect(titles(page)).toHaveText(["Tape echo"]);
 
   // A number alone finds the issue that has it, with none of the others in the way.
@@ -832,10 +842,9 @@ test("on a phone the filters come out from behind the bar when they get the focu
   }
 });
 
-test("a row that a move takes out of what shows stays in sight (B133)", async ({ page }) => {
+test("a row that is moved below what shows stays in sight (B133)", async ({ page }) => {
   const d = await desk();
   for (let n = 1; n < 80; n++) d.issue(`Part ${n}`, { priority: "High" });
-  d.issue("Sew a strap", { lane: "Later", priority: "Low" });
   d.other.issue("Hear stations at night");
   await open(page, d);
   await openIssues(page, "Backlog");
@@ -849,32 +858,54 @@ test("a row that a move takes out of what shows stays in sight (B133)", async ({
   await page.keyboard.press("Enter");
   await expect(order).toHaveCount(7);
   await expect(button(view(page), "Move Part 5 down")).toBeFocused();
-
-  // What comes in far below is shown there, with the focus on it.
-  await view(page).locator("summary", { hasText: "1 more planned for later" }).click();
-  await button(view(page), "Put Sew a strap in the backlog").press("Enter");
-  await expect(order).toHaveCount(80);
-  await expect(order.last()).toHaveText("Sew a strap");
-  await expect(row(page, "Sew a strap").locator(":focus")).toBeAttached();
-  await expect(row(page, "Sew a strap")).toBeInViewport();
+  await expect(row(page, "Part 5")).toBeInViewport();
 });
 
-test("what belongs to an idea kept for later says so in the backlog, and can't come in (B64, B133)", async ({
+test("what waits for an epic under Later is folded away, and says once that the order changed (B153)", async ({
   page,
 }) => {
   const d = await desk();
-  const echo = d.idea("Tape echo", "", { agent: "" });
-  d.decide(echo, { outcome: "park" }, -50, "");
-  d.issue("Pick a tape", { parent: echo, lane: "Later" });
+  const print = d.issue("Print the case", { kind: "Epic", lane: "Later" });
+  const lid = d.issue("Draw the lid", { parent: print });
+  d.issue("Pick a colour", { parent: print, priority: "High" });
+  d.issue("Solder the board");
+  d.issue("Sew a strap", { lane: "Later" });
   await open(page, d);
   await openIssues(page, "Backlog");
   await choose(page, "Synth");
-  await view(page).locator("summary", { hasText: "planned for later" }).click();
-  await expect(row(page, "Pick a tape")).toContainText("Belongs to SY-1, which is kept for later");
-  await expect(button(view(page), "Put Pick a tape in the backlog")).toHaveCount(0);
+  const order = view(page).locator("ol .pick");
+  await expect(order).toHaveText(["Solder the board", "Sew a strap"]);
+  const told = view(page).locator(".issue-told");
+  await expect(told).toContainText("and the issue you had under Later is in it too.");
+  const fold = view(page).locator("details", { hasText: "2 wait for epics under Later" });
+  await fold.locator("summary").click();
+  await expect(fold.locator(".pick")).toHaveText(["Pick a colour", "Draw the lid"]);
+  await expect(row(page, "Draw the lid")).toContainText("In “Print the case”");
+  await page.screenshot({ path: "test-results/backlog-later.png" });
+  // Once the epic is under Next they come in, by priority, and what the owner reads stays put.
+  await row(page, "Draw the lid").locator(".pick").click();
+  await expect(issue(page)).toBeVisible();
+  const { kind, title } = d.item(print);
+  d.act({ type: "edit", id: print, fields: { kind, title, lane: "Next" } } as never, 1, "Lead");
+  await hears(page);
+  await expect(row(page, "Draw the lid")).toContainText("In the backlog now");
+  await expect(order).toHaveCount(2);
+  await button(told, "Got it").click();
+  await expect(told).toHaveCount(0);
+  await page.reload();
+  await openIssues(page, "Backlog");
+  await choose(page, "Synth");
+  await expect(order).toHaveText([
+    "Pick a colour",
+    "Draw the lid",
+    "Solder the board",
+    "Sew a strap",
+  ]);
+  await expect(told).toHaveCount(0);
+  expect(d.item(lid).lane).toBe("Now");
 });
 
-test("ideas that belong to no project are counted below the list, and lead to the big picture (B65, B133)", async ({
+test("ideas that belong to no project are counted below the list, and lead to the board (B65, B133, B153)", async ({
   page,
 }) => {
   const d = await desk();
@@ -888,16 +919,16 @@ test("ideas that belong to no project are counted below the list, and lead to th
   await filter(page, "Type").selectOption({ label: "Ideas" });
   await expect(titles(page)).toHaveText(["Tape echo"]);
   await expect(loose).toContainText("1 idea has no project yet.");
-  // With a project chosen the question is about that one, and the board has no ideas at all.
+  // With a project chosen the question is about that one, and the board has a column for them.
   await choose(page, "Synth");
   await expect(loose).toHaveCount(0);
   await topBar(page).getByRole("button", { name: "Remove Synth" }).click();
   await issuesView(page, "Board");
   await expect(loose).toHaveCount(0);
   await issuesView(page, "List");
-  await button(loose, "Show in the big picture").click();
-  await expect(button(view(page), "Big picture")).toHaveAttribute("aria-pressed", "true");
-  await expect(view(page)).toContainText("A drum machine");
+  await button(loose, "Show on the board").click();
+  await expect(button(view(page), "Board")).toHaveAttribute("aria-pressed", "true");
+  await expect(row(page, "A drum machine")).toContainText("No project yet");
 });
 
 test("the backlog has what agents take next, in their order, and the owner changes it (W17, W21, B133)", async ({
@@ -905,7 +936,6 @@ test("the backlog has what agents take next, in their order, and the owner chang
 }) => {
   const d = await desk();
   const { jack, panel, squeak } = synth(d);
-  const strap = d.issue("Sew a strap", { lane: "Later" });
   await open(page, d);
   await openIssues(page, "Backlog");
   await choose(page, "Synth");
@@ -941,15 +971,6 @@ test("the backlog has what agents take next, in their order, and the owner chang
   });
   await expect(order()).toHaveText(["Wire the jack", "Draw the panel", "The knob squeaks"]);
   expect(d.sent.at(-1)).toEqual({ type: "order", ids: [jack, panel, squeak] });
-
-  // What is planned for later comes in with one press.
-  await view(page).locator("summary", { hasText: "1 more planned for later" }).click();
-  await button(view(page), "Put Sew a strap in the backlog").click();
-  await expect(order()).toContainText(["Sew a strap"]);
-  expect(d.item(strap).lane).toBe("Next");
-  await button(bar(page), "Undo").click();
-  await expect(order()).toHaveCount(3);
-  expect(d.item(strap).lane).toBe("Later");
 });
 
 test("each project has a backlog of its own, and nothing is dragged into another (W21, B133)", async ({

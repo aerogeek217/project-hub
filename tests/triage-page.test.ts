@@ -436,7 +436,7 @@ test("planned work under an entry is told before an answer and after it, with th
   };
   const after = `${c} is still under ${key}. Move it somewhere else so that agents can work on it.`;
   expect(await said({ outcome: "park" })).toBe(
-    `Kept ${key} for later. You'll find it under Ideas in the big picture. ${after}`,
+    `Kept ${key} for later. You'll find it under Ideas on the board. ${after}`,
   );
   expect(await said({ outcome: "merge", into: power })).toBe(
     `Merged ${key} into ${nameOf(d.p, power)}. ${after}`,
@@ -654,7 +654,7 @@ test("what of the owner's is in a report is said wherever it can be parked or dr
   // The answer says it too. Merged, it goes along and nothing of theirs is put away.
   for (const [call, does] of [
     [{ outcome: "drop" }, "You can still find it in Issues by its number."],
-    [{ outcome: "park" }, "You'll find it under Ideas in the big picture."],
+    [{ outcome: "park" }, "You'll find it under Ideas on the board."],
   ] as const) {
     const { text } = await page(d, bug)(call);
     expect(text).toContain(`${does} It also covers ${m}, which you reported.`);
@@ -820,7 +820,7 @@ test("each answer says what it did and where the entry is, and Undo brings it ba
     `Merged ${key} into ${nameOf(d.p, power)}.`,
   );
   expect(await said({ outcome: "park" })).toBe(
-    `Kept ${key} for later. You'll find it under Ideas in the big picture.`,
+    `Kept ${key} for later. You'll find it under Ideas on the board.`,
   );
   expect(await said({ outcome: "drop", note: "Not ours" })).toBe(
     `${key} won't be done. You can still find it in Issues by its number.`,
@@ -842,7 +842,7 @@ test("work that was made an idea goes back to the ideas, and the page says so (B
   expect(canGoBack(d.p, d.item(id), at)).toBe(true);
   // The reply gets lost, but it is saved, and the page finds that out.
   d.lost = 2;
-  const text = `${nameOf(d.p, id)} is an idea again. You'll find it under Ideas in the big picture.`;
+  const text = `${nameOf(d.p, id)} is an idea again. You'll find it under Ideas on the board.`;
   expect(await page(d, id)({ outcome: "back" })).toMatchObject({ ok: true, text });
   expect(d.item(id).suggestion).toBe("parked");
   expect(canGoBack(d.p, d.item(id), at)).toBe(false);

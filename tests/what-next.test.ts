@@ -16,6 +16,7 @@ import { type InboxInput, inboxRows, type Opens } from "../packages/core/inboxPa
 import { doneDays, issueBoard } from "../packages/core/issuesBoard";
 import { issueList, noFilters } from "../packages/core/issuesPage";
 import { itemKeys } from "../packages/core/keys";
+import { rankBy } from "../packages/core/next";
 import { pictureOf } from "../packages/core/picture";
 import { planPane, planSaved } from "../packages/core/planPage";
 import { planAsk, planChoice } from "../packages/core/plans";
@@ -616,12 +617,13 @@ test("accepting a requirement or a change to one does what is said, and makes no
   );
 });
 
+const rank = rankBy([{ id: "High" }, { id: "Normal" }, { id: "Low" }]);
 /** What an answer to a new bug says it does, and what it did, at a level of checking. */
 function answers(level: ReviewLevel) {
   const d = new TriageDesk(at);
   d.act({ type: "level", level }, -290);
   const later = { lane: "Later" };
-  const sound = d.issue("Sound", { kind: "Epic", ...later });
+  const sound = d.issue("Sound", { kind: "Epic", lane: "Next" });
   const other = d.issue("Find the hiss", later);
   const first = d.issue("Order parts", later);
   const id = d.bug("Loud hum", "It hums", { agent: "Scout" });
@@ -629,7 +631,7 @@ function answers(level: ReviewLevel) {
   const give = (call: TriageCall, before?: () => void) => {
     d.p = start;
     before?.();
-    const next = entryNext(d.p, itemOf(d, id), call, d.judged.standard, at).text;
+    const next = entryNext(d.p, itemOf(d, id), call, d.judged.standard, rank, at).text;
     does(d, { type: "triage", id, ...call });
     return { next, item: itemOf(d, id), starts: starts(d, id) };
   };
@@ -637,7 +639,7 @@ function answers(level: ReviewLevel) {
 }
 test("accepting a new bug plans it, and says rightly who can start on it (B139)", () => {
   for (const [level, who, can] of [
-    ["hands-on", "An agent has to send you a plan before it starts.", false],
+    ["hands-on", "An agent has to send you a plan first.", false],
     ["checkpoints", "Agents can start on it then.", true],
     ["delegated", "Agents can start on it then.", true],
   ] as const) {
@@ -645,32 +647,34 @@ test("accepting a new bug plans it, and says rightly who can start on it (B139)"
     // It isn't planned before, whatever the owner's own work may do.
     expect(starts(d, id)).toBe(false);
     const got = give({ outcome: "accept" });
-    expect([got.next, got.starts]).toEqual([
-      `If you add this, SY-4 goes to the backlog. ${who}`,
-      can,
-    ]);
+    expect([got.next, got.starts]).toEqual([`It'll be 3rd in the backlog. ${who}`, can]);
     expect(got.item).toMatchObject({ suggestion: "accepted", lane: "Next", stage: "To do" });
     expect(found(d, id)).toEqual({
       ...{ list: true, number: true, board: "To do", backlog: true, ideas: false },
     });
     const under = give({ outcome: "accept", under: sound });
-    expect([under.next, under.starts]).toEqual([
-      `If you add this, SY-4 goes under SY-1. ${who}`,
-      can,
-    ]);
+    expect([under.next, under.starts]).toEqual([`It'll be 3rd in the backlog. ${who}`, can]);
     expect(under.item.parent).toBe(sound);
+    // While the epic is under Later agents leave it alone, whatever the level (B153).
+    const rests = give({ outcome: "accept", under: sound }, () =>
+      d.change(sound, { lane: "Later" }, tick()),
+    );
+    expect([rests.next, rests.starts]).toEqual([
+      "SY-1 is under Later, so agents leave this alone until you move it to Now or Next.",
+      false,
+    ]);
     const waits = give({ outcome: "accept" }, () =>
       d.change(id, { dependencies: [first] }, tick()),
     );
     expect([waits.next, waits.starts]).toEqual([
-      "If you add this, SY-4 goes to the backlog. Nobody starts on it until SY-3 is done.",
+      "It'll be 3rd in the backlog. Nobody starts on it until SY-3 is done.",
       false,
     ]);
     const held = give({ outcome: "accept" }, () =>
       does(d, { type: "hold", id, reason: "Parts are late" }),
     );
     expect([held.next, held.starts]).toEqual([
-      "If you add this, SY-4 goes to the backlog. Nobody starts on it while it's on hold.",
+      "It'll be 3rd in the backlog. Nobody starts on it while it's on hold.",
       false,
     ]);
   }
@@ -689,7 +693,7 @@ test("the other answers to a new bug leave it where they say, and nobody starts 
   });
   const park = give({ outcome: "park" });
   expect(park).toMatchObject({
-    next: "If you keep this for later, nobody works on SY-4. You'll find it under Ideas in the big picture.",
+    next: "If you keep this for later, nobody works on SY-4. You'll find it under Ideas on the board.",
     item: { suggestion: "parked" },
     starts: false,
   });
@@ -709,10 +713,12 @@ test("the other answers to a new bug leave it where they say, and nobody starts 
   });
   // Into something that waits itself, nobody works on that yet either.
   const more = d.bug("Soft hiss", "", { minutes: -30 });
-  expect(entryNext(d.p, itemOf(d, id), { outcome: "merge", into: more }, undefined, at).text).toBe(
+  expect(
+    entryNext(d.p, itemOf(d, id), { outcome: "merge", into: more }, undefined, rank, at).text,
+  ).toBe(
     "If you merge this, SY-4 becomes part of SY-5. SY-5 is still waiting for an answer itself.",
   );
-  expect(entryNext(d.p, itemOf(d, id), { outcome: "merge" }, undefined, at).text).toBe(
+  expect(entryNext(d.p, itemOf(d, id), { outcome: "merge" }, undefined, rank, at).text).toBe(
     "If you merge this, SY-4 becomes part of the issue you choose here.",
   );
 });
@@ -723,7 +729,7 @@ test("an answer that can't be given says why instead of what it would do (B139)"
   const call = { outcome: "accept", under: gone } as const;
   const refused = ownerTriage(d.p, itemOf(d, id), call, workspace(d.p).items, at);
   expect(refused?.why).toBeTruthy();
-  expect(entryNext(d.p, itemOf(d, id), call, undefined, at).text).toBe(refused?.why);
+  expect(entryNext(d.p, itemOf(d, id), call, undefined, rank, at).text).toBe(refused?.why);
 });
 
 test("who reported it can see what the owner chose, and why (B139)", () => {
@@ -765,7 +771,7 @@ test("the button for an answer has its real name (B139)", () => {
   ];
   expect(calls.map((call) => callWords(d.p, itemOf(d, other), call))).toEqual([
     "Add to backlog",
-    "Add to SY-1",
+    "Add to backlog",
     "Merge into SY-2",
     "Keep for later",
     "Won't do",

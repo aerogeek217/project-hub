@@ -51,6 +51,9 @@ export function becameWords({ how, entry }: Ended, projects: readonly Project[])
     to: { project, item, label: `Open ${key}` },
   };
 }
+/** Said once an idea with no project is one in this project (B153). */
+export const putWords = (p: Project, item: string) =>
+  `This is an idea in ${p.title} now, as ${nameOf(p, item)}.`;
 
 /**
  * What the owner is told once, where Hub sorted Later when it was updated, since fewer ideas are

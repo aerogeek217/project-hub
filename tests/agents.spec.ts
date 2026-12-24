@@ -627,7 +627,7 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
 }) => {
   const hub = await openAgents(page, {
     before: ({ synth, connect, ids }) => {
-      synth.issue("Print the manual", { description: "Keep this text", lane: "Now" });
+      synth.issue("Print the manual", { description: "Keep this text", priority: "High" });
       synth.issue("Paint the case", { dependencies: [ids.click], lane: "Now" });
       const expires = at.getTime() + 3_600_000;
       connect("Reader", { projectId: synth.p.id, write: false, expires });
@@ -637,11 +637,11 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
   await expect(give).toHaveAttribute("aria-expanded", "false");
   await give.click();
   const box = pane(page).locator(".agents-give");
-  // What waits for other work, or has somebody already, isn't there. What is for now comes first.
+  // What waits for other work, or has somebody already, isn't there. Priority says what comes first.
   // Each says its project.
   const free = [
-    /^PS-2 Measure the noise\s*Pocket Synth/,
     /^PS-9 Print the manual\s*Pocket Synth/,
+    /^PS-2 Measure the noise\s*Pocket Synth/,
     /^PS-5 Tint the case\s*Pocket Synth/,
   ];
   await expect(box.getByRole("listitem")).toHaveText(free);
@@ -665,7 +665,7 @@ test("work is given out from the Overview, to an agent that may take it (B35, H2
       fields: {
         title: "Print the manual",
         description: "Keep this text",
-        lane: "Now",
+        priority: "High",
         assignee: { kind: "Agent", name: "Tester" },
       },
     },
@@ -690,8 +690,8 @@ test("a second press gives nothing else, whatever agents took in the meantime (B
   let three = "";
   const hub = await openAgents(page, {
     before: ({ synth }) => {
-      for (const name of ["One", "Two"]) synth.issue(name, { lane: "Now" });
-      three = synth.issue("Three", { lane: "Now" });
+      for (const name of ["One", "Two"]) synth.issue(name);
+      three = synth.issue("Three");
     },
   });
   await pane(page).getByRole("button", { name: "Give out work…" }).click();
@@ -700,7 +700,7 @@ test("a second press gives nothing else, whatever agents took in the meantime (B
   const row = (name: string) => rows.filter({ hasText: name });
   const places = () =>
     rows.evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)));
-  await expect(rows).toHaveText([/Measure the noise/, /One/, /Two/, /Three/, /Tint the case/]);
+  await expect(rows).toHaveText([/Measure the noise/, /Tint the case/, /One/, /Two/, /Three/]);
   const was = await places();
   // The one above the row they aim at goes to somebody.
   const aim = row("One").getByRole("button", { name: /^Give/ });

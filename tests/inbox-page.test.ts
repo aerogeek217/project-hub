@@ -316,10 +316,11 @@ test("a check stops an agent when planned work can't start before it", () => {
   d.send(trim, "Builder", -50);
   const stops = (title = "Trim it") => named(rowsOf(d), title).stops;
   expect(stops()).toBe(false);
-  const next = work(d, "Tune it", { dependencies: [trim] });
-  // Later is not now: nobody would start it anyway.
+  // In an epic under Later nobody would start it anyway.
+  const epic = work(d, "Print the case", { kind: "Epic" });
+  const next = work(d, "Tune it", { parent: epic, dependencies: [trim] });
   expect(stops()).toBe(false);
-  d.change(next, { lane: "Next" });
+  d.change(epic, { lane: "Next" });
   expect(stops()).toBe(true);
   // The owner's own hold is what keeps it then.
   d.act({ type: "hold", id: next, reason: "Not yet" }, -7);
@@ -378,8 +379,9 @@ test("a row names the issues that wait for it directly, and none that is answere
   const board = work(d, "Trim it", { stage: "Review" });
   const holds = (title: string) => named(rowsOf(d), title).holds?.map((id) => d.item(id).title);
   expect(named(rowsOf(d), "Trim it")).not.toHaveProperty("holds");
-  // Planned for later, so it holds nobody up yet.
-  const drill = work(d, "Drill it", { lane: "Later", dependencies: [board] });
+  // Its epic is under Later, so it holds nobody up yet.
+  const epic = work(d, "Print the case", { kind: "Epic" });
+  const drill = work(d, "Drill it", { parent: epic, dependencies: [board] });
   expect(holds("Trim it")).toBeUndefined();
   // Something that is planned needs that first, and one more waits for the board itself. What is
   // planned to start next comes before what isn't.
@@ -492,11 +494,12 @@ test("work in an agent's review that was handed to a person has one row, which c
   expect(its().map((r) => [r.opens.pane, !!r.look])).toEqual([["handoff", false]]);
 });
 
-test("what stops work is found through work that is planned for later", () => {
+test("what stops work is found through work that waits for an epic under Later", () => {
   const d = new TriageDesk(at);
   const last = work(d, "Wind the coil");
   d.send(last, "Builder", -50);
-  const between = work(d, "Fit the coil", { dependencies: [last] });
+  const epic = work(d, "Print the case", { kind: "Epic" });
+  const between = work(d, "Fit the coil", { parent: epic, dependencies: [last] });
   const stops = () => named(rowsOf(d), "Wind the coil").stops;
   expect(stops()).toBe(false);
   work(d, "Play a note", { lane: "Now", dependencies: [between] });

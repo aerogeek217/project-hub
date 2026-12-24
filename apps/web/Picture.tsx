@@ -2,7 +2,6 @@ import { Lightbulb } from "lucide-react";
 import {
   type ComponentProps,
   type DragEvent,
-  type FormEvent,
   type ReactNode,
   useContext,
   useId,
@@ -16,9 +15,9 @@ import { display } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
 import type { Becomes } from "../../packages/core/becomes";
 import { type Choice, nothingMore } from "../../packages/core/choice";
-import { ideaAction } from "../../packages/core/focus";
 import { becameWords, type Planned } from "../../packages/core/ideaPage";
 import type { MovingRow, NeedRow } from "../../packages/core/now";
+import type { KeptHere } from "../../packages/core/oldIdeas";
 import {
   columnsOf,
   doneWords,
@@ -49,12 +48,12 @@ import {
 } from "../../packages/core/pictureNow";
 import { pictureView, showsAtOnce } from "../../packages/core/pictureView";
 import { chipState, stageText } from "../../packages/core/project";
-import { freeIdea, reported } from "../../packages/core/report";
 import { quoted } from "../../packages/core/requests";
 import { facts } from "../../packages/core/rollup";
 import type { Sends } from "../../packages/core/sends";
 import type { TriageRow } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
+import { AddIdea } from "./AddIdea";
 import { useBecomingDesk } from "./Becoming";
 import { useKept } from "./DiscussionForm";
 import { focusRow } from "./focusRow";
@@ -74,7 +73,12 @@ export type PictureDesk = {
   needs: readonly NeedRow[];
   triage: readonly TriageRow[];
   moves: readonly MovingRow[];
-  openIdea: (id: string) => void;
+  /** `work` opens it at "Work on this?", as after a drop. */
+  openIdea: (id: string, work?: Beside["work"]) => void;
+  /** Goes through these ideas, one after the other (B153). */
+  look: (ideas: readonly IdeaCard[]) => void;
+  /** Which of those with no project the owner has kept for later on this computer. */
+  kept: KeptHere;
   openRequirement: (p: Project, requirement: string) => void;
   plan: (action: Action) => Promise<Planned>;
   sendsFor: (p: Project) => Sends;
@@ -721,87 +725,6 @@ function Ideas({
       {line}
       {children}
     </section>
-  );
-}
-
-/** Adds an idea from one line. All else about it can come later, or never. */
-function AddIdea({
-  projects,
-  today,
-  choice,
-  desk: { plan, sendsFor, added, addedFree },
-}: {
-  projects: Project[];
-  today: (p: Project) => Project;
-  choice: Choice;
-  desk: PictureDesk;
-}) {
-  const [what, type] = useKept("picture:idea", "");
-  const typed = useRef(what);
-  typed.current = what;
-  const [at, setAt] = useState<string>("");
-  const [error, say] = useState("");
-  const [busy, wait] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
-  const several = projects.length > 1;
-  // The field is for the project that is chosen, and for one of several only once they say so.
-  const to = several ? projects.find((p) => p.id === at) : projects[0];
-  async function add(e: FormEvent) {
-    e.preventDefault();
-    if (!what.trim() || busy) return field.current?.focus();
-    const text = { what, should: "", steps: "", more: "", first: false };
-    wait(true);
-    try {
-      if (to) {
-        const action = ideaAction(reported("idea", text));
-        const sent = await sendsFor(today(to)).send(() => ({ action }));
-        if (!sent.ok) return say(sent.text);
-        added(sent.project, sent.requestId);
-      } else {
-        const idea = freeIdea(text);
-        const sent = await plan(idea);
-        if (!sent.ok) return say(sent.text);
-        addedFree({ id: sent.entry.requestId, title: idea.title });
-      }
-      say("");
-      // What was typed while this one was saved is the next one.
-      if (typed.current === what) type("");
-    } finally {
-      wait(false);
-      field.current?.focus();
-    }
-  }
-  return (
-    <form className="idea-add" onSubmit={(e) => void add(e)}>
-      <input
-        ref={field}
-        aria-label="Add an idea"
-        placeholder="Add an idea"
-        value={what}
-        onChange={(e) => type(e.target.value)}
-      />
-      {several && (
-        <select
-          aria-label="Project of the idea"
-          value={to?.id ?? ""}
-          onChange={(e) => setAt(e.target.value)}
-        >
-          <option value="">No project yet</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.title}
-            </option>
-          ))}
-        </select>
-      )}
-      <button type="submit" aria-disabled={busy || undefined}>
-        Add
-      </button>
-      {error && <p role="alert">{error}</p>}
-      {choice.size > 1 && !to && (
-        <p className="dim">You'll see it here when you show all projects.</p>
-      )}
-    </form>
   );
 }
 

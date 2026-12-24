@@ -272,9 +272,10 @@ test("work that something held back is alerted when it can start, once for each 
   expect(alerts()).toMatchObject([{ id: third, stage: "Doing" }]);
   ask(p, "Builder/one", "claim", { id: third });
 
-  // The owner takes an idea up, or moves it out of Later. An idea by itself is not work yet.
+  // The owner takes an idea up, or moves an epic out of Later. An idea by itself is not work yet.
   const idea = ask(p, "Builder/one", "idea", { title: "Maybe" }).id;
-  const later = issue("Some day", { lane: "Later" });
+  const epic = issue("Print the case", { kind: "Epic", lane: "Later" });
+  const later = issue("Some day", { parent: epic });
   // Nor is a finding the owner has not accepted, whatever stops standing in its way.
   const need = issue("Needed", now);
   const found = ask(p, "Builder/one", "issue", {
@@ -290,7 +291,7 @@ test("work that something held back is alerted when it can start, once for each 
   write(p, { type: "edit", id: found.id, fields: { ...now, kind: "Issue", title: "Leak" } });
   expect(names()).toEqual([]);
   write(p, { type: "accept", id: idea });
-  write(p, { type: "edit", id: later, fields: { ...now, kind: "Issue", title: "Some day" } });
+  write(p, { type: "edit", id: epic, fields: { ...now, kind: "Epic", title: "Print the case" } });
   expect(alerts().map((a) => [a.id, a.because.type])).toEqual([
     [idea, "accept"],
     [later, "edit"],

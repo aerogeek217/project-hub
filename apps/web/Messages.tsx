@@ -19,6 +19,9 @@ import {
   type Whose,
   waitsWords,
 } from "../../packages/core/topics";
+import { trailOf } from "../../packages/core/trail";
+import { nameOf } from "../../packages/core/triagePage";
+import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { demo, discuss } from "./catalog";
 import { refusalWords } from "./DiscussionForm";
@@ -66,7 +69,7 @@ type MessagesProps = {
   keep: (page: MessagesPage) => void;
 };
 /** The form for a new one, which has its place in the page like a topic. */
-const newTopic = "new";
+export const newTopic = "new";
 /** More rows than anyone reads take time to draw. */
 const atOnce = 60;
 const shows: Record<Exclude<TopicShow, "">, string> = {
@@ -96,6 +99,17 @@ function keepWhose(whose: Whose) {
   }
 }
 const count = (n: number) => `${n} ${n === 1 ? "topic" : "topics"}`;
+/** What a topic about an idea begins with: its title, and the agent that had it (B153). */
+function aboutIdea(
+  projects: readonly Project[],
+  { project, item }: { project: string; item: string },
+) {
+  const p = projects.find(({ id }) => id === project);
+  const title = p && workspace(p).items.get(item)?.title;
+  if (!p || title === undefined) return undefined;
+  const subject = `About ${nameOf(p, item)}: ${title}`;
+  return { item, subject, to: trailOf(p, item)?.by?.agent };
+}
 /** What Hub says of something in a topic that the owner has gone on from. */
 function noteWords({ what, subject, unsure }: TopicNote) {
   const it = quoted(subject, 60);
@@ -129,6 +143,8 @@ export function Messages(props: MessagesProps) {
   });
   const [filter, setFilter] = useState(came);
   const [limit, setLimit] = useState(atOnce);
+  /** The idea a new topic is about, until the owner asks for one about nothing. */
+  const [about, setAbout] = useState(page.about);
   const change = (next: Partial<TopicFilter>) => {
     setFilter({ ...filter, ...next });
     setLimit(atOnce);
@@ -245,6 +261,7 @@ export function Messages(props: MessagesProps) {
         chosen: chosenIds,
         ...(page.of ? { of: page.of } : {}),
         ...(id ? { id } : {}),
+        ...(id === newTopic && about ? { about } : {}),
         ...(picked ? { whose: picked } : {}),
         ...(agent ? { agent } : {}),
         ...(show ? { show } : {}),
@@ -275,7 +292,7 @@ export function Messages(props: MessagesProps) {
     if (shown) topics.hush(shown);
   }, [shown, topics.hush]);
   const note = topics.notes.filter((one) => !one.told).at(-1);
-  const about = useMemo(
+  const asks = useMemo(
     () => waiting.filter((one) => one.discussion === topic?.id),
     [waiting, topic?.id],
   );
@@ -292,7 +309,10 @@ export function Messages(props: MessagesProps) {
   );
   const unreadable = topics.failed && !topics.rows.length;
   const can = demo || !!window.portfolio?.discuss;
-  const startNew = () => openRow(newTopic, true);
+  const startNew = () => {
+    setAbout(undefined);
+    openRow(newTopic, true);
+  };
   const showWhose = (next: Whose) => {
     pick(next);
     setLimit(atOnce);
@@ -530,9 +550,11 @@ export function Messages(props: MessagesProps) {
                 </button>
               )}
               <NewTopic
-                draft="topic:new"
+                key={about?.item}
+                draft={about ? `topic:about:${about.item}` : "topic:new"}
                 projects={projects}
-                start={choice.size === 1 ? [...choice][0] : undefined}
+                about={about && aboutIdea(projects, about)}
+                start={about?.project ?? (choice.size === 1 ? [...choice][0] : undefined)}
                 reaches={(name, id) => accessOf(grants, name, id).length > 0}
                 agents={(id) => {
                   const p = projects.find((one) => one.id === id);
@@ -578,7 +600,7 @@ export function Messages(props: MessagesProps) {
           key={topic.id}
           {...{ topic, talk, topics, projects, grants, now }}
           told={props.told}
-          waiting={about}
+          waiting={asks}
           note={noted}
           tell={tell}
           aim={aim}

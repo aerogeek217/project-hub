@@ -443,7 +443,8 @@ export function WorkForm({
           worker: roleValue(data, "Worker"),
           reviewer: roleValue(data, "Reviewer"),
           ...stageFields(prefs, item ? (item.stageId ?? item.stage) : String(data.get("stage"))),
-          lane: data.get("lane"),
+          // Only an epic has one that counts (B153). What an issue had before stays as it was.
+          lane: data.get("lane") ?? item?.lane,
           start: data.get("start") || null,
           due: data.get("due") || null,
         };
@@ -584,12 +585,14 @@ export function WorkForm({
                 </select>
               </label>
             )}
-            <label>
-              When
-              <select name="lane" defaultValue={item?.lane}>
-                <Options rows={prefs.lanes} />
-              </select>
-            </label>
+            {semantic === "Epic" && (
+              <label>
+                When
+                <select name="lane" defaultValue={item?.lane}>
+                  <Options rows={prefs.lanes} />
+                </select>
+              </label>
+            )}
             <label>
               Start date
               <input name="start" type="date" defaultValue={item?.start ?? ""} />

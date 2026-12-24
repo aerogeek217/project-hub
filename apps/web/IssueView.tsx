@@ -69,7 +69,7 @@ import { copyText } from "./copy";
 import { forget, useKept, useKeptForm } from "./DiscussionForm";
 import { checksFold, Fold } from "./Fold";
 import { SessionDetails, useSessionViews } from "./Harness";
-import { IdeaView } from "./IdeaView";
+import { type CameBy, IdeaView } from "./IdeaView";
 import { ItemTopics } from "./ItemTopics";
 import { Markdown } from "./Markdown";
 import { AnswerFirst, OpenAsks, toQuestion, useOwnerAsks } from "./OwnerAsks";
@@ -179,6 +179,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
  */
 export function IssueView({
   entry,
+  work,
   asks,
   openTopic,
   topics,
@@ -186,6 +187,8 @@ export function IssueView({
 }: Props & {
   /** Its row in triage, while it waits there. */
   entry: EntryRow | undefined;
+  /** How the owner came to an idea. */
+  work?: CameBy | undefined;
   /** What it asks the owner, which stands above the title. Undefined when it asks nothing. */
   asks: Asks | undefined;
   openTopic: (id: string) => void;
@@ -225,7 +228,11 @@ export function IssueView({
       )}
       {item.description && <Markdown className="panel-text" text={item.description} />}
       <BugPictures project={project} item={id} />
-      {idea ? <IdeaView project={project} item={item} row={entry} now={now} send={send} /> : facts}
+      {idea ? (
+        <IdeaView project={project} item={item} row={entry} work={work} now={now} send={send} />
+      ) : (
+        facts
+      )}
       {bugs.length > 0 && (
         <Part title={`Bugs (${bugs.length})`}>
           <Rows project={project} rows={bugs} select={select} />
@@ -926,8 +933,12 @@ function Activity({ project, item, now, send }: Props) {
               </small>
               {work.raise?.decide && <PlainText text={work.raise.decide.question} />}
               <p>
-                <Mark rows={prefs.stages} id={work.item.stageId ?? work.item.stage} />,{" "}
-                <Mark rows={prefs.lanes} id={work.item.lane} />
+                <Mark rows={prefs.stages} id={work.item.stageId ?? work.item.stage} />
+                {work.item.kind === "Epic" && (
+                  <>
+                    , <Mark rows={prefs.lanes} id={work.item.lane} />
+                  </>
+                )}
               </p>
               {work.note && <Markdown text={work.note} />}
               {work.attachment && (
@@ -998,17 +1009,19 @@ function Details({ project, item, now, send, select }: Props) {
         </p>
       ))}
       {accepted && <EntryStanding project={project} item={item} send={send} select={select} />}
-      <label className="panel-lane">
-        When
-        <select
-          value={item.lane}
-          onChange={(e) =>
-            void send({ type: "edit", id, fields: { ...fieldsOf(item), lane: e.target.value } })
-          }
-        >
-          <Options rows={prefs.lanes} />
-        </select>
-      </label>
+      {item.kind === "Epic" && (
+        <label className="panel-lane">
+          When
+          <select
+            value={item.lane}
+            onChange={(e) =>
+              void send({ type: "edit", id, fields: { ...fieldsOf(item), lane: e.target.value } })
+            }
+          >
+            <Options rows={prefs.lanes} />
+          </select>
+        </label>
+      )}
       <dl>
         {item.milestone && (
           <>

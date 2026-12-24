@@ -9,6 +9,7 @@ import { itemKeys } from "../../packages/core/keys";
 import {
   barsOn,
   inactiveStatuses,
+  laterSays,
   nextPage,
   nextRows,
   plannedWork,
@@ -53,7 +54,7 @@ function tools(c: Awaited<ReturnType<typeof catalog>>) {
   return { full, scoped, send };
 }
 
-test("next gives planned work in the order of Up next, and says what is in the way (B114)", async () => {
+test("next gives planned work in the order of the backlog, and says what is in the way (B114, B153)", async () => {
   const c = await catalog();
   const { full, scoped, send } = tools(c);
   try {
@@ -64,7 +65,11 @@ test("next gives planned work in the order of Up next, and says what is in the w
     const human = { kind: "Human", name: "Sam" };
     const theirs = c.act(issue("Theirs", { assignee: human }));
     const mine = c.act(issue("Mine", { assignee: { kind: "Agent", name: "Coordinator" } }));
-    const later = c.act(issue("Later", { lane: "Later" }));
+    const epic = (lane: string) =>
+      c.act({ type: "create", fields: { kind: "Epic", title: lane, lane } } as WorkInput);
+    const [now, rests] = [epic("Now"), epic("Later")];
+    const later = c.act(issue("Later", { parent: rests }));
+    const soon = c.act(issue("Soon", { parent: now, lane: "Later" }));
     const doing = c.act(issue("Doing"));
     c.act({ type: "claim", id: doing, worker: { kind: "Agent", name: "Builder" } }, asBuilder);
     const key = (id: string) => itemKeys(c.get()).get(id);
@@ -72,8 +77,12 @@ test("next gives planned work in the order of Up next, and says what is in the w
     const seen = send(full, "next");
     expect(seen).toMatchObject({ ok: true, next: null });
     const rows = new Map(seen.items?.map((row) => [row.id, row]));
-    expect([...rows.keys()]).toEqual([first, held, blocked, theirs, mine]);
-    expect(rows.get(first)).toMatchObject({ ready: true, key: key(first), lane: "Now", revision });
+    expect([...rows.keys()]).toEqual([soon, first, held, blocked, theirs, mine]);
+    expect(rows.get(first)).toMatchObject({ ready: true, key: key(first), revision });
+    expect(rows.get(first)).not.toHaveProperty("lane");
+    expect(rows.get(soon)).toMatchObject({ ready: true, epic: key(now), lane: "Now" });
+    // What isn't in it is counted, so that it doesn't look lost.
+    expect(seen).toMatchObject({ later: 1, says: laterSays(1) });
     expect(rows.get(first)).not.toHaveProperty("bars");
     expect(rows.get(held)).toMatchObject({ ready: false, bars: [{ reason: "held" }] });
     const waits = [{ reason: "blocked", by: [key(first)] }];
@@ -177,7 +186,7 @@ test("a groomed move puts the item exactly there and moves nothing else (B115)",
         expect(plannedWork(b.get(), rank).map((i) => i.id)).toEqual(wanted);
       }
   expect(moves).toBeGreaterThan(20);
-  // The owner's Up next goes by the same order.
+  // The owner's backlog goes by the same order.
   const { items } = workspace(b.get());
   const order = new Map([...items.keys()].map((id, i) => [id, i]));
   const owners = [...items.values()].sort(nextUpCompare(b.get(), rank, order));
@@ -221,7 +230,6 @@ test("a groomed field changes that field only, and can be put back while it stan
     }),
   );
   const changes = [
-    { field: "lane", from: "Now", to: "Next" },
     { field: "priority", from: "Low", to: "High" },
     { field: "due", from: null, to: "2027-01-31" },
     { field: "parent", from: null, to: epic },
@@ -241,16 +249,18 @@ test("a groomed field changes that field only, and can be put back while it stan
     "made it part of PS-1",
     expect.stringMatching(/^set the due date to January 31(, 2027)?$/),
     "changed the priority from Low to High",
-    "moved it from Now to Next",
   ]);
   for (const row of rows) b.act(row.back as WorkInput);
-  expect(b.item(id)).toMatchObject({ lane: "Now", priority: "Low", dependencies: [] });
+  expect(b.item(id)).toMatchObject({ priority: "Low", dependencies: [] });
   expect(b.item(id).due ?? null).toBeNull();
   expect(b.item(id).parent ?? null).toBeNull();
   // The owner's own changes aren't listed, and nothing is left to put back.
   const after = groomedRows(b.get(), at);
-  expect(after).toHaveLength(5);
+  expect(after).toHaveLength(4);
   expect(after.some((r) => r.back)).toBe(false);
+  // An epic is what has a lane (B153).
+  b.act(groom(epic, { change: { field: "lane", from: "Now", to: "Later" } }), asCoordinator);
+  expect(groomedRows(b.get(), at)[0]).toMatchObject({ says: "moved it from Now to Later" });
   // What is older than a week is left out.
   expect(groomedRows(b.get(), at + 8 * 86_400_000)).toEqual([]);
 });
@@ -259,7 +269,11 @@ test("grooming refuses what it can't do, in words, and changes nothing (B115)", 
   const b = board();
   const id = b.act(issue("One"));
   const other = b.act(issue("Two"));
-  const later = b.act(issue("Later", { lane: "Later" }));
+  const epic = b.act({
+    type: "create",
+    fields: { kind: "Epic", title: "Case", lane: "Later" },
+  } as WorkInput);
+  const later = b.act(issue("Later", { parent: epic }));
   const { revision } = b.get();
   const why = (more: object, on = id) =>
     refusal(() => b.act(groom(on, more), asCoordinator)).why as string;
@@ -270,8 +284,9 @@ test("grooming refuses what it can't do, in words, and changes nothing (B115)", 
   expect(why({ place: { before: id } })).toBe(groomWords.itself);
   expect(why({ place: { before: later } })).toBe(groomWords.beside);
   expect(why({ place: "top" }, later)).toBe(groomWords.unplanned);
-  expect(why({ change: { ...lane, from: "Next" } })).toBe(groomWords.stale("lane", "Now"));
-  expect(why({ change: { ...lane, to: "Now" } })).toBe(groomWords.same);
+  expect(why({ change: lane })).toBe(groomWords.lane);
+  expect(why({ change: lane }, epic)).toBe(groomWords.stale("lane", "Later"));
+  expect(why({ change: { ...lane, from: "Later", to: "Later" } }, epic)).toBe(groomWords.same);
   // A circle is refused as it is for an edit.
   b.act(groom(other, { change: { field: "dependencies", from: [], to: [id] } }), asCoordinator);
   const circle = { field: "dependencies", from: [], to: [other] };
@@ -318,16 +333,22 @@ test("the groom tool takes keys, needs full access and says what is there now (B
     expect(call(full, second, { place })).toMatchObject({ ok: true, key: key(second) });
     expect(send(full, "next").items?.map(({ id }) => id)).toEqual([second, first]);
     const change = { field: "dependencies", from: [], to: [key(second)] };
-    const reply = { ok: true, dependencies: [key(second)], lane: "Now", priority: null };
+    const reply = { ok: true, dependencies: [key(second)], priority: null };
     expect(call(full, first, { change })).toMatchObject(reply);
+    expect(call(full, first, { change })).not.toHaveProperty("lane");
     const why = (more: object) => call(full, first, more).why;
     expect(why({ change })).toBe(groomWords.stale("dependencies", key(second) ?? ""));
     expect(why({ change: { field: "stage", from: "To do", to: "Done" } })).toBe(groomWords.shape);
     expect(why({ change: { field: "due", from: null, to: "soon" } })).toBe(groomWords.shape);
     expect(why({ place: { after: "ZZ-9" } })).toBe(groomWords.elsewhere);
     // A lane or a priority that Settings doesn't have is refused, as from an edit.
+    const epic = c.act({ type: "create", fields: { kind: "Epic", title: "Audio" } } as WorkInput);
     const lane = { field: "lane", from: "Now", to: crypto.randomUUID() };
-    expect(call(full, first, { change: lane })).toMatchObject({ ok: false, reason: "conflict" });
+    expect(call(full, epic, { change: { ...lane, to: "Next" } })).toMatchObject({ lane: "Next" });
+    expect(call(full, epic, { change: { ...lane, from: "Next" } })).toMatchObject({
+      ok: false,
+      reason: "conflict",
+    });
   } finally {
     c.store.close();
   }

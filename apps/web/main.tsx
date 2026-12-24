@@ -19,10 +19,11 @@ import { type IssuesView, issueViews } from "./IssuesHead";
 import { useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inboxData";
 import { useKeys } from "./KeyText";
 import { useKeepUp } from "./keepUp";
+import { useKeptIdeas } from "./keptIdeas";
 import { LooseIdea } from "./LooseIdea";
 import { MayBeOld } from "./MayBeOld";
 import { Menu, type MenuNote, type MoreItem } from "./Menu";
-import { Messages } from "./Messages";
+import { Messages, newTopic } from "./Messages";
 import { MoveDialog } from "./Moves";
 import { PictureHost } from "./Pictures";
 import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
@@ -35,6 +36,7 @@ import { formPlace, useSendAny } from "./Requirements";
 import { Changes } from "./SessionBoard";
 import { Config, Settings, settings } from "./Settings";
 import {
+  type Beside,
   type Crumb,
   Crumbs,
   type MenuPage,
@@ -51,6 +53,7 @@ import { useChoice } from "./useChoice";
 import { useCrew } from "./useCrew";
 import { useIssues } from "./useIssues";
 import { useMoments, useNow } from "./useNow";
+import { lineOf } from "./useSaving";
 import { useTopics } from "./useTopics";
 import { Checked, Connected, Leads } from "./Waiting";
 import { Watch } from "./Watches";
@@ -80,12 +83,15 @@ import { createRoot, type Root } from "react-dom/client";
 import type { Project } from "../../packages/contracts";
 import { agentsByProject, agentsView, menuWords } from "../../packages/core/agentsPage";
 import { freshest } from "../../packages/core/answers";
+import type { Becomes } from "../../packages/core/becomes";
 import { rowOf } from "../../packages/core/checks";
 import { chosenOnly, type LeftOut, leftOutWords, nothingMore } from "../../packages/core/choice";
-import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
+import { longest, PlanIds, putWords, sendPlan } from "../../packages/core/ideaPage";
 import { checkRow } from "../../packages/core/issuesBoard";
 import { knownKeys } from "../../packages/core/keyText";
 import { amount } from "../../packages/core/now";
+import { ideaAt, nextIdea } from "../../packages/core/oldIdeas";
+import type { IdeaCard } from "../../packages/core/picture";
 import {
   answerFirst,
   backWords,
@@ -281,6 +287,7 @@ function App() {
   }, [prefs.priorities]);
   const holds = useHoldsByProject(harness);
   // What needs the owner and who does what, once for the menu and the pages.
+  const ideasKept = useKeptIdeas(entries);
   const discussions = useDiscussionsWaiting(projects, activity.state);
   const nowData = useNowData({
     projects,
@@ -293,6 +300,8 @@ function App() {
     standard: prefs.review,
     coordinator: activity.coordinator,
     there: activity.there,
+    entries,
+    kept: ideasKept.kept,
   });
   const crew = useCrew(projects, activity.state, inbox.pending, tick);
   const everyone = useMemo(
@@ -321,7 +330,8 @@ function App() {
   );
   /** An issue opens in the panel, beside whatever page is open (B127). */
   const openItem = useCallback(
-    (p: Project, item: string) => nav.show({ project: p.id, item }),
+    (p: Project, item: string, work?: Beside["work"]) =>
+      nav.show({ project: p.id, item, ...(work ? { work } : {}) }),
     [nav.go],
   );
   /** A topic in Messages, whatever is chosen there, at one message of it when that is named. */
@@ -353,7 +363,15 @@ function App() {
   /** What is set up for agents: a page with the way back to where it was opened. */
   const openAgentView = (view: AgentView) => nav.go({ kind: "agents", view });
   /** An idea that belongs to no project, in the panel as an issue (B132). */
-  const openIdea = (idea: string) => nav.show({ project: "", idea });
+  const openIdea = (idea: string, work?: Beside["work"]) =>
+    nav.show({ project: "", idea, ...(work ? { work } : {}) });
+  /** Goes through these ideas, one after the other, each at "Work on this?" (B153). */
+  function lookAt([first, ...rest]: readonly IdeaCard[]) {
+    if (!first) return;
+    const work = { rest: rest.map(ideaAt) };
+    if (first.project) openItem(first.project, first.of, work);
+    else openIdea(first.of, work);
+  }
   /** The page of a project: its big picture, or the list of its open issues (B134). */
   const openIssues = ({ id }: Pick<Project, "id">, view: IssuesView, counted = false) => {
     const own = issuesOf(id);
@@ -416,6 +434,8 @@ function App() {
       else if ("check" in target) openCheck(p, target.check);
       else if ("requirementFrom" in target)
         nav.go({ kind: "project", id: p.id, write: { entry: target.requirementFrom } });
+      else if ("askAbout" in target)
+        nav.go({ kind: "messages", id: newTopic, about: { project: p.id, item: target.askAbout } });
       else openRequest(p, target.request);
     },
     restart: start,
@@ -482,6 +502,21 @@ function App() {
     if (!p && kind !== "idea") ask(kind);
     else if (kind !== "task") report({ project: p?.id, kind });
     else if (p) nav.show({ project: p.id });
+  }
+  /** Puts an idea in a project, where it is what the owner says from then on (B153). */
+  async function putThere(ideaId: string, projectId: string, to?: Becomes) {
+    const done = await plan({ type: "move", ideaId, projectId });
+    const { into } = done.ok ? done.entry : {};
+    const p = latest.current.find((one) => one.id === into?.projectId);
+    if (!into) return done;
+    if (!p || !workspace(p).items.has(into.item)) {
+      const text = "It's in the project now, but Hub couldn't read it back. Load the page again.";
+      return { ok: false as const, entries: done.entries, text };
+    }
+    sendsFor(p).see(p);
+    if (to) await becoming.become(p, into.item, to);
+    else answers.say({ ...lineOf(p, into.item), text: putWords(p, into.item) });
+    return done;
   }
   /** The same for an idea that belongs to no project. */
   function keptFree({ id, title }: { id: string; title: string }) {
@@ -842,6 +877,8 @@ function App() {
               triage: nowData.triage,
               moves: nowData.moves,
               openIdea,
+              look: lookAt,
+              kept: ideasKept.kept,
               openRequirement,
               plan,
               sendsFor,
@@ -879,6 +916,8 @@ function App() {
             topics={topics}
             left={nowData.left}
             owners={nowData.owners}
+            old={nowData.old}
+            look={lookAt}
             standard={prefs.review}
             inbox={inbox}
             choice={shows}
@@ -1028,7 +1067,13 @@ function App() {
           openTopic={openTopic}
           over={page.kind === "issues" && (issues.view === "picture" || issues.view === "board")}
           covers={issues.view === "picture" ? "list" : issues.view}
-          idea={(id) =>
+          nextIdea={(those) => {
+            const { next, rest } = nextIdea(those, projects, entries ?? []) ?? {};
+            if (!next || !rest) return undefined;
+            const { project = "", of } = next;
+            return { project, ...(project ? { item: of } : { idea: of }), work: { rest } };
+          }}
+          idea={(id, work) =>
             entries?.some((e) => e.requestId === id && e.action.type === "idea") && (
               <LooseIdea
                 id={id}
@@ -1036,9 +1081,13 @@ function App() {
                 projects={projects}
                 now={tick}
                 plan={plan}
+                put={(projectId, to) => putThere(id, projectId, to)}
                 openMade={openMade}
                 openProject={openProject}
                 openItem={openItem}
+                kept={ideasKept.kept}
+                keep={ideasKept.keep}
+                work={work}
               />
             )
           }

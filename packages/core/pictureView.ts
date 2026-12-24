@@ -81,6 +81,12 @@ export function ownerWrote(had: readonly Project[], now: readonly Project[]) {
     return p.history.some((e) => e.revision > was.revision && e.actor === "Owner");
   });
 }
+/** The same for the ideas that belong to no project. */
+export function ownerNoted(had: PictureFrom["entries"], now: PictureFrom["entries"]) {
+  if (had === now) return false;
+  const read = new Set(had?.map(({ requestId }) => requestId));
+  return !!now?.some((e) => e.by?.actor === "Owner" && !read.has(e.requestId));
+}
 /** Whether both choose the same projects. The set is made anew whenever a project changes. */
 export const sameChoice = (a: Choice, b: Choice) =>
   a.size === b.size && [...a].every((id) => b.has(id));
@@ -92,7 +98,5 @@ export const sameChoice = (a: Choice, b: Choice) =>
 export function showsAtOnce(had: PictureFrom, now: PictureFrom) {
   if (!sameChoice(had.choice, now.choice)) return true;
   if (had.doing !== now.doing || !had.entries !== !now.entries) return true;
-  if (ownerWrote(had.projects, now.projects)) return true;
-  const read = new Set(had.entries?.map(({ requestId }) => requestId));
-  return !!now.entries?.some((e) => e.by?.actor === "Owner" && !read.has(e.requestId));
+  return ownerWrote(had.projects, now.projects) || ownerNoted(had.entries, now.entries);
 }

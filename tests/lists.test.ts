@@ -200,7 +200,9 @@ test("Settings says what each entry does, by the names the owner gave (B154)", (
     "Works like To check.",
   );
   expect(worksLike("kinds", own("Repair", { semantic: "Issue" }), p)).toBe("Works like Task.");
-  expect(worksLike("lanes", own("Someday"), p)).toBe(roleOf("lanes", "Later"));
+  expect(worksLike("lanes", own("Someday"), p)).toBe(
+    "Agents can work on the issues in these epics, as under Next.",
+  );
   expect(worksLike("tags", own("Lab"), p)).toBeUndefined();
 });
 

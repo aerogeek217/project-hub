@@ -10,7 +10,7 @@ export const groups = {
   tags: "Tags",
   kinds: "Issue types",
   stages: "Issue statuses",
-  lanes: "When issues are planned",
+  lanes: "When epics are planned",
 };
 export type Group = keyof typeof groups;
 export const keys = Object.keys(groups) as Group[];

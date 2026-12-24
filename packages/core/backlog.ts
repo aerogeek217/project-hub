@@ -1,27 +1,32 @@
 import type { Project } from "../contracts";
 import { type Definition, display } from "../contracts/preferences";
-import { type Item, orderMost, type ReviewSetting } from "../contracts/work";
+import { orderMost, type ReviewSetting } from "../contracts/work";
 import type { Made } from "./becomes";
 import type { Choice } from "./choice";
-import { fieldsOf } from "./control";
-import { awaitingDecision, bucket, counted } from "./focus";
+import { awaitingDecision } from "./focus";
 import { groomedRows, orderWith } from "./groom";
 import { owner } from "./issuePanel";
 import { leftWords } from "./issuesBoard";
 import { type IssueRow, issueRows, type Listed, waitsForText } from "./issuesPage";
 import { planWaits } from "./levels";
-import { type Bar, barsOn, byPriority, inactiveStatuses, plannedWork, rankBy } from "./next";
-import { listed } from "./requests";
+import {
+  type Bar,
+  barsOn,
+  byPriority,
+  inactiveStatuses,
+  nextWork,
+  plannedWork,
+  rankBy,
+} from "./next";
+import { listed, quoted } from "./requests";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
 import { planLines } from "./sessionBoard";
-import { takenIn } from "./tiers";
-import { waitsAbove } from "./trail";
 import { nameOf } from "./triagePage";
 
 /*
- * The backlog (W21, B133): what can be taken next in each project, in the order agents take it,
- * why something can't be yet, and moving it. The order is the one Hub has kept all along. Pure.
+ * The backlog (W21, B133, B153): what can be taken next in each project, in the order agents take
+ * it, why something can't be yet, and moving it. The order itself is in next.ts. Pure.
  */
 
 export type BacklogGroup = {
@@ -36,8 +41,8 @@ export type BacklogGroup = {
   count: number;
   drawn: Project;
   now?: readonly string[];
-  /** What the owner planned for later, which no agent takes, and what each of it waits for. */
-  later: (Listed & { waits?: string })[];
+  /** What no agent takes while its epic is under Later, in the same order, with that epic's title. */
+  later: (Listed & { epic: string })[];
   /** Why agents take nothing from this project. */
   still?: string;
 };
@@ -52,7 +57,13 @@ export type BacklogInput = {
   most: (project: string, several: boolean) => number;
   now: number;
 };
-export type Backlog = { groups: BacklogGroup[]; count: number; others: number };
+export type Backlog = {
+  groups: BacklogGroup[];
+  count: number;
+  others: number;
+  /** How many of them the owner once put under Later, when an issue still had a lane (B153). */
+  fromLater: number;
+};
 
 const rowsOf = (p: Project, ids: readonly string[]) =>
   ids.flatMap((id) => issueRows(p).get(id) ?? []);
@@ -61,8 +72,9 @@ export function backlogIds(
   p: Project,
   priorities: readonly Definition[],
   doing?: readonly string[],
+  now = Date.now(),
 ) {
-  const ids = plannedWork(p, rankBy(priorities)).map(({ id }) => id);
+  const ids = plannedWork(p, rankBy(priorities), now).map(({ id }) => id);
   if (!doing) return ids;
   const known = new Set(ids);
   const first = doing.filter((id) => known.has(id));
@@ -75,20 +87,14 @@ export function backlogOf(input: BacklogInput): Backlog {
   const chosen = byPriority(projects, rank).filter((p) => !choice.size || choice.has(p.id));
   const inactive = inactiveStatuses(statuses);
   let others = 0;
+  let fromLater = 0;
   if (choice.size)
-    for (const p of projects) if (!choice.has(p.id)) others += plannedWork(p, rank).length;
+    for (const p of projects) if (!choice.has(p.id)) others += plannedWork(p, rank, now).length;
   const groups = chosen.flatMap((project): BacklogGroup[] => {
-    const ids = backlogIds(project, priorities, doing.get(project.id));
-    const { items, agent } = facts(project);
-    const later = [...items.values()].filter(
-      (i) =>
-        counted(i) &&
-        takenIn(i) &&
-        !agent.has(i.id) &&
-        bucket(i) === "planned" &&
-        i.lane !== "Now" &&
-        i.lane !== "Next",
-    );
+    const ids = backlogIds(project, priorities, doing.get(project.id), now);
+    const later = nextWork(project, rank, now).waits;
+    const { items } = facts(project);
+    fromLater += ids.filter((id) => items.get(id)?.lane === "Later").length;
     // One project says that it has nothing, and among several one shows for what an agent changed.
     const empty = !ids.length && !later.length;
     if (empty && chosen.length > 1 && !groomedRows(project, now).length) return [];
@@ -100,37 +106,17 @@ export function backlogOf(input: BacklogInput): Backlog {
         ...{ project, drawn: project, count: ids.length },
         rows: rowsOf(project, ids.slice(0, most(project.id, chosen.length > 1))),
         ids,
-        later: rowsOf(
-          project,
-          later.map(({ id }) => id),
-        )
-          .sort((a, b) => rank(a.priority) - rank(b.priority) || a.number - b.number)
-          .map((row) => {
-            const waits = waitsWords(project, row.item);
-            return waits ? { ...row, waits } : row;
-          }),
+        later: later.flatMap(({ item, epic }) =>
+          rowsOf(project, [item.id]).map((row) => ({ ...row, epic: epic.title })),
+        ),
         ...(still ? { still } : {}),
       },
     ];
   });
-  return { groups, others, count: groups.reduce((sum, { ids }) => sum + ids.length, 0) };
-}
-
-/**
- * Why an issue wouldn't come into the backlog, whenever it was planned for: what it belongs to is
- * kept for later, won't be done, or isn't sorted yet.
- */
-function waitsWords(p: Project, item: Item) {
-  const above = waitsAbove(p, item, facts(p).items);
-  if (!above || above === item) return undefined;
-  const put = above.into ? "was merged into something else" : "won't be done";
-  const is =
-    above.suggestion === "parked"
-      ? "is kept for later"
-      : above.suggestion === "dismissed"
-        ? put
-        : "isn't sorted yet";
-  return `Belongs to ${nameOf(p, above.id)}, which ${is}`;
+  return {
+    ...{ groups, others, fromLater },
+    count: groups.reduce((sum, { ids }) => sum + ids.length, 0),
+  };
 }
 
 /**
@@ -234,42 +220,12 @@ export async function placeIssue(
   };
 }
 
-/** Puts something that is planned for later in the backlog, or back. */
-export async function planFor(
-  sends: Sends,
-  project: Project,
-  id: string,
-  lane: string,
-  from: string,
-): Promise<Made> {
-  const itemIn = (p: Project): Item | undefined => facts(p).items.get(id);
-  const stands = (p: Project) => {
-    const item = itemIn(p);
-    const planned = !!item && takenIn(item) && item.stage === "To do" && item.lane === from;
-    return planned && (lane === "Later" || !waitsWords(p, item));
-  };
-  const changed = (p: Project): Made => ({
-    ok: false,
-    project: p,
-    text: leftWords(p, id) ?? `${nameOf(p, id)} has changed, so Hub didn't move it.`,
-  });
-  if (!stands(project)) return changed(project);
-  let gone = false;
-  const sent = await sends.send((p) => {
-    const item = itemIn(p);
-    gone = !stands(p);
-    if (!item || gone) return undefined;
-    return { action: { type: "edit", id, fields: { ...fieldsOf(item), lane } } };
-  }, stands);
-  if (!sent.ok) return { ok: false, project: sent.project, text: sent.text };
-  if (gone) return changed(sent.project);
-  const name = nameOf(sent.project, id);
-  return {
-    ok: true,
-    project: sent.project,
-    text:
-      lane === "Later" ? `${name} is planned for later again.` : `${name} is in the backlog now.`,
-  };
-}
-export const laterWords = (n: number, any: boolean) =>
-  `${n}${any ? " more" : ""} planned for later`;
+/** What the owner is told once, since the update put more in the backlog than they had there. */
+export const orderChanged = (n: number) =>
+  `The backlog goes by priority now, and ${
+    n === 1 ? "the issue you had under Later is" : `the ${n} issues you had under Later are`
+  } in it too. To keep one for later, open it and make it an idea under Details.`;
+/** The line that folds away what waits, and the epic each of it waits for. */
+export const laterWords = (n: number) =>
+  n === 1 ? "1 waits for an epic under Later" : `${n} wait for epics under Later`;
+export const inEpicWords = (title: string) => `In ${quoted(title, 60)}`;

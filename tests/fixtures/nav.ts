@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /* How a test gets from page to page, in one place (W21). */
 
@@ -118,6 +118,13 @@ export const issueRow = (page: Page, words: string | RegExp) =>
 
 /** The panel with one issue, or with the form for a new one, beside any page (B127). */
 export const issue = (page: Page) => page.locator(".issue-panel");
+/** What the panel says of an idea or a new bug, with the step that settles it (B153). */
+export const ideaIn = (page: Page) => issue(page).locator(".idea-view");
+/** Presses something in the menu of that step, in the panel or in the Inbox. */
+export async function chooseMore(scope: Locator, name: string) {
+  await scope.getByRole("button", { name: "More to do with this" }).click();
+  await scope.getByRole("button", { name, exact: true }).click();
+}
 /** The page together with the panel, for a test that goes from one to the other. */
 export const both = (page: Page) => page.locator("main > :is(.page, .issues-page), .issue-panel");
 /** What stage the open issue is in, and the way to change it. */

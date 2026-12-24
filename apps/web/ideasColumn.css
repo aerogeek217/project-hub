@@ -1,0 +1,66 @@
+/* The ideas as the first column of the board (B153), and of any other page with columns. */
+.ideas-column{position:relative;min-width:0;padding:12px;border-radius:10px;background:#e9eeea;font-size:14px;line-height:1.45;color:#16211d}
+.ideas-column :is(h2,h3,p,ul){margin:0}
+.ideas-column h2{flex:1;font-size:14px;font-weight:700;letter-spacing:0}
+.ideas-column h2 span,.ideas-strip span span{font-weight:400;color:#55625c}
+.ideas-in{display:flex;flex-direction:column;gap:10px;min-width:0}
+.ideas-in ul{display:grid;gap:10px;padding:0;list-style:none}
+.ideas-in ul[hidden]{display:none}
+.ideas-top{display:flex;align-items:center;gap:2px;margin-block:-6px}
+.ideas-top button{display:grid;flex:none;place-items:center;width:32px;height:32px;border-radius:8px;color:#14513f}
+.ideas-top button:last-child{margin-right:-7px}
+.ideas-top button:is(:hover,[aria-expanded=true]:not([data-fold])){background:#dde6e0}
+.ideas-top [data-fold]{color:#55625c}
+.ideas-column .dim{font-size:13px;text-wrap:balance;color:#55625c}
+.ideas-column .ideas-more{margin:0}
+.ideas-column .ideas-theirs-line{display:block;padding:2px 0;text-align:left;font-size:13px;color:#55625c}
+.ideas-column .ideas-theirs-line:hover{color:#14513f;text-decoration:underline}
+.ideas-column .idea-add{display:grid;gap:8px;margin:0;padding:0}
+.ideas-column .idea-add :is(input,select){width:100%;max-width:none;height:36px;padding:0 10px;border:1px solid #cbd4ce;border-radius:8px;background-color:white;font-size:14px;color:#16211d}
+.ideas-column .idea-add button{justify-self:start}
+.ideas-column .idea-add p{text-align:left}
+
+.idea-note{position:relative;display:grid;gap:6px;min-width:0;padding:12px;border:1px dashed #b0bcb5;border-radius:8px;background:white}
+.idea-note[draggable=true]{cursor:grab}
+.idea-note:hover{border-color:#8fa89c}
+.idea-note[data-current]{border-color:#1b6b55;border-style:solid;box-shadow:0 0 0 1px #1b6b55}
+.idea-note[data-held]{opacity:.5}
+.idea-note[data-kept]{align-content:start}
+.idea-note-top{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.idea-note h3{flex:1;min-width:0;font-size:14px;font-weight:500;line-height:1.4;letter-spacing:0}
+.idea-note .pick{min-width:0;font-weight:inherit;text-align:left;overflow-wrap:anywhere;color:inherit;cursor:inherit}
+.idea-note .pick:after{content:"";position:absolute;inset:0;border-radius:8px}
+.idea-note .pick:focus-visible{outline:none}
+.idea-note .pick:focus-visible:after{outline:3px solid #329681;outline-offset:-3px}
+.idea-note .waits{font-weight:600;color:#8a4b00}
+.idea-note .moved{font-size:13px;color:#46544d}
+.idea-of{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow-wrap:anywhere}
+.idea-of .project-dot{width:8px;height:8px;border-radius:2px}
+/* One that keeps its height says each thing on one line (B141). */
+.idea-note[data-tight]{gap:0;overflow:hidden;line-height:18px}
+.idea-note[data-tight] :is(h3,.pick){line-height:18px}
+.idea-note[data-tight] :is(.pick,p){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.idea-note[data-tight] .move-menu{margin-block:-8px}
+
+/* What a drop does, said where it would land. Nothing moves for it. */
+.ideas-column[data-over]{outline:2px dashed #1b6b55;outline-offset:-2px}
+.ideas-column[data-over]:not([data-folded]):before{content:attr(data-drop);position:absolute;top:8px;right:8px;z-index:2;padding:5px 10px;border-radius:6px;background:#12332b;font-size:13px;font-weight:600;color:white}
+
+.ideas-strip{display:none}
+@media(min-width:900px){
+.ideas-column[data-folded]{padding:0}
+.ideas-column[data-folded]>.ideas-in{display:none}
+.ideas-column[data-folded]>.ideas-strip{display:flex;width:100%;height:100%;min-height:140px;flex-direction:column;align-items:center;gap:10px;padding:14px 0;border-radius:10px;font-weight:700}
+.ideas-strip:hover{background:#dde6e0}
+.ideas-strip>span{writing-mode:vertical-rl}
+.ideas-strip i{width:8px;height:8px;border-radius:50%;background:#c77700}
+/* The other columns get the room. */
+.issue-board:has(>.ideas-column[data-folded]){grid-template-columns:44px}
+}
+@media(max-width:899px){
+/* There is room for one column, and the choice above says which. */
+.issue-board>.ideas-column:not([data-alone]){display:none}
+.issue-board .ideas-top h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.issue-board .ideas-top [data-fold]{display:none}
+.issue-board .ideas-top{justify-content:end}
+}

@@ -69,25 +69,54 @@ body:has(.answer) .panel-news{bottom:0}
 .idea-view{display:grid;gap:12px}
 .idea-view h3{font-size:16px}
 .idea-view :is(.hint,.dim){font-size:13.5px;color:#46544d}
-.idea-advice{display:grid;justify-items:start;gap:8px;padding:12px 14px;border-radius:10px;background:#f3f6f4}
-.idea-choices{display:grid;gap:12px}
-.panel-body .idea-choice{display:grid;gap:4px;max-width:none;margin:0;padding:13px 16px;border:1px solid #cbd4ce;border-radius:10px}
-.idea-choice b{font-weight:600}
-.idea-choice p{font-size:13.5px;color:#46544d}
-.idea-choice>.soft{justify-self:start;margin-top:6px}
-.idea-lanes,.idea-into{display:flex;gap:8px;margin-top:6px}
-.idea-lanes .soft{flex:1}
-.idea-into select{flex:1;min-width:0;min-height:38px}
-.idea-choice .soft{min-height:38px}
 .panel-head p .idea-mark{display:inline-flex;color:#8a5a00}
 .panel-head p .bug-mark{display:inline-flex;align-items:center;gap:6px}
 .bug-mark svg{color:#a03a1c}
 .panel-head .panel-list{display:none}
 .idea-text{white-space:pre-wrap}
+.idea-view .idea-own{margin:0}
 .loose-idea fieldset{min-width:0;margin:0;padding:0;border:0}
 .loose-idea .composer{display:grid;gap:12px}
 .loose-idea .composer .soft{justify-self:start}
-.idea-more{display:flex;flex-wrap:wrap;gap:6px 18px}
+
+/* Work on this? (B153): the same step in the panel, in the Inbox and after a drop. */
+.work-on{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0;overflow-wrap:anywhere}
+.work-on h3{margin:0;font-size:16px;font-weight:600}
+.work-on p{margin:0}
+.work-on .hint{font-size:13.5px;color:#46544d}
+.work-on .work-rows{display:grid;gap:8px 20px}
+.work-on .work-rows label{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:4px 12px;margin:0;padding:0;border:0;background:none;font-size:14px;font-weight:400;color:#46544d}
+.work-on .work-rows small{font-size:13px;color:#63716d}
+.work-on .work-rows select{width:100%;min-width:0;height:38px;margin:0;font-weight:500;color:#16211d}
+.work-says{display:grid;gap:4px}
+.work-on .next-step{color:#46544d}
+.work-on .work-answers{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin:0}
+.work-on .work-answers>button,.work-on .work-answers .entry-suggested>button{min-height:38px;padding:0 13px;font-weight:600;white-space:nowrap}
+.work-on .work-answers>:first-child{flex:1 1 auto}
+.work-on .entry-suggested{display:grid;justify-items:stretch;gap:4px}
+.work-on .work-answers>.entry-suggested{flex-basis:100%}
+.work-on .entry-suggested button{white-space:normal}
+.work-on .entry-suggested em{justify-self:center}
+.work-on .work-answers>[aria-disabled=true]{opacity:.55;cursor:default}
+.work-on .work-menu{margin:0}
+.work-on .work-menu>button{width:44px;height:38px;border:1px solid #cbd4ce;border-radius:8px;background:white}
+/* It opens over what is around it, wherever there is room, since the bar of the Inbox cuts off what doesn't fit in it. */
+.work-on .work-menu{position:static}
+.work-on .work-menu>button{anchor-name:--work-more}
+.work-on .work-menu>.popup{position-anchor:--work-more;top:calc(anchor(bottom) + 6px);right:anchor(right);bottom:auto;left:auto;min-width:230px;position-try-fallbacks:flip-inline,flip-block,flip-inline flip-block}
+.work-cancel{justify-self:start;padding:2px 0}
+.ip .work-menu>.popup{top:auto;bottom:calc(anchor(top) + 6px);position-try-fallbacks:flip-inline}
+.work-epic{display:grid;gap:10px;padding:13px 16px;border:1px solid #cbd4ce;border-radius:10px}
+.work-epic .actions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
+.work-epic .actions .soft{flex:1 1 70px;min-height:38px}
+@media(max-width:650px){.work-on .work-answers>:first-child{flex-basis:100%}}
+@container (min-width:560px){
+.work-on .work-rows{grid-template-columns:repeat(2,minmax(0,1fr))}
+.work-on .work-rows label{grid-template-columns:auto minmax(0,1fr)}
+.work-on .work-answers>:is(:first-child,.entry-suggested){flex:0 1 auto}
+.work-epic{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.work-epic .actions .soft{flex:none}
+}
 
 .folds{border-top:1px solid #dde3de}
 .panel-body .fold{margin:0;padding:0;border-bottom:1px solid #dde3de}

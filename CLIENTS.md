@@ -142,6 +142,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 25 | Nothing new. `operate` and `launch` are gone from `desktop` |
 | 26 | `coordinator` in `list`, `inspect`, `queue` and the reply to `review`, and `package` in `workSession` |
 | 27 | A discussion opens with its last messages and has `earlier`, and the feed has one row for each, with `count` and `unread`. `answered` also has what the owner said about finished work |
+| 28 | An epic under Later: nobody is offered its issues or may start on them, and `later` in `next`, `list` and `inspect` says so. `next` goes by priority, and only an epic has a `lane` (ADR 0077) |
 
 ## Tools
 
@@ -173,7 +174,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `closing` | session, offset | What came of a work session that has ended. Work grant |
 | `discussions` | id, from, after, text, show, kind, item, to, waiting, offset | Find, read and follow discussions. Any grant |
 | `discuss` | discussion, action | Start one, reply and settle. Work grant, no claim |
-| `groom` | expectedRevision, id, note, and place or change | Move one item in Up next, or set one field of it. Full access |
+| `groom` | expectedRevision, id, note, and place or change | Move one item in the backlog, or set one field of it. Full access |
 | `run` | run, projectId, item, role, service, state, until, model | Report a run of an agent you started. Full access |
 | `me` | model, coordinator | Say which model you are and who coordinates you. Lists the agents in the project. Work grant |
 
@@ -212,7 +213,7 @@ Actions of `work` that only full access can send. They take IDs, not keys.
 | `{type: "writes", id, resources, note}` | Sets what an item writes: `[]` for nothing, `null` for unknown. `reserved` or `unscoped` as for a claim |
 | `assign` | Gives timed work (see Work sessions and time) |
 | `{type: "cite", id, add}` | Links open work to requirements |
-| `{type: "triage", id, outcome, into, under, note, leave, doneBy}` | The same as the `triage` tool. `kind` and `lane` are the owner's, and `forbidden` |
+| `{type: "triage", id, outcome, into, under, note, leave, doneBy}` | The same as the `triage` tool. `kind`, `lane` and `priority` are the owner's, and `forbidden` |
 
 ## Reading work
 
@@ -244,7 +245,7 @@ The reply also has `scopeRequired: true` when the project wants `resources` befo
 - each of its `requirements` with `status`, `statement`, `criteria` and `lastCheck`, and `changed: true` when the text has moved since you last claimed the item, or anyone did. Past 16,000 characters in all, one comes without its text, as `cut`;
 - `level`, `coordinator`, `levelSays` and `plan` (see Review settings), and `triage`, `advice`, `alsoReported` and `images` (see Triage).
 
-**`queue`** gives up to 50 rows, oldest first, each with its project, revision, key, stage, lane, `level`, `coordinator`, `plan`, open blockers, `hold`, `request`, `requirements` and lease. Claim one before you work on it, but not to review it or to decide on a report. A row is there because of one or more of these:
+**`queue`** gives up to 50 rows, oldest first, each with its project, revision, key, stage, `level`, `coordinator`, `plan`, open blockers, `hold`, `request`, `requirements` and lease. Claim one before you work on it, but not to review it or to decide on a report. A row is there because of one or more of these:
 
 | Field | Why it is there |
 |---|---|
@@ -475,18 +476,22 @@ With full access you give one with `assign`:
 
 ## What is next, grooming and runs
 
-ADR 0065, B114 to B117.
+ADR 0065 and ADR 0077, B114 to B117 and B153.
 
-**What is next.** `next` lists planned work in Now and Next in the order of Up next, 25 rows at a time, with `next` as the offset for more. With full access and no `projectId` it covers every project, the most important first. It is a read, so it works while agents are paused, and any grant for the project may use it.
+**What is next.** `next` lists planned work in the order of the backlog: what the owner or a coordinator put in order by hand, then by priority, and with the same priority what is in an epic under Now first. It gives 25 rows at a time, with `next` as the offset for more. With full access and no `projectId` it covers every project, the most important first. It is a read, so it works while agents are paused, and any grant for the project may use it.
 
 ```json
-{ "ok": true, "paused": false, "next": null, "items": [
-  { "projectId": "…", "project": "Pocket Synth", "revision": 41, "id": "…", "key": "PS-12", "title": "Filter sweep", "lane": "Now", "priority": "High", "ready": true },
-  { "projectId": "…", "project": "Pocket Synth", "revision": 41, "id": "…", "key": "PS-14", "title": "Record a demo", "lane": "Now", "priority": "Normal", "ready": false, "bars": [{ "reason": "blocked", "by": ["PS-12"] }] }
+{ "ok": true, "paused": false, "next": null, "later": 7, "says": "7 more wait for epics that the owner has under Later. …", "items": [
+  { "projectId": "…", "project": "Pocket Synth", "revision": 41, "id": "…", "key": "PS-12", "title": "Filter sweep", "epic": "PS-3", "lane": "Now", "priority": "High", "ready": true },
+  { "projectId": "…", "project": "Pocket Synth", "revision": 41, "id": "…", "key": "PS-14", "title": "Record a demo", "priority": "Normal", "ready": false, "bars": [{ "reason": "blocked", "by": ["PS-12"] }] }
 ] }
 ```
 
-A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has finished the project, or agents leave projects with its status alone, as with Paused), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your own name. `scopeRequired` means that a claim has to list `resources`. Work in triage, ideas and what is in Later aren't in the list. Look at `queue` first, and start nothing while `paused` is true.
+A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has finished the project, or agents leave projects with its status alone, as with Paused), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your own name. `scopeRequired` means that a claim has to list `resources`. Work in triage and ideas aren't in the list. `epic` and `lane` are there for an issue in an epic: which one, and where the owner has that.
+
+**An epic under Later.** Its issues and their subtasks aren't in the list either, and `later` says how many there are. A claim there is `forbidden`, with the epic in `why`, and so is any other write that would begin one. In `list` and `inspect` they have `later`, the key of that epic. What was begun before goes on. The owner lets you in by giving you an issue by name, or by putting it in a work session. An issue in no epic isn't touched by this.
+
+Look at `queue` first, and start nothing while `paused` is true.
 
 **Grooming.** `groom` changes the backlog one small step at a time. It needs full access. Pass either `place` or `change`, and always a `note` that says why, up to 2,000 characters:
 
@@ -495,10 +500,10 @@ A row with `ready` can be claimed now. Any other says why under `bars`: `inactiv
 { "projectId": "…", "id": "PS-14", "expectedRevision": 43, "change": { "field": "priority", "from": null, "to": "High" }, "note": "It blocks the release" }
 ```
 
-- `place` is `"top"`, `{ "before": … }` or `{ "after": … }`. Only planned work in Now or Next that nobody has begun is in Up next, and the first 50 places are kept.
-- `change` sets one `field`: `lane`, `priority`, `due`, `parent`, `dependencies` or `reviewer`, which is the name of an agent (see Who will check it). `from` is what you read, `null` for none. If that isn't what is there now, the write is refused. Everything else about the item stays as it is.
+- `place` is `"top"`, `{ "before": … }` or `{ "after": … }`. Only planned work that nobody has begun is in the backlog, without what waits for an epic under Later, and the first 50 places are kept.
+- `change` sets one `field`: `priority`, `due`, `parent`, `dependencies`, `reviewer`, which is the name of an agent (see Who will check it), or `lane`, which only an epic has. `from` is what you read, `null` for none. If that isn't what is there now, the write is refused. Everything else about the item stays as it is.
 - It is stored as an ordinary order or edit, and goes through every rule of those, so a level refuses here what it refuses there.
-- The reply gives the item's `lane`, `priority`, `due`, `parent`, `dependencies` and `reviewer` as they are now, with `whoChecks`.
+- The reply gives the item's `priority`, `due`, `parent`, `dependencies` and `reviewer` as they are now, with `whoChecks`, and an epic's `lane`.
 
 The owner sees each change with its reason in the project's backlog, under Issues, for seven days, and can put it back.
 

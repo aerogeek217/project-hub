@@ -37,8 +37,9 @@ import { agentGuide } from "./guide";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
 import { author, brief, Conflict, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
+import { heldByEpic } from "./later";
 import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
-import { inactiveStatuses, nextPage, nextRows, rankBy } from "./next";
+import { inactiveStatuses, laterCount, laterSays, nextPage, nextRows, rankBy } from "./next";
 import { isPlan, planAsk, planWords } from "./plans";
 import {
   forCoordinator,
@@ -443,8 +444,11 @@ function readiness(
   items: ReadonlyMap<string, Item>,
   numbers: ReadonlyMap<string, number>,
   sentBack: Map<string, Returned>,
+  agent?: string,
 ) {
   const open = item.stage !== "Done";
+  // The epic under Later that this agent waits for, or any that the owner didn't give it to (B153).
+  const later = open && takenIn(item) && heldByEpic(p, item, items, { now: Date.now(), agent });
   const back = sentBack.get(item.id);
   const unmet = open ? blockedBy(item, items) : [];
   const taken = open ? reservedBy(item, items, sharing(p)) : [];
@@ -471,6 +475,9 @@ function readiness(
         }
       : {}),
     ...(hold ? { hold } : {}),
+    ...(later && item.kind !== "Epic"
+      ? { later: formatKey(p.key, numbers.get(later.id), later.id) }
+      : {}),
     ...closedGate(p, item, items),
     ...(item.resources ? { resources: item.resources } : {}),
     ...(reserved(item).length ? { reserved: true } : {}),
@@ -494,11 +501,17 @@ function canStart(
   item: Item,
   items: ReadonlyMap<string, Item>,
   standard: Standard,
-  { blockedBy: unmet, hold, reservedBy: taken, timeGate: closed }: ReturnType<typeof readiness>,
+  {
+    blockedBy: unmet,
+    hold,
+    later,
+    reservedBy: taken,
+    timeGate: closed,
+  }: ReturnType<typeof readiness>,
 ) {
   if (item.stage !== "To do" && item.stage !== "Doing") return false;
   const held = !!item.lease && Date.parse(item.lease.until) > Date.now();
-  if (held || unmet || hold || taken || closed || !takenIn(item)) return false;
+  if (held || unmet || hold || later || taken || closed || !takenIn(item)) return false;
   if (waitsAbove(p, item, items)) return false;
   return !claimWaits(p, item, items, standard);
 }
@@ -1159,7 +1172,9 @@ export function dispatch(
       if (projectId && !projects.length) return fail("unavailable");
       const kept = db.preferences();
       const { priorities, statuses } = { ...defaults(), ...kept };
-      const rows = nextRows(projects, rankBy(priorities), {
+      const rank = rankBy(priorities);
+      const later = laterCount(projects, rank);
+      const rows = nextRows(projects, rank, {
         agent: creator.name,
         standard: kept.review,
         inactive: inactiveStatuses(statuses),
@@ -1170,6 +1185,8 @@ export function dispatch(
         requestId,
         items: shown,
         next: offset + shown.length < rows.length ? offset + shown.length : null,
+        // What isn't in the list, so that it doesn't look as if Hub lost it (B153).
+        ...(later ? { later, says: laterSays(later) } : {}),
       };
     }
     if (operation === "issue") {
@@ -1406,7 +1423,7 @@ export function dispatch(
         .filter((i) => i.found && i.parent === id && i.stage !== "Done" && !setAside(i))
         .map((i) => ({ id: i.id, key: keyOf(p, i.id), title: i.title, stage: i.stage }));
       const unchecked = closedUnchecked(p, id);
-      const ready = readiness(p, item, items, numbers, returned(p));
+      const ready = readiness(p, item, items, numbers, returned(p), creator.name);
       // What a check of whole requirements found wanting, with the owner's note (B62).
       const back = ready.returned;
       // How much the owner checks here, and what that means for this agent (B63).
@@ -1483,10 +1500,11 @@ export function dispatch(
         key: formatKey(p.key, numbers.get(item.id), item.id),
         title: item.title,
         stage: item.stage,
-        lane: item.lane,
+        // When its turn is: only an epic has one (B153).
+        ...(item.kind === "Epic" ? { lane: item.lane } : {}),
         ...placing(p, item, numbers),
         dependencies: item.dependencies,
-        ...readiness(p, item, items, numbers, sentBack),
+        ...readiness(p, item, items, numbers, sentBack, creator.name),
         ...citedKeys(p, item),
         ...inTriage(standingOf(p, item, items, standard, present)),
         ...closerOf(p, item, items, standard),
@@ -1988,7 +2006,7 @@ export function dispatch(
         ...written(updated, id),
         ...(item
           ? {
-              lane: item.lane,
+              ...(item.kind === "Epic" ? { lane: item.lane } : {}),
               priority: item.priority ?? null,
               due: item.due ?? null,
               ...(item.parent ? { parent: keyOf(updated, item.parent) } : { parent: null }),

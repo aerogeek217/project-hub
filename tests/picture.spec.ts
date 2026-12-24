@@ -3,6 +3,8 @@ import type { IdeaDesk } from "./fixtures/idea-desk";
 import { desk, hears, leave, open, openPicture, placed, sideways } from "./fixtures/idea-page";
 import {
   choose,
+  chooseMore,
+  ideaIn,
   issue,
   issueRow,
   issuesView,
@@ -29,8 +31,7 @@ const idea = (page: Page, title: string) =>
   ideas(page).locator(".idea-card", {
     has: page.getByRole("button", { name: title, exact: true }),
   });
-const what = (page: Page) =>
-  issue(page).getByRole("region", { name: "What would you like to do with this?" });
+const what = ideaIn;
 const kept = (d: IdeaDesk, title: string) => {
   const id = d.idea(title, "", { agent: "" });
   d.decide(id, { outcome: "park" }, -10, "");
@@ -596,10 +597,8 @@ test("the panel says where an idea came from, and each thing it can become can b
   await expect(idea(page, "A second voice")).toContainText("Waiting for you");
   await button(ideas(page), "A second voice").click();
   const panel = issue(page);
-  await expect(what(page)).toContainText("Added 30 min ago.");
-  await expect(panel.locator(".what-it-is")).toHaveText("An idea from Builder, not planned yet.");
   await expect(what(page)).toContainText(
-    "Coordinator left this to you: worth keeping, but see <b>SY-2</b>",
+    "Builder's idea, 30 min ago. Coordinator left it to you.worth keeping, but see <b>SY-2</b>",
   );
   // An agent's own words are only text, but a key in them leads there.
   await expect(what(page).locator("b", { hasText: "SY-2" })).toHaveCount(0);
@@ -610,19 +609,20 @@ test("the panel says where an idea came from, and each thing it can become can b
   // What the coordinator said stays when somebody advises after it.
   d.decide(voice, { outcome: "park", note: "I'd wait a year" }, 1, "Builder");
   await hears(page);
-  await expect(what(page)).toContainText("Coordinator left this to you: worth keeping");
+  await expect(what(page)).toContainText("Coordinator left it to you.worth keeping");
   await button(what(page), "Show it").click();
-  await expect(what(page)).toContainText("Builder suggests keeping this for later.");
+  await expect(what(page)).toContainText("Builder suggests this");
   await expect(what(page)).toContainText("I'd wait a year");
   // It is an answer like the others, said in the bar with its Undo, and isn't there twice.
-  await expect(button(what(page), "Keep it as an idea")).toHaveCount(0);
   await button(what(page), "Keep for later").click();
-  await expect(bar(page)).toContainText(/Kept SY-\d+ as an idea\./);
-  await expect(panel.locator(".what-it-is")).toHaveCount(0);
+  await expect(bar(page)).toContainText(/Kept SY-\d+ for later\./);
+  await expect(what(page)).toContainText("You kept this for later.");
   await button(bar(page), "Undo").last().click();
-  await expect(panel.locator(".what-it-is")).toBeVisible();
+  await expect(what(page)).toContainText("Coordinator left it to you.");
 
-  await button(what(page), "An epic under Later").click();
+  await chooseMore(what(page), "Make it an epic…");
+  await expect(what(page)).toContainText("Nobody works on it until it has issues.");
+  await button(what(page), "Make it an epic under Later").click();
   await expect(cards(page, "Later")).toHaveText(["Print the case", "A second voice"]);
   await expect(what(page)).toHaveCount(0);
   await expect(panel.getByRole("heading", { name: "A second voice" })).toBeFocused();
@@ -630,13 +630,11 @@ test("the panel says where an idea came from, and each thing it can become can b
   await button(bar(page), "Undo").last().click();
   await expect(what(page)).toBeVisible();
 
-  const form = what(page).locator("form");
-  await form.getByLabel("Epic").selectOption({ label: "SY-1: Play a tune" });
-  await expect(form).toContainText(
-    "One piece of work, planned under Next. Agents can start on it then.",
-  );
+  const form = what(page);
+  await form.getByLabel(/^Epic/).selectOption({ label: "SY-1: Play a tune" });
+  await expect(form).toContainText(/It'll be .* in the backlog\. Agents can start on it then\./);
   await expect(form).toContainText("It counts toward SY-R1 then.");
-  await button(form, "Add it").click();
+  await button(form, "Add to backlog").click();
   await expect(card(page, "Play a tune")).toContainText("1 of 3 done");
   expect(d.item(voice).cites).toHaveLength(1);
   await button(bar(page), "Undo").last().click();
@@ -644,20 +642,20 @@ test("the panel says where an idea came from, and each thing it can become can b
   await expect(card(page, "Play a tune")).toContainText("1 of 2 done");
 
   // In no epic it is under nothing, wherever it was, and Undo puts it back there.
-  await form.getByLabel("Epic").selectOption({ label: "SY-1: Play a tune" });
+  await form.getByLabel(/^Epic/).selectOption({ label: "SY-1: Play a tune" });
   d.change(voice, { parent: play }, 1);
   await hears(page);
-  await form.getByLabel("Epic").selectOption({ label: "No epic" });
-  await button(form, "Add it").click();
-  await expect(bar(page)).toContainText(/SY-\d+ is now an issue\./);
+  await form.getByLabel(/^Epic/).selectOption({ label: "None" });
+  await button(form, "Add to backlog").click();
+  await expect(bar(page)).toContainText(/SY-\d+ is in the backlog now\./);
   expect(d.item(voice)).toMatchObject({ parent: null, suggestion: "accepted" });
   await button(bar(page), "Undo").last().click();
   await expect(what(page)).toBeVisible();
   expect(d.item(voice)).toMatchObject({ parent: play, suggestion: "open" });
 
-  await button(what(page), "Keep it as an idea").click();
+  await button(what(page), "Keep for later").click();
   await expect(idea(page, "A second voice")).not.toContainText("Waiting for you");
-  await expect(bar(page)).toContainText(/Kept SY-\d+ as an idea\./);
+  await expect(bar(page)).toContainText(/Kept SY-\d+ for later\./);
   await button(bar(page), "Undo").last().click();
   await expect(idea(page, "A second voice")).toContainText("Waiting for you");
 
@@ -837,9 +835,9 @@ test("a project with nothing in it says so, and takes its first idea (B132)", as
   await button(ideas(page), "Add").click();
   await button(ideas(page), "Tape echo").click();
   // There is no epic to choose, so it would be an issue by itself.
-  await expect(what(page).locator("form")).toContainText("An issue");
-  await expect(what(page).getByLabel("Epic", { exact: true })).toHaveCount(0);
-  await button(what(page), "An epic under Now").click();
+  await expect(what(page).getByLabel(/^Epic/)).toHaveCount(0);
+  await chooseMore(what(page), "Make it an epic…");
+  await button(what(page), "Make it an epic under Now").click();
   await button(issue(page), "Back to the list").click();
   await expect(cards(page, "Now")).toHaveText(["Tape echo"]);
   await expect(ideas(page)).toContainText("No ideas yet.");

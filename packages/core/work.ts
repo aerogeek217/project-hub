@@ -41,6 +41,7 @@ import { type Groomed, GroomRefused, groomed } from "./groom";
 import { imageFolders, imageKeys, imagesWrong, keptOf, namedByHub, picturesOn } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
+import { begunUnderLater, heldByEpicWords } from "./later";
 import {
   byHandWords,
   closesItself as closesByReview,
@@ -566,7 +567,7 @@ const why = {
   fileMarked: "Only the owner marks work to check themselves. File it without ownerCheck.",
   filePictures: "Only the owner adds pictures to a bug. Describe what you saw in words.",
   fileFirst:
-    "Only the owner puts a bug first in Up next. Send it to triage with issue, and say there how urgent it is.",
+    "Only the owner puts a bug first in the backlog. Send it to triage with issue, and say there how urgent it is.",
   fileParked:
     "Only the owner parks something from the start. Send it to triage with suggest: true.",
   fileOrigin:
@@ -2623,6 +2624,9 @@ export function applyWork(
       );
     const waits = untaken(p, items);
     if (waits) throw refused("forbidden", untakenWords(p, waits));
+    // Nor does it start on what the owner has under Later (B153).
+    const later = begunUnderLater(p, items, { now: now.getTime(), agent });
+    if (later) throw refused("forbidden", heldByEpicWords(p, later.item, later.epic));
   }
   return next;
 }

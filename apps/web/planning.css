@@ -22,7 +22,7 @@
 .plan-step legend{padding:0 6px;font-weight:650}
 .studio .gate{display:flex;width:auto;gap:6px}
 .studio .gate input{width:auto;accent-color:#1b6b55}
-.proposal-row{display:grid;gap:12px;grid-template-columns:minmax(0,1fr) 95px auto;align-items:end}
+.proposal-row{display:grid;gap:12px;grid-template-columns:minmax(0,1fr) auto;align-items:end}
 .proposal-row button{padding:10px 4px;color:#98442b}
 .studio footer{position:sticky;bottom:0;background:white;padding:12px 0;border-top:1px solid #e1e8e3}
 .idea-news article{margin:8px 0}
@@ -30,7 +30,6 @@
  .studio{padding:0 14px 16px}
  .studio .plan-split{grid-template-columns:minmax(0,1fr);gap:16px}
  .plan-index{max-height:180px;overflow:auto}
- .proposal-row{grid-template-columns:minmax(0,1fr) 90px}
  .proposal-row button{padding:0;text-align:left}
  .studio .plan-step{padding:10px}
  .studio .studio-head{gap:4px}
