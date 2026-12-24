@@ -123,8 +123,10 @@ For one piece of work alone, choose it when you start a [work session](#work-ses
 **To remove a project,** open its **Details**, choose **Remove from Hub…** at the very end, and confirm. You won't see the project any more, and neither will agents. An agent that had access to this project alone loses it.
 
 - **Your files stay where they are,** and Hub erases nothing. The project stays in Hub's own file and in your backups, so removing one isn't a way to get rid of something private.
-- **To put it back,** press **Undo** in the bar right after, or later open **Projects**, press **"…"** and choose **Removed projects**. Everything is as you left it, but agents need new access to it.
-- **If you choose its folder for a new project,** Hub asks whether you'd rather have the old one back. In a [watched folder](#find-projects-on-this-computer) Hub counts it among what it found there. To stop that, choose **Leave this out** and then **Remember this**.
+- **To put it back,** press **Undo** in the bar right after, or later open **Projects**, press **"…"** and choose **Removed projects**. Everything is as you left it, but agents need new access to it. If another project has its folder by now, Hub says which.
+- **If an answer you gave there can't be saved,** Hub says so and doesn't remove the project, so that nothing is lost.
+- **You can't remove a label in Settings** while a project you've removed still uses it. Hub tells you which one that is.
+- **If you choose its folder for a new project,** Hub asks whether you'd rather have the old one back. A [watched folder](#find-projects-on-this-computer) leaves it out, as if you had chosen **Leave this out** there.
 
 **Projects to come back to,** under More, lists projects by when you should look at them again: overdue, due today, quiet for 30 days, then later dates. **Ask me again in 7 days** moves the date on.
 
@@ -505,7 +507,7 @@ Where you find projects, tick up to 25 matches and expand **Sort what you select
 
 **Suggest a title** is in the form for a new bug or idea, and beside the title of the bug when you send work back. It needs **Suggest titles for issues** and a saved key. Here Hub doesn't ask first: pressing it sends what you typed, with the title of the issue or requirement it's about, and nothing goes out before you press. If you go on typing meanwhile, that stays. You can change the suggestion, or take it back with **Undo**.
 
-**Suggest details** is in **New project** and **Edit project**. It needs **Suggest a project's details** and a saved key. Hub shows you everything first: the title, what you've written, the names of your categories and tags, and the start of the project's readme if it has one, also for a new project that starts from a folder. The suggestions stand beside the form. **Use this** puts one into its field, **Undo** takes it back, and nothing is saved until you save the project.
+**Suggest details** is in **New project** and **Edit project**. It needs **Suggest a project's details** and a saved key. Hub shows you everything first: the title, what you've written, the names of your categories and tags, and the start of the project's readme if it has one, also for a new project that starts from a folder. The suggestions stand beside the form. **Use this** puts one into its field, **Undo** takes it back, and nothing is saved until you save the project. If you choose another folder for a new project, suggestions about the first one go with it.
 
 Settings shows today's requests and an estimate of what they cost. The provider's bill is what counts, so set a limit there too. It is separate from any chat or coding subscription.
 

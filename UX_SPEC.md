@@ -315,17 +315,19 @@ Projects (B134) shows where each project is heading and what waits there. It has
 
 **A project from a folder** (B145, W27, [ADR 0072](docs/adr/0072-projects-come-and-go.md)). The form for a new project starts with "Start from a folder on this computer", a quiet button above the title, which has the focus.
 
-- It opens the system's own window. Then the folder's path stands there whole, with **Don't use it** and **Choose another folder**. Hub fills in the title, unless the owner typed one, and a category when it recognises something in the folder. What it filled in goes again with the folder, and what the owner changed stays.
+- It opens the system's own window. Then the folder's path stands there whole, with **Don't use it** and **Choose another folder**. Hub fills in the title, unless the owner typed one, and a category when it recognises something in the folder. What it filled in goes again with the folder, and what the owner typed stays, also when it reads the same. Suggestions about the folder go too, and a line says so.
 - When a project in Hub has the folder, the form says which, with **Open “Synth”**, which asks first if something is typed. Nothing is filled in, and Create project works without the folder.
 - When a project the owner removed has it, the form says so and offers **Put “Synth” back**, then **Start a new project with it**. Until they choose, Create project leads to the first of these.
-- A folder that can't be used says why in the words of linked folders. When it is gone or changed at the moment of saving, nothing is saved and what was typed stays.
-- The search for projects, watched folders included, shows a removed project's folder as one that isn't in Hub. The window that confirms the import says who had it and where to put that one back.
+- A folder that can't be used says why in the words of linked folders, right under the button that chose it, and the one from before stays. When it is gone or changed at the moment of saving, nothing is saved and what was typed stays.
+- The search for projects shows a removed project's folder as one that isn't in Hub, and a watched folder as one that is left out. The window that confirms the import says who had it and where to put that one back.
 
 **Out of Hub, and back**
 
-- **The question** says what goes out of sight, that nothing is erased and how to put it back, that the files stay, and only when it is so which agents work there and on what, and whose access ends. Keep it has the focus. An answer still in its five seconds is saved first.
+- **The question** says what goes out of sight, that nothing is erased and how to put it back, that the files stay, and only when it is so which agents work there and on what, and whose access ends. Keep it has the focus. An answer still in its five seconds is saved first. When one there can't be saved, the bar says that the project is still in Hub because of it, and nothing is removed.
 - Then Projects opens, the project isn't among the chosen ones any more, and the bar says "“Synth” is out of Hub. Its files are still there." with **Undo**, which brings that choice back as well.
-- **Removed projects,** under "…" and in the palette, is there only when there are any. Each has its name, key, how many issues it has, when it was removed and its folders, with **Put back**. The window stays open, says which one is back, and the focus goes to the next. Nothing in it erases one.
+- **Removed projects,** under "…" and in the palette, is there only when there are any. Each has its name, key, how many issues it has, when it was removed and its folders, with **Put back**. The window stays open, says which one is back and which others have its folder by now, and the focus goes to the next. Nothing in it erases one.
+- **With every project removed,** Projects says "You have no projects in Hub" and where to put one back, and the empty Inbox has a button for it.
+- **Settings** refuses to remove a label that only a removed project uses, and says which project that is. It says the same of a priority that an agent there still counts as working on.
 - **Where the owner is when it goes,** in another window or by a second Hub: a page or a panel about it says that it isn't in Hub any more, an answer that waited says that it wasn't saved, and Edit project keeps what was typed to copy. What was typed on an issue is there again once the project is back.
 
 **Starting a work session** is a dialog, all of it in sight at 1280 by 740 (B138).
