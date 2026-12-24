@@ -14,7 +14,7 @@ import { type Told, waitsOn } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
 import type { Asks } from "./IssueView";
 import { Said } from "./Said";
-import { Config } from "./Settings";
+import { Config, useNames } from "./Settings";
 import { useStandard } from "./useNow";
 import { Checked, Connected } from "./Waiting";
 import { WhatItIs } from "./WhatNext";
@@ -50,6 +50,7 @@ export function useAsks({
   const prefs = useContext(Config);
   const there = useContext(Connected);
   const coordinator = useContext(Checked);
+  const names = useNames();
   const standard = useStandard(project ? [project] : [], prefs.review, now);
   /** Its row in triage, while it waits there. */
   const entry = useMemo(
@@ -90,7 +91,10 @@ export function useAsks({
       // What stops until they answer, or else the question itself.
       more:
         need.kind === "plan"
-          ? startLine(project, item, workspace(project).items, standard)?.text
+          ? startLine(project, item, workspace(project).items, {
+              ...standard,
+              names,
+            })?.text
           : holds
             ? heldLine(project, item)
             : need.kind === "decide"

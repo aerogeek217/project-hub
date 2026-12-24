@@ -164,10 +164,10 @@ export const levelWords = {
   ownersAway: "The owner put this away, so leave it.",
   freeIdea:
     "Only the owner decides what becomes of an idea that belongs to no project. Add what you know to it as a turn.",
-  byHand: "Moved to Review by hand, this would wait for the owner with nothing to check.",
-  closeWithNote: "Close this with close and a note, once it is in Review.",
+  byHand: "Put in review by hand, this would wait for the owner with nothing to check.",
+  closeWithNote: "Close this with close and a note, once it is in review.",
   heldWithNote:
-    "It is on hold. Once the hold is lifted, close it with close and a note, from Review.",
+    "It is on hold. Once the hold is lifted, close it with close and a note, while it is in review.",
   note: "Say in note what you checked and how. It may be all the owner sees.",
   heldNote:
     "It is on hold. Once the hold is lifted, close it with a note that says what you checked and how. It may be all the owner sees.",
@@ -373,6 +373,7 @@ export function closesItself(
 export function byHandWords(
   { stage, hold }: Item,
   { claimed, closes }: { claimed: boolean; closes: boolean },
+  { Doing }: Names = hubNames,
 ) {
   const waits = "It is on hold. Once the hold is lifted,";
   const how = claimed
@@ -382,7 +383,7 @@ export function byHandWords(
     : hold
       ? `${waits} claim it, then send it with review.`
       : stage === "Done"
-        ? "Move it back to Doing and claim it, then send it with review."
+        ? `Move it back to ${Doing} and claim it, then send it with review.`
         : "Claim it, then send it with review.";
   return `${levelWords.byHand} ${how}`;
 }
@@ -475,7 +476,7 @@ function claimAfter(
   if (epic)
     return `once the owner has moved its epic ${itemKeys(p).get(epic.id) ?? epic.id.slice(0, 8)} from ${names.Later} to ${names.Now} or ${names.Next}, or given it to you by name`;
   const first = waitsOn(p, item, items);
-  return first.length ? `once ${listed(first)} ${first.length > 1 ? "are" : "is"} Done` : undefined;
+  return first.length ? `once ${listed(first)} ${first.length > 1 ? "are" : "is"} done` : undefined;
 }
 /**
  * Why an agent's plan for `on` can't be asked, or undefined when it can. Whatever way it comes,
@@ -499,7 +500,7 @@ export function planWrong(
   if (levelFor(p, on, items, standard) !== "hands-on") return planWords.unasked;
   if (!takenIn(on)) return untakenHere(p, on);
   const key = itemKeys(p).get(on.id) ?? on.id;
-  if (on.stage === "Done") return planWords.finished(key);
+  if (on.stage === "Done") return planWords.finished(key, standard.names);
   const then = claimAfter(p, on, items, now, { agent, names: standard.names });
   if (begun(on)) {
     const gate = gateAt(p, on, items, now);
@@ -508,7 +509,7 @@ export function planWrong(
   const go = goAhead(p, on, items);
   if (go.bug) return planWords.bug(key, then);
   if (go.state === "approved") return planWords.approved(key, itemKeys(p).get(go.on), then);
-  return go.state === "waiting" ? notYet(p, on, go, then) : undefined;
+  return go.state === "waiting" ? notYet(p, on, go, { then, names: standard.names }) : undefined;
 }
 /**
  * Why an agent's write may not stand, when it leaves any of the owner's issues or subtasks begun
@@ -593,15 +594,18 @@ function untakenHere(p: Project, item: Item) {
 function startWords(p: Project, item: Item, items: ReadonlyMap<string, Item>, standard: Standard) {
   const key = itemKeys(p).get(item.id) ?? item.id.slice(0, 8);
   if (levelOf(p, item, items, standard).level !== "hands-on") {
-    if (takenIn(item)) return planWords.movedIn(key);
-    return planWords[waitsInTriage(item) ? "findingIn" : "putAwayIn"](key);
+    if (takenIn(item)) return planWords.movedIn(key, standard.names);
+    return waitsInTriage(item)
+      ? planWords.findingIn(key, standard.names)
+      : planWords.putAwayIn(key);
   }
   if (!takenIn(item)) return untakenHere(p, item);
   // Approved as it is, it is what the same write changes that ends that.
   const why =
     item.stage === "Done"
-      ? planWords.done(key)
-      : (notYet(p, item, goAhead(p, item, items)) ?? planWords.apart(key));
+      ? planWords.done(key, standard.names)
+      : (notYet(p, item, goAhead(p, item, items), { names: standard.names }) ??
+        planWords.apart(key));
   return item.hold ? `${why} ${planWords.held}` : why;
 }
 
@@ -869,7 +873,7 @@ export const ledWords = {
     "Once another agent sends this to review, you check it and close it. What you send in yourself, only the owner closes, unless a helper of yours did it.",
   /** For an epic or a milestone that isn't ready to be looked at as a whole. */
   whole:
-    "Once everything under this is Done or put away, you check it as a whole and close it, if another agent did any of it. Otherwise only the owner does.",
+    "Once everything under this is done or put away, you check it as a whole and close it, if another agent did any of it. Otherwise only the owner does.",
   /** Goes before any of these where an agent is asked to look first. */
   first: (name: string) => `This names ${name} to look at it first.`,
 } as const;
@@ -898,13 +902,13 @@ export const stepWords = {
     `This is a step of ${key}, and a plan for that waits for the owner, so nobody starts until they say go ahead.`,
   /** With a go-ahead, or needing none, what is left is the work it comes after. */
   approved: (key: string, first: string[]) =>
-    `This is a step of ${key}, which waits for ${listed(first)}, so leave it until ${first.length > 1 ? "those are" : "that is"} Done.`,
+    `This is a step of ${key}, which waits for ${listed(first)}, so leave it until ${first.length > 1 ? "those are" : "that is"} done.`,
   "turned-down": (key: string) =>
     `This is a step of ${key}, and the owner turned down the last plan for that. Read why with requests, then send a new one for ${key} with decide and plan: true.`,
   triage: (key: string) =>
     `This is a step of ${key}, which the owner hasn't taken in, so leave it.`,
   done: (key: string) =>
-    `This is a step of ${key}, which is Done, so leave it unless that is taken up again.`,
+    `This is a step of ${key}, which is done, so leave it unless that is taken up again.`,
 };
 /** What an agent is told of its own step that can't start yet, by the work `on` it is for. */
 function stepSays(p: Project, on: Item, items: ReadonlyMap<string, Item>) {

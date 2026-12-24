@@ -14,6 +14,7 @@ import { brief } from "./index";
 import { itemKeys } from "./keys";
 import { heldByEpic, type Inactive } from "./later";
 import { levelOf, planOn, type Standard, toldOf, whoAt } from "./levels";
+import { hubNames, type Names } from "./names";
 import { barsOn, byPriority, plannedWork, type Rank } from "./next";
 import { hasReply, textAsks } from "./ownerAsks";
 import type { PlanState } from "./plans";
@@ -108,7 +109,13 @@ export function restingWork(
  * item's own ordinary hold and other reasons, which keep their usual message
  * (B60, B70, B72).
  */
-export function refusalText(p: Project, id: string, reason: string, now = Date.now()) {
+export function refusalText(
+  p: Project,
+  id: string,
+  reason: string,
+  names: Names = hubNames,
+  now = Date.now(),
+) {
   const { items } = workspace(p);
   const item = items.get(id);
   if (!item) return undefined;
@@ -144,7 +151,7 @@ export function refusalText(p: Project, id: string, reason: string, now = Date.n
     const [first] = reservedBy(item, items, sharing(p, now, true));
     const other = first && items.get(first.id);
     if (!first || !other) return undefined;
-    return `Nothing was saved, because ${name(other)} is being worked on and changes ${quoted(first.resource)}, which ${name(item)} changes too. Finish ${name(other)} first, move it back to To do, or open it and let others change its files.`;
+    return `Nothing was saved, because ${name(other)} is being worked on and changes ${quoted(first.resource)}, which ${name(item)} changes too. Finish ${name(other)} first, move it back to ${names["To do"]}, or open it and let others change its files.`;
   }
   if (reason === "over" || reason === "sessionPaused") {
     // Read when the refusal is shown, so a session changed meanwhile has no words here.

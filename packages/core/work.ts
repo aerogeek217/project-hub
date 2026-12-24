@@ -563,7 +563,7 @@ export function returned(p: Project) {
 const why = {
   decisionHold: "This work waits for the owner's decision. Only the owner lifts that hold.",
   fileDone:
-    "An agent can't file the owner's work in Review or Done. File it to do, then claim it and send it to review.",
+    "An agent can't file the owner's work already in review or done. File it to do, then claim it and send it to review.",
   fileMarked: "Only the owner marks work to check themselves. File it without ownerCheck.",
   filePictures: "Only the owner adds pictures to a bug. Describe what you saw in words.",
   fileFirst:
@@ -575,14 +575,14 @@ const why = {
   becomesTask:
     "This move would make the owner's work an agent's task, which closes without the owner's check. Add your own step with task instead.",
   finishedTask:
-    "This move would make an agent's task the owner's work already in Review or Done, which skips the owner's check. Move it only while it is To do or Doing.",
+    "This move would make an agent's task the owner's work already in review or done, which skips the owner's check. Move it only before that.",
   dismissMarked: "The owner wants to check this item themselves, so only the owner can dismiss it.",
   reviewAsker: "Another agent than the one that did the work must ask for a review of it.",
   reviewWorker: "Another agent than the one that did the work must review it.",
   reviewSelf: "Name another agent than yourself to review it.",
   reviewsLimited:
     "There are too many open requests here to add a review. Wait until one is settled or ends first.",
-  reviewMoved: "This work is no longer in Review, so its review can't be approved.",
+  reviewMoved: "This work is no longer in review, so its review can't be approved.",
   imagesNowhere:
     "This review closes the work without a check, so nobody would see these images. Send it without them, and name them when you send the work above it to review.",
   requirementWrite:
@@ -2287,7 +2287,7 @@ function update(
               : above.suggestion === "dismissed"
                 ? "was put away"
                 : above.stage === "Done"
-                  ? "is already Done"
+                  ? "is already done"
                   : undefined;
           const key = itemKeys(p).get(above.id) ?? above.id.slice(0, 8);
           if (how) throw refused("invalid", concernUnseen(key, how, !!current.hold));
@@ -2420,7 +2420,7 @@ function update(
     const early = startBars(p, current, items, standard);
     if (early) throw refused("forbidden", early);
     const closes = closesByReview(p, current, items, standard);
-    throw refused("forbidden", byHandWords(current, { claimed: !!active, closes }));
+    throw refused("forbidden", byHandWords(current, { claimed: !!active, closes }, names));
   }
   // Work that leaves Review without a verdict ends its open checks (B60).
   const settled = new Set(resolve.map((r) => r.id));

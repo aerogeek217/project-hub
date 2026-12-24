@@ -1180,7 +1180,7 @@ test("a refused last piece says what to do next (B62)", async () => {
     expect(await close()).toBe(send);
     c.write("claim", { id });
     c.write("review", { id, ...c.report, release: true });
-    expect(await close()).toBe(`${piece} It is already in Review for them.`);
+    expect(await close()).toBe(`${piece} It is already in review for them.`);
     // A named reviewer hands it on.
     c.move(id, { stage: "Doing", reviewer: { kind: "Agent", name: "Coordinator" } });
     c.write("claim", { id });

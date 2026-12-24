@@ -14,6 +14,7 @@ import type { SessionInput, WorkSession } from "../../packages/contracts/workSes
 import { moment, timeOf, zoneName } from "../../packages/core/dates";
 import { placedIn } from "../../packages/core/detailsPage";
 import { openWork } from "../../packages/core/levels";
+import type { Names } from "../../packages/core/names";
 import {
   type Board,
   type BoardGroup,
@@ -35,7 +36,7 @@ import {
 } from "../../packages/core/workSession";
 import { load } from "./catalog";
 import { type Refused, useKept, WriteForm } from "./DiscussionForm";
-import { Config } from "./Settings";
+import { Config, useNames } from "./Settings";
 
 /* The open work session in a project's Details, and its controls (PH-5, ADR 0061). */
 
@@ -45,23 +46,23 @@ export type Sync = { at: number | null; stale: boolean };
 export type Change = (action: SessionInput, requestId: string) => Promise<Refused | undefined>;
 export type Control = "start" | "pause" | "resume" | "extend" | "finish";
 
-const groupWords: Record<BoardGroup, string> = {
+const groupWords = ({ Done }: Names): Record<BoardGroup, string> => ({
   lapsed: "Stopped reporting",
   working: "Being worked on",
   waiting: "Not started",
   free: "Nobody has it",
   review: "In review",
-  done: "Done",
-};
+  done: Done,
+});
 /** What a row says that stands in another group than it belongs to by now (B141). */
-const byNow: Record<BoardGroup, string> = {
+const byNow = ({ Done }: Names): Record<BoardGroup, string> => ({
   lapsed: "Has stopped reporting by now",
   working: "Being worked on now",
   waiting: "Given to somebody else now",
   free: "Nobody has it now",
   review: "In review now",
-  done: "Done now",
-};
+  done: `${Done} now`,
+});
 /** A time on the session's own clock, with the day when it is another one than `day`. */
 export const clock = (instant: string, zone: string, day?: string) =>
   localTime(instant, zone).date === day
@@ -135,6 +136,7 @@ export function OpenSession({
   change: Change;
   open: (id: string) => void;
 }) {
+  const names = useNames();
   const { session, phase, rows, checkpoint, reassess } = board;
   const { items } = workspace(project);
   const zone = session.timeZone;
@@ -286,7 +288,9 @@ export function OpenSession({
                   >
                     <span className="key">{keys.get(id)}</span> {(r?.item ?? items.get(id))?.title}
                   </button>
-                  {moved && <small>{r ? byNow[r.group] : "Not in this session any more"}</small>}
+                  {moved && (
+                    <small>{r ? byNow(names)[r.group] : "Not in this session any more"}</small>
+                  )}
                   {r && (
                     <Lines project={project} row={r} now={now} time={time} at={on} keyOf={key} />
                   )}
@@ -294,14 +298,14 @@ export function OpenSession({
               ))}
             </ul>
           );
-          const words = `${groupWords[group]} (${put.count})`;
+          const words = `${groupWords(names)[group]} (${put.count})`;
           return group === "done" ? (
             <details key={group}>
               <summary>{words}</summary>
               {list}
             </details>
           ) : (
-            <section key={group} aria-label={groupWords[group]}>
+            <section key={group} aria-label={groupWords(names)[group]}>
               <h3>{words}</h3>
               {list}
             </section>
@@ -417,6 +421,7 @@ export function ItemSession({
   const id = useId();
   const project = useLatest(shown);
   const { review } = useContext(Config);
+  const names = useNames();
   const found = useMemo(
     () => sessionRow(project, itemId, new Date(now), review),
     [project, itemId, now, review],
@@ -430,7 +435,7 @@ export function ItemSession({
   const asked = assignment?.session === session.id ? assignment : null;
   return (
     <section className="item-session" aria-labelledby={id}>
-      <h4 id={id}>In the work session: {groupWords[row.group].toLowerCase()}</h4>
+      <h4 id={id}>In the work session: {groupWords(names)[row.group].toLowerCase()}</h4>
       <Lines
         project={project}
         row={row}

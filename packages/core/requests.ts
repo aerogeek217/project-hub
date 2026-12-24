@@ -857,7 +857,7 @@ export const closerWords = {
  * B63). `free` says that it can be claimed, or that this agent holds it: work on hold can't.
  */
 function toOwner({ check, cites }: Item, free: boolean, who: Who) {
-  if (check?.kind === "verify") return "It is already in Review for them.";
+  if (check?.kind === "verify") return "It is already in review for them.";
   if (check && !closesHere(who)) return check.for.includes(who.agent) ? passOn : goOn;
   if (check && (!check.for.length || who.closer === who.agent))
     return "If it's right, hand it to them with answer and approved. If it isn't, return it.";
@@ -972,7 +972,7 @@ export const wholeWords = {
     const keys = open.map(({ id }) => itemKeys(p).get(id) ?? id.slice(0, 8));
     const [first] = keys.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     const more = open.length > 1 ? ` and ${open.length - 1} more are` : " is";
-    return `${first}${more} still open under this. Close it once everything there is Done or put away.`;
+    return `${first}${more} still open under this. Close it once everything there is done or put away.`;
   },
   own: "No other agent finished anything under this, so only the owner closes it. Leave it to them.",
 };

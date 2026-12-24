@@ -10,6 +10,7 @@ import { forNextUp } from "./focus";
 import { picturesOn, pictureWords } from "./images";
 import { itemKeys } from "./keys";
 import type { Standard } from "./levels";
+import { hubNames, type Names } from "./names";
 import { agentName, listed, quoted } from "./requests";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
@@ -380,13 +381,13 @@ const merges = (
 export const alikeRows = (p: Project, item: Item, now: Date): AlikeRow[] =>
   alike(p, item.id).map((one) => ({ ...one, merges: merges(p, item, one.id, now) }));
 /** What such a thing is by now, beside its title. */
-export const alikeWords = {
+export const alikeWords = ({ Done }: Names = hubNames) => ({
   planned: "Planned",
   triage: "New too",
-  done: "Done",
+  done: Done,
   parked: "Kept for later",
   dropped: wontDo,
-} as const;
+});
 
 /** How many finds the merge box lists. */
 const findsShown = 6;

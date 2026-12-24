@@ -67,7 +67,7 @@ const words = {
   promote:
     "Only the owner decides what becomes of an idea that belongs to no project. Add what you know to it as a turn.",
   note: "Say in note what you checked and how. It may be all the owner sees.",
-  withNote: "Close this with close and a note, once it is in Review.",
+  withNote: "Close this with close and a note, once it is in review.",
   did: "Work can't be closed by the agent that did it.",
 };
 const keyOf = (b: Bench, id: string) => itemKeys(b.state.p).get(id) ?? id;
@@ -76,7 +76,7 @@ const no = (why: string) => ({ reason: "forbidden", why });
 const unseen = (key: string, how: string) =>
   `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue, and leave that to the owner with triage and leave: true. Then send this review again without it.`;
 /** An agent's close where the owner checks everything, and what to do instead. */
-const handsOn = (instead = "It is already in Review for them.") =>
+const handsOn = (instead = "It is already in review for them.") =>
   no(`The owner checks everything here themselves, so no agent closes it. ${instead}`);
 const looser = (key: string) =>
   no(`This would put ${key} where the owner checks less. Only the owner does that.`);
@@ -407,7 +407,7 @@ test("a project without a level behaves as before", () => {
     ["its named reviewer closes it", "close Done unchecked"],
     [
       "it is the last piece of a user requirement",
-      no(`${piece} It is already in Review for them.`),
+      no(`${piece} It is already in review for them.`),
     ],
     [
       "it is that and has yet to be reviewed",
@@ -415,7 +415,7 @@ test("a project without a level behaves as before", () => {
         `${piece} Send it to review, and say in criteria whether each criterion is met and how you know.`,
       ),
     ],
-    ["it is new work on a verified one", no(`${piece} It is already in Review for them.`)],
+    ["it is new work on a verified one", no(`${piece} It is already in review for them.`)],
     ["it is the last piece of a technical one", "close Done unchecked"],
     ["a bug a check found is fixed", "review Done"],
     ["the same, with the failed work accepted meanwhile", "review Done"],
@@ -426,7 +426,7 @@ test("a project without a level behaves as before", () => {
     // the two after it were put away with one.
     [
       "an agent's own task under finished work reports a concern",
-      { reason: "invalid", why: unseen("PS-2", "is already Done") },
+      { reason: "invalid", why: unseen("PS-2", "is already done") },
     ],
     ["an agent moves it to Review by hand", "edit Review"],
     ["an agent finishes the area itself", "edit Done unchecked"],
@@ -434,7 +434,7 @@ test("a project without a level behaves as before", () => {
     [
       "an agent adds it as done",
       no(
-        "An agent can't file the owner's work in Review or Done. File it to do, then claim it and send it to review.",
+        "An agent can't file the owner's work already in review or done. File it to do, then claim it and send it to review.",
       ),
     ],
     // An agent answers what is in triage with `triage`, and restores nothing the owner put away (B64).
@@ -1244,7 +1244,7 @@ test("a fix never slips past an answer that is on its way", () => {
 });
 
 test("work gets to Review in Hands-on only with a review, and the words say how from anywhere", () => {
-  const by = "Moved to Review by hand, this would wait for the owner with nothing to check.";
+  const by = "Put in review by hand, this would wait for the owner with nothing to check.";
   const hold = { type: "hold", reason: "Not yet" } as const;
   const doing = (b: Bench, more: object = {}) => {
     const id = b.act(issue("Trim the oscillator", more));
@@ -1324,7 +1324,7 @@ test("work gets to Review in Hands-on only with a review, and the words say how 
         b.move(id, { stage: "Done" });
         return id;
       },
-      "PS-1 is Done, and the owner approves plans here before work starts again. Move it back to To do, then send a plan with decide and plan: true, and claim it once they say go ahead.",
+      "PS-1 is done, and the owner approves plans here before work starts again. Move it back to To do, then send a plan with decide and plan: true, and claim it once they say go ahead.",
       [reopened, ready, claim, send],
     ],
     [
@@ -1455,7 +1455,7 @@ test("the last piece of a user requirement comes to the owner at every level", (
       "Send it to review, and say in criteria whether each criterion is met and how you know.";
     b.move(ready(b, id), { stage: "Doing" }, asBuilder);
     expect(tell(() => b.move(id, { stage: "Done" }, asCoordinator))).toEqual(piece(report));
-    const inReview = piece("It is already in Review for them.");
+    const inReview = piece("It is already in review for them.");
     b.deliver(id);
     const close = { type: "close", id, note: "Tried it" } as const;
     expect(tell(() => b.act(close, asCoordinator))).toEqual(inReview);
@@ -1692,7 +1692,7 @@ test("closing in Delegated needs a note", () => {
     reason: "invalid",
     why: `${held} a note that says what you checked and how. It may be all the owner sees.`,
   });
-  expect(refusal(byEdit)).toEqual(no(`${held} close and a note, from Review.`));
+  expect(refusal(byEdit)).toEqual(no(`${held} close and a note, while it is in review.`));
   expect(refusal(() => close("Played it for an hour"))).toMatchObject({ reason: "held" });
   b.act({ type: "unhold", id });
   close("Played it for an hour at 30 °C; tests pass at 8c1941c");
@@ -1785,7 +1785,7 @@ test("no agent starts the owner's work in Hands-on without a plan they approved,
     expect(s.b.state.p).toBe(before);
     approve(s.b, s.inside, asCoordinator);
     if (name.endsWith("Review"))
-      expect(refusal(() => write(s)).why).toMatch(/^Moved to Review by hand/);
+      expect(refusal(() => write(s)).why).toMatch(/^Put in review by hand/);
     else {
       write(s);
       expect(s.b.item(s.inside).stage, name).toBe("Doing");
@@ -1819,7 +1819,7 @@ test("no agent starts the owner's work in Hands-on without a plan they approved,
   s.b.move(s.inside, { stage: "Done" });
   for (const stage of ["Doing", "Review"])
     expect(refusal(() => s.b.move(s.inside, { stage }, asBuilder)).why).toMatch(
-      /^PS-3 is Done, and the owner approves plans here before work starts again\./,
+      /^PS-3 is done, and the owner approves plans here before work starts again\./,
     );
   // Put back and reworded, it isn't what the owner read, whoever had it.
   const other = s.b.act(issue("Tune the filter", { parent: s.audio }));
@@ -2116,7 +2116,7 @@ test("a go-ahead for work covers nothing under it that was finished or put away 
       if (name === "finished")
         for (const stage of ["Doing", "Review"])
           expect(refusal(() => b.move(part, { stage }, asBuilder)).why, name).toMatch(
-            /^PS-2 is Done, and the owner approves plans here before work starts again\./,
+            /^PS-2 is done, and the owner approves plans here before work starts again\./,
           );
       back(b, part, by);
       expect(starts(b, part), name).toBe(planned.uncovered("PS-2", "PS-1"));
@@ -2321,14 +2321,14 @@ test("an agent's own step starts only when the owner's work above it may", () =>
   // Under finished work it waits for that to be taken up again.
   b.move(begun, { stage: "Done" });
   const late = own(begun);
-  expect(tries(late)).toMatch(/^A step of yours starts once .* PS-\d+ is Done, and the owner/);
+  expect(tries(late)).toMatch(/^A step of yours starts once .* PS-\d+ is done, and the owner/);
   // Also when a go-ahead for more than that came once it was finished.
   const whole = b.act(issue("Wire it up"));
   const wired = b.act(step("Strip the wires", whole));
   b.move(wired, { stage: "Done" });
   approve(b, whole);
   expect(tries(own(wired))).toMatch(
-    /^A step of yours starts once .* PS-\d+ is Done, and the owner/,
+    /^A step of yours starts once .* PS-\d+ is done, and the owner/,
   );
   expect(says(own(wired))).toBe(stepWords.done(keyOf(b, wired)));
 
@@ -2346,16 +2346,16 @@ test("an agent's own step starts only when the owner's work above it may", () =>
   ];
   expect(tries(lateStep)).toBe(
     above(
-      `${at} waits for ${tubeKey} and ${dialKey}, so nobody starts on it before those are Done.`,
+      `${at} waits for ${tubeKey} and ${dialKey}, so nobody starts on it before those are done.`,
     ),
   );
   expect(says(lateStep)).toBe(stepWords.approved(at, [tubeKey, dialKey]));
   expect(says(lateStep)).toBe(
-    `This is a step of ${at}, which waits for ${tubeKey} and ${dialKey}, so leave it until those are Done.`,
+    `This is a step of ${at}, which waits for ${tubeKey} and ${dialKey}, so leave it until those are done.`,
   );
   b.move(tube, { stage: "Done" });
   expect(tries(lateStep)).toBe(
-    above(`${at} waits for ${dialKey}, so nobody starts on it before that is Done.`),
+    above(`${at} waits for ${dialKey}, so nobody starts on it before that is done.`),
   );
   // A step that has begun goes on, also when the owner gives the work something to wait for.
   b.move(dial, { stage: "Done" });
@@ -2363,7 +2363,7 @@ test("an agent's own step starts only when the owner's work above it may", () =>
   claim(b, going, asCoordinator);
   b.move(dial, { stage: "To do" });
   expect(tries(lateStep)).toBe(
-    above(`${at} waits for ${dialKey}, so nobody starts on it before that is Done.`),
+    above(`${at} waits for ${dialKey}, so nobody starts on it before that is done.`),
   );
   b.act({ type: "review", id: going, note: "Done" }, asCoordinator);
   expect(b.item(going).stage).toBe("Done");
@@ -2623,7 +2623,7 @@ test("a plan is Hub's own question, its answer changes nothing but that, and onl
     ],
     [
       (one) => b.move(one, { stage: "Done" }),
-      "PS-3 is Done. Move it back to To do before you send a plan for it.",
+      "PS-3 is done. Move it back to To do before you send a plan for it.",
     ],
     [
       (one) => {
@@ -2833,7 +2833,7 @@ test("advice on held work says to wait for the hold", () => {
   const send = (one: string, as: As, more: object = {}) =>
     b.act({ type: "review", id: one, note: "Ready", ...more } as WorkInput, as);
   const byHand = () => refusal(() => b.move(bug, { stage: "Review" }, third));
-  const why = "Moved to Review by hand, this would wait for the owner with nothing to check.";
+  const why = "Put in review by hand, this would wait for the owner with nothing to check.";
   expect(byHand()).toEqual(
     no(`${why} It is on hold. Once the hold is lifted, send it with review.`),
   );
@@ -2853,10 +2853,10 @@ test("advice on held work says to wait for the hold", () => {
   b.move(done, { stage: "Done" });
   const concern = { concerns: ["security"] };
   const key = keyOf(b, done);
-  expect(refusal(() => send(task, asBuilder, concern)).why).toBe(unseen(key, "is already Done"));
+  expect(refusal(() => send(task, asBuilder, concern)).why).toBe(unseen(key, "is already done"));
   hold(task);
   expect(refusal(() => send(task, asBuilder, concern)).why).toBe(
-    unseen(key, "is already Done").replace(
+    unseen(key, "is already done").replace(
       ". Then",
       ". This is on hold as well, so once the hold is lifted,",
     ),

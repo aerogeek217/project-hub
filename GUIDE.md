@@ -538,7 +538,7 @@ Hub then looks when you open a check or an issue, or press **Refresh**. **Turn o
 
 - Tick **Counts as completed** on any status. Agents then leave projects with it alone. Completing a project closes none of its work.
 - Tick **Agents leave these projects alone** on a status such as On hold, and Hub offers agents no work from those projects, and **Give out work…** leaves them out. What you give an agent by name is still ready for that one. Paused has the tick already, and a completed status always has it.
-- Hub needs the ones with a lock, so they can't be removed. The line under each says what it does. You can rename them, and they go on working the same. You just can't use a name that Hub uses for something else, such as Bug for a type of your own.
+- Hub needs the ones with a lock, so they can't be removed. The line under each says what it does. You can rename them. Every page then has your name for it, and they go on working the same. You just can't use a name that Hub uses for something else, such as Bug for a type of your own.
 - The highest priority comes first, for agents too.
 - To remove a status or priority, choose what takes its place.
 - For a status of your own, choose what it **Works like**. Inspection could work like Review, for example.

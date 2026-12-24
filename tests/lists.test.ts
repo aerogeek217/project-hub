@@ -13,14 +13,19 @@ import {
 } from "../packages/contracts/preferences";
 import { workFields } from "../packages/contracts/work";
 import { details } from "../packages/core";
-import { backlogOf } from "../packages/core/backlog";
+import { backlogOf, laterWords, orderChanged } from "../packages/core/backlog";
 import { dispatch } from "../packages/core/clients";
 import { contextPages } from "../packages/core/context";
-import { readyToDispatch, restingWork } from "../packages/core/control";
+import { readyToDispatch, refusalText, restingWork } from "../packages/core/control";
+import { partNames } from "../packages/core/epicPage";
 import { levelWords } from "../packages/core/levels";
 import { clash, newClash, roleOf, worksLike } from "../packages/core/listNames";
+import { namesOf } from "../packages/core/names";
 import { inactiveStatuses, rankBy } from "../packages/core/next";
+import { stageText } from "../packages/core/project";
+import { alikeWords } from "../packages/core/triagePage";
 import { entryNext } from "../packages/core/whatNext";
+import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { bench, type Reply, uuid } from "./timed";
@@ -134,7 +139,7 @@ test("nothing else offers work from a project that rests, unless the owner gave 
   const offered = () => {
     const now = get(p);
     const waits = ask(p, "Lead/one", "feed").alerts.filter((a: Reply) => a.kind === "ready");
-    const page = contextPages([now], { now: new Date(), statuses: store.preferences().statuses });
+    const page = contextPages([now], { now: new Date(), lists: store.preferences() });
     const told = [...page].find(([name]) => name.endsWith("context.md"))?.[1] ?? "";
     const idle = item(idea);
     if (!idle) throw Error("No idea");
@@ -143,7 +148,7 @@ test("nothing else offers work from a project that rests, unless the owner gave 
       alerts: waits.map((a: Reply) => a.id),
       give: readyToDispatch([now], rank, Date.now(), inactive()).map((r) => r.item.id),
       left: restingWork([now], rank, Date.now(), inactive()),
-      idea: entryNext(now, idle, yes, undefined, rank, new Date(), inactive()).text,
+      idea: entryNext(now, idle, yes, undefined, rank, new Date(), { inactive: inactive() }).text,
       notes: told.split("## Next up\n\n")[1]?.split("\n\n## ")[0],
     };
   };
@@ -215,6 +220,97 @@ test("Give out work names every project it leaves out, each with its own status 
   expect(restingWork([empty], rank, Date.now(), inactiveStatuses(defaults().statuses))).toBe(
     undefined,
   );
+});
+
+test("agents read the owner's names, with the ones that the tools take beside them (B154)", async () => {
+  const { store, p, get, ask, write: put, issue, item } = await bench();
+  put(p, { type: "level", level: "hands-on" });
+  const filter = issue("Cut the case");
+  const lid = issue("Print the lid", { dependencies: [filter] });
+  const agent = (op: string, payload: object) => ask(p, "Builder/one", op, payload).why ?? "";
+  const plan = (id: string) => agent("decide", { id, question: "Do it", why: "So.", plan: true });
+  const page = () => {
+    const pages = contextPages([get(p)], { now: new Date(), lists: store.preferences() });
+    return [...pages].find(([name]) => name.endsWith("context.md"))?.[1] ?? "";
+  };
+  const heads = () => [...page().matchAll(/^## (.*)$/gm)].map(([, head]) => head).slice(4, 7);
+  // Until the owner renames any they are the same, and nothing is said twice.
+  expect(agent("claim", { id: filter })).toMatch(/ask them to move it to Doing\./);
+  expect(heads()).toEqual(["Doing", "Review", "To do"]);
+
+  for (const [group, id, name] of [
+    ["stages", "To do", "Open"],
+    ["stages", "Doing", "Under way"],
+    ["stages", "Review", "To check"],
+    ["stages", "Done", "Shipped"],
+    ["priorities", "Normal", "Whenever"],
+  ] as const)
+    expect(write(store, (now) => named(now, group, id, name))).toBe("saved");
+  expect(agent("claim", { id: filter })).toMatch(/ask them to move it to Under way \(Doing\)\./);
+  expect(heads()).toEqual(["Under way (Doing)", "To check (Review)", "Open (To do)"]);
+  expect(page()).toContain("Priority Whenever");
+  expect(page()).toContain("_Nothing here._");
+  const edit = (id: string, stage: string, who?: string) =>
+    put(p, { type: "edit", id, fields: { ...workFields.strip().parse(item(id)), stage } }, who);
+  edit(filter, "Done");
+  expect(plan(filter)).toBe(
+    "DE-1 is done. Move it back to Open (To do) before you send a plan for it.",
+  );
+  expect(() => edit(filter, "Doing", "Builder/one")).toThrow(
+    expect.objectContaining({
+      why: expect.stringMatching(/^DE-1 is done, .* Move it back to Open \(To do\), /),
+    }),
+  );
+  edit(filter, "Doing");
+  const sent = ask(p, "Builder/one", "decide", { id: lid, question: "Do", why: "So.", plan: true });
+  put(p, { type: "answer", id: lid, request: sent.request.id, outcome: "answered", choice: 0 });
+  expect(ask(p, "Builder/one", "inspect", { id: lid }).levelSays).toMatch(/once DE-1 is done\./);
+});
+
+test("texts that show only now and then have the owner's names too (B154, H06)", async () => {
+  const { p, get, write: put, issue, item } = await bench();
+  const names = namesOf({
+    stages: [own("Open", { id: "To do" }), own("Shipped", { id: "Done" })],
+    lanes: [
+      own("This month", { id: "Now" }),
+      own("Soon", { id: "Next" }),
+      own("Someday", { id: "Later" }),
+    ],
+  });
+  const change = (id: string, more: object) =>
+    put(p, {
+      ...{ type: "edit", id },
+      fields: { ...workFields.strip().parse(item(id)), ...more },
+    });
+  const epic = issue("Print the case", { kind: "Epic", lane: "Later" });
+  const cut = issue("Cut the case", { parent: epic, resources: ["case.stl"] });
+  const lid = issue("Print the lid", { resources: ["case.stl"] });
+  const idea = put(p, {
+    ...{ type: "create", suggest: "park", origin: "idea" },
+    fields: { kind: "Issue", title: "Try felt", parent: epic },
+  });
+  const found = item(idea);
+  if (!found) throw Error("No idea");
+  const { priorities } = defaults();
+  const yes = { outcome: "accept", under: epic } as const;
+  const told = entryNext(get(p), found, yes, undefined, rankBy(priorities), new Date(), { names });
+  expect(told.text).toBe(
+    "DE-1 is under Someday, so agents leave this alone until you move it to This month or Soon.",
+  );
+  expect([orderChanged(1, names), laterWords(2, names)]).toEqual([
+    expect.stringMatching(/the issue you had under Someday is in it too/),
+    "2 wait for epics under Someday",
+  ]);
+  const stands = (id: string) => {
+    const at = item(id);
+    return at && stageText(at, workspace(get(p)).items, undefined, false, names);
+  };
+  expect(stands(lid)).toBe("Open");
+  change(cut, { stage: "Doing" });
+  expect(refusalText(get(p), lid, "reserved", names)).toMatch(/ first, move it back to Open, or /);
+  change(cut, { stage: "Done" });
+  expect(stands(cut)).toBe("Shipped");
+  expect([partNames(names).done, alikeWords(names).done]).toEqual(["Shipped", "Shipped"]);
 });
 
 test("Hub's own Paused rests until the owner unticks it, and what is completed always does", () => {

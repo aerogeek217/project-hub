@@ -18,6 +18,7 @@ import {
   noteOf,
   stageOf,
 } from "./issuesPage";
+import { namesOf } from "./names";
 import { byPriority, plannedWork, rankBy } from "./next";
 import { doneDays } from "./picture";
 import { isPlan } from "./plans";
@@ -276,7 +277,7 @@ export async function moveIssue(
     }
     const question = asks(p);
     if (question && question !== sure) return { ...no(question), asks: question };
-    const why = reason && refusalText(p, id, reason);
+    const why = reason && refusalText(p, id, reason, namesOf(prefs));
     return no(why || text || `${name} has changed, so Hub didn't move it.`);
   };
   if (!stands(project)) return refused(project, "");

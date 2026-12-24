@@ -68,6 +68,7 @@ export const organization = `## How work is organized
 - Lanes say when an epic's turn is: **Now**, **Next** and **Later**. Leave the issues of an epic under Later alone, unless the owner gives you one by name or puts it in a work session. An issue has no lane of its own that counts.
 - The **backlog** is the one order of planned issues: what the owner put in order by hand first, and then by priority. With the same priority, those in an epic under Now come first.
 - Stages say how far along: **To do**, **Doing**, **Review** and **Done**. Only the owner marks an issue Done, except for what their level lets another agent with full access close; an agent closes its own tasks.
+- The owner can call the lanes and the stages something else. The tools go on taking the names here, and where the two differ Hub gives both, as in “Someday (Later)”.
 - An item can name an assignee, a worker who holds it and a reviewer, each a person or an agent. The reviewer looks at finished work before anyone else does. Only the owner or a coordinator names one, never whoever does the work.
 - What agents file waits in triage, as a report or an idea. Only what is accepted is planned: a parked idea isn't.
 

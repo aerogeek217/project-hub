@@ -18,6 +18,7 @@ import {
   whyNot,
 } from "./issueChanges";
 import { reopenAsks } from "./issuesBoard";
+import { namesOf } from "./names";
 import { askedOf, issuesOf, unplannedOf } from "./picture";
 import { stageFields } from "./preferences";
 import { listed, quoted } from "./requests";
@@ -178,7 +179,7 @@ export async function closeEpic(
   p = sent.project;
   if (late) return no(p, late);
   if (!sent.ok) {
-    const why = (sent.reason && refusalText(p, id, sent.reason)) || sent.text;
+    const why = (sent.reason && refusalText(p, id, sent.reason, namesOf(prefs))) || sent.text;
     return no(p, wrong(p, true) ?? `${titled(epic)} stays open: ${why}`);
   }
   const text = [

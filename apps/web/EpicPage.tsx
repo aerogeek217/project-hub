@@ -64,6 +64,7 @@ import type { Send } from "./WorkForm";
 import "./issues.css";
 import "./picture.css";
 import "./epic.css";
+import { useNames } from "./Settings";
 
 type Props = {
   project: Project;
@@ -147,6 +148,7 @@ function Epic({
   update,
 }: Props & { item: Item }) {
   const { lanes, stages, priorities, review } = useContext(Config);
+  const names = useNames();
   const desk = useEpicsDesk();
   const asksId = useId();
   const { close, reopen, change } = desk;
@@ -185,7 +187,10 @@ function Epic({
     same: (had, next) => placesOfEpic(had.view, done) === placesOfEpic(next.view, done),
     also: ".issue-panel",
   });
-  const view = useMemo(() => epicNow(value.view, latest.view, p), [value.view, latest.view, p]);
+  const view = useMemo(
+    () => epicNow(value.view, latest.view, p, names),
+    [value.view, latest.view, p, names],
+  );
   const box = within.ref;
   const follow = useFollow(box);
   const [holding, hold] = useState(false);
@@ -323,7 +328,7 @@ function Epic({
     }
     if (!there && !line) return null;
     return (
-      <section key={name} className="epic-part" data-part={name} aria-label={partNames[name]}>
+      <section key={name} className="epic-part" data-part={name} aria-label={partNames()[name]}>
         {there > 0 && (
           <h2>
             <Head id={name} n={countOf(latest.view, name)} />
@@ -500,11 +505,14 @@ function Epic({
     </section>
   );
 }
-const Head = ({ id, n }: { id: EpicView["parts"][number]["id"]; n: number }) => (
-  <>
-    {partNames[id]} <span>{n}</span>
-  </>
-);
+function Head({ id, n }: { id: EpicView["parts"][number]["id"]; n: number }) {
+  const names = useNames();
+  return (
+    <>
+      {partNames(names)[id]} <span>{n}</span>
+    </>
+  );
+}
 
 /**
  * What goes wrong with the epic itself, and what it asks the owner or waits for else. Nothing when
@@ -613,11 +621,12 @@ function About({
 
 /** Another epic or a milestone that is in this one, and how it stands. */
 function Inside({ project, item, open }: { project: Project; item: Item; open: () => void }) {
-  const names = useContext(Config);
+  const prefs = useContext(Config);
+  const names = useNames();
   const says =
     item.kind === "Epic"
-      ? whenName(whenOf(item, names.lanes), names)
-      : stageText(item, workspace(project).items);
+      ? whenName(whenOf(item, prefs.lanes), prefs)
+      : stageText(item, workspace(project).items, undefined, false, names);
   return (
     <li className="epic-row" data-row={pictureId(project, item.id)} data-keeps>
       <span className="epic-title">

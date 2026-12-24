@@ -16,6 +16,7 @@ import { type ReviewSetting, stages } from "../../packages/contracts/work";
 import { saveDefault } from "../../packages/core/levelPage";
 import { sameSetting } from "../../packages/core/levels";
 import { clash, newClash, roleOf, worksLike } from "../../packages/core/listNames";
+import { namesOf } from "../../packages/core/names";
 import { references } from "../../packages/core/preferences";
 import { stillUsed } from "../../packages/core/removedUses";
 import { typeName } from "../../packages/core/typeName";
@@ -52,6 +53,11 @@ async function removedUses(): Promise<RemovedUses[]> {
   return reply?.type === "uses" ? reply.projects : [];
 }
 export const Config = createContext(defaults());
+/** What the owner calls the columns and the statuses that Hub relies on. */
+export function useNames() {
+  const prefs = useContext(Config);
+  return useMemo(() => namesOf(prefs), [prefs]);
+}
 export function Options({ rows }: { rows: Definition[] }) {
   return (
     <>
@@ -127,6 +133,8 @@ export function Settings({
   const [meaning, map] = useState("");
   const [busy, wait] = useState(false);
   const rows = p[tab];
+  /** As they are typed so far. */
+  const names = namesOf(p);
   const used = useMemo(() => references(projects), [projects]);
   const [away, setAway] = useState<RemovedUses[]>([]);
   useEffect(() => void removedUses().then(setAway), []);
@@ -408,8 +416,7 @@ export function Settings({
                 {groups[tab]}{" "}
                 {tab === "stages" && (
                   <Help label="About this list">
-                    An agent can start on an issue once everything it waits for is in Review or
-                    Done. That moves the issue to Doing, and your approval moves it to Done.
+                    {`An agent can start on an issue once everything it waits for is in ${names.Review} or ${names.Done}. That moves the issue to ${names.Doing}, and your approval moves it to ${names.Done}.`}
                   </Help>
                 )}
               </h3>
@@ -573,7 +580,9 @@ export function Settings({
                   Works like
                   <select value={meaning || meanings[0]} onChange={(e) => map(e.target.value)}>
                     {meanings.map((m) => (
-                      <option key={m}>{m}</option>
+                      <option key={m} value={m}>
+                        {names[m]}
+                      </option>
                     ))}
                   </select>
                 </label>

@@ -943,7 +943,7 @@ const refusals: string[] = [];
 let ran = 0;
 /** The start of every refusal for want of a plan. */
 const planWords =
-  /^(The owner approves plans|A plan for PS-\d+ waits|The owner turned down|The owner said go ahead for|The owner's go-ahead for|PS-\d+ is Done, and the owner approves)/;
+  /^(The owner approves plans|A plan for PS-\d+ waits|The owner turned down|The owner said go ahead for|The owner's go-ahead for|PS-\d+ is done, and the owner approves)/;
 /** As `expect(...).toBe`, without its cost for each of the many that hold. */
 const same = (got: unknown, wanted: unknown, where: () => string) => {
   if (got !== wanted) expect(got, where()).toBe(wanted);
@@ -1592,7 +1592,7 @@ test("the writes above came to what they are here to try, and not only to refusa
     "Work can't be closed by the agent that did it.": 60,
     "Only the owner answers a spot check.": 30,
     "Hub picked this work for the owner to look at": 3,
-    "Moved to Review by hand, this would wait for the owner": 10,
+    "Put in review by hand, this would wait for the owner": 10,
     "one above this": 3,
     "The owner approves plans here first.": 60,
     "The owner approves plans there": 5,
@@ -1600,7 +1600,7 @@ test("the writes above came to what they are here to try, and not only to refusa
     "The owner's go-ahead for one doesn't cover": 2,
     "A plan for one waits for the owner.": 5,
     "The owner turned down the last plan for one.": 4,
-    "one is Done, and the owner approves plans here": 5,
+    "one is done, and the owner approves plans here": 5,
     "A step under one reported": 1,
     "one reported": 1,
   };

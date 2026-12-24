@@ -82,7 +82,7 @@ import { Pulls, useOpenPulls } from "./Pulls";
 import { Also, DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
 import { Named, Said } from "./Said";
 import { ItemSession } from "./SessionBoard";
-import { Config, Mark, Options } from "./Settings";
+import { Config, Mark, Options, useNames } from "./Settings";
 import { EntryStanding } from "./Triage";
 import { lasted } from "./time";
 import { useStands } from "./useNow";
@@ -152,6 +152,7 @@ function ItemLink({ project, id, select }: Pick<Props, "project" | "select"> & {
 }
 /** Work as rows: what it is, and how it stands. */
 function Rows({ project, rows, select }: Pick<Props, "project" | "select"> & { rows: Item[] }) {
+  const names = useNames();
   const { items } = workspace(project);
   return (
     <ul className="panel-rows">
@@ -159,7 +160,8 @@ function Rows({ project, rows, select }: Pick<Props, "project" | "select"> & { r
         <li key={one.id}>
           <ItemLink project={project} id={one.id} select={select} />
           <small>
-            {awayWords(one) ?? stageText(one, items, undefined, agentMark(project, one) !== null)}
+            {awayWords(one) ??
+              stageText(one, items, undefined, agentMark(project, one) !== null, names)}
           </small>
         </li>
       ))}

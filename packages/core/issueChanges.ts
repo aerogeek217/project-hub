@@ -6,6 +6,7 @@ import { counted } from "./focus";
 import { claimed, givenTo, holderOf, personId } from "./issuePanel";
 import { moveIssue, newPlan } from "./issuesBoard";
 import { whoWords } from "./issuesPage";
+import { namesOf, type Names as OwnNames } from "./names";
 import { askFor, epicIn } from "./picture";
 import { listed, quoted } from "./requests";
 import { requirementKey, requirements } from "./requirements";
@@ -259,10 +260,10 @@ function writeOf(item: Item, change: Change, now: number): WorkInput | undefined
   if (change.to === "park") return { type: "triage", id, outcome: "park" };
   return change.to === "drop" ? { type: "dismiss", id } : undefined;
 }
-const refused = (sent: Extract<Sent, { ok: false }>, id: string): One => ({
+const refused = (sent: Extract<Sent, { ok: false }>, id: string, names: OwnNames): One => ({
   ok: false,
   project: sent.project,
-  why: endWords((sent.reason && refusalText(sent.project, id, sent.reason)) || sent.text),
+  why: endWords((sent.reason && refusalText(sent.project, id, sent.reason, names)) || sent.text),
   ...(sent.reason === "storage" ? { stop: true as const } : {}),
 });
 /** What Hub says of a refusal is a sentence of its own, so it stands after a colon. */
@@ -325,7 +326,7 @@ async function changeOne(
   if (stays) return { ok: false, project: sent.project, ...stays };
   if (!sent.ok) {
     const then = no(sent.project);
-    return then ? { ok: false, project: sent.project, ...then } : refused(sent, id);
+    return then ? { ok: false, project: sent.project, ...then } : refused(sent, id, namesOf(prefs));
   }
   const p = sent.project;
   const after = waits.length
@@ -524,7 +525,7 @@ async function undoOne(
   const fail = (one: Sent): Undone => {
     if (one.ok || !same(one.project)) return newer(one.project);
     const { project: then, reason, text } = one;
-    const why = (reason && refusalText(then, id, reason)) || text;
+    const why = (reason && refusalText(then, id, reason, namesOf(prefs))) || text;
     const stop = reason === "storage" ? { stop: true as const } : {};
     return { ok: false, project: then, why: endWords(why), ...stop };
   };

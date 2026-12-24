@@ -428,7 +428,7 @@ test("the coordinator closes an epic or a milestone once everything in it is don
       finish(second, planner);
       expect(row(b, whole, planner)).toBeUndefined();
       expect(why(() => close(b, whole, planner))).toBe(
-        "PS-4 is still open under this. Close it once everything there is Done or put away.",
+        "PS-4 is still open under this. Close it once everything there is done or put away.",
       );
       // What the owner puts away is out of it.
       b.act({ type: "dismiss", id: last });
@@ -775,7 +775,7 @@ test("work with a problem is the owner's, and in Delegated the coordinator's aga
       expect(openFor(b, id)).toBe("owner");
       expect(needs(b)).toEqual(["Trim the oscillator"]);
       expect(why(() => close(b, id, planner))).toBe(
-        "Builder reported a security-sensitive change here, and the owner hasn't answered yet, so no agent closes it. It is already in Review for them.",
+        "Builder reported a security-sensitive change here, and the owner hasn't answered yet, so no agent closes it. It is already in review for them.",
       );
       close(b, id, owner, { request: openOn(b.state.p, id)[0]?.id });
       expect(b.item(id).stage).toBe("Done");

@@ -54,7 +54,7 @@ import { IdeasColumn, useTheirs } from "./IdeasColumn";
 import { KeepsSize } from "./KeepsSize";
 import { MoreMenu } from "./MoreMenu";
 import { Named } from "./Said";
-import { Config } from "./Settings";
+import { Config, useNames } from "./Settings";
 import type { Beside } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { useFollow } from "./useFollow";
@@ -111,6 +111,7 @@ const hour = 3_600_000;
 export function Picture({ projects, choice, showAll, beside, openItem, head, ...desk }: Props) {
   const { entries, needs, triage, moves, kept } = desk;
   const { lanes, stages } = useContext(Config);
+  const names = useNames();
   const { doing: placing, become, move, refuse } = useBecomingDesk();
   const { doing: closing, close, reopen } = useEpicsDesk();
   const doing = useMemo(() => new Map([...placing, ...closing]), [placing, closing]);
@@ -456,8 +457,8 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                 Issues <span>{count.loose}</span>
               </h2>
               <p className="dim">
-                An epic groups the issues that work towards one goal. Drag an idea into Now, Next or
-                Later to start one.
+                An epic groups the issues that work towards one goal. Drag an idea into {names.Now},{" "}
+                {names.Next} or {names.Later} to start one.
               </p>
               <Rows rows={view.loose} {...list("loose")}>
                 {itemRow}
@@ -749,6 +750,7 @@ function ItemRow({
   open: (p: Project, item: string) => void;
 }) {
   const { items } = workspace(project);
+  const names = useNames();
   return (
     <>
       <button
@@ -763,7 +765,9 @@ function ItemRow({
         <span className="key">{label}</span> <bdi>{title}</bdi>
       </button>
       <small data-tone={gone ? undefined : toneOf(item, items)}>
-        {gone ? moved : [stageText(item, items), moved].filter(Boolean).join(", ")}
+        {gone
+          ? moved
+          : [stageText(item, items, undefined, false, names), moved].filter(Boolean).join(", ")}
       </small>
       {several && <Whose project={project} />}
     </>

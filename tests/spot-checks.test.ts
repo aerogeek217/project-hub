@@ -1054,7 +1054,7 @@ test("a backup, a restore and an export keep every spot check", async () => {
     expect(lines[0]).toContain("not answered, waits on nobody");
     expect(lines[1]).toContain("passed");
     expect(lines[2]).toContain("the work was reopened");
-    for (const line of lines) expect(line).not.toMatch(/left Review| · open/);
+    for (const line of lines) expect(line).not.toMatch(/left review| · open/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

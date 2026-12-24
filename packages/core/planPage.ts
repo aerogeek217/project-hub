@@ -350,7 +350,8 @@ export function startLine(
   if (!now) return undefined;
   const above = now.on === item.id ? undefined : nameOf(p, now.on);
   const to = above ? { to: { label: `Open ${above}`, item: now.on } } : {};
-  const unless = "unless you move it to Doing yourself";
+  const { Doing } = standard.names ?? hubNames;
+  const unless = `unless you move it to ${Doing} yourself`;
   switch (now.state) {
     case "waiting": {
       const plan = [...requests(p).values()].find(

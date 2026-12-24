@@ -287,7 +287,7 @@ Search all pages of `list` first, and read an issue's scope before you claim it.
 | `over`, `sessionPaused` | Its time is over or paused (`timeGate`) |
 | `forbidden` | It is in triage or was put away, or needs a plan first |
 
-All of these are checked on every claim, also for work already in Doing. Replies to writes give `stage` and `claimedUntil`.
+All of these are checked on every claim, also for work already in Doing. Replies to writes give `stage` and `claimedUntil`. A `stage` or a `lane` is always what the tools take. Where the owner calls it something else, texts such as `why` and `levelSays` have both, as in “Someday (Later)”.
 
 - **Prerequisites (ADR 0046, 0049).** One is met when it is Done. A **retest** starts while that prerequisite is in Review, on the exact `candidate` its review named: one line of up to 200 characters, such as a full commit ID or a digest. A review without one lets no retest start, and `blockedBy` gives what was `delivered`, or `null`. When another candidate is delivered later, the retest carries `recheck`, also when it is Done, and needs a fresh check.
 - **A hold** refuses new claims on the item and beneath it, starting it by an edit, and Done. Whoever holds a live claim goes on: they can note, deliver, hand off, release, and add and close tasks beneath. A prerequisite on hold in Review lets no retest start.
