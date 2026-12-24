@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { LaunchEvent } from "../../packages/contracts/launches";
 import { type DocumentEntry, type Item, topics } from "../../packages/contracts/work";
@@ -8,8 +8,7 @@ import { madeFrom } from "../../packages/core/requirementPage";
 import { requirementKey } from "../../packages/core/requirements";
 import { workspace } from "../../packages/core/work";
 import { Markdown } from "./Markdown";
-import { useRefreshHold } from "./refreshHold";
-import { Said } from "./Said";
+import { Named, Said } from "./Said";
 import type { Send } from "./WorkForm";
 
 type Entry = Project["history"][number];
@@ -70,6 +69,7 @@ export function Knowledge({
   send,
   selected: initial,
   requirement,
+  reloads = 0,
 }: {
   project: Project;
   documents: Map<string, DocumentEntry>;
@@ -78,6 +78,8 @@ export function Knowledge({
   selected?: string;
   /** Opens the form for a requirement from this note, or one that was made from it (B62). */
   requirement?: (note: string, made?: string) => void;
+  /** How often the owner has read the project again after a refusal. */
+  reloads?: number;
 }) {
   const [query, setQuery] = useState("");
   const [selected, select] = useState<string | undefined>(initial);
@@ -85,8 +87,22 @@ export function Knowledge({
   const [first, setFirst] = useState(() => [...documents.keys()].at(-1));
   // An edit keeps the document and the project's revision as they were when it opened:
   // an answer saved meanwhile adds a document of its own, on top of the list (B60).
-  const [mode, setMode] = useState<"create" | { doc: DocumentEntry; opened: number }>();
-  useRefreshHold(!!mode);
+  const [mode, setMode] = useState<
+    "create" | { doc: DocumentEntry; opened: number; seen?: number | undefined }
+  >();
+  const editing = mode === "create" ? undefined : mode;
+  const before = editing?.doc;
+  /** The document as somebody else saved it while the owner writes in it (B141). */
+  const newer = before && documents.get(before.id);
+  const changed = before && newer && newer.revision > before.revision ? newer : undefined;
+  /** The owner sees what is there now, so their text can replace it. */
+  const see = () =>
+    editing && setMode({ ...editing, opened: project.revision, seen: changed?.revision });
+  const had = useRef(reloads);
+  useEffect(() => {
+    if (had.current !== reloads) see();
+    had.current = reloads;
+  });
   const docs = [...documents.values()].reverse().filter((doc) =>
     query
       .trim()
@@ -100,8 +116,8 @@ export function Knowledge({
     docs[0];
   const history = project.history.slice().reverse();
   const { items } = workspace(project);
-  const editing = mode === "create" ? undefined : mode;
-  const before = editing?.doc;
+  const saved = history.find((e) => e.revision === changed?.revision);
+  const by = saved ? whoDid(saved) : "Somebody";
   if (mode)
     return (
       <form
@@ -125,6 +141,26 @@ export function Knowledge({
         }}
       >
         <h2>{before ? "Edit document" : "New document"}</h2>
+        {changed && (
+          <div role="status">
+            {editing?.seen === changed.revision ? (
+              <>
+                <p>This is what it says now. When you save, your text takes its place.</p>
+                <blockquote>
+                  <b>{changed.title}</b>
+                  <Markdown text={changed.body} />
+                </blockquote>
+              </>
+            ) : (
+              <p>
+                <Named text={`${by} changed this while you were writing.`} name={by} />{" "}
+                <button type="button" className="text-link" onClick={see}>
+                  Show the change
+                </button>
+              </p>
+            )}
+          </div>
+        )}
         <label>
           Title
           <input name="title" required maxLength={160} defaultValue={before?.title} />

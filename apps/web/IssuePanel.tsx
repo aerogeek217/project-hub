@@ -1,5 +1,13 @@
 import { ArrowLeft, Lightbulb, X } from "lucide-react";
-import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import type { WorkInput } from "../../packages/contracts/work";
 import { refusalText } from "../../packages/core/control";
@@ -23,6 +31,7 @@ import type { Navigation, Page, Shown } from "./Shell";
 import { ProjectDot } from "./TopBar";
 import { useNow } from "./useNow";
 import { Connected } from "./Waiting";
+import { useAsRead, WhileWriting } from "./WhileWriting";
 import { WorkForm } from "./WorkForm";
 
 /** Below this the panel covers the page, which then takes no focus. */
@@ -233,7 +242,7 @@ function Loose({
 }
 
 function Content({
-  project,
+  project: latest,
   shown,
   back,
   nav,
@@ -259,6 +268,9 @@ function Content({
   const [reloads, reload] = useState(0);
   const body = useRef<HTMLFieldSetElement>(null);
   const had = useRef<Element | null>(null);
+  const [, look] = useReducer((n: number) => n + 1, 0);
+  const asRead = useAsRead(latest, shown.item, !!shown.editing || writesInPanel());
+  const { project } = asRead;
   const item =
     project && shown.item !== undefined ? workspace(project).items.get(shown.item) : undefined;
   const entry = useMemo(
@@ -311,6 +323,7 @@ function Content({
       return false;
     }
     setError("");
+    asRead.close();
     put(result.project);
     const work = result.project.history.at(-1)?.work;
     if (work && "item" in work && (action.type === "create" || shown.editing))
@@ -322,6 +335,7 @@ function Content({
       const fresh = (await load()).find((one) => one.id === p.id);
       if (!fresh) throw Error();
       put(fresh);
+      asRead.reread(fresh);
       // What is typed is kept, and the form takes up the rest anew.
       reload((n) => n + 1);
       setError("");
@@ -393,7 +407,14 @@ function Content({
           </button>
         </p>
       )}
-      <fieldset className="panel-body work" disabled={busy} ref={body} key={reloads}>
+      <fieldset
+        className="panel-body work"
+        disabled={busy}
+        ref={body}
+        key={reloads}
+        // What was typed can be gone again, and then nothing holds the issue.
+        onInput={asRead.held ? look : undefined}
+      >
         {form ? (
           <WorkForm
             project={p}
@@ -424,6 +445,16 @@ function Content({
           </FoldsOf.Provider>
         )}
       </fieldset>
+      <WhileWriting
+        news={asRead.news}
+        close={asRead.close}
+        show={() => {
+          asRead.show();
+          setError("");
+          // The form takes up the change, and keeps what was typed.
+          if (form) reload((n) => n + 1);
+        }}
+      />
     </>
   );
 }

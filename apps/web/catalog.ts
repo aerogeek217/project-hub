@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   type Change,
+  catalogNews,
+  type Had,
   type LocationResult,
   locationResult,
   type Portfolio,
@@ -53,6 +55,7 @@ import { assignPrefixes, suggestPrefix, takenPrefixes } from "../../packages/cor
 import { applyLocation } from "../../packages/core/locations";
 import { InvalidPlan, isMove, preparePlan, putIn, replayPlan } from "../../packages/core/planning";
 import { requests } from "../../packages/core/requests";
+import { joined, revisionsOf } from "../../packages/core/since";
 import { applyWork, WorkError } from "../../packages/core/work";
 import { demoPicture, demoProjects, demoPulls, samples } from "./fixtures";
 
@@ -265,8 +268,16 @@ export async function storePlan(
     };
   }
 }
+/** The catalog as it was read last. */
+let read: Project[] = [];
+/** The projects as they are now. Hub is told what was read before, and sends only the rest (B141). */
 export async function load(): Promise<Project[]> {
-  if (!demo) return snapshot.parse(await window.portfolio?.list()).projects;
+  if (!demo) {
+    const had = read;
+    const ask = async (known?: Had) => catalogNews.parse(await window.portfolio?.list(known));
+    read = joined(await ask(revisionsOf(had)), had) ?? (await ask()).projects;
+    return read;
+  }
   // Older demo fixtures had no initial revision to cite.
   const projects = readDemo().projects.map((p) => {
     if (p.history.length || p.revision !== 1) return p;

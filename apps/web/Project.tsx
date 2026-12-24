@@ -4,7 +4,7 @@ import type { AccessState } from "../../packages/contracts/clients";
 import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, historical } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
-import { author } from "../../packages/core";
+import { author, details } from "../../packages/core";
 import { sentBy } from "../../packages/core/checks";
 import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { awaitingDecision, holdWords } from "../../packages/core/focus";
@@ -67,7 +67,6 @@ import {
   spot,
   useSend,
 } from "./Requirements";
-import { HoldRefresh } from "./refreshHold";
 import { SessionPanel } from "./Session";
 import { ItemSession, type Sync } from "./SessionBoard";
 import { Config, Mark } from "./Settings";
@@ -297,8 +296,6 @@ export function ProjectPage({
       </div>
       {view ? (
         <>
-          {/* Its forms are in many places, so nothing refreshes it while it is open. */}
-          {view === "details" && <HoldRefresh />}
           <ProjectLinks top current={view} counts={counts} show={show} />
           <div className="project-sub">{sub}</div>
         </>
@@ -1372,7 +1369,7 @@ function Details({
             </button>
           </div>
         )}
-        <Draft key={project.revision} project={project} update={update} />
+        <Draft key={JSON.stringify(details(project))} project={project} update={update} />
         {!demo && <Shortcuts project={project} />}
         {!demo && <CoverDesigner project={project} update={update} />}
         <Locations project={project} update={update} />

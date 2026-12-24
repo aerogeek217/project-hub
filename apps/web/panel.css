@@ -14,6 +14,17 @@ body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);s
 .panel-head :is(.back,.panel-close):hover{background:#dbe8e1}
 .issue-panel>h2{padding:18px 22px;font-size:17px}
 .panel-alert{position:sticky;top:56px;z-index:1;margin:0;padding:10px 22px;background:#fff3ea}
+/* What came while the owner wrote (B141): over the end of the panel, so that nothing they read moves. */
+.panel-news{position:sticky;bottom:0;z-index:2;display:grid;gap:6px;max-height:45vh;padding:12px 22px;overflow:auto;border-top:1px solid #e2c48f;background:#fbf0dc;color:#7a4600;outline:none}
+.panel-news:empty{display:none}
+.panel-news:focus-visible{box-shadow:inset 0 0 0 3px #329681}
+.panel-news :is(p,ul){margin:0}
+.panel-news ul{display:grid;gap:6px;padding-left:18px}
+.panel-news .text-link{font-weight:600}
+.panel-news>button:not(.text-link){position:absolute;top:6px;right:12px;display:grid;padding:7px;border-radius:6px;background:none;color:inherit}
+.issue-panel:has(.panel-news:not(:empty)){scroll-padding-bottom:84px}
+body:has(.answer) .issue-panel:has(.panel-news:not(:empty)){padding-bottom:var(--answers,92px);scroll-padding-bottom:calc(var(--answers,92px) + 84px)}
+body:has(.answer) .panel-news{bottom:0}
 .issue-panel .panel-body{display:flex;flex-direction:column;gap:16px;min-width:0;margin:0;padding:18px 22px 28px;border:0;font-size:14px}
 .panel-body>*{margin:0}
 .panel-body h2{margin:0;font-size:20px;line-height:1.3;letter-spacing:-.3px;outline:none}

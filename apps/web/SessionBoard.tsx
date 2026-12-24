@@ -309,8 +309,8 @@ function Lines({
 /** How often an agent has written, as the window last heard. */
 export const Changes = createContext(0);
 /**
- * The project as Hub has it now. A page with edits open is not read again while
- * agents write, and what it says of claims and reports would be wrong.
+ * The project as Hub has it now. The panel keeps an issue as the owner read it while they write
+ * about it, and what it says of claims and reports would be wrong.
  */
 function useLatest(project: Project) {
   const changes = useContext(Changes);

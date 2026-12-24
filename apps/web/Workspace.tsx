@@ -200,7 +200,7 @@ export function Workspace({
           </button>
         </p>
       )}
-      <fieldset key={reload} className="workspace-body" disabled={busy}>
+      <fieldset className="workspace-body" disabled={busy}>
         {page === "Knowledge" ? (
           <Knowledge
             project={project}
@@ -208,6 +208,7 @@ export function Workspace({
             send={send}
             selected={selected}
             requirement={requirement}
+            reloads={reload}
           />
         ) : (
           <>

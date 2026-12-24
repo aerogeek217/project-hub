@@ -98,6 +98,16 @@ export const project = fields.extend({
 export type Project = z.infer<typeof project>;
 export const snapshot = z.strictObject({ version: z.literal(2), projects: project.array() });
 export type Snapshot = z.infer<typeof snapshot>;
+/** Which projects a window has, each by its ID with the revision it has of it (B141). */
+export const had = z.record(z.string().min(1).max(200), z.int().positive());
+export type Had = z.infer<typeof had>;
+/**
+ * The catalog for a window that has some of it already: only the projects that changed, each with
+ * the entries it doesn't have yet. `order` names all there are, in their order. Without it, these
+ * are all of them and whole.
+ */
+export const catalogNews = snapshot.extend({ order: z.string().array().optional() });
+export type CatalogNews = z.infer<typeof catalogNews>;
 export const result = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), project }),
   z.strictObject({
@@ -213,6 +223,8 @@ export const moveResult = z.discriminatedUnion("kind", [
 export type MoveResult = z.infer<typeof moveResult>;
 /** The event main fires on the page when the owner closes a window that an answer holds (B60). */
 export const closingEvent = "portfolio:closing";
+/** The event main fires on the page when something was saved. It has nothing in it (B141). */
+export const changedEvent = "portfolio:changed";
 export interface Portfolio {
   /**
    * Desktop only. Tells main whether an answer waits to be saved, so that main
@@ -233,7 +245,8 @@ export interface Portfolio {
   manageLocation(input: LocationAction): Promise<LocationResult>;
   checkLocations(id: string): Promise<Record<string, Availability>>;
 
-  list(): Promise<Snapshot>;
+  /** The catalog, or only what came since for a window that says what it has (B141). */
+  list(had?: Had): Promise<CatalogNews>;
   save(input: Change, jpeg?: string): Promise<Result>;
   cover(id: string, key: string): Promise<string | null>;
   backup(): Promise<boolean>;

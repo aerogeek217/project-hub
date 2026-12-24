@@ -15,7 +15,9 @@ import { IssuePanel, Main } from "./IssuePanel";
 import { Issues, useIssues } from "./Issues";
 import { useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inboxData";
 import { useKeys } from "./KeyText";
+import { useKeepUp } from "./keepUp";
 import { LooseIdea } from "./LooseIdea";
+import { MayBeOld } from "./MayBeOld";
 import { Menu, type MenuNote, type MoreItem } from "./Menu";
 import { Messages, useMessages } from "./Messages";
 import { MoveDialog } from "./Moves";
@@ -27,7 +29,6 @@ import { setPaused } from "./pause";
 import { Queue } from "./Queue";
 import { ReportDialog } from "./Report";
 import { formPlace, useSendAny } from "./Requirements";
-import { RefreshHold, useRefreshHolds } from "./refreshHold";
 import { Changes } from "./SessionBoard";
 import { Config, Settings, settings } from "./Settings";
 import {
@@ -110,7 +111,6 @@ function Providers({
   github,
   coordinator,
   there,
-  hold,
   children,
 }: {
   prefs: ReturnType<typeof withLabels>;
@@ -120,8 +120,6 @@ function Providers({
   github: OpenGitHub;
   coordinator: boolean | undefined;
   there: There | undefined;
-  /** How a form asks the refresh to wait. */
-  hold: () => () => void;
   children: React.ReactNode;
 }) {
   return (
@@ -131,11 +129,9 @@ function Providers({
           <GitHubPlace.Provider value={github}>
             <Checked.Provider value={coordinator}>
               <Connected.Provider value={there}>
-                <RefreshHold.Provider value={hold}>
-                  <PictureHost>
-                    <BecomingOf value={becoming}>{children}</BecomingOf>
-                  </PictureHost>
-                </RefreshHold.Provider>
+                <PictureHost>
+                  <BecomingOf value={becoming}>{children}</BecomingOf>
+                </PictureHost>
               </Connected.Provider>
             </Checked.Provider>
           </GitHubPlace.Provider>
@@ -194,7 +190,6 @@ function App() {
   const [planning, showPlanning] = useState<{ id?: string }>();
   const [discovering, showDiscovery] = useState<boolean | string>(false);
   const [queue, showQueue] = useState(false);
-  const [failed, setFailed] = useState(false);
   /** The projects the owner chose in the top bar: none at every launch, which means all (W21). */
   const [picked, choose] = useState<Choice>(new Set<string>());
   const choice = useMemo(
@@ -229,48 +224,23 @@ function App() {
   const settingsButton = useRef<HTMLButtonElement>(null);
   const current =
     page.kind === "project" ? projects?.find((item) => item.id === page.id) : undefined;
-  useEffect(() => {
-    Promise.all([load(), loadPlanning(), settings()])
-      .then(([projects, records, stored]) => {
-        setConfig(stored);
-        setProjects(projects);
-        showEntries(records);
-        setFailed(false);
-      })
-      .catch(() => setFailed(true));
-  }, []);
   const changes = activity.state.changes;
-  const synced = useRef(0);
-  /** Asked for by a form that is typed in or open for editing. Nothing else on a page holds it. */
-  const { held, take } = useRefreshHolds();
-  const blocked = !!(
-    held ||
-    editing ||
-    preferences ||
-    discovering ||
-    planning ||
-    queue ||
-    suggestMove
-  );
-  useEffect(() => {
-    if (blocked || changes === synced.current) return;
-    let live = true;
-    Promise.all([load(), loadPlanning(), settings()])
-      .then(([rows, records, stored]) => {
-        if (!live) return;
-        setConfig(stored);
-        adopt(rows);
+  const keep = useKeepUp(
+    async () => {
+      const before = new Set(latest.current.map((p) => p.id));
+      const [rows, records, stored] = await Promise.all([load(), loadPlanning(), settings()]);
+      return () => {
+        // One the owner made while this was read is none that is gone.
+        const made = latest.current.filter(
+          (p) => !before.has(p.id) && !rows.some((row) => row.id === p.id),
+        );
+        setConfig((had) => (JSON.stringify(had) === JSON.stringify(stored) ? had : stored));
+        adopt([...rows, ...made]);
         showEntries(records);
-        setFailed(false);
-        synced.current = changes;
-      })
-      .catch(() => {
-        if (live) setFailed(true);
-      });
-    return () => {
-      live = false;
-    };
-  }, [changes, blocked, adopt]);
+      };
+    },
+    { ...activity, saved: activity.state.saved ?? changes },
+  );
   const input = useRef<HTMLInputElement>(null);
   const rank = useRank(prefs);
   const holds = useHoldsByProject(harness);
@@ -473,8 +443,6 @@ function App() {
   }
   const chatLink = useChatLinks({
     ready: !!projects,
-    held,
-    known: (key) => !!keysOf.known(key),
     openKey,
   });
   const becoming = useBecoming({
@@ -643,7 +611,6 @@ function App() {
       github={openGitHub}
       coordinator={activity.coordinator}
       there={activity.there}
-      hold={take}
     >
       <Menu
         loaded={!!projects}
@@ -667,6 +634,7 @@ function App() {
       ) : (
         <header className="topbar" />
       )}
+      <MayBeOld {...keep} />
       <Main keys={keysOf} covered={nav.beside.length > 0}>
         {/* Watched folders poll on every page, and show on Projects. */}
         {!demo && !discovering && !preferences && (
@@ -674,14 +642,14 @@ function App() {
             <Watch open={showDiscovery} />
           </div>
         )}
-        {failed && (!projects || page.kind === "inbox") && (
+        {!projects && keep.failed && (
           <p role="alert">
             Hub couldn't open your projects. Quit Hub and start it again. If that doesn't help,
             check that you have the latest version and some free disk space.
           </p>
         )}
         {!projects ? (
-          !failed && <p>Loading your projects…</p>
+          !keep.failed && <p>Loading your projects…</p>
         ) : page.kind === "project" ? (
           current ? (
             <Changes.Provider value={changes}>
@@ -710,7 +678,7 @@ function App() {
                     ? {
                         at: activity.at,
                         stale:
-                          failed ||
+                          !!keep.old ||
                           activity.error ||
                           (!!activity.asked && tick - activity.asked > 30_000),
                       }
@@ -882,7 +850,6 @@ function App() {
             <Portfolio
               state={portfolio}
               projects={projects}
-              failed={failed}
               plans={!!entries}
               crumbs={plain("Projects")}
               input={input}
@@ -988,7 +955,8 @@ function App() {
           add={(project) => {
             portfolio.reset();
             include(project.id);
-            setProjects((old) => [project, ...(old ?? [])]);
+            // It can be here already, from a read since it was saved.
+            setProjects((old) => [project, ...(old ?? []).filter((p) => p.id !== project.id)]);
           }}
         />
       )}

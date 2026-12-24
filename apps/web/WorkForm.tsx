@@ -22,7 +22,6 @@ import {
 } from "../../packages/core/requirements";
 import { nameOf } from "../../packages/core/triagePage";
 import { forget, useKept } from "./DiscussionForm";
-import { useRefreshHold } from "./refreshHold";
 import { Config, Options } from "./Settings";
 
 export function roleValue(data: FormData, name: string): Participant | null {
@@ -164,7 +163,6 @@ export function WorkForm({
   cancel: () => void;
 }) {
   const prefs = useContext(Config);
-  useRefreshHold(true);
   // The item as it was when the form opened, which is what an edit is checked against.
   const [{ item, opened }] = useState({ item: current, opened: revision });
   const name = item ? `${item.id}:form` : `${project.id}:new-item`;

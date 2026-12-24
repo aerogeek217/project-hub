@@ -23,12 +23,15 @@ import { triageRows, waitedLong } from "../../packages/core/triagePage";
 import { localDay } from "../../packages/core/work";
 import { discussed, loadDiscussionsWaiting } from "./catalog";
 import type { HarnessView } from "./Harness";
+import { onReturn } from "./keepUp";
 
-const pollMs = 2000;
+const pollMs = 1000;
+/** What was there, as long as it is no different, so that nothing is worked out again for it. */
+const same = <T>(had: T, now: T) => (JSON.stringify(had) === JSON.stringify(now) ? had : now);
 
 /**
- * Agent requests held by the desktop (ADR 0032), polled while a window is open.
- * The demo has no agents, so it has no approvals.
+ * Agent requests held by the desktop (ADR 0032), polled while a window is open. A request is saved
+ * nowhere, so Hub says nothing when one comes. The demo has no agents, so it has no approvals.
  */
 export function useInbox() {
   const [pending, setPending] = useState<PendingRequest[]>([]);
@@ -42,7 +45,7 @@ export function useInbox() {
   ): Promise<ContextResult | undefined> {
     try {
       const result = contextResult.parse(await window.portfolio?.context?.(request));
-      setDrops(result.state.drops);
+      setDrops((had) => same(had, result.state.drops));
       return result;
     } catch {
       return undefined;
@@ -53,13 +56,19 @@ export function useInbox() {
   useEffect(() => {
     if (!folder) return;
     void noting.current({ type: "status" });
-    const timer = setInterval(() => void noting.current({ type: "status" }), pollMs * 2);
-    return () => clearInterval(timer);
+    const ask = () => void noting.current({ type: "status" });
+    const timer = setInterval(ask, pollMs * 4);
+    const off = onReturn(ask);
+    return () => {
+      clearInterval(timer);
+      off();
+    };
   }, [folder]);
   async function send(request: InboxRequest): Promise<InboxResult | undefined> {
     try {
       const result = inboxResult.parse(await window.portfolio?.inbox?.(request));
-      setPending(result.state.pending);
+      // Asked every second, it is mostly the same as before.
+      setPending((had) => same(had, result.state.pending));
       setError(false);
       return result;
     } catch {
@@ -72,8 +81,13 @@ export function useInbox() {
   useEffect(() => {
     if (!available) return;
     void sending.current({ type: "list" });
-    const timer = setInterval(() => void sending.current({ type: "list" }), pollMs);
-    return () => clearInterval(timer);
+    const ask = () => void sending.current({ type: "list" });
+    const timer = setInterval(ask, pollMs);
+    const off = onReturn(ask);
+    return () => {
+      clearInterval(timer);
+      off();
+    };
   }, [available]);
   return { pending, drops, error, send, note, available };
 }
@@ -92,13 +106,15 @@ const none: Project[] = [];
 /** What waits on the owner in discussions, read again when the catalog or an agent moves on (PH-15). */
 export function useDiscussionsWaiting(projects: Project[] | undefined, changes: number) {
   const [waiting, setWaiting] = useState<DiscussionsWaiting>([]);
-  const turn = useRef(0);
+  const turn = useRef({ asked: 0, shown: 0 });
   useEffect(() => {
     const read = async () => {
-      const mine = ++turn.current;
-      // What could not be read keeps what was shown.
+      const mine = ++turn.current.asked;
+      // What could not be read keeps what was shown, and so does what was asked for before it.
       const next = await loadDiscussionsWaiting().catch(() => undefined);
-      if (next && mine === turn.current) setWaiting(next);
+      if (!next || mine < turn.current.shown) return;
+      turn.current.shown = mine;
+      setWaiting((had) => same(had, next));
     };
     void read();
     window.addEventListener(discussed, read);

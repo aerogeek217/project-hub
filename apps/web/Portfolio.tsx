@@ -118,7 +118,6 @@ export function usePortfolio({
 export function Portfolio({
   state,
   projects,
-  failed,
   plans,
   crumbs,
   input,
@@ -133,7 +132,6 @@ export function Portfolio({
 }: {
   state: ReturnType<typeof usePortfolio>;
   projects: Project[] | undefined;
-  failed: boolean;
   /** The journal of ideas has loaded. */
   plans: boolean;
   crumbs: ReactNode;
@@ -387,11 +385,7 @@ export function Portfolio({
           {moved.text}
         </p>
       )}
-      {failed ? (
-        <p role="alert">
-          Could not open the local catalog. Check the database version and permissions.
-        </p>
-      ) : !projects ? (
+      {!projects ? (
         <p>Loading projects…</p>
       ) : !projects.length ? (
         <div className="empty" data-empty="local">

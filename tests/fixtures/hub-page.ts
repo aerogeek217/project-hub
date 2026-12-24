@@ -15,9 +15,16 @@ export async function openHub(
   const { defaults } = await load<typeof import("../../packages/contracts/preferences")>(
     "../../packages/contracts/preferences.ts",
   );
+  const { changedEvent } = await load<typeof import("../../packages/contracts")>(
+    "../../packages/contracts/index.ts",
+  );
   before?.(hub);
+  hub.onSaved(() => {
+    // The page can be gone by then.
+    page.evaluate((name) => dispatchEvent(new Event(name)), changedEvent).catch(() => {});
+  });
   const calls = {
-    hubList: () => hub.list(),
+    hubList: (had?: unknown) => hub.list(had),
     hubDiscuss: (input: unknown) => hub.discuss(input),
     hubWaiting: () => hub.waiting(),
     hubWork: (input: unknown) => hub.work(input),
@@ -25,6 +32,7 @@ export async function openHub(
       grants: hub.grants.map((name) => ({ id: name, name, started: 0, heard: [] })),
       events: [],
       changes: hub.changes(),
+      saved: hub.saved(),
     }),
   };
   for (const [name, run] of Object.entries(calls)) await page.exposeFunction(name, run);
@@ -32,7 +40,7 @@ export async function openHub(
     const hub = window as unknown as Record<string, (input?: unknown) => Promise<unknown>>;
     Object.assign(window, {
       portfolio: {
-        list: () => hub.hubList?.(),
+        list: (had: unknown) => hub.hubList?.(had),
         planning: async () => [],
         preferences: async () => prefs,
         checkLocations: async () => ({}),

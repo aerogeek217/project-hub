@@ -70,7 +70,6 @@ import { BugPictures } from "./Pictures";
 import { StartLine } from "./Plans";
 import { Pulls } from "./Pulls";
 import { Also, DecisionHold, ItemRequests, openCheck, PlainText } from "./Requests";
-import { useRefreshHold } from "./refreshHold";
 import { Named, Said } from "./Said";
 import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
@@ -595,7 +594,6 @@ function Due({
 }) {
   const [typed, type] = useState(due);
   useEffect(() => type(due), [due]);
-  useRefreshHold(typed !== due);
   const save = () => {
     if (typed !== due) void change(typed || null);
   };
@@ -663,7 +661,6 @@ function WhoWorks({ project, item, now, send }: Props) {
   const [words, worker] = worksOn(item.worker);
   const yours = isYou(item.worker);
   const starts = item.worker ?? owner;
-  useRefreshHold(!!reason || (transfer && live));
   const free =
     item.stage !== "Done" &&
     !item.hold &&
@@ -757,7 +754,6 @@ function Activity({ project, item, now, send }: Props) {
   const [candidate, setCandidate] = useKept(`${id}:candidate`, "");
   const [error, setError] = useState("");
   const live = claimed(item, now);
-  useRefreshHold(!!note || !!candidate);
   async function record(type: "comment" | "progress" | "review" | "return") {
     // A review says what it delivers, so retests can be tied to it (B74).
     const delivered = type === "review" && candidate.trim() ? { candidate: candidate.trim() } : {};

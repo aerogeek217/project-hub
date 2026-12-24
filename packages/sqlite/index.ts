@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { change, fields, type Project, project } from "../contracts";
+import { change, fields, type Had, type Project, project } from "../contracts";
 import type { Remote, Selection } from "../contracts/discovery";
 import {
   type DiscussionCommand,
@@ -33,16 +33,23 @@ import { saveBackup } from "./recovery";
 
 /** The draw for a spot check. It leaves no seed or count in the catalog, which agents can read (B63). */
 export const drawn = () => randomInt(spotEvery) === 0;
+/** Who hears of each write that was saved in a catalog (B141). */
+const listeners = new WeakMap<DatabaseSync, () => void>();
+const written = (db: DatabaseSync) => db.prepare("SELECT total_changes() n").get()?.n;
 function transaction<T>(db: DatabaseSync, run: () => T) {
+  const before = written(db);
   db.exec("BEGIN IMMEDIATE");
+  let result: T;
   try {
-    const result = run();
+    result = run();
     db.exec("COMMIT");
-    return result;
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
   }
+  // A request that was sent again writes nothing, so nobody hears of it.
+  if (written(db) !== before) listeners.get(db)?.();
+  return result;
 }
 const projectTable = `CREATE TABLE project (
  key INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL, revision INTEGER NOT NULL,
@@ -253,7 +260,7 @@ function migrate(db: DatabaseSync, version: number) {
 }
 // Aggregate ordered children in SQLite so loading the portfolio costs one
 // statement regardless of the number of projects. Validate at the boundary.
-const query = `
+const select = (entries = "") => `
       SELECT p.id, p.revision, p.title, p.status, p.brief, p.priority,
         (SELECT k.key FROM project_key k WHERE k.projectId=p.id AND k.current=1) key,
         p.nextAction, p.resumeConditions, p.revisitDate, p.cover,
@@ -266,7 +273,7 @@ const query = `
         (SELECT json_group_array(json_object('id',id,'path',path,'kind',kind,'platform',platform,'rootDevice',rootDevice,'device',device,'fileId',fileId) ORDER BY position)
           FROM project_location r WHERE r.projectId=p.id) locations,
         (SELECT json_group_array(json(record) ORDER BY revision)
-          FROM history h WHERE h.projectId=p.id) history
+          FROM history h WHERE h.projectId=p.id${entries}) history
       FROM project p`;
 function unpack(row: Record<string, unknown>) {
   return {
@@ -326,7 +333,7 @@ function sortIdeas(db: DatabaseSync) {
   for (const table of ["discussion", "planning", "operations"])
     read(`SELECT record,NULL home FROM ${table}`);
   const now = new Date();
-  const one = db.prepare(`${query} WHERE p.key=?`);
+  const one = db.prepare(`${select()} WHERE p.key=?`);
   // One at a time, so that no more than one project's history is in memory.
   for (const { key } of db.prepare("SELECT key FROM project ORDER BY key").all()) {
     const p = project.parse(unpack(one.get(Number(key)) ?? {}));
@@ -590,8 +597,19 @@ export async function openCatalog(
         return false;
       };
     }
-    const byId = db.prepare(`${query} WHERE p.id=?`);
-    const portfolio = db.prepare(`${query} ORDER BY p.title,p.id`);
+    const byId = db.prepare(`${select()} WHERE p.id=?`);
+    const portfolio = db.prepare(`${select()} ORDER BY p.title,p.id`);
+    const newer = db.prepare(`${select(" AND h.revision>?1")} WHERE p.id=?2`);
+    const revisions = db.prepare("SELECT id,revision FROM project ORDER BY title,id");
+    let saves = 0;
+    let told = () => {};
+    listeners.set(db, () => {
+      saves++;
+      told();
+    });
+    // It moves with the writes of others only, such as another program that has the file open.
+    const elsewhere = db.prepare("PRAGMA data_version");
+    let others = elsewhere.get()?.data_version;
     function get(id: string) {
       const row = byId.get(id);
       return row ? project.parse(unpack(row)) : undefined;
@@ -1223,6 +1241,31 @@ export async function openCatalog(
         });
       },
       all: () => portfolio.all().map(unpack),
+      /** Calls `run` after each write that was saved here. */
+      onSaved(run: () => void) {
+        told = run;
+      },
+      /** Moves with every write that was saved, also one that somebody else made in the file. */
+      saved() {
+        const now = elsewhere.get()?.data_version;
+        if (now !== others) saves++;
+        others = now;
+        return saves;
+      },
+      /** The projects that aren't as `had` says, each with the entries after that revision. */
+      since(had: Had) {
+        const rows = revisions
+          .all()
+          .map((row) => ({ id: String(row.id), revision: Number(row.revision) }));
+        const projects = rows.flatMap(({ id, revision }) => {
+          const from = Object.hasOwn(had, id) ? had[id] : undefined;
+          if (from === revision) return [];
+          // Whoever has more than there is, as after a backup was brought back, reads it whole.
+          const row = newer.get(from !== undefined && from < revision ? from : 0, id);
+          return row ? [unpack(row)] : [];
+        });
+        return { projects, order: rows.map(({ id }) => id) };
+      },
       cover(id: string, key: string) {
         if (!db.prepare("SELECT 1 FROM project WHERE id=? AND cover=?").get(id, key)) return null;
         return readCover(path, key);

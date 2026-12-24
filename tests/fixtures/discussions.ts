@@ -1,8 +1,8 @@
-import type { Project } from "../../packages/contracts";
 import type { WorkInput } from "../../packages/contracts/work";
 import { Conflict } from "../../packages/core";
 import { dispatch } from "../../packages/core/clients";
 import { discussionDesk, waitingForOwner } from "../../packages/core/discussionDesk";
+import { listSince } from "../../packages/core/since";
 import { WorkError } from "../../packages/core/work";
 import { openCatalog } from "../../packages/sqlite";
 
@@ -38,15 +38,17 @@ export async function hub() {
   return {
     id,
     close: () => store.close(),
+    /** Calls back once for each write that was saved, whoever made it, as the desktop does. */
+    onSaved: store.onSaved,
+    /** How often anything was saved. */
+    saved: store.saved,
     add(title: string, key: string) {
       const other = add(title, key);
       others.push(other);
       return other;
     },
-    list: () => ({
-      version: 2,
-      projects: [id, ...others].map((one) => store.get(one) as Project),
-    }),
+    /** The catalog, or what a window that says what it has still needs, as the desktop answers. */
+    list: (had: unknown = {}) => listSince(store, had),
     discuss: (input: unknown) => run(input),
     /** The owner's own write, refused as the desktop refuses it. */
     work(input: unknown) {

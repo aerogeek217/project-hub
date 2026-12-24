@@ -76,7 +76,7 @@ export function sortedWords(projects: readonly Project[], later: number, lane = 
  * started before a write can't take that away again. The same as `freshest` for projects.
  */
 export const longest = (read: PlanningEntry[], had: PlanningEntry[] | undefined) =>
-  had && had.length > read.length ? had : read;
+  had && had.length >= read.length ? had : read;
 
 /** What a page writes to the journal of ideas with. */
 export type PlanDesk = {

@@ -49,22 +49,16 @@ type Line = {
  */
 export function useChatLinks({
   ready,
-  held,
-  known,
   openKey,
 }: {
   /** The catalog has been read. */
   ready: boolean;
-  /** Something on the page holds what it was read from. */
-  held: boolean;
-  /** Whether the catalog as it was read has the key. If not, it has to be read again. */
-  known: (key: string) => boolean;
   /** False when nothing has the key. */
   openKey: (key: string) => Promise<boolean>;
 }): ReactNode {
   const [line, say] = useState<Line>();
-  const now = useRef({ held, known, openKey });
-  now.current = { held, known, openKey };
+  const now = useRef(openKey);
+  now.current = openKey;
   useEffect(() => {
     if (!ready || demo) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,7 +67,7 @@ export function useChatLinks({
       clearTimeout(timer);
       say(undefined);
       try {
-        if (!(await now.current.openKey(key))) say({ text: `There is no ${key} in this Hub.` });
+        if (!(await now.current(key))) say({ text: `There is no ${key} in this Hub.` });
       } catch {
         say({ text: `Hub couldn't look up ${key}. Open the link again.` });
       }
@@ -83,7 +77,7 @@ export function useChatLinks({
       const key = waiting;
       if (!key) return;
       const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
-      const writing = writesInPanel() || (now.current.held && !now.current.known(key));
+      const writing = writesInPanel();
       const types = performance.now() - typed < pause;
       if (!dialog && !writing && !types) return void open(key);
       const text = dialog
