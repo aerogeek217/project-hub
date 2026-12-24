@@ -56,7 +56,7 @@ import {
 } from "./requirementTools";
 import { facts, rollupOf, tasksOf } from "./rollup";
 import { agentTasks, setAside, sortedByHub, takenIn } from "./tiers";
-import { waitsAbove } from "./trail";
+import { type There, waitsAbove, withAsker } from "./trail";
 import { triageWords } from "./triage";
 import { entryOf, standingOf } from "./triageSays";
 import {
@@ -118,10 +118,10 @@ export interface Owner extends DiscussionShelf {
     statuses?: readonly { id: string; completed?: boolean }[];
   };
   /**
-   * Whether an agent with full access is connected, so that something in triage can wait for
-   * one (B64). Left out it is no, and it waits for the owner.
+   * Who with full access Hub has heard from in the last hours, so that something in triage can
+   * wait for one of them (B64, B129). Left out it is nobody.
    */
-  coordinator?(): boolean;
+  there?(): There;
   /** Project holding a prefix, current or retired. */
   keyOwner?(prefix: string): string | undefined;
   /** Every project, for a full session's queue across projects. */
@@ -204,6 +204,7 @@ export const refusalWords = {
     "This grant sees only the project's list and its own queue. Reading an item or its requests needs a grant with write access.",
   otherProject: "This grant is for another project.",
   fullAccess: "This needs full access.",
+  me: "Give me a model, in one line of up to 60 characters, and in coordinator the name of who coordinates you, if you know it.",
   sharing:
     "Only the owner, or an agent with full access, shares a discussion with another project. Ask the owner.",
   rewound:
@@ -1032,8 +1033,8 @@ export function dispatch(
       return found.get(id);
     };
   };
-  /** Whether an agent with full access is there to decide what is in triage, such as this one (B64). */
-  const connected = () => !!grant.full || !!db.coordinator?.();
+  /** Who could decide what is in triage, such as this one (B64). */
+  const there = () => withAsker(db.there?.(), { agent: creator.name, client, full: !!grant.full });
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
   const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
   /** The item a write is about, for saying why it was refused. */
@@ -1078,7 +1079,7 @@ export function dispatch(
       const { write, full } = grant;
       const { review } = db.preferences();
       const now = Date.now();
-      const access = { write, full, connected: connected() };
+      const access = { write, full, there: there() };
       const rows = queueFor(projects, creator.name, client, review, now, access);
       const items = rows.map((row) => {
         const p = projects.find((one) => one.id === row.projectId);
@@ -1183,7 +1184,7 @@ export function dispatch(
         ok: true,
         requestId,
         ...written(updated, requestId),
-        ...filed(updated, requestId, db.preferences().review, connected()),
+        ...filed(updated, requestId, db.preferences().review, there()),
         ...citedKeys(updated, workspace(updated).items.get(requestId)),
       };
     }
@@ -1258,7 +1259,7 @@ export function dispatch(
         ok: true,
         requestId,
         ...written(updated, requestId),
-        ...filed(updated, requestId, db.preferences().review, connected()),
+        ...filed(updated, requestId, db.preferences().review, there()),
       };
     }
     if (operation === "requirements") {
@@ -1382,7 +1383,7 @@ export function dispatch(
         agent: creator.name,
         client,
         full: !!grant.full,
-        connected: connected(),
+        there: there(),
         now: Date.now(),
       };
       const plan = planOn(p, item, items, standard);
@@ -1441,7 +1442,7 @@ export function dispatch(
       const sentBack = returned(p);
       const offset = operations.list.parse(payload).offset ?? 0;
       const { review: standard } = db.preferences();
-      const there = connected();
+      const present = there();
       const rows = [...items.values()].slice(offset, offset + 25).map((item) => ({
         kind: item.kind,
         id: item.id,
@@ -1453,7 +1454,7 @@ export function dispatch(
         dependencies: item.dependencies,
         ...readiness(p, item, items, numbers, sentBack),
         ...citedKeys(p, item),
-        ...inTriage(standingOf(p, item, items, standard, there)),
+        ...inTriage(standingOf(p, item, items, standard, present)),
         ...holding(item, client, last),
         ...timing(p, item),
       }));
@@ -1522,7 +1523,7 @@ export function dispatch(
         dealt.set(a.event, [...(dealt.get(a.event) ?? []), a]);
       const by = (e: FeedEvent) => dealt.get(e.event) ?? [];
       const standard = db.preferences().review;
-      const found = feedNow(p, standard, db.coordinator?.()).filter(
+      const found = feedNow(p, standard, db.there?.()).filter(
         (e) =>
           e.event > from &&
           (progress || e.kind !== "progress") &&
@@ -1892,7 +1893,7 @@ export function dispatch(
         undefined,
         full,
       );
-      const asker = { agent: creator.name, client, full, connected: connected() };
+      const asker = { agent: creator.name, client, full, there: there() };
       return {
         ok: true,
         requestId,

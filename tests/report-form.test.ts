@@ -15,6 +15,8 @@ import {
   reported,
   savedAs,
   smallerWords,
+  startShown,
+  startWith,
   takesFiles,
   titleOf,
   toFit,
@@ -28,6 +30,7 @@ import { nameOf, triageRows } from "../packages/core/triagePage";
 import { workspace } from "../packages/core/work";
 import { FormDesk } from "./fixtures/form-desk";
 import { png } from "./fixtures/pictures";
+import { another, thereWhen } from "./fixtures/requirements";
 
 /* The form where the owner reports a bug or adds an idea (H37, B64): what is made of the words,
    where it goes, and what is sent again under which ID. The desk answers by the rules every write
@@ -125,6 +128,54 @@ test("the first line is the title, and nothing the owner typed is lost (B64)", (
   });
 });
 
+test("a start replaces only an opening question that came with a start (PH-48)", () => {
+  const starts = [
+    { name: "Freeform", category: "General", question: "" },
+    { name: "Workshop", category: "Workshop", question: "Which wood?" },
+    { name: "Reuse · Shelf", category: "Home", question: "How much light?", template: "shelf" },
+  ] as const;
+  const [freeform, workshop, shelf] = starts;
+  const choose = (start: (typeof starts)[number], more: Partial<ReportText>) => {
+    const next = { ...text(more), ...startWith(start, text(more), starts) };
+    return [next.category, next.question, next.template, startShown(next, starts)];
+  };
+  // Nothing typed, only spaces, or what another start brought.
+  for (const question of [undefined, "", " \n", "Which wood?", " How much light? "])
+    expect(choose(workshop, question === undefined ? {} : { question })).toEqual([
+      "Workshop",
+      "Which wood?",
+      undefined,
+      1,
+    ]);
+  expect(choose(freeform, { category: "Workshop", question: "Which wood?" })).toEqual([
+    "General",
+    "",
+    undefined,
+    0,
+  ]);
+  // The owner's own words, also when they began as a start's.
+  for (const question of ["How heavy?", "Which wood is cheap?"]) {
+    expect(choose(workshop, { question })).toEqual(["Workshop", question, undefined, 1]);
+    expect(choose(shelf, { question })).toEqual(["Home", question, "shelf", 2]);
+    // The earlier idea is let go with the choice, and the words stay.
+    expect(choose(freeform, { category: "Home", template: "shelf", question })).toEqual([
+      "General",
+      question,
+      undefined,
+      0,
+    ]);
+  }
+  // With the box empty again no start is shown as chosen, so the same one can be.
+  for (const more of [{ category: "Workshop" }, { category: "Home", template: "shelf" }])
+    expect(startShown(text({ ...more, question: "" }), starts)).toBe(0);
+  // An earlier idea that had no question is still shown as chosen.
+  const bare = { name: "Reuse · Lamp", category: "Home", question: "", template: "lamp" };
+  expect(startShown(text({ category: "Home", template: "lamp" }), [...starts, bare])).toBe(3);
+  // A category of the owner's own belongs to no start, and never to an earlier idea they didn't choose.
+  expect(startShown(text({ category: "Garden", question: "How heavy?" }), starts)).toBe(0);
+  expect(startShown(text({ category: "Home", question: "How heavy?" }), starts)).toBe(0);
+});
+
 test("the parts of a bug stand under their headings, and what is left empty has none (B64)", () => {
   expect(reported("bug", text({ what: "The app closes" }))).toEqual({
     title: "The app closes",
@@ -154,14 +205,14 @@ test("the line under the box says what then happens, at every level and whoever 
     for (const coordinator of [true, false]) {
       const d = new FormDesk(at);
       if (level) d.act({ type: "level", level }, -100);
-      const places = { standard: undefined, coordinator };
+      const places = { standard: undefined, there: thereWhen(coordinator) };
       const said = goesTo(d.p, "bug", false, places);
       const id = d.act(bugAction({ title: "Hum", description: "" }), 1);
       const [row] = triageRows([d.p], places);
       expect(row).toMatchObject({ item: { id } });
       expect(said, `${level} ${coordinator}`).toBe(
         row?.kind === "entry" && row.waits === "coordinator"
-          ? "It waits for an agent that finds the work it belongs to."
+          ? "Your coordinator decides where it goes."
           : "You decide where it goes.",
       );
       says.add(said);
@@ -169,24 +220,22 @@ test("the line under the box says what then happens, at every level and whoever 
   expect(says.size).toBe(2);
   // Before Hub knows who is connected it says only what holds either way.
   const d = new FormDesk(at);
-  const unknown = { standard: undefined, coordinator: undefined };
+  const unknown = { standard: undefined, there: undefined };
   expect(goesTo(d.p, "bug", false, unknown)).toBe("It goes to the Inbox.");
   const owner = { ...unknown, standard: { level: "hands-on" as const } };
   expect(goesTo(d.p, "bug", false, owner)).toBe("You decide where it goes.");
   // The project's own level comes before the one for all projects.
   d.act({ type: "level", level: "hands-on" }, -100);
-  const elsewhere = { standard: { level: "delegated" as const }, coordinator: true };
+  const elsewhere = { standard: { level: "delegated" as const }, there: another };
   expect(goesTo(d.p, "bug", false, elsewhere)).toBe("You decide where it goes.");
 });
 
 test("a priority is planned at once and first in Up next, and an idea is parked (B64)", async () => {
   const bug = page();
   bug.d.issue("Quiet the supply");
-  const places = { standard: undefined, coordinator: true };
+  const places = { standard: undefined, there: another };
   bug.form.write({ what: "The lamp hums", first: true });
-  expect(goesTo(bug.d.p, "bug", true, places)).toBe(
-    "It's accepted at once and stands first in Up next.",
-  );
+  expect(goesTo(bug.d.p, "bug", true, places)).toBe("It goes to the top of Up next right away.");
   const first = await bug.save();
   if (!first) throw Error("Not saved");
   const next = focus(first.project, () => 0, at).nextUp.map((i) => i.title);
@@ -304,7 +353,7 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
     for (const title of ["Scale", "Label", "Case", "Box"]) d.issue(title, { dependencies: [id] });
   });
   await hangs("work on it has started", (d, id) => d.claim(id, 3));
-  await hangs("it's done by now", (d, id) => d.change(id, { stage: "Done" }, 3));
+  await hangs("it's done already", (d, id) => d.change(id, { stage: "Done" }, 3));
 
   // What was put away is nothing it would take along.
   const { d, add, undo } = reporter();

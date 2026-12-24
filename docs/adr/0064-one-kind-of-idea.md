@@ -1,6 +1,6 @@
 # 0064 · One kind of idea
 
-Accepted and built in B65. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H38, H17, I01, I02 and P01. The rules as they hold are in [SECURITY](../../SECURITY.md), under Ideas.
+Accepted and built in B65. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H38, H17, I01, I02 and P01. [ADR 0066](0066-five-pages.md) amends it: another agent sorts an agent's idea before the owner sees it. The rules as they hold are in [SECURITY](../../SECURITY.md), under Ideas.
 
 **Problem.** Ideas lived in two places that knew nothing of each other. A **free idea** belongs to no project and is a conversation in the planning journal. An **idea in a project** is an item. A free idea had one way out, a new project, and could never be put away. In a project, the Later lane meant both "maybe one day" and "planned, but not now". And an agent with full access could make a project of an idea, with work in it that the history has as the owner's.
 
@@ -17,9 +17,9 @@ Accepted and built in B65. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H
 - **The owner can make an idea of planned work nobody has started.** It is the way back for an idea that the sorting took for a plan. It was never a report, so it doesn't go to triage.
 - **A plan for a part ends with the work it is in.** Once the owner has parked or put away the work above, a yes to that plan would start nothing.
 - **What Hub sorted goes back to Later** when the owner accepts it, and anything else to Next, since nobody parked these. A lane the owner chose since then stands, and one that an agent chose doesn't.
-- **An idea made of planned work goes back to being that idea** when the owner dropped it and puts it back. It never goes to triage, and Hub's own answer stands again where Hub had sorted it.
+- **An idea the owner had kept goes back to being that idea** when they take back what they made of it: an epic, an issue, a requirement, or something merged or dropped (B132). It gets its lane and its place back in one write, and never goes to triage, where an agent could decide on it. The same goes for an idea made of planned work, and Hub's own answer stands again where Hub had sorted it.
 - **The sorting isn't news.** With fifty ideas every agent would get fifty lines about nothing. So the feed and the changes an agent reads leave them out, and a project nobody has touched for a month is still in Revisit.
-- **The extras of free ideas stay:** kinds of message, comparison, opening questions, templates and the preview of a new project. I01 and I02 ask for them. The list stays a window with its two tabs, Ideas and Workflows.
+- **The extras of free ideas stay:** kinds of message, comparison, opening questions, templates and the preview of a new project. I01 and I02 ask for them. Since B132 the ideas are in the big picture on Issues and open in the issue panel, and Workflows has the window alone.
 
 **How Hub tells an idea from a plan**
 

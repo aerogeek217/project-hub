@@ -9,7 +9,7 @@ As of 23 December 2026, for whoever takes over the work of [ADR 0044](adr/0044-o
 - **B69,** this repository's own open work in Hub ([plan](b69-plan-2026-12-23.md)), was tried on the owner's computer. Its first fix, PH-48, is on `dev/ph-48-opening-question` and waits for the owner's own check. Whether daily work moves into Hub is their decision.
 - **B89 to B92 and B100 to B112** (the hosted Hub, [plan](b100-plan-2026-12-22.md)) are proposed. See BACKLOG.
 - **B113 to B124,** the optional runner ([ADR 0065](adr/0065-optional-runner.md)), were merged in PR #50. The trial, B124, is left.
-- **Next free numbers:** ADR 0067, backlog row B137, requirement W25.
+- **Next free numbers:** ADR 0068, backlog row B138, requirement W25.
 
 Build one row at a time. Most of them change the same rules for writing and the same check pane. Planning is read-only and can go on beside it.
 

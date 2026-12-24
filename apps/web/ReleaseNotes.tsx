@@ -124,7 +124,7 @@ export function ReleaseNotes({ project }: { project: Project }) {
             checked={technical}
             onChange={(e) => set({ technical: e.target.checked })}
           />
-          Also technical requirements ({notes.technical})
+          Also the technical requirements ({notes.technical})
         </label>
       )}
       <p role="status" id={`${id}-range`}>

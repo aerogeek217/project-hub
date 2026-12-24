@@ -20,6 +20,7 @@ dialog.levels-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
 .levels-choices label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:9px;align-items:start;width:auto;padding:0;border:0;background:none;font-size:13.5px;font-weight:400;color:#22332f;cursor:pointer}
 .levels-choices input{width:auto;margin:4px 0 0;padding:0;border:0;accent-color:#155747}
 .levels-choices b{display:block;font-weight:650;color:#17221f}
+.levels-choices b small{margin-left:4px;font-size:12px;font-weight:400;color:#52625d}
 .levels-body details{margin:0;min-width:0}
 .levels-body .levels-area{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,200px);gap:4px 14px;align-items:center;width:auto;margin-top:8px;padding:0;border:0;background:none;font-size:13.5px;font-weight:500;color:#22332f}
 .levels-area bdi{min-width:0;overflow-wrap:anywhere}

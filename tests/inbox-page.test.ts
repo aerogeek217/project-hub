@@ -8,7 +8,6 @@ import { leftWaiting } from "../packages/core/coordinatorPage";
 import type { SessionRow } from "../packages/core/harness";
 import {
   after,
-  coordinatorSorts,
   groupWords,
   type InboxFilter,
   type InboxInput,
@@ -18,13 +17,14 @@ import {
   inboxRows,
   inboxView,
   inboxWords,
+  unsorted,
 } from "../packages/core/inboxPage";
 import { amount, needsByProject, needsYou } from "../packages/core/now";
 import { lineChanges, planChanges } from "../packages/core/planChanges";
 import { planAsk, planChoice } from "../packages/core/plans";
 import { requests } from "../packages/core/requests";
 import { triageRows } from "../packages/core/triagePage";
-import { asBuilder, bench, issue } from "./fixtures/requirements";
+import { asBuilder, bench, issue, thereWhen } from "./fixtures/requirements";
 import { TriageDesk } from "./fixtures/triage-desk";
 
 /* The core of the Inbox (B126, W22) and of what a plan changes. Synthetic projects in memory only. */
@@ -89,13 +89,12 @@ const talk = (projectId: string, minutes: number): DiscussionsWaiting[number] =>
 function read(d: TriageDesk, more: Partial<InboxInput> = {}): InboxInput {
   const projects = more.projects ?? d.projects();
   const standard = d.judged.standard;
-  const places = { standard, coordinator: d.connected };
   return {
     projects,
     now: ms(0),
     standard,
-    triage: triageRows(projects, places),
-    left: leftWaiting(projects, { ...places, now: ms(0) }),
+    triage: triageRows(projects, { standard, there: thereWhen(d.connected) }),
+    left: leftWaiting(projects, { standard, coordinator: d.connected, now: ms(0) }),
     ...more,
   };
 }
@@ -134,6 +133,7 @@ function everything() {
   d.claim(jack, -54);
   d.ask(jack, "Mono or stereo?", -53, true);
   // Radio is Hands-on.
+  // The owner checks everything in Radio, and still only sees there what an agent passed on (B129).
   const plan = other.act(
     {
       type: "ask",
@@ -149,7 +149,9 @@ function everything() {
   other.claim(glass, -48);
   other.act({ type: "handoff", id: glass, worker: alex, note: "Needs a card" }, -47, "Builder");
   d.bug("Loud hum", "", { in: other, minutes: -45 });
-  d.idea("Tape echo", "", { in: other, minutes: -44 });
+  const echo = d.idea("Tape echo", "", { in: other, minutes: -44 });
+  const why = "Two people asked for it";
+  other.act({ type: "triage", id: echo, leave: true, note: why }, -42, "Coordinator");
   other.propose({ title: "Play in the rain" }, "It gets wet", undefined, -43);
   other.p = { ...other.p, status: "Paused", revisitDate: "2026-12-20" } as Project;
   const input = read(d, {
@@ -168,23 +170,23 @@ test("every kind has a row with its word, what it opens, where it is and who ask
   const { d, rows, input } = everything();
   const table = rows.map((r) => [r.opens.pane, r.word, r.title, r.key, r.project, r.who, !!r.look]);
   expect(table).toEqual([
-    ["approve", "Approve", "Run the tests", undefined, "Synth", "Builder", false],
+    ["approve", "Allow", "Run the tests", undefined, "Synth", "Builder", false],
     ["session", "Session", "asking", "SY-6", "Synth", "Claude Code", false],
-    ["plan", "Review", "Plan for Swap the tuner", "RA-1", "Radio", "Builder", false],
+    ["plan", "Check", "Plan for Swap the tuner", "RA-1", "Radio", "Builder", false],
     ["decide", "Decide", "Mono or stereo?", "SY-7", "Synth", "Builder", false],
     ["decide", "Decide", "Metal or plastic?", "SY-6", "Synth", "Builder", false],
     ["discuss", "Message", "Which case fits?", undefined, "Synth", "Planner", false],
-    ["verify", "Review", "Quiet when idle", "SY-R1", "Synth", "Builder", false],
-    ["verify", "Review", "Trim the oscillator", "SY-3", "Synth", "Builder", false],
-    ["review", "Review", "Check the dial", "RA-2", "Radio", null, false],
+    ["verify", "Check", "Quiet when idle", "SY-R1", "Synth", "Builder", false],
+    ["verify", "Check", "Trim the oscillator", "SY-3", "Synth", "Builder", false],
+    ["review", "Check", "Check the dial", "RA-2", "Radio", null, false],
     ["proposal", "Decide", "New requirement: Play in the rain", "RA-R1", "Radio", "Builder", false],
-    ["entry", "New", "Loud hum", "RA-4", "Radio", "Builder", false],
     ["entry", "New", "Idea: Tape echo", "RA-5", "Radio", "Builder", false],
     ["handoff", "Handoff", "Order the glass", "RA-3", "Radio", "Builder", false],
-    ["note", "New", "Note: solder.md", undefined, "Synth", "Author unverified", false],
-    ["revisit", "Decide", "Revisit Radio", undefined, "Radio", null, false],
-    ["agents", "Review", "Warm up in the box", "SY-4", "Synth", "Builder", true],
-    ["spot", "Review", "Label the jack", "SY-1", "Synth", "Coordinator", true],
+    ["note", "New", "Note: solder.md", undefined, "Synth", "unknown sender", false],
+    ["revisit", "Decide", "Look at Radio again", undefined, "Radio", null, false],
+    ["agents", "Check", "Warm up in the box", "SY-4", "Synth", "Builder", true],
+    ["spot", "Check", "Label the jack", "SY-1", "Synth", "Coordinator", true],
+    ["entry", "New", "Loud hum", "RA-4", "Radio", "Builder", true],
     ["entry", "New", "Idea: Second voice", "SY-5", "Synth", "Builder", true],
   ]);
   // Only a project with many entries has a row for them all, so it is the one kind missing here.
@@ -197,12 +199,16 @@ test("every kind has a row with its word, what it opens, where it is and who ask
   // A check of a requirement has that one's key, so it names no item for it.
   expect(named(rows, "Quiet when idle")).not.toHaveProperty("itemId");
   expect(named(rows, "Trim the oscillator").itemId).toBeDefined();
-  expect(named(rows, "Revisit Radio").since).toBe(new Date(2026, 11, 20).getTime());
+  expect(named(rows, "Look at Radio again").since).toBe(new Date(2026, 11, 20).getTime());
   expect(named(rows, "Run the tests")).toMatchObject({ since: ms(-3), expires: ms(7) });
   expect(rows.filter((r) => r.expires).map((r) => r.opens.pane)).toEqual(["approve"]);
   // The pane gets what it shows, without looking for it.
   const { opens } = named(rows, "Loud hum");
   expect(opens.pane === "entry" && opens.row.item.title).toBe("Loud hum");
+  // What an agent passed on says who did and why, and nothing else does (B129).
+  expect(rows.filter((r) => r.passed).map((r) => [r.title, r.passed])).toEqual([
+    ["Idea: Tape echo", { by: "Coordinator", why: "Two people asked for it" }],
+  ]);
   expect(d.projects()).toEqual(input.projects);
 });
 
@@ -215,12 +221,13 @@ test("what counts is what Needs you counts today, under the same IDs", () => {
     expect(inboxCount(inboxRows(some))).toBe(ids.length);
   };
   same(input);
-  expect(inboxCount(rows)).toBe(15);
+  expect(inboxCount(rows)).toBe(14);
   // With no coordinator, or before Hub knows of one, what agents report is the owner's to answer.
-  for (const coordinator of [false, undefined]) {
-    const triage = triageRows(d.projects(), { standard: undefined, coordinator });
+  // What they suggest is not (B129).
+  for (const there of [[], undefined]) {
+    const triage = triageRows(d.projects(), { standard: undefined, there });
     same({ ...input, triage });
-    expect(inboxCount(inboxRows({ ...input, triage }))).toBe(16);
+    expect(inboxCount(inboxRows({ ...input, triage }))).toBe(15);
   }
   // Nothing is worked out twice where the screen has it, and all of it where it hasn't.
   same({ projects: d.projects(), now: ms(0) });
@@ -233,7 +240,7 @@ test("one row stands for many reports of a project, and none of them is out of r
     d.bug(title, "", { minutes: -40 + i });
   const [group, ...rest] = rowsOf(d);
   expect(rest).toEqual([]);
-  expect(group).toMatchObject({ title: "4 reports to look at", word: "New", who: null });
+  expect(group).toMatchObject({ title: "4 bugs to look at", word: "New", who: null });
   expect(group?.since).toBe(ms(-40));
   expect(group?.opens.pane === "group" && group.opens.row.entries.map((e) => e.title)).toEqual([
     "Hum",
@@ -257,7 +264,7 @@ test("an answer takes one off every count, also where several share a row (W22)"
         inboxCount(rows),
         view.count,
         view.groups.reduce((n, g) => n + g.count, 0),
-        inboxView(rows, { kind: "Approve" }).outside.kind,
+        inboxView(rows, { kind: "Allow" }).outside.kind,
         inboxView(rows, { projects: ["another"] }).outside.projects,
         amount(needs),
         needsByProject(needs).get(d.p.id) ?? 0,
@@ -382,9 +389,14 @@ test("an old review, a handoff and a report stop an agent only by the work that 
     -5,
   );
   expect(stops()).toEqual([true, true, true, true]);
+  // It comes among those that stop an agent once it is the owner's to answer (B129).
+  const first = () => inboxView(rowsOf(d)).groups[0]?.rows.map((r) => r.title);
+  expect(first()).not.toContain("Idea: Tape echo");
+  d.decide(echo, { leave: true, note: "Two people asked for it" });
+  expect(first()).toContain("Idea: Tape echo");
   // So does one that is gathered with others.
   for (const title of ["Hiss", "Pop"]) d.bug(title);
-  expect(named(rowsOf(d), "4 reports and ideas to look at").stops).toBe(true);
+  expect(named(rowsOf(d), "4 bugs and ideas to look at").stops).toBe(true);
 });
 
 test("what agents have is only worth a look, with why nobody came for it (B63)", () => {
@@ -412,13 +424,16 @@ test("what agents have is only worth a look, with why nobody came for it (B63)",
 test("whom an entry waits for is asked in one place, and every entry has a row (W23)", () => {
   const { d, input, rows } = everything();
   const triage = input.triage ?? [];
-  const sorted = triage.filter(coordinatorSorts).map((r) => r.title);
-  expect(sorted).toEqual(["Second voice"]);
+  const sorted = triage.filter(unsorted).map((r) => r.title);
+  // At every level what an agent files is sorted first, until one passes it on (B129).
+  expect(sorted).toEqual(["Loud hum", "Second voice"]);
   const looked = rows.filter((r) => r.look && r.opens.pane === "entry");
-  expect(titles(looked)).toEqual(["Idea: Second voice"]);
+  expect(titles(looked)).toEqual(["Loud hum", "Idea: Second voice"]);
+  expect(looked.every((r) => r.unsorted)).toBe(true);
+  expect(rows.filter((r) => r.unsorted)).toHaveLength(2);
   for (const one of triage) expect(rows.some((r) => r.id === one.id)).toBe(true);
   // Once a coordinator leaves it to the owner, it is theirs.
-  const idea = looked[0]?.itemId ?? "";
+  const idea = looked[1]?.itemId ?? "";
   // Until then planned work that waits for it waits for the coordinator.
   work(d, "After it", { lane: "Now", dependencies: [idea] });
   expect(named(rowsOf(d), "Idea: Second voice")).toMatchObject({ look: true, stops: true });
@@ -484,22 +499,25 @@ test("what stops an agent comes first, the oldest first, and an approval before 
     made("soon", 80, { stops: true, expires: 100 }),
     made("sooner", 85, { stops: true, expires: 95 }),
     made("glance", 1, { look: true }),
+    made("raw", 2, { look: true, unsorted: true }),
     made("unknown", null),
   ];
   expect(shown(rows)).toEqual([
     ["stops", "sooner", "soon", "early", "blocked"],
     ["waits", "old", "new", "unknown"],
     ["look", "glance"],
+    ["unsorted", "raw"],
   ]);
   expect(shown(rows, { order: "newest" })).toEqual([
     ["all", "new", "sooner", "soon", "blocked", "old", "early", "unknown"],
     ["look", "glance"],
+    ["unsorted", "raw"],
   ]);
   const view = inboxView(rows);
   expect(view.count).toBe(7);
-  expect(view.groups.map((g) => g.count)).toEqual([4, 3, 1]);
+  expect(view.groups.map((g) => g.count)).toEqual([4, 3, 1, 1]);
   expect(view.outside).toEqual({ projects: 0, kind: 0 });
-  expect(Object.keys(groupWords)).toEqual(["stops", "waits", "all", "look"]);
+  expect(Object.keys(groupWords)).toEqual(["stops", "waits", "all", "look", "unsorted"]);
   // The rows as they came stay as they are.
   expect(rows[0]?.id).toBe("new");
 });
@@ -515,9 +533,9 @@ test("rows of the same time keep their order, however they come in", () => {
 test("a choice of projects and a kind say how much they leave out", () => {
   const rows = [
     made("a1", 1),
-    made("a2", 2, { word: "Review" }),
+    made("a2", 2, { word: "Check" }),
     made("b1", 3, { projectId: "b" }),
-    made("c1", 4, { projectId: "c", word: "Review" }),
+    made("c1", 4, { projectId: "c", word: "Check" }),
     made("none", 5, { projectId: null }),
     made("a3", 6, { look: true }),
     made("c2", 7, { projectId: "c", look: true }),
@@ -532,8 +550,8 @@ test("a choice of projects and a kind say how much they leave out", () => {
   expect(view({ projects: [] })).toEqual(view({}));
   expect(view({ projects: ["a"] })).toEqual([["a1", "a2", "a3"], 2, 3, 0]);
   expect(view({ projects: ["a", "c"] })).toEqual([["a1", "a2", "c1", "a3", "c2"], 3, 2, 0]);
-  expect(view({ kind: "Review" })).toEqual([["a2", "c1"], 2, 0, 3]);
-  expect(view({ projects: ["a"], kind: "Review" })).toEqual([["a2"], 1, 3, 1]);
+  expect(view({ kind: "Check" })).toEqual([["a2", "c1"], 2, 0, 3]);
+  expect(view({ projects: ["a"], kind: "Check" })).toEqual([["a2"], 1, 3, 1]);
   expect(view({ projects: ["gone"] })).toEqual([[], 0, 5, 0]);
   expect(inboxView([])).toEqual({ groups: [], count: 0, outside: { projects: 0, kind: 0 } });
 });
@@ -584,7 +602,7 @@ test("a row that an agent's write gave another ID is still the next one", () => 
   expect(after(was, top)?.title).toBe("Hum");
   // A fourth report gathers them in one row.
   d.bug("Pop", "", { minutes: -1 });
-  expect(after(was, top, inboxView(rowsOf(d)))?.title).toBe("4 reports to look at");
+  expect(after(was, top, inboxView(rowsOf(d)))?.title).toBe("4 bugs to look at");
 
   // An earlier piece of the same requirement joins the check that was to come next.
   const e = new TriageDesk(at);
@@ -711,7 +729,7 @@ test("the same plan for other work says what is different about the work (W22)",
   expect(seen(again)).toEqual({
     changes: 0,
     around: [
-      "PS-1 reads differently since your last answer.",
+      "The text of PS-1 has changed since your last answer.",
       "New under it since your last answer: PS-2 “Cut the board”.",
     ],
   });

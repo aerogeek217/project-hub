@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { Project } from "../../packages/contracts";
 import { release as hubRelease, type tools, toolsLevel } from "../../packages/contracts/clients";
+import { modelMost } from "../../packages/contracts/crew";
 import type { RunReport } from "../../packages/contracts/runs";
 import { workspace } from "../../packages/core/work";
 import { callOwner } from "../../packages/platform/channel";
@@ -140,6 +141,10 @@ const feedReply = z.object({
   discussions: count,
   alerts: z.object({ kind: z.string().optional() }).array().default([]),
 });
+/** What of a row in the queue says whether whoever asks could sort it. */
+const toSort = z.object({
+  triage: z.object({ decides: z.string(), own: z.boolean() }).partial().nullish().catch(undefined),
+});
 const history = z.object({
   revision: z.number(),
   history: z.object({ revision: z.number(), id: z.string().optional() }).array(),
@@ -162,6 +167,8 @@ export type Written = {
 const bare: ReadonlySet<Operation> = new Set(["project", "run", "desktop"]);
 /** Everything the runner says to Hub and asks of it, in its own words. */
 export function talk(hub: Hub) {
+  /** Runs whose model this Hub wouldn't take, since it is from before tools level 24 (B130). */
+  const noModel = new Set<string>();
   /** Asks once. Gives nothing when no answer came, or one that may stand for that. */
   async function once(who: Who, operation: Operation, payload: Record<string, unknown>) {
     let reply: unknown;
@@ -279,17 +286,37 @@ export function talk(hub: Hub) {
           }),
         false,
       ),
-    /** Tells Hub how a run stands. Gives whether agents are paused, or nothing if it wasn't taken. */
-    async report(who: Who, report: RunReport): Promise<{ paused: boolean } | undefined> {
-      const reply = await send(who, "run", report);
+    /**
+     * Tells Hub how a run stands, and which model its settings name. Gives whether agents are
+     * paused, or nothing if it wasn't taken. An older Hub refuses a report with a model in it, and
+     * then hears it without.
+     */
+    async report(
+      who: Who,
+      report: RunReport,
+      model?: string,
+    ): Promise<{ paused: boolean } | undefined> {
+      const named = model && !noModel.has(report.run) ? { model: model.slice(0, modelMost) } : {};
+      let reply = await send(who, "run", { ...report, ...named });
+      if (!reply.ok && reply.reason === "invalid" && named.model) {
+        noModel.add(report.run);
+        reply = await send(who, "run", report);
+      }
       return reply.ok ? { paused: reply.paused === true } : undefined;
     },
-    /** Whether something in a project waits for the coordinator, and the project's revision. */
+    /**
+     * Whether something in a project waits for the coordinator, and the project's revision: what
+     * waits for it by name, and what it could sort of what others reported or suggested (B129).
+     */
     async waiting(who: Who, projectId: string) {
       const f = await read(feedReply, who, "feed", { projectId, waiting: true, mine: true });
       // That work can start is the runner's own business, and no reason for a coordinator.
       const alerts = f.alerts.filter((a) => a.kind !== "ready").length;
-      return { revision: f.revision, waits: f.events + f.discussions + alerts > 0 };
+      if (f.events + f.discussions + alerts > 0) return { revision: f.revision, waits: true };
+      const rows = z.object({ items: toSort.array() });
+      const { items } = await read(rows, who, "queue", { projectId });
+      const sorts = items.some(({ triage: t }) => t?.decides === "coordinator" && !t.own);
+      return { revision: f.revision, waits: sorts };
     },
     /** What was changed in a project after a revision, by item, and the revision now. */
     async changed(who: Who, projectId: string, since: number) {

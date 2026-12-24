@@ -1,92 +1,535 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { Pause, Play } from "lucide-react";
+import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { Item } from "../../packages/contracts/work";
-import {
-  type LandedRow,
-  landed,
-  landedShown,
-  type MovingRow,
-  stateWords,
-} from "../../packages/core/now";
-import { servedBy } from "../../packages/core/project";
-import { checkedWords, uncheckedWords } from "../../packages/core/requests";
-import { requirementKey } from "../../packages/core/requirements";
-import { rollupWords } from "../../packages/core/rollup";
+import { type AgentWork, workerName } from "../../packages/core/agentsPage";
+import type { AgentsFrom } from "../../packages/core/agentsStill";
+import { canTake, type Ready, readyToDispatch } from "../../packages/core/control";
+import { claimed } from "../../packages/core/issuePanel";
+import { itemKeys } from "../../packages/core/keys";
+import { agentName, uncheckedWords } from "../../packages/core/requests";
+import { sessionBoard } from "../../packages/core/sessionBoard";
 import { type DecidedRow, triageId } from "../../packages/core/triagePage";
+import { workspace } from "../../packages/core/work";
+import { Beside, key, type PaneProps, Part, Rows, WorkLink, workNotes } from "./AgentPane";
 import { useAnswerDesk } from "./Answers";
+import { useKept } from "./DiscussionForm";
+import { Fold, FoldsOf } from "./Fold";
+import { setPaused } from "./pause";
 import { useHere, useSendAny } from "./Requirements";
-import { Parts } from "./Said";
+import { Runs, runWords } from "./Runs";
+import { Parts, Said } from "./Said";
+import { useSession } from "./Session";
+import { atClock, clock, dayOf, ExtendForm, FinishForm } from "./SessionBoard";
+import { Config } from "./Settings";
 import { touchedLabel } from "./Table";
-import { AfterLine, DecidedFold, takeBack, unsaved } from "./Triage";
-import { agoFrom } from "./time";
+import { ProjectDot } from "./TopBar";
+import { DecidedFold, takeBack, unsaved } from "./Triage";
 
-/**
- * The first view of Agents: what is moving, what landed and what agents decided, across the
- * chosen projects (B58, B64). It moved here from the first screen and waits for B131.
- */
-export type OverviewProps = {
-  projects: Project[];
-  moves: MovingRow[];
-  /** The clock the pages share. */
-  now: number;
-  update: (p: Project) => void;
-  open: (p: Project, item: string) => void;
-  openRequirement: (p: Project, requirement: string) => void;
-  openRequest: (p: Project, request: string) => void;
+/** Where each line that opens in place keeps whether it is open. */
+export const foldKeys = {
+  decided: "agents:decided",
+  closed: "fold:agents:Closed without your check",
+  runs: "fold:agents:Agent runs",
 };
-export function AgentsOverview({
-  projects,
-  moves,
-  now,
-  update,
-  open,
-  openRequirement,
-  openRequest,
-}: OverviewProps) {
-  // All of it: the panel shows the first few, and the rest on request.
-  const done = useMemo(() => landed(projects, now, Number.POSITIVE_INFINITY), [projects, now]);
+type Giving = { giving: boolean; give: (on: boolean) => void };
+/**
+ * All agents at a glance (B131, H27): the open work session, what comes next and what they
+ * finished today. What is only looked up now and then is a line that opens in place. It is drawn
+ * from `from`, which stays as it was while the owner reads. What they write goes by `projects`.
+ */
+export function Overview({ from, ...live }: PaneProps & Giving & { from: AgentsFrom }) {
+  const { access, say, open, openRequest, openSettings } = live;
+  const { now } = from;
+  const chosen = from.chosen as Project[];
+  const props = { ...live, chosen, now };
+  const rows = from.view.groups.flatMap((group) => group.rows);
+  const { next, finished, closed, runs, sessions, ready } = from.about();
+  const { going, silent, ended } = runs;
+  const picked = closed.filter((row) => row.spot).length;
+  const index = useMemo(() => {
+    const at = new Map<string, { project: Project; key?: string }>();
+    for (const project of chosen)
+      for (const [id, key] of itemKeys(project)) at.set(id, { project, key });
+    return at;
+  }, [chosen]);
   return (
     <>
-      <Moving rows={moves} now={now} open={open} />
-      <Landed
-        rows={done.rows}
-        now={now}
-        open={open}
-        openRequirement={openRequirement}
-        openRequest={openRequest}
-      />
-      <Decided projects={projects} now={now} update={update} open={open} />
+      <header className="agents-head">
+        <div>
+          <h2 tabIndex={-1}>Overview</h2>
+          {!access && (
+            <p>The agent here is a sample. Your own agents connect to the desktop app.</p>
+          )}
+          {access?.state.paused && (
+            <p>
+              Agents are paused. They can read, but they can't change anything until you resume
+              them.
+            </p>
+          )}
+        </div>
+        {access && (access.state.grants.length > 0 || rows.length > 0 || access.state.paused) && (
+          <div className="actions">
+            <PauseAll {...access} say={say} />
+          </div>
+        )}
+      </header>
+      {chosen
+        .filter((project) => sessions.includes(project.id))
+        .map((project) => (
+          <OpenSession key={project.id} project={project} {...props} />
+        ))}
+      <div className="agents-two">
+        <ComesNext {...props} rows={next} none={!rows.length} ready={ready} />
+        {finished.length > 0 && (
+          <Part title="Finished today">
+            <Work name="finished" rows={finished} open={open} />
+          </Part>
+        )}
+      </div>
+      <FoldsOf.Provider value="agents">
+        <div className="folds agents-folds">
+          <Decided {...props} />
+          {closed.length > 0 && (
+            <Fold
+              name="Closed without your check"
+              note={`${closed.length}${picked ? `, ${picked} worth a look` : ""}`}
+            >
+              <Rows name="closed" rows={closed}>
+                {(row) =>
+                  row.item && (
+                    <li key={row.item.id} className="agents-sorted">
+                      <WorkLink
+                        work={{
+                          project: row.project,
+                          item: row.item,
+                          ...(row.key ? { key: row.key } : {}),
+                        }}
+                        at="agents-closed"
+                        // One that is picked has its check in the Inbox (B63).
+                        open={(p, item) => (row.spot ? openRequest(p, row.spot) : open(p, item))}
+                      />
+                      <p>
+                        <Parts
+                          parts={[
+                            touchedLabel(row.at, new Date(now)),
+                            chosen.length > 1 && row.project.title,
+                            row.spot && "worth a look",
+                          ]}
+                        />
+                        .{" "}
+                        <Said
+                          text={uncheckedWords(agentName(row.unchecked ?? row.by), row.doneBy)}
+                        />
+                      </p>
+                    </li>
+                  )
+                }
+              </Rows>
+            </Fold>
+          )}
+          {going.length + silent.length + ended.length > 0 && (
+            <Fold name="Agent runs" note={runWords(runs, now)}>
+              <Runs {...{ runs, index, now }} open={(p, item) => item && open(p, item)} />
+            </Fold>
+          )}
+        </div>
+      </FoldsOf.Provider>
+      {access && (
+        <nav className="agents-settings" aria-label="Settings for agents">
+          {(
+            [
+              ["access", "Agent access"],
+              ["sessions", "Claude Code and Codex sessions"],
+              ["sources", "Where sessions come from"],
+            ] as const
+          ).map(([view, words]) => (
+            <button
+              key={view}
+              type="button"
+              className="text-link"
+              data-nav={`agents-settings:${view}`}
+              onClick={() => openSettings(view)}
+            >
+              {words}
+            </button>
+          ))}
+        </nav>
+      )}
     </>
   );
 }
 
-/** Agents in the demo, which has none of its own: the work its sample agent holds. */
-export function AgentsDemo({ crumbs, ...rest }: OverviewProps & { crumbs: ReactNode }) {
+/** Work with the agent that has it. */
+function Work({
+  name,
+  rows,
+  open,
+}: {
+  name: string;
+  rows: readonly AgentWork[];
+  open: PaneProps["open"];
+}) {
   return (
-    <section className="page overview" aria-label="Agents">
-      <div className="overview-head">
-        {crumbs}
-        <p>The agent here is a sample. Your own agents connect to the desktop app.</p>
+    <Rows name={name} rows={rows}>
+      {(work) => (
+        <li key={work.item.id}>
+          <WorkLink work={work} at={`agents-${name}`} open={open} />
+          <Beside parts={[work.agent, ...workNotes(work)]} />
+        </li>
+      )}
+    </Rows>
+  );
+}
+
+/** Stops every write of every agent until the owner lets them go on (ADR 0033). */
+function PauseAll({
+  state,
+  update,
+  say,
+}: NonNullable<PaneProps["access"]> & Pick<PaneProps, "say">) {
+  const [busy, setBusy] = useState(false);
+  const paused = !!state.paused;
+  async function toggle() {
+    setBusy(true);
+    const ok = await setPaused(!paused, update).catch(() => false);
+    setBusy(false);
+    if (!ok) say(`Hub couldn't ${paused ? "resume" : "pause"} your agents. Try again.`);
+    else if (paused) say("Your agents can go on.");
+    else say("Your agents are paused.");
+  }
+  return (
+    <button
+      type="button"
+      className="soft"
+      aria-pressed={paused}
+      disabled={busy}
+      onClick={() => void toggle()}
+    >
+      {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}
+      {paused ? "Resume agents" : "Pause all agents"}
+    </button>
+  );
+}
+
+/** The work session that is open in a project, with how far it is and what the owner can change (PH-5). */
+function OpenSession({
+  project,
+  projects,
+  now: tick,
+  update,
+  say,
+}: PaneProps & { project: Project }) {
+  const { review } = useContext(Config);
+  const panel = useRef<HTMLElement>(null);
+  const id = useId();
+  // The page's clock, or the moment the session was changed once that is later.
+  const [changed, setChanged] = useState(0);
+  const now = Math.max(tick, changed);
+  const board = useMemo(() => sessionBoard(project, new Date(now), review), [project, now, review]);
+  const { form, busy, control, close, change } = useSession({
+    project: projects.find((p) => p.id === project.id) ?? project,
+    update: (p) => {
+      update(p);
+      setChanged(Date.now());
+    },
+    panel,
+    open: board?.session.id,
+    say,
+  });
+  if (!board) return null;
+  const { session, phase, rows, counts } = board;
+  const zone = session.timeZone;
+  const time = (at: string) => clock(at, zone, dayOf(now, zone));
+  const at = (instant: string) => atClock(instant, zone, dayOf(now, zone));
+  const button = (which: Parameters<typeof control>[0], words: string) => (
+    <button
+      type="button"
+      className="soft"
+      data-control={which}
+      aria-expanded={which === "extend" || which === "finish" ? form === which : undefined}
+      disabled={busy}
+      onClick={() => void control(which)}
+    >
+      {words}
+      <span className="sr-only"> the work session</span>
+    </button>
+  );
+  return (
+    <section ref={panel} className="agents-session" aria-labelledby={id}>
+      <div className="agents-session-line">
+        <div>
+          <p id={id} data-session tabIndex={-1}>
+            <b>
+              Work session until {time(session.end)}
+              {phase === "paused" && ", paused"}.
+            </b>{" "}
+            {projects.length > 1 && (
+              <>
+                <bdi>{project.title}</bdi>:{" "}
+              </>
+            )}
+            {rows.length
+              ? `${counts.done} of ${rows.length} ${rows.length === 1 ? "issue" : "issues"} done`
+              : `${projects.length > 1 ? "no" : "No"} issues in it yet`}
+          </p>
+          {rows.length > 0 && (
+            <div className="agents-bar" aria-hidden="true">
+              <span style={{ width: `${(100 * counts.done) / rows.length}%` }} />
+            </div>
+          )}
+        </div>
+        <div className="actions">
+          {button("extend", "Extend")}
+          {phase === "paused" ? button("resume", "Resume") : button("pause", "Pause")}
+          {button("finish", "Finish")}
+        </div>
       </div>
-      <AgentsOverview {...rest} />
+      {form === "extend" && (
+        <ExtendForm
+          session={session}
+          now={now}
+          time={time}
+          at={at}
+          cancel={close}
+          change={change}
+        />
+      )}
+      {form === "finish" && (
+        <FinishForm
+          {...{ project, board, now, time, at, change }}
+          keyOf={(one) => itemKeys(project).get(one) ?? "an issue that's gone"}
+          cancel={close}
+        />
+      )}
     </section>
   );
 }
 
-/** What agents decided on reports and ideas this week, with the way to take each back (B64). */
-function Decided({
+/** What agents take up next, and the way to give one more. */
+function ComesNext({
+  rows,
+  none,
+  ready,
+  giving,
+  give,
+  ...props
+}: PaneProps &
+  Giving & {
+    rows: readonly AgentWork[];
+    /** Nobody is in the list. */
+    none: boolean;
+    ready: () => Ready[];
+  }) {
+  const { access, open, openSettings } = props;
+  const connected = !access || access.state.grants.length > 0;
+  const free = access ? ready() : [];
+  let why: ReactNode = "Nothing yet. Agents take the first issue in Up next that's ready.";
+  if (none && !connected)
+    why = (
+      <>
+        No agent is connected yet.{" "}
+        <button
+          type="button"
+          className="text-link"
+          data-nav="agents:connect"
+          onClick={() => openSettings("access")}
+        >
+          Connect one
+        </button>
+      </>
+    );
+  return (
+    <Part
+      title="Comes next"
+      beside={
+        (giving || (connected && free.length > 0)) && (
+          <button
+            type="button"
+            className="text-link"
+            aria-expanded={giving}
+            data-give
+            onClick={() => give(!giving)}
+          >
+            Give out work…
+          </button>
+        )
+      }
+    >
+      {giving && <GiveOut {...props} ready={free} />}
+      {rows.length > 0 ? (
+        <Work name="next" rows={rows} open={open} />
+      ) : (
+        <p className="agents-none">{why}</p>
+      )}
+    </Part>
+  );
+}
+
+const sameWork = (a: Ready) => (b: Ready) => a.item.id === b.item.id;
+/**
+ * What could start now, with the agent it goes to (ADR 0033). An agent takes it up by itself. Every
+ * row stays where it is for as long as this is open, and says so once it was given or taken: the
+ * owner's next press never lands on other work.
+ */
+function GiveOut({
+  access,
   projects,
-  now,
-  update,
+  chosen,
+  rank,
+  ready,
   open,
-}: Pick<OverviewProps, "projects" | "now" | "update" | "open">) {
+  openSettings,
+  work: { busy, give },
+}: PaneProps & { ready: Ready[] }) {
+  const [rows, keep] = useState(ready);
+  // What is ready since then goes below.
+  const more = ready.filter((row) => !rows.some(sameWork(row)));
+  if (more.length) keep([...rows, ...more]);
+  const [given, setGiven] = useState<ReadonlyMap<string, string>>(new Map());
+  const free = useMemo(() => readyToDispatch(projects, rank), [projects, rank]);
+  const box = useRef<HTMLDivElement>(null);
+  const grants = access?.state.grants ?? [];
+  const takers = grants.filter((g) => rows.some(({ project }) => canTake(g, project.id)));
+  const [picked, pick] = useState(takers[0]?.name ?? "");
+  const agent = takers.find((g) => g.name === picked);
+  // Once a row is given or taken its button is gone, and the focus goes to what the row says now.
+  const aimed = useRef<string>(undefined);
+  useEffect(() => {
+    if (!aimed.current || busy) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    box.current
+      ?.querySelector<HTMLElement>(`[data-given="${CSS.escape(aimed.current)}"]`)
+      ?.focus({ preventScroll: true });
+  });
+  if (!agent && !picked && !takers.length)
+    return (
+      <div className="agents-give">
+        <p>
+          None of your agents can take work. Give one the right to change issues first.{" "}
+          <button type="button" className="text-link" onClick={() => openSettings("access")}>
+            Agent access
+          </button>
+        </p>
+      </div>
+    );
+  // It can go while this is open. The next one isn't picked for the owner then.
+  const gone =
+    !agent && picked
+      ? `${agentName(picked)} ${grants.some((g) => g.name === picked) ? "can't take work any more" : "has no access any more"}.${takers.length ? " Pick another." : ""}`
+      : undefined;
+  const select = "agents-give-to";
+  async function giveTo({ project, item }: Ready) {
+    if (!agent) {
+      box.current?.querySelector("select")?.focus();
+      return;
+    }
+    const { name } = agent;
+    if (await give(project, item, name)) setGiven((had) => new Map(had).set(item.id, name));
+  }
+  return (
+    <div className="agents-give" ref={box}>
+      <label htmlFor={select}>
+        Give to
+        <select id={select} value={agent?.name ?? ""} onChange={(e) => pick(e.target.value)}>
+          {!agent && <option value="">{gone ?? "Pick an agent"}</option>}
+          {takers.map((g) => (
+            <option key={g.id} value={g.name}>
+              {agentName(g.name)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <span className="sr-only" role="status">
+        {gone}
+      </span>
+      <Rows name="ready" rows={rows}>
+        {(row) => {
+          const { project, item } = row;
+          const to = given.get(item.id);
+          return (
+            <li key={item.id}>
+              <span className="agents-ready">
+                <WorkLink
+                  work={{ project, item, ...(row.key ? { key: row.key } : {}) }}
+                  at="agents-ready"
+                  open={open}
+                />
+                {chosen.length > 1 && (
+                  <small>
+                    <ProjectDot id={project.id} /> <bdi>{project.title}</bdi>
+                  </small>
+                )}
+              </span>
+              {to || !free.some(sameWork(row)) ? (
+                <span className="agents-by" data-given={item.id} tabIndex={-1}>
+                  {to ? (
+                    <>
+                      Given to <bdi>{agentName(to)}</bdi>
+                    </>
+                  ) : (
+                    <NotFree project={projects.find((p) => p.id === project.id)} id={item.id} />
+                  )}
+                </span>
+              ) : agent && !canTake(agent, project.id) ? (
+                <span className="agents-by">
+                  <bdi>{agentName(agent.name)}</bdi> can't take this one
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="soft"
+                  disabled={busy}
+                  aria-disabled={!agent || undefined}
+                  onFocus={() => {
+                    aimed.current = item.id;
+                  }}
+                  onBlur={(e) => {
+                    if (document.hasFocus() && !e.target.matches(":disabled"))
+                      aimed.current = undefined;
+                  }}
+                  onClick={() => void giveTo(row)}
+                >
+                  Give<span className="sr-only"> {key(project, item)}</span>
+                </button>
+              )}
+            </li>
+          );
+        }}
+      </Rows>
+      <p className="agents-none">
+        The agent gets it the next time it asks Hub for work. Hub doesn't start agents.
+      </p>
+    </div>
+  );
+}
+/** What became of work that was free when the box opened. */
+function NotFree({ project, id }: { project: Project | undefined; id: string }) {
+  const item = project && workspace(project).items.get(id);
+  const { worker, assignee } = item ?? {};
+  if (item?.stage === "Done") return "Already done";
+  if (item && worker && claimed(item, Date.now()))
+    return (
+      <>
+        <bdi>{workerName(worker)}</bdi> has started on it
+      </>
+    );
+  if (assignee?.kind === "Agent" && item?.stage === "To do")
+    return (
+      <>
+        Given to <bdi>{agentName(assignee.name)}</bdi>
+      </>
+    );
+  return "Not free any more";
+}
+
+/** What agents decided on reports and ideas this week, with the way to take each back (B64). */
+function Decided({ chosen, projects, now, update, open, say }: PaneProps) {
   const answers = useAnswerDesk();
   const { triage: desk } = answers;
   const [under, setUnder] = useState<ReadonlySet<string>>(new Set());
-  const [said, say] = useState("");
   const onPage = useHere();
   const sends = useSendAny(projects, update);
-  const shown = useState(false);
+  const shown = useKept(foldKeys.decided, false);
   async function undo(row: DecidedRow) {
     const { project, item } = row;
     const entry = triageId(project, item.id);
@@ -94,7 +537,8 @@ function Decided({
     // The Inbox shows it as on its way too, should the owner go there meanwhile.
     desk.onWay([entry], true);
     setUnder((had) => new Set(had).add(entry));
-    const { sent, after } = await takeBack(sends(project), row);
+    const live = projects.find((p) => p.id === project.id) ?? project;
+    const { sent, after } = await takeBack(sends(live), row);
     if (sent.ok) desk.settled.delete(entry);
     desk.onWay([entry], false);
     setUnder((had) => new Set([...had].filter((one) => one !== entry)));
@@ -102,175 +546,13 @@ function Decided({
     if (!sent.ok && !onPage.current) answers.tell(unsaved(sent.project, item.id, sent.text));
   }
   return (
-    <div className="overview-decided">
-      <AfterLine after={said ? { text: said } : undefined} undo={undefined} link={() => {}} />
-      <DecidedFold
-        projects={projects}
-        now={now}
-        shown={shown}
-        under={(row) => under.has(triageId(row.project, row.item.id))}
-        undo={(row) => void undo(row)}
-        open={(row) => open(row.project, row.item.id)}
-      />
-    </div>
-  );
-}
-
-/**
- * What was finished this week. Work an agent closed before the owner checked it
- * comes first and says so, once; its item keeps the record (B60). A requirement
- * the owner checked has one row, for the work that answer closed as well (B62). A
- * close Hub picked for the owner to look at says that too, and opens its check (B63).
- */
-function Landed({
-  rows,
-  now,
-  open,
-  openRequirement,
-  openRequest,
-}: {
-  rows: LandedRow[];
-  now: number;
-  open: (p: Project, item: string) => void;
-  openRequirement: (p: Project, requirement: string) => void;
-  openRequest: (p: Project, request: string) => void;
-}) {
-  const [all, setAll] = useState(false);
-  const picked = rows.filter((r) => r.spot).length;
-  const closed = (r: LandedRow) =>
-    r.unchecked
-      ? uncheckedWords(r.unchecked, r.doneBy)
-      : r.checked
-        ? checkedWords(r.checked, r.doneBy)
-        : `${r.requirement ? "Verified" : "Closed"} by ${r.by}`;
-  return (
-    <section className="landed" aria-labelledby="landed">
-      <h2 id="landed">Landed this week</h2>
-      {picked > 0 && <p className="landed-picked">{picked} picked for you to look at.</p>}
-      {rows.length ? (
-        <ul>
-          {(all ? rows : rows.slice(0, landedShown)).map((r) => {
-            const { requirement, item, pieces = 0 } = r;
-            const id = requirement?.record.id ?? item?.id ?? "";
-            const when = touchedLabel(r.at, new Date(now));
-            return (
-              <li key={`${r.project.id}:${id}`}>
-                <button
-                  type="button"
-                  className="text-link"
-                  data-nav={`landed:${id}`}
-                  onClick={() => {
-                    if (r.spot) openRequest(r.project, r.spot);
-                    else if (item) open(r.project, id);
-                    else openRequirement(r.project, id);
-                  }}
-                >
-                  {r.key && <span className="key">{r.key}</span>} <bdi>{r.title}</bdi>
-                </button>
-                <small>
-                  <Parts
-                    parts={
-                      r.spot
-                        ? [r.project.title, when, `${closed(r)}. Picked for you to look at.`]
-                        : r.since
-                          ? [r.project.title, when, r.since]
-                          : [
-                              r.project.title,
-                              closed(r),
-                              pieces > 0 &&
-                                `${pieces} ${pieces === 1 ? "piece" : "pieces"} of work`,
-                              when,
-                            ]
-                    }
-                  />
-                </small>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="quiet">Nothing was finished in the last seven days.</p>
-      )}
-      {rows.length > landedShown && (
-        <button type="button" className="text-link" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${rows.length}`}
-        </button>
-      )}
-    </section>
-  );
-}
-
-/** The requirements work is for, by their keys (B62). */
-function Serves({ project, item }: { project: Project; item: Item }) {
-  const keys = servedBy(project, item).map((view) => requirementKey(project, view));
-  return keys.length ? <small>For {keys.join(", ")}</small> : null;
-}
-
-function Moving({
-  rows,
-  now,
-  open,
-}: {
-  rows: MovingRow[];
-  now: number;
-  open: (p: Project, item: string) => void;
-}) {
-  return (
-    <section className="moving" aria-labelledby="moving">
-      <h2 id="moving">Moving</h2>
-      {rows.length ? (
-        <div className="moving-table">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Work</th>
-                <th scope="col">Project</th>
-                <th scope="col">Agent</th>
-                <th scope="col">Tasks</th>
-                <th scope="col">Last heard</th>
-                <th scope="col">State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={`${r.project.id}:${r.item.id}`}>
-                  <td data-label="Work">
-                    <button
-                      type="button"
-                      className="text-link"
-                      data-nav={`moving:${r.item.id}`}
-                      onClick={() => open(r.project, r.item.id)}
-                    >
-                      {r.key && <span className="key">{r.key}</span>} {r.item.title}
-                    </button>
-                    <Serves project={r.project} item={r.item} />
-                  </td>
-                  <td data-label="Project">{r.project.title}</td>
-                  <td data-label="Agent">
-                    {r.agent ?? "Unknown"}
-                    {r.session && <small> · session {r.session.slice(0, 8)}</small>}
-                  </td>
-                  <td data-label="Tasks">{rollupWords(r.tasks) ?? "No agent tasks"}</td>
-                  <td data-label="Last heard">
-                    {r.heard ? agoFrom(Date.parse(r.heard), now) : "—"}
-                  </td>
-                  <td data-label="State">
-                    <span
-                      className="moving-state"
-                      data-state={r.state}
-                      data-tone={r.state === "waiting" ? "wait" : undefined}
-                    >
-                      {r.text ?? stateWords[r.state]}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <p className="quiet">No agent is holding any work right now.</p>
-      )}
-    </section>
+    <DecidedFold
+      projects={chosen}
+      now={now}
+      shown={shown}
+      under={(row) => under.has(triageId(row.project, row.item.id))}
+      undo={(row) => void undo(row)}
+      open={(row) => open(row.project, row.item.id)}
+    />
   );
 }

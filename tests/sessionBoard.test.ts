@@ -27,6 +27,7 @@ const reader = ({ get, p }: Bench) => {
     if (!row) return null;
     const names = {
       time: (instant: string) => localTime(instant, "UTC").time,
+      at: (instant: string) => `at ${localTime(instant, "UTC").time}`,
       key: (one: string) => itemKeys(get(p)).get(one) ?? "?",
     };
     return [
@@ -77,8 +78,8 @@ test("workers with different budgets, and every way work can stand, are each tol
   claim(extra, "Helper/f");
   expect(words(after as string)).toEqual([
     "waiting",
-    "Given to Builder 14:00, not claimed yet · 30 min once started",
-    "Waits for DE-6",
+    "Given to Builder at 14:00, with 30 min to do it, but not started yet",
+    "Waiting for DE-6",
   ]);
   at(10);
   ask(p, "Builder/a", "progress", { id: quick, note: "Half of it" });
@@ -89,38 +90,42 @@ test("workers with different budgets, and every way work can stand, are each tol
   at(12);
   expect(words(quick as string)).toEqual([
     "working",
-    "Builder · 33 min left of 45 min",
-    "Last report 14:10",
-    "Next report 14:25",
+    "Builder has 33 min left of 45 min",
+    "Last report at 14:10",
+    "The next report is due at 14:25",
   ]);
   // Its own limit is later than the end of the session, which cuts it off.
   expect(words(long as string)).toEqual([
     "working",
-    "Tester · 1 h 48 min left of 4 h, until the session ends",
-    "Last report 14:10",
-    "Look at the plan again 15:00",
+    "Tester has 1 h 48 min left of 4 h, because the session ends then",
+    "Last report at 14:10",
+    "The plan needs another look at 15:00",
   ]);
   expect(words(silent as string)).toEqual([
     "working",
-    "Builder · 48 min left of 1 h",
-    "Next report 14:20",
+    "Builder has 48 min left of 1 h",
+    "The next report is due at 14:20",
   ]);
   expect(words(review as string)).toEqual([
     "review",
-    "Delivered 14:10 by Builder",
-    "wait: Waiting on you",
+    "Builder finished this at 14:10",
+    "wait: Waiting for you",
   ]);
-  expect(words(free as string)).toEqual(["free", "Released by Builder 14:10", "Can start"]);
+  expect(words(free as string)).toEqual([
+    "free",
+    "Builder gave this back at 14:10",
+    "Ready to start",
+  ]);
   expect(words(given as string)).toEqual([
     "waiting",
-    "For anyone, not claimed yet · 1 h 30 min once started",
-    "Can start",
+    "Any agent can take this, with 1 h 30 min to do it",
+    "Ready to start",
   ]);
   // Held in the session without an assignment, so without a limit.
   expect(words(extra as string)).toEqual([
     "working",
-    "Helper · no time limit",
-    "Last report 14:10",
+    "Helper has no time limit",
+    "Last report at 14:10",
   ]);
   // What nobody took up or assigned is not the session's.
   expect(words(idle as string)).toBeNull();
@@ -137,16 +142,16 @@ test("workers with different budgets, and every way work can stand, are each tol
   at(15);
   write(p, { type: "close", id: review });
   expect(words(review as string)).toEqual(["done"]);
-  expect(words(after as string)?.at(-1)).toBe("Free to start since 14:15");
+  expect(words(after as string)?.at(-1)).toBe("Ready to start since 14:15");
   // A silent worker is first late, and then its claim runs out.
   at(21);
-  expect(words(silent as string)?.at(-1)).toBe("open: Report due since 14:20");
+  expect(words(silent as string)?.at(-1)).toBe("open: A report has been due since 14:20");
   expect(board().checkpoint).toEqual({ at: iso(20), id: silent, due: true });
   at(31);
   expect(words(silent as string)).toEqual([
     "lapsed",
-    "open: The claim of Builder ran out 14:30, no word since 14:00",
-    "open: Report due since 14:20",
+    "open: Builder hasn't reported since 14:00",
+    "open: A report has been due since 14:20",
   ]);
   expect(board().rows[0]?.item.id).toBe(silent);
   // Its half hour counts, and nothing after that.
@@ -159,7 +164,7 @@ test("workers with different budgets, and every way work can stand, are each tol
   at(46);
   expect(words(quick as string)?.slice(0, 2)).toEqual([
     "working",
-    "open: Builder still holds it. Its time ended 14:45",
+    "open: Builder is still working on this, but the time for it ended at 14:45",
   ]);
   b.store.close();
 });
@@ -202,16 +207,16 @@ test("questions, corrections, handoffs and a pause read as what they are (PH-5)"
   write(p, { type: "return", id: back, note: "Add a test" });
   expect(words(asks)).toEqual([
     "working",
-    "Builder · 55 min left of 1 h",
-    "Next report 14:30",
-    "wait: Waits for your answer",
+    "Builder has 55 min left of 1 h",
+    "The next report is due at 14:30",
+    "wait: Waiting for your answer",
   ]);
-  expect(words(back)?.slice(0, 2)).toEqual(["free", "Sent back 14:05 for corrections"]);
+  expect(words(back)?.slice(0, 2)).toEqual(["free", "Sent back at 14:05"]);
   expect(words(given)?.slice(0, 2)).toEqual([
     "free",
-    "Handed over 14:05 to Tester, not claimed yet",
+    "Handed over to Tester at 14:05, but not started again yet",
   ]);
-  expect(words(moved)?.slice(0, 2)).toEqual(["free", "open: Taken out of work 14:05"]);
+  expect(words(moved)?.slice(0, 2)).toEqual(["free", "open: Builder was taken off this at 14:05"]);
   expect(board().counts).toEqual({
     lapsed: 0,
     working: 1,
@@ -224,8 +229,8 @@ test("questions, corrections, handoffs and a pause read as what they are (PH-5)"
   write(p, { type: "session", action: { type: "pause", id: session } });
   at(10);
   expect(board()).toMatchObject({ phase: "paused", checkpoint: null });
-  expect(words(back)?.at(-1)).toBe("Its work session is paused");
-  expect(words(asks)?.[1]).toBe("Builder · 50 min left of 1 h");
+  expect(words(back)?.at(-1)).toBe("The work session is paused");
+  expect(words(asks)?.[1]).toBe("Builder has 50 min left of 1 h");
   // Once it is over there is no board, and the closing handoff has the same work.
   const ids = board().rows.map((r) => r.item.id);
   write(p, { type: "session", action: { type: "finish", id: session } });
@@ -234,7 +239,7 @@ test("questions, corrections, handoffs and a pause read as what they are (PH-5)"
   expect(handoff?.rows.map((r) => r.item.id).sort()).toEqual(ids.sort());
   const { items } = workspace(b.get(p));
   expect(startWords(b.get(p), items.get(back) as never, new Date(), () => "", undefined)).toBe(
-    "Needs a new work session and a new assignment",
+    "Needs a new work session, and has to be given out again",
   );
   b.store.close();
 });
@@ -278,32 +283,29 @@ test("steps, agent reviews, holds and files read as they do elsewhere (PH-5)", a
   at(12);
   expect(words(task.id)).toBeNull();
   expect(board().rows).toHaveLength(7);
-  expect(words(let_go)).toEqual(["free", "Released by Builder 14:05", "Can start"]);
-  expect(words(peer)).toEqual(["review", "Delivered 14:05 by Builder", "In review by Checker"]);
+  expect(words(let_go)).toEqual(["free", "Builder gave this back at 14:05", "Ready to start"]);
+  expect(words(peer)).toEqual(["review", "Builder finished this at 14:05", "In review by Checker"]);
   expect(words(held)).toEqual([
     "working",
-    "Builder · 48 min left of 1 h",
-    "open: Plan to be looked at since 14:10",
+    "Builder has 48 min left of 1 h",
+    "open: The plan has needed another look since 14:10",
     "On hold: After the show",
   ]);
   // Work that hasn't started says it once, as what keeps it from starting.
   expect(words(waits)).toEqual([
     "waiting",
-    "Given to Builder 14:00, not claimed yet · 1 h once started",
+    "Given to Builder at 14:00, with 1 h to do it, but not started yet",
     "On hold: After the show",
   ]);
-  expect(words(files)?.at(-1)).toBe("Its files are in use by DE-1");
+  expect(words(files)?.at(-1)).toBe("DE-1 is changing the same files");
   // The plan for work in review, or done, needs no second look.
   expect(board().reassess).toEqual({ at: iso(10), id: held, due: true });
   const { items } = workspace(b.get(p));
   const start_of = (id: string) =>
     startWords(b.get(p), items.get(id) as never, new Date(), () => "?", undefined);
-  expect(start_of(stepped)).toBe("Claimed by Builder");
+  expect(start_of(stepped)).toBe("Builder is working on this");
   at(36);
-  expect(words(silent)).toEqual([
-    "lapsed",
-    "open: The claim of Builder ran out 14:35, no word since 14:05",
-  ]);
+  expect(words(silent)).toEqual(["lapsed", "open: Builder hasn't reported since 14:05"]);
   write(p, { type: "close", id: peer });
   write(p, { type: "unhold", id: held });
   ask(p, by(held), "claim", { id: held });
@@ -330,7 +332,7 @@ test("work held over from an earlier session says that its time is up (PH-5)", a
   at(30);
   expect(words(late)).toEqual([
     "working",
-    "open: Builder still holds it. Its time ended with an earlier work session",
+    "open: Builder is still working on this, but the time for it ended with an earlier work session",
   ]);
   expect(board().rows.find((r) => r.item.id === late)?.clock).toBeNull();
   // Five minutes each since it began: what either did before then counts for nothing.
@@ -416,7 +418,7 @@ test("work held when the session began stays on the board and in the handoff (PH
   at(71);
   expect(words(id)).toEqual([
     "lapsed",
-    expect.stringContaining("open: The claim of Builder ran out"),
+    expect.stringContaining("open: Builder hasn't reported since 14:40"),
   ]);
   // One that had run out before is no part of it.
   expect(words(earlier)).toBeNull();
@@ -436,7 +438,7 @@ test("delivered and sent back are told with their own times (PH-5)", async () =>
   ask(p, "Builder/one", "review", { id, ...report });
   at(25);
   ask(p, "Builder/one", "release", { id, note: "Done here" });
-  expect(words(id)).toContain("Delivered 14:10 by Builder");
+  expect(words(id)).toContain("Builder finished this at 14:10");
   // Held work waits on nobody, so it asks nothing of the owner.
   write(p, { type: "hold", id, reason: "After the release" });
   expect(words(id)?.join()).not.toMatch(/wait:|Waiting on/);
@@ -444,7 +446,7 @@ test("delivered and sent back are told with their own times (PH-5)", async () =>
   expect(words(id)?.join()).toMatch(/wait: /);
   at(100);
   write(p, { type: "return", id, note: "One case is missing" });
-  expect(words(id)).toContain("Sent back 15:40 for corrections");
+  expect(words(id)).toContain("Sent back at 15:40");
 });
 
 test("what the owner put away is no work of the session (PH-5, PH-9)", async () => {
@@ -482,6 +484,6 @@ test("reports on a step count as word from the worker, also once the claim above
     ask(p, "Builder/one", "progress", { id: step, note: "Going on" });
   }
   at(45);
-  expect(words(id)?.join()).toContain("no word since 14:40");
+  expect(words(id)?.join()).toContain("Builder hasn't reported since 14:40");
   expect(seen(id).checkpoint).toMatchObject({ overdue: false });
 });

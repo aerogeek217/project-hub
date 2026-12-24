@@ -179,8 +179,8 @@ const askedOn = (p: Project, id: string) =>
 
 /** Why a Pass can't close a bug the check was to close, or nothing when it can. */
 function stuckBug(p: Project, bug: Item, pieces: ReadonlySet<string>) {
-  if (setAside(bug)) return bug.suggestion === "parked" ? "is parked" : "was put away";
-  if (bug.heldFor) return "waits for your decision";
+  if (setAside(bug)) return bug.suggestion === "parked" ? "is kept for later" : "was dropped";
+  if (bug.heldFor) return "is waiting for your answer";
   if (bug.hold) return "is on hold";
   if (blockedBy(bug, workspace(p).items).length) return "is blocked";
   // It closes with the piece whose check found it, and under another piece it is out of place.
@@ -242,13 +242,13 @@ export function changesSince(p: Project, read: Read): Change[] {
     const { id, wording, record, work } = one;
     const view = views.get(id);
     if (!view) {
-      say("This requirement is no longer in the catalog.", "any");
+      say("This requirement isn't in Hub any more.", "any");
       continue;
     }
     const key = needName(p, view);
     if (!accepted(view)) {
       say(
-        view.record.state === "deferred" ? `You set ${key} aside.` : `You dropped ${key}.`,
+        view.record.state === "deferred" ? `You kept ${key} for later.` : `You dropped ${key}.`,
         "any",
       );
       continue;
@@ -261,10 +261,10 @@ export function changesSince(p: Project, read: Read): Change[] {
     else if (reworded) say(`You corrected the wording of ${key}.`, undefined, id, parts);
     const [had, has] = [record?.pending, view.record.pending];
     if (record && has && has.revision !== had?.revision)
-      say(`${view.proposal?.by ?? has.by} proposes a change to ${key}.`);
-    else if (had && !has && !reworded) say(`The change proposed to ${key} is settled.`);
+      say(`${view.proposal?.by ?? has.by} suggested a change to ${key}.`);
+    else if (had && !has && !reworded) say(`The change suggested to ${key} has been answered.`);
     if (view.status === "verified") {
-      say(`You already checked ${key}.`, "any");
+      say(`You've already checked ${key}.`, "any");
       for (const piece of view.work) checked.add(piece);
     } else going.push({ view, work, anew: doneAnew(p, one) });
   }
@@ -276,7 +276,7 @@ export function changesSince(p: Project, read: Read): Change[] {
   for (const id of read.requests) {
     const r = known.get(id);
     if (!r) {
-      say("A piece of it is no longer in the catalog.", "any");
+      say("One of its issues isn't in Hub any more.", "any");
       continue;
     }
     mine.add(r.on);
@@ -288,21 +288,28 @@ export function changesSince(p: Project, read: Read): Change[] {
       if (s.outcome === "passed" && checked.has(r.on)) continue;
       say(
         s.unchecked
-          ? `${s.by.agent ?? "An agent"} closed ${key} before you checked it${doneByWords(s.doneBy)}.`
+          ? `${s.by.agent ?? "An agent"} closed ${key} before you checked it${doneByWords(s.doneBy, s.by.agent)}.`
           : wentWords(p, r).text,
         "any",
       );
       continue;
     }
     if (item?.hold)
-      say(item.heldFor ? `${key} waits for your decision first.` : `${key} is on hold.`, "any");
+      say(
+        item.heldFor
+          ? `${key} is waiting for your answer to a question first.`
+          : `${key} is on hold.`,
+        "any",
+      );
     if (ids.length && !ids.some((one) => views.get(one)?.work.includes(r.on))) adrift.push(r.on);
     if (!read.concerns) continue;
     const had = read.concerns.filter((one) => one.startsWith(`${id} `)).length;
     const has = concernsIn(p, [r]).length;
     if (reportedSince(p, r, read.concerns).length) say(`${key}: ${concernSentence(p, r)}`, "pass");
     else if (has < had)
-      say(`${has ? "Less" : "Nothing"} is reported about ${key} ${has ? "now" : "any more"}.`);
+      say(
+        `${has ? "Fewer problems are" : "No problem is"} reported with ${key} ${has ? "now" : "any more"}.`,
+      );
   }
   for (const { view, work } of going) {
     const { id: need } = view.record;
@@ -311,7 +318,7 @@ export function changesSince(p: Project, read: Read): Change[] {
       : adrift.filter((id) => lastFor(p, id, ids).includes(need));
     for (const id of gone)
       say(
-        `${nameOf(p, id)} no longer counts for ${needName(p, view)}.`,
+        `${nameOf(p, id)} isn't part of ${needName(p, view)} any more.`,
         adrift.includes(id) ? "any" : undefined,
       );
   }
@@ -320,11 +327,11 @@ export function changesSince(p: Project, read: Read): Change[] {
     const key = nameOf(p, id);
     if (!bug || bug.stage === "Done") {
       // On its own that stops nothing: there is one bug less to close.
-      if (bug) say(`${key} is closed already.`);
+      if (bug) say(`${key} is already closed.`);
       continue;
     }
     const why = stuckBug(p, bug, pieces);
-    if (why) say(`${key} ${why}, so approving can't close it.`, "pass");
+    if (why) say(`${key} ${why}, so your approval can't close it.`, "pass");
   }
   // A bug that none of these requirements waits for. A Pass closes the open ones as well, so one
   // that is open again, or can be closed only now, has to be read before it.
@@ -344,13 +351,13 @@ export function changesSince(p: Project, read: Read): Change[] {
     const bug = items.get(id);
     if (is === "fixed") {
       // One the page only counted, beyond those a Pass closes, comes into its list that way.
-      if (!pieces.has(id)) say(`${key} is closed already.`);
+      if (!pieces.has(id)) say(`${key} is already closed.`);
     } else if (was === "fixed") {
       const by = reopener(p, id);
       say(by ? `${by} reopened ${key}.` : `${key} is open again.`, "pass");
-    } else if (is === "open") say(`Approving closes ${key} as well now.`, "pass");
+    } else if (is === "open") say(`Your approval would now close ${key} as well.`, "pass");
     else if (bug)
-      say(`${key} ${stuckBug(p, bug, pieces) ?? "stays open"}, so approving can't close it.`);
+      say(`${key} ${stuckBug(p, bug, pieces) ?? "stays open"}, so your approval can't close it.`);
   }
   const { closed } = facts(p);
   for (const { view, work, anew } of going) {
@@ -368,7 +375,7 @@ export function changesSince(p: Project, read: Read): Change[] {
           const { actor, agent = "An agent" } = closed.get(id) ?? { actor: "Owner" };
           say(`${actor === "Agent" ? agent : "You"} closed ${key} again.`, "pass");
         } else if (work && !work.includes(id))
-          say(`${key} ${done ? "is done, and counts" : "counts"} for ${need} as well.`);
+          say(`${key} ${done ? "is done, and it's" : "is"} part of ${need} as well now.`);
         continue;
       }
       const by = view.playedBy?.get(id);
@@ -379,7 +386,8 @@ export function changesSince(p: Project, read: Read): Change[] {
         restored: `brought ${key} back`,
       };
       const how = item.hold ? "is on hold" : "isn't done yet";
-      if (asked) say(`${sentBy(p, asked) ?? "An agent"} sent ${key} for ${need} as well.`, "pass");
+      if (asked)
+        say(`${sentBy(p, asked) ?? "An agent"} finished ${key} for ${need} as well.`, "pass");
       else
         say(
           by
@@ -390,7 +398,7 @@ export function changesSince(p: Project, read: Read): Change[] {
     }
   }
   for (const view of liveCheck(p, read)?.requirements ?? [])
-    if (!ids.includes(view.record.id)) say(`${needName(p, view)} is ready to check as well.`);
+    if (!ids.includes(view.record.id)) say(`${needName(p, view)} is ready for your check as well.`);
   return out;
 }
 /** How many changes are said before the rest are counted: an agent can make any number of them. */
@@ -444,7 +452,7 @@ export function checkNow(p: Project, read: Read): Check {
 /** How many pieces of work a sentence names before it counts them. */
 export const namedShown = 3;
 /**
- * "PS-R1 stays unchecked until PS-4 is done.", for those of these requirements that the owner says
+ * "PS-R1 isn't met yet, because PS-4 isn't done.", for those of these requirements that the owner says
  * are met and that still have open work. `done` is work the same answer closes.
  */
 export function staysWords(
@@ -462,13 +470,13 @@ export function staysWords(
     if (!open.length) continue;
     const what =
       open.length > namedShown
-        ? `${open.length} pieces of its work are`
-        : `${listed(open.map((one) => nameOf(p, one)))} ${open.length === 1 ? "is" : "are"}`;
+        ? `${open.length} of its issues aren't`
+        : `${listed(open.map((one) => nameOf(p, one)))} ${open.length === 1 ? "isn't" : "aren't"}`;
     waits.set(what, [...(waits.get(what) ?? []), needName(p, view)]);
   }
   return [...waits].map(
     ([what, needs]) =>
-      `${listed(needs)} ${needs.length === 1 ? "stays" : "stay"} unchecked until ${what} done.`,
+      `${listed(needs)} ${needs.length === 1 ? "isn't" : "aren't"} met yet, because ${what} done.`,
   );
 }
 
@@ -490,13 +498,13 @@ export function checksLeft(p: Project, item: string): RequirementView[] {
       view.work.every((id) => over(id) || view.byAgent.includes(id)),
   );
 }
-/** That for the owner, before they accept the piece. */
+/** That for the owner, before they approve the piece. */
 export function lastPieceWords(p: Project, item: string) {
   const views = checksLeft(p, item);
   if (!views.length) return undefined;
   const needs = listed(views.map((view) => needName(p, view)));
   const still = views.length === 1 ? `${needs} still needs` : "they still need";
-  return `This may be the last piece of ${needs}. If you accept it, ${still} your check.`;
+  return `This may be the last issue for ${needs}. If you approve it, ${still} your check.`;
 }
 /**
  * And once they have: what still needs their check, or waits for work an agent added, with the
@@ -683,7 +691,7 @@ export function doubts(p: Project, check: Check): string | undefined {
   const said = [
     ...[...no].map(([who, list]) =>
       list.length === all && all > doubtsNamed
-        ? `${who} says none of the ${all} criteria are met.`
+        ? `${who} says that none of the ${all} criteria are met.`
         : `${who} says ${which(list)} ${list.length === 1 ? "isn't" : "aren't"} met.`,
     ),
     ...(untested.length ? [`Nobody tested ${which(untested)}.`] : []),
@@ -711,12 +719,12 @@ export function sentEarlier(
     .map((r) => ({ key: nameOf(p, r.on), at: sentAt(p, r) }))
     .filter(({ at }) => at < view.wording);
   if (!sent.length) return undefined;
-  const were = `${listed(sent.map((one) => one.key))} ${sent.length === 1 ? "was" : "were"} sent`;
+  const were = `${listed(sent.map((one) => one.key))} ${sent.length === 1 ? "was" : "were"} finished`;
   const read = sent.map(({ at }) => textAt(p, id, at));
   const first = read.find((record) => record !== undefined);
-  if (!first) return { text: `${were} before this was written.`, parts: [] };
+  if (!first) return { text: `${were} before you wrote this.`, parts: [] };
   return {
-    text: `You changed this after ${were}, so ${sent.length === 1 ? "it" : "they"} may follow the earlier text.`,
+    text: `You changed this after ${were}, so ${sent.length === 1 ? "it" : "they"} may still follow the earlier text.`,
     parts: above.some((one) => one.of === id) ? [] : textChanges(first, view.record),
   };
 }
@@ -750,15 +758,15 @@ export function partsOf(p: Project, check: Check): PartOf[] {
     const { id, title } = view.record;
     if (!accepted(view) || asked.has(id) || !view.work.some((one) => pieces.has(one))) return [];
     const key = needName(p, view);
-    const count = `${view.work.length} ${view.work.length === 1 ? "piece" : "pieces"}`;
-    const part = `Part of ${key}, ${piecesDone(p, view)} of ${count} done`;
+    const count = `${view.work.length} ${view.work.length === 1 ? "issue" : "issues"}`;
+    const part = `Part of ${key}, ${piecesDone(p, view)} of ${count} built`;
     const brief =
       view.status === "verified" ? `Part of ${key}, which you've already checked` : part;
     const text =
       view.status === "verified" || !over.has(id)
         ? brief
         : !check.requirements.length
-          ? `${part}. It doesn't fit in one check, so each piece has its own`
+          ? `${part}. That's too much for one check, so each issue has its own`
           : check.requirements.length < requirementLimits.together
             ? `Also part of ${key}. That's too much for one check, so ${key} comes after this one`
             : `Also part of ${key}. One check covers up to ${requirementLimits.together} requirements, so check ${key} on its page after this`;
@@ -768,7 +776,7 @@ export function partsOf(p: Project, check: Check): PartOf[] {
 
 /**
  * Work for the requirements of a check that is done already, so it isn't in it. `unchecked`
- * says that an agent closed it before the owner checked it, as Landed says of it.
+ * says that an agent closed it before the owner checked it, as Agents says of it.
  */
 export function doneBefore(p: Project, check: Check): { item: Item; unchecked?: string }[] {
   const { items } = workspace(p);
@@ -783,8 +791,7 @@ export function doneBefore(p: Project, check: Check): { item: Item; unchecked?: 
         item,
         ...(close?.unchecked
           ? {
-              unchecked:
-                sinceWords(p, close) ?? uncheckedWords(close.agent ?? "an agent", close.doneBy),
+              unchecked: sinceWords(p, close) ?? uncheckedWords(close.agent, close.doneBy),
             }
           : {}),
       },

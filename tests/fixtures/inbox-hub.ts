@@ -77,14 +77,15 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
       "Builder",
     );
 
-    // What only waits.
+    // What only waits. A coordinator has passed on what agents reported (B129).
+    const pass = { leave: true, note: "Two people have seen it." } as const;
     for (const [i, title] of [
       "Moon drifts",
       "Labels overlap",
       "Zoom forgets",
       "Pause sticks",
     ].entries())
-      orbit.bug(title, `Seen in build ${i + 1}.`, { minutes: -340 + i * 10 });
+      orbit.decide(orbit.bug(title, `Seen in build ${i + 1}.`, { minutes: -340 + i * 10 }), pass);
     const note = "The moon's orbit looks too round.\n<b>Check</b> the numbers.";
     notes = [
       {
@@ -97,7 +98,8 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
         receivedAt: Date.now() - 300 * minute,
       },
     ];
-    pad.bug("Volume jumps", "Turning the knob quickly skips from 20 to 80.", { minutes: -240 });
+    const jumps = "Turning the knob quickly skips from 20 to 80.";
+    pad.decide(pad.bug("Volume jumps", jumps, { minutes: -240 }), pass);
     const wording = {
       title: "Shelves open from chat",
       statement: "One click opens the shelf.",
@@ -120,6 +122,8 @@ export function inboxHub({ every = true, questions = 0 } = {}) {
     shelf.act({ type: "handoff", id: legs, worker, note: "Needs a saw" }, -20, "Builder");
     shelf.p = { ...shelf.p, revisitDate: "2026-01-05", nextAction: "Order the oak" };
 
+    // An idea a coordinator sorts first.
+    synth.idea("A second filter", "Both at once would sound fuller.", { minutes: -70 });
     // What is only worth a look: work a coordinator is still to check, and a spot check.
     synth.delegate();
     const { spot } = synth.closed("Tint the case", -90);

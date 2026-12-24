@@ -8,19 +8,19 @@ const row = (pane: InboxRow["opens"]["pane"], stops: boolean, who: string | null
 describe("what the end of the answer bar says (B126, W22)", () => {
   it("names who stands still, and never says so of an agent that goes on", () => {
     expect(stopWords(row("decide", true))).toEqual({
-      text: "Builder is stopped until you answer",
+      text: "Builder can't go on until you answer.",
       wait: true,
     });
-    expect(stopWords(row("approve", true, null)).text).toBe("An agent is stopped until you answer");
-    expect(stopWords(row("plan", true)).text).toBe("Builder can't start until you answer");
-    expect(stopWords(row("session", true)).text).toBe(
-      "This session is stopped until you answer it",
+    expect(stopWords(row("approve", true, null)).text).toBe(
+      "An agent can't go on until you answer.",
     );
+    expect(stopWords(row("plan", true)).text).toBe("Builder can't start until you answer.");
+    expect(stopWords(row("session", true)).text).toBe("This session can't go on until you answer.");
     for (const pane of ["verify", "review", "entry", "handoff"] as const)
-      expect(stopWords(row(pane, true)).text).toBe("Other work waits for this");
+      expect(stopWords(row(pane, true)).text).toBe("Other work is waiting for this.");
     // What an agent answers says it too, but not as something for the owner.
     expect(stopWords({ ...row("agents", true), look: true })).toEqual({
-      text: "Other work waits for this",
+      text: "Other work is waiting for this.",
       wait: false,
     });
     // Whoever wrote one of these may wait, and Hub doesn't know.
@@ -28,7 +28,7 @@ describe("what the end of the answer bar says (B126, W22)", () => {
       expect(stopWords(row(pane, false))).toEqual({ text: "", wait: false });
     for (const pane of ["decide", "plan", "verify", "entry", "spot"] as const)
       expect(stopWords(row(pane, false))).toEqual({
-        text: "Nobody is stopped by this",
+        text: "",
         wait: false,
       });
   });

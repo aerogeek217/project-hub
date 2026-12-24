@@ -2,27 +2,37 @@ import { expect, test } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
 import type { Project } from "../packages/contracts";
 import type { WorkInput } from "../packages/contracts/work";
+import { agentsView, comesNext, reportsOn } from "../packages/core/agentsPage";
 import {
   canTake,
   changesRequested,
-  controlRoom,
   dispatchAction,
   fieldsOf,
   queueFor,
   readyToDispatch,
   refusalText,
 } from "../packages/core/control";
+import type { SessionRow } from "../packages/core/harness";
 import { itemKeys } from "../packages/core/keys";
 import { portfolioRow } from "../packages/core/table";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
+import { crewRow, titles } from "./fixtures/crew";
+import { asRead } from "./fixtures/reports";
 
 /* Synthetic projects and agents only; nothing here starts a process (B35). */
 const rank = (p: string) => ({ High: 0, Normal: 1, Low: 2 })[p] ?? 1;
 
-async function fixture(coordinator?: () => boolean) {
-  const db = await openCatalog(":memory:", undefined, coordinator);
+/** A catalog that asks the agents' channels, once they are open, who is there. */
+async function fixture(sessions: () => Sessions | undefined = () => undefined) {
+  const db = await openCatalog(
+    ":memory:",
+    undefined,
+    () => sessions()?.coordinator() ?? false,
+    undefined,
+    () => sessions()?.there() ?? [],
+  );
   const make = (title: string, priority = "Normal") =>
     db.save({
       version: 2,
@@ -36,6 +46,7 @@ async function fixture(coordinator?: () => boolean) {
     action: WorkInput,
     client = "owner",
     requestId = crypto.randomUUID(),
+    name?: string,
   ) => {
     const started = Date.now();
     const result = db.work(
@@ -46,6 +57,7 @@ async function fixture(coordinator?: () => boolean) {
         action,
       },
       client,
+      name,
     );
     while (Date.now() === started) {}
     return result;
@@ -148,13 +160,13 @@ test("work waiting for a decision is never offered as next or for take over (B60
     const second = add(p, "Write the docs");
     const write = ask(first, "Which provider first?");
     // While the agent works on it, the owner's Take over is refused, and says what to do.
-    const lane = () =>
-      controlRoom([fresh(p)], new Map(), 0, Date.now()).find((l) => l.name === "Builder");
-    expect(lane()?.running.map((i) => [i.id, !!i.hold])).toEqual([[first, true]]);
+    const row = crewRow([fresh(p)], "Builder", Date.now());
+    expect(row?.works.map(({ item }) => [item.id, !!item.hold])).toEqual([[first, true]]);
+    expect(row?.state).toBe("waits");
     write({ type: "release", id: first }, crypto.randomUUID());
     expect(() => act(p, { type: "claim", id: first, worker: owner })).toThrow("held");
     expect(refusalText(fresh(p), first, "held")).toBe(
-      "FI-1 waits for your decision: “Which provider first?” Answer it, or lift the hold.".replace(
+      "Nothing was saved, because FI-1 waits for your answer: “Which provider first?” Answer it, or take the issue off hold.".replace(
         "FI-1",
         itemKeys(fresh(p)).get(first) ?? "",
       ),
@@ -316,7 +328,40 @@ test("pausing ends held requests as paused and leaves leases running (B35)", asy
   expect(sessions.status().paused).toBe(false);
 });
 
-test("the control room builds one lane per agent from work events and sessions (B35)", async () => {
+test("Hub says when agents were paused last, so that nobody is silent for it (B35, B131)", () => {
+  const nothing = { get: () => undefined, all: () => [], preferences: () => ({}) };
+  let now = 1_000_000;
+  const minute = 60_000;
+  const work = () => {
+    throw Error("unexpected");
+  };
+  const sessions = new Sessions(
+    { ...nothing, work },
+    () => undefined,
+    () => now,
+  );
+  const pause = () => sessions.status().pause;
+  expect(pause()).toBeUndefined();
+  sessions.pause(true);
+  now += 5 * minute;
+  // Pressed twice, it is still the same pause.
+  sessions.pause(true);
+  expect(pause()).toEqual({ from: 1_000_000 });
+  sessions.pause(false);
+  const to = now;
+  expect(pause()).toEqual({ from: 1_000_000, to });
+  // Claims have their usual time again after it. One that begins before that is over goes on with it.
+  now += 29 * minute;
+  sessions.pause(true);
+  expect(pause()).toEqual({ from: 1_000_000 });
+  sessions.pause(false);
+  sessions.pause(false);
+  now += 30 * minute;
+  sessions.pause(true);
+  expect(pause()).toEqual({ from: now });
+});
+
+test("Agents has one row per agent, from work events and sessions (B35, B131)", async () => {
   const { db, make, act, add, item, fresh } = await fixture();
   try {
     const p = make("Fixture");
@@ -327,48 +372,53 @@ test("the control room builds one lane per agent from work events and sessions (
     act(p, dispatchAction(item(p, queued), "Builder"));
     act(p, dispatchAction(item(p, sent), "Reviewer"));
     const worker = { kind: "Agent" as const, name: "Builder" };
-    act(p, { type: "claim", id: running, worker }, "b1");
-    act(p, { type: "progress", id: running, note: "Halfway" }, "b1");
+    const as = (name: string, action: WorkInput) =>
+      act(p, action, `${name}/one`, crypto.randomUUID(), name);
+    as("Builder", { type: "claim", id: running, worker });
+    as("Builder", { type: "progress", id: running, note: "Halfway" });
     const reviewer = { kind: "Agent" as const, name: "Reviewer" };
-    act(p, { type: "claim", id: sent, worker: reviewer }, "r1");
+    as("Reviewer", { type: "claim", id: sent, worker: reviewer });
     const owner = { kind: "Human" as const, name: "Owner" };
-    act(
-      p,
-      { type: "edit", id: sent, fields: { ...fieldsOf(item(p, sent)), reviewer: owner } },
-      "r1",
-    );
-    act(p, { type: "review", id: sent, note: "Done" }, "r1");
+    const fields = { ...fieldsOf(item(p, sent)), reviewer: owner };
+    as("Reviewer", { type: "edit", id: sent, fields });
+    as("Reviewer", { type: "review", id: sent, note: "Done" });
     act(p, { type: "comment", id: sent, note: `${changesRequested} add a test` });
     const now = Date.now();
-    const holds = new Map([
-      [p.id, [{ id: "s1", name: "Builder", needsYou: true, text: "Waiting", itemId: running }]],
+    const session = {
+      session: { id: "s1", name: "Builder", status: "needs-you", statusSince: now - 1000 },
+      link: { projectId: p.id, itemId: running, by: "manual" },
+      presence: { text: "Needs you", needsYou: true },
+      ...{ harness: "Claude Code", quietMs: null },
+    } as unknown as SessionRow;
+    const input = { projects: [fresh(p)], told: [], now: now + 1000, today: now - 3_600_000 };
+    const { all } = agentsView(input, [session], new Set());
+    // Its session is no row of its own, and what that asks makes the agent wait.
+    expect(all.map((r) => [r.name, r.state])).toEqual([
+      ["Builder", "waits"],
+      ["Reviewer", "working"],
     ]);
-    const lanes = controlRoom([fresh(p)], holds, now - 3_600_000, now + 1000);
-    const builder = lanes.find((l) => l.name === "Builder");
-    const rev = lanes.find((l) => l.name === "Reviewer");
-    expect(builder).toMatchObject({ queued: 1, waiting: 0, failed: 0 });
-    expect(builder?.running.map((i) => i.title)).toEqual(["Running"]);
-    expect(builder?.events.map((e) => e.type)).toEqual([
-      "dispatch",
-      "dispatch",
-      "claim",
-      "progress",
+    const [builder, rev] = all;
+    expect(titles(builder?.works)).toEqual(["Running"]);
+    expect(builder?.agent && titles(comesNext(builder.agent))).toEqual(["Queued"]);
+    const reports = (id: string, name: string) =>
+      reportsOn(fresh(p), item(p, id), { name }).map(asRead);
+    expect(reports(running, "Builder")).toEqual([
+      "“Halfway”",
+      "Started on it",
+      "You gave it to Builder",
     ]);
-    expect(builder?.sessions).toHaveLength(1);
-    expect(rev).toMatchObject({ failed: 1, waiting: 1 });
-    expect(rev?.events.map((e) => e.type)).toEqual(["dispatch", "claim", "review", "changes"]);
-    expect(rev?.events.at(-1)?.note).toBe("add a test");
-    // A review that names no person still waits on you (B58).
-    const plain = add(p, "Plain review");
-    act(p, { type: "claim", id: plain, worker }, "b2");
-    act(p, { type: "review", id: plain, note: "Ready" }, "b2");
-    const widened = controlRoom([fresh(p)], new Map(), now - 3_600_000, Date.now() + 1000);
-    expect(widened.find((l) => l.name === "Builder")?.waiting).toBe(1);
-    expect(item(p, plain).reviewer).toBeNull();
-    // Older events fall outside the window; current state still shows.
-    const later = controlRoom([fresh(p)], new Map(), now + 3_600_000, now + 7_200_000);
-    expect(later.find((l) => l.name === "Builder")?.events).toEqual([]);
-    expect(later.find((l) => l.name === "Builder")?.queued).toBe(1);
+    expect(rev?.agent && titles(comesNext(rev.agent))).toEqual([]);
+    expect(reports(sent, "Reviewer")).toEqual([
+      "You asked for changes: “add a test”",
+      "Sent it to you to check: “Done”",
+      "Started on it",
+      "You gave it to Reviewer",
+    ]);
+    // Long after, what it has to do is still there, and what it let go of says so.
+    const later = crewRow([fresh(p)], "Builder", now + 7_200_000);
+    expect(titles(later?.lapsed)).toEqual(["Running"]);
+    expect(later?.state).toBe("silent");
+    expect(later && titles(comesNext(later))).toEqual(["Queued"]);
   } finally {
     db.close();
   }
@@ -379,7 +429,7 @@ test.each([
   ["two sessions of one grant", true],
 ])("over %s one agent reports, and another finds it and settles it (B64)", async (_name, one) => {
   let sessions: Sessions | undefined;
-  const { db, make, act, add, item, fresh } = await fixture(() => sessions?.coordinator() ?? false);
+  const { db, make, act, add, item, fresh } = await fixture(() => sessions);
   const open = new Sessions(db, () => {
     throw Error("unexpected");
   });
@@ -402,6 +452,8 @@ test.each([
         }) as Promise<Record<string, unknown> & { items: Row[]; reports: unknown[]; id: string }>;
     const reports = as(other.secret, "first");
     const finds = as(lead.secret, "second");
+    // Hub has heard from the one that finds it before, or there would be nobody to wait for (B129).
+    expect((await finds("queue", {})).items).toEqual([]);
     const issue = { title: "It hums", scope: "The synth", acceptance: "Quiet", dependencies: [] };
     const filed = await reports("issue", {
       ...issue,
@@ -437,7 +489,7 @@ test.each([
 
 test("with nobody left who can decide, a report waits for the owner (B64)", async () => {
   let sessions: Sessions | undefined;
-  const { db, make, act, fresh } = await fixture(() => sessions?.coordinator() ?? false);
+  const { db, make, act, fresh } = await fixture(() => sessions);
   const open = new Sessions(db, () => {
     throw Error("unexpected");
   });
@@ -456,15 +508,33 @@ test("with nobody left who can decide, a report waits for the owner (B64)", asyn
         payload,
       }) as Promise<Record<string, unknown> & { items: { triage?: object }[] }>;
     const idea = (title: string) => call("idea", { title, expectedRevision: fresh(p).revision });
+    const report = (title: string) => {
+      const [scope, acceptance] = ["The synth", "It's quiet"];
+      const { revision: expectedRevision } = fresh(p);
+      return call("issue", { title, scope, acceptance, dependencies: [], expectedRevision });
+    };
+    // Open, but not heard from yet, so nobody is there to wait for (B129).
+    expect(open.coordinator()).toBe(true);
+    expect((await report("Crackle")).decides).toBe("owner");
+    const hears = { schemaVersion: 1, requestId: crypto.randomUUID(), operation: "queue" };
+    await callOwner(lead.secret, { ...hears, payload: {} });
+    expect(await report("Hum at 50 Hz")).toMatchObject({ ok: true, decides: "coordinator" });
     expect(await idea("A ladder filter")).toMatchObject({ ok: true, decides: "coordinator" });
     const waits = async () => (await call("list")).items.map((row) => row.triage);
-    expect(await waits()).toEqual([{ state: "waiting", decides: "coordinator" }]);
+    const sorted = { state: "waiting", decides: "coordinator" };
+    expect(await waits()).toEqual([sorted, sorted, sorted]);
     // Revoked, and nothing about the project has changed.
     const { revision } = fresh(p);
     open.close(lead.id);
-    expect(await waits()).toEqual([{ state: "waiting", decides: "owner" }]);
-    expect(await idea("A second oscillator")).toMatchObject({ ok: true, decides: "owner" });
-    expect(fresh(p).revision).toBe(revision + 1);
+    // An idea waits for nobody then, since it is no fault (B129).
+    expect(await waits()).toEqual([
+      { state: "waiting", decides: "owner" },
+      { state: "waiting", decides: "owner" },
+      { state: "waiting", decides: "nobody" },
+    ]);
+    expect(await report("Loose knob")).toMatchObject({ ok: true, decides: "owner" });
+    expect(await idea("A second oscillator")).toMatchObject({ ok: true, decides: "nobody" });
+    expect(fresh(p).revision).toBe(revision + 2);
   } finally {
     open.close();
     db.close();

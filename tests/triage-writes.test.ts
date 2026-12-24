@@ -31,6 +31,7 @@ import { openCatalog } from "../packages/sqlite";
 import { png } from "./fixtures/pictures";
 import {
   type As,
+  another,
   asBuilder,
   asCoordinator,
   bench,
@@ -39,6 +40,7 @@ import {
   now,
   owner,
   refusal,
+  thereWhen,
 } from "./fixtures/requirements";
 
 /*
@@ -109,7 +111,10 @@ test("an agent answers what is in triage with triage alone, and brings back only
       for (const id of [parked, dropped, merged])
         expect(says("accept", id)).toEqual(no(triageWords.back));
       expect(says("dismiss", parked)).toEqual(
-        no("The owner has already parked this, so there is nothing left to decide.", "invalid"),
+        no(
+          "The owner has already kept this for later, so there's nothing left to decide.",
+          "invalid",
+        ),
       );
       for (const id of [dropped, merged])
         expect(says("dismiss", id)).toEqual({ reason: "invalid" });
@@ -609,7 +614,8 @@ test("the owner accepts nothing where nobody would work on it, by Accept either"
   const outer = bug(b, "The sound is off");
   const inner = report(b, "Hum", { parent: outer });
   const accept = () => b.act({ type: "accept", id: inner });
-  const why = "PS-1 above this is still in triage. Accept that first, or put this somewhere else.";
+  const why =
+    "PS-1, which this is under, hasn't been accepted yet. Accept that first, or put this somewhere else.";
   expect(refusal(accept)).toEqual(no(why, "invalid"));
   // Moved somewhere else, or once that is accepted, it goes through.
   b.act({ type: "accept", id: outer });
@@ -839,10 +845,10 @@ test("a requirement made from something in triage is its answer", () => {
       by: { actor: "Owner" },
     });
     expect(b.view(need).status).toBe("accepted");
-    // It is no work any more, and the owner can still put it back.
+    // It is no work any more, and the owner can still put it back: in triage, or as the idea it was.
     expect(refusal(() => claim(b, id)).why).toMatch(/^This was put away from triage/);
     triage(b, id, { outcome: "back" }, owner);
-    expect(b.item(id).suggestion).toBe("open");
+    expect(b.item(id).suggestion).toBe(parked ? "parked" : "open");
   }
   // One that was begun has its check ended, and somebody at work on it comes first.
   const b = at();
@@ -1134,7 +1140,7 @@ test("a plan and a go-ahead end when the work goes back to triage", () => {
     );
     if (answered)
       expect(planSettled(b.state.p, b.request(plan))).toBe(
-        "You approved this plan, but you've put PS-1 back in triage since.",
+        "You approved this plan, but you've put PS-1 back with the new ones since.",
       );
   }
 });
@@ -1148,7 +1154,7 @@ test("the feed says whom each report waits for, and what becomes of it", () => {
     report(b, "Click"),
   ] as [string, string, string];
   const events = (about: string, connected = true) =>
-    feedNow(b.state.p, undefined, connected)
+    feedNow(b.state.p, undefined, thereWhen(connected))
       .filter((e) => e.about === about)
       .map((e) => [e.type, e.kind, e.state, e.to]);
   // A coordinator's to decide it waits on nobody in particular, and without one on the owner.
@@ -1177,7 +1183,7 @@ test("the feed says whom each report waits for, and what becomes of it", () => {
     ["triage", "decision", "waiting", null],
   ]);
   // Who settled the wait is on it.
-  const [first] = feedNow(b.state.p, undefined, true).filter((e) => e.about === other);
+  const [first] = feedNow(b.state.p, undefined, another).filter((e) => e.about === other);
   expect(first?.settled).toMatchObject({ type: "triage", by: "Coordinator (agent, lead)" });
   // The owner starting it ends the wait as well.
   b.move(other, { stage: "Doing" });
@@ -1195,7 +1201,13 @@ test("the feed says whom each report waits for, and what becomes of it", () => {
 
 /** A catalog in memory with one Delegated project, and what the app and its agents do in it. */
 async function hub(connected = true) {
-  const store = await openCatalog(":memory:", undefined, () => connected);
+  const store = await openCatalog(
+    ":memory:",
+    undefined,
+    () => connected,
+    undefined,
+    () => thereWhen(connected) ?? [],
+  );
   const p = store.save({
     version: 2,
     requestId: crypto.randomUUID(),
@@ -1260,9 +1272,9 @@ test("the feed an agent reads goes by whether somebody with full access is there
       },
     ) as { events: { id: string; to: string | null }[] };
     expect(reply.events.map((e) => [e.id, e.to])).toEqual([[id, connected ? null : "owner"]]);
-    expect(decides(h.get(), h.item(id), workspace(h.get()).items, undefined, connected)).toBe(
-      connected ? "coordinator" : "owner",
-    );
+    expect(
+      decides(h.get(), h.item(id), workspace(h.get()).items, undefined, thereWhen(connected)),
+    ).toBe(connected ? "coordinator" : "owner");
     h.store.close();
   }
 });

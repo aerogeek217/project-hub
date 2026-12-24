@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { modelWord } from "./crew";
 
 /**
  * Agent runs, as whatever starts them reports them (B116, ADR 0065). Hub starts none. A report
@@ -31,9 +32,12 @@ export const runReport = z.strictObject({
   service,
   state: z.enum(runStates),
   until: z.iso.datetime().optional(),
+  /** The model its settings name, for the owner to read (B130). A Hub before tools level 24 refuses it. */
+  model: modelWord.optional(),
 });
 export type RunReport = z.infer<typeof runReport>;
-export const run = runReport.extend({
+/** As it is kept. The model is kept beside what agents say of themselves, in their own file. */
+export const run = runReport.omit({ model: true }).extend({
   /** The name of the grant that reported it. */
   by: z.string().min(1).max(50),
   started: z.int().nonnegative(),

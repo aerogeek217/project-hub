@@ -5,6 +5,7 @@ import {
   type Access,
   type AccessState,
   type Activity,
+  type AgentPause,
   agentEnvelope,
   type Method,
   operations,
@@ -16,10 +17,8 @@ import {
 } from "../../packages/contracts/clients";
 import { discovery } from "../../packages/contracts/discovery";
 import { draftRequest } from "../../packages/contracts/inference";
-import { launchAction } from "../../packages/contracts/launches";
 import { locationAction } from "../../packages/contracts/locations";
 import { moveCommand } from "../../packages/contracts/moves";
-import { operationRequest } from "../../packages/contracts/operations";
 import {
   type PlanningEntry,
   type PlanningResult,
@@ -46,16 +45,18 @@ import {
   whyNot,
 } from "../../packages/core/clients";
 import { closedSays } from "../../packages/core/coordinators";
+import { crewIn, saidBy } from "../../packages/core/crew";
 import { fold } from "../../packages/core/discussions";
-import { guideWithoutLinks } from "../../packages/core/guide";
+import { askWho, guideWithoutLinks } from "../../packages/core/guide";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
 import { InvalidPlan } from "../../packages/core/planning";
 import { isSpot, requestRef, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
+import { thereIn } from "../../packages/core/trail";
 import { stageSaid, triageReply } from "../../packages/core/triageTools";
-import { WorkError, workspace } from "../../packages/core/work";
+import { leaseMs, WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
 import type { WorkflowStore } from "./workflow";
 
@@ -278,12 +279,10 @@ export const inputs = {
   draft: draftRequest,
   usage: empty,
   work: workCommand,
-  operate: operationRequest,
   discover: discovery,
   destinations: moveCommand,
   manageLocation: locationAction,
   checkLocations: z.string().min(1),
-  launch: launchAction,
   shortcut,
   backup: empty,
 } satisfies Record<Method, z.ZodType>;
@@ -310,12 +309,17 @@ function outcome(value: unknown) {
     return field(value, "reason") ?? status ?? "unavailable";
   }
 }
+/** How many sessions Hub keeps for a grant. Two would do to tell that one isn't an entry's author. */
+const heardMost = 20;
+/** How long an agent counts as there after Hub last heard from it, for what waits to be sorted. */
+export const thereMs = 4 * 60 * 60 * 1000;
 export class Sessions {
   private active = new Map<string, { info: SessionInfo; close: () => void }>();
   private running = new Map<Activity, string>();
   private recent: Activity[] = [];
   private changes = 0;
   private paused = false;
+  private lastPause?: AgentPause;
   constructor(
     private db: Owner & Catalog,
     private invoke: Invoke,
@@ -325,7 +329,7 @@ export class Sessions {
     /** Finds the pictures agents name (B61). Without one, images are refused. */
     private pictures?: PictureSource,
     /** Keeps the runs that are reported (B116). Without one, a report is refused. */
-    private workflow?: Pick<WorkflowStore, "report" | "runs" | "settings">,
+    private workflow?: Pick<WorkflowStore, "report" | "runs" | "settings" | "crew" | "tell">,
     /** Whether a link in a chat opens here now (B128). Agents hear it with `standard`. */
     private links?: () => boolean,
   ) {}
@@ -333,11 +337,18 @@ export class Sessions {
     for (const { info } of this.active.values())
       if (info.scope && this.now() >= info.scope.expires) this.close(info.id);
     return {
-      grants: Array.from(this.active.values(), (x) => x.info),
+      grants: this.infos(),
       events: [...this.running.keys(), ...this.recent],
       changes: this.changes,
       paused: this.paused,
-      ...(this.workflow ? { runs: this.workflow.runs(), workflow: this.workflow.settings() } : {}),
+      ...(this.lastPause ? { pause: this.lastPause } : {}),
+      ...(this.workflow
+        ? {
+            runs: this.workflow.runs(),
+            workflow: this.workflow.settings(),
+            crew: this.workflow.crew(),
+          }
+        : {}),
     };
   }
   /** Whether any agent with full access is connected, so that finished work can wait for one (B63). */
@@ -345,11 +356,47 @@ export class Sessions {
     return [...this.active.values()].some(({ info }) => !info.scope);
   }
   /**
+   * Who with full access Hub has heard from lately, for what waits to be sorted (B129). A
+   * remembered app is open from the start, and sorts nothing until it says something.
+   */
+  there() {
+    return thereIn(this.infos());
+  }
+  /** When Hub last heard from each session of a grant, and under "" a call that named none. */
+  private lastHeard = new WeakMap<SessionInfo, Map<string, number>>();
+  /** Notes that a grant was used, and by which session. Only once the call was let through. */
+  private hear(info: SessionInfo, session = "") {
+    const times = this.lastHeard.get(info) ?? new Map<string, number>();
+    times.delete(session);
+    times.set(session, this.now());
+    const named = [...times.keys()].filter(Boolean);
+    for (const old of named.slice(0, -heardMost)) times.delete(old);
+    this.lastHeard.set(info, times);
+  }
+  /** The open grants, each with the sessions that said something in the last hours. */
+  private infos() {
+    return Array.from(this.active.values(), ({ info }) => {
+      const lately = [...(this.lastHeard.get(info) ?? [])]
+        .filter(([, at]) => this.now() - at < thereMs)
+        .map(([session]) => session);
+      if (lately.length) info.heard = lately.filter(Boolean);
+      else delete info.heard;
+      return info;
+    });
+  }
+  /**
    * Pause or resume every agent (ADR 0033). Reads stay answered; writes and
    * gated requests fail with `paused`, and held requests end now. Leases keep
-   * their expiry. Pause lives in memory and ends when Hub exits.
+   * their expiry. Pause lives in memory and ends when Hub exits. When it was is
+   * for display: a claim that runs out in it makes nobody silent (`crew`). One
+   * that begins while the last still counts there goes on with it.
    */
   pause(on: boolean) {
+    const at = this.now();
+    const had = this.lastPause;
+    if (on && !this.paused)
+      this.lastPause = { from: had?.to && at - had.to < leaseMs ? had.from : at };
+    else if (!on && this.paused && had) this.lastPause = { ...had, to: at };
     this.paused = on;
     if (on) this.gate.close(undefined, "paused");
   }
@@ -371,6 +418,7 @@ export class Sessions {
     for (const [key, channel] of this.active) {
       if (id && key !== id) continue;
       this.active.delete(key);
+      for (const holder of this.asked) if (holder.split("/")[0] === key) this.asked.delete(holder);
       channel.close();
       // A revoked or expired grant ends its held requests.
       this.gate.close(key);
@@ -423,6 +471,19 @@ export class Sessions {
         : {}),
     };
   }
+  /** The sessions that were asked who they are, so that each hears it once. */
+  private asked = new Set<string>();
+  /**
+   * Asks an agent once in a session to say which model it is (B130). Nothing depends on the
+   * answer. A connector from before tools level 24 can't give one, and nor can a reading grant.
+   */
+  private introduce(info: SessionInfo, session: string | undefined, level = 0) {
+    const holder = session ? `${info.id}/${session}` : info.id;
+    if (!this.workflow || level < 24 || info.scope?.write === false || this.asked.has(holder))
+      return {};
+    this.asked.add(holder);
+    return saidBy(this.workflow.crew(), info.name, session).model ? {} : { me: askWho };
+  }
   private async answer(info: SessionInfo, input: unknown, authorize: () => void) {
     const parsed = agentEnvelope.safeParse(input);
     const event: Activity = {
@@ -458,6 +519,7 @@ export class Sessions {
       const { operation, payload, requestId } = request;
       // Sessions on one grant hold their own claims; the grant still authorizes (ADR 0043).
       const holder = session ? `${info.id}/${session}` : info.id;
+      this.hear(info, session);
       if (Object.hasOwn(operations, operation)) {
         const { projectId: target, ...args } = payload;
         if (info.scope && target !== undefined && target !== info.scope.projectId)
@@ -489,7 +551,9 @@ export class Sessions {
           if (!reply.ok) fail(field(reply, "reason"));
           else if (!reads.has(operation)) this.changes++;
           if (operation === "standard" && reply.ok && this.links?.() === false)
-            return { ...reply, standard: guideWithoutLinks };
+            Object.assign(reply, { standard: guideWithoutLinks });
+          if ((operation === "standard" || operation === "queue") && reply.ok)
+            Object.assign(reply, this.introduce(info, session, parsed.data.client?.tools));
           // Whoever takes the next item has to know that none may be taken now (B114).
           return operation === "next" && reply.ok ? { ...reply, paused: this.paused } : reply;
         };
@@ -503,6 +567,34 @@ export class Sessions {
           authorize();
           return this.paused ? fail("paused") : send(found);
         });
+      }
+      if (operation === "me") {
+        // It changes no project either, and every grant that may write can say it (B130).
+        const found = tools.me.safeParse(payload);
+        if (!found.success)
+          return fail("invalid", { why: hiddenIn(found.error) ?? refusalWords.me });
+        const { projectId = info.scope?.projectId, ...said } = found.data;
+        if (info.scope && projectId !== info.scope.projectId)
+          return fail("forbidden", { why: refusalWords.otherProject });
+        if (info.scope && !info.scope.write)
+          return fail("forbidden", { why: refusalWords.readOnly });
+        const p = projectId === undefined ? undefined : this.db.get(projectId);
+        if (!this.workflow || (projectId !== undefined && !p)) return fail("unavailable");
+        if (p) event.project = p.title;
+        const who = { by: info.name, ...(session ? { session } : {}) };
+        if (said.model !== undefined || said.coordinator !== undefined)
+          this.workflow.tell(who, said);
+        const { by: _by, ...words } = saidBy(this.workflow.crew(), info.name, session);
+        const seen = {
+          ...{ told: this.workflow.crew(), runs: this.workflow.runs(), now: this.now() },
+          pause: this.lastPause,
+        };
+        return {
+          ok: true,
+          requestId,
+          you: { name: info.name, ...(session ? { session } : {}), ...words },
+          ...(p ? { agents: crewIn(p, seen) } : {}),
+        };
       }
       if (info.scope) return fail("forbidden", { why: refusalWords.fullAccess });
       if (operation === "run") {

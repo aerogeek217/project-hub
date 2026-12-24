@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Run, runRoles } from "../../packages/contracts/runs";
+import { lately } from "../../packages/core/dates";
 import { limitedUntil, runSays, runStands } from "../../packages/core/runs";
-import { localDay, workspace } from "../../packages/core/work";
-import { age, ago } from "./time";
+import { workspace } from "../../packages/core/work";
+import { agoFrom } from "./time";
 import "./running.css";
 
 const shownAtFirst = 6;
@@ -15,55 +16,52 @@ const roleWords: Record<(typeof runRoles)[number], string> = {
 /** A service by the name its makers give it, or as it was reported. */
 export const serviceName = (id: string) =>
   ({ claude: "Claude", codex: "Codex" })[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
-/** The time, with the day when that isn't today. */
-const clock = (at: number, now: number) => {
-  const time = { hour: "2-digit", minute: "2-digit" } as const;
-  const today = localDay(new Date(at)) === localDay(new Date(now));
-  return today
-    ? new Date(at).toLocaleTimeString(undefined, time)
-    : new Date(at).toLocaleString(undefined, {
-        weekday: "short",
-        day: "numeric",
-        month: "short",
-        ...time,
-      });
-};
-
-/**
- * Agent runs as whatever starts them reports them (B116, ADR 0065): those that go on, and those
- * that ended in the window shown. Without any, there is nothing here.
- */
+/** Which services wait for their usage limit, and until when. Empty when none does. */
+const limitWords = (runs: readonly Run[], now: number) =>
+  [...new Set(runs.map((r) => r.service))].flatMap((service) => {
+    const until = limitedUntil(runs, service, now);
+    return until
+      ? [`${serviceName(service)} at its usage limit until ${lately(until, { now })}`]
+      : [];
+  });
+type Since = { all: readonly Run[] } & Record<"going" | "silent" | "ended", readonly Run[]>;
+/** "1 running, 1 stopped reporting, Codex at its usage limit until 1:30 PM" */
+export function runWords({ all, going, silent, ended }: Since, now: number) {
+  const open = [
+    going.length && `${going.length} running`,
+    silent.length && `${silent.length} stopped reporting`,
+  ].filter(Boolean);
+  const count = open.join(", ") || `${ended.length} since yesterday`;
+  const limits = limitWords(all, now);
+  return [count, ...limits].join(", ");
+}
+/** How one stands, and since when: "Running, started 5 min ago", "Finished 2 h ago". */
+function standsSince(r: Run, now: number) {
+  const says = runSays(r, now);
+  return r.ended === undefined
+    ? `${says}, started ${agoFrom(r.started, now)}`
+    : `${says} ${agoFrom(r.ended, now)}`;
+}
+/** Agent runs as whatever starts them reports them (B116, ADR 0065), those that go on first. */
 export function Runs({
-  runs,
+  runs: { going, silent, ended },
   index,
-  since,
   now,
   open,
 }: {
-  runs: readonly Run[];
+  runs: { going: readonly Run[]; silent: readonly Run[]; ended: readonly Run[] };
   /** Each item's project and key, by its ID. */
   index: ReadonlyMap<string, { project: Project; key?: string }>;
-  since: number;
   now: number;
   open: (p: Project, item?: string) => void;
 }) {
   const [all, setAll] = useState(false);
-  const inWindow = runs.filter((r) => (r.ended ?? r.seen) >= since || r.ended === undefined);
-  if (!inWindow.length) return null;
-  const going = inWindow.filter((r) => r.ended === undefined);
-  const rows = [...going, ...inWindow.filter((r) => r.ended !== undefined)];
-  const shown = all ? rows : rows.slice(0, Math.max(shownAtFirst, going.length));
-  const waits = [...new Set(runs.map((r) => r.service))].flatMap((service) => {
-    const until = limitedUntil(runs, service, now);
-    return until
-      ? [`${serviceName(service)} waits for its usage limit until ${clock(until, now)}.`]
-      : [];
-  });
+  const first = [...going, ...silent];
+  const rows = [...first, ...ended];
+  const shown = all ? rows : rows.slice(0, Math.max(shownAtFirst, first.length));
   return (
-    <section aria-label="Agent runs" className="runs">
-      <h3>Runs</h3>
-      {waits.length > 0 && <p className="runs-limit">{waits.join(" ")}</p>}
-      <ul>
+    <div className="runs">
+      <ul aria-label="Agent runs">
         {shown.map((r) => {
           const at = r.item ? index.get(r.item) : undefined;
           const item = at && r.item ? workspace(at.project).items.get(r.item) : undefined;
@@ -71,7 +69,7 @@ export function Runs({
           return (
             <li key={r.run} data-state={stands}>
               <span className="runs-who">
-                {roleWords[r.role]} · {serviceName(r.service)}
+                {roleWords[r.role]} on {serviceName(r.service)}
               </span>
               {at && item ? (
                 <button
@@ -84,12 +82,7 @@ export function Runs({
               ) : (
                 <span className="muted">Up next and the backlog</span>
               )}
-              <small>
-                {runSays(r, now)} ·{" "}
-                {r.ended === undefined
-                  ? `started ${ago(age(r.started, now))}`
-                  : ago(age(r.ended, now))}
-              </small>
+              <small>{standsSince(r, now)}</small>
             </li>
           );
         })}
@@ -99,6 +92,6 @@ export function Runs({
           Show all {rows.length}
         </button>
       )}
-    </section>
+    </div>
   );
 }

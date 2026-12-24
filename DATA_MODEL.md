@@ -21,7 +21,7 @@ The catalog is one SQLite file, catalog.sqlite, in the desktop profile. It is at
 | history | One row for each project revision: a JSON record with time, actor, what was there before and what is new. A unique request ID and its command make a retry safe. A migration has neither. Work, documents and requirements are read back from these in order |
 | planning | The planning journal: position, unique request ID and a record. `promotedIdea` is the idea a promotion or a move ended, and `projectId` the new project of a promotion. Both are unique (ADR 0011, 0064) |
 | definitions | One row with a revision: statuses, priorities, stages, kinds and the default review level (ADR 0018, 0021) |
-| operations | One versioned record for each project: immutable tool definitions, validation results, pinned runs, evidence, evaluations, team roles, grants and budgets (ADR 0013, 0015) |
+| operations | What Tools & runs left, as one record for each project. Nothing writes it any more, and only the export reads it (ADR 0067) |
 | inference_usage | UUID, UTC day, task, model, reserved maximum, simulated cents used and status. No prompt or response |
 | discussion | One row for each entry of a discussion, only added: `requestId` (primary key), `discussionId` with `revision` (unique), `projectId`, `record`, `command`, and `place`, its order over the whole catalog, which is never shown (ADR 0052, 0058). The index `discussion_share` finds what is shared with a project |
 | discussion_receipt, discussion_watch | When Hub first gave an entry to a reader, and who follows or mutes a discussion. `reader` is `owner`, `agent/` and a name in lower case, or for a guest `agent:`, its project's ID, `/` and the name (ADR 0059, 0060) |
@@ -35,7 +35,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 
 **Every entry** has the next revision and an `actor`. One of an agent has the actor `Agent`, the `agent` name of its grant, and the `session` its client named, if any (ADR 0041, 0043). One write can add several entries, all or none, with the request ID and command on the last. An answer writes the Decision document first, a Fail its bug, a Pass its follow-ups and bug closes, and a check of a requirement one entry for each requirement at the end.
 
-**A project's fields, launches and links.** Launch entries hold the location's ID, origin, a digest of the source, version and definitions, and runs hold the name and exit result. No approval is stored. A location change holds before and after. `github` holds a snapshot of a public repository, or null when the link was removed (ADR 0012).
+**A project's fields and links.** An old history can have `launch` entries, what named launches left. Nothing writes them any more, and they stay as they are (ADR 0067). A location change holds before and after. `github` holds a snapshot of a public repository, or null when the link was removed (ADR 0012).
 
 **An item** has the ID of the request that created it. Parents and dependencies each form no circle. Stage and lane are independent, dates are local calendar days, and assignee, worker and reviewer are a kind and a name. A live `lease` has its owner and a UTC end. Beside its plain fields:
 
@@ -135,6 +135,8 @@ None of these is in the catalog, backups, exports, the context folder or logs. D
 |---|---|
 | harness-v1.json, harness-links-v1.json | Whether harness sessions are on and the port. Manual links from a session to a project and item, removed once the session is gone (ADR 0028) |
 | links-v1.json | Whether links from a chat open here. On without the file, off if it can't be read (B128) |
+| workflow-v1.json, runs-v1.json | What the owner switched on for working with agents. The last 200 agent runs, each for seven days after it ended: IDs, times and fixed words (ADR 0065) |
+| crew-v1.json | Which model each agent said it is, or its run's settings name, and who coordinates it: name, session, time. Up to 200, each for seven days. The build before ignores it (B130) |
 | pulls-v1.json | Readable only by the owner, up to 1 MiB. For each project the owner allowed: the repository, `link` and `linkedAt`, when it was allowed, `key` when the yes was for reading with a key, and `saved`, what was last read: up to 50 pull requests, linked numbers GitHub doesn't have, and the last problem. `private` lists up to 200 repositories GitHub called private. Past the size the oldest results go first, and permissions stay. A file that can't be read in full allows nothing (B67) |
 | github-ACCOUNT.sealed.json | One for each account, readable only by the owner: the key sealed by the operating system, when it was saved, its end and when it was last refused. It opens for no other user or computer (B67) |
 | destinations-v1.json, pending-move-v1.json | Destinations with their folder's identity, names and status IDs. The notice of a move that isn't finished, with both paths |

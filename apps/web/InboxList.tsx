@@ -3,24 +3,25 @@ import type { KeyboardEvent, ReactNode } from "react";
 import {
   groupWords,
   type InboxOrder,
+  type InboxPart,
   type InboxRow,
   type InboxView,
   type InboxWord,
+  partOf,
 } from "../../packages/core/inboxPage";
 import type { EntryRow, GroupRow } from "../../packages/core/triagePage";
 import { ProjectDot } from "./TopBar";
 import { age } from "./time";
 
 /**
- * The list of the Inbox (B126, W22): what waits, what stops an agent first, and what is only worth
- * a look folded at its end. It scrolls by itself under its head, so the filters stay in sight.
+ * The list of the Inbox (B126, W22): what waits, what stops an agent first. What is only worth a
+ * look and what nobody has sorted yet are folded at its end. It scrolls by itself under its head, so the filters stay in sight.
  */
 
-/** "7 wait for you", or how many of them the filters leave. */
+/** "7 waiting for you", or how many of them the filters leave. */
 export function countWords(count: number, all: number) {
   if (!all) return "Empty";
-  if (count < all) return `${count} of ${all} wait for you`;
-  return all === 1 ? "1 waits for you" : `${all} wait for you`;
+  return `${count < all ? `${count} of ` : ""}${all} waiting for you`;
 }
 
 export type RowKeys = (e: KeyboardEvent<HTMLButtonElement>, id: string) => void;
@@ -53,14 +54,14 @@ type ListProps = {
   /** The ticks of a group's entries, with the answers for all of them. */
   many: (row: GroupRow) => ReactNode;
   tick: (row: EntryRow) => ReactNode;
-  looking: boolean;
-  look: (on: boolean) => void;
+  /** The folded parts that are open. */
+  looking: readonly InboxPart[];
+  look: (part: InboxPart, on: boolean) => void;
   /** What a filter leaves out, with the way to it. */
   rest: ReactNode;
 };
 export function InboxList(props: ListProps) {
   const { crumbs, view, all, words, kind, setKind, order, setOrder, looking, look, rest } = props;
-  const looks = view.groups.find((g) => g.id === "look");
   return (
     <div className="ip-list">
       <div className="ip-list-head">
@@ -86,7 +87,7 @@ export function InboxList(props: ListProps) {
             value={order}
             onChange={(e) => setOrder(e.target.value === "newest" ? "newest" : "stops")}
           >
-            <option value="stops">Stopped agents first</option>
+            <option value="stops">Holding up work first</option>
             <option value="newest">Newest first</option>
           </select>
         </div>
@@ -94,24 +95,32 @@ export function InboxList(props: ListProps) {
       <div className="ip-rows">
         {view.groups.map(
           ({ id, rows, count }) =>
-            id !== "look" && (
+            partOf({ id }) === "waits" && (
               <div key={id}>
                 <h2 id={`inbox-${id}`}>
-                  {groupWords[id]} · {count}
+                  {groupWords[id]} ({count})
                 </h2>
                 <Rows label={`inbox-${id}`} rows={rows} {...props} />
               </div>
             ),
         )}
         {rest}
-        {looks && (
-          <details open={looking} onToggle={(e) => look(e.currentTarget.open)}>
-            <summary id="inbox-look">
-              {groupWords.look} · {looks.count}
-            </summary>
-            <Rows label="inbox-look" rows={looks.rows} {...props} />
-          </details>
-        )}
+        {view.groups.map((group) => {
+          const part = partOf(group);
+          if (part === "waits") return null;
+          return (
+            <details
+              key={part}
+              open={looking.includes(part)}
+              onToggle={(e) => look(part, e.currentTarget.open)}
+            >
+              <summary id={`inbox-${part}`}>
+                {group.says ?? `${groupWords[part]} (${group.count})`}
+              </summary>
+              <Rows label={`inbox-${part}`} rows={group.rows} {...props} />
+            </details>
+          );
+        })}
       </div>
     </div>
   );

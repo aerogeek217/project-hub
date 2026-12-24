@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { me, type Told } from "./crew";
 import { discussionKinds, discussionWrites, madeId, watching } from "./discussionActions";
 import { groomFields } from "./groom";
 import {
@@ -355,12 +356,10 @@ const method = z.enum([
   "draft",
   "usage",
   "work",
-  "operate",
   "discover",
   "destinations",
   "manageLocation",
   "checkLocations",
-  "launch",
   "shortcut",
   "backup",
 ]);
@@ -375,6 +374,11 @@ export const tools = {
    * changes no project, so it is taken while agents are paused, too. Full access only.
    */
   run: runReport,
+  /**
+   * What an agent says of itself: its model, and who coordinates it (B130). For display only. It
+   * changes no project, and the reply lists the agents of the grant's own project.
+   */
+  me,
   schema: z.strictObject({ method }),
   desktop: z.strictObject({
     method,
@@ -395,7 +399,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 23;
+export const toolsLevel = 25;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
@@ -445,6 +449,11 @@ export type SessionInfo = {
   scope?: Permission;
   /** Kept across restarts; its client reads the grant from this file (ADR 0038). */
   grantFile?: string;
+  /**
+   * The sessions Hub heard from under it in the last hours, the newest last. Left out when it
+   * heard from none: a remembered app is open whether it runs or not (B129).
+   */
+  heard?: string[];
 };
 export type Activity = {
   id: string;
@@ -462,6 +471,8 @@ export type Activity = {
     | "Expired"
     | "Paused";
 };
+/** When the owner paused all agents, and when they let them go on. */
+export type AgentPause = { from: number; to?: number };
 export type AccessState = {
   grants: SessionInfo[];
   events: Activity[];
@@ -471,8 +482,12 @@ export type AccessState = {
   runtime?: string;
   /** Agents may read but not write until the owner resumes. */
   paused?: boolean;
+  /** When the last pause began, and when it ended once it has. Only for as long as Hub runs. */
+  pause?: AgentPause;
   /** Agent runs, the newest first, as whatever started them reported them (B116). */
   runs?: Run[];
   /** What the owner switched on for working with agents (B117, B118). */
   workflow?: WorkflowSettings;
+  /** What agents said of themselves, which `crew` reads, the newest first (B130). */
+  crew?: Told[];
 };

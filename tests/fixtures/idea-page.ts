@@ -1,0 +1,66 @@
+import { fileURLToPath } from "node:url";
+import type { Page } from "@playwright/test";
+import { runnerImport } from "vite";
+import type { IdeaDesk } from "./idea-desk";
+import { goTo, issuesView, ready } from "./nav";
+
+/** When every desk below was last written to. */
+export const at = new Date(2026, 11, 23, 12);
+
+/** Vite loads the fixture: Playwright's own loader can't resolve the core modules it builds on. */
+export async function desk() {
+  const { module } = await runnerImport<typeof import("./idea-desk")>(
+    fileURLToPath(new URL("./idea-desk.ts", import.meta.url)),
+    { configFile: false, logLevel: "error" },
+  );
+  return new module.IdeaDesk(at);
+}
+/** The app on a stubbed desktop that answers by the store's rules, journal of ideas included. */
+export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height: 900 }) {
+  await page.clock.install({ time: at });
+  await page.exposeFunction("hubProjects", () => d.projects());
+  await page.exposeFunction("hubWork", async (cmd: unknown) => {
+    const result = d.work(cmd);
+    await d.slow;
+    return result;
+  });
+  await page.exposeFunction("hubGrants", () => d.grants());
+  await page.exposeFunction("hubSettings", (input?: unknown) => d.settings(input ?? undefined));
+  await page.exposeFunction("hubEntries", () => d.entries);
+  await page.exposeFunction("hubPlan", (cmd: Parameters<IdeaDesk["journal"]>[0]) => d.journal(cmd));
+  await page.addInitScript(() => {
+    const hub = window as unknown as Record<string, (input?: unknown) => Promise<unknown>>;
+    let changes = 0;
+    Object.assign(window, {
+      changed: () => {
+        changes++;
+      },
+      portfolio: {
+        holding: async () => {},
+        list: async () => ({ version: 2, projects: await hub.hubProjects?.() }),
+        work: (cmd: unknown) => hub.hubWork?.(cmd),
+        planning: () => hub.hubEntries?.(),
+        plan: (cmd: unknown) => hub.hubPlan?.(cmd),
+        preferences: (input?: unknown) => hub.hubSettings?.(input),
+        checkLocations: async () => ({}),
+        usage: async () => 0,
+        discover: async () => ({ kind: "watches", roots: [] }),
+        inbox: async () => ({ state: { pending: [] } }),
+        access: async () => ({ grants: await hub.hubGrants?.(), events: [], changes }),
+      },
+    });
+  });
+  await page.setViewportSize(size);
+  await page.goto("/");
+  await ready(page);
+}
+/** The big picture, of what is chosen at the top. */
+export async function openPicture(page: Page) {
+  await goTo(page, "Issues");
+  await issuesView(page, "Big picture");
+}
+/** The page hears that agents have written, which it asks for every few seconds. */
+export async function hears(page: Page) {
+  await page.evaluate(() => (window as unknown as { changed: () => void }).changed());
+  await page.clock.runFor(4_000);
+}

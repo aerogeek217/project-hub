@@ -30,11 +30,12 @@ const demoLedger: Ledger = {
   },
 };
 const errors = {
-  budget: "Simulation limit reached. Use the free local model.",
-  invalid: "Choose current sources.",
-  conflict: "Project changed. Refresh before drafting.",
-  interrupted: "Draft interrupted. Check usage before retrying.",
-  storage: "Draft status unknown. Refresh before retrying.",
+  budget: "You've used all of today's simulated money. The template is still free.",
+  invalid: "Some of these notes aren't there any more. Choose again.",
+  conflict: "This project has just changed, so nothing was drafted or saved. Try again.",
+  interrupted:
+    "The draft was interrupted. It may have used some of the simulated money all the same.",
+  storage: "Hub couldn't tell whether the draft was finished. Try again.",
 };
 type Task = DraftRequest["task"];
 type Model = DraftRequest["model"];
@@ -100,29 +101,30 @@ export function Draft({ project, update }: { project: Project; update: (p: Proje
         setDraft(undefined);
         select([]);
         setError("");
-      } else setError(result.reason === "conflict" ? errors.conflict : "Could not save draft.");
+      } else
+        setError(
+          result.reason === "conflict" ? errors.conflict : "The draft wasn't saved. Try again.",
+        );
     } catch {
-      setError("Could not verify the save. Reload the project.");
+      setError("Hub couldn't confirm that the draft was saved. Open the project again to see.");
     } finally {
       setBusy(false);
     }
   }
   return (
     <details className="draft">
-      <summary title="Use selected project notes to draft a brief or next action offline">
-        Draft a brief or next action
-      </summary>
+      <summary>Draft where the project stands or what's next</summary>
       <p>
-        Offline · Select up to four excerpts{" "}
+        Choose up to four notes for Hub to draft from.{" "}
         <Help label="How drafting works">
-          Only checked notes go into the template or simulation. No data leaves your device and
-          there’s no charge. Review the result before replacing the current text.
+          Hub only uses the notes you tick. Nothing leaves this computer, and nothing is charged.
+          The text you have now stays until you use the draft.
         </Help>
       </p>
       <fieldset disabled={busy || !!draft}>
         <div className="pair">
           <label>
-            Draft task
+            What to draft
             <select
               value={task}
               onChange={(e) => {
@@ -130,12 +132,12 @@ export function Draft({ project, update }: { project: Project; update: (p: Proje
                 setError("");
               }}
             >
-              <option value="resume">Resume brief</option>
+              <option value="resume">Where the project stands</option>
               <option value="nextAction">Next action</option>
             </select>
           </label>
           <label>
-            Draft model
+            How
             <select
               value={models[task]}
               onChange={(e) => {
@@ -143,13 +145,16 @@ export function Draft({ project, update }: { project: Project; update: (p: Proje
                 setError("");
               }}
             >
-              <option value="fake">Local template</option>
-              <option value="anthropic-sim">Anthropic simulation</option>
+              <option value="fake">With a template</option>
+              <option value="anthropic-sim">With a simulated AI model</option>
             </select>
           </label>
         </div>
         {choices.length === 0 && (
-          <p>Add a brief, next action, resume conditions or knowledge document first.</p>
+          <p>
+            There's nothing to draft from yet. Write where the project stands, its next action or
+            when to continue, or add a document.
+          </p>
         )}
         {choices.map((c) => (
           <label key={c.id} className="source-option">
@@ -169,30 +174,31 @@ export function Draft({ project, update }: { project: Project; update: (p: Proje
       </fieldset>
       {preview && (
         <div className="context-preview">
-          <b>Selected excerpts</b>
+          <b>What Hub will use</b>
           {preview.context.map((c) => (
             <article key={c.citation}>
-              <small>{c.citation}</small>
+              <small>{choices.find((one) => one.citation === c.citation)?.label}</small>
               <Markdown text={c.text} />
             </article>
           ))}
           <p>
-            About {preview.tokens} input tokens · maximum {preview.maximum} simulated cents
+            That's about {preview.tokens} tokens, for {preview.maximum} simulated cents at most.
           </p>
         </div>
       )}
       <small>
-        {spent ?? "Unknown"} of {dailyCap} simulated cents used{" "}
-        {demo ? "this page session" : "today (UTC)"}
+        {spent === undefined
+          ? "Hub can't tell how many simulated cents you've used."
+          : `You've used ${spent} of ${dailyCap} simulated cents ${demo ? "since you opened this page" : "today. The day starts at midnight UTC"}.`}
       </small>
       {draft ? (
         <>
           <p>
-            Draft · {draft.actual} simulated cents. Saving replaces the current{" "}
-            {task === "resume" ? "brief" : "next action"}.
+            This cost {draft.actual} simulated cents. If you use it, it replaces the text you have
+            now.
           </p>
           <label>
-            Proposed text
+            Draft
             <textarea rows={6} readOnly value={draft.text} />
           </label>
           <div className="actions">
@@ -204,16 +210,16 @@ export function Draft({ project, update }: { project: Project; update: (p: Proje
                 setError("");
               }}
             >
-              Reject draft
+              Discard draft
             </button>
             <button type="button" disabled={busy} onClick={save}>
-              {task === "resume" ? "Save brief" : "Save next action"}
+              Use draft
             </button>
           </div>
         </>
       ) : (
         <button type="button" className="primary" disabled={busy || !preview} onClick={run}>
-          Generate draft
+          Write a draft
         </button>
       )}
       {error && <p role="alert">{error}</p>}

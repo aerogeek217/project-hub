@@ -8,9 +8,9 @@ A local-first Windows and macOS workspace for projects spread across folders, dr
 
 ## Bring in an existing collection
 
-1. Open **Settings → Discover projects** and choose a trusted folder. Hub recognizes Git repositories, software, CAD, electronics, photos and README files.
-2. Right-click a folder to correct detection. Choose **Make immediate children projects** to classify a whole collection at once. Exclude branches, promote exceptions or undo a correction in the same tree.
-3. Check projects or whole folders to import. **Show linked** reveals previously imported projects. Apply status, priority, categories and tags. **Review import** shows only checked projects, including any hidden by search.
+1. Open **Settings → Find projects on this computer** and choose a trusted folder. Hub recognizes Git repositories, software, CAD, electronics, photos and README files.
+2. Right-click a folder to correct detection. Choose **Each folder in it is a project** to do that for a whole collection at once. Leave folders out, make an exception or undo a correction in the same tree.
+3. Check projects or whole folders to import. **Show what's in Hub already** reveals projects you imported before. Apply status, priority, categories and tags. **Review import** shows only checked projects, including any hidden by search.
 4. Use **Settings → Watched folders** to manage multiple local roots, scan intervals and exclusions. You decide what gets added.
 
 Import leaves your files in place. Each project can link to multiple folders. If a drive goes missing, the project stays in the catalog and you can relink it later.
@@ -26,7 +26,7 @@ Import leaves your files in place. Each project can link to multiple folders. If
 
 ## Move a project between disks
 
-In the desktop app, open **Settings → Project locations** to name destinations and choose the statuses that suggest them. For example, assign Active to two working drives and Completed to an archive. A status change offers a move you can decline. For manual balancing, open **Linked locations → Move**, compare free space and review both paths. Each folder move requires separate confirmation.
+In the desktop app, open **Settings → Project locations** to name destinations and choose the statuses that suggest them. For example, assign Active to two working drives and Completed to an archive. A status change offers a move you can decline. For manual balancing, choose **Move** under the project's **Folders and repositories**, compare free space and review both paths. Each folder move requires separate confirmation.
 
 <details>
 <summary>See project locations and a manual move</summary>
@@ -45,23 +45,23 @@ Open **Settings** to customize statuses, priorities, labels, issue types, stages
 
 ![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
 
-Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what they are doing and what landed this week. Open a project to see what waits on you there, its areas or requirements, what is in work and who holds it. Use **More → Tools & runs** for local tools and workflow approvals, or **Details and locations** to edit the project and **Draft a brief or next action** from selected notes offline. **Back** or Escape returns to where you were.
+Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. Open a project to see what waits for you there, its epics or requirements, what is in work and who has it. Use **Details and locations** to edit the project and to draft where the project stands or its next action from selected notes offline. **Back** or Escape returns to where you were.
 
-![A project page: what needs you here, its areas, work in progress, Up next, Triage and Ideas](docs/screenshots/project.png)
+![A project page: what waits for you here, its epics, work in progress, Up next, and new bugs and ideas](docs/screenshots/project.png)
 
-Agents bring you two kinds of request. A **question** has options, the one the agent suggests and what happens if you don't answer. A **check** says what changed, how to test it and what you should see. Approve it, or send it back and Hub files a bug for it. You have five seconds to undo either. Mark an item **I check this myself** and no agent can close it.
+Agents bring you two kinds of request. A **question** has options, the one the agent suggests and what happens if you don't answer. A **check** says what changed, how to test it and what you should see. Approve it, or send it back and Hub files a bug for it. You have five seconds to undo either. Mark an issue **I check this myself** and no agent can close it.
 
-Choose **how much you check**, for all projects, one project or one of its areas. In **Hands-on** agents send you a plan before they start, and you check everything. **Checkpoints** is what you get if you change nothing: finished work comes to you. In **Delegated** a coordinating agent checks what the others finish, and Hub picks some of it for you to look at. See [how much you check](GUIDE.md#how-much-you-check).
+Choose **how much you check**, for all projects, one project or one of its epics. In **Hands-on** agents send you a plan before they start, and you check everything. **Checkpoints** is what you get if you change nothing: finished work comes to you. In **Delegated** a coordinating agent checks what the others finish, and Hub picks some of it for you to look at. See [how much you check](GUIDE.md#how-much-you-check).
 
-What agents report waits in **triage**, and nobody works on it before it's accepted. In Delegated the coordinating agent decides on it, says why, and leaves an idea worth building to you. A bug you report yourself it puts with the work it belongs to, in Checkpoints too.
+What agents report waits under **New bugs and ideas**, and nobody works on it before it's accepted. A coordinating agent sorts it first and says why, so an idea reaches you only when one passes it on. Hands-on leaves every answer to you. In Checkpoints it drops what isn't needed, and in Delegated it also decides what gets done, but for ideas. A bug you report yourself it puts with the work it belongs to, in Checkpoints too.
 
-Write down what a project must do as **requirements**, each with how you can tell it's met, and link the work to them. The project page then shows how far each one has come. When all the work for one is ready, you check it once, as a whole. Agents can propose requirements, but nothing counts until you accept it, and only you can say that one is met. See [how requirements work](GUIDE.md#requirements). **Release notes**, under More on the project, drafts a list of what you've checked since a day you choose.
+Write down what a project must do as **requirements**, each with how you can tell it's met, and link the work to them. The project page then shows how far each one has come. When all the work for one is ready, you check it once, as a whole. Agents can suggest requirements, but nothing counts until you accept it, and only you can say that one is met. See [how requirements work](GUIDE.md#requirements). **Release notes**, under More on the project, drafts a list of what you've checked since a day you choose.
 
 A check can show **pictures** of before and after, side by side, and the **pull request** it belongs to with whether its tests passed. Hub reads GitHub only after you allow it for a project, and never writes there.
 
 ![A check in the Inbox with pictures before and after, and what to try](docs/screenshots/check.png)
 
-Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or hierarchy. Keep decisions alongside the work and use the revisit queue to find projects that need attention.
+Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or hierarchy. Keep decisions alongside the work and use **Projects to come back to** to find those that need attention.
 
 ![Pocket Synth board with six issues across To do, Doing, Review and Done, alongside the selected issue](docs/screenshots/work.png)
 
@@ -69,8 +69,8 @@ Track issues, dependencies, owners and reviewers. Use a board, roadmap, table or
 
 ## Work with your own tools
 
-- **Coding agents** can use [CLI or MCP](CLIENTS.md). Open **Settings → Agent access** to grant full access until Hub closes or limit access to issues in one project for an hour. Review requests and revoke access at any time. Folder moves, launches and paid requests still require your approval.
-- **Agents one after another.** [Running work with agents](GUIDE.md#running-work-with-agents) says how a coordinator keeps your list in order and how an optional runner takes the next item. It's all off until you choose it.
+- **Coding agents** can use [CLI or MCP](CLIENTS.md). Open **Settings → Agent access** to give full access until Hub closes, or access to the issues in one project for an hour. See what they asked for and take access away at any time. Folder moves, launches and paid requests still require your approval.
+- **Agents one after another.** [Running work with agents](GUIDE.md#running-work-with-agents) says how a coordinator keeps your list in order and how an optional runner takes the next issue. It's all off until you choose it.
 - **Git** shows the configured remote and local changes. Compare the tracked branch with GitHub on demand, including private repositories with an optional read-only token.
 - **Shortcuts** open an application you choose, a program on Windows or an app on macOS, optionally with one linked folder. Every launch requires confirmation.
 - **Optional AI** can suggest categories, group related projects with tags or design a cover pattern using OpenAI or Claude. Each paid request requires approval. See [data shared and API key handling](GUIDE.md#optional-ai-for-housekeeping).

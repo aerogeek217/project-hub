@@ -17,7 +17,7 @@ import { conversation, copied, definitions, preview } from "../packages/core/pla
 import { portfolioRow } from "../packages/core/table";
 import { lastTouched } from "../packages/core/tiers";
 import { answeredWords } from "../packages/core/triage";
-import { decidedWords, triageEntryWords } from "../packages/core/triagePage";
+import { decidedWords } from "../packages/core/triagePage";
 import { applyWork, revisit, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
@@ -32,6 +32,7 @@ import {
   refusal,
   temp,
 } from "./fixtures/requirements";
+import { said as entrySays } from "./fixtures/said";
 
 /*
  * What the catalog keeps of ideas (H38, B65, ADR 0064, schema 36): an idea that is put in a
@@ -793,7 +794,7 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
     const entry = p.history.find((e) => e.actor === "Migration");
     if (!entry) throw Error("Nothing sorted");
     expect(author(entry)).toBe("Hub");
-    expect(triageEntryWords(entry, (id) => id)).toBe("Kept as an idea at the update");
+    expect(entrySays(entry)).toBe("Hub kept this as an idea during an update");
     const said = decidedWords(p, first);
     expect(said).toEqual({
       words: "Hub kept this as an idea when it was updated.",
@@ -802,7 +803,7 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
     const item = u.item(first);
     if (!item) throw Error("No item");
     const words = "Hub kept this as an idea when it was updated";
-    expect(answeredWords(p, item)).toBe(`${words}, so there is nothing left to decide.`);
+    expect(answeredWords(p, item)).toBe(`${words}, so there's nothing left to decide.`);
     // Whoever reads the item sees the same, and that nobody works on it.
     const grant = { client: "c/lead", name: "Coordinator", projectId: u.id, write: true };
     const request = { schemaVersion: 1, requestId: uuid(), operation: "inspect" };
@@ -810,14 +811,14 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
       triage: { state: "parked", answer: { outcome: "parked", by: "Hub" } },
       levelSays: expect.stringContaining("This is parked as an idea, so nobody works on it."),
     });
-    // An agent that tries is told the same, and the owner that it doesn't go back to triage.
+    // An agent that tries is told the same, and the owner that it can't go back to the new ones.
     u.act({ type: "level", level: "delegated" });
     const drop = { type: "triage", id: first, outcome: "drop", note: "Nobody needs it" } as const;
     expect(refusal(() => u.act(drop, "Coordinator"))).toEqual({
-      ...{ reason: "invalid", why: `${words}, so there is nothing left to decide.` },
+      ...{ reason: "invalid", why: `${words}, so there's nothing left to decide.` },
     });
     expect(refusal(() => u.act({ type: "triage", id: first, outcome: "back" }))).toEqual({
-      ...{ reason: "invalid", why: `${words}, so it doesn't go back to triage.` },
+      ...{ reason: "invalid", why: `${words}, so it can't go back to the new bugs and ideas.` },
     });
     // No line in the feed or in what changed, and the project is as quiet as it was.
     expect(feedEvents(p)).toEqual(feedEvents({ ...u.was, id: uuid() }));
@@ -867,7 +868,7 @@ test("Accept puts what Hub sorted back in Later, and anything else in Next", asy
     expect(u.item(first)?.parent).toBe(under);
     // Once the owner parks it themselves it is their answer, and Accept means what it always did.
     u.act({ type: "triage", id: first, outcome: "park" });
-    expect(decidedWords(u.get(), first)?.words).toBe("You parked this.");
+    expect(decidedWords(u.get(), first)?.words).toBe("You kept this for later.");
     u.act({ type: "accept", id: first });
     expect(lane(first)).toEqual(["accepted", "Next", "To do"]);
   } finally {

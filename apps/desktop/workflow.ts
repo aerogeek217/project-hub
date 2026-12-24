@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { type Me, type Told, told } from "../../packages/contracts/crew";
 import {
   type Run,
   type RunReport,
@@ -9,12 +10,14 @@ import {
   type WorkflowSettings,
   workflowSettings,
 } from "../../packages/contracts/runs";
+import { keptTold, toldAlready, withTold } from "../../packages/core/crew";
 import { keptRuns, withReport } from "../../packages/core/runs";
 
 /**
- * What the owner switched on for working with agents, and the runs reported to Hub (B116 to
- * B118, ADR 0065). Both are files of this device's profile, and neither is in the catalog. A
- * file that can't be read counts as nothing: every setting is then off.
+ * What the owner switched on for working with agents, the runs reported to Hub (B116 to B118,
+ * ADR 0065) and what agents say of themselves (B130). Each is a file of this device's profile,
+ * and none is in the catalog. A file that can't be read counts as nothing: every setting is
+ * then off.
  */
 export function workflowStore({
   profile,
@@ -27,6 +30,7 @@ export function workflowStore({
 }) {
   const settingsFile = join(profile, "workflow-v1.json");
   const runsFile = join(profile, "runs-v1.json");
+  const crewFile = join(profile, "crew-v1.json");
   const read = (path: string): unknown => {
     if (readOnly) return undefined;
     try {
@@ -51,8 +55,19 @@ export function workflowStore({
   let settings: WorkflowSettings = found.success ? found.data : workflowSettings.parse({});
   const list = run.array().safeParse(read(runsFile) ?? []);
   let runs: Run[] = list.success ? list.data : [];
+  const words = told.array().safeParse(read(crewFile) ?? []);
+  let crew: Told[] = words.success ? keptTold(words.data, now()) : [];
   /** When a sign of life was last written to the disk. Between those it is only in memory. */
   let written = 0;
+  const tell = (
+    who: Pick<Told, "by" | "session" | "from">,
+    said: Pick<Me, "model" | "coordinator">,
+  ) => {
+    if (toldAlready(crew, who, said, now())) return;
+    const next = withTold(crew, who, said, now());
+    write(crewFile, next);
+    crew = next;
+  };
   return {
     settings: () => settings,
     change(change: WorkflowChange) {
@@ -90,8 +105,22 @@ export function workflowStore({
         written = now();
       }
       runs = next;
+      // The program's settings name it, so it is news of the run and not the agent's own word.
+      if (report.model)
+        try {
+          tell({ by, session: report.run, from: "run" }, { model: report.model });
+        } catch {
+          // The run is taken all the same: a model is only for display.
+        }
       return true;
     },
+    /** What agents said of themselves, the newest first (B130). */
+    crew: () => {
+      crew = keptTold(crew, now());
+      return crew;
+    },
+    /** Keeps what an agent says of itself. What it leaves out stays. */
+    tell,
   };
 }
 export type WorkflowStore = ReturnType<typeof workflowStore>;

@@ -61,21 +61,25 @@ describe("where a requirement stands", () => {
   test("a proposal and a change wait for the owner, and so does work that is ready to check", () => {
     const b = bench();
     const asked = b.propose({ title: "Sync to a clock" });
-    expect(stands(b, asked)).toEqual({ text: "Proposed", wait: true, state: "waiting" });
+    expect(stands(b, asked)).toEqual({
+      text: "Suggested by an agent",
+      wait: true,
+      state: "waiting",
+    });
     const own = b.need("Stay in tune");
-    expect(stands(b, own)).toMatchObject({ text: "Accepted, no work yet", wait: false });
+    expect(stands(b, own)).toMatchObject({ text: "No issues yet", wait: false });
     const piece = work(b, "Tune the filter", [own]);
-    expect(stands(b, own)).toMatchObject({ text: "Accepted", state: "open" });
+    expect(stands(b, own)).toMatchObject({ text: "Not started yet", state: "open" });
     expect(stands(b, own)).not.toHaveProperty("mayCheck");
     const other = work(b, "Tune the oscillator", [own], "Doing");
-    expect(stands(b, own)).toMatchObject({ text: "In work", state: "inWork" });
+    expect(stands(b, own)).toMatchObject({ text: "Being worked on", state: "inWork" });
     b.deliver(piece);
     b.move(other, { stage: "Done" });
     // Every piece is Done or has its check open: one check answers all of it.
-    expect(stands(b, own)).toMatchObject({ text: "Ready to check", wait: true });
+    expect(stands(b, own)).toMatchObject({ text: "Built, waiting for your check", wait: true });
     expect(stands(b, own).check?.requests.map((r) => r.on)).toEqual([piece]);
     b.propose({ title: "Stay in tune for an hour" }, own);
-    expect(stands(b, own)).toMatchObject({ text: "Change proposed", state: "waiting" });
+    expect(stands(b, own)).toMatchObject({ text: "Change suggested", state: "waiting" });
   });
 
   test("finished work nobody checked says so and waits on nobody, and a technical one has nothing left", () => {
@@ -85,14 +89,16 @@ describe("where a requirement stands", () => {
     work(b, "Tune the filter", [user], "Done");
     work(b, "Split the mixer", [technical], "Done");
     expect(stands(b, user)).toEqual({
-      text: "Not checked",
+      text: "Built, waiting for your check",
       wait: false,
       state: "unchecked",
       mayCheck: true,
     });
-    expect(says(b, user)).toEqual(["All its work is done, but you haven't checked it."]);
+    expect(says(b, user)).toEqual([
+      "Everything for this is built, but you haven't checked it yet.",
+    ]);
     expect(stands(b, technical)).toEqual({
-      text: "Delivered, not checked by you",
+      text: "Built, not checked by you",
       wait: false,
       state: "folded",
       mayCheck: true,
@@ -101,8 +107,8 @@ describe("where a requirement stands", () => {
     expect(says(b, technical)).toEqual([]);
     b.verify([user, technical]);
     for (const id of [user, technical]) {
-      expect(stands(b, id)).toEqual({ text: "Verified", wait: false, state: "folded" });
-      expect(says(b, id)).toEqual(["You checked it on 2026-12-22. It is met."]);
+      expect(stands(b, id)).toEqual({ text: "Met", wait: false, state: "folded" });
+      expect(says(b, id)).toEqual(["You checked this on 2026-12-22, and it's met."]);
     }
   });
 
@@ -118,13 +124,13 @@ describe("where a requirement stands", () => {
     });
     expect(stands(b, id)).toMatchObject({ text: "Not met", wait: false });
     expect(says(b, id)).toEqual([
-      "You checked it on 2026-12-22, and it wasn't met. Still open: PS-3.",
+      "You checked this on 2026-12-22, and it wasn't met. Still open: PS-3.",
     ]);
     expect([1, 2].map((n) => criterionMet(b.view(id), n))).toEqual([true, false]);
     // Fixed since: a new state nobody has checked.
     const bug = b.view(id).work.at(-1) ?? "";
     b.move(bug, { stage: "Done" });
-    expect(stands(b, id)).toMatchObject({ text: "Not checked", wait: false });
+    expect(stands(b, id)).toMatchObject({ text: "Built, waiting for your check", wait: false });
     expect(criterionMet(b.view(id), 1)).toBeUndefined();
     b.verify([id]);
     expect([1, 2].map((n) => criterionMet(b.view(id), n))).toEqual([true, true]);
@@ -132,13 +138,13 @@ describe("where a requirement stands", () => {
     b.move(two ?? "", { stage: "Doing" });
     expect(stands(b, id)).toMatchObject({ text: "Reopened", state: "inWork" });
     expect(says(b, id)[0]).toBe(
-      "You checked it on 2026-12-22, but PS-1 and PS-2 were reopened after that.",
+      "You checked this on 2026-12-22, but PS-1 and PS-2 were reopened after that.",
     );
     expect(criterionMet(b.view(id), 1)).toBeUndefined();
     b.move(two ?? "", { stage: "Done" });
     b.move(one ?? "", { stage: "Done" });
-    expect(stands(b, id)).toMatchObject({ text: "Reopened, done again", mayCheck: true });
-    expect(says(b, id)[0]).toMatch(/All its work is done again\.$/);
+    expect(stands(b, id)).toMatchObject({ text: "Reopened, then built again", mayCheck: true });
+    expect(says(b, id)[0]).toMatch(/By now it's all done again\.$/);
   });
 
   test("one that is put away says so and asks for nothing, even with all its work done", () => {
@@ -146,8 +152,8 @@ describe("where a requirement stands", () => {
     const id = b.need("Stay in tune");
     work(b, "Tune the filter", [id], "Done");
     b.set(id, "deferred");
-    expect(stands(b, id)).toEqual({ text: "Deferred", wait: false, state: "folded" });
-    expect(says(b, id)).toEqual(["All its work is done, but you haven't checked it."]);
+    expect(stands(b, id)).toEqual({ text: "Kept for later", wait: false, state: "folded" });
+    expect(says(b, id)).toEqual(["Everything for this is built, but you haven't checked it yet."]);
     b.set(id, "dropped");
     expect(stands(b, id)).toEqual({ text: "Dropped", wait: false, state: "folded" });
     expect(says(b, id)).toEqual([]);
@@ -182,12 +188,12 @@ test("the demo has requirements to try, beside the question and the check it had
   const said = (chips = row?.open) => chips?.map((c) => [c.view.record.title, c.standing.text]);
   expect(said()).toEqual([
     // Its work has a question for the owner, which Needs you lists.
-    ["Scrub the timeline with the knob", "Waiting on you · decision"],
-    ["Keep the whole key map in one file", "Accepted, no work yet"],
+    ["Scrub the timeline with the knob", "Waiting for your answer"],
+    ["Keep the whole key map in one file", "No issues yet"],
   ]);
   expect(said(row?.folded)).toEqual([
-    ["Work with no driver to install", "Verified"],
-    ["Work over Bluetooth", "Deferred"],
+    ["Work with no driver to install", "Met"],
+    ["Work over Bluetooth", "Kept for later"],
   ]);
   expect(row?.loose).toBe(1);
   expect(requirementCounts(p)).toEqual({
@@ -272,8 +278,8 @@ describe("the map", () => {
     const piece = work(b, "Tune the filter", [one, two]);
     b.deliver(piece);
     expect([one, two].map((id) => stands(b, id).text)).toEqual([
-      "Ready to check",
-      "Ready to check",
+      "Built, waiting for your check",
+      "Built, waiting for your check",
     ]);
     expect(waits()).toBe(1);
     // A change to one of them is an answer of its own.
@@ -285,7 +291,7 @@ describe("the map", () => {
     b.propose({ title: "Glow in the dark" }, off);
     b.set(off, "deferred");
     expect(stands(b, off)).toEqual({
-      text: "Deferred, change proposed",
+      text: "Kept for later, change suggested",
       wait: true,
       state: "waiting",
     });
@@ -309,16 +315,19 @@ describe("the map", () => {
     const id = b.need("Stay in tune");
     const pieces = Array.from({ length: 11 }, (_, i) => work(b, `Piece ${i + 1}`, [id]));
     for (const piece of pieces) b.deliver(piece);
-    expect(stands(b, id)).toMatchObject({ text: "11 pieces to check", state: "waiting" });
+    expect(stands(b, id)).toMatchObject({ text: "11 issues to check", state: "waiting" });
     expect(waits()).toBe(11);
     // Some of them back in hand: the one still sent waits all the same.
     for (const piece of pieces.slice(1)) b.move(piece, { stage: "Doing" });
-    expect(stands(b, id)).toMatchObject({ text: "1 piece to check", wait: true });
+    expect(stands(b, id)).toMatchObject({ text: "1 issue to check", wait: true });
     expect(waits()).toBe(1);
     expect(requirementCounts(b.state.p).inWork).toBe(1);
     // Set aside, it still says what its work asks. Dropped, it asks for nothing.
     b.set(id, "deferred");
-    expect(stands(b, id)).toMatchObject({ text: "Deferred, 1 piece to check", state: "waiting" });
+    expect(stands(b, id)).toMatchObject({
+      text: "Kept for later, 1 issue to check",
+      state: "waiting",
+    });
     expect(waits()).toBe(1);
     b.set(id, "dropped");
     expect(stands(b, id)).toEqual({ text: "Dropped", wait: false, state: "folded" });
@@ -343,7 +352,7 @@ describe("the map", () => {
     const ask = (on: string) =>
       b.act({ type: "ask", id: on, kind: "decide", decide } as WorkInput, asBuilder);
     ask(task);
-    expect(stands(b, id)).toMatchObject({ text: "Waiting on you · decision", state: "waiting" });
+    expect(stands(b, id)).toMatchObject({ text: "Waiting for your answer", state: "waiting" });
     ask(piece);
     expect(requirementCounts(b.state.p).waiting).toBe(2);
     // A step of the owner's own under linked work, sent by itself.
@@ -351,7 +360,7 @@ describe("the map", () => {
     const above = work(b, "Hinge the case", [other]);
     const own = { kind: "Subtask", title: "Drill the holes", parent: above };
     b.deliver(b.act({ type: "create", fields: own } as WorkInput));
-    expect(stands(b, other)).toMatchObject({ text: "1 piece to check", state: "waiting" });
+    expect(stands(b, other)).toMatchObject({ text: "1 issue to check", state: "waiting" });
     expect(requirementCounts(b.state.p).waiting).toBe(3);
     // Another requirement with nothing asked of its work says nothing of it.
     expect(stands(b, b.need("Fold flat"))).toMatchObject({ wait: false });
@@ -363,7 +372,7 @@ describe("the map", () => {
     work(b, "Tune the filter", [id], "Done");
     b.verify([id]);
     b.deliver(work(b, "Tune it finer", [id]));
-    expect(stands(b, id)).toMatchObject({ text: "Verified, 1 piece to check", state: "waiting" });
+    expect(stands(b, id)).toMatchObject({ text: "Met, 1 issue to check", state: "waiting" });
     expect(requirementCounts(b.state.p)).toMatchObject({ verified: 1, waiting: 1 });
   });
 
@@ -429,12 +438,12 @@ describe("work and requirements", () => {
     expect(list()).toEqual([
       [mine, "To do", false, undefined],
       [theirs, "To do", false, { did: "Linked", agent: "Coordinator" }],
-      [found, "In triage", false, undefined],
+      [found, "New", false, undefined],
     ]);
     b.cite(theirs, [id]);
     expect(list()[1]).toEqual([theirs, "To do", false, undefined]);
     b.deliver(mine);
-    expect(list()[0]).toEqual([mine, "Waiting on you", true, undefined]);
+    expect(list()[0]).toEqual([mine, "Waiting for you", true, undefined]);
     // The owner's own piece, taken out of Done by an agent.
     b.move(theirs, { stage: "Done" });
     b.move(theirs, { stage: "To do" }, asCoordinator);
@@ -507,10 +516,10 @@ describe("what agents propose", () => {
       {
         part: "for",
         label: "Kind",
-        now: "User. You check the last piece yourself.",
-        next: "Technical. An agent can finish it without your check.",
+        now: "User. Only you can say that this requirement is met.",
+        next: "Technical. An agent can finish this without asking you.",
       },
-      { part: "capability", label: "Area", now: "None", next: "Sound" },
+      { part: "capability", label: "Epic", now: "None", next: "Sound" },
     ]);
   });
 
@@ -559,17 +568,17 @@ describe("what agents propose", () => {
       b.settle(id, "accept");
       return acceptedWords(b.state.p, id);
     };
-    expect(accept(plain)).toEqual({ text: "PS-R2 accepted.", wait: false });
+    expect(accept(plain)).toEqual({ text: "PS-R2 is accepted.", wait: false });
     expect(accept(done)).toEqual({
-      text: "PS-R3 accepted. All its work is already done, but you haven't checked it.",
+      text: "PS-R3 is accepted. Everything for it is built already, but you haven't checked it yet.",
       wait: false,
     });
     expect(accept(ready)).toEqual({
-      text: "PS-R4 accepted. Its work is ready for you to check.",
+      text: "PS-R4 is accepted. Everything for it is built, so you can check it now.",
       wait: true,
     });
     expect(accept(technical)).toEqual({
-      text: "PS-R5 accepted. All its work is already done, not checked by you.",
+      text: "PS-R5 is accepted. Everything for it is built already, without your check.",
       wait: false,
     });
     // A change ends the check of the text before it, so the same is said.
@@ -577,7 +586,7 @@ describe("what agents propose", () => {
     b.propose({ title: "Done twice" }, done);
     b.settle(done, "accept");
     expect(acceptedWords(b.state.p, done, "changed")).toEqual({
-      text: "PS-R3 changed. All its work is already done, but you haven't checked it.",
+      text: "The change to PS-R3 is accepted. Everything for it is built already, but you haven't checked it yet.",
       wait: false,
     });
   });
@@ -645,17 +654,21 @@ describe("the form", () => {
     const problem = (patch: Partial<RequirementDraft>) => draftProblem({ ...draft, ...patch });
     expect(problem({})).toBeUndefined();
     expect(problem({ title: " \u200b " })).toEqual({ part: "title", text: "Give it a title." });
-    expect(problem({ title: "x".repeat(161) })?.text).toBe("Up to 160 characters. This has 161.");
+    expect(problem({ title: "x".repeat(161) })?.text).toBe(
+      "This has 161 characters, and 160 is the most.",
+    );
     expect(problem({ statement: "x".repeat(4001) })).toEqual({
       part: "statement",
-      text: "Up to 4,000 characters. This has 4,001.",
+      text: "This has 4,001 characters, and 4,000 is the most.",
     });
     expect(problem({ criteria: [box("fine"), box("y".repeat(1001))] })).toMatchObject({
       part: "criteria",
       id: `box-${"y".repeat(1001)}`,
     });
     const many = Array.from({ length: 21 }, (_, i) => box(`Criterion ${i}`));
-    expect(problem({ criteria: many })?.text).toBe("Up to 20 criteria. This has 21.");
+    expect(problem({ criteria: many })?.text).toBe(
+      "A requirement can have up to 20 criteria, and this has 21.",
+    );
     expect(problem({ criteria: [...many.slice(1), box(" ")] })).toBeUndefined();
     for (const ref of ["R3", "PS-R3", "a b", "x".repeat(17)])
       expect(problem({ ref })?.part).toBe("ref");
@@ -900,7 +913,9 @@ describe("the form", () => {
       expect(hasMoved(b.state.p, was, now)).toBe(true);
       return said;
     };
-    expect(moved(() => b.set(id, "deferred"))).toBe("H33 was deferred while you had it open.");
+    expect(moved(() => b.set(id, "deferred"))).toBe(
+      "H33 was kept for later while you had it open.",
+    );
     expect(moved(() => b.set(id, "dropped"))).toBe("H33 was dropped while you had it open.");
     expect(moved(() => b.set(id, "accepted"))).toBe("H33 was brought back while you had it open.");
     // Only the text: the form shows what of it changed.
@@ -957,7 +972,9 @@ describe("the form", () => {
       why = (e as { why?: string }).why ?? "";
     }
     expect(why).toMatch(/capability/);
-    expect(refusedWords(why)).toBe("An area is a top-level epic in this project.");
+    expect(refusedWords(why)).toBe(
+      "That epic isn't at the top level of this project any more. Choose another one.",
+    );
     expect(refusedWords("H33 is already the ID of another requirement here.")).toMatch(/^H33 is/);
   });
 

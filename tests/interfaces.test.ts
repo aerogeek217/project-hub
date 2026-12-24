@@ -6,11 +6,11 @@ import { buildSync } from "esbuild";
 import { expect, test, vi } from "vitest";
 import { inputs, Sessions } from "../apps/desktop/agents";
 import type { Project } from "../packages/contracts";
-import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
 import { dispatchAction, readyToDispatch, refusalText } from "../packages/core/control";
+import { preview } from "../packages/core/planning";
 import { isAgentTask } from "../packages/core/tiers";
-import { applyWork, leaseMs, reservedBy, sharing, workspace } from "../packages/core/work";
+import { leaseMs, reservedBy, sharing, workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
 import { openCatalog } from "../packages/sqlite";
 
@@ -144,7 +144,7 @@ test("CLI and MCP use the same project, grant, lease and retry rules", async () 
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line));
-        expect(rows[1].result.tools).toHaveLength(30);
+        expect(rows[1].result.tools).toHaveLength(31);
         const pictures = rows[1].result.tools.find((t: { name: string }) => t.name === "images");
         expect(pictures.inputSchema.required ?? []).toEqual([]);
         // Where to save, what stays out, and what to do when the folder is out of reach (B61).
@@ -629,38 +629,23 @@ test("an agent splits the issue it holds into tasks and closes them with review 
 test("an agent cannot overwrite the owner's work or add tasks under work the owner took back (B59)", async () => {
   const db = await openCatalog(":memory:");
   try {
-    const p = db.save({
-      version: 2,
-      requestId: crypto.randomUUID(),
-      expectedRevision: 0,
-      fields: { title: "Pocket Synth", key: "PS" },
+    // An idea made into a project saves its work with no request row: a milestone, then Tune.
+    const plan = (requestId: string, expected: number, action: object) =>
+      db.plan({ requestId, expected, action }, undefined);
+    const ideaId = crypto.randomUUID();
+    const said = { title: "Pocket Synth", category: "Audio", prompt: "", text: "Two knobs" };
+    await plan(ideaId, 0, { type: "idea", ...said });
+    const project = { ...preview(db.planning(), ideaId), issues: [{ title: "Tune", lane: "Now" }] };
+    const promoted = await plan(crypto.randomUUID(), 1, {
+      type: "promote",
+      ideaId,
+      draft: project,
     });
+    const p = db.get(promoted.projectId ?? "") as Project;
     const revision = () => db.get(p.id)?.revision ?? 0;
-    // Saved as team publish and plan promotion save work: an entry with no request row.
-    const publish = (action: WorkInput) => {
-      const current = db.get(p.id) as Project;
-      const requestId = crypto.randomUUID();
-      const cmd = workCommand.parse({
-        projectId: p.id,
-        requestId,
-        expectedRevision: current.revision,
-        action,
-      });
-      const ops = db.readOperations(p.id);
-      db.writeOperations(
-        p.id,
-        { ...ops, revision: ops.revision + 1 },
-        ops.revision,
-        applyWork(current, cmd, "desktop-owner", new Date()),
-      );
-      return requestId;
-    };
-    const tune = publish({ type: "create", fields: { kind: "Issue", title: "Tune" } });
-    const doc = publish({
-      type: "document",
-      fields: { kind: "Design", title: "Panel", body: "Two knobs", source: 1 },
-    });
-    const owner = (action: Record<string, unknown>, requestId = crypto.randomUUID()) => {
+    const tune = promoted.children?.at(-1) ?? "";
+    const doc = promoted.children?.[0] ?? "";
+    const owner = (action: Record<string, unknown>, requestId: string = crypto.randomUUID()) => {
       db.work({ projectId: p.id, requestId, expectedRevision: revision(), action }, "owner");
       return requestId;
     };
@@ -714,7 +699,7 @@ test("an agent cannot overwrite the owner's work or add tasks under work the own
     // Take over: Builder makes a task, holds it and lets the issue go; the owner takes the issue.
     const step = crypto.randomUUID();
     const made = task(wire, "Solder", step);
-    expect(made).toMatchObject({ ok: true, key: "PS-3", parent: "PS-2" });
+    expect(made).toMatchObject({ ok: true, key: "PS-4", parent: "PS-3" });
     const under = task(step, "Trim").id as string;
     expect(call("s1", "claim", { id: step, expectedRevision: revision() })).toMatchObject({
       ok: true,
@@ -1134,6 +1119,12 @@ test("the owner takes over an agent's issue or task over its files, and a hold n
     expect(item(gate)?.lease?.client).toBe(A);
     // A live claim is still not taken over, as before.
     expect(takeOver(gate)).toMatchObject({ ok: false, reason: "claimed" });
+    // The owner reads who works on it, but only while that claim runs.
+    const names = (id: string) => refusalText(db.get(p.id) as Project, id, "claimed");
+    expect(names(gate)).toBe(
+      "Nothing was saved, because g1 is working on PS-3 right now. Wait until g1 is done, or open PS-3 and take it from g1 first.",
+    );
+    expect(names(wire)).toBeUndefined();
 
     // A hold never interrupts a live claim: A's claims on its tasks outlive its claim on
     // the issue, and the owner holds the issue. A still reports, closes and releases them.
@@ -1163,13 +1154,13 @@ test("the owner takes over an agent's issue or task over its files, and a hold n
     // The owner's surfaces say which item is on hold, and which holds the files.
     const fresh = db.get(p.id) as Project;
     expect(refusalText(fresh, two, "held")).toBe(
-      "PS-5, above PS-7, is on hold: “Not yet”. Lift the hold first.",
+      "Nothing was saved, because PS-5, above PS-7, is on hold: “Not yet”. Take PS-5 off hold first.",
     );
     const late = issue("Late");
     owner({ type: "edit", id: late, fields: { kind: "Issue", title: "Late", resources: ["src"] } });
     expect(takeOver(late)).toMatchObject({ ok: false, reason: "reserved" });
     expect(refusalText(db.get(p.id) as Project, late, "reserved")).toBe(
-      "Another item in Doing or Review writes the same files: PS-1 (Doing) holds “src”, which PS-9 writes. Finish PS-1, move it back to To do or release its reservation first.",
+      "Nothing was saved, because PS-1 is being worked on and changes “src”, which PS-9 changes too. Finish PS-1 first, move it back to To do, or open it and let others change its files.",
     );
   } finally {
     db.close();

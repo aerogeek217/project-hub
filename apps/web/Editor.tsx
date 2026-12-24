@@ -38,7 +38,7 @@ export function Editor({
       setCover(next.digest);
     } catch {
       setError(
-        "Choose a valid PNG, JPEG or WebP file up to 8 MiB, 24 megapixels and 10,000 pixels per side.",
+        "Hub can't use this picture. Choose a PNG, JPEG or WebP file of up to 8 MB, with at most 24 megapixels and 10,000 pixels on a side.",
       );
     } finally {
       setBusy(false);
@@ -77,7 +77,7 @@ export function Editor({
     });
     if (!parsed.success) {
       setError(
-        "Check the date, labels and key prefix. Use up to 32 unique labels of at most 80 characters each, and a prefix of 2 to 6 letters or digits that starts with a letter.",
+        "Check the date, the labels and the letters in front of the number. You can have up to 32 labels, each different and at most 80 characters long. The letters are 2 to 6 letters or digits, and the first one is a letter.",
       );
       return;
     }
@@ -90,17 +90,21 @@ export function Editor({
       }
       if (response.reason === "conflict") {
         setError(
-          "This project has changed. Copy your edits, then reload to see the latest version.",
+          "This project has changed since you opened it, so nothing was saved. Copy what you typed, close this and open it again.",
         );
         return;
       }
       if (response.reason === "taken") {
-        setError("Another project uses or used that key prefix. Choose a different one.");
+        setError("Another project has those letters, or had them before. Choose different ones.");
         return;
       }
-      setError("Could not save. Check the values and available storage.");
+      setError(
+        "Nothing was saved. Check what you typed and that there's enough free disk space, then try again.",
+      );
     } catch {
-      setError("Could not confirm the save. Retry or reload to check the catalog.");
+      setError(
+        "Hub couldn't confirm that this was saved. Try again, or close this and look at the project.",
+      );
     } finally {
       setBusy(false);
     }
@@ -148,7 +152,7 @@ export function Editor({
                 Remove cover
               </button>
             )}
-            <small>PNG, JPEG or WebP · 8 MiB max</small>
+            <small>PNG, JPEG or WebP, up to 8 MB</small>
           </div>
         </div>
         <label>
@@ -162,7 +166,7 @@ export function Editor({
           />
         </label>
         <label>
-          Key prefix
+          Letters in front of the number
           <input
             name="key"
             defaultValue={p?.key}
@@ -174,7 +178,8 @@ export function Editor({
             aria-describedby="key-help"
           />
           <small id="key-help">
-            Issues read {p?.key ?? "PS"}-12. Earlier prefixes keep working after a change.
+            Issues here are called {p?.key ?? "PS"}-12, for example. If you change the letters, the
+            old ones still work.
           </small>
         </label>
         <div className="pair">
@@ -202,7 +207,7 @@ export function Editor({
           <Labels name="tags" label="Tags" rows={prefs.tags} value={tags} change={setTags} />
         </div>
         <label>
-          Status brief
+          Where the project stands
           <textarea name="brief" maxLength={16000} defaultValue={p?.brief} />
         </label>
         <label>
@@ -211,11 +216,11 @@ export function Editor({
         </label>
         <div className="pair">
           <label>
-            Resume conditions
+            When to continue
             <input name="resumeConditions" maxLength={2000} defaultValue={p?.resumeConditions} />
           </label>
           <label>
-            Revisit date
+            Come back to it on
             <input name="revisitDate" type="date" defaultValue={p?.revisitDate ?? ""} />
           </label>
         </div>

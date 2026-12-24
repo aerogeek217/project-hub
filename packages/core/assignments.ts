@@ -221,6 +221,61 @@ export function stints(p: Project, id: string, now: Date): Stint[] {
   return out;
 }
 
+/** By then every claim has run out, so it says how each hold ends if nobody writes any more. */
+const inTheEnd = new Date(8.64e15);
+const lastHolds = perProject(() => new Map<string, Stint | undefined>());
+/** The last hold on some work, worked out once for as long as the project stays as it is. */
+function lastHold(p: Project, { id }: Item) {
+  const holds = lastHolds(p);
+  if (!holds.has(id)) holds.set(id, stints(p, id, inTheEnd).at(-1));
+  return holds.get(id);
+}
+const theirs = (hold: Stint, { worker }: Item) =>
+  hold.worker?.kind === worker?.kind && hold.worker?.name === worker?.name;
+/**
+ * When a claim runs out, how long its worker had it, in which session, and when its worker was last
+ * `heard` from on that work, which is what the owner wants to know of one that stopped.
+ */
+export type RanOut = { at: number; from: number; heard: number; session: string | null };
+/**
+ * When an agent last wrote anything on some work or on a step of it, also after its claim ran out.
+ * 0 when it never did.
+ */
+export function heardOn(p: Project, id: string, agent: string, session: string | null) {
+  const entries = entriesOf(p).get(id) ?? [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const { at, ...by } = entries[i] as ItemEntry;
+    if (by.agent === agent && (by.session ?? null) === session) return Date.parse(at);
+  }
+  return 0;
+}
+/**
+ * When the claim on work in Doing runs out with nobody saying why, or when it did. It goes by how
+ * the last hold ends and not by what the work says of its claim, since the next write by anybody
+ * takes that off. So a comment of the owner's makes nobody less silent, and work that was put back,
+ * handed over or given to somebody else has no claim that ran out.
+ */
+export function runsOut(p: Project, item: Item): RanOut | undefined {
+  if (item.stage !== "Doing" || !item.worker) return undefined;
+  const hold = lastHold(p, item);
+  if (hold?.ended?.how !== "lapsed" || !theirs(hold, item)) return undefined;
+  const { session, last, from, ended } = hold;
+  const wrote = item.worker.kind === "Agent" ? heardOn(p, item.id, item.worker.name, session) : 0;
+  const heard = Math.max(Date.parse(last.at), wrote);
+  return { at: Date.parse(ended.at), from: Date.parse(from), heard, session };
+}
+/** The same once it has. */
+export function ranOut(p: Project, item: Item, now: number) {
+  const claim = runsOut(p, item);
+  return claim && claim.at <= now ? claim : undefined;
+}
+/** Whether whoever has the work in Doing put it back themselves, so that nobody works on it. */
+export function putBack(p: Project, item: Item) {
+  if (item.stage !== "Doing" || !item.worker) return false;
+  const hold = lastHold(p, item);
+  return hold?.ended?.how === "released" && theirs(hold, item);
+}
+
 /** Work that can be assigned, or follow: accepted, and neither an agent's step nor finished. */
 function assignable(item: Item | undefined, tasks: ReadonlySet<string>) {
   return (

@@ -73,7 +73,7 @@ export type Judged = {
   pick: boolean;
   /**
    * Whether any agent with full access is connected, so that finished work can wait for one
-   * to check it. Left out it is no, and that work goes to the owner, which hides nothing.
+   * to check it. What waits in triage goes by who that is instead: see `There`. Left out it is no, and that work goes to the owner, which hides nothing.
    */
   coordinator?: boolean;
   /**

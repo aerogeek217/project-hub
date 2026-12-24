@@ -688,11 +688,21 @@ test("a bug that is with the owner never closes before they answer, whatever the
     expect(bugs[what as keyof typeof bugs], what).toBeGreaterThanOrEqual(times);
 });
 
-/* Who reported something is told as who did some work is, so no session settles its own (B64). */
+/*
+ * No session settles what it reported itself (B64). Who sorts goes by name and session at every
+ * level (B129), and accepting and putting back as who did some work does.
+ */
 
-const triaged = { others: 0, sessions: 0, helper: 0, withdrawn: 0, back: 0, own: 0, advised: 0 };
+/** Whether one agent reported it: the same name, and the same session where both are known. */
+const author = (a: As, b: As) => {
+  const [[, session], [, second]] = [parts(a), parts(b)];
+  return a.agent === b.agent && (!session || !second || session === second);
+};
+const triaged = {
+  ...{ others: 0, sessions: 0, outside: 0, helper: 0, withdrawn: 0, back: 0, own: 0, advised: 0 },
+};
 test("no session settles what it reported itself, unless it says that a helper did", () => {
-  for (let seed = 1; seed <= 16; seed++) {
+  for (let seed = 1; seed <= 40; seed++) {
     const { chance, pick } = dice(seed);
     const b = bench();
     const area = b.act({ type: "create", fields: { kind: "Epic", title: "Panel" } } as WorkInput);
@@ -728,14 +738,20 @@ test("no session settles what it reported itself, unless it says that a helper d
       const level = (had.parent && set.area) || set.project;
       const shared = Object.values(set).includes("delegated");
       const tell = level === "delegated" ? "session" : shared ? "either" : "grant";
-      const own = one(entry.by, by, tell);
+      const strict = one(entry.by, by, tell);
+      const own = outcome === "back" ? strict : author(entry.by, by);
       // What the owner put back after an agent had answered it stays with them, and so does what
       // they decided.
       const theirs = !!entry.left || (!open && !entry.answered?.agent);
-      const withdraws = outcome === "drop" && own && !helper;
-      const may = withdraws
-        ? level !== "hands-on" && !theirs
-        : level === "delegated" && full && !theirs && own === helper;
+      const withdraws = outcome === "drop" && (own || strict) && !helper;
+      // In Checkpoints a coordinator puts away, and what it would accept it leaves to the owner (B129).
+      const sorts = level !== "hands-on" && full && !theirs && own === helper;
+      const puts = outcome === "park" || outcome === "drop";
+      const accepts = level === "delegated" && (helper || !strict);
+      const may =
+        withdraws && !(sorts && !own)
+          ? level !== "hands-on" && !theirs
+          : sorts && (puts || accepts);
       const action = {
         ...{ type: "triage", id, outcome },
         ...(by.agent ? { note: "Looked at it" } : {}),
@@ -747,7 +763,7 @@ test("no session settles what it reported itself, unless it says that a helper d
       } catch (e) {
         const why = (e as { why?: string }).why ?? "";
         expect(may && !!by.agent, `${where}: ${why}`).toBe(false);
-        if (own && !helper && /^This was reported (from|under) your/.test(why)) triaged.own++;
+        if (strict && !helper && /^This was reported (from|under) your/.test(why)) triaged.own++;
         continue;
       }
       if (!by.agent) {
@@ -757,17 +773,21 @@ test("no session settles what it reported itself, unless it says that a helper d
       }
       const changed = b.item(id).suggestion !== had.suggestion;
       expect(changed, where).toBe(may);
+      if (!changed && sorts && outcome === "accept") entry.left = true;
       if (!changed) triaged.advised++;
-      else if (withdraws) triaged.withdrawn++;
+      else if (withdraws && !(sorts && !own)) triaged.withdrawn++;
       else if (outcome === "back") triaged.back++;
       else triaged[own ? "helper" : "others"]++;
       const [[grant, session], [mine, other]] = [parts(entry.by), parts(by)];
-      triaged.sessions += Number(changed && !own && grant === mine && session !== other);
+      const second = changed && !own && grant === mine && session !== other;
+      triaged.sessions += Number(second && level === "delegated");
+      // At the other levels a second session of one name sorts as well.
+      triaged.outside += Number(second && level !== "delegated");
       if (changed && outcome !== "back") entry.answered = by;
     }
   }
   const least = { others: 50, sessions: 10, helper: 12, withdrawn: 12, back: 8, own: 30 };
-  for (const [what, times] of Object.entries({ ...least, advised: 40 }))
+  for (const [what, times] of Object.entries({ ...least, outside: 5, advised: 40 }))
     expect(triaged[what as keyof typeof triaged], what).toBeGreaterThanOrEqual(times);
 });
 

@@ -1073,7 +1073,7 @@ test("the owner accepts what waits for a coordinator by its request, over the wo
   expect(work).toMatchObject({ type: "close" });
   expect(work).not.toHaveProperty("unchecked");
   expect(facts(b.state.p).closed.get(id)).not.toHaveProperty("unchecked");
-  expect(settledWords(b.request(request))).toBe("accepted by you");
+  expect(settledWords(b.request(request))).toBe("approved by you");
   // One piece accepted says nothing of the whole requirement.
   expect(b.view(need)).toMatchObject({ status: "inWork" });
   expect(b.view(need).checked).toBeUndefined();
@@ -1157,10 +1157,10 @@ test("a coordinator closes what a helper of its own did by saying so, and it is 
   expect(closed).toMatchObject({ agent: "Coordinator", unchecked: true, doneBy: "Builder" });
   expect(b.request(request).resolution).toMatchObject({ unchecked: true, doneBy: "Builder" });
   expect(uncheckedWords("Coordinator", closed?.doneBy)).toBe(
-    "Closed by Coordinator, not checked by you. It says \u201cBuilder\u201d did the work",
+    "Closed by Coordinator, not checked by you. Coordinator says \u201cBuilder\u201d did the work",
   );
   expect(checkedWords("Coordinator", "Builder")).toBe(
-    "Closed by Coordinator, checked by you. It says \u201cBuilder\u201d did the work",
+    "Closed by Coordinator, checked by you. Coordinator says \u201cBuilder\u201d did the work",
   );
   expect([uncheckedWords("Coordinator"), checkedWords("Coordinator")]).toEqual([
     "Closed by Coordinator, not checked by you",
@@ -1379,7 +1379,7 @@ test("an agent that works alone hands what it did to the owner, or takes it back
   });
   expect(waiting(b.item(id))).toBe(true);
   expect(handedWords(b.state.p, b.request(theirs?.id as string))).toBe(
-    "Coordinator did this and left it to you, with no other agent having looked at it.",
+    "Coordinator did this and left the check to you. No other agent has looked at it.",
   );
   expect(refusal(() => close(b, id, mate, { request })).why).toBe(
     "Coordinator has already handed this to the owner, so there is nothing left to check.",
@@ -1593,30 +1593,38 @@ test("the owner reads of finished work nobody came for, and why, in one quiet ro
   const first = send();
   // Within a day nothing is said of it while somebody could still come.
   expect([words(true), words(true, 1)]).toEqual([undefined, undefined]);
-  expect(words(true, 1.01)).toBe("1 finished piece has waited more than a day for a coordinator.");
+  expect(words(true, 1.01)).toBe(
+    "1 finished issue has been waiting for a coordinator for over a day.",
+  );
   expect(words(false)).toBe(
-    "1 finished piece waits for a coordinator, and no agent that could check it is connected.",
+    "1 finished issue is waiting for a coordinator, but none is connected.",
   );
   // While Hub doesn't know who is connected it doesn't say so.
   expect([words("unknown"), words("unknown", 2)]).toEqual([
     undefined,
-    "1 finished piece has waited more than a day for a coordinator.",
+    "1 finished issue has been waiting for a coordinator for over a day.",
   ]);
   expect(leftButton(left(b, false))).toBe("Look at it");
   const second = send();
-  expect(words(true, 2)).toBe("2 finished pieces have waited more than a day for a coordinator.");
+  expect(words(true, 2)).toBe(
+    "2 finished issues have been waiting for a coordinator for over a day.",
+  );
   expect(words(false)).toBe(
-    "2 finished pieces wait for a coordinator, and no agent that could check them is connected.",
+    "2 finished issues are waiting for a coordinator, but none is connected.",
   );
   expect(leftButton(left(b, false))).toBe("Look at them");
   // What became theirs is, whoever is connected.
   b.act({ type: "ownerCheck", id: second, on: true });
-  expect(words(true)).toBe("A coordinator still has 1 finished piece that is yours to check.");
+  expect(words(true)).toBe(
+    "1 finished issue is yours to check now, and no longer for a coordinator.",
+  );
   expect(words(true, 2)).toBe(
-    "2 finished pieces wait for a coordinator. You may want to look at them.",
+    "2 finished issues are waiting for a coordinator. You may want to look at them.",
   );
   b.act({ type: "ownerCheck", id: first, on: true });
-  expect(words(true)).toBe("A coordinator still has 2 finished pieces that are yours to check.");
+  expect(words(true)).toBe(
+    "2 finished issues are yours to check now, and no longer for a coordinator.",
+  );
   // Settled, it is gone from there.
   for (const id of [first, second]) b.act({ type: "close", id });
   expect(words(false, 9)).toBeUndefined();

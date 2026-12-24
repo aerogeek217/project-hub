@@ -657,7 +657,7 @@ test("someone with full access has it once in the queue, and the owner once on N
   expect(waits()).toEqual([]);
   // An agent's message from the other project says so on Now.
   h.reply(sys, "Systems/one", id, "@Owner, sure?", { audience: "shared" });
-  expect(waits()).toMatchObject([{ who: "Systems (agent, one) from Air data" }]);
+  expect(waits()).toMatchObject([{ who: "Systems from Air data" }]);
 });
 
 test("a restart keeps it, an export names it only where it belongs, and schema 33 converts nothing (PH-14)", async () => {

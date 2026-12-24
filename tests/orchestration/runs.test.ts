@@ -39,7 +39,7 @@ test("a run is one row from its start to its end, and a late report doesn't star
   runs = withReport(runs, one, "Runner", start + 60_000) ?? [];
   expect(runs).toMatchObject([{ by: "Runner", started: start, seen: start + 60_000 }]);
   expect(runsSay(runs, start + 60_000)).toEqual(["Running"]);
-  expect(runsSay(runs, start + 60_000 + runSilentMs + 1)).toEqual(["No sign of life"]);
+  expect(runsSay(runs, start + 60_000 + runSilentMs + 1)).toEqual(["Stopped reporting"]);
   // Nobody else can speak for it, and it can't become a run on something else.
   const ended = { ...one, state: "finished" } as const;
   expect(withReport(runs, ended, "Other", start)).toBeUndefined();
@@ -193,7 +193,7 @@ const paths = {
 test("a setup for a whole app is as it was, and others keep that name to one place (B119)", () => {
   for (const { id } of connectHosts) {
     expect(connectSetup(id, paths)).toBe(connectSetup(id, paths, "app"));
-    expect(connectWhere(id, "app")).toContain("then restart the app");
+    expect(connectWhere(id, "app")).toMatch(/, then restart (the app|Claude Code)/);
   }
   expect(connectSetup("claude-code", paths)).toContain("--scope user project-hub");
   const folder = connectSetup("claude-code", paths, "folder");

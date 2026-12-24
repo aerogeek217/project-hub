@@ -192,6 +192,8 @@ export class Runner {
       this.d.say(line);
     }
   }
+  /** The runner's own session when it asks what waits for a coordinator, as a new one would be. */
+  private readonly asks = randomUUID();
   private soon() {
     this.wake = true;
     this.due = 0;
@@ -522,7 +524,7 @@ export class Runner {
     let failed = 0;
     for (const one of [...this.state.reports]) {
       try {
-        await this.hub.report({ grantFile: one.grant }, one.report);
+        await this.hub.report({ grantFile: one.grant }, one.report, this.modelOf(one.report));
       } catch {
         // Hub is closed, or keeps no runs. A report is news, so an old one is dropped.
         // One that can't be sent, such as for a name that was revoked, doesn't hold up the rest.
@@ -607,7 +609,12 @@ export class Runner {
       state: "running",
     };
     // Only news: a Hub that doesn't take it is no reason to stop anything.
-    return this.hub.report(this.who({ role: run.role }), report).catch(() => undefined);
+    const who = this.who({ role: run.role });
+    return this.hub.report(who, report, this.modelOf(report)).catch(() => undefined);
+  }
+  /** The model the owner's settings name for a run's program, if they name one (B130). */
+  private modelOf({ service }: RunReport) {
+    return this.d.settings.services[service as Service]?.model;
   }
 
   /* ---- Starting ---- */
@@ -818,7 +825,7 @@ export class Runner {
     if (this.state.runs.some((r) => r.role === "coordinator")) return;
     const last = this.state.groomed;
     if (last && now() - last.at < coordinator.everyMinutes * minute) return;
-    const found = await this.revisions(this.who({ role: "coordinator" }));
+    const found = await this.revisions(this.who({ role: "coordinator", run: this.asks }));
     if (!wantsCoordinator({ ...coordinator, ...found, now: now(), ready, last })) return;
     const run = randomUUID();
     const cwd = await trees.empty(run, coordinator.service === "codex");
@@ -843,7 +850,7 @@ export class Runner {
     const at = this.d.now();
     this.state.groomed = { at, revisions: this.state.groomed?.revisions ?? {} };
     try {
-      const { revisions } = await this.revisions(this.who({ role: "coordinator" }));
+      const { revisions } = await this.revisions(this.who({ role: "coordinator", run: this.asks }));
       this.state.groomed = { at, revisions };
     } catch {
       // Then the next one may come without a change, which costs one short run.

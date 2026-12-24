@@ -335,7 +335,7 @@ const removerMs = 10_000;
 
 /**
  * Runs the remover under Hub's own runtime with no shell and a minimal
- * environment, as launches do. `folder` and `parent` are `device:inode`
+ * environment. `folder` and `parent` are `device:inode`
  * identities. One status per entry: `changed` for all when the folder was not
  * the recorded one, `failed` where no answer came back. Exported for tests.
  */

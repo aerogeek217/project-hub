@@ -709,12 +709,21 @@ export function agentMayClose(
   return { ok: true };
 }
 /** A name as it reads, whatever its capitals, spaces and signs. */
-const spelled = (name: string) =>
+export const spelled = (name: string) =>
   name
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
+const ownerNames = new Set(["you", "user", "the user", "human", "the human"]);
+/** A name that means the owner, whoever says it, so that no agent passes for them. */
+export const isOwner = (name: string) => {
+  const read = spelled(name);
+  return ownerNames.has(read) || read.split(" ").includes("owner");
+};
+/** An agent's name as the owner reads it. One that calls itself what the owner or Hub is called says so. */
+export const agentName = (name: string) =>
+  isOwner(name) || spelled(name).split(" ").includes("hub") ? `${name} (agent)` : name;
 const notHelpers = new Set(["i", "self"]);
 /** Words that mean Hub, the owner, an agent that coordinates or the reader, anywhere in a name. */
 const notInNames = new Set(["hub", "owner", "coordinator", "you", "me", "myself"]);
@@ -729,16 +738,16 @@ export function helperNameWrong(helper: string, agent: string): "self" | "taken"
   return taken ? "taken" : undefined;
 }
 /** Who did the work an agent closed, on that agent's word, so never as Hub's own (B63). */
-export function doneByWords(doneBy: string | undefined) {
-  return doneBy === undefined ? "" : `. It says ${quoted(doneBy, helperLimit)} did the work`;
+export function doneByWords(doneBy: string | undefined, agent = "The agent") {
+  return doneBy === undefined ? "" : `. ${agent} says ${quoted(doneBy, helperLimit)} did the work`;
 }
 /** How a close that `agentMayClose` allowed reads to the owner. `doneBy` is as the close has it. */
-export function uncheckedWords(agent: string, doneBy?: string) {
-  return `Closed by ${agent}, not checked by you${doneByWords(doneBy)}`;
+export function uncheckedWords(agent: string | undefined, doneBy?: string) {
+  return `Closed by ${agent ?? "an agent"}, not checked by you${doneByWords(doneBy, agent)}`;
 }
 /** The same once the owner has looked at it and passed it (B63). */
-export function checkedWords(agent: string, doneBy?: string) {
-  return `Closed by ${agent}, checked by you${doneByWords(doneBy)}`;
+export function checkedWords(agent: string | undefined, doneBy?: string) {
+  return `Closed by ${agent ?? "an agent"}, checked by you${doneByWords(doneBy, agent)}`;
 }
 /** Why an agent can't close work while a Review is open on it (B60). */
 export function reviewsOpenWords(names: string[]) {

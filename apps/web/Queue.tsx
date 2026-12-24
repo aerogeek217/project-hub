@@ -1,9 +1,20 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
+import { dayOf } from "../../packages/core/dates";
 import { localDay, revisit } from "../../packages/core/work";
 import { load, submitWork } from "./catalog";
 import { Markdown } from "./Markdown";
 import { Config } from "./Settings";
+
+/** Why a project is in the list, with its date or the day of its last change. */
+const whenWords = (reason: string, date: string | null) => {
+  if (!date) return "Nothing has happened here yet";
+  const day = dayOf(`${date}T12:00:00`);
+  if (reason === "Today") return "Due today";
+  if (reason === "Overdue") return `Due since ${day}`;
+  if (reason === "Upcoming") return `Due on ${day}`;
+  return reason === "Stale" ? `Nothing has happened since ${day}` : `Last change on ${day}`;
+};
 export function Queue({
   projects,
   open,
@@ -30,16 +41,16 @@ export function Queue({
     return () => clearInterval(timer);
   }, []);
   return (
-    <dialog className="queue work" aria-label="Revisit queue" ref={ref} onClose={close}>
+    <dialog className="queue work" aria-label="Projects to come back to" ref={ref} onClose={close}>
       <div className="row">
-        <h2>Revisit queue</h2>
+        <h2>Projects to come back to</h2>
         <button type="button" className="soft" onClick={close}>
           Close
         </button>
       </div>
       <p>
-        Due projects first, then projects with no date and 30 days without activity. Snooze sets a
-        new revisit date.
+        First the ones that are due, then those without a date where nothing has happened for 30
+        days.
       </p>
       {error && <p role="alert">{error}</p>}
       {active.length < projects.length && (
@@ -55,9 +66,7 @@ export function Queue({
       {revisit(showCompleted ? projects : active, now).map(({ project, reason, date }) => (
         <article className="row" key={project.id}>
           <button type="button" className="queue-title" onClick={() => open(project)}>
-            <small>
-              {reason} · {date ?? "No activity"}
-            </small>
+            <small>{whenWords(reason, date)}</small>
             <b>{project.title}</b>
             {project.nextAction && <Markdown inline text={project.nextAction} />}
           </button>
@@ -80,17 +89,19 @@ export function Queue({
               if (result.ok)
                 refresh(projects.map((p) => (p.id === project.id ? result.project : p)));
               else {
-                setError("Could not snooze. Check the current date and try again.");
+                setError("Hub couldn't save the new date. Look at the date, then try again.");
                 try {
                   refresh(await load());
                 } catch {
-                  setError("Reload the catalog before retrying.");
+                  setError(
+                    "Hub couldn't save the new date or read your projects again. Close this, then open it again.",
+                  );
                 }
               }
               setBusy(false);
             }}
           >
-            Snooze 7 days
+            Ask me again in 7 days
           </button>
         </article>
       ))}

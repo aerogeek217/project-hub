@@ -2,29 +2,23 @@ import type { InboxRow } from "./inboxPage";
 
 /** What the pane of the Inbox says around what is open (B126, W22). Pure, and only for reading. */
 
-/** Who stands still until the owner answers, for the end of the answer bar, and whether anyone does. */
+/** Who stands still until the owner answers, for the end of the answer bar. Nothing when nobody does. */
 export function stopWords({ opens, stops, who, look }: InboxRow): { text: string; wait: boolean } {
-  if (!stops)
-    // Whoever wrote a message or a proposal may wait for the answer, and Hub isn't told.
-    return {
-      text:
-        opens.pane === "discuss" || opens.pane === "proposal" ? "" : "Nobody is stopped by this",
-      wait: false,
-    };
+  if (!stops) return { text: "", wait: false };
   const asks = who ?? "An agent";
   switch (opens.pane) {
     case "session":
-      return { text: "This session is stopped until you answer it", wait: true };
+      return { text: "This session can't go on until you answer.", wait: true };
     case "approve":
     case "decide":
-      return { text: `${asks} is stopped until you answer`, wait: true };
+      return { text: `${asks} can't go on until you answer.`, wait: true };
     // It hasn't begun, so nothing of it stands still yet.
     case "plan":
-      return { text: `${asks} can't start until you answer`, wait: true };
+      return { text: `${asks} can't start until you answer.`, wait: true };
     // Whoever sent it has gone on. What comes after it hasn't.
     // What an agent answers is no wait for the owner, so it says so without amber.
     default:
-      return { text: "Other work waits for this", wait: !look };
+      return { text: "Other work is waiting for this.", wait: !look };
   }
 }
 

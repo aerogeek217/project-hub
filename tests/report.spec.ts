@@ -398,16 +398,16 @@ test("the owner reports a bug on the project's page, and can take it back (B64)"
 
   // The line under the box is true for who is connected, also when that changes meanwhile.
   await meanwhile(page, () => d.connect());
-  await goes("It waits for an agent that finds the work it belongs to.");
+  await goes("Your coordinator decides where it goes.");
   await priority(page).check();
-  await goes("It's accepted at once and stands first in Up next.");
+  await goes("It goes to the top of Up next right away.");
   await priority(page).uncheck();
   await save(page);
 
   await expect(form(page)).toHaveCount(0);
   await expect(bar(page)).toContainText("Reported as SY-2.");
   await expect(button(view(page), "Report bug")).toBeFocused();
-  await expect(onProject(page, /^Triage/)).toBeVisible();
+  await expect(onProject(page, /^New bugs and ideas/)).toBeVisible();
   expect(d.sent).toMatchObject([
     {
       type: "create",
@@ -952,7 +952,9 @@ test("Undo keeps its line and the next bug's, and never drops what others went o
   await expect(button(bar(page), "Open SY-2")).toBeVisible();
 });
 
-test("an idea is kept under Ideas, from the form and from the add box (B64)", async ({ page }) => {
+test("an idea is kept under Ideas, from the form and from the add box (B64, B132)", async ({
+  page,
+}) => {
   const d = await desk();
   await open(page, d);
   await openProject(page);
@@ -969,12 +971,15 @@ test("an idea is kept under Ideas, from the form and from the add box (B64)", as
   await save(page, "Add idea");
   await expect(bar(page)).toContainText("Added SY-1 to Ideas.");
   await expect(button(view(page), "Add idea")).toBeFocused();
-  const ideas = onProject(page, "Ideas");
-  await expect(ideas).toContainText("A second voice");
   await view(page).getByLabel("Add to project").fill("Tape echo");
   await button(view(page), "Add").click();
-  await expect(ideas).toContainText("Tape echo");
+  await expect(view(page).getByLabel("Add to project")).toHaveValue("");
   await expect(onProject(page, "Up next")).not.toContainText("Tape echo");
+  // Both are in the big picture, where the page of the project leads (B132).
+  await button(view(page), "See its ideas in the big picture").click();
+  const ideas = onProject(page, "Ideas");
+  await expect(ideas).toContainText("A second voice");
+  await expect(ideas).toContainText("Tape echo");
   expect(d.sent).toMatchObject([
     { fields: { description: "An octave up." }, suggest: "park", origin: "idea" },
     { fields: { title: "Tape echo" }, suggest: "park", origin: "idea" },
@@ -982,11 +987,12 @@ test("an idea is kept under Ideas, from the form and from the add box (B64)", as
   await button(bar(page), "Undo").click();
   await expect(bar(page)).toContainText("Dropped SY-1. You'll find it in All work.");
   await expect(ideas).not.toContainText("A second voice");
+  await openProject(page);
   // The table says so as well, whatever their stage is.
   await projectLink(page, "All work");
   await button(view(page), "Table").click();
   const row = (name: string) => view(page).getByRole("row").filter({ hasText: name });
-  await expect(row("Tape echo")).toContainText("Parked");
+  await expect(row("Tape echo")).toContainText("Kept for later");
   await expect(row("A second voice")).toContainText("Dropped");
 });
 
@@ -995,7 +1001,7 @@ test("the palette reports for the open project, and asks for one when none is op
 }) => {
   const d = await desk();
   await open(page, d);
-  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const palette = page.getByRole("dialog", { name: "Search" });
   const command = async (name: string) => {
     await page.keyboard.press("Control+k");
     await palette.getByRole("combobox").fill(name);
@@ -1036,5 +1042,5 @@ test("the demo's form takes no pictures, and saves in the browser (B64)", async 
   await what(page).fill("The lamp hums");
   await save(page);
   await expect(bar(page)).toContainText(/Reported as [A-Z]+-1\./);
-  await expect(onProject(page, /^Triage/)).toContainText("The lamp hums");
+  await expect(onProject(page, /^New bugs and ideas/)).toContainText("The lamp hums");
 });

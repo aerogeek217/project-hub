@@ -125,6 +125,7 @@ import {
   waitsAbove,
 } from "./trail";
 import {
+  adviceNote,
   agentTriage,
   answered,
   answeredWords,
@@ -1390,8 +1391,10 @@ function update(
     if (a.first && !owner) throw refused("forbidden", why.fileFirst);
     if (a.suggest === "park" && !owner) throw refused("forbidden", why.fileParked);
     if (a.origin && !a.suggest && !owner) throw refused("invalid", why.fileOrigin);
-    if (agent !== undefined && a.suggest && tooMany(p, agent, items))
-      throw refused("limited", triageWords.limit);
+    // An agent that doesn't say what it files has a report: an idea could wait unseen (B129).
+    const files = agent !== undefined && a.suggest ? (a.origin ?? "report") : undefined;
+    const most = agent !== undefined && files && tooMany(p, agent, items, files);
+    if (most) throw refused("limited", most);
     if (
       a.first &&
       (a.suggest ||
@@ -1401,7 +1404,7 @@ function update(
         a.creator?.kind === "Agent")
     )
       throw new WorkError("invalid");
-    const origin = a.first ? ("report" as const) : a.origin;
+    const origin = a.first ? ("report" as const) : (a.origin ?? files);
     if (
       a.images &&
       (origin !== "report" ||
@@ -1988,7 +1991,7 @@ function update(
       if (verdict.does === "refuse") throw refused(verdict.reason, verdict.why);
       // Advice leaves the item as it is.
       if (verdict.does === "advise")
-        return [{ type, item, note: a.note, triage: recorded(call, verdict) }];
+        return [{ type, item, note: adviceNote(a), triage: recorded(call, verdict) }];
       item = answered(p, item, call);
       break;
     }

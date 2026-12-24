@@ -9,7 +9,7 @@ It is optional. Hub works the same without it, and you can go on by hand or in c
 - Hub, open. When you close it, nothing new starts. See **Keep Hub open when I close its window** in [the guide](../GUIDE.md#running-work-with-agents).
 - Claude Code or Codex, installed and signed in. The runner uses your sign-in as it is, and never reads it.
 - Git, and each project in a Git repository on this computer.
-- A remembered name with full access for the worker, under **Agents → Access**. Give a reviewer a name of its own, because nobody closes their own work.
+- A remembered name with full access for the worker, under **Settings → Agent access**. Give a reviewer a name of its own, because nobody closes their own work.
 
 ## Set it up
 
@@ -106,7 +106,7 @@ hub-runner --settings /Users/me/hub-runner/settings.json
 
 **Pause all agents** in Hub keeps new runs from starting. Those that run go on, but can't change anything in Hub.
 
-The control room in Hub shows each run and how it ended.
+**Runs** in the Overview of **Agents** shows each run and how it ended.
 
 ## What it does with an item
 
@@ -121,7 +121,7 @@ The control room in Hub shows each run and how it ended.
 
 **It doesn't start** what is on hold, blocked, claimed, assigned to a person or another agent, or waiting for a plan that you haven't approved.
 
-**A coordinator,** if you have one, starts when fewer than `below` items are ready or something waits for it. That is at most every `everyMinutes`, and only if something has changed.
+**A coordinator,** if you have one, starts when fewer than `below` items are ready or something waits for it, such as a report or an idea it could sort. That is at most every `everyMinutes`, and only if something has changed.
 
 ## At a usage limit
 

@@ -89,10 +89,12 @@ const waitsOf = perProject((p): ReadonlyMap<string, Waits> => {
 /** What waits on the owner of its work, when no check answers it whole. */
 function waitWords({ pieces, asks, more }: Waits) {
   if (pieces.size && !asks && !more)
-    return `${pieces.size} ${pieces.size === 1 ? "piece" : "pieces"} to check`;
-  return asks && !pieces.size && !more ? decisionWords : "Waiting on you";
+    return `${pieces.size} ${pieces.size === 1 ? "issue" : "issues"} to check`;
+  return asks && !pieces.size && !more ? decisionWords : "Waiting for you";
 }
 
+/** Everything for it is done, and the owner hasn't checked it. "Met" is only what they have. */
+const builtUnchecked = "Built, waiting for your check";
 /**
  * What waits on the owner comes first: a proposal, then a check, then anything
  * else that the Inbox lists for its work, such as the check of one piece. A user
@@ -107,13 +109,14 @@ export function standing(p: Project, view: RequirementView): Standing {
   /** Beside a status that asks for nothing. */
   const also = (status: string, words: string) =>
     `${status}, ${words.charAt(0).toLowerCase()}${words.slice(1)}`;
-  if (state === "proposed") return { text: "Proposed", wait: true, state: "waiting", ...rows };
+  if (state === "proposed")
+    return { text: "Suggested by an agent", wait: true, state: "waiting", ...rows };
   // One set aside keeps the change proposed to it and what its work asks, which wait like any other.
   if (state === "deferred") {
-    const words = view.record.pending ? "change proposed" : waits && waitWords(waits);
+    const words = view.record.pending ? "change suggested" : waits && waitWords(waits);
     return words
-      ? { text: also("Deferred", words), wait: true, state: "waiting", ...rows }
-      : { text: "Deferred", wait: false, state: "folded" };
+      ? { text: also("Kept for later", words), wait: true, state: "waiting", ...rows }
+      : { text: "Kept for later", wait: false, state: "folded" };
   }
   if (state === "dropped") return { text: "Dropped", wait: false, state: "folded" };
   const verified = view.status === "verified";
@@ -133,19 +136,18 @@ export function standing(p: Project, view: RequirementView): Standing {
     state: how,
     ...more,
   });
-  if (view.record.pending) return says("Change proposed", "waiting");
-  if (check) return says("Ready to check", "waiting");
-  if (waits)
-    return says(verified ? also("Verified", waitWords(waits)) : waitWords(waits), "waiting");
-  if (view.unchecked) return says("Not checked", "unchecked");
-  if (verified) return says("Verified", "folded");
+  if (view.record.pending) return says("Change suggested", "waiting");
+  if (check) return says(builtUnchecked, "waiting");
+  if (waits) return says(verified ? also("Met", waitWords(waits)) : waitWords(waits), "waiting");
+  if (view.unchecked) return says(builtUnchecked, "unchecked");
+  if (verified) return says("Met", "folded");
   const going = view.status === "inWork" ? "inWork" : "open";
   if (view.failed) return says("Not met", going);
-  if (view.reopened.length) return says(done ? "Reopened, done again" : "Reopened", going);
-  if (going === "inWork") return says("In work", going);
-  if (done) return says("Delivered, not checked by you", "folded");
-  if (view.status === "delivered") return says("Delivered", going);
-  return says(view.work.length ? "Accepted" : "Accepted, no work yet", going);
+  if (view.reopened.length) return says(done ? "Reopened, then built again" : "Reopened", going);
+  if (going === "inWork") return says("Being worked on", going);
+  if (done) return says("Built, not checked by you", "folded");
+  if (view.status === "delivered") return says("Built", going);
+  return says(view.work.length ? "Not started yet" : "No issues yet", going);
 }
 
 export type PanelAction = "accept" | "edit" | "drop" | "defer" | "restore" | "checked";
@@ -318,7 +320,7 @@ export function linkedRows(
       {
         item,
         key: keys.get(id) ?? "",
-        text: mark ? `${mark} · ${text}` : text,
+        text: mark ? `${mark}, ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text,
         wait:
           counts &&
           item.stage !== "Done" &&
@@ -376,16 +378,18 @@ export function checkWords(
   const left = view.work.filter((id) => items.get(id)?.stage !== "Done");
   const done = finished(p, view);
   const out: string[] = [];
-  if (checked && !reopened.length) out.push(`You checked it on ${day(checked.at)}. It is met.`);
+  if (checked && !reopened.length)
+    out.push(`You checked this on ${day(checked.at)}, and it's met.`);
   else if (failed)
     out.push(
-      `You checked it on ${day(failed.at)}, and it wasn't met.${left.length && !check ? ` Still open: ${named(left)}.` : ""}`,
+      `You checked this on ${day(failed.at)}, and it wasn't met.${left.length && !check ? ` Still open: ${named(left)}.` : ""}`,
     );
   else if (checked)
     out.push(
-      `You checked it on ${day(checked.at)}, but ${named(reopened)} ${reopened.length === 1 ? "was" : "were"} reopened after that.${done ? " All its work is done again." : ""}`,
+      `You checked this on ${day(checked.at)}, but ${named(reopened)} ${reopened.length === 1 ? "was" : "were"} reopened after that.${done ? " By now it's all done again." : ""}`,
     );
-  else if (view.unchecked) out.push("All its work is done, but you haven't checked it.");
+  else if (view.unchecked)
+    out.push("Everything for this is built, but you haven't checked it yet.");
   return out;
 }
 /** The revision of the owner's latest check of a requirement, met or not. 0 when there is none. */
@@ -406,8 +410,8 @@ export function criterionMet(view: RequirementView, n: number): boolean | undefi
 
 /** What each kind changes, for the one choice in the form and wherever it is told. */
 export const kindWords = {
-  user: { name: "User", means: "You check the last piece yourself." },
-  technical: { name: "Technical", means: "An agent can finish it without your check." },
+  user: { name: "User", means: "Only you can say that this requirement is met." },
+  technical: { name: "Technical", means: "An agent can finish this without asking you." },
 } as const;
 
 /**
@@ -516,7 +520,7 @@ export function compared(p: Project, now: Reading, next: Reading, clashes?: Clas
     ...differs("for", "Kind", kindSaid(now.for), kindSaid(next.for), mine("for")),
     ...differs(
       "capability",
-      "Area",
+      "Epic",
       epic(now.capability),
       epic(next.capability),
       mine("capability"),
@@ -542,7 +546,7 @@ export function stateMoved(key: string, was: Reading, now: Reading): string | un
   const did = {
     proposed: "proposed",
     accepted: was.state === "proposed" ? "accepted" : "brought back",
-    deferred: "deferred",
+    deferred: "kept for later",
     dropped: "dropped",
   }[now.state];
   if (was.state !== now.state) return `${key} was ${did} while you had it open.`;
@@ -583,24 +587,28 @@ export function acceptedWords(
 ): { text: string; wait: boolean } {
   const view = requirements(p).get(id);
   if (!view) return { text: "", wait: false };
-  const said = `${requirementKey(p, view)} ${did}.`;
+  const key = requirementKey(p, view);
+  const said = did === "changed" ? `The change to ${key} is accepted.` : `${key} is accepted.`;
   if (standing(p, view).check)
-    return { text: `${said} Its work is ready for you to check.`, wait: true };
+    return { text: `${said} Everything for it is built, so you can check it now.`, wait: true };
   if (view.unchecked)
     return {
-      text: `${said} All its work is already done, but you haven't checked it.`,
+      text: `${said} Everything for it is built already, but you haven't checked it yet.`,
       wait: false,
     };
   if (finished(p, view) && !view.checked && !view.failed)
-    return { text: `${said} All its work is already done, not checked by you.`, wait: false };
+    return { text: `${said} Everything for it is built already, without your check.`, wait: false };
   return { text: said, wait: false };
 }
 
 /**
  * Why Hub refused a write, in the page's words. Agents read the same reasons,
- * and what they call a capability is an area here.
+ * and what they call a capability is an epic here.
  */
-export const refusedWords = (why: string) => why.replace(/^A capability\b/, "An area");
+export const refusedWords = (why: string) =>
+  why.startsWith("A capability ")
+    ? "That epic isn't at the top level of this project any more. Choose another one."
+    : why;
 
 export type CriterionDraft = {
   /** What it goes by: a stored one by its number, a proposed one by its proposal, a new one by itself. */
@@ -734,7 +742,7 @@ export function draftProblem(
   const { title, statement, criteria, ref } = said(draft);
   const long = (text: string, max: number) =>
     text.length > max
-      ? `Up to ${max.toLocaleString("en")} characters. This has ${text.length.toLocaleString("en")}.`
+      ? `This has ${text.length.toLocaleString("en")} characters, and ${max.toLocaleString("en")} is the most.`
       : undefined;
   if (drawsNothing(title)) return { part: "title", text: "Give it a title." };
   const tooLong = long(title, titleMax);
@@ -742,7 +750,10 @@ export function draftProblem(
   const wordy = long(statement, requirementText.statement);
   if (wordy) return { part: "statement", text: wordy };
   if (statement && drawsNothing(statement))
-    return { part: "statement", text: "This shows nothing. Write it again or leave it empty." };
+    return {
+      part: "statement",
+      text: "There's nothing to see in this text. Write it again, or leave it empty.",
+    };
   for (const { id, text } of criteria) {
     const much = long(text, requirementText.criterion);
     if (much) return { part: "criteria", id, text: much };
@@ -750,12 +761,12 @@ export function draftProblem(
   if (criteria.length > requirementLimits.criteria)
     return {
       part: "criteria",
-      text: `Up to ${requirementLimits.criteria} criteria. This has ${criteria.length}.`,
+      text: `A requirement can have up to ${requirementLimits.criteria} criteria, and this has ${criteria.length}.`,
     };
   if (ref && !ownId.safeParse(ref).success)
     return {
       part: "ref",
-      text: `Up to ${requirementText.ownId} letters, digits and dots, such as H33. R and a number is Hub's own.`,
+      text: `An ID can have up to ${requirementText.ownId} letters, digits and dots, such as H33. R with a number is what Hub uses itself.`,
     };
   return undefined;
 }

@@ -344,8 +344,8 @@ test("the checks read as passed only when every one is read, ended and passed", 
   expect(told(summary([run("a"), run("b", "neutral")]))).toBe("Checks passed (1), 1 neutral");
   expect(told(summary([run("a", "skipped")]))).toBe("No check passed, 1 skipped");
   // GitHub calls a commit with no statuses pending.
-  expect(told(summary([]))).toBe("No checks");
-  expect(told(undefined)).toBe("Checks not read");
+  expect(told(summary([]))).toBe("There are no checks");
+  expect(told(undefined)).toBe("Hub hasn't read the checks");
   const good = [run("one"), run("two")];
   for (const [conclusion, how] of [
     ["failure", "failed"],
@@ -363,11 +363,11 @@ test("the checks read as passed only when every one is read, ended and passed", 
     "Checks failed (1): “verify (windows-latest)”",
   );
   expect(told(summary([...good, run("verify", "timed_out")]))).toBe(
-    "Checks did not pass (1): “verify” timed out",
+    "Checks didn't pass (1): “verify” timed out",
   );
   for (const status of ["queued", "in_progress", "waiting", "requested", "pending", "expected"])
-    expect(told(summary([...good, run("verify", null, status)]))).toBe("Checks still running");
-  expect(told(summary(good, [["ci", "pending"]]))).toBe("Checks still running");
+    expect(told(summary([...good, run("verify", null, status)]))).toBe("Checks are still running");
+  expect(told(summary(good, [["ci", "pending"]]))).toBe("Checks are still running");
   for (const state of ["error", "failure"])
     expect(told(summary(good, [["ci", state]]))).toBe("Checks failed (1): “ci”");
   // GitHub may add words of its own. One Hub does not know is not a pass.
@@ -377,24 +377,28 @@ test("the checks read as passed only when every one is read, ended and passed", 
     run("verify", "success", "paused"),
     run("verify", "success", "success"),
   ])
-    expect(told(summary([...good, odd]))).toBe("Some checks not read");
-  expect(told(summary(good, [["ci", "excellent"]]))).toBe("Some checks not read");
+    expect(told(summary([...good, odd]))).toBe("Hub hasn't read all the checks");
+  expect(told(summary(good, [["ci", "excellent"]]))).toBe("Hub hasn't read all the checks");
 });
 
 test("a list of checks that is cut off or half read never says passed", () => {
   const runs = { total_count: 101, check_runs: [{ ...run("a"), head_sha: sha }] };
   const status = { sha, state: "pending", total_count: 0, statuses: [] };
-  expect(told(readChecks(sha, { runs, status }, noon))).toBe("Some checks not read");
+  expect(told(readChecks(sha, { runs, status }, noon))).toBe("Hub hasn't read all the checks");
   const whole = { ...runs, total_count: 1 };
   expect(told(readChecks(sha, { runs: whole, status }, noon))).toBe("Checks passed (1)");
-  expect(told(readChecks(sha, { runs: whole }, noon))).toBe("Some checks not read");
-  expect(told(readChecks(sha, { status }, noon))).toBe("Some checks not read");
+  expect(told(readChecks(sha, { runs: whole }, noon))).toBe("Hub hasn't read all the checks");
+  expect(told(readChecks(sha, { status }, noon))).toBe("Hub hasn't read all the checks");
   const ci = { ...status, state: "success", statuses: [{ context: "ci", state: "success" }] };
   const over = { ...ci, total_count: 150 };
-  expect(told(readChecks(sha, { runs: whole, status: over }, noon))).toBe("Some checks not read");
+  expect(told(readChecks(sha, { runs: whole, status: over }, noon))).toBe(
+    "Hub hasn't read all the checks",
+  );
   // One still running doesn't hide that others were not read.
   const going = { total_count: 101, check_runs: [{ ...run("a", null, "queued"), head_sha: sha }] };
-  expect(told(readChecks(sha, { runs: going, status }, noon))).toBe("Some checks not read");
+  expect(told(readChecks(sha, { runs: going, status }, noon))).toBe(
+    "Hub hasn't read all the checks",
+  );
   // Another commit's answer counts as none.
   expect(readChecks(shaOf(6), { runs: whole, status }, noon)).toBeUndefined();
   expect(readChecks(sha, {}, noon)).toBeUndefined();
@@ -414,13 +418,13 @@ test("GitHub's overall state can take a pass away, and never gives one", () => {
   expect(say("pending")).toBe("Checks passed (1)");
   expect(say("success", "success")).toBe("Checks passed (2)");
   for (const state of ["failure", "error", "splendid", undefined]) {
-    expect(say(state), state).toBe("Some checks not read");
-    expect(say(state, "success"), state).toBe("Some checks not read");
+    expect(say(state), state).toBe("Hub hasn't read all the checks");
+    expect(say(state, "success"), state).toBe("Hub hasn't read all the checks");
   }
-  expect(say("pending", "success")).toBe("Some checks not read");
+  expect(say("pending", "success")).toBe("Hub hasn't read all the checks");
   // What is listed still counts, whatever the overall state says.
   expect(say("success", "failure")).toBe("Checks failed (1): “ci 0”");
-  expect(say("success", "pending")).toBe("Checks still running");
+  expect(say("success", "pending")).toBe("Checks are still running");
 });
 
 test("failed checks are named, plain and few, and a check named to mislead stays a name", () => {
@@ -969,7 +973,7 @@ test("a new commit drops the old one's checks", async () => {
   hub.trouble.set("/commits/", "offline");
   const got = await read([id]);
   expect(got.rows[0]?.pull).toMatchObject({ sha: shaOf(77) });
-  expect(told(got.rows[0]?.pull?.checks)).toBe("Checks not read");
+  expect(told(got.rows[0]?.pull?.checks)).toBe("Hub hasn't read the checks");
   expect(got.saved.problem).toMatchObject({ reason: "offline" });
 });
 
@@ -1054,7 +1058,7 @@ test("a check list that fails leaves the rest, and never reads as passed", async
   hub.trouble.set(`${shaOf(41)}/status`, "malformed");
   const got = await read([id]);
   expect(got.calls).toHaveLength(5);
-  expect(told(got.rows[0]?.pull?.checks)).toBe("Some checks not read");
+  expect(told(got.rows[0]?.pull?.checks)).toBe("Hub hasn't read all the checks");
   expect(told(got.rows[1]?.pull?.checks)).toBe("Checks passed (1)");
   expect(got.saved.problem).toMatchObject({ reason: "unreadable" });
   hub.trouble.set("/commits", { status: 404 });
@@ -1072,7 +1076,7 @@ test("over a hundred checks reads as some not read", async () => {
     shaOf(41),
     Array.from({ length: 101 }, (_, i) => run(`check ${i}`)),
   );
-  expect(told((await read([id])).rows[0]?.pull?.checks)).toBe("Some checks not read");
+  expect(told((await read([id])).rows[0]?.pull?.checks)).toBe("Hub hasn't read all the checks");
 });
 
 test("GitHub's limit stops the read and says when to ask again, at most an hour away", async () => {
@@ -1087,7 +1091,7 @@ test("GitHub's limit stops the read and says when to ask again, at most an hour 
   expect(spent.saved.problem).toEqual({ reason: "limited", at: noon, until: noon + 20 * minute });
   expect(spent.quota).toEqual({ left: 0, resetsAt: noon + 20 * minute });
   expect(spent.rows).toMatchObject([{ number: 41 }]);
-  expect(told(spent.rows[0]?.pull?.checks)).toBe("Checks not read");
+  expect(told(spent.rows[0]?.pull?.checks)).toBe("Hub hasn't read the checks");
   // A limit met after an answer that made no sense is the one told, with its time.
   hub.left = 30;
   hub.trouble.set(listed, "malformed");

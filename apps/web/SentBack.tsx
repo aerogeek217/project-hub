@@ -13,7 +13,8 @@ export function SentBack({ project, item }: { project: Project; item: Item }) {
   return (
     <details className="sent-back">
       <summary>
-        Agents sent this back {returns.length === 1 ? "once" : `${returns.length} times`} before
+        Agents have sent this back {returns.length === 1 ? "once" : `${returns.length} times`}{" "}
+        before
       </summary>
       <ol>
         {returns.map((r) => (

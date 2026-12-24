@@ -7,6 +7,7 @@ import { Conflict, details } from "../../packages/core";
 import { fieldsOf } from "../../packages/core/control";
 import { type Request, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
+import type { There } from "../../packages/core/trail";
 import { applyWork, WorkError, workspace } from "../../packages/core/work";
 import { openCatalog } from "../../packages/sqlite";
 import { noDefault } from "./levels";
@@ -199,8 +200,18 @@ export function acceptAll(
       );
 }
 export const temp = () => mkdtempSync(join(tmpdir(), "hub-requirements-"));
-export async function catalog(path = ":memory:", coordinator?: () => boolean) {
-  const store = await openCatalog(path, undefined, coordinator);
+/** Another agent with full access that Hub has heard from, which could sort anything here (B129). */
+export const another: There = [{ name: "Another", sessions: [] }];
+/** Who is there when a coordinator is connected, when none is, and before Hub has said so. */
+export const thereWhen = (connected: boolean | undefined): There | undefined =>
+  connected === undefined ? undefined : connected ? another : [];
+/** `there` is who could sort what waits in triage: another agent, while one is connected at all. */
+export async function catalog(
+  path = ":memory:",
+  coordinator?: () => boolean,
+  there = () => (coordinator?.() ? another : []),
+) {
+  const store = await openCatalog(path, undefined, coordinator, undefined, there);
   const p = store.save({
     version: 2,
     requestId: crypto.randomUUID(),

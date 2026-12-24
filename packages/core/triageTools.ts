@@ -4,19 +4,29 @@ import { type Alike, alike } from "./alike";
 import { imagesNamed, picturesOn } from "./images";
 import { author, brief } from "./index";
 import { itemKeys } from "./keys";
+import { levelOf, partDelegated } from "./levels";
 import { setAside } from "./tiers";
-import { type Answer, mergedInto, trailOf } from "./trail";
+import {
+  type Answer,
+  mergedInto,
+  originOf,
+  reportedBy,
+  type There,
+  trailOf,
+  withAsker,
+} from "./trail";
 import {
   adviceOn,
-  agentTriage,
   type Decided,
   decides,
   did,
+  leftWhy,
   reportsDays,
   reportsLimit,
+  type WaitsFor,
   whatBecame,
 } from "./triage";
-import { type Entry, standingOf, type TriageReader } from "./triageSays";
+import { type Entry, entryOf, standingOf, type TriageReader } from "./triageSays";
 import { workspace } from "./work";
 
 /*
@@ -30,6 +40,15 @@ const keyOf = (p: Project, id: string) => itemKeys(p).get(id) ?? id;
 export const filedSays = {
   waits:
     "This waits in triage, so don't start on it before it's accepted. queue tells you under reports what became of it.",
+  /** For an idea, which the owner doesn't see before another agent has sorted it (B129). */
+  sorted:
+    "Another agent with full access sorts this before the owner sees it, so don't start on it. If a helper of yours suggested it, you can sort it yourself with triage and doneBy. queue tells you under reports what became of it.",
+  /** The same while no such agent is there. */
+  unsorted:
+    "No other agent with full access is there to sort this, so it waits and the owner isn't asked. Don't start on it. queue tells you under reports what became of it.",
+  /** Goes after the words for a report that a coordinator sorts. */
+  urgent:
+    "If the owner should know of it now, as with a security problem, use triage with leave: true.",
   alike:
     "Look at alike first. If one of those is the same, use triage with drop on yours, and name it in note.",
 } as const;
@@ -37,21 +56,26 @@ export function filed(
   p: Project,
   id: string,
   standard: ReviewSetting | undefined,
-  connected: boolean,
+  there: There | undefined,
 ): {
   suggestion: "open";
-  decides: "owner" | "coordinator";
+  decides: WaitsFor;
   alike?: Alike[];
   says: string;
 } {
   const { items } = workspace(p);
   const item = items.get(id);
   const like = alike(p, id);
+  const who = (item && decides(p, item, items, standard, there)) ?? "owner";
+  const idea = !!item && originOf(item) === "idea";
+  const waits = idea
+    ? filedSays[who === "nobody" ? "unsorted" : "sorted"]
+    : [filedSays.waits, who === "coordinator" && filedSays.urgent].filter(Boolean).join(" ");
   return {
     suggestion: "open",
-    decides: (item && decides(p, item, items, standard, connected)) ?? "owner",
+    decides: who,
     ...(like.length ? { alike: like } : {}),
-    says: like.length ? `${filedSays.alike} ${filedSays.waits}` : filedSays.waits,
+    says: like.length ? `${filedSays.alike} ${waits}` : waits,
   };
 }
 
@@ -59,7 +83,7 @@ export function filed(
 export function outcomeOf(p: Project, item: Item, answer: Answer) {
   const { outcome, under, by, at, revision, note, doneBy } = answer;
   // It may have become a requirement, which `standingOf` names as well.
-  const into = item.into && standingOf(p, item, workspace(p).items, undefined, false)?.into;
+  const into = item.into && standingOf(p, item, workspace(p).items, undefined, undefined)?.into;
   return {
     outcome: did[outcome],
     ...(into ? { into } : {}),
@@ -175,7 +199,11 @@ export const stageSaid = (item: Item) =>
 /** How the reply to an answer says that Hub kept it as advice. */
 export const savedSays = {
   owner: "Saved as advice. The owner decides here.",
-  coordinator: "Saved as advice. An agent with full access decides here.",
+  coordinator: "Saved as advice. Another agent with full access sorts this first.",
+  nobody:
+    "Saved as advice. An agent with full access sorts this first, and no other one is there now.",
+  /** In Hands-on, for one that could put it to the owner. */
+  pass: "Saved as advice. The owner decides here, but isn't asked yet: pass leave: true if they should see this now.",
   left: "Left to the owner, with your note.",
   /** Goes after the reason, where a coordinator decides but not on this. */
   theirs: "Saved as advice, and left to the owner.",
@@ -186,7 +214,7 @@ export const savedSays = {
  */
 export function triageReply(
   p: Project,
-  { agent, client, full, connected }: TriageReader,
+  reader: TriageReader,
   standard: ReviewSetting | undefined,
 ):
   | { settled: true; outcome?: TriageOutcome; into?: string; under?: string; says?: string }
@@ -202,16 +230,27 @@ export function triageReply(
   }
   const { items } = workspace(p);
   const item = items.get(work.item.id);
-  if (!left) {
-    const who = item && decides(p, item, items, standard, full || !!connected);
-    return { advice, says: savedSays[who ?? "owner"] };
-  }
   const before = { ...p, revision: p.revision - 1, history: p.history.slice(0, -1) };
   const had = workspace(before).items;
   const was = had.get(work.item.id);
-  const call = { outcome, into: into?.id, under, note: work.note };
-  const verdict = was && agentTriage(before, was, call, { agent, client, full }, had, standard);
-  // One that the agent left itself needs no reason from Hub.
-  const why = verdict?.does === "advise" && verdict.left ? verdict.why : undefined;
-  return { advice, left, says: why ? `${why} ${savedSays.theirs}` : savedSays.left };
+  const call = { outcome, into: into?.id, under };
+  const level = was && levelOf(before, was, had, standard).level;
+  const who = level && {
+    agent: reader.agent,
+    client: reader.client,
+    level,
+    shared: partDelegated(before, standard),
+  };
+  const withdraws =
+    outcome === "drop" && work.doneBy === undefined && was && who && reportedBy(before, was, who);
+  // Advice from one that settles none, or what the agent left itself, needs no reason from Hub.
+  const why =
+    was && (reader.full || withdraws) ? leftWhy(before, was, call, had, standard) : undefined;
+  if (left) return { advice, left, says: why ? `${why} ${savedSays.theirs}` : savedSays.left };
+  const waits = item && decides(p, item, items, standard, withAsker(reader.there, reader));
+  // Where a coordinator settles nothing, it is the one that has to put it to the owner.
+  const own = item && entryOf(p, item, items, standard, reader)?.own;
+  const passes = reader.full && !own && waits === "coordinator";
+  const says = savedSays[passes ? "pass" : (waits ?? "owner")];
+  return { advice, says: why ? `${why} ${says}` : says };
 }

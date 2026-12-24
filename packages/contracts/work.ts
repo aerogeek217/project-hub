@@ -406,7 +406,9 @@ const action = z.discriminatedUnion("type", [
    * into, and `under` the one it is accepted under. Core says what goes with what, and who may:
    * an agent sends the same at every level, and Hub keeps it as advice where it can't decide.
    * With `leave` it leaves the entry to the owner, with what it would do or that it can't tell.
-   * `doneBy` names the helper of its own that reported it, as in `close`.
+   * `doneBy` names the helper of its own that reported it, as in `close`. With accept the owner
+   * may say which lane it goes to, and whether it is an epic or an issue: it is under nothing then
+   * that `under` doesn't name (B132). Neither is for an agent (B129).
    */
   z.strictObject({
     type: z.literal("triage"),
@@ -417,6 +419,14 @@ const action = z.discriminatedUnion("type", [
     note: visible(textLimits.note).optional(),
     leave: z.literal(true).optional(),
     doneBy: helperNamed.optional(),
+    kind: z
+      .enum(["Epic", "Issue"])
+      .optional()
+      .describe("Not for agents: only the owner makes an epic of an idea, in Hub's window."),
+    lane: z
+      .enum(lanes)
+      .optional()
+      .describe("Not for agents: only the owner chooses the lane, in Hub's window."),
   }),
   z.strictObject({ type: z.literal("comment"), id, note: text }),
   z.strictObject({ type: z.literal("hold"), id, reason: hold }),

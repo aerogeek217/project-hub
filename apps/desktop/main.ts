@@ -38,7 +38,6 @@ import { docsIndex } from "../../packages/contracts/docs";
 import { inboxRequest } from "../../packages/contracts/inbox";
 import { draftRequest } from "../../packages/contracts/inference";
 import { moveCommand } from "../../packages/contracts/moves";
-import { operationRequest } from "../../packages/contracts/operations";
 import type { PlanningResult } from "../../packages/contracts/planning";
 import { workCommand } from "../../packages/contracts/work";
 import { Conflict, list } from "../../packages/core";
@@ -49,13 +48,12 @@ import { Gate } from "../../packages/core/inbox";
 import { generate } from "../../packages/core/inference";
 import { linkPort } from "../../packages/core/issueLink";
 import { itemKeys, PrefixTaken } from "../../packages/core/keys";
-import { operate } from "../../packages/core/operations";
 import { titled } from "../../packages/core/pulls";
 import { requirements } from "../../packages/core/requirements";
+import type { There } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
 import { adapters } from "../../packages/inference";
 import { callOwner } from "../../packages/platform/channel";
-import { execute } from "../../packages/platform/launch";
 import { listenForLinks } from "../../packages/platform/links";
 import { claudeEntry, localFolders, localReader } from "../../packages/platform/localSessions";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
@@ -80,7 +78,6 @@ import { docsSource, readerBudgetMs } from "./docs";
 import { evaluationRoot, hubHome, pictureDesk } from "./evaluation";
 import { githubKeys } from "./githubKeys";
 import { harnessSource } from "./harness";
-import { manageLaunch } from "./launch";
 import { linkDesk, linksToPage } from "./links";
 import { manageLocation } from "./locations";
 import { moveSession } from "./moves";
@@ -96,7 +93,7 @@ const chosen = chooseProfile(process.argv, process.env);
 const named = "name" in chosen ? chosen.name : undefined;
 const title = profileTitle(named);
 if ("error" in chosen) {
-  dialog.showErrorBox("Project Hub did not start", chosen.error);
+  dialog.showErrorBox("Project Hub didn't start", chosen.error);
   app.exit(1);
 } else if (named) {
   const folder = join(app.getPath("appData"), title);
@@ -120,6 +117,7 @@ app
     const path = join(app.getPath("userData"), "catalog.sqlite");
     // Known once the agents' channels are open, further down (B63).
     let coordinator = () => false;
+    let there: () => There = () => [];
     // Runs that are reported, and what the owner switched on for agents: never in the catalog (ADR 0065).
     const workflow = workflowStore({ profile: app.getPath("userData"), readOnly: smoke });
     const store = await openCatalog(
@@ -127,14 +125,15 @@ app
       process.platform,
       () => coordinator(),
       (projectId) => workflow.returnLimit(projectId),
+      () => there(),
     );
     if (!smoke) {
       store.ledger.recover();
       const schedule = () =>
         dailyBackup(path).catch(() =>
           dialog.showErrorBox(
-            "Backup failed",
-            "Check your profile permissions and free disk space. Use Back up to retry.",
+            "Hub couldn't make today's backup",
+            "Check that there's enough free disk space and that you may write to Hub's folder. Then open Settings and choose Back up now.",
           ),
         );
       await schedule();
@@ -244,7 +243,7 @@ app
       told: () => {
         if (smoke || !Notification.isSupported()) return;
         const where = process.platform === "darwin" ? "menu bar" : "notification area";
-        const body = `It's still open, so agents stay connected. Quit it from the ${where}.`;
+        const body = `Hub is still open, so your agents stay connected. You can quit it from the ${where}.`;
         new Notification({ title, body }).show();
       },
     });
@@ -278,7 +277,7 @@ app
     }
     function prompt(ctx: Caller, message: string) {
       ctx.authorize();
-      return ctx.name ? `Agent “${ctx.name}” · ${message}` : message;
+      return ctx.name ? `“${ctx.name}” asks: ${message}` : message;
     }
     ipcMain.handle("portfolio:list", (event, ...args) => {
       authorize(event);
@@ -373,7 +372,7 @@ app
         ]),
       pick: async () => {
         const chosen = await dialog.showOpenDialog(win, {
-          title: "Choose the context folder",
+          title: "Choose a folder for the context pages",
           properties: ["openDirectory", "createDirectory"],
         });
         return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
@@ -504,7 +503,7 @@ app
           authorize: event.authorize,
           async choose() {
             const picked = await dialog.showOpenDialog(win, {
-              title: prompt(event, "Choose a parent folder for projects"),
+              title: prompt(event, "Choose the folder to keep projects in"),
               properties: ["openDirectory", "dontAddToRecent"],
             });
             event.authorize();
@@ -540,7 +539,7 @@ app
         authorize: event.authorize,
         async choose() {
           const result = await dialog.showOpenDialog(win, {
-            title: prompt(event, "Choose a trusted application"),
+            title: prompt(event, "Choose a program you trust"),
             properties: ["openFile", "dontAddToRecent"],
             ...(mac ? { defaultPath: "/Applications" } : {}),
             filters: mac
@@ -550,47 +549,21 @@ app
           event.authorize();
           return result.canceled ? undefined : result.filePaths[0];
         },
-        async confirm(detail) {
-          return ask(agents.gate, event, "Application shortcut", detail, async () => {
+        async confirm(text) {
+          // The question is the first line.
+          const [question = "", ...rest] = text.split("\n");
+          const detail = rest.join("\n");
+          return ask(agents.gate, event, question, detail, async () => {
             const choice = await dialog.showMessageBox(win, {
               type: "question",
-              message: prompt(event, "Application shortcut"),
+              message: prompt(event, question),
               detail,
-              buttons: ["Cancel", "Confirm"],
+              buttons: ["Cancel", "Allow"],
               defaultId: 0,
               cancelId: 0,
             });
             event.authorize();
             return choice.response === 1;
-          });
-        },
-      });
-    });
-    register("operate", async (event, ...args) => {
-      event.authorize();
-      const req = operationRequest.safeParse(args[0]);
-      if (args.length !== 1 || !req.success) return { ok: false, reason: "invalid" };
-      const id = req.data.projectId;
-      return operate(req.data, {
-        project: () => store.get(id),
-        read: () => store.readOperations(id),
-        write: (data, expected, updated) => {
-          event.authorize();
-          store.writeOperations(id, data, expected, updated);
-        },
-        approve: async (detail) => {
-          return ask(agents.gate, event, "Approve this operation once?", detail, async () => {
-            if (smoke) return false;
-            const result = await dialog.showMessageBox(win, {
-              type: "question",
-              message: prompt(event, "Approve this operation once?"),
-              detail,
-              buttons: ["Cancel", "Approve"],
-              defaultId: 0,
-              cancelId: 0,
-            });
-            event.authorize();
-            return result.response === 1;
           });
         },
       });
@@ -640,20 +613,20 @@ app
           async choose() {
             if (smoke) return;
             const selected = await dialog.showOpenDialog(win, {
-              title: prompt(event, "Scan this local folder and up to ten levels of subfolders"),
+              title: prompt(event, "Choose a folder to look through, up to ten levels deep"),
               properties: ["openDirectory", "dontAddToRecent"],
             });
             event.authorize();
             return selected.canceled ? undefined : selected.filePaths[0];
           },
-          async confirm(message, detail) {
+          async confirm(message, detail, yes = "Allow") {
             return ask(agents.gate, event, message, detail, async () => {
               if (smoke) return false;
               const result = await dialog.showMessageBox(win, {
                 type: "question",
                 message: prompt(event, message),
                 detail,
-                buttons: ["Cancel", "Confirm"],
+                buttons: ["Cancel", yes],
                 defaultId: 0,
                 cancelId: 0,
               });
@@ -745,37 +718,6 @@ app
         return false;
       }
     });
-    let launching = false;
-    register("launch", async (event, ...args) => {
-      event.authorize();
-      if (smoke || args.length !== 1 || launching) return { ok: false, reason: "conflict" };
-      launching = true;
-      try {
-        return await manageLaunch(
-          store,
-          args[0],
-          async (detail) => {
-            return ask(agents.gate, event, "Run this file check once?", detail, async () => {
-              const answer = await dialog.showMessageBox(win, {
-                type: "question",
-                message: prompt(event, "Run this file check once?"),
-                detail,
-                buttons: ["Cancel", "Run once"],
-                defaultId: 0,
-                cancelId: 0,
-              });
-              event.authorize();
-              return answer.response === 1;
-            });
-          },
-          execute,
-          undefined,
-          event.authorize,
-        );
-      } finally {
-        launching = false;
-      }
-    });
     register("checkLocations", async (event, ...args) => {
       event.authorize();
       if (args.length !== 1 || typeof args[0] !== "string") throw Error("Invalid request");
@@ -792,22 +734,19 @@ app
         authorize: event.authorize,
         async choose(kind) {
           const picked = await dialog.showOpenDialog(win, {
-            title: prompt(
-              event,
-              kind === "git" ? "Choose a Git working tree" : "Choose a project folder",
-            ),
+            title: prompt(event, kind === "git" ? "Choose a Git repository" : "Choose a folder"),
             properties: ["openDirectory", "dontAddToRecent"],
           });
           event.authorize();
           return picked.canceled ? undefined : picked.filePaths[0];
         },
-        async confirm(message, detail) {
+        async confirm(message, detail, yes = "Allow") {
           return ask(agents.gate, event, message, detail, async () => {
             const result = await dialog.showMessageBox(win, {
               type: "question",
               message: prompt(event, message),
               detail,
-              buttons: ["Cancel", "Confirm"],
+              buttons: ["Cancel", yes],
               defaultId: 0,
               cancelId: 0,
             });
@@ -833,6 +772,7 @@ app
       links.opens,
     );
     coordinator = () => agents.coordinator();
+    there = () => agents.there();
     // Remembered desktop apps reconnect at every start until revoked (ADR 0038).
     const remembered = rememberedApps(profile);
     if (!smoke)
@@ -910,29 +850,31 @@ app
           type: "warning",
           message:
             action.type === "session"
-              ? "Allow full access while Project Hub is open?"
+              ? `Give ${action.name} full access while Hub is open?`
               : action.type === "remember"
-                ? "Remember full access for this app?"
+                ? `Give ${action.name} full access whenever Hub is open?`
                 : action.write
-                  ? "Allow issue updates and discussion posts for one hour?"
-                  : "Allow issue listing and reading discussions for one hour?",
+                  ? `Let ${action.name} work in ${titled(p?.title ?? "")} for one hour?`
+                  : `Let ${action.name} read ${titled(p?.title ?? "")} for one hour?`,
           detail: [
-            `Agent · ${action.name}`,
-            action.type === "session"
-              ? "All current and future projects, private notes, planning, linked paths, history, discussions and settings. The holder can read and change data as you, including creating projects, closing issues and sharing a discussion with another project. Native confirmations still apply to moves, launches and paid requests. Access ends on revoke or app exit."
-              : action.type === "remember"
-                ? "All current and future projects, private notes, planning, linked paths, history, discussions and settings, whenever Project Hub is open, until you revoke it. The app can read and change data as you, including creating projects, closing issues and sharing a discussion with another project. Native confirmations still apply to moves, launches and paid requests.\n\nHub keeps this app's grant in a file in its data folder that only your user account can read, and reopens it each time Hub starts. Any program running as you can read that file and use the grant while Hub is open. Revoke removes the file."
-                : [
-                    titled(p?.title ?? ""),
-                    action.write
-                      ? "Share work descriptions, recent activity, requirements, the work session with its goals, the path of Hub's picture folder, and discussions, including those another project shares with this one. Allow issue creation, claims, progress, review, questions, handoff and release, proposing requirements, and writing in discussions."
-                      : "Share the project title, the work list, including titles and dependency IDs, the titles of requirements, the work session with its times, goals and coordinator, and discussions, including those another project shares with this one, which it can read and not write in.",
-                  ].join("\n"),
+            ...(action.type === "grant"
+              ? [
+                  action.write
+                    ? `${action.name} can read what the issues say, recent activity, requirements, the work session with its goals, where Hub's folder for pictures is, and discussions, including those another project shares with this one. It can add issues, take one to work on, report progress, send work to be checked, ask you questions, hand an issue over or give it back, suggest requirements and write in discussions.`
+                    : `${action.name} can read the project's title, its list of issues with what each one waits for, the titles of requirements, the work session with its times, goals and coordinator, and discussions, including those another project shares with this one. It can't write in them.`,
+                ]
+              : [
+                  `${action.name} can read everything in Hub, in the projects you add later too: private notes, plans, where your folders are, history, discussions and settings. It can change nearly all of that, create projects, close issues and share a discussion with another project.`,
+                  "Some decisions stay with you. No agent can answer a question for you, approve a plan or change how much you check. Hub also still asks you before a folder is moved, a program is started or a paid request is sent.",
+                  action.type === "session"
+                    ? "The access ends when you take it away or quit Hub."
+                    : "The access lasts until you take it away. Hub keeps it in a file in its own folder that only your user account can read, and uses that file each time Hub starts. While Hub is open, any program that runs under your account can read the file and use the access. Taking the access away deletes the file.",
+                ]),
             action.type === "remember"
-              ? "Use only with an app you trust. A connected model may receive returned data."
-              : "Anyone with the token can use it. Clipboard history or sync may retain it. Use only with a trusted local client. A connected model may receive returned data.",
+              ? "Only do this for an app you trust. What it reads may go to its AI model."
+              : "Anyone who has the access key can use it, and the clipboard's history or sync may keep a copy. Only give it to an agent you trust on this computer. What it reads may go to its AI model.",
           ].join("\n\n"),
-          buttons: ["Cancel", action.type === "remember" ? "Remember" : "Copy grant"],
+          buttons: ["Cancel", action.type === "remember" ? "Give access" : "Copy access key"],
           defaultId: 0,
           cancelId: 0,
         });
@@ -970,9 +912,9 @@ app
     if (!smoke && existsSync(join(profile, "pending-move-v1.json"))) {
       await dialog.showMessageBox(win, {
         type: "warning",
-        message: "Check an unfinished project move",
+        message: "A project folder wasn't moved completely",
         detail:
-          "Open Settings → Project locations to review the original and destination paths before moving more folders. No cleanup will run automatically.",
+          "Open Settings, then Project locations, and compare the old folder with the new one before you move anything else. Hub deletes nothing by itself.",
       });
     }
     if (smoke) {
@@ -985,8 +927,6 @@ app
         if((await window.portfolio.shortcut({type:"list"})).status!=="unavailable")return false
         const harness=await window.portfolio.harness({type:"status"})
         if(harness.state!=="off"||harness.sessions.length||await window.portfolio.harness({type:"configure",enabled:true,port:4777}).then(()=>true,()=>false))return false
-        const ops=await window.portfolio.operate({projectId:project.id,projectRevision:1,expected:0,action:{type:"read"}})
-        if(!ops.ok||ops.data.revision!==0)return false
         const edited=await window.portfolio.save({...request,id:project.id,requestId:crypto.randomUUID(),expectedRevision:1,fields:{title:"Updated",brief:"Test context"}})
         const work=await window.portfolio.work({requestId:crypto.randomUUID(),expectedRevision:2,projectId:project.id,action:{type:"create",fields:{kind:"Issue",title:"Smoke issue"}}})
         const draft=await window.portfolio.draft({task:"resume",model:"fake",sources:["brief"],projectId:project.id,expectedRevision:3})
@@ -1797,9 +1737,7 @@ app
           protectedStorage &&
           keyIsSafe &&
           indexed.docs.map((d) => d.path).join() === "README.md" &&
-          found.items.length === 1 &&
-          (await execute(location, ["sample.txt"])) === 0 &&
-          (await execute(location, ["absent.txt"])) === 1;
+          found.items.length === 1;
       } finally {
         rmSync(fixture, { recursive: true, force: true });
       }
@@ -1969,8 +1907,8 @@ app
     endSmokeHome();
     if (!smoke)
       dialog.showErrorBox(
-        "Project Hub",
-        "Could not open the catalog. Check disk space, permissions and catalog version.",
+        "Hub couldn't open your projects",
+        "Check that there's enough free disk space, that you may write to Hub's folder, and that this isn't an older version of Hub than the one you used last.",
       );
     app.exit(1);
   });

@@ -18,6 +18,7 @@ import { type OwnerRow, ownerRows } from "../../packages/core/attention";
 import { leftWaiting } from "../../packages/core/coordinatorPage";
 import { type SessionHold, sessionRows } from "../../packages/core/harness";
 import { moving, needsYou } from "../../packages/core/now";
+import type { There } from "../../packages/core/trail";
 import { triageRows, waitedLong } from "../../packages/core/triagePage";
 import { localDay } from "../../packages/core/work";
 import { discussed, loadDiscussionsWaiting } from "./catalog";
@@ -106,7 +107,7 @@ export function useDiscussionsWaiting(projects: Project[] | undefined, changes: 
   return waiting;
 }
 /**
- * What needs the owner and what is moving, computed once for the menu, the Inbox, Agents and every
+ * What needs the owner and what is moving, computed once for the menu, the Inbox, Issues and every
  * project page, so they count the same (B58). Needs use the one rule: held requests and dropped
  * notes where the desktop has them, harness sessions where a source is on, then the catalog's
  * reviews, ideas, handoffs and revisits. They change only with those inputs. What is moving goes
@@ -122,6 +123,7 @@ export function useNowData({
   discussions,
   standard,
   coordinator,
+  there,
 }: {
   projects: Project[] | undefined;
   inbox: ReturnType<typeof useInbox>;
@@ -134,8 +136,10 @@ export function useNowData({
   discussions: DiscussionsWaiting;
   /** How much the owner checks by default (B63). */
   standard: ReviewSetting | undefined;
-  /** Whether an agent that could check finished work or triage is connected, once that is known (B63). */
+  /** Whether an agent that could check finished work is connected, once that is known (B63). */
   coordinator: boolean | undefined;
+  /** Who could sort what waits in triage, once that is known (B129). */
+  there: There | undefined;
 }) {
   const list = projects ?? none;
   const sessions = useMemo(
@@ -144,10 +148,7 @@ export function useNowData({
     [harness.state, harness.links, harness.now],
   );
   // All of it, also what a coordinator decides on, which is in none of the needs (B64).
-  const triage = useMemo(
-    () => triageRows(list, { standard, coordinator }),
-    [list, standard, coordinator],
-  );
+  const triage = useMemo(() => triageRows(list, { standard, there }), [list, standard, there]);
   const needs = useMemo(
     () =>
       needsYou({

@@ -26,4 +26,4 @@ Accepted for B113 to B124 (PH-30), O01 and O02, with H27, H36, W01 to W03 and W1
 
 **Rejected.** Starting sessions from Hub: it would give every connected agent a way to a process. Symphony as it is: it is built around Codex and would need an adapter for Hub, and its own text calls it an early preview. This borrows its loop: poll, one fresh session for each item, stop what is silent, wait longer after each failure, and look at the item again before every start. Waking a session that has stopped: only a preview feature of one service can.
 
-**Roll back** with the previous build. It ignores `workflow-v1.json` and `runs-v1.json` in the profile. Items marked by the limit on returns keep their mark, and the owner clears it as usual.
+**Roll back** with the previous build. It ignores `workflow-v1.json`, `runs-v1.json` and `crew-v1.json` in the profile. Items marked by the limit on returns keep their mark, and the owner clears it as usual.

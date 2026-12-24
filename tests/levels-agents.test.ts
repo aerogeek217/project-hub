@@ -587,7 +587,7 @@ test("an agent sends a plan, is told how it stands at every step, and starts onc
     expect(send(builder, "inspect", { id })).not.toHaveProperty("plan");
     // What needs no plan, or isn't theirs to plan, has none.
     const area = c.act(epic("Audio"));
-    const finding = c.act(issue("It hums", {}, { suggest: true }), asBuilder);
+    const finding = c.act(issue("It hums", {}, { suggest: true, origin: "idea" }), asBuilder);
     const request2 = c.act(
       { type: "review", id, note: "Ready" },
       { client: "s/scoped", agent: "Scoped" },
@@ -596,7 +596,8 @@ test("an agent sends a plan, is told how it stands at every step, and starts onc
     c.act({ type: "return", id, request: request2, note: "Hums", bug });
     for (const [one, words] of [
       [area, agentWords.handsOn],
-      [finding, triageSays.advise],
+      // Nobody with full access is there to sort what an agent suggests (B129).
+      [finding, triageSays.adviseAgents],
       [bug.id, agentWords.bugHandsOn],
     ] as const) {
       const look = send(builder, "inspect", { id: one });
@@ -741,7 +742,7 @@ test("a connector from before the levels learns the rule from the reply", async 
   const c = await catalog();
   const sessions = bridge(c);
   try {
-    expect(toolsLevel).toBe(23);
+    expect(toolsLevel).toBe(25);
     c.act(level("hands-on"));
     const id = c.act(issue("Trim the oscillator"));
     c.move(id, { stage: "Doing" });

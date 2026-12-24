@@ -1,0 +1,82 @@
+import { expect, test } from "vitest";
+import type { AccessState } from "../packages/contracts/clients";
+import { type AgentAccess, agentsView } from "../packages/core/agentsPage";
+import { type AgentsShown, agentsFrom, seenOf, showsAtOnce } from "../packages/core/agentsStill";
+import type { CrewInput } from "../packages/core/crew";
+import { type AgentsHub, agentsHub } from "./fixtures/agents-hub";
+
+/* When what is new on Agents waits until the owner has left (B131, W21, H27). Made-up agents only. */
+const at = new Date(2026, 11, 22, 12);
+const minute = 60_000;
+
+function from(hub: AgentsHub, { minutes = 0, chosen = [] as string[], paused = false } = {}) {
+  const projects = hub.desktop.list().projects;
+  const now = at.getTime() + minutes * minute;
+  const access = hub.desktop.access({ type: "status" }).grants as AccessState["grants"];
+  const crew: CrewInput = {
+    ...{ projects, told: [...hub.crew], runs: [...hub.runs], grants: access, now },
+    today: new Date(at).setHours(0, 0, 0, 0),
+  };
+  const choice = new Set(chosen);
+  return agentsFrom({
+    ...{ crew, choice, paused, now, order: "stuck", rank: () => 0 },
+    view: agentsView({ ...crew, access: access as AgentAccess }, [], choice),
+    chosen: projects.filter((p) => !choice.size || choice.has(p.id)),
+    access: access as AgentAccess,
+  });
+}
+const overview = (more: Partial<NonNullable<AgentsShown["overview"]>> = {}): AgentsShown => ({
+  list: false,
+  overview: { most: () => 5, open: () => false, giving: false, ...more },
+});
+const list: AgentsShown = { list: true };
+
+test("what the owner did or asked for shows at once, and what an agent did waits", () => {
+  const hub = agentsHub(at);
+  const had = from(hub);
+  hub.synth.says(hub.ids.filter, "Builder", 0, "Both fit.");
+  hub.orbit.asks(hub.ids.speed, "Tester", 0, "How slow?");
+  expect(showsAtOnce(had, from(hub))).toBe(false);
+  expect(showsAtOnce(had, from(hub, { minutes: 5 }))).toBe(false);
+  expect(showsAtOnce(had, from(hub, { chosen: [hub.synth.p.id] }))).toBe(true);
+  expect(showsAtOnce(had, from(hub, { paused: true }))).toBe(true);
+  hub.notes.act({ type: "comment", id: hub.ids.inbox, note: "How is it?" }, 0);
+  expect(showsAtOnce(had, from(hub))).toBe(true);
+});
+
+test("only what moves something in what shows is new", () => {
+  const hub = agentsHub(at);
+  const had = from(hub);
+  const differs = (shown: AgentsShown) => seenOf(had, shown) !== seenOf(from(hub), shown);
+  // A report, and time that passes, move nothing.
+  hub.synth.says(hub.ids.filter, "Builder", 0, "Both fit.");
+  expect(seenOf(had, list)).toBe(seenOf(from(hub, { minutes: 1 }), list));
+  expect(seenOf(had, overview())).toBe(seenOf(from(hub, { minutes: 1 }), overview()));
+  // The list is sorted by who is stuck. Nothing shows of that on one agent's page alone.
+  hub.orbit.asks(hub.ids.speed, "Tester", 0, "How slow?");
+  expect([differs(list), differs(overview()), differs({ list: false })]).toEqual([
+    ...[true, false, false],
+  ]);
+  // What is free counts only while the owner gives out work.
+  hub.synth.takes(hub.ids.noise, "Lead", 0);
+  expect([differs(overview()), differs(overview({ giving: true }))]).toEqual([false, true]);
+  hub.synth.give(hub.ids.click, "Tester", 0, "Planner");
+  expect(differs(overview())).toBe(true);
+});
+
+test("a line that opens in place counts only while it is open, but always when it comes", () => {
+  const hub = agentsHub(at);
+  const run = {
+    ...{ projectId: hub.pad.p.id, role: "worker" as const, service: "claude", by: "Builder" },
+    ...{ state: "running" as const, started: at.getTime(), seen: at.getTime() },
+  };
+  const none = from(hub);
+  hub.runs.push({ ...run, run: "one" });
+  const one = from(hub);
+  expect(seenOf(none, overview())).not.toBe(seenOf(one, overview()));
+  hub.runs.push({ ...run, run: "two" });
+  const two = from(hub);
+  const open = overview({ open: (fold) => fold === "runs" });
+  expect(seenOf(one, overview())).toBe(seenOf(two, overview()));
+  expect(seenOf(one, open)).not.toBe(seenOf(two, open));
+});

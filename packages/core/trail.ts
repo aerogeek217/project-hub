@@ -1,6 +1,8 @@
 import type { Project } from "../contracts";
+import type { SessionInfo } from "../contracts/clients";
 import type { Item, TriageOutcome, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
+import { holderSession } from "./index";
 import { type Author, isAgent, openOn, type Party, type Who } from "./requests";
 import { agentMade, ownersReport, perProject, placedAsTask, takenIn, waitsInTriage } from "./tiers";
 
@@ -37,8 +39,8 @@ export type Trail = {
   by?: Party;
   /** When it came into triage: first, or when it was last put back. */
   at: string;
-  /** Where it waited, for putting it back. */
-  from: Pick<Item, "lane" | "parent">;
+  /** What it was and where it waited, for putting it back: the owner can accept an idea as an epic (B129). */
+  from: Pick<Item, "kind" | "kindId" | "lane" | "parent">;
   /** The answer that stands. None while it waits. */
   answer?: Answer;
   /** Since it came into triage or its text last changed, oldest first. */
@@ -47,6 +49,8 @@ export type Trail = {
   answeredByAgent: boolean;
   /** Why it is with the owner for as long as it waits: an agent left it, or they put it back. */
   kept?: { why: "left" | "back"; by: Author; at: string };
+  /** The agent that last put it to the owner, and its reason, while that is why they have it (B129). */
+  passed?: { by: Author; at: string; why: string; revision: number };
   /** Whether anybody ever claimed it or took it out of To do. */
   begun: boolean;
   /**
@@ -56,9 +60,14 @@ export type Trail = {
   wasPlanned: boolean;
   /** The answer that made an idea of it, for when that is dropped and put back (B65). */
   parked?: Answer;
+  /**
+   * What it was and where it stood when the owner answered an idea they had kept, for as long as
+   * it isn't one (B132). Put back it is that again, and never waits in triage on the way.
+   */
+  idea?: Trail["from"];
   /** The lane the owner last gave it since it came here. An agent's choice of one isn't here. */
   lane?: Item["lane"];
-  /** Whether the owner has written anything on it since the answer. */
+  /** Whether the owner has written anything on it since the answer, taking back a later one included. */
   touched: boolean;
   /** Who put it away once it was planned, while that stands. */
   away?: Pick<Answer, "revision" | "at" | "by">;
@@ -79,6 +88,12 @@ function answerIn(work: Extract<WorkEvent, { item: Item }>): Answer["outcome"] {
   if (suggestion === "parked") return "park";
   return into ? "merge" : "drop";
 }
+const placeOf = ({ kind, kindId, lane, parent }: Item): Trail["from"] => ({
+  kind,
+  ...(kindId ? { kindId } : {}),
+  lane,
+  parent,
+});
 /** The same for every item of a project that is or was in triage, by its ID. */
 export const trails = perProject((p): ReadonlyMap<string, Trail> => {
   const made = agentMade(p);
@@ -109,7 +124,7 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       id: item.id,
       ...(reporter ? { by: reporter } : {}),
       at,
-      from: { lane: item.lane, parent: item.parent },
+      from: placeOf(item),
       advice: [],
       answeredByAgent: false,
       begun: false,
@@ -133,22 +148,31 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       if (had && !waitsInTriage(had)) {
         // What an agent ever answered and the owner puts back is theirs from then on, or the
         // agent could give the same answer again.
-        if (!byAgent(by) && trail.answeredByAgent) trail.kept = { why: "back", by, at };
+        if (!byAgent(by) && trail.answeredByAgent) {
+          trail.kept = { why: "back", by, at };
+          delete trail.passed;
+        }
         delete trail.answer;
+        delete trail.idea;
         Object.assign(trail, { at, advice: [], touched: false });
       }
       if (said?.advice) {
         const { outcome, into, left } = said;
         const advice = { ...more, ...(outcome ? { outcome } : {}), ...(into ? { into } : {}) };
         trail.advice = [...trail.advice, { ...advice, ...(left ? { left } : {}) }];
-        if (left) trail.kept ??= { why: "left", by, at };
+        if (left) {
+          trail.kept ??= { why: "left", by, at };
+          if (trail.kept.why === "left") trail.passed = { by, at, why: work.note ?? "", revision };
+        }
       }
       continue;
     }
     // Planned work that is put away or brought back has had its answer. Parked it is an idea
     // again, which is a new one (B65).
     const parks = !!had && takenIn(had) && item.suggestion === "parked";
-    if (parks) trail.wasPlanned = true;
+    const again = said?.outcome === "back";
+    // What goes back to being an idea is the one it was before it was planned (B132).
+    if (parks && !again) trail.wasPlanned = true;
     const settled = had && !waitsInTriage(had) && !parks && trail.answer?.outcome === "accept";
     if (settled || (had && had.suggestion === item.suggestion && !said)) {
       if (!byAgent(by)) trail.touched = true;
@@ -156,7 +180,7 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       else if (settled && takenIn(had)) trail.away = { revision, at, by };
       continue;
     }
-    if (had && waitsInTriage(had)) trail.from = { lane: had.lane, parent: had.parent };
+    if (had && waitsInTriage(had)) trail.from = placeOf(had);
     const answer: Answer = {
       outcome: answerIn(work),
       ...more,
@@ -164,9 +188,12 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
       ...(item.into ? { into: item.into } : {}),
     };
     // Put back it is the idea it was, by whoever made it one.
-    trail.answer = said?.outcome === "back" ? (trail.parked ?? answer) : answer;
+    trail.answer = again ? (trail.parked ?? answer) : answer;
+    // One that was dropped and is answered once more still was that idea.
+    if (item.suggestion === "parked" || byAgent(by)) delete trail.idea;
+    else if (had?.suggestion === "parked") trail.idea = placeOf(had);
     if (trail.answer.outcome === "park") trail.parked = trail.answer;
-    trail.touched = false;
+    trail.touched = again && !byAgent(by);
     if (byAgent(by)) trail.answeredByAgent = true;
   }
   return out;
@@ -290,6 +317,42 @@ export function reportedBy(p: Project, item: Item, who: Who) {
   const by = trailOf(p, item.id)?.by;
   return !!by && isAgent(item, by, who);
 }
+/** Whether two entries are one agent's, by name, and by session where both are known. */
+export const sameAgent = (a: Party | undefined, b: Party) =>
+  !!a?.agent && a.agent === b.agent && (!a.session || !b.session || a.session === b.session);
+/** An agent that asks something, as `sameAgent` tells it apart: its name and the session in its client. */
+export const askerOf = ({ agent, client }: Pick<Who, "agent" | "client">): Party => ({
+  agent,
+  session: holderSession(client),
+});
+/**
+ * An agent with full access that Hub has heard from in the last hours, by the name of its grant,
+ * with the sessions it heard. None of those when no call named one.
+ */
+export type Present = { name: string; sessions: readonly string[] };
+/** All of them. Undefined where nobody has said yet who is there. */
+export type There = readonly Present[];
+/** Who is there, by the grants that are open. A grant for one project sorts nothing. */
+export const thereIn = (grants: readonly Pick<SessionInfo, "name" | "scope" | "heard">[]): There =>
+  grants.flatMap(({ name, scope, heard }) => (heard && !scope ? [{ name, sessions: heard }] : []));
+/** The same with the agent that asks, which is there itself when it has full access. */
+export function withAsker(
+  there: There | undefined,
+  { agent, client, full }: Pick<Who, "agent" | "client"> & { full: boolean },
+): There | undefined {
+  const session = holderSession(client);
+  return full ? [...(there ?? []), { name: agent, sessions: session ? [session] : [] }] : there;
+}
+/**
+ * Whether anyone who is there could sort what somebody reported or suggested: under another name,
+ * or under the same one from another session. Without a known session the name decides (B129).
+ */
+export const someoneSorts = (by: Party | undefined, there: There | undefined) =>
+  !!there?.some(({ name: agent, sessions }) =>
+    sessions.length
+      ? sessions.some((session) => !sameAgent(by, { agent, session }))
+      : !sameAgent(by, { agent }),
+  );
 /** Everything that was merged into an item, also by way of something else, oldest first. */
 export const mergedInto = (id: string, items: Items) =>
   [...items.values()].filter((i) => i.id !== id && i.into && landed(i.id, items) === id);
@@ -310,11 +373,13 @@ export function ownersIn(p: Project, item: Item, items: Items) {
 
 /**
  * Why an entry is with the owner, so that no agent settles it: an agent left it to them, they
- * put it back after an agent had answered it, or a question to them about it is open.
+ * put it back after an agent had answered it, or a question to them about it is open. A question
+ * from the author of an idea is one like any other, but puts no idea before them (B129).
  */
 export function withOwner(p: Project, item: Item) {
-  const { kept } = trailOf(p, item.id) ?? {};
+  const { kept, by } = trailOf(p, item.id) ?? {};
   if (kept) return { why: kept.why, by: kept.by };
-  const asked = openOn(p, item).find((r) => r.kind === "decide");
+  const own = (r: { by: Party }) => originOf(item) === "idea" && sameAgent(by, r.by);
+  const asked = openOn(p, item).find((r) => r.kind === "decide" && !own(r));
   return asked ? { why: "asked" as const, by: asked.by } : undefined;
 }

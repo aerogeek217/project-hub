@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import { agentName, Sessions, workFailure } from "../apps/desktop/agents";
-import { summary } from "../apps/web/Knowledge";
 import { type Project, project, snapshot } from "../packages/contracts";
 import { planningCommand } from "../packages/contracts/planning";
 import {
@@ -13,9 +12,9 @@ import {
   requirementEvent,
   requirementLimits,
 } from "../packages/contracts/requirements";
-import { teamCommand } from "../packages/contracts/team";
 import { type WorkInput, workCommand, workEvent } from "../packages/contracts/work";
 import { applyChange, details } from "../packages/core";
+import { workSaid } from "../packages/core/activity";
 import { ownerRows } from "../packages/core/attention";
 import { dispatch, historySince } from "../packages/core/clients";
 import { itemKeys, parseKey } from "../packages/core/keys";
@@ -740,7 +739,7 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
   }
 });
 
-test("neither a promoted plan nor a published team draft carries a requirement or a link (B62)", async () => {
+test("a promoted plan carries no requirement and no link (B62)", async () => {
   const c = await catalog();
   try {
     const ideaId = crypto.randomUUID();
@@ -777,15 +776,6 @@ test("neither a promoted plan nor a published team draft carries a requirement o
     expect(workspace(made).documents.size).toBe(3);
     expect(requirements(made).size).toBe(0);
     expect([...workspace(made).items.values()].some((i) => i.cites || i.ref)).toBe(false);
-    const id = crypto.randomUUID();
-    expect(teamCommand.safeParse({ type: "publish", id }).success).toBe(true);
-    for (const more of [{ cites }, { requirement: { title: "Mine" } }])
-      expect(teamCommand.safeParse({ type: "publish", id, ...more }).success).toBe(false);
-    const proposal = { title: "Trim the oscillator", evidence: "A photo of the scope" };
-    expect(teamCommand.safeParse({ type: "override", id, proposal }).success).toBe(true);
-    expect(
-      teamCommand.safeParse({ type: "override", id, proposal: { ...proposal, cites } }).success,
-    ).toBe(false);
   } finally {
     c.store.close();
   }
@@ -2062,12 +2052,13 @@ test("a link changes nobody's turn, and history names requirement entries (B62)"
     { type: "requirement", act: "write", id, state: "deferred" },
     { type: "requirement", act: "propose", id: idea, key: "PS-R2", state: "proposed" },
   ]);
-  expect(b.state.p.history.slice(-6).map(summary)).toEqual([
-    "handoff · Trim the oscillator",
-    "Requirement links · Trim the oscillator",
-    "Requirement change proposed · Stay in tune",
-    "Requirement proposal settled · Stay in tune",
-    "Requirement written, deferred · Stay in tune",
-    "Requirement proposed · Quiet when idle",
+  const { items } = workspace(b.state.p);
+  expect(b.state.p.history.slice(-6).map((one) => workSaid(one, items))).toEqual([
+    "Builder gave “Trim the oscillator” to Alex",
+    "Coordinator changed which requirements “Trim the oscillator” is for",
+    "Builder suggested a change to the requirement “Stay in tune”",
+    "You decided on the requirement “Stay in tune”",
+    "You wrote the requirement “Stay in tune”. It's kept for later",
+    "Builder suggested the requirement “Quiet when idle”",
   ]);
 });

@@ -1,9 +1,12 @@
 import { createContext } from "react";
 import { type LeftWaiting, leftButton, leftWords } from "../../packages/core/coordinatorPage";
+import type { There } from "../../packages/core/trail";
 import { type EntryRow, waitedWords } from "../../packages/core/triagePage";
 
-/** Whether an agent with full access is connected, and undefined until Hub has said so (B63). */
-export const Connected = createContext<boolean | undefined>(undefined);
+/** Whether an agent could check finished work: undefined until Hub has said so (B63). */
+export const Checked = createContext<boolean | undefined>(undefined);
+/** Who with full access is there to sort what waits in triage, undefined until Hub has said so (B129). */
+export const Connected = createContext<There | undefined>(undefined);
 
 /**
  * Finished work that no coordinator has come for, in one quiet line on the Inbox and on the

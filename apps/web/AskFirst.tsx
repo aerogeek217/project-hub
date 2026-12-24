@@ -87,9 +87,9 @@ export function useAsked(rows: readonly InboxRow[], changes: unknown) {
       .at(-1);
   };
 }
-/** "You asked, 5 min ago", until the agent has answered that. */
+/** "You asked something 5 min ago", until the agent has answered that. */
 export const askedWords = ({ at, answered, to }: Asked, now: number) =>
-  answered ? `${to} answered you` : `You asked, ${agoFrom(at, now)}`;
+  answered ? `${to} answered you` : `You asked something ${agoFrom(at, now)}`;
 
 /** The field and Send, in the bar in place of the answer. */
 export function AskFirst({
@@ -164,10 +164,7 @@ export function AskFirst({
             }}
           />
         </label>
-        <p className="hint">
-          This stays open until you answer it. Any agent with access to this project can read what
-          you ask.
-        </p>
+        <p className="hint">Every agent in this project can read what you write here.</p>
       </WriteForm>
       <div className="actions ip-beside">
         <button type="button" onClick={onePress(close)}>

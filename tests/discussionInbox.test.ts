@@ -538,7 +538,7 @@ test("the owner sees what needs them, apart from what waits on agents (PH-15)", 
   const id = start("App/one", { kind: "decision", to: owner, subject: "Which\u00a0bus?" });
   const later = start("App/one", { to: { kind: "Owner" }, body: "Now\nor  later?" });
   expect(waits()).toMatchObject([
-    { projectId: p, event: `decision@${id}`, discussion: id, message: id, who: "App (agent, one)" },
+    { projectId: p, event: `decision@${id}`, discussion: id, message: id, who: "App" },
     { event: `question@${later}`, line: "Now or later?", since: iso(1) },
   ]);
   // Seen, or opened, is not decided.

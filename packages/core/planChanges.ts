@@ -145,7 +145,7 @@ function changedAround(p: Project, earlier: Request, r: Request): string[] {
   return [
     ...(worded.length
       ? [
-          `${listed(worded.map(({ id }) => nameOf(p, id)))} ${worded.length > 1 ? "read" : "reads"} differently since your last answer.`,
+          `The text of ${listed(worded.map(({ id }) => nameOf(p, id)))} has changed since your last answer.`,
         ]
       : []),
     ...(fresh.length

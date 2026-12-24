@@ -33,7 +33,7 @@ export function Fold({
     >
       <summary>
         {name}
-        {note && <span> · {note}</span>}
+        {note && <span> ({note})</span>}
       </summary>
       {opened.current && <div className="fold-body">{children}</div>}
     </details>

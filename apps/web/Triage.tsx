@@ -49,6 +49,7 @@ import {
   nameOf,
   ownByMany,
   ownWords,
+  passedOn,
   putAwayHolds,
   type Running,
   readAgainWords,
@@ -57,6 +58,7 @@ import {
   stuckByMany,
   stuckWords,
   type TriageDrafts,
+  unsortedWords,
   waitsForOwner,
   waitsForWords,
   waitsWords,
@@ -93,6 +95,9 @@ export type After = {
   /** Whether what came of it waits for the owner. */
   wait?: boolean;
 };
+/** Who it's from, after other words on the same line. */
+const inLine = (from: string) => from.charAt(0).toLowerCase() + from.slice(1);
+
 /**
  * Says at its end what an answer did. When another was told since it began, as while several are
  * being saved, that stays in front, so neither loses its words or its Undo.
@@ -193,7 +198,7 @@ export async function takeBack(
 }
 /** What the bar says of an answer that failed once the owner was somewhere else. */
 export const unsaved = (p: Project, item: string, text: string) => ({
-  about: [itemKeys(p).get(item), workspace(p).items.get(item)?.title].filter(Boolean).join(" · "),
+  about: [itemKeys(p).get(item), workspace(p).items.get(item)?.title].filter(Boolean).join(": "),
   text,
   projectId: p.id,
   item,
@@ -211,6 +216,7 @@ type ReadEntry = {
   item: Item;
   also: AlsoRow[];
   advice: Advised | undefined;
+  passed: ReturnType<typeof passedOn>;
   text: string;
   withAdvice: string;
 };
@@ -218,6 +224,7 @@ const readNow = (p: Project, item: Item): ReadEntry => ({
   item,
   also: alsoReported(p, [item.id]),
   advice: advised(p, item),
+  passed: passedOn(p, item),
   text: readOfEntry(p, item.id),
   withAdvice: readOfEntry(p, item.id, true),
 });
@@ -258,7 +265,7 @@ export function EntryPane({
   /** Why the last answer wasn't saved. It stays beside the buttons until the owner does something. */
   const [refused, refuse] = useState<Extract<EntryAnswered, { ok: false }>>();
   const heading = useRef<HTMLHeadingElement>(null);
-  const { item, also, advice } = read;
+  const { item, also, advice, passed } = read;
   const { origin, mine, who } = row;
   const changed = readOfEntry(project, item.id, true) !== read.withAdvice;
   const near = alikeRows(project, item, new Date(now));
@@ -377,14 +384,24 @@ export function EntryPane({
         typed &&
         typed.read !== read.withAdvice && (
           <p className="req-spot">
-            This has changed since you typed your reason. Check that it still fits.
+            This has changed since you wrote your reason. Check that it still fits.
           </p>
         )
       )}
-      {waits && (
-        <p className="req-spot">
-          <Named text={waits.words} name={waits.by} />
-        </p>
+      {/* Who put it to them and why stays in view, whatever anyone has said since (B129). */}
+      {passed ? (
+        <div className="entry-advice">
+          <p className="req-spot">
+            <Named text={passed.words} name={passed.by} />
+          </p>
+          {passed.note && <PlainText text={passed.note} />}
+        </div>
+      ) : (
+        waits && (
+          <p className="req-spot">
+            <Named text={waits.words} name={waits.by} />
+          </p>
+        )
       )}
       {advice && (
         <div className="entry-advice">
@@ -400,7 +417,7 @@ export function EntryPane({
                 className="primary"
                 onClick={firstClick(() => void give(call, true))}
               >
-                Do that
+                Yes, do that
               </button>
             </div>
           )}
@@ -535,7 +552,7 @@ function MergeBox({
         value={query}
         maxLength={160}
         autoComplete="off"
-        placeholder="Key or title"
+        placeholder="Number or title"
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
@@ -564,7 +581,7 @@ function MergeBox({
         </ul>
       ) : (
         <p className="hint" role="status">
-          {query.trim() ? "Nothing open has these words." : "There is no other open work here."}
+          {query.trim() ? "No open issue has these words." : "There's no other open issue here."}
         </p>
       )}
     </div>
@@ -671,11 +688,13 @@ export function DecidedFold({
   if (!rows.length) return null;
   return (
     <details className="decided" open={shown} onToggle={(e) => show(e.currentTarget.open)}>
-      <summary>Decided by agents this week ({rows.length})</summary>
+      <summary>
+        Decided by agents this week <span className="dim">({rows.length})</span>
+      </summary>
       <ul ref={list} aria-label="Decided by agents this week">
         {(all ? rows : rows.slice(0, decidedShown)).map((row) => {
           const { said, project, title } = row;
-          const back = row.undo === "restore" ? "Restore" : "Put back in triage";
+          const back = row.undo === "restore" ? "Bring back" : "Put back";
           return (
             <li key={row.id}>
               <button type="button" className="text-link entry-title" onClick={() => open(row)}>
@@ -686,7 +705,7 @@ export function DecidedFold({
                   parts={[
                     projects.length > 1 && project.title,
                     row.key && <span className="key">{row.key}</span>,
-                    <Named key="from" text={row.from} name={row.who} />,
+                    <Named key="from" text={inLine(row.from)} name={row.who} />,
                     ago(age(Date.parse(row.at), now)),
                   ]}
                 />
@@ -876,10 +895,10 @@ export function TriageSection({
       data-wide={proposed > 0 || undefined}
     >
       <h2 id="project-triage" tabIndex={-1} ref={heading}>
-        Triage
+        New bugs and ideas
         {count > 0 && (
           <span className="review-count" data-tone="wait">
-            {count} to review
+            {count} to decide
           </span>
         )}
       </h2>
@@ -895,7 +914,7 @@ export function TriageSection({
         />
         {proposals(setAfter)}
         {waiting.length > 0 && (
-          <ul className="suggestions" aria-label="Reports and ideas">
+          <ul className="suggestions" aria-label="New bugs and ideas">
             {waiting.slice(0, entriesShown).map((row) => (
               <Entry
                 key={row.id}
@@ -919,16 +938,14 @@ export function TriageSection({
         ) : (
           others > 0 && (
             <p className="left-waiting">
-              {waiting.length
-                ? "The rest waits for a coordinator."
-                : "What came in waits for a coordinator."}{" "}
+              {unsortedWords(rows.filter((r) => !waitsForOwner(r)))}.{" "}
               <button type="button" className="text-link" data-nav="triage-rest" onClick={openAll}>
                 See it
               </button>
             </p>
           )
         )}
-        {!rows.length && !proposed && <p className="quiet">Nothing in triage.</p>}
+        {!rows.length && !proposed && <p className="quiet">Nothing new.</p>}
         <DecidedFold
           projects={mine}
           now={now}
@@ -974,7 +991,11 @@ function Entry({
         <Parts
           parts={[
             row.key && <span className="key">{row.key}</span>,
-            <Named key="from" text={fromWords(row)} name={row.mine ? undefined : row.who} />,
+            <Named
+              key="from"
+              text={inLine(fromWords(row))}
+              name={row.mine ? undefined : row.who}
+            />,
             ago(age(Date.parse(row.since), now)),
             serves.length > 0 && `for ${serves.join(", ")}`,
           ]}
@@ -1004,10 +1025,10 @@ function Entry({
             <button
               type="button"
               className="soft"
-              aria-label={`Do that with ${title}`}
+              aria-label={`Yes, do that with ${title}`}
               onClick={firstClick(() => give(call, true))}
             >
-              Do that
+              Yes, do that
             </button>
           ) : (
             <>
@@ -1100,12 +1121,12 @@ export function EntryStanding({
     return (
       <div className="suggestion-row">
         <p>
-          {ownersAway(project, item.id) ? "You put this away." : "This was put away."} It isn't on
-          the project page or in the plan.
+          {ownersAway(project, item.id) ? "You dropped this." : "This was dropped."} No agent works
+          on it any more.
         </p>
         {putAwayHolds(project, item).map(line)}
         <div className="actions">
-          {press("Restore", () => void send({ type: "accept", id: item.id }))}
+          {press("Bring back", () => void send({ type: "accept", id: item.id }))}
         </div>
       </div>
     );

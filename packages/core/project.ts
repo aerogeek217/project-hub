@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
+import { putBack } from "./assignments";
 import {
   type Area,
   bucket,
@@ -66,7 +67,7 @@ export function stageText(item: Item, items: Map<string, Item>, held?: Held, tas
     return inAgentReview(item) ? reviewText(item) : "In review";
   return state === "waiting"
     ? reviewText(item)
-    : { inWork: "In work", blocked: "Blocked", todo: "To do" }[state];
+    : { inWork: "Being worked on", blocked: "Blocked", todo: "To do" }[state];
 }
 
 export type Chip = { item: Item; state: ChipState; held?: Held };
@@ -137,9 +138,8 @@ export type InWorkRow = {
 
 /**
  * Top-level work in progress in one project: what agents hold and what linked
- * sessions that need you wait on, as Moving on Agents shows it; then what other
- * linked sessions hold; then the rest in Doing or Review. Waiting on a person
- * first. Agent tasks are never rows; they roll up into the owner's work (B59).
+ * sessions that need you wait on; then what other linked sessions hold; then the
+ * rest in Doing or Review. Waiting on a person first. Agent tasks are never rows; they roll up into the owner's work (B59).
  */
 export function inWork(
   p: Project,
@@ -194,7 +194,7 @@ export function inWork(
   for (const item of f.items.values()) {
     if (rows.has(item.id) || !isTop(item, f.items, f.agent)) continue;
     if (item.stage !== "Doing" && item.stage !== "Review") continue;
-    const holder = item.worker ?? item.assignee;
+    const holder = putBack(p, item) ? null : (item.worker ?? item.assignee);
     rows.set(item.id, {
       ...base(item),
       who: holder?.name ?? null,
@@ -204,7 +204,7 @@ export function inWork(
         ? holdWords
         : waiting(item) || item.stage === "Review"
           ? reviewText(item)
-          : "In work",
+          : "Being worked on",
       wait: waiting(item),
       heard: f.heard.get(item.id)?.at ?? null,
     });
@@ -216,7 +216,7 @@ export function inWork(
 }
 
 /**
- * How an agent task is marked wherever it shows: "Agent task · Builder", by the
+ * How an agent task is marked wherever it shows: "Builder's own issue", by the
  * agent Hub recorded, not the creator the item names. Null for the owner's work (B59).
  */
 export function agentMark(p: Project, item: Item) {
@@ -224,7 +224,7 @@ export function agentMark(p: Project, item: Item) {
   if (!f.agent.has(item.id)) return null;
   const made = f.created.get(item.id);
   const by = made?.agent ?? made?.by;
-  return by ? `Agent task · ${by}` : "Agent task";
+  return by ? `${by}'s own issue` : "An agent's own issue";
 }
 
 /**

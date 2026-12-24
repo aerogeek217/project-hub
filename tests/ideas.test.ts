@@ -16,10 +16,9 @@ import { Conflict, details } from "../packages/core";
 import { foundBugs } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
 import { contextPages } from "../packages/core/context";
-import { controlRoom } from "../packages/core/control";
 import { feedNow } from "../packages/core/feed";
 import { agentGuide } from "../packages/core/guide";
-import { ideaList, plainLater } from "../packages/core/ideas";
+import { fromAgent, fromAgentsWords, ideaList, plainLater } from "../packages/core/ideas";
 import { itemKeys } from "../packages/core/keys";
 import { levelWords } from "../packages/core/levels";
 import { nextRows, rankBy } from "../packages/core/next";
@@ -47,13 +46,14 @@ import {
   decidedWords,
   heldWords,
   stuckWords,
-  triageEntryWords,
 } from "../packages/core/triagePage";
 import { triageSays } from "../packages/core/triageSays";
 import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { crewRow } from "./fixtures/crew";
 import {
   type As,
+  another,
   asBuilder,
   asCoordinator,
   bench,
@@ -64,6 +64,7 @@ import {
   owner,
   refusal,
 } from "./fixtures/requirements";
+import { said } from "./fixtures/said";
 import { descriptions } from "./fixtures/toolTexts";
 
 /*
@@ -898,7 +899,12 @@ test("the list has every idea once, the newest first, and what waits or ended ap
   const parked = report("Hum", { origin: "report" });
   a.act({ type: "triage", id: parked, outcome: "park" });
   const area = a.act({ ...epic("Radio"), suggest: "park" } as WorkInput);
-  report("A second voice", { origin: "idea" });
+  const second = report("A second voice", { origin: "idea" });
+  const passed = report("A fourth voice", { origin: "idea" });
+  a.act(
+    { type: "triage", id: passed, leave: true, note: "Two people asked for it" },
+    asCoordinator,
+  );
   report("Hiss", { origin: "report" });
   a.act(issue("Tune it"));
   const dropped = report("A third voice", { origin: "idea" });
@@ -915,8 +921,17 @@ test("the list has every idea once, the newest first, and what waits or ended ap
     [made, "promoted"],
     [gone, "dropped"],
   ]);
-  // Only ideas wait as ideas. A report that waits is no idea yet.
-  expect(list.waiting).toBe(1);
+  // Only ideas wait as ideas. A report that waits is no idea yet. What nobody has put to the owner
+  // is told apart from what waits for them (B129).
+  expect([list.waiting, list.unsorted]).toEqual([1, 1]);
+  expect(second).not.toBe(passed);
+  // Of those in no project, a page can fold what agents wrote. Of an old one nobody knows.
+  expect(list.ideas.filter(fromAgent).map((r) => r.id)).toEqual([free]);
+  expect([0, 1, 2].map(fromAgentsWords)).toEqual([
+    undefined,
+    "1 idea from agents",
+    "2 ideas from agents",
+  ]);
   const row = (id: string) => list.ideas.find((r) => r.id === id);
   expect(row(free)).toEqual({
     id: free,
@@ -937,7 +952,7 @@ test("the list has every idea once, the newest first, and what waits or ended ap
   expect(row(other)).toMatchObject({ key: "BX-1", by: byOwner });
   expect(row(item)).toMatchObject({ key: "PS-1", by: byOwner });
   // The idea with no project that ended first is last, also when it was added later.
-  expect(ideaList([], [])).toEqual({ ideas: [], ended: [], waiting: 0 });
+  expect(ideaList([], [])).toEqual({ ideas: [], ended: [], waiting: 0, unsorted: 0 });
 });
 
 /* Planned work the owner makes an idea of */
@@ -995,19 +1010,19 @@ test("the owner makes an idea of planned work at every level, and only they plan
       expect(item(), what).toMatchObject({ suggestion: "parked", lane: "Later", stage: "To do" });
       expect(outOfPlan(p, item()), what).toBe(true);
       // It is nobody's to decide on, and what the screens say of it is true.
-      expect(decides(p, item(), items(b), undefined, true), what).toBeUndefined();
+      expect(decides(p, item(), items(b), undefined, another), what).toBeUndefined();
       expect(trailOf(p, id), what).toMatchObject({
         wasPlanned: true,
         answer: { outcome: "park", by: { actor: "Owner" }, note: "Not this year" },
       });
       expect(trailOf(p, id)?.away, what).toBeUndefined();
-      expect(awayWords(item())).toBe("Parked");
+      expect(awayWords(item())).toBe("Kept for later");
       expect(decidedWords(p, id), what).toMatchObject({
-        words: "You parked this.",
+        words: "You kept this for later.",
         note: "Not this year",
       });
       expect(answeredWords(p, item()), what).toBe(
-        "The owner has already parked this, so there is nothing left to decide.",
+        "The owner has already kept this for later, so there's nothing left to decide.",
       );
       expect(decidedByAgents(p, 0), what).toEqual([]);
       expect(decidedRows([p], now), what).toEqual([]);
@@ -1034,13 +1049,18 @@ test("the owner makes an idea of planned work at every level, and only they plan
       expect(trailOf(b.state.p, id)?.answer, what).toEqual(trailOf(p, id)?.answer);
       expect(back().why, what).toBe(triageWords.wasPlanned);
       const last = b.state.p.history.at(-1) as Project["history"][number];
-      expect(triageEntryWords(last, String)).toBe("Put back as an idea");
+      expect(said(last)).toBe("You made this an idea again");
       b.act({ type: "accept", id });
       expect(item(), what).toMatchObject({ suggestion: "accepted", lane: "Next" });
       expect(outOfPlan(b.state.p, item())).toBe(false);
       expect(decidedWords(b.state.p, id)?.words).toBe("You accepted this.");
-      expect(back().why, what).toBe(triageWords.wasPlanned);
       expect(ownersIn(b.state.p, item(), items(b)), what).toBe("accepted");
+      // Taken back, that is the idea as well, and never something for triage (B132).
+      expect(refusal(() => b.act(call, asCoordinator)).reason, what).toBe("forbidden");
+      b.act({ type: "triage", id, outcome: "back" });
+      expect(item(), what).toMatchObject({ suggestion: "parked", lane: "Later", stage: "To do" });
+      expect(back().why, what).toBe(triageWords.wasPlanned);
+      b.act({ type: "accept", id });
       // And made an idea of once more.
       park(b, id);
       expect(item().suggestion).toBe("parked");
@@ -1245,8 +1265,12 @@ test("what rests on it says so, and counts it no more", () => {
   expect(b.request(asked).resolution).toMatchObject({ outcome: "ended" });
   expect(b.view(need)).toMatchObject({ work: [], others: [id] });
   expect(stranded(b.item(id), items(b)).map((i) => i.id)).toEqual([waits]);
-  expect(stuckWords(p, b.item(id))[0]).toMatch(/^PS-2 waits for this, so it can only go on/);
-  expect(heldWords(p, b.item(part))).toMatch(/is parked, so no agent can work on this until you/);
+  expect(stuckWords(p, b.item(id))[0]).toMatch(
+    /^PS-2 waits for this\. Nobody can work on it until /,
+  );
+  expect(heldWords(p, b.item(part))).toMatch(
+    /is kept for later\. No agent can work on this until you/,
+  );
   // Planned again, all of it counts again.
   b.act({ type: "accept", id });
   expect(b.view(need)).toMatchObject({ work: [id], others: [] });
@@ -1263,8 +1287,8 @@ const sent = (b: Bench, id: string, as: As = asBuilder) =>
 
 test("a plan for a part ends once nobody works on what it is in, and says why", () => {
   const starts: Record<string, [(b: Bench, id: string) => unknown, string]> = {
-    parked: [(b, id) => park(b, id), "You parked PS-1"],
-    "put away": [(b, id) => b.act({ type: "dismiss", id }), "You put PS-1 away"],
+    parked: [(b, id) => park(b, id), "You kept PS-1 for later"],
+    "put away": [(b, id) => b.act({ type: "dismiss", id }), "You dropped PS-1"],
     "moved under something parked": [
       (b, id) => {
         const idea = b.act(issue("A new case", {}, { suggest: "park" }));
@@ -1320,7 +1344,7 @@ test("a plan for a part ends once nobody works on what it is in, and says why", 
     const needs = needsYou({ projects: [p], now: now.getTime() }).map((row) => row.itemId);
     expect(needs.sort(), what).toEqual([beside, part].sort());
     // Nothing waits in the agents' feed for an answer that isn't coming.
-    const waits = feedNow(p, undefined, true).filter((e) => e.state === "waiting");
+    const waits = feedNow(p, undefined, another).filter((e) => e.state === "waiting");
     expect(
       waits.map((e) => e.about),
       what,
@@ -1368,7 +1392,7 @@ test("a plan for a part stays while somebody can still work there", () => {
   expect(b.request(plan).resolution).toBeUndefined();
 });
 
-test("parked work isn't counted as queued for its agent, or on the board of a session", () => {
+test("parked work doesn't come next for its agent, and isn't on the board of a session", () => {
   const b = at("checkpoints");
   const id = b.act(issue("Quiet the case"));
   const start = { type: "start", objectives: ["Ship it"], coordinator: null, timeZone: "UTC" };
@@ -1378,13 +1402,13 @@ test("parked work isn't counted as queued for its agent, or on the board of a se
   } as WorkInput);
   const terms = { session, objective: "Quiet", verification: "It is", minutes: 60, followUp: null };
   b.act({ type: "assign", id, to: builder, was: null, terms } as WorkInput);
-  const queued = () => controlRoom([b.state.p], new Map(), 0, now.getTime())[0]?.queued;
+  const next = () => crewRow([b.state.p], "Builder", now.getTime())?.next?.item.id;
   const rows = () => sessionBoard(b.state.p, now, undefined)?.rows.map((row) => row.item.id);
-  expect([queued(), rows()]).toEqual([1, [id]]);
+  expect([next(), rows()]).toEqual([id, [id]]);
   park(b, id);
-  expect([queued() ?? 0, rows()]).toEqual([0, []]);
+  expect([next(), rows()]).toEqual([undefined, []]);
   b.act({ type: "accept", id });
-  expect([queued(), rows()]).toEqual([1, [id]]);
+  expect([next(), rows()]).toEqual([id, [id]]);
 });
 
 test("work that was begun stays begun in what triage knows of it", () => {
@@ -1422,7 +1446,7 @@ test("a parked bug isn't closed with a check, and an agent isn't asked to fix it
   };
   expect(found()).toEqual({ open: [hum, hiss], stays: [] });
   park(b, hiss);
-  expect(found()).toEqual({ open: [hum], stays: [[hiss, "Parked, stays open"]] });
+  expect(found()).toEqual({ open: [hum], stays: [[hiss, "kept for later, stays open"]] });
   // Nor does an agent that reads the work find it among the bugs to fix there.
   const store = await openCatalog(":memory:");
   try {

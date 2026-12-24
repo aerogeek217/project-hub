@@ -4,6 +4,7 @@ import type { DroppedNote } from "../contracts/context";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
+import { ranOut } from "./assignments";
 import { type OwnerRow, ownerRows } from "./attention";
 import { picturesIn, sinceWords } from "./checks";
 import {
@@ -187,7 +188,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     };
   };
   const triage = gathered(
-    input.triage ?? triageRows(projects, { standard: undefined, coordinator: undefined }),
+    input.triage ?? triageRows(projects, { standard: undefined, there: undefined }),
   ).map((row): NeedRow => {
     const { id, title, project } = row;
     const common = {
@@ -253,11 +254,11 @@ export function needsYou(input: NeedsInput): NeedRow[] {
 export type WorkState =
   "waiting" | "review" | "working" | "quiet" | "lapsed" | "returned" | "held" | "person";
 export const stateWords: Record<WorkState, string> = {
-  waiting: "Waiting on you",
+  waiting: "Waiting for you",
   review: "In review",
   working: "Working",
   quiet: "Quiet",
-  lapsed: "Claim lapsed",
+  lapsed: "Stopped reporting",
   returned: returnedWords,
   held: holdWords,
   person: "With a person",
@@ -268,7 +269,8 @@ const live = (item: Item, now: number) => !!item.lease && Date.parse(item.lease.
  * agent reviews it, such as a coordinator: then it is in review and waits on
  * nobody. An agent with a live claim is working
  * while it was heard from in the last 10 minutes and quiet after that; its
- * claim has lapsed once the lease ends with the item still in Doing. A person
+ * claim has lapsed once it runs out with the item still in Doing (`gone`, see
+ * `ranOut`). Work it put back or was given and hasn't claimed is in no such state. A person
  * in Doing holds it. An agent's own `task` in Review waits on nobody: it is
  * still the agent's work (B59). In an agent's review it has no state at all.
  * Work the owner holds is held whoever works on it, since a hold does not stop
@@ -281,6 +283,7 @@ export function workState(
   now: number,
   task = false,
   back = false,
+  gone = true,
 ): WorkState | null {
   if (item.stage === "Done" || item.suggestion === "dismissed") return null;
   // A hold on an agent task is the task's own: the owner's work above it is not held.
@@ -291,7 +294,7 @@ export function workState(
   if (task && inAgentReview(item)) return null;
   if (item.stage !== "Doing" && !(task && item.stage === "Review")) return null;
   if (item.worker?.kind === "Agent") {
-    if (!live(item, now)) return back ? "returned" : "lapsed";
+    if (!live(item, now)) return back ? "returned" : gone ? "lapsed" : null;
     const last = heard ? Date.parse(heard.at) : Number.NEGATIVE_INFINITY;
     return now - last < quietAfterMs ? "working" : "quiet";
   }
@@ -374,6 +377,7 @@ export function moving(
           now,
           f.agent.has(item.id),
           f.returned.has(item.id),
+          !!ranOut(p, item, now),
         ) as AgentState | null,
       }));
       const lead = statePriority
@@ -425,7 +429,7 @@ export function moving(
         state,
         // The session's words, naming it when the row names an agent's claim instead.
         ...(wait
-          ? { text: wait.name === agent ? wait.text : `${wait.text} · ${wait.name}` }
+          ? { text: wait.name === agent ? wait.text : `${wait.name}: ${wait.text}` }
           : (state === "waiting" || state === "review") && reviewed
             ? { text: reviewText(reviewed) }
             : {}),
@@ -442,7 +446,7 @@ export function moving(
   );
 }
 
-/** Moving rows by state, for the Agents panel. */
+/** How many of those rows are in each state, for the cards and the table of projects. */
 export function agentCounts(rows: MovingRow[]): Record<AgentState, number> {
   const counts = {
     working: 0,
@@ -458,18 +462,15 @@ export function agentCounts(rows: MovingRow[]): Record<AgentState, number> {
 }
 
 /**
- * Agents at work: distinct names across Working rows, working harness sessions
- * and running agent requests. Hub cannot tell a session from the grant it uses,
- * so one agent seen both ways may count twice.
+ * Agents at work: distinct names across those that hold work, sessions of programs
+ * and running agent requests.
  */
 export function agentsWorking(
-  rows: MovingRow[],
-  sessions: SessionRow[] = [],
-  activity: Pick<Activity, "name" | "status">[] = [],
+  rows: readonly { name: string; state: string }[],
+  activity: readonly Pick<Activity, "name" | "status">[] = [],
 ) {
   const names = new Set<string>();
-  for (const r of rows) if (r.state === "working" && r.agent) names.add(r.agent);
-  for (const s of sessions) if (s.session.status === "working") names.add(s.session.name);
+  for (const r of rows) if (r.state === "working") names.add(r.name);
   for (const a of activity) if (a.status === "Running") names.add(a.name);
   return names.size;
 }

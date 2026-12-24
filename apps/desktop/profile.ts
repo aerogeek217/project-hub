@@ -20,19 +20,21 @@ export function chooseProfile(
 ): ProfileChoice {
   const given: string[] = [];
   for (const arg of argv) {
-    if (arg === "--profile") return { error: "Write the profile as --profile=<name>." };
+    if (arg === "--profile")
+      return { error: "Write the profile as --profile=<name>, then start Hub again." };
     if (arg.startsWith("--profile=")) given.push(arg.slice("--profile=".length));
   }
   const variable = env.PROJECT_HUB_PROFILE;
   if (variable) given.push(variable);
   if (!given.length) return {};
   const names = [...new Set(given.map((n) => n.trim().toLowerCase()))];
-  if (names.length > 1) return { error: "Two different profiles were given. Choose one." };
+  if (names.length > 1)
+    return { error: "You gave Hub two different profiles. Choose one, then start Hub again." };
   const name = names[0] as string;
   if (!valid.test(name))
     return {
       error:
-        "A profile name uses letters, digits and hyphens, starts with a letter or digit and has at most 32 characters.",
+        "A profile's name can have up to 32 letters, digits and hyphens, and starts with a letter or a digit. Choose another name, then start Hub again.",
     };
   return { name };
 }

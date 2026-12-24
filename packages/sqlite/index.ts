@@ -9,9 +9,7 @@ import {
   discussionEntry,
   type Voice,
 } from "../contracts/discussions";
-import { launchEvent } from "../contracts/launches";
 import { type Location, location, locationAction } from "../contracts/locations";
-import { type Operations, operations } from "../contracts/operations";
 import { type PlanningEntry, planningCommand, planningEntry } from "../contracts/planning";
 import { defaults, preferences, upgradePreferences } from "../contracts/preferences";
 import type { Image } from "../contracts/requests";
@@ -22,12 +20,11 @@ import { applyDiscussion } from "../core/discussions";
 import { sortLater, texts } from "../core/ideas";
 import { keptOf, picturesOn } from "../core/images";
 import { itemNumbers, namesIn, PrefixTaken, suggestPrefix } from "../core/keys";
-import { applyLaunch } from "../core/launches";
 import { ideaWrong, spotEvery } from "../core/levels";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
-import { empty } from "../core/operations";
 import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
+import type { There } from "../core/trail";
 import { applyWork, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
 import { budget, ledgerSchema } from "./ledger";
@@ -410,6 +407,8 @@ export async function openCatalog(
   coordinator: () => boolean = () => false,
   /** After how many returns by agents a project's work goes to the owner, if they said so (B117). */
   returns: (projectId: string) => number | undefined = () => undefined,
+  /** Who with full access Hub has heard from, for whom something in triage waits for (B129). */
+  there: () => There = () => [],
 ) {
   const db = new DatabaseSync(path);
   try {
@@ -659,7 +658,7 @@ export async function openCatalog(
             current: r.current === 1,
           })),
       preferences: readPreferences,
-      coordinator,
+      there,
       /** `agent` names who writes, or is undefined for the owner, as in `work` (B63). */
       configure(input: unknown, agent: string | undefined) {
         return transaction(db, () => {
@@ -735,23 +734,10 @@ export async function openCatalog(
           return store(entry, cmd.action.type === "promote" ? cmd.action.ideaId : null);
         });
       },
-      readOperations(id: string) {
+      /** What Tools & runs left for a project, as it is stored. Nothing writes it, and the export reads it (ADR 0067). */
+      readOperations(id: string): object | undefined {
         const row = db.prepare("SELECT record FROM operations WHERE projectId=?").get(id);
-        return row ? operations.parse(JSON.parse(String(row.record))) : empty();
-      },
-      writeOperations(id: string, data: Operations, expected: number, updated?: Project) {
-        transaction(db, () => {
-          if (data.revision !== expected + 1 || this.readOperations(id).revision !== expected)
-            throw new Conflict();
-          if (updated) {
-            if (updated.id !== id || get(id)?.revision !== updated.revision - 1)
-              throw new Conflict();
-            persist(db, updated, null, null);
-          }
-          db.prepare(
-            "INSERT INTO operations VALUES(?,?,?) ON CONFLICT(projectId) DO UPDATE SET revision=excluded.revision,record=excluded.record",
-          ).run(id, data.revision, JSON.stringify(operations.parse(data)));
-        });
+        return row && JSON.parse(String(row.record));
       },
       linkedKeys,
       linkedLocations,
@@ -1221,15 +1207,6 @@ export async function openCatalog(
       },
       /** A kept image by its digest, from the entry `keptOf` finds, or null when its file is missing or damaged (B61). */
       kept: (key: string) => readKept(path, key),
-      recordLaunch(id: string, revision: number, input: unknown) {
-        return transaction(db, () => {
-          const current = get(id);
-          if (!current) throw new Conflict();
-          const next = applyLaunch(current, revision, launchEvent.parse(input));
-          persist(db, next, null, null);
-          return next;
-        });
-      },
       setLocation(input: unknown, candidate: Location | null) {
         const action = locationAction.parse(input);
         return transaction(db, () => {

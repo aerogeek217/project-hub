@@ -29,9 +29,9 @@ import {
   tooLong,
   undoFree,
 } from "../packages/core/report";
-import { triageEntryWords } from "../packages/core/triagePage";
 import { FormDesk } from "./fixtures/form-desk";
 import { IdeaDesk } from "./fixtures/idea-desk";
+import { said } from "./fixtures/said";
 
 /*
  * What the owner's screens say of ideas, and how they write to the journal (H38, B65): nothing is
@@ -224,22 +224,22 @@ test("nothing an agent wrote or calls itself reads as the owner's or Hub's (B65)
   await j.write(note(lamp, trick), scout);
   const under = j.entries.map(underMessage);
   expect(j.entries.map(({ by }) => wroteWords(by))).toEqual([
-    "Scout (agent)",
+    "Scout",
     "You (agent)",
     "Hub (agent)",
     "You",
-    "Scout (agent)",
-    "Scout (agent)",
+    "Scout",
+    "Scout",
   ]);
   expect(under.slice(0, 4)).toEqual([
-    { label: "Opening question from Scout (agent)", text: "Which wood?" },
+    { label: "Opening question from Scout", text: "Which wood?" },
     { label: "Opening question from You (agent)", text: "Which wood?" },
     { label: "Opening question from Hub (agent)", text: "Which wood?" },
     { label: "Opening question", text: "Which wood?" },
   ]);
-  expect(under[4]).toMatchObject({ label: "Guide", text: expect.stringContaining("problem") });
+  expect(under[4]).toMatchObject({ label: "Hub", text: expect.stringContaining("problem") });
   expect(under[5]).toEqual({
-    label: "Guide",
+    label: "Hub",
     text: "What would a small prototype help you learn?",
   });
   // Before B65 the journal didn't say who wrote something, and nobody is named then.
@@ -266,14 +266,14 @@ test("an idea without a project keeps every word, with a category and a question
   expect(reported("idea", both).description).toBe("Opening question: Which wood?");
   expect(freeIdea(both)).toMatchObject({ prompt: "Which wood?", text: "Lamp" });
   expect(alongWords(both)).toBe(
-    "The opening question goes into its description. The category “Workshop” doesn't go along.",
+    "The opening question goes into its description. The category “Workshop” isn't kept.",
   );
   expect(alongWords({ ...text, category: "General" })).toBeUndefined();
   expect(tooLong("idea", { ...text, more: "x".repeat(7990), question: "Why?" })).toBeGreaterThan(0);
   const long = { ...text, more: "x".repeat(4001) };
   expect([tooLong("idea", long), tooLong("idea", long, true)]).toEqual([0, 1]);
   expect(
-    goesTo(undefined, "idea", false, { standard: { level: "checkpoints" }, coordinator: false }),
+    goesTo(undefined, "idea", false, { standard: { level: "checkpoints" }, there: [] }),
   ).toContain("Ideas");
 
   const j = new Journal();
@@ -323,7 +323,7 @@ test("Undo drops an idea without a project, unless it went on meanwhile (B65)", 
   await j.write({ type: "back", ideaId: lamp });
   await j.write({ type: "move", ideaId: lamp, projectId: j.d.p.id });
   expect(await undoFree(send, j.entries, lamp)).toEqual({
-    text: "“Lamp” stays, because it is in a project by now.",
+    text: "“Lamp” stays, because it is in a project already.",
   });
   // One the window lost sight of: the owner hears that, and can press again.
   expect(await undoFree(send, [], lamp)).toEqual({
@@ -364,8 +364,8 @@ test("what became of an idea is said with where it went (B65)", async () => {
   });
   expect([0, 1, 2].map(waitWords)).toEqual([
     undefined,
-    "1 idea waits in the Inbox",
-    "2 ideas wait in the Inbox",
+    "1 idea is waiting in the Inbox",
+    "2 ideas are waiting in the Inbox",
   ]);
 });
 
@@ -377,20 +377,22 @@ test("a project that Hub sorted says so once, as Hub's doing (B65)", () => {
   add("Fold flat");
   add("Order the case", { priority: "High" });
   const later = (p: Project) => focus(p, () => 0, now).later;
-  expect(sortedWords(d.p, later(d.p))).toBeUndefined();
+  expect(sortedWords([d.p], later(d.p))).toBeUndefined();
   const sorted = sortLater(d.p, new Set(), now);
   expect(later(sorted)).toBe(1);
-  expect(sortedWords(sorted, later(sorted))).toBe(
-    "When it was updated, Hub kept 2 entries from Later as ideas. The other one in Later now counts as planned.",
+  expect(sortedWords([sorted], later(sorted))).toBe(
+    "When Hub was updated, it turned 2 issues from Later into ideas. The other one in Later counts as planned now.",
   );
-  expect(sortedWords(sorted, 0)).toBe(
-    "When it was updated, Hub kept 2 entries from Later as ideas.",
+  expect(sortedWords([sorted], 0)).toBe(
+    "When Hub was updated, it turned 2 issues from Later into ideas.",
   );
-  expect(sortedWords(sorted, 5, "Some day")).toContain("The other 5 in Some day now count");
+  expect(sortedWords([sorted], 5, "Some day")).toContain(
+    "When Hub was updated, it turned 2 issues from Some day into ideas. The other 5 in Some day count as planned now.",
+  );
   // The history of each says the same, and never the word for it inside.
   const entry = sorted.history.at(-1);
-  expect(entry && [author(entry), triageEntryWords(entry, () => "")]).toEqual([
+  expect(entry && [author(entry), said(entry)]).toEqual([
     "Hub",
-    "Kept as an idea at the update",
+    "Hub kept this as an idea during an update",
   ]);
 });

@@ -84,10 +84,11 @@ form.work-hold input{flex:1 1 160px;min-width:0}
 .project-inwork .focus-sessions{margin-top:12px}
 .project-inwork .focus-sessions h3{margin:0 0 6px;font-size:13px}
 
-/* Up next, Triage and Ideas side by side. */
+/* Up next and Triage side by side. */
 .project-next{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:22px}
 .project-next h2{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
 .project-next .review-count{margin-left:6px;font-weight:650}
+.to-picture{margin:0 0 16px}
 .project-overview>.focus-alert{margin:0 0 10px}
 
 /* More about this project: at the bottom of the overview, at the top of each sub-page. */
@@ -118,3 +119,6 @@ form.work-hold input{flex:1 1 160px;min-width:0}
 .inwork-tasks,.inwork-heard{grid-column:1/-1}
 .project-next{grid-template-columns:minmax(0,1fr)}
 }
+/* Finished work no coordinator has come for (B63), on a project's page. Quiet: it is in no count. */
+.left-waiting{margin:12px 0 4px;font-size:13.5px;line-height:1.5;color:#40534e}
+.left-waiting .text-link{display:inline;padding:0;font-size:13.5px}

@@ -105,7 +105,7 @@ export function approvalDesk(o: DeskOptions) {
     const held = o.gate.hold(
       {
         client,
-        agent: `Claude Code · ${session.name}`,
+        agent: `Claude Code (${session.name})`,
         action,
         message,
         detail: `${session.cwd ? `Folder: ${session.cwd}\n` : ""}${detail}`,
@@ -147,7 +147,7 @@ export function approvalDesk(o: DeskOptions) {
       channel = await openApprovalChannel(channelDir, handle);
     } catch {
       channel = null;
-      problem = "The approval channel could not open. Requests are answered in Claude Code.";
+      problem = "Hub can't get Claude Code's requests at the moment. Answer them in Claude Code.";
     }
   }
   function stop() {

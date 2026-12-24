@@ -117,8 +117,8 @@ function plainInline(text: string) {
     .replace(/\\([\\`*_{}[\]()#+\-.!>~|])/g, "$1");
 }
 
-/** Heading text as plain words: inline Markdown dropped, control characters spaced, capped. */
-function clean(raw: string, max: number) {
+/** A line of text as plain words: inline Markdown dropped, control characters spaced, capped. */
+export function clean(raw: string, max: number) {
   // Cap before any pattern runs, so a long line cannot make the replacements slow.
   const capped = raw.slice(0, max * 4).replace(control, " ");
   const text = capped

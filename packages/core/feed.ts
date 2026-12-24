@@ -6,6 +6,7 @@ import { author } from "./index";
 import { isPlan } from "./plans";
 import { isSpot, type Request, requests } from "./requests";
 import { agentTasks, perProject, setAside, sortedByHub } from "./tiers";
+import type { There } from "./trail";
 import { decides } from "./triage";
 import { workspace } from "./work";
 
@@ -253,20 +254,20 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
 
 /**
  * The same with whom each report and idea in triage waits for now: nobody in particular when any
- * coordinator may decide on it. It goes by the level where it is, by what is with the owner and
- * by whether an agent with full access is connected, so it is worked out each time (B64).
+ * coordinator may sort it, or when nobody is there to (B129). It goes by the level where it is, by
+ * what is with the owner and by who with full access is there, so it is worked out each time (B64).
  */
 export function feedNow(
   p: Project,
   standard: ReviewSetting | undefined,
-  connected: boolean | undefined,
+  there: There | undefined,
 ): readonly FeedEvent[] {
   const { items } = workspace(p);
   return feedEvents(p).map((e) => {
     if (e.state !== "waiting" || !("until" in e) || e.until !== "triaged") return e;
     const item = items.get(e.about);
-    const any = item && decides(p, item, items, standard, connected) === "coordinator";
-    return any ? { ...e, to: null } : e;
+    const who = item && decides(p, item, items, standard, there);
+    return who && who !== "owner" ? { ...e, to: null } : e;
   });
 }
 

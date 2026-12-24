@@ -3,7 +3,8 @@
  * file of its own, and put into guide.ts by name.
  */
 export const nextTools = `- \`next\` lists planned work in the order the owner wants it done, each with \`ready\` or what is in the way under \`bars\`. Without a specific ask, take the first ready one, after what \`queue\` has for you, and confirm it with the owner if you can, unless they told you to take what is next. If \`paused\` is true, start nothing.
-- \`groom\` changes the backlog one small step at a time, for an agent that coordinates (see Keeping the backlog in order). \`run\` is for programs that start agents: they report each run with it.`;
+- \`groom\` changes the backlog one small step at a time, for an agent that coordinates (see Keeping the backlog in order). \`run\` is for programs that start agents: they report each run with it.
+- \`me\` says which model you are and who coordinates you. Its reply lists the agents in your project with what each said and works on. With full access, add \`projectId\`.`;
 
 export const grooming = `## Keeping the backlog in order
 

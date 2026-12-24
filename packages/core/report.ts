@@ -10,7 +10,7 @@ import { clip } from "./index";
 import { conversation, stillTo } from "./planning";
 import { listed, quoted } from "./requests";
 import type { Sends } from "./sends";
-import { byAgent, mergedInto, trailOf } from "./trail";
+import { byAgent, mergedInto, type There, trailOf } from "./trail";
 import { decides, stranded } from "./triage";
 import { nameOf, type Places, titleShown } from "./triagePage";
 import { workspace } from "./work";
@@ -105,6 +105,37 @@ export function freeIdea(text: ReportText): Idea {
   };
 }
 
+/** What such an idea can start from: a ready-made start, or an earlier idea by its ID. */
+export type Start = { name: string; category: string; question: string; template?: string };
+/** Whether the opening question is the owner's own: there is one, and no start has it. */
+const ownQuestion = (text: ReportText, starts: readonly Start[]) =>
+  !!asks(text) && !starts.some((one) => one.question.trim() === asks(text));
+/** What choosing a start fills in. A question the owner typed stays (PH-48). */
+export const startWith = (
+  { category, question, template }: Start,
+  text: ReportText,
+  starts: readonly Start[],
+): Partial<ReportText> => ({
+  category,
+  template,
+  ...(ownQuestion(text, starts) ? {} : { question }),
+});
+/**
+ * Which start the form shows as chosen. It is the first, which has nothing of its own, when no
+ * other fits: also once the owner has emptied the question, so they can choose the same start again.
+ */
+export function startShown(text: ReportText, starts: readonly Start[]) {
+  const { category, template } = text;
+  const own = ownQuestion(text, starts);
+  const at = starts.findIndex(
+    (one) =>
+      one.template === template &&
+      (template || one.category === (category || plainCategory)) &&
+      (own || one.question.trim() === asks(text)),
+  );
+  return Math.max(at, 0);
+}
+
 /**
  * What becomes of the category and the question when an idea goes into a project after all, which
  * has no place for either. Undefined when the owner gave it none.
@@ -113,7 +144,7 @@ export function alongWords(text: ReportText) {
   const category = text.category?.trim();
   const words = [
     asks(text) && "The opening question goes into its description.",
-    category && category !== plainCategory && `The category ${quoted(category)} doesn't go along.`,
+    category && category !== plainCategory && `The category ${quoted(category)} isn't kept.`,
   ].filter(Boolean);
   return words.length ? words.join(" ") : undefined;
 }
@@ -148,22 +179,24 @@ const asked: Item = {
   origin: "report",
   suggestion: "open",
 };
-/** What becomes of it, for the line under the box: true for this project's level and who is connected. */
+/** Anyone at all: the owner's own bug has no author to tell them from. */
+const someone: There = [{ name: "", sessions: [] }];
+/** What becomes of it, for the line under the box: true for this project's level and who is there. */
 export function goesTo(
   p: Project | undefined,
   kind: ReportKind,
   first: boolean,
-  { standard, coordinator }: Places,
+  { standard, there }: Places,
 ) {
   if (!p) return "It's kept under Ideas. You can put it in a project later, or make it one.";
   if (kind === "idea") return "It's kept under Ideas. No agent works on it until you accept it.";
-  if (first) return "It's accepted at once and stands first in Up next.";
+  if (first) return "It goes to the top of Up next right away.";
   const { items } = workspace(p);
-  const who = (connected: boolean) => decides(p, asked, items, standard, connected);
-  // Until Hub has said who is connected, only what holds either way is said.
-  if (coordinator === undefined && who(true) !== who(false)) return "It goes to the Inbox.";
-  return who(!!coordinator) === "coordinator"
-    ? "It waits for an agent that finds the work it belongs to."
+  const who = (one: There) => decides(p, asked, items, standard, one);
+  // Until Hub has said who is there, only what holds either way is said.
+  if (there === undefined && who(someone) !== who([])) return "It goes to the Inbox.";
+  return who(there ?? []) === "coordinator"
+    ? "Your coordinator decides where it goes."
     : "You decide where it goes.";
 }
 
@@ -201,7 +234,7 @@ function stays(p: Project, id: string): string | undefined {
   const because = (why: string) => `${name} stays, because ${why}.`;
   if (item.into) return because("it's a requirement now");
   if (item.suggestion === "dismissed") return undefined;
-  if (item.stage === "Done") return because("it's done by now");
+  if (item.stage === "Done") return because("it's done already");
   if (begun(p, id)) return because("work on it has started");
   // Nobody but the owner parks or drops it, and then Undo is only the last word.
   const answer = trailOf(p, id)?.answer;
@@ -256,7 +289,7 @@ export async function undoFree(
     return { text: `Dropped ${name}. You can put it back under Ideas.` };
   if (ended)
     return {
-      text: `${name} stays, because it ${ended.how === "moved" ? "is in a project" : "became a project"} by now.`,
+      text: `${name} stays, because it ${ended.how === "moved" ? "is in a project" : "became a project"} already.`,
     };
   if (!sent || sent.ok || sent.unsure)
     return { text: `Hub couldn't confirm that ${name} was dropped. Try again.`, again: true };

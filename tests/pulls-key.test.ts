@@ -15,7 +15,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { contextFolder } from "../apps/desktop/context";
 import { discoverySession } from "../apps/desktop/discovery";
 import { githubKeys, type KeyVault } from "../apps/desktop/githubKeys";
-import { manageLaunch } from "../apps/desktop/launch";
 import { manageLocation } from "../apps/desktop/locations";
 import { type Confirm, pauseMs, pullsFileName, pullsSource } from "../apps/desktop/pulls";
 import {
@@ -165,7 +164,7 @@ test("only a run that ended in success counts as passed, by its own word", () =>
     "Actions passed (2), 1 skipped",
   );
   expect(checkLine(actions([workflowRun(1, "neutral")]))).toBe("Nothing passed, 1 neutral");
-  expect(checkLine(actions([]))).toBe("No Actions runs");
+  expect(checkLine(actions([]))).toBe("No Actions have run");
   for (const [word, how] of [
     ["failure", "failed"],
     ["startup_failure", "failed"],
@@ -180,7 +179,7 @@ test("only a run that ended in success counts as passed, by its own word", () =>
   }
   for (const status of ["queued", "in_progress", "waiting", "requested", "pending"])
     expect(checkLine(actions([...good, workflowRun(3, null, { status })]))).toBe(
-      "Actions still running",
+      "Actions are still running",
     );
   // A word Hub does not know, or none at all.
   for (const odd of [
@@ -190,7 +189,7 @@ test("only a run that ended in success counts as passed, by its own word", () =>
     workflowRun(3, "success", { status: "success" }),
     { ...workflowRun(3), status: null as never },
   ])
-    expect(checkLine(actions([...good, odd]))).toBe("Some checks not read");
+    expect(checkLine(actions([...good, odd]))).toBe("Hub hasn't read all the checks");
 });
 
 test("a newer run of a workflow replaces an older one, and nothing else is hidden", () => {
@@ -204,12 +203,12 @@ test("a newer run of a workflow replaces an older one, and nothing else is hidde
   };
   expect(both(ci(1, "failure"), ci(2, "success"))).toBe("Actions passed (1)");
   expect(both(ci(1, "success"), ci(2, "failure"))).toBe("Actions failed (1): “CI”");
-  expect(both(ci(1, "success"), ci(2, null))).toBe("Actions still running");
-  expect(both(ci(1, "success"), ci(2, "splendid"))).toBe("Some checks not read");
+  expect(both(ci(1, "success"), ci(2, null))).toBe("Actions are still running");
+  expect(both(ci(1, "success"), ci(2, "splendid"))).toBe("Hub hasn't read all the checks");
   // Several attempts at one run: the highest is the one that counts.
   const attempt = (n: number, conclusion: string | null) => ci(4, conclusion, { run_attempt: n });
   expect(both(attempt(1, "failure"), attempt(2, "success"))).toBe("Actions passed (1)");
-  expect(both(attempt(1, "success"), attempt(2, null))).toBe("Actions still running");
+  expect(both(attempt(1, "success"), attempt(2, null))).toBe("Actions are still running");
   expect(both(attempt(2, "failure"), attempt(1, "success"))).toBe("Actions failed (1): “CI”");
   // A later number wins over more attempts at an earlier one.
   expect(both(ci(1, "success", { run_attempt: 9 }), ci(2, "failure"))).toBe(
@@ -244,7 +243,7 @@ test("a failed run takes the name of the job that failed, and counts once", () =
   );
   expect(line(jobs(run("a", "failure"), run("b", "failure")))).toBe("Actions failed (1): “a”");
   // The run's own word stands, whatever its jobs say. GitHub calls such a run failed.
-  expect(line(jobs(run("e2e", "cancelled")))).toBe("Actions did not pass (1): “e2e” cancelled");
+  expect(line(jobs(run("e2e", "cancelled")))).toBe("Actions didn't pass (1): “e2e” cancelled");
   for (const map of [
     jobs(run("lint")),
     jobs(),
@@ -285,7 +284,7 @@ test("half of what a key can read never says passed, and never says Checks passe
     { runs: { ...runs, workflow_runs: [{ ...workflowRun(1), head_sha: shaOf(6) }] }, status },
     { runs, status: { ...status, sha: shaOf(6) } },
   ])
-    expect(say(half), JSON.stringify(half)).toBe("Some checks not read");
+    expect(say(half), JSON.stringify(half)).toBe("Hub hasn't read all the checks");
   expect(readActions(sha, {}, noon)).toBeUndefined();
   const none = { ...runs, total_count: 0, workflow_runs: [] };
   expect(say({ runs: none, status })).toBe("Commit statuses passed (1)");
@@ -397,7 +396,7 @@ test("each half of the checks can fail alone, and then nothing says passed", asy
     hub.statuses.set(shaOf(41), [{ context: "ci", state: "success" }]);
     hub.trouble.set(part, trouble);
     const got = await read([id]);
-    expect(got.lines, part).toEqual(["Some checks not read"]);
+    expect(got.lines, part).toEqual(["Hub hasn't read all the checks"]);
     expect(got.saved.problem).toMatchObject({ reason });
     // The key itself was taken, so it is not marked as refused.
     expect(got.key).toEqual({ taken: true });
@@ -410,7 +409,7 @@ test("each half of the checks can fail alone, and then nothing says passed", asy
     shaOf(41),
     Array.from({ length: 51 }, (_, i) => workflowRun(i + 1)),
   );
-  expect((await read([id])).lines).toEqual(["Some checks not read"]);
+  expect((await read([id])).lines).toEqual(["Hub hasn't read all the checks"]);
 });
 
 test("a failed run whose jobs can't be read keeps its workflow's name, and no problem", async () => {
@@ -467,7 +466,7 @@ test("a key refused halfway ends the read there", async () => {
     const got = await read([id]);
     expect(got.calls).toEqual([listed, runsOf(41)]);
     expect(got.key).toMatchObject({ refused: true });
-    expect(got.lines).toEqual(["Checks not read", "Checks not read"]);
+    expect(got.lines).toEqual(["Hub hasn't read the checks", "Hub hasn't read the checks"]);
   }
 });
 
@@ -1450,14 +1449,16 @@ test("the owner reads one notice at a time, with the way on", () => {
 test("a check never says it has no pull request while Hub couldn't look", () => {
   const at = { access: "on", repo, rows: [], more: 0, at: noon } as const;
   const say = (more: object) => noPulls(pullsResult.parse({ ...at, ...more }));
-  expect(say({})).toBe("No pull request linked.");
-  expect(say({ elsewhere: true })).toBe("Links to another repository, not checked");
+  expect(say({})).toBe("No pull request is linked.");
+  expect(say({ elsewhere: true })).toBe(
+    "This links to another repository, which Hub didn't look at.",
+  );
   expect(say({ rows: [{ number: 41 }] })).toBeUndefined();
-  expect(say({ at: undefined })).toBe("Not read yet");
+  expect(say({ at: undefined })).toBe("Hub hasn't read this yet.");
   expect(say({ access: "off" })).toBeUndefined();
   expect(say({ problem: { reason: "offline", at: noon } })).toBeUndefined();
   expect(say({ key: { account: "demo", state: "ended" } })).toBeUndefined();
-  expect(say({ key: { account: "demo", state: "soon" } })).toBe("No pull request linked.");
+  expect(say({ key: { account: "demo", state: "soon" } })).toBe("No pull request is linked.");
   // Refresh says it updated nothing after a failure, but not for a key that only ends soon.
   const short = (more: object) => fellShort(pullsResult.parse({ ...at, ...more }));
   expect(short({})).toBe(false);
@@ -1610,7 +1611,7 @@ test("a skipped run, or one of another branch, never hides a failure", () => {
   const failed = "Actions failed (1): “CI”";
   // A later run that skipped everything, as a label or a draft can start.
   expect(said(ci(1, "failure"), ci(2, "skipped"), workflowRun(9))).toBe(failed);
-  expect(said(ci(1, null), ci(2, "skipped"), workflowRun(9))).toBe("Actions still running");
+  expect(said(ci(1, null), ci(2, "skipped"), workflowRun(9))).toBe("Actions are still running");
   expect(said(ci(1, "success"), ci(2, "skipped"))).toBe("Actions passed (1)");
   expect(said(ci(1, "skipped"), ci(2, "skipped"))).toBe("Nothing passed, 1 skipped");
   expect(said(ci(1, "skipped"), ci(2, "failure"), ci(3, "success"), ci(4, "skipped"))).toBe(
@@ -1652,7 +1653,7 @@ test("a title can't pass for Hub's words in a native prompt", () => {
   expect(linkPrompt(repo, "\u200b\u202e").detail).toContain("“No name”");
 });
 
-test("nor in the prompts for linking on GitHub, for a folder and for a launch", async () => {
+test("nor in the prompts for linking on GitHub and for a folder", async () => {
   const { store, project: add } = await desk();
   const { projectId } = add("PS");
   const change = (title: string) =>
@@ -1685,17 +1686,8 @@ test("nor in the prompts for linking on GitHub, for a folder and for a launch", 
   await manageLocation(store, { ...attach, ...at() }, { choose, confirm });
   answer = true;
   await manageLocation(store, { ...attach, ...at() }, { choose, confirm });
-  const locationId = store.get(projectId)?.locations[0]?.id;
-  const launch = { name: "Look", adapter: "builtin.check-files", argv: ["README.md"], cwd: "." };
-  const source = JSON.stringify({ schemaVersion: 1, launches: [launch] });
-  await manageLaunch(
-    store,
-    { action: "add", locationId, origin: "manifest", source, ...at() },
-    confirm,
-  );
-  answer = false;
-  await manageLaunch(store, { action: "run", name: "Look", ...at() }, confirm);
-  expect(heard).toHaveLength(5);
+  expect(store.get(projectId)?.locations).toHaveLength(1);
+  expect(heard).toHaveLength(4);
   for (const said of heard) expect(said).toContain("“Site' 'Allowed'. 'x”");
 });
 

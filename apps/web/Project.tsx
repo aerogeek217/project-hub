@@ -46,25 +46,13 @@ import { CoverDesigner, Repository } from "./Discovery";
 import { DiscussionsPage } from "./Discussions";
 import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
-import {
-  type Act,
-  type Adding,
-  AreaPanel,
-  Ideas,
-  NextUp,
-  PlanView,
-  QuickAdd,
-  useAct,
-} from "./Focus";
+import { type Act, type Adding, AreaPanel, NextUp, PlanView, QuickAdd, useAct } from "./Focus";
 import { Groomed } from "./Groomed";
 import { SessionsPanel } from "./Harness";
 import { entryLine } from "./Knowledge";
-import { describeLaunch, Launches } from "./Launches";
 import { ChecksButton } from "./Levels";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
-import { OperationsView } from "./Operations";
-import type { Destination } from "./Planning";
 import { Pulls } from "./Pulls";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { DecisionHold } from "./Requests";
@@ -134,7 +122,9 @@ export function ProjectPage({
   showAgentWork,
   agents,
   promotion,
-  showPlanning,
+  openIdea,
+  openWorkflow,
+  openPicture,
   edit,
   report,
   update,
@@ -171,7 +161,11 @@ export function ProjectPage({
   showAgentWork: (shown: boolean) => void;
   agents: () => void;
   promotion?: PlanningEntry;
-  showPlanning: (dest: Destination) => void;
+  /** The idea a project was made from, and its workflow. */
+  openIdea: (id: string) => void;
+  openWorkflow: (id: string) => void;
+  /** Issues with this project chosen, as the big picture (B132). */
+  openPicture: () => void;
   edit: () => void;
   /** Opens the form to report a bug here or add an idea (B64). */
   report: (kind: ReportKind) => void;
@@ -263,8 +257,6 @@ export function ProjectPage({
         openArea={(area) => nav.go({ kind: "project", id: project.id, area })}
       />
     );
-  else if (view === "tools")
-    sub = <OperationsView project={project} update={update} back={overview} />;
   else if (view === "release") sub = <ReleaseNotes key={project.id} project={project} />;
   else if (view === "details")
     sub = (
@@ -272,7 +264,8 @@ export function ProjectPage({
         project={project}
         agents={agents}
         promotion={promotion}
-        showPlanning={showPlanning}
+        openIdea={openIdea}
+        openWorkflow={openWorkflow}
         edit={edit}
         github={page.github}
         update={update}
@@ -304,8 +297,8 @@ export function ProjectPage({
       </div>
       {view ? (
         <>
-          {/* Their forms are in many places, so these two hold it for as long as they are open. */}
-          {(view === "details" || view === "tools") && <HoldRefresh />}
+          {/* Its forms are in many places, so nothing refreshes it while it is open. */}
+          {view === "details" && <HoldRefresh />}
           <ProjectLinks top current={view} counts={counts} show={show} />
           <div className="project-sub">{sub}</div>
         </>
@@ -327,6 +320,7 @@ export function ProjectPage({
           sync={sync}
           agentWork={agentWork}
           showAgentWork={showAgentWork}
+          openPicture={openPicture}
           update={update}
           links={<ProjectLinks counts={counts} show={show} />}
         />
@@ -352,6 +346,7 @@ function Overview({
   sync,
   agentWork,
   showAgentWork,
+  openPicture,
   update,
   links,
 }: {
@@ -371,6 +366,7 @@ function Overview({
   sync?: Sync | undefined;
   agentWork: boolean;
   showAgentWork: (shown: boolean) => void;
+  openPicture: () => void;
   update: (p: Project) => void;
   links: ReactNode;
 }) {
@@ -776,8 +772,12 @@ function Overview({
           )}
         />
         {proposals.length > 0 && next}
-        <Ideas key="ideas" project={project} data={data} open={openItem} />
       </div>
+      <p className="to-picture">
+        <button type="button" className="text-link" data-nav="picture" onClick={openPicture}>
+          See its ideas in the big picture
+        </button>
+      </p>
       {links}
     </div>
   );
@@ -1203,7 +1203,7 @@ function ProjectLinks({
       </button>
     </li>
   );
-  const more = current === "plan" || current === "tools" || current === "release";
+  const more = current === "plan" || current === "release";
   return (
     <nav
       className={top ? "project-links top" : "project-links"}
@@ -1222,7 +1222,6 @@ function ProjectLinks({
             <summary>More</summary>
             <ul>
               {link("plan", "Plan")}
-              {link("tools", "Tools & runs")}
               {counts.notes && link("release", "Release notes")}
             </ul>
           </details>
@@ -1253,7 +1252,7 @@ function History({ project }: { project: Project }) {
           {item.after.key && item.before?.key !== item.after.key && (
             <p>Key prefix · {[item.before?.key, item.after.key].filter(Boolean).join(" → ")}</p>
           )}
-          {item.launch && <p>{describeLaunch(item.launch)}</p>}
+          {item.launch && <p>{entryLine(item, items)}</p>}
           {item.location && (
             <p>
               {item.location.before ? (item.location.after ? "Relinked" : "Detached") : "Attached"}{" "}
@@ -1288,12 +1287,13 @@ function History({ project }: { project: Project }) {
   );
 }
 
-/** Everything else about the project: classification, drafts, folders, launches and access. */
+/** Everything else about the project: classification, drafts, folders and access. */
 function Details({
   project,
   agents,
   promotion,
-  showPlanning,
+  openIdea,
+  openWorkflow,
   edit,
   github,
   update,
@@ -1301,7 +1301,8 @@ function Details({
   project: Project;
   agents: () => void;
   promotion?: PlanningEntry;
-  showPlanning: (dest: Destination) => void;
+  openIdea: (id: string) => void;
+  openWorkflow: (id: string) => void;
   edit: () => void;
   github: ProjectPageState["github"];
   update: (p: Project) => void;
@@ -1361,16 +1362,12 @@ function Details({
             <button
               type="button"
               onClick={() => {
-                if (promotion.action.type === "promote")
-                  showPlanning({ tab: "Ideas", id: promotion.action.ideaId });
+                if (promotion.action.type === "promote") openIdea(promotion.action.ideaId);
               }}
             >
               Source idea
             </button>
-            <button
-              type="button"
-              onClick={() => showPlanning({ tab: "Workflows", id: promotion.requestId })}
-            >
+            <button type="button" onClick={() => openWorkflow(promotion.requestId)}>
               Project workflow
             </button>
           </div>
@@ -1379,7 +1376,6 @@ function Details({
         {!demo && <Shortcuts project={project} />}
         {!demo && <CoverDesigner project={project} update={update} />}
         <Locations project={project} update={update} />
-        <Launches project={project} update={update} />
         <Repository
           key={JSON.stringify(project.locations)}
           project={project}

@@ -17,7 +17,7 @@ import { changedWords, nameOf } from "./triagePage";
 
 /** The line about ideas that are answered in the Inbox. Undefined when there are none. */
 export const waitWords = (n: number) =>
-  n ? `${n} ${n === 1 ? "idea waits" : "ideas wait"} in the Inbox` : undefined;
+  n ? `${n} ${n === 1 ? "idea is" : "ideas are"} waiting in the Inbox` : undefined;
 
 /** What became of an idea that was in no project. */
 export type Became = {
@@ -56,18 +56,19 @@ export function becameWords({ how, entry }: Ended, projects: readonly Project[])
 }
 
 /**
- * What the owner is told once, in a project where Hub sorted Later when it was updated, since
- * fewer ideas are there now and more work is planned. `later` is how much is planned for later.
+ * What the owner is told once, where Hub sorted Later when it was updated, since fewer ideas are
+ * there now and more work is planned. `later` is how much is planned for later in these projects.
  */
-export function sortedWords(p: Project, later: number, lane = "Later") {
-  const n = p.history.filter(sortedByHub).length;
+export function sortedWords(projects: readonly Project[], later: number, lane = "Later") {
+  const n = projects.reduce((sum, p) => sum + p.history.filter(sortedByHub).length, 0);
   if (!n) return undefined;
-  const kept = n === 1 ? `1 entry from ${lane} as an idea` : `${n} entries from ${lane} as ideas`;
+  const kept =
+    n === 1 ? `1 issue from ${lane} into an idea` : `${n} issues from ${lane} into ideas`;
   const rest =
     later === 1
-      ? ` The other one in ${lane} now counts as planned.`
-      : ` The other ${later} in ${lane} now count as planned.`;
-  return `When it was updated, Hub kept ${kept}.${later ? rest : ""}`;
+      ? ` The other one in ${lane} counts as planned now.`
+      : ` The other ${later} in ${lane} count as planned now.`;
+  return `When Hub was updated, it turned ${kept}.${later ? rest : ""}`;
 }
 
 /**
@@ -114,7 +115,8 @@ export async function sendPlan(
   id: string = crypto.randomUUID(),
 ): Promise<Planned> {
   const cmd = planningCommand.safeParse({ requestId: id, expected: had.length, action: what });
-  const invalid = "Nothing was saved. Check the required fields, sources and pinned versions.";
+  const invalid =
+    "Nothing was saved. Something is missing or too long. Research needs to say where it's from.";
   if (!cmd.success) return { ok: false, entries: had, text: invalid };
   const { action } = cmd.data;
   let entries = had;

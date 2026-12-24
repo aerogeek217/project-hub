@@ -1,6 +1,6 @@
 import type { Project } from "../contracts";
 import { drawsNothing } from "../contracts/requests";
-import type { Requirement, RequirementEvent } from "../contracts/requirements";
+import type { Requirement } from "../contracts/requirements";
 import type { Item } from "../contracts/work";
 import { prefixesOf } from "./keys";
 import {
@@ -418,16 +418,4 @@ export function findRequirement(p: Project, name: string): RequirementView | und
 /** The requirement with this own ID, in any case: it is unique in the project. */
 export function ownIdHolder(views: ReadonlyMap<string, RequirementView>, id: string) {
   return [...views.values()].find((v) => v.record.ref?.toUpperCase() === id.toUpperCase());
-}
-
-/** What an entry about a requirement is called where the owner reads the activity. */
-export function requirementWords({ act, requirement: r }: RequirementEvent): string {
-  const words = {
-    write: "Requirement written",
-    propose: r.pending ? "Requirement change proposed" : "Requirement proposed",
-    settle: "Requirement proposal settled",
-    verify: "Requirement checked, met",
-    fail: "Requirement checked, not met",
-  }[act];
-  return r.state === "deferred" || r.state === "dropped" ? `${words}, ${r.state}` : words;
 }

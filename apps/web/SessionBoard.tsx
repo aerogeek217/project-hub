@@ -10,6 +10,7 @@ import {
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import type { SessionInput, WorkSession } from "../../packages/contracts/workSession";
+import { moment, timeOf, zoneName } from "../../packages/core/dates";
 import {
   type Board,
   type BoardGroup,
@@ -40,19 +41,22 @@ export type Change = (action: SessionInput, requestId: string) => Promise<Refuse
 export type Control = "start" | "pause" | "resume" | "extend" | "finish";
 
 const groupWords: Record<BoardGroup, string> = {
-  lapsed: "Claim ran out",
-  working: "Working",
+  lapsed: "Stopped reporting",
+  working: "Being worked on",
   waiting: "Not started",
   free: "Nobody has it",
   review: "In review",
   done: "Done",
 };
 /** A time on the session's own clock, with the day when it is another one than `day`. */
-export function clock(instant: string, zone: string, day?: string) {
-  const { date, time } = localTime(instant, zone);
-  return date === day ? time : `${date} ${time}`;
-}
-const dayOf = (at: number, zone: string) => localTime(new Date(at).toISOString(), zone).date;
+export const clock = (instant: string, zone: string, day?: string) =>
+  localTime(instant, zone).date === day
+    ? timeOf(instant, { timeZone: zone })
+    : moment(instant, { timeZone: zone });
+/** The same in a sentence: "at 12:20 PM", or "on December 21 at 12:20 PM". */
+export const atClock = (instant: string, zone: string, day?: string) =>
+  `${localTime(instant, zone).date === day ? "at" : "on"} ${clock(instant, zone, day)}`;
+export const dayOf = (at: number, zone: string) => localTime(new Date(at).toISOString(), zone).date;
 
 /** Counts down by itself, a second at a time near the end, and says when it is over. */
 function Countdown({ end, over }: { end: string; over: () => void }) {
@@ -112,7 +116,8 @@ export function OpenSession({
   const zone = session.timeZone;
   const today = dayOf(now, zone);
   const time = (at: string) => clock(at, zone, today);
-  const key = (id: string) => keys.get(id) ?? "an item that is gone";
+  const on = (at: string) => atClock(at, zone, today);
+  const key = (id: string) => keys.get(id) ?? "an issue that's gone";
   const button = (which: Control, words: string) => (
     <button
       type="button"
@@ -150,7 +155,7 @@ export function OpenSession({
           Work session
         </h2>
         <small className="session-phase" data-phase={phase}>
-          {phase === "paused" ? "Paused. The time goes on." : "Running"}
+          {phase === "paused" ? "Paused, but the clock keeps running." : "Running"}
         </small>
         <span className="session-controls">
           {phase === "paused" ? button("resume", "Resume") : button("pause", "Pause")}
@@ -160,12 +165,12 @@ export function OpenSession({
       </div>
       {sync?.stale && (
         <p className="session-due" role="alert">
-          Hub is not answering this window
-          {sync.at ? ` since ${time(new Date(sync.at).toISOString())}` : ""}. What you see may be
-          old, but the time left is right.
+          This window hasn't heard from Hub
+          {sync.at ? ` since ${time(new Date(sync.at).toISOString())}` : " yet"}, so what you see
+          may be old. The time left is right.
         </p>
       )}
-      <ul className="session-goals" aria-label="Objectives">
+      <ul className="session-goals" aria-label="Goals">
         {session.objectives.map((o) => (
           <li key={o}>{o}</li>
         ))}
@@ -176,14 +181,14 @@ export function OpenSession({
         </Fact>
         <Fact name="Started">{time(session.start)}</Fact>
         <Fact name="Ends">
-          {time(session.end)} ({ends.zone})
+          {time(session.end)}, {zoneName(ends.zone)}
           {session.end !== session.original.end && (
-            <small> first set to {time(session.original.end)}</small>
+            <small> It was {time(session.original.end)} at first.</small>
           )}
         </Fact>
-        <Fact name="Worked by all together">{span(board.effort)}</Fact>
+        <Fact name="Time worked, all together">{span(board.effort)}</Fact>
         {checkpoint && <Fact name="Next report">{about(checkpoint)}</Fact>}
-        {reassess && <Fact name="Look at the plan">{about(reassess)}</Fact>}
+        {reassess && <Fact name="Look at the plan again">{about(reassess)}</Fact>}
         {session.coordinator && <Fact name="Coordinator">{session.coordinator.name}</Fact>}
         {waits > 0 && (
           <Fact name="Waiting for you">
@@ -200,11 +205,18 @@ export function OpenSession({
           </Fact>
         )}
         {sync?.at && !sync.stale && (
-          <Fact name="Last read from Hub">{time(new Date(sync.at).toISOString())}</Fact>
+          <Fact name="Last update">{time(new Date(sync.at).toISOString())}</Fact>
         )}
       </dl>
       {form === "extend" && (
-        <ExtendForm session={session} now={now} time={time} cancel={close} change={change} />
+        <ExtendForm
+          session={session}
+          now={now}
+          time={time}
+          at={on}
+          cancel={close}
+          change={change}
+        />
       )}
       {form === "finish" && (
         <FinishForm
@@ -212,13 +224,16 @@ export function OpenSession({
           board={board}
           now={now}
           time={time}
+          at={on}
           keyOf={key}
           cancel={close}
           change={change}
         />
       )}
       {rows.length === 0 && (
-        <p className="quiet">Nobody works in it yet, and no work has been given out.</p>
+        <p className="quiet">
+          Nobody is working in this session yet, and no issues have been given out.
+        </p>
       )}
       <div className="session-groups">
         {boardGroups.map((group) => {
@@ -236,12 +251,12 @@ export function OpenSession({
                   >
                     <span className="key">{keys.get(r.item.id)}</span> {r.item.title}
                   </button>
-                  <Lines project={project} row={r} now={now} time={time} keyOf={key} />
+                  <Lines project={project} row={r} now={now} time={time} at={on} keyOf={key} />
                 </li>
               ))}
             </ul>
           );
-          const words = `${groupWords[group]} · ${some.length}`;
+          const words = `${groupWords[group]} (${some.length})`;
           return group === "done" ? (
             <details key={group}>
               <summary>{words}</summary>
@@ -269,15 +284,18 @@ function Lines({
   row,
   now,
   time,
+  at,
   keyOf,
 }: {
   project: Project;
   row: BoardRow;
   now: number;
   time: (at: string) => string;
+  /** The same in a sentence. */
+  at: (at: string) => string;
   keyOf: (id: string) => string;
 }) {
-  return boardLines(project, row, new Date(now), { time, key: keyOf }).map((l) => (
+  return boardLines(project, row, new Date(now), { time, at, key: keyOf }).map((l) => (
     <small
       key={l.text}
       className={l.tone === "open" ? "session-due" : undefined}
@@ -334,17 +352,19 @@ export function ItemSession({
   const { session, row } = found;
   const zone = session.timeZone;
   const time = (at: string) => clock(at, zone, dayOf(now, zone));
+  const on = (at: string) => atClock(at, zone, dayOf(now, zone));
   const { assignment } = row.item;
   const asked = assignment?.session === session.id ? assignment : null;
   return (
     <section className="item-session" aria-labelledby={id}>
-      <h4 id={id}>In the work session · {groupWords[row.group]}</h4>
+      <h4 id={id}>In the work session: {groupWords[row.group].toLowerCase()}</h4>
       <Lines
         project={project}
         row={row}
         now={now}
         time={time}
-        keyOf={(one) => keys.get(one) ?? "an item that is gone"}
+        at={on}
+        keyOf={(one) => keys.get(one) ?? "an issue that's gone"}
       />
       {asked && (
         <>
@@ -383,7 +403,7 @@ function useLength(zone: string, form: string) {
         </label>
         {until ? (
           <label>
-            Until ({zone})
+            Until ({zoneName(zone)})
             <input
               type="datetime-local"
               required
@@ -421,7 +441,7 @@ function useLength(zone: string, form: string) {
     ),
   };
 }
-const never = "Clocks go forward past that time on that day. Choose another one.";
+const never = "The clocks go forward that day and skip this time. Choose another one.";
 const say = "Say how long, or until when.";
 const week = 7 * 24 * 60 * 60_000;
 
@@ -449,7 +469,7 @@ export function StartForm({
       : end && end <= now
         ? "Choose a time later than now."
         : end - now > week
-          ? "A session lasts seven days at most."
+          ? "A session can last seven days at most."
           : "";
   const ends = end ? new Date(end).toISOString() : "";
   return (
@@ -467,7 +487,7 @@ export function StartForm({
           .map((line) => line.replace(/\s+/g, " ").trim())
           .filter(Boolean);
         if (!objectives.length || objectives.length > 10 || objectives.some((o) => o.length > 300))
-          return "Give one to ten objectives of up to 300 characters, each on a line of its own.";
+          return "Write one to ten goals, each on its own line and no longer than 300 characters.";
         return change(
           {
             type: "start",
@@ -483,7 +503,7 @@ export function StartForm({
       }}
     >
       <label>
-        Objectives, one on each line
+        Goals, one on each line
         <textarea name="objectives" required rows={3} />
       </label>
       {length.fields("For a length of time")}
@@ -491,12 +511,12 @@ export function StartForm({
         Coordinator (optional)
         <input name="coordinator" maxLength={80} aria-describedby="session-coordinator" />
         <small id="session-coordinator">
-          The agent that gives out the work, by the name in its access.
+          The agent that gives out the work. Use the name you gave it under Agent access.
         </small>
       </label>
       <Effect wrong={wrong}>
         {ends &&
-          `Ends ${clock(ends, zone, dayOf(now, zone))} (${zone}), ${span(end - now)} from now. A pause doesn't move the end.`}
+          `The session ends ${atClock(ends, zone, dayOf(now, zone))}, ${zoneName(zone)}. That's ${span(end - now)} from now. Pausing doesn't move the end.`}
       </Effect>
     </WriteForm>
   );
@@ -508,16 +528,19 @@ const Effect = ({ wrong, children }: { wrong: string; children: ReactNode }) => 
   </p>
 );
 
-function ExtendForm({
+export function ExtendForm({
   session,
   now,
   time,
+  at,
   cancel,
   change,
 }: {
   session: WorkSession;
   now: number;
   time: (at: string) => string;
+  /** The same in a sentence. */
+  at: (at: string) => string;
   cancel: () => void;
   change: Change;
 }) {
@@ -539,7 +562,7 @@ function ExtendForm({
         e.reason === "over"
           ? sessionWords.over
           : Date.parse(end) <= Date.parse(session.end)
-            ? `Choose a time later than ${time(session.end)}. To end sooner, finish the session.`
+            ? `Choose a time later than ${time(session.end)}. To end it sooner, finish the session.`
             : "The end can be seven days from now at most.";
     }
   return (
@@ -558,17 +581,18 @@ function ExtendForm({
       {length.fields("Add time")}
       <Effect wrong={wrong}>
         {effect &&
-          `Ends ${time(effect.end)} instead of ${time(effect.was)}: ${span(effect.added)} more. That leaves ${span(effect.left.after)} instead of ${span(effect.left.before)}. A piece of work with its own time limit keeps it.`}
+          `The session then ends ${at(effect.end)} instead of ${time(effect.was)}, which is ${span(effect.added)} more. That leaves ${span(effect.left.after)} instead of ${span(effect.left.before)}. An issue with its own time limit keeps it.`}
       </Effect>
     </WriteForm>
   );
 }
 
-function FinishForm({
+export function FinishForm({
   project,
   board,
   now,
   time,
+  at,
   keyOf,
   cancel,
   change,
@@ -577,6 +601,8 @@ function FinishForm({
   board: Board;
   now: number;
   time: (at: string) => string;
+  /** The same in a sentence. */
+  at: (at: string) => string;
   keyOf: (id: string) => string;
   cancel: () => void;
   change: Change;
@@ -591,25 +617,25 @@ function FinishForm({
       save={(_, requestId) => change({ type: "finish", id: session.id }, requestId)}
     >
       <p>
-        It ends now, {span(Date.parse(session.end) - now)} before {time(session.end)}. To go on
-        later, you start a new one.
+        The session ends now, {span(Date.parse(session.end) - now)} before {time(session.end)}. If
+        you want to continue later, start a new one.
       </p>
       {held.length > 0 && (
         <>
-          <p>Still in someone's hands:</p>
+          <p>These may still be in progress:</p>
           <ul className="handoff-rows">
             {held.map((r) => (
               <li key={r.item.id}>
                 <span>
                   <span className="key">{keyOf(r.item.id)}</span> {r.item.title}
                 </span>
-                <Lines project={project} row={r} now={now} time={time} keyOf={keyOf} />
+                <Lines project={project} row={r} now={now} time={time} at={at} keyOf={keyOf} />
               </li>
             ))}
           </ul>
           <p>
-            Hub can't stop an agent. It tells each one that the time is over when it next asks, and
-            takes a last report.
+            Hub can't stop an agent. It tells each one that the time is over the next time it asks,
+            and still takes a last report.
           </p>
         </>
       )}

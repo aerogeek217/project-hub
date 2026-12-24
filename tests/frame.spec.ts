@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { agents } from "./fixtures/agents";
 import { openHub } from "./fixtures/hub-page";
 import { rows as listed, title as opened, waits } from "./fixtures/inbox";
 import {
@@ -53,7 +54,7 @@ test("the menu and the top bar stay beside every page, which has one heading and
     "Projects",
     "Messages",
   ]);
-  await expect(menu(page)).toContainText("Demo workspace");
+  await expect(menu(page)).toContainText("Demo");
   await expectNeedYou(page, 2);
   for (const name of pages) {
     await goTo(page, name);
@@ -67,10 +68,10 @@ test("the menu and the top bar stay beside every page, which has one heading and
     await expect(menu(page)).toBeInViewport({ ratio: 0.99 });
     await expect(topBar(page)).toBeInViewport({ ratio: 1 });
   }
-  // The demo has no agents: Agents is what moves, and Messages says there are none.
+  // The demo's one agent is a sample, with what it works on, and Messages says there are none.
   await expect(view(page)).toContainText("There are no messages in this demo.");
   await goTo(page, "Agents");
-  await expect(view(page).getByRole("region", { name: "Moving" })).toContainText("MP-1");
+  await expect(agents(page)).toHaveText(["Overview", /MP-1/]);
 });
 
 test("a page opens at its top, and comes back as the owner left it (W21)", async ({ page }) => {
@@ -132,7 +133,7 @@ test("Hub opens at the top also when its data comes late, and after a reload far
     portfolio.list = () => new Promise((done) => setTimeout(() => list().then(done), 700));
   });
   await page.reload();
-  await expect(page.getByText("Loading projects…")).toBeVisible();
+  await expect(page.getByText("Loading your projects…")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Inbox", level: 1 })).toBeInViewport();
   expect(await scrolled(page)).toBe(0);
   await goTo(page, "Projects");
@@ -149,13 +150,13 @@ test("one project or several can be chosen, and each page says what it leaves ou
   await expect(leftOut(page)).toHaveCount(0);
   await choose(page, "Pocket Synth");
   await expect(chips(page).getByRole("listitem")).toHaveText(["Pocket Synth"]);
-  await expect(view(page)).toContainText("2 wait for you outside them.");
+  await expect(view(page)).toContainText("2 others are waiting for you.");
   await expect(listed(page)).toHaveCount(0);
-  await expect(waits(page)).toHaveText("0 of 2 wait for you");
+  await expect(waits(page)).toHaveText("0 of 2 waiting for you");
   // The menu counts everything that needs the owner, whatever is chosen.
   await expectNeedYou(page, 2);
   await goTo(page, "Agents");
-  await expect(leftOut(page)).toContainText("2 more in other projects");
+  await expect(leftOut(page)).toContainText("1 more in another project, which is waiting for you");
   await goTo(page, "Issues");
   await expect(leftOut(page)).toContainText("2 more in other projects");
   await expect(view(page).locator("tbody tr")).toHaveCount(0);
@@ -288,7 +289,7 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
   await moreButton(page).focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
-  await expect(menu(page).getByRole("button", { name: "Ideas" })).toBeFocused();
+  await expect(menu(page).getByRole("button", { name: "Workflows" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(moreButton(page)).toBeFocused();
   await expect(view(page)).toHaveAccessibleName("Macro Pad");
@@ -323,9 +324,11 @@ test("a narrow window has the menu as one row, and every page fits at 360 pixels
   }
   await moreButton(page).click();
   await fits(page, 360);
-  await expect(menu(page).getByRole("button", { name: "Revisit queue" })).toBeInViewport({
-    ratio: 1,
-  });
+  await expect(menu(page).getByRole("button", { name: "Projects to come back to" })).toBeInViewport(
+    {
+      ratio: 1,
+    },
+  );
 });
 
 test("Messages lists discussions of all projects, newest first, and opens them (W21)", async ({
@@ -377,13 +380,19 @@ test("Messages lists discussions of all projects, newest first, and opens them (
 test("what an agent writes shows on Issues while it is open, and typed text there survives it (W21)", async ({
   page,
 }) => {
-  const hub = await openHub(page, { before: (hub) => void hub.issue("Filter sweep") });
+  const hub = await openHub(page, {
+    before: (hub) => {
+      // With nobody connected to sort them, reports come to the owner (B129).
+      hub.grants = [];
+      hub.issue("Filter sweep");
+    },
+  });
   await ready(page);
   await goTo(page, "Issues");
   const rows = view(page).locator("tbody tr");
   await expect(rows).toHaveCount(1);
   await view(page).getByRole("searchbox", { name: "Search issues" }).fill("e");
-  hub.idea("Softer attack");
+  hub.report("Softer attack");
   await expect(rows.filter({ hasText: "Softer attack" })).toBeVisible({ timeout: 15_000 });
   await expect(view(page).getByRole("searchbox")).toHaveValue("e");
   await expectNeedYou(page, 1);
@@ -393,11 +402,11 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await issue(page).getByRole("button", { name: "Edit" }).click();
   const title = issue(page).getByLabel("Title", { exact: true });
   await title.fill("Filter sweep, slower");
-  hub.idea("Longer release");
+  hub.report("Longer release");
   await page.waitForTimeout(6_000);
   await expect(title).toHaveValue("Filter sweep, slower");
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1));
-  await issue(page).getByRole("button", { name: "Save item" }).click();
+  await issue(page).getByRole("button", { name: "Save" }).click();
   await expect(issue(page).getByRole("alert")).toContainText("changed");
   await expect(title).toHaveValue("Filter sweep, slower");
   await issue(page).locator("footer").getByRole("button", { name: "Cancel" }).click();
@@ -405,9 +414,9 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await expectNeedYou(page, 2);
 
   // A note typed beside an item stays through a write as well, and is still there for the owner to send.
-  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Activity note" });
+  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Note" });
   await note.fill("Try 5 ms");
-  hub.idea("Warmer reverb");
+  hub.report("Warmer reverb");
   await page.waitForTimeout(6_000);
   await expect(note).toHaveValue("Try 5 ms");
   await note.fill("");
@@ -421,7 +430,7 @@ test("a project's Work page keeps up while it is open (W21)", async ({ page }) =
   await openProject(page, "Radio");
   await projectLink(page, "All work");
   await expect(view(page).locator(".ticket")).toHaveCount(1);
-  hub.idea("Softer attack");
+  hub.report("Softer attack");
   await expect(view(page).locator(".ticket", { hasText: "Softer attack" })).toBeVisible({
     timeout: 15_000,
   });

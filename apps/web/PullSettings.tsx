@@ -177,7 +177,7 @@ export function PullSettings({
     if (!now) return say(failed);
     if (now.access !== "on") return say(setupWords(now.stopped ?? "cancelled"));
     focus("off");
-    say("On. Open a check or an issue to see its pull requests.");
+    say("This is on now. Open a check or an issue to see its pull requests.");
   }
   async function turnOff() {
     if (busy) return;
@@ -185,7 +185,11 @@ export function PullSettings({
     if (!now) return say(failed);
     // A key that has ended leaves only a new one to save.
     focus("allow", "key", "private");
-    say(now.clearing ? pullWords.clearing : "Off. What Hub read from GitHub is deleted.");
+    say(
+      now.clearing
+        ? pullWords.clearing
+        : "This is off now, and what Hub read from GitHub is deleted.",
+    );
   }
   async function removeKey(account: string) {
     if (busy) return;
@@ -198,7 +202,7 @@ export function PullSettings({
     say(
       now.clearing
         ? keyClearing
-        : "Key removed from Hub. Delete it on GitHub too: it still works there.",
+        : "The key is gone from Hub. Delete it on GitHub too, since it still works there.",
     );
   }
   return (
@@ -217,8 +221,8 @@ export function PullSettings({
       )}
       {result?.access === "on" && (
         <p>
-          On for <bdi>{result.repo}</bdi>. Hub asks GitHub when you open a check or an issue, or
-          press Refresh.
+          Hub shows the pull requests of <bdi>{result.repo}</bdi>. It asks GitHub when you open a
+          check or an issue, or press Refresh.
         </p>
       )}
       {notice ? notice.text && <p className="pulls-notice">{notice.text}</p> : null}
@@ -241,7 +245,7 @@ export function PullSettings({
           )}
           {notice && ["key", "renew", "private"].includes(notice.next ?? "") && (
             <button type="button" data-focus="key" onClick={() => begin(about(result))}>
-              {result.key ? "Save a new key" : "It is private: use a key"}
+              {result.key ? "Save a new key" : "It's private, so use a key"}
             </button>
           )}
           {result.access === "on" && (
@@ -265,8 +269,8 @@ export function PullSettings({
             say={say}
             saved={() =>
               result?.access === "off" && result.key?.account === open.account
-                ? close("Key saved. One more step: let Hub show the pull requests.", "allow")
-                : close("Key saved.", result?.access === "on" ? "off" : "private")
+                ? close("The key is saved. One more step: let Hub show the pull requests.", "allow")
+                : close("The key is saved.", result?.access === "on" ? "off" : "private")
             }
             cancel={() => close("", "private")}
           />
@@ -290,7 +294,7 @@ export function PullSettings({
             {keys.keys.map((k) => (
               <li key={k.account}>
                 <span>
-                  <b>{k.account}</b> · {keyState(k)}
+                  <b>{k.account}</b>: {keyState(k)}
                 </span>
                 <span className="actions">
                   <button
@@ -438,8 +442,11 @@ function PrivateRepository({
     if (!now) return say(failed);
     if (!now.stopped)
       return now.access === "on"
-        ? close("Linked.", "off")
-        : close("Linked. One more step: let Hub show its pull requests.", "allow");
+        ? close("The repository is linked.", "off")
+        : close(
+            "The repository is linked. One more step: let Hub show its pull requests.",
+            "allow",
+          );
     const step = setupStep(now.stopped);
     if (step === "key") {
       setAgain(true);
@@ -460,7 +467,7 @@ function PrivateRepository({
     turn.current = false;
     setAsking(false);
     if (wrong) say(wrong);
-    else close("Linked. One more step: let Hub show its pull requests.", "allow");
+    else close("The repository is linked. One more step: let Hub show its pull requests.", "allow");
   }
   return (
     <form
@@ -506,7 +513,7 @@ function PrivateRepository({
           saved={() => {
             setAgain(false);
             focus("link");
-            say("Key saved. Now link the repository.");
+            say("The key is saved. Now link the repository.");
           }}
           cancel={cancel}
         />

@@ -12,18 +12,18 @@ How an agent gets access to Hub, and every tool it can use. Hub sends its own gu
 
 ## Access
 
-In the desktop app open **Settings**, then **Agent access**. Enter a unique agent name and choose one of these. **Review access** and the native prompt copy a private grant. Use one grant for each agent, so that **Live activity** tells them apart.
+In the desktop app open **Settings**, then **Agent access**. Enter a unique agent name and choose one of these. **Give access…** and the native prompt copy a private grant, which the app calls an access key. Use one for each agent, so that **What agents asked Hub for** tells them apart.
 
 | Access | What it allows |
 |---|---|
-| **Read issues and discussions** | Reading titles, stages and discussions of one project for one hour |
-| **Update issues, post in discussions** | The issue tools in one project for one hour (a work grant) |
+| **Read issues and messages for 1 hour** | Reading titles, stages and discussions of one project for one hour |
+| **Change issues and write messages for 1 hour** | The issue tools in one project for one hour (a work grant) |
 | **Full access while Hub is open** | All current and future projects, and what the desktop can do. Only for a trusted agent |
-| **Full access, remembered · for desktop apps** | The same, until you revoke it (see below) |
+| **Full access that stays connected, for desktop apps** | The same, until you take it away (see below) |
 
-You can revoke one grant or all. All but remembered ones end when Hub closes.
+You can take access away from one agent or from all. All but those that stay connected lose it when Hub closes.
 
-The installers include the client, and **Agent access → Client setup** shows its path. On Windows it is `resources/client.cjs` beside the app, with the skill in `resources/skills/project-hub/SKILL.md`. On macOS both are under `Project Hub.app/Contents/Resources/`, normally in `/Applications`. Run it with Node 24. In a checkout, `pnpm install --frozen-lockfile` and `pnpm build` make `dist/client.cjs`.
+The installers include the client, and **Agent access → Set up another program** shows its path. On Windows it is `resources/client.cjs` beside the app, with the skill in `resources/skills/project-hub/SKILL.md`. On macOS both are under `Project Hub.app/Contents/Resources/`, normally in `/Applications`. Run it with Node 24. In a checkout, `pnpm install --frozen-lockfile` and `pnpm build` make `dist/client.cjs`.
 
 An agent's host may send titles and text it reads to its own provider. Check that provider's rules yourself.
 
@@ -62,14 +62,14 @@ None of these hosts has been tested itself, only the protocol. For hosts that us
 
 The Claude and Codex desktop apps start MCP servers from their own config and can't take a grant from a terminal. Remembered access (ADR 0038) needs no Node and no pasted token.
 
-1. In Hub open **Agents → Access**, name the app, for example `Claude`, choose **Full access, remembered · for desktop apps** and **Review access**, then confirm.
+1. In Hub open **Settings → Agent access**, name the app, for example `Claude`, choose **Full access that stays connected, for desktop apps** and **Give access…**, then confirm.
 2. Open **Set up Claude** under the app, choose the app and **Copy setup**. The setup holds paths only, never the grant.
    - **Claude desktop app:** Settings → Developer → Edit Config, and merge the entry into `mcpServers` in `claude_desktop_config.json`.
    - **Codex app and CLI:** add the entry to `~/.codex/config.toml`.
    - **Claude Code:** run the copied command once in a terminal.
 3. Quit and reopen the app, then check its MCP list for **project-hub**.
 
-The app then connects whenever Hub is open, until you revoke it. It runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. Make a separate one for each app. **Revoke** deletes the grant file. The desktop apps themselves haven't been tested with this yet. The Claude setup was checked against the client on Linux.
+The app then connects whenever Hub is open, until you take the access away. It runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. Make a separate one for each app. **Take away** deletes the grant file. The desktop apps themselves haven't been tested with this yet. The Claude setup was checked against the client on Linux.
 
 ### A name for one folder or one run
 
@@ -127,6 +127,8 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 15, 16, 17 | `discussions` and `discuss`, `asked` and discussions in the feed, sharing |
 | 18, 19 | What a repeated claim answers. Plans in `decide`, so an older one can't start new work in `hands-on` |
 | 20, 21 | `triage`, so an older one without full access can't advise or withdraw. What Later means |
+| 24 | Agents' ideas are sorted before the owner sees them: `nobody` in `decides`, and who may merge, park and drop in `checkpoints`. `me`, and `model` in `run` |
+| 25 | Nothing new. `operate` and `launch` are gone from `desktop` |
 
 ## Tools
 
@@ -140,7 +142,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `queue` | None | What waits for you, in every project you can read |
 | `next` | offset | Planned work in the order the owner wants it done, and what keeps each from starting. Any grant |
 | `issue` | expectedRevision, title, scope, acceptance, dependencies, retests, resources, requirements | Report something outside the issue you hold. It waits in triage |
-| `idea` | expectedRevision, title, note | Suggest what the product could do. It waits in triage |
+| `idea` | expectedRevision, title, note | Suggest what the product could do. Another agent sorts it before the owner sees it |
 | `triage` | expectedRevision, id, outcome, into, under, note, leave, doneBy | Answer something in triage, or say what you would do with it |
 | `claim` | expectedRevision, id, resources, note | Take the item for 30 minutes and reserve what it writes. Call it again to renew |
 | `task` | expectedRevision, parent, title, note, dependencies | Add a step of your own work |
@@ -159,7 +161,8 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `discussions` | id, from, after, text, show, kind, item, to, waiting, offset | Find, read and follow discussions. Any grant |
 | `discuss` | discussion, action | Start one, reply and settle. Work grant, no claim |
 | `groom` | expectedRevision, id, note, and place or change | Move one item in Up next, or set one field of it. Full access |
-| `run` | run, projectId, item, role, service, state, until | Report a run of an agent you started. Full access |
+| `run` | run, projectId, item, role, service, state, until, model | Report a run of an agent you started. Full access |
+| `me` | model, coordinator | Say which model you are and who coordinates you. Lists the agents in the project. Work grant |
 
 ## Full access commands
 
@@ -170,7 +173,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `schema` | method | The JSON schema of the method's input, or null for none |
 | `desktop` | method, input, jpeg for `save` | The result of a desktop command. One that changed a project gives only its ID, title, key and revision, and a `work` result the item as well |
 
-- **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `operate`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `launch`, `shortcut` and `backup`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
+- **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `shortcut` and `backup`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
 - **IDs of writes.** Give the latest revision and a new UUID inside `input` where the command asks for them. The outer `requestId` only names the call, and doesn't make it safe to repeat.
 - **`save` replaces all fields,** so read the project first and send them all.
 - **A native confirmation,** such as for a folder move, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes. It then returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled` or `expired`. If the grant is revoked or Hub closes, the client says `unavailable`.
@@ -195,7 +198,7 @@ Actions of `work` that only full access can send. They take IDs, not keys.
 | `{type: "writes", id, resources, note}` | Sets what an item writes: `[]` for nothing, `null` for unknown. `reserved` or `unscoped` as for a claim |
 | `assign` | Gives timed work (see Work sessions and time) |
 | `{type: "cite", id, add}` | Links open work to requirements |
-| `{type: "triage", id, outcome, into, under, note, leave, doneBy}` | The same as the `triage` tool |
+| `{type: "triage", id, outcome, into, under, note, leave, doneBy}` | The same as the `triage` tool. `kind` and `lane` are the owner's, and `forbidden` |
 
 ## Reading work
 
@@ -328,7 +331,7 @@ The owner sets how much they check for each project or area, with a default for 
 
 What agents report with `issue` or suggest with `idea`, and the bugs the owner reports, wait in triage until they are accepted (ADR 0063). Nobody works on one, or on anything under it, before that. [SECURITY](SECURITY.md#triage) has who may answer what.
 
-- **Reporting.** `issue` takes `scope` and `acceptance`, and `dependencies`, empty if there are none. `retests` names those it only retests, each with its `candidate`, and `requirements` up to 8 it serves. The `requestId` becomes the item's ID. The reply gives its key, `suggestion: "open"`, `decides` (`owner` or `coordinator`), `says`, and up to three `alike` by the words in the title: `id`, `key`, `title`, `state` and `why`. If one is the same, take yours back with `drop`. At most 50 of one agent wait in a project, and then it is `limited`.
+- **Reporting.** `issue` takes `scope` and `acceptance`, and `dependencies`, empty if there are none. `retests` names those it only retests, each with its `candidate`, and `requirements` up to 8 it serves. The `requestId` becomes the item's ID. The reply gives its key, `suggestion: "open"`, `decides` (`owner`, `coordinator` or `nobody`), `says`, and up to three `alike` by the words in the title: `id`, `key`, `title`, `state` and `why`. If one is the same, take yours back with `drop`. At most 50 of one agent wait in a project, and then it is `limited`.
 - **`triage`** is the same call at every level. Hub settles it where that is yours to do, and otherwise keeps it as advice. Don't claim the item. Always say why in `note`, up to 4,000 characters.
 
 | `outcome` | Meaning |
@@ -338,10 +341,12 @@ What agents report with `issue` or suggest with `idea`, and the bugs the owner r
 | `park` | Kept as an idea, which isn't planned |
 | `drop` | Put away. Also how you take back what you reported |
 | `back` | Back to triage |
-| none, with `leave: true` | Left to the owner. `leave` can go with an outcome too |
+| none, with `leave: true` | Passed on to the owner. `leave` can go with an outcome too |
 
 - **The reply** has `settled: true` with `outcome`, `into` and `under`, or `advice: true` with the reason in `says`. With `left: true` it is with the owner from then on.
-- **Who decides.** In `hands-on` the owner. In `checkpoints` the owner, but an agent with full access places the owner's bugs. In `delegated` an agent with full access. Never you, for what you reported, except that you can take it back outside `hands-on`. When a helper in your session reported it, in `delegated`, check it and give its name as `doneBy`. An idea is the owner's to accept, and only they park or drop their own bug. Leave it to the owner when it would change what the product must do, is about security or their data, or you aren't sure.
+- **Who sorts it.** An agent with full access that didn't report it, at every level: one with another name, or another session of the same name. Without a session ID (`PROJECT_HUB_SESSION`, or your harness's) only the name tells you apart. While Hub has heard from no such agent for four hours, a report waits for the owner and an idea for `nobody`. In `delegated` such an agent decides. In `checkpoints` it merges, parks and drops, and only the owner accepts. In `hands-on` it settles none. An idea is the owner's to accept, and only they park or drop their own bug, which an agent with full access places outside `hands-on`.
+- **Passing on** is `leave: true` with a `note`. The owner sees no idea before that, and reads who passed it on and why. The agent that suggested one can't pass it on: that is `forbidden`, and asking about it with `decide` doesn't put it before them either. It can leave its own report to the owner. Pass on what would change what the product must do, is about security or their data, or you aren't sure about.
+- **Your own** you never decide on, except that you can take it back outside `hands-on`. Where that isn't yours to do, `says` gives the reason, and an idea stays where it waits. When a helper in your session reported it, check it and give its name as `doneBy`, in `checkpoints` and `delegated` with any outcome, and in `hands-on` with `leave: true`. A session alone with its helpers sorts what they suggest that way. **Suggest few:** what the owner would want to hear of, not each thing you notice. At most 20 of your ideas and 50 of your reports wait in a project (`limited`).
 - **With the owner** nobody else decides: when an agent left it to them, when they put it back after an agent had answered it, or while it has an open question to them. You can add advice.
 - **In `queue`** a row has `triage`: `state`, `decides`, `origin` (`report` or `idea`), `by`, `own`, `since`, `alike` as keys, and `says`. A row for planned work has `alsoReported`, the keys of what was merged into it, which you cover and check too. `reports` is what became of what your name reported in the last 7 days, at most ten: `outcome`, `into` or `under`, `by`, `at` and `note`.
 - **In `inspect`** `triage` also has the `answer`, `advice` is the newest, with `gone` when it can't be followed any more, and `alsoReported` has up to ten texts of what was merged into the work, with `merged` for the note of whoever did it, and `moreReported`. `images` names the owner's pictures of a bug, in the folder `images` gives.
@@ -461,6 +466,20 @@ The owner sees each change with its reason under Up next, for seven days, and ca
 ```
 
 `role` is `worker`, `reviewer` or `coordinator`, and `service` a short name in small letters. Report `running` at the start and again as a sign of life, then how it ended: `finished`, `stopped`, `silent`, `failed`, or `limited` with `until`, when a usage limit lifts. After 15 minutes without a report Hub shows a run as silent. A run that has ended stays ended. Only the name that reported a run first may report it again. It changes no project, needs no revision and is taken while agents are paused. The reply gives `paused`. Hub keeps the last 200 runs, each for seven days after it ended, in this computer's profile and not in the catalog.
+
+`model` is the one the program's settings name, up to 60 characters. A Hub before tools level 24 refuses a report that has it, so send it again without.
+
+**Who you are.** Say once in a session with `me` which model you are, and who coordinates you if you know. `standard` or `queue` asks for it once, under `me`.
+
+```json
+{ "model": "Claude Opus 5.6", "coordinator": "Conductor" }
+```
+
+- `model` is one line of up to 60 characters, in your own words. `coordinator` is a name, and `null` takes it back. What you leave out stays as it was.
+- The owner sees both as what you said. Neither gives a right, and nothing is refused without them. Who gave you the work, or coordinates the work session, counts before the coordinator you name.
+- Helpers in one session share its connection, so they are one agent here. Give each its own `PROJECT_HUB_SESSION` to tell them apart.
+- The reply has `you`, and `agents`: up to 50 that were active in your project in the last day or have something open there, with `name`, `session`, `model`, `state` (`waits`, `silent`, `working` or `idle`), `works` as keys, and `coordinator`. With full access, name the `projectId`.
+- It changes no project, needs no revision and is taken while agents are paused. Hub keeps it for seven days in this computer's profile, up to 200 entries, 50 for each name.
 
 **When the owner limits returns.** The owner can say that work which agents have sent back a number of times comes to them. Moving work out of Review by hand counts as sending it back, unless you sent it there yourself. Its next review then goes to the owner, whoever it names, and a close by an agent is refused with the reason in `why`. If a check of it already waits for you, answer that with `approved`, which hands it to them.
 

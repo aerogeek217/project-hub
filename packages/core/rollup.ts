@@ -54,7 +54,7 @@ export type Facts = {
   /** Top-level work, not ideas: how much is done out of planned, in work and done. */
   top: { done: number; total: number };
   /**
-   * What Landed reads, newest first: top-level work that is Done, with its latest
+   * What `landed` reads, newest first: top-level work that is Done, with its latest
    * close and its time, and any other work whose latest close was an agent's that
    * the owner did not check, such as a subtask or an epic (B60), or checked later (B63).
    */
@@ -221,7 +221,7 @@ export function rollupOf(p: Project, item: Item): Rollup {
 /** A roll-up in words, "2 of 5 agent tasks done, 1 blocked"; null with no agent tasks (B59). */
 export function rollupWords(r: Rollup) {
   if (!r.total) return null;
-  return `${r.done} of ${r.total} agent tasks done${r.blocked ? `, ${r.blocked} blocked` : ""}`;
+  return `Agents' own issues: ${r.done} of ${r.total} done${r.blocked ? `, ${r.blocked} blocked` : ""}`;
 }
 /** Count tasks as a roll-up; `items` is every item, so a hidden prerequisite still blocks. */
 export function rollUp(tasks: Item[], items: Map<string, Item>): Rollup {

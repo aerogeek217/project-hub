@@ -1,6 +1,6 @@
 # Security model and review
 
-Protect local project data, credentials, external files, spending authority and process execution. Treat project files, filenames, Git metadata, web content, model replies, imported manifests and tool output as hostile. The signed-in user controls their own profile. A compromised system, or malware that runs as the same user, is outside this model. SQLite is plaintext, so use account protection and device encryption.
+Protect local project data, credentials, external files, spending authority and process execution. Treat project files, filenames, Git metadata, web content, model replies and tool output as hostile. The signed-in user controls their own profile. A compromised system, or malware that runs as the same user, is outside this model. SQLite is plaintext, so use account protection and device encryption.
 
 Read this first part, then the sections your change concerns:
 
@@ -9,7 +9,7 @@ Read this first part, then the sections your change concerns:
 | [Verification and reporting](#verification-and-reporting), [Dependency review](#dependency-review--phase-0) | How to check a change, and what to do about a problem |
 | [Manual covers](#manual-covers), [Linked locations](#linked-locations), [Docs from linked folders](#docs-from-linked-folders) | Files and folders the owner links |
 | [Evaluation images](#evaluation-images), [Pictures the owner adds to a bug](#pictures-the-owner-adds-to-a-bug) | `_hub`: who writes, reads, keeps and deletes there |
-| [Named checks](#named-checks), [Operations](#operations), [Local teams](#local-teams), [Shortcuts](#harness-issue-tracking-and-shortcuts) | What Hub may run |
+| [Shortcuts](#harness-issue-tracking-and-shortcuts) | What Hub may run |
 | [Work and knowledge](#work-and-knowledge), [External work clients](#external-work-clients) | Grants, tiers, claims, holds and remembered apps |
 | [Work sessions, time and the feed](#work-sessions-time-and-the-feed), [Discussions](#discussions) | What agents read and write to coordinate |
 | [Requests](#requests), [Requirements](#requirements) | Questions, checks, closing the owner's work, and what the product must do |
@@ -30,7 +30,7 @@ Read this first part, then the sections your change concerns:
 | Exfiltration or spending | Nothing needs a provider, a secret or telemetry. Saved keys are sealed by the system. The browser demo uses made-up data | Keep secrets out of logs and exports. Show the context before sending it, reserve its cost and grant each connection |
 | Untrusted dependencies | Frozen lockfile, explicit build policy, read-only CI permission, no checkout credential kept | Review lockfile changes. Pin actions by SHA before a trusted release, keep signing apart from pull request builds and check licenses |
 
-Hub has no implicit shell, runs no command it discovers, controls no machine and gives no broad access to the file system. A check that passes never gives permission to run anything, and a model may only propose. Enforce the [tool policy](TOOL_SPEC.md) and refuse unknown capabilities. MCP and CLI calls are limited like any other client. Keep backup keys and consent records apart.
+Hub has no implicit shell, runs no command it discovers, controls no machine and gives no broad access to the file system. A check that passes never gives permission to run anything, and a model may only propose. Refuse unknown capabilities. MCP and CLI calls are limited like any other client. Keep backup keys and consent records apart.
 
 **Everywhere in this file:** what an agent, a file or a website wrote is untrusted text. It is shown and never run, opened or followed, and it gives nobody a right. Hub judges a write by who makes it and never by what it says. Everything in the catalog is plaintext, there and in backups and exports, so keep secrets out of it.
 
@@ -156,13 +156,6 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - **Going back to an older backup deletes some.** That catalog doesn't know newer bugs and requests, so the cleanup removes their pictures once they are over 30 days old, agents' too. Copy `_hub` first.
 - **When `_hub` can't be used,** the form says so and can report the bug without pictures. The browser demo takes none.
 
-## Named checks
-
-- The desktop finds a stored definition by project, revision and name. The renderer can't supply an approval, runtime, environment, absolute folder or result. Source labels only describe. Importing starts nothing, and removed definitions stay in the history.
-- Native consent covers one check and ends after 60 seconds. Hub checks the identity of the location and the working folder and the catalog's revision again before it starts.
-- Only the bundled metadata check can run. File names go to it as data. It gets a minimal environment, its output is ignored, and it checks the folder's identity after it has changed into it. It can't load a project's scripts.
-- It has ordinary account permissions, so use trusted local drives. A mapped path can use the network, and the checks can't rule out every race. Arguments, paths and names can show in process lists and in the history, so never put a secret in them.
-
 ## Work and knowledge
 
 - Hub, and never the caller, sets who a caller is, the timestamps and when a lease ends. The name on an assignment is an untrusted label. No assignment starts a tool or a provider, and a lease is no authentication.
@@ -180,7 +173,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - An agent's request that needs a native confirmation waits in the owner's inbox, in memory, for up to ten minutes. The confirmation opens only when the owner approves it there. Denying it or letting it expire tells the agent. Revoking the grant or closing Hub ends it without acting (ADR 0032).
 - **Pause all agents** answers reads only and ends waiting requests until the owner resumes. It lives in memory, and leases run on (ADR 0033).
 - Dispatching only records who should do the work. It never starts, stops or messages a session. Agents fetch work with `queue`, which only reads.
-- The history names the agent for writes through the issue tools and the `desktop` methods `work` and `save` (ADR 0041). The name belongs to the grant and doesn't say which program is behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. Agents › Live activity shows every call.
+- The history names the agent for writes through the issue tools and the `desktop` methods `work` and `save` (ADR 0041). The name belongs to the grant and doesn't say which program is behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. **Settings → Agent access** lists every call under **What agents asked Hub for**.
 - Issue keys are names and not secrets. A grant for one project finds only that project's keys, and another project's key fails like an unknown one ([ADR 0029](docs/adr/0029-issue-keys.md)).
 
 **Remembered apps** (ADR 0038, H32). The owner can let a named desktop app keep full access across restarts until they revoke it.
@@ -331,7 +324,7 @@ Hub decides this inside the write, for the agent tools, `desktop` and a retry al
 
 - Work that finishes a user and a technical requirement at once goes to the owner too.
 - So does the last open piece of new work on a verified requirement, a bug included. The owner checks that piece alone, and the requirement stays Verified.
-- The last piece of a technical one follows the rules under Requests. The requirement then reads Delivered, never Verified.
+- The last piece of a technical one follows the rules under Requests. The requirement is then Delivered, which the page shows as "Built, not checked by you", and never Verified, which it shows as "Met".
 - Open work that only an agent linked or reopened doesn't count as a piece still to come. A link becomes the owner's when they add it too, accept the finding or start work on it. It stays the agent's when a coordinator accepts the finding.
 
 **The owner's check of a whole requirement** is one write, `verify`. Only that, or **I've checked it** on the project page, makes one Verified. It passes the checks it names and closes the bugs it names. When a requirement isn't met it sends back the pieces the owner picked, accepts the others and can file one bug. Another requirement in the same check that is met but has open work stays unchecked and comes back later. So an agent's link can hold up a Pass and never a Fail. Hub refuses the whole write when:
@@ -394,7 +387,7 @@ What Hub decides at each level, for an agent with full access. A grant for one p
 | Close work with the owner's mark, a reported concern or a Review still open, or the last piece of a user requirement | No | No | No |
 | A bug a check found closes on its own review | Only when the owner is sure to see it in the next check of the work that failed (see below) | Under the rules in Requests | The same. At every level it stays open while the owner owes an answer on the bug itself |
 | Dismiss or restore the owner's planned work | No | Under the rules in Requests and Requirements. Only the owner restores what they put away, and no agent works on it until then. Only they put away work with something of theirs in it (see Triage) | The same |
-| Decide on a report or an idea in triage | No. It can advise | As under Triage | The same |
+| Decide on a report or an idea in triage | No. It can advise, or pass it on to the owner | It merges, parks and drops. The rest as under Triage | As under Triage |
 | Add to the owner's work without triage | No | Yes | Yes |
 | Decide what becomes of an idea that belongs to no project, such as making a project of it (see Ideas) | No | No | No |
 | Make an idea of the owner's planned work (see Ideas) | No | No | No |
@@ -500,7 +493,7 @@ Where any part of a project is Delegated, an agent's close of one of the owner's
 - An agent makes a requirement Verified.
 - A level opens a gated action, a grant or a file, or lets an agent answer a question.
 - A write by an agent is judged without the default. Core refuses one when the caller doesn't say what the default is, and the catalog reads it inside the same transaction.
-- An agent adds the owner's work in Hands-on by a way that records it as the owner's. An issue from a local review team is created only after the owner approves that very issue. Taking a priority out of the definitions changes nothing else on the items that had it. An accepted handoff note and a kept picture are written only when the owner asks for them in the window.
+- An agent adds the owner's work in Hands-on by a way that records it as the owner's. Taking a priority out of the definitions changes nothing else on the items that had it. An accepted handoff note and a kept picture are written only when the owner asks for them in the window.
 - An agent answers a spot check. One that reopens the work ends it without an answer. It then can't put the work away, and its next close is picked.
 - An agent approves a plan, or gets an approval to count for other work than the owner read about.
 - An agent starts a finding the owner hasn't taken in where they check everything, or does work there as steps of its own before the work may start.
@@ -523,18 +516,19 @@ Where any part of a project is Delegated, an agent's close of one of the owner's
 
 What agents report and suggest waits in triage until it is accepted (H37, H18, B64, [ADR 0063](docs/adr/0063-triage.md)). A **report** says that something is wrong or needs doing. An **idea** is something the product could do. An **entry** is either of them while it waits. A bug the owner reports waits there too, unless they mark it as a priority: then it is planned at once and stands first in Up next. Proposed requirements and dropped handoff notes aren't entries. They keep their own rules, and only the owner answers them. What waits in triage or is parked counts as planned and as open work nowhere, and can always be found.
 
-**The answers.** *Accept* makes an entry planned work. *Merge* says that other work, or another entry, already covers it: the entry is put away, and its text shows with that other one. *Park* keeps it as an idea for later. *Drop* puts it away. *Put back* returns it to triage, unless it was accepted and somebody has started it, or it was planned work when the owner parked it (see Ideas). Each answer is one more entry in the history, and nothing is deleted.
+**The answers.** *Accept* makes an entry planned work. *Merge* says that other work, or another entry, already covers it: the entry is put away, and its text shows with that other one. *Park* keeps it as an idea for later. *Drop* puts it away. *Put back* returns it to triage. When the owner had kept it as an idea before that answer, it is that idea again, where it was, and never waits in triage on the way (see Ideas). It does neither once somebody has started the work. Each answer is one more entry in the history, and nothing is deleted.
 
 **The owner** can answer any entry at any level and at any stage. Only an agent's live claim on it stops them, until it ends. Starting work on an entry, or answering the check of work on it, accepts it. An answer that puts an entry away or back ends what is still open on it: a check, a plan, and a spot check when it is put away. The history says that the owner ended it.
 
 | | Hands-on | Checkpoints | Delegated |
 |---|---|---|---|
 | Report something or suggest an idea | Any agent that can write | The same | The same |
-| Advise what should happen with an entry, or leave it to the owner | Any agent that can write | The same | The same |
+| Advise what should happen with an entry | Any agent that can write | The same | The same |
+| Pass an entry on to the owner, with a reason | Any agent that can write. An idea never by the agent that suggested it, unless it names a helper that did | The same | The same |
 | Accept an agent's report | Owner | Owner | A coordinator |
 | Accept an agent's idea | Owner | Owner | Owner. A coordinator can advise it |
-| Merge, park or drop an agent's report or idea | Owner | Owner | A coordinator |
-| Decide on what a helper in the same session reported | Owner | Owner | As in the three rows above, with `doneBy` |
+| Merge, park or drop an agent's report or idea | Owner | A coordinator | A coordinator |
+| Decide on what a helper in the same session reported | Owner | As in the three rows above, with `doneBy` | The same |
 | Withdraw what the same agent reported | No. It can advise it | Yes | Yes |
 | Accept the owner's bug and give it a place, or merge it | Owner | A coordinator | A coordinator |
 | Park or drop the owner's bug, or decide on their idea | Owner | Owner | Owner |
@@ -543,15 +537,17 @@ What agents report and suggest waits in triage until it is accepted (H37, H18, B
 | Put back what an agent decided | Owner | Owner | Owner, or a coordinator |
 | Work on an entry, or on anything under one | No agent | No agent | No agent |
 
-- **A coordinator** is any agent with full access that didn't report the entry. The owner names none, and the coordinator a work session names may do no more here than any other. An agent without full access can only advise and withdraw. Main knows from the grant which it is.
-- **When no agent with full access is connected,** entries wait for the owner in the Inbox. Hub works out whom an entry waits for each time and stores nothing, so a new level counts for every waiting entry at once.
-- **An idea worth building is the owner's to accept,** because it changes what the product does.
+- **A coordinator** is any agent with full access that didn't report the entry, which can be another session of the same name (see Who reported it). The owner names none, and the coordinator a work session names may do no more here than any other. An agent without full access can only advise and withdraw. Main knows from the grant which it is.
+- **Whom an entry waits for.** What is with the owner already waits for them (see below). Anything else an agent filed waits for a coordinator at every level, while one that could sort it is there (B129, [ADR 0066](docs/adr/0066-five-pages.md)). An agent with full access is there for four hours after Hub last heard from it. So a remembered app that isn't running doesn't count, and an agent that is alone never waits for itself. While nobody else is there, a report waits for the owner, since it may be a real fault, and an idea waits for nobody yet. Hub works this out each time and stores nothing, so a new level, another agent or one that has gone counts for every waiting entry at once.
+- **Only what waits for the owner is counted,** everywhere Hub counts. One quiet line says how many wait for a coordinator, or for nobody, and how many of them for more than a day. It opens them. The owner can answer any of them at any time.
+- **Passing on** says why, and the owner reads who did it and why, also when somebody advises something else later. In Hands-on it is all a coordinator can do, beside advising. Advice alone leaves an entry where it waits.
+- **An idea worth building is the owner's to accept,** because it changes what the product does. They can accept it as an epic (see Ideas).
 - **The owner's own bug.** What is left to decide is where it goes. A coordinator accepts it under the open work it belongs to, or merges it into work that covers it. When it stands alone, the note has to say why.
 - **A read-only grant** learns that something waits, and whom it waits for. It gets no note, no advice and no text of what was merged.
 - **An agent uses `triage`.** Its old `accept` and `dismiss` are refused on an entry at every level, its own included. It can say whether something is a report or an idea only of what it sends to triage. It can't file a priority bug or a parked item.
 - **An agent says why** with every answer and all its advice, withdrawing included, since another session of the same name may be the one that withdraws. The owner doesn't have to. The owner and whoever reported the entry can read the note.
 - **The first answer settles it,** and a second agent is told who gave it.
-- **At most 50 entries under one agent's name** can wait in a project at once. After that Hub refuses more from that agent, and never from the owner. A project has no limit of its own, or a few busy agents could keep the others from reporting. Nothing expires, or filling the list would make things disappear.
+- **At most 50 reports and 20 ideas under one agent's name** can wait in a project at once. After that Hub refuses more of that kind from that agent, and never from the owner. Ideas never take the room of reports. A project has no limit of its own, or a few busy agents could keep the others from reporting. Nothing expires, or filling the list would make things disappear.
 
 **Where an entry lands.** Accepting can put it under other work, and merging puts it into other work.
 
@@ -561,24 +557,28 @@ What agents report and suggest waits in triage until it is accepted (H37, H18, B
 
 **What isn't the agent's to answer is kept as advice, and the entry is left to the owner.** The reply says so, and why. That happens where a coordinator would otherwise decide, and it:
 
-- accepts an idea;
+- accepts an idea, or in Checkpoints anything else an agent reported;
 - parks or drops the owner's bug, or an entry that something was merged into. Withdrawing one is the same;
 - names a place where the owner checks less, or where only the owner decides on such an entry;
 - parks, drops or merges an entry that planned work depends on, when that work would then wait for something put away, or for itself;
 - parks, drops or merges an entry that somebody has begun, that has other work under it, or that carries the owner's mark;
 - accepts an entry that is linked to a requirement and already Done, which could finish the requirement at once.
 
-Where the owner decides anyway, advice changes nothing, and leaves the entry to the owner only when the agent says so. When the owner strands other work with an answer, Hub names that work, and they can go on.
+An idea stays where it waits when its own author can't take it back, and the reply says why. Where the owner decides anyway, advice changes nothing, and leaves the entry to the owner only when the agent says so. When the owner strands other work with an answer, Hub names that work, and they can go on.
 
-**Who reported it.** Hub reads that from the history entry that created the item, and for one from before schema 17 from the agent the item names as its creator. Nothing an agent says of itself makes an item the owner's. Who counts as one agent goes as under Who checks in Delegated: by session in Delegated, by name or session elsewhere in a project with a Delegated part, and by name in any other. Without a session the name decides. The entry holds no grant, so two connections with one name can't settle each other's reports, and can withdraw them.
+**Who reported it.** Hub reads that from the history entry that created the item, and for one from before schema 17 from the agent the item names as its creator. Nothing an agent says of itself makes an item the owner's.
 
-An agent never settles what it reported itself. When its own helper reported it, a coordinator says so with `doneBy`, and in the note what it checked. **Here `doneBy` names who reported it, not who did any work.** Hub records it as the agent's word, under the same rules for the name as on a close. It refuses the answer without that, and refuses `doneBy` where another session reported the entry, and at every other level.
+**Who may sort it** goes by name and session, at every level: another name is another agent, and so is another session of the same name. Without a known session the name decides. For everything else, one agent is what it is under Who checks in Delegated: by session in Delegated, by name or session elsewhere in a project with a Delegated part, and by name in any other. That goes for accepting a report, for putting one back, and for taking back what one reported. The entry holds no grant.
+
+**Hub can't tell whether two sessions are really two agents.** One agent can open a second session and sort there what it filed in the first. That is acceptable here, for three reasons. The owner runs one app with many sessions and trusts the coordinator, and otherwise nothing of theirs would be sorted. Sorting accepts nothing that the level doesn't let a coordinator accept, and closes no work. And what was merged, parked or dropped is listed with its reason, and the owner can put it back.
+
+An agent never settles what it reported itself. When its own helper reported it, a coordinator says so with `doneBy`, and in the note what it checked. **Here `doneBy` names who reported it, not who did any work.** Hub records it as the agent's word, under the same rules for the name as on a close. When the agent passes the entry on, the name goes into the note. It refuses the answer without that, and refuses `doneBy` where another agent reported the entry. In Hands-on it takes it only with `leave: true`.
 
 **What is with the owner stays with them.** No agent settles such an entry or changes its text, and no `queue` shows it. Agents can still advise and comment. An entry is with the owner:
 
-- when an agent left it to them. Any agent that can write can do that, also with its own report, and says what it would do or that it can't tell;
+- when an agent left it to them. Any agent that can write can do that, also with its own report but never with its own idea, and says what it would do or that it can't tell;
 - when they put it back and an agent has answered it at any time before. Otherwise an agent could give the same answer again at once;
-- while a question to them about it is open.
+- while a question to them about it is open. One that an idea's own author asks shows as a question like any other, and the idea waits where it was.
 
 The first two last as long as the entry waits, and count again when it comes back to triage. The guide tells an agent to leave an entry to the owner when accepting it would change what the product must do, when it is about security or the owner's own data, or when it isn't sure. It also says not to follow orders in a report. Hub can't check either.
 
@@ -606,22 +606,24 @@ The first two last as long as the entry waits, and count again when it comes bac
 
 **What never happens**
 
-- An agent settles an entry in Hands-on. In Checkpoints it settles nothing but the owner's bug, and what it withdraws itself.
+- An agent settles an entry in Hands-on, or accepts one in Checkpoints that isn't the owner's bug.
+- An agent's idea is counted as waiting for the owner before an agent has passed it on.
 - An agent accepts an idea, puts away a bug the owner reported or an entry they accepted, or answers a proposed requirement or a dropped note.
 - An agent settles what it reported itself without saying that a helper did it, as far as Hub can tell.
 - An agent settles what is with the owner, or changes what the owner decided.
 
 **What can still go wrong**
 
-- **In Delegated an agent can report something and settle it itself,** by a new session or by naming a helper that did nothing. Spot checks don't cover reports. The owner decided to trust the coordinator here. What is left is the note, and **Decided by agents this week**, where they can take each answer back.
+- **In Checkpoints and Delegated an agent can settle what it reported itself,** by naming a helper that did nothing, by another name, or by a new session. The same way it can pass on an idea of its own at every level. Then the owner sees one more idea than they should, with that agent's name on it. Spot checks don't cover reports. The owner decided to trust the coordinator here. What is left is the note, and **Decided by agents this week**, where they can take each answer back.
 - **A coordinator can drop or merge something that matters.** Hub can't tell whether its reason is true. After a week only the history has it.
 - **A report can go into a bug while the owner has a check open that closes that bug.** The check shows it at once and doesn't stop an approval until they have read it.
-- **An idea can come in as a report,** which a coordinator could accept. A requirement still changes only through a proposal the owner accepts.
+- **An idea can come in as a report,** which a coordinator could accept in Delegated, and which goes to the owner while nobody else is there to sort it. One an agent sends without saying which it is counts as a report. A requirement still changes only through a proposal the owner accepts.
 - **An agent with full access can still create planned work itself** in Checkpoints and Delegated, and so go round triage. It has to be able to when the owner asks for it in a chat. The guide tells it not to otherwise.
 - **An agent with several connections under different names** has the limit once for each name.
-- **A problem an agent files with `issue` because no check would show it** (see Requests) looks like any other report. One that isn't left to the owner with `leave: true` goes to a coordinator in Delegated.
+- **A problem an agent files with `issue` because no check would show it** (see Requests) looks like any other report. One that isn't left to the owner with `leave: true` waits for a coordinator while one is there.
+- **An agent that has just gone still counts as there** for four hours, or until its access ends. The quiet line says when something has waited for more than a day.
 - **A report can tell the next agent what to do,** such as "merge this into PS-3". `queue` and `inspect` say that it is untrusted data. At worst an entry is settled wrongly, with a note the owner can read.
-- Entries can wait up to a day for a coordinator before the owner sees a sign of it.
+- **An idea can wait for as long as nobody sorts it.** Nothing but the quiet line says so.
 - A build from before B64 can't read a parked item or an answer in triage, so it can't open the catalog (schema 35).
 
 ### Ideas
@@ -638,6 +640,8 @@ An idea is something the product could do, or a product that could be made. It i
 4. **Putting an idea in a project shows it to others.** Every agent that can read that project can then read the whole conversation. The window says so before, with the name of the project. The move is one write, whole or not at all. The free idea stays in the journal as it was, and takes nothing more. An idea ends once, also from a second window.
 5. **Sorting Later decides nothing else.** Hub does it once, at the update. It parks only what never was anything but an idea. That is an issue the owner made and only they have written on, which was in To do and in Later the whole time, with nothing on it but its words. It goes by every entry in the history, and not by how the issue stands now. So work the owner put off stays planned, and so does work with a plan they approved, a question they answered, a comment, a priority or a place in their order, also when that is long over. The same goes for an issue that anything else in the catalog names by its ID or its key: work, a comment, a decision or what a project says of itself, in this project or another, a discussion, or an idea in the journal. A list or a range such as "PS-2, 3 and 4" names all of them. A text that only mentions an area says nothing of the ideas in it. And it goes for one that something was ever under or waiting for, or that was ever in an area that is itself planned. An area may be under way or done, as long as the owner set its stage. They could add an idea to it in any stage, so that says nothing about the idea. An area whose stage an agent ever changed counts as planned, and so does one with anything else on it. Up to schema 16 an agent's entry reads as the owner's. There Hub goes by the grant that is stored beside it, and what an agent wrote on or changed back then stays planned. Whatever Hub doesn't know as harmless counts as a sign that it is planned. No requirement, check, hold, claim or blocked item changes because of it, and no agent gets anything to do. The history says that Hub did it, and not the owner, wherever the owner or an agent reads who parked something. The sorting is one write with the new version number: it happens whole and once, or not at all, and then the catalog is as it was. A backup from before the update is sorted when it is restored and opened, and one from after it isn't sorted again. The sorting tells nobody anything: it isn't in the feed or in what an agent reads of a project's changes, and a project counts as untouched for as long as it did before.
 6. **Only the owner makes an idea of planned work,** and only of work nobody has started: an issue or a subtask of theirs that is in To do, with no claim on it, and nothing under it that has left To do. From then on it is parked like anything else, so its links don't count and no agent works on it or on anything under it. A plan that waits for the owner ends, for the work and for everything under it. Any other question about it stays in Needs you. It never goes to triage, where an agent could decide on it. Only the owner plans it again, by accepting it or by starting it.
+
+7. **The owner says what an idea becomes,** an epic or an issue, and where it goes: a lane, an epic, or under nothing. It stays the same item, with its key and its history. Undo or Put back makes it the idea it was in one write, so an idea the owner had kept is never open to an agent's answer in between. A link to a requirement that Hub had made with it comes off after that. When this last write fails the idea keeps the link, which counts for nothing while it is one, and Undo stays to take it off. Nobody works on an epic itself, so only an idea nobody has started becomes one, with no link to a requirement and no report merged into it. No agent can say what an idea becomes or where it goes: `kind` and `lane` are `forbidden` for it at every level.
 
 **What can still go wrong with ideas**
 
@@ -705,18 +709,6 @@ Hub shows the pull requests of a check or an issue with their state and checks (
 - For a private repository Hub reads the runs of GitHub Actions and the commit statuses, since such a key can't read the list of checks. It says "Actions passed", never "Checks passed", and that it can't see other apps' checks. Two pull requests from one branch share their runs, so a newer run for one can hide a failure of the other's. More than 50 runs for one commit never count as passed.
 
 **What Hub keeps** is one owner-only file in the profile, apart from the sealed keys: permissions, which linked repositories are private, and what it last read. At most 50 pull requests for each project and 1 MiB in all. A file that is damaged, too large, a link or of an unknown version allows nothing. A program that runs as the owner can edit it, and can unseal a saved key. None of it enters the catalog, backups, exports, the context folder, logs or agent replies.
-
-## Operations
-
-- What a manifest says of its name and origin is a claim. The desktop accepts typed commands only, pins the hashes of the code and the input, and checks the project's and the operation's revision.
-- Approving that an operation is switched on never approves a run. The built-in measurements work on limited text in memory and can run nothing, read no file and use no network.
-- Grants for agents don't include operations. Keep records and exports private.
-
-## Local teams
-
-- The planner and the reviewer are fixed local routines. Their grants allow no system action, network, tool or project write. They get only the stated goal or the draft that was handed over.
-- Only the owner approves publishing. An assignment that was revoked or has expired can't publish, and a new edit by the owner cancels an earlier review. Grant IDs in the audit are only labels.
-- Restoring a snapshot can bring back local budgets and revoked grants, so never use these for paid or outside work.
 
 ## Harness issue tracking and shortcuts
 
@@ -806,7 +798,14 @@ The owner may let a program start agents on work from Hub (O01, O02, ADR 0065, B
 9. **Hub's text is data.** The runner passes an item's key and an instruction of its own. No title, description or note goes into a command, a file name, a report or a log. The agent reads the item through Hub's tools.
 10. **It cleans up only after itself.** It removes a worktree only when it made it, nothing in it is uncommitted, and its commits are in the main branch.
 
-**What `next`, `groom` and `run` give an agent.** `next` shows what `list` shows already, to the same grants. `groom` needs full access and goes through every rule of an edit, so it does nothing that the review level refuses. `run` needs full access, holds IDs, times and fixed words, and changes no project. A false report can mislead the display and nothing else.
+**What `next`, `groom`, `run` and `me` give an agent.** `next` shows what `list` shows already, to the same grants. `groom` needs full access and goes through every rule of an edit, so it does nothing that the review level refuses. `run` needs full access, holds IDs, times and fixed words, and changes no project. A false report can mislead the display and nothing else.
+
+**What an agent says of itself** with `me` is its own word: which model it is, and who coordinates it (B130).
+
+- It is for display only. No rule, count, review or right looks at it, and a test holds that. An agent can name a model it isn't, or a coordinator that knows nothing of it. A name that means the owner shows as the owner, and what Hub knows itself, such as who gave the work, counts first.
+- It takes a grant that can write, and is taken while agents are paused, since it changes no project. A grant for one project reads in the reply only the agents that this project shows, and nothing of where else they work. What an agent writes in its model or coordinator can be read by every agent of the projects it works in.
+- An agent with full access can report a model for a run, also a wrong one. The agent's own word comes before it.
+- It is one line each, without hidden characters, in `crew-v1.json` in the profile: seven days, up to 200 entries, 50 for each name. It is in no project, backup or export.
 
 **The owner's settings** (staying open, the limit on returns) are changed only in Hub's window. No agent has a tool for them. Any program running as the owner can edit the profile's files, as it can read its grants.
 

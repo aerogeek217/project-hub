@@ -1,11 +1,14 @@
 import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
+import { reportsOn } from "../packages/core/agentsPage";
 import { dispatch, type Owner } from "../packages/core/clients";
-import { controlRoom, queueFor } from "../packages/core/control";
+import { queueFor } from "../packages/core/control";
 import { applyWork, leaseMs, reserved, returned, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
+import { crewRow } from "./fixtures/crew";
 import { noDefault } from "./fixtures/levels";
+import { asRead } from "./fixtures/reports";
 import { acceptAll } from "./fixtures/requirements";
 
 const now = new Date(2026, 11, 21, 12);
@@ -200,8 +203,8 @@ test("a start and a stop are one write each (B73)", () => {
   );
 });
 
-test("the control room counts a returned review against its worker (B73)", () => {
-  const { state, act } = bench();
+test("a returned review comes next for its worker, with what is wrong with it (B73)", () => {
+  const { state, act, item } = bench();
   const id = act(issue("Garage selection"));
   act({ type: "claim", id, worker }, "g/one");
   act({ type: "review", id, note: "Ready", release: true }, "g/one");
@@ -211,12 +214,13 @@ test("the control room counts a returned review against its worker (B73)", () =>
     ...state.p,
     history: state.p.history.map((h) => ({ ...h, at: new Date(at).toISOString() })),
   });
-  const lane = controlRoom([p], new Map(), at - 3_600_000, at + 1000).find(
-    (l) => l.name === "Builder",
-  );
-  expect(lane).toMatchObject({ failed: 1 });
-  expect(lane?.events.map((e) => e.type)).toEqual(["claim", "review", "changes"]);
-  expect(lane?.events.at(-1)?.note).toBe("add a test");
+  const row = crewRow([p], "Builder", at + 1000);
+  expect(row).toMatchObject({ state: "idle", works: [], lapsed: [], next: { item: { id } } });
+  expect(reportsOn(p, item(id) as never, { name: "Builder" }).map(asRead)).toEqual([
+    "You sent it back: “add a test”",
+    "Sent it to you to check: “Ready”",
+    "Started on it",
+  ]);
 });
 
 async function catalog() {

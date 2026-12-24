@@ -16,7 +16,7 @@ export type Bucket = "ideas" | "planned" | "inWork" | "done";
 export const buckets: { id: Bucket; label: string }[] = [
   { id: "ideas", label: "Ideas" },
   { id: "planned", label: "Planned" },
-  { id: "inWork", label: "In work" },
+  { id: "inWork", label: "Being worked on" },
   { id: "done", label: "Done" },
 ];
 export type Holder = {
@@ -89,7 +89,7 @@ export function awaitingDecision(item: Item) {
   return item.stage !== "Done" && !!item.hold && !!item.heldFor;
 }
 /** How work held by a question reads. The question itself is a request of its own. */
-export const decisionWords = "Waiting on you · decision";
+export const decisionWords = "Waiting for your answer";
 
 /**
  * The owner's "not yet" on open work (B70, ADR 0046). It reads On hold
@@ -113,7 +113,7 @@ export function nextHold(next: { held?: boolean; waits?: boolean }) {
   return next.waits ? { text: decisionWords, wait: true } : { text: holdWords, wait: false };
 }
 /** A review sent back for corrections, until someone claims it (B73). */
-export const returnedWords = "Returned for corrections";
+export const returnedWords = "Sent back";
 
 /**
  * In an agent's review, by one it names or by any coordinator: a Review is open on it or,
@@ -151,7 +151,7 @@ export function reviewText(item: Item) {
   if (waitsForCoordinator(item)) return coordinatorWait;
   return inAgentReview(item)
     ? `In review by ${listed(reviewersOf(item))}`
-    : `Waiting on ${reviewerName(item)}`;
+    : `Waiting for ${reviewerName(item)}`;
 }
 
 /** Topmost epic ancestor, or the item itself when it is a top-level epic. */
