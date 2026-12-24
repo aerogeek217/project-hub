@@ -90,11 +90,11 @@ export const unshare = { type: z.literal("unshare"), share: id };
 /** What a reader is told of one discussion: everything, only what names them, or null for the usual. */
 export const watching = z.enum(["follow", "mute"]);
 
-/** What the owner and agents can both do, apart from naming work (PH-13). */
-export const discussionWrites = [
+/** `to` is the message being answered, or null for the opening one. */
+export const replying = { ...reply, to: id.nullable(), audience: known };
+/** What the owner and agents can both do, apart from naming work (PH-13) and replying. */
+export const otherWrites = [
   z.strictObject(open),
-  /** `to` is the message being answered, or null for the opening one. */
-  z.strictObject({ ...reply, to: id.nullable(), audience: known }),
   z.strictObject(acknowledge),
   /** `seen` is the discussion's revision the writer read, so no resolution misses a reply. */
   z.strictObject({ ...resolve, seen: z.int().positive() }),
@@ -103,3 +103,4 @@ export const discussionWrites = [
   z.strictObject({ ...share, seen: z.int().positive() }),
   z.strictObject(unshare),
 ] as const;
+export const discussionWrites = [z.strictObject(replying), ...otherWrites] as const;

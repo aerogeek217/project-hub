@@ -177,7 +177,6 @@ test("a part of Details that is left open stops nothing, and stays open as it wa
   for (const n of [1, 2]) {
     hub.report(`Report ${n}`);
     await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(n), soon);
-    await expect(newer(page)).toBeVisible(soon);
     await expect(part).toHaveAttribute("open", "");
     await expect(title).toBeFocused();
     await expect(title).toHaveValue("Stay in tu");
@@ -194,7 +193,7 @@ test("a part of Details that is left open stops nothing, and stays open as it wa
   hub.close();
 });
 
-test("an issue that an agent changes while the owner writes in it says so there", async ({
+test("an issue shows at once what an agent changes, also while the owner writes in it", async ({
   page,
 }) => {
   let id = "";
@@ -208,32 +207,50 @@ test("an issue that an agent changes while the owner writes in it says so there"
   await ready(page);
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
-  // Without anything typed it simply keeps up.
   progress(hub, id, "Halfway there");
   const activity = await fold(page, "Activity");
   await expect(activity.locator("article").first()).toContainText("Halfway there", soon);
   await expect(status(page)).toHaveValue(/.+/);
   const note = activity.getByRole("textbox", { name: "Note" });
   await note.fill("Try 5 ms");
+  const before = await note.boundingBox();
   progress(hub, id, "Nearly done");
-  const said = issue(page).getByText("Scout changed this while you were writing.");
-  await expect(said).toBeVisible(soon);
-  await expect(activity).not.toContainText("Nearly done");
+  const news = issue(page).locator(".panel-news");
+  await expect(news).toContainText("Scout changed this while you were writing:", soon);
+  await expect(news).toContainText("Nearly done");
+  await expect(activity.locator("article").first()).toContainText("Nearly done");
   await expect(note).toBeFocused();
-  // Until the owner has seen it, nothing of theirs is saved over it, and Hub says why.
-  await issue(page).getByRole("button", { name: "Comment" }).click();
-  await expect(issue(page).getByRole("alert")).toContainText("changed");
   await expect(note).toHaveValue("Try 5 ms");
-  await issue(page).getByRole("button", { name: "Show the change" }).click();
-  await expect(activity).toContainText("Nearly done");
-  await expect(note).toHaveValue("Try 5 ms");
+  expect(await note.boundingBox()).toEqual(before);
+  // It is said once, and what they wrote is sent as it is.
+  await news.getByRole("button", { name: "Close this message" }).click();
+  await expect(news).toBeHidden();
+  progress(hub, id, "Done, I think");
+  await expect(news).toContainText("Done, I think", soon);
+  await expect(news).not.toContainText("Nearly done");
   await issue(page).getByRole("button", { name: "Comment" }).click();
   await expect(activity.locator("article").first()).toContainText("Try 5 ms");
-  await expect(said).toBeHidden();
+  await expect(news).toBeHidden();
+  await expect(issue(page).getByRole("alert")).toHaveCount(0);
   hub.close();
 });
 
-test("the form for an issue that an agent changes meanwhile says so, and takes the change up", async ({
+/** An agent changes some fields of an issue, as it was last saved. */
+function changes(hub: Hub, id: string, fields: object, agent = "Scout") {
+  const [project] = hub.list().projects;
+  const now = project?.history
+    .map((e) => e.work)
+    .filter((w) => w && "item" in w && w.item.id === id)
+    .at(-1);
+  if (!project || !now || !("item" in now)) throw Error("No such issue");
+  const { kind, kindId, title, description, priority, stage, stageId, lane } = now.item;
+  const had = { kind, kindId, title, description, priority, stage, stageId, lane };
+  const action = { type: "edit", id, fields: { ...had, ...fields } };
+  const { id: projectId, revision: expectedRevision } = project;
+  hub.work({ projectId, requestId: crypto.randomUUID(), expectedRevision, action }, agent);
+}
+
+test("the form for an issue saves what the owner changed on what agents wrote, and asks for the same", async ({
   page,
 }) => {
   let id = "";
@@ -246,25 +263,50 @@ test("the form for an issue that an agent changes meanwhile says so, and takes t
   await ready(page);
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
-  await issue(page).getByRole("button", { name: "Edit" }).click();
+  const edit = issue(page).getByRole("button", { name: "Edit" });
+  const save = issue(page).getByRole("button", { name: "Save", exact: true });
   const title = issue(page).getByLabel("Title", { exact: true });
+  const description = issue(page).getByRole("textbox", { name: "Description" });
+  const news = issue(page).locator(".panel-news");
+  await edit.click();
   await title.fill("Filter sweep, slower");
+  // Something else in the project, and another field of the same issue.
   hub.report("Hum at 50 Hz");
-  await expectNeedYou(page, 1);
-  progress(hub, id, "Halfway there");
-  const said = issue(page).getByText("Scout changed this while you were writing.");
-  await expect(said).toBeVisible(soon);
+  changes(hub, id, { description: "From low to high" });
+  await expect(news).toContainText("Scout changed this while you were writing:", soon);
+  await expect(news).toContainText("Scout changed Description.");
+  await expect(description).toHaveValue("From low to high");
   await expect(title).toBeFocused();
-  await issue(page).getByRole("button", { name: "Save" }).click();
-  await expect(issue(page).getByRole("alert")).toContainText("changed");
-  await issue(page).getByRole("button", { name: "Show the change" }).click();
-  await expect(issue(page)).toContainText("Halfway there");
   await expect(title).toHaveValue("Filter sweep, slower");
-  // While Scout works on it nobody else changes it, and that is a reason of its own.
-  hub.agent("Scout", "release", { id, expectedRevision: hub.list().projects[0]?.revision });
-  await issue(page).getByRole("button", { name: "Show the change" }).click();
-  await issue(page).getByRole("button", { name: "Save" }).click();
-  await expect(issue(page).getByRole("heading", { name: "Filter sweep, slower" })).toBeVisible();
+  await save.click();
+  const heading = issue(page).getByRole("heading", { level: 2 });
+  await expect(heading).toHaveText("Filter sweep, slower");
+  await expect(issue(page)).toContainText("From low to high");
+
+  // The same field: both are shown, and the owner says which.
+  await edit.click();
+  await title.fill("Filter sweep, half as fast");
+  await description.fill("From high to low");
+  changes(hub, id, { title: "Filter sweep, twice as fast" });
+  await expect(news).toBeVisible(soon);
+  await expect(title).toHaveValue("Filter sweep, half as fast");
+  await save.click();
+  const asks = issue(page).getByRole("alert");
+  await expect(asks).toContainText("This has changed while you were editing");
+  await expect(asks).toContainText("Now: Filter sweep, twice as fast");
+  await expect(asks).toBeFocused();
+  await asks.getByRole("button", { name: "Take what's there now" }).click();
+  await expect(title).toHaveValue("Filter sweep, twice as fast");
+  await expect(description).toHaveValue("From high to low");
+  await expect(save).toBeFocused();
+  await title.fill("Filter sweep, half as fast");
+  changes(hub, id, { title: "Filter sweep, three times as fast" });
+  await expect(news).toContainText("three times", soon);
+  await save.click();
+  await expect(asks).toContainText("Now: Filter sweep, three times as fast");
+  await issue(page).getByRole("button", { name: "Save mine" }).click();
+  await expect(heading).toHaveText("Filter sweep, half as fast");
+  await expect(issue(page)).toContainText("From high to low");
   hub.close();
 });
 
@@ -305,18 +347,24 @@ test("a document that an agent changes while the owner writes in it says so in i
   const text = view(page).getByLabel("Text");
   await text.fill("Three poles");
   write(hub, "Four poles", "Scout");
-  const said = view(page).getByText("Scout changed this while you were writing.");
-  await expect(said).toBeVisible(soon);
+  const news = view(page).locator(".document-news");
+  await expect(news).toContainText("Scout changed this while you were writing. Now it says:", soon);
+  await expect(news).toContainText("Four poles");
   await expect(text).toBeFocused();
-  await view(page).getByRole("button", { name: "Save" }).click();
-  await expect(view(page).getByRole("alert")).toContainText("nothing was saved");
-  await view(page).getByRole("button", { name: "Show the change" }).click();
-  await expect(view(page).getByRole("status").filter({ hasText: "Four poles" })).toBeVisible();
-  await expect(view(page).getByRole("alert")).toHaveCount(0);
+  // Another part of it goes with what Scout wrote, and the same part asks.
+  const save = view(page).getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  const asks = view(page).getByRole("alert");
+  await expect(asks).toContainText("Now: Four poles");
   await expect(text).toHaveValue("Three poles");
-  await view(page).getByRole("button", { name: "Save" }).click();
+  await asks.getByRole("button", { name: "Take what's there now" }).click();
+  await expect(text).toHaveValue("Four poles");
+  await view(page).getByLabel("Title", { exact: true }).fill("Which filter");
+  hub.report("Hum at 50 Hz");
+  await save.click();
   await expect(text).toHaveCount(0);
-  await expect(view(page)).toContainText("Three poles");
+  await expect(view(page)).toContainText("Which filter");
+  await expect(view(page)).toContainText("Four poles");
   hub.close();
 });
 

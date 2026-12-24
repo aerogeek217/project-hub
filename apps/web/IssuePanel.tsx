@@ -9,8 +9,7 @@ import {
   useState,
 } from "react";
 import type { Project } from "../../packages/contracts";
-import type { WorkInput } from "../../packages/contracts/work";
-import { refusalText } from "../../packages/core/control";
+import { fieldsOf } from "../../packages/core/control";
 import { leftWaiting } from "../../packages/core/coordinatorPage";
 import { inboxRows } from "../../packages/core/inboxPage";
 import { isBug, typeName } from "../../packages/core/issuePanel";
@@ -22,21 +21,21 @@ import { waitsInTriage } from "../../packages/core/tiers";
 import { triageRows } from "../../packages/core/triagePage";
 import { waitsOn } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
-import { load, openedAt, submitWork } from "./catalog";
 import { forget } from "./DiscussionForm";
 import { FoldsOf } from "./Fold";
 import { type Asks, IssueView } from "./IssueView";
 import { type KeyPlace, Keys } from "./KeyText";
-import { messages, refusedWith } from "./refusals";
 import { Changes } from "./SessionBoard";
 import { Config, Mark } from "./Settings";
 import type { Navigation, Page, Shown } from "./Shell";
 import { ProjectDot } from "./TopBar";
+import { useKeepsPlace } from "./useKeepsPlace";
 import { useNow } from "./useNow";
+import { useWrite } from "./useWrite";
 import { Checked, Connected } from "./Waiting";
 import { WhatItIs } from "./WhatNext";
-import { useAsRead, WhileWriting } from "./WhileWriting";
-import { WorkForm } from "./WorkForm";
+import { useNews, WhileWriting } from "./WhileWriting";
+import { type Clash, type Send, WorkForm } from "./WorkForm";
 
 /** The line above the title of the issue, which that is described by. */
 const panelId = "what-waits";
@@ -125,6 +124,7 @@ export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, .
   const latest = useRef(nav);
   latest.current = nav;
   const { turn, left, fold } = shown ?? {};
+  useKeepsPlace(panel, turn);
   // What opened the next one, on the way back to it. Else its heading.
   useEffect(() => {
     if (turn === undefined) return;
@@ -260,7 +260,7 @@ function Loose({
 }
 
 function Content({
-  project: latest,
+  project,
   shown,
   back,
   nav,
@@ -285,12 +285,12 @@ function Content({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [refused, setRefused] = useState<Parameters<typeof WorkForm>[0]["refused"]>();
-  const [reloads, reload] = useState(0);
   const body = useRef<HTMLFieldSetElement>(null);
   const had = useRef<Element | null>(null);
   const [, look] = useReducer((n: number) => n + 1, 0);
-  const asRead = useAsRead(latest, shown.item, !!shown.editing || writesInPanel());
-  const { project } = asRead;
+  // It is always as it is now. What they write about it stays as they typed it (B141).
+  const news = useNews(project, shown.item, !!shown.editing || writesInPanel());
+  const write = useWrite(project ? [project] : [], put);
   const item =
     project && shown.item !== undefined ? workspace(project).items.get(shown.item) : undefined;
   const entry = useMemo(
@@ -338,40 +338,28 @@ function Content({
     );
   const p = project;
   const at = { project: p.id, ...(item ? { item: item.id } : {}) };
-  async function send(action: WorkInput, opened?: number) {
+  const send: Send = async (action, opened) => {
     had.current = document.activeElement;
     setBusy(true);
-    const result = await submitWork(openedAt(p, opened), action);
+    const sent = await write(p, action, opened);
     setBusy(false);
-    if (!result.ok) {
-      setRefused({ reason: result.reason });
-      // A question, a hold or a reservation names the item in the way (B70, B72).
-      const named =
-        "id" in action && action.id ? refusalText(p, action.id, result.reason) : undefined;
-      setError(named ?? refusedWith(action, result));
+    if (!sent.ok) {
+      const fields = action.type === "edit" && workspace(sent.project).items.get(action.id);
+      // The form asks about these itself, beside what is typed.
+      const clash =
+        shown.editing && sent.clash && fields
+          ? ({ names: sent.clash, now: fieldsOf(fields) } as Clash)
+          : undefined;
+      setRefused({ reason: sent.reason, ...(clash ? { clash } : {}) });
+      setError(clash ? "" : sent.text);
       return false;
     }
     setError("");
-    asRead.close();
-    put(result.project);
-    const work = result.project.history.at(-1)?.work;
-    if (work && "item" in work && (action.type === "create" || shown.editing))
-      nav.turn({ project: p.id, item: work.item.id }, shown);
+    news.close();
+    const made = action.type === "create" ? sent.requestId : shown.editing && shown.item;
+    if (made) nav.turn({ project: p.id, item: made }, shown);
     return true;
-  }
-  async function readAgain() {
-    try {
-      const fresh = (await load()).find((one) => one.id === p.id);
-      if (!fresh) throw Error();
-      put(fresh);
-      asRead.reread(fresh);
-      // What is typed is kept, and the form takes up the rest anew.
-      reload((n) => n + 1);
-      setError("");
-    } catch {
-      setError(messages.storage);
-    }
-  }
+  };
   const { items } = workspace(p);
   const form = !item || shown.editing;
   const mark = item && agentMark(p, item);
@@ -381,11 +369,11 @@ function Content({
     item &&
     needs.find((row) => row.projectId === p.id && row.itemId === item.id && row.kind !== "triage");
   const asks: Asks | undefined = need
-    ? { ...(asksWords[need.kind] ?? asksWords.other), open: () => openNeed(need) }
+    ? { id: need.id, ...(asksWords[need.kind] ?? asksWords.other), open: () => openNeed(need) }
     : undefined;
   return (
     <>
-      <header className="panel-head">
+      <header className="panel-head" data-frame>
         {back}
         <StepBack nav={nav} />
         <p>
@@ -434,20 +422,16 @@ function Content({
         <CloseButton close={close} />
       </header>
       {error && (
-        <p role="alert" className="panel-alert">
-          {error}{" "}
-          <button type="button" className="text-link" onClick={() => void readAgain()}>
-            Reload
-          </button>
+        <p role="alert" className="panel-alert" data-frame>
+          {error}
         </p>
       )}
       <fieldset
         className="panel-body work"
         disabled={busy}
         ref={body}
-        key={reloads}
-        // What was typed can be gone again, and then nothing holds the issue.
-        onInput={asRead.held ? look : undefined}
+        // What was typed can be gone again, and then there is nothing to say of it.
+        onInput={news.missed.length ? look : undefined}
       >
         {form ? (
           <WorkForm
@@ -478,16 +462,7 @@ function Content({
           </FoldsOf.Provider>
         )}
       </fieldset>
-      <WhileWriting
-        news={asRead.news}
-        close={asRead.close}
-        show={() => {
-          asRead.show();
-          setError("");
-          // The form takes up the change, and keeps what was typed.
-          if (form) reload((n) => n + 1);
-        }}
-      />
+      <WhileWriting project={p} news={news} asks={form ? undefined : asks} />
     </>
   );
 }

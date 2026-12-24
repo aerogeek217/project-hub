@@ -158,7 +158,7 @@ test("a topic says why it waits for the owner, and what it waits for else (PH-15
     "Answered, but still open",
     "Waiting for Systems to decide",
   ]);
-  own(by("Which bus?").id, { type: "reply", to: null, body: "CAN", answer: true });
+  own(by("Which bus?").id, { type: "reply", to: null, body: "CAN", answer: true, seen: 1 });
   expect(by("Which bus?").waits).toBeUndefined();
   own(asked, { type: "resolve", text: "USB-C", rationale: "It fits", seen: 2 });
   expect(standsWords(by("Which plug?").d)).toBe("Closed");

@@ -1,12 +1,13 @@
 import { z } from "zod";
 import {
   acknowledge,
-  discussionWrites,
   link,
   madeId,
   open,
+  otherWrites,
   reopen,
   reply,
+  replying,
   resolve,
   share,
   unshare,
@@ -50,7 +51,12 @@ export const voice = z.discriminatedUnion("kind", [
   }),
 ]);
 export const discussionAction = z.discriminatedUnion("type", [
-  ...discussionWrites,
+  /**
+   * `seen` is the discussion's revision the owner read, so that no answer of theirs is one to
+   * something else (B141). Agents say it with `answer`, and their tools have no `seen`.
+   */
+  z.strictObject({ ...replying, seen: z.int().positive().optional() }),
+  ...otherWrites,
   z.strictObject(link),
   /** Records the one item made by the same request, whose ID that item takes. */
   z.strictObject({ type: z.literal("followUp") }),

@@ -46,6 +46,7 @@ import { handedWords } from "../../packages/core/coordinatorPage";
 import { keptWords } from "../../packages/core/drafts";
 import { decisionWords } from "../../packages/core/focus";
 import { itemKeys } from "../../packages/core/keys";
+import { stoppedBy } from "../../packages/core/newer";
 import { isPlan } from "../../packages/core/plans";
 import {
   doneByWords,
@@ -70,6 +71,7 @@ import {
 import { workspace } from "../../packages/core/work";
 import { AnswerForm, InBar, More, useSlots } from "./AnswerForm";
 import { aboutOf, useAnswerDesk } from "./Answers";
+import { NewLine, openedAsNew, StopLine } from "./asRead";
 import { copyText } from "./copy";
 import { KeyText } from "./KeyText";
 import { BugPictures, FoldedPictures } from "./Pictures";
@@ -1015,6 +1017,42 @@ export function WaitAnswer({
     </AnswerForm>
   );
 }
+/** What the owner wrote for a request that ended. It is in the new one too, or it stands here to copy. */
+export function keptOf(
+  answers: ReturnType<typeof useAnswerDesk>,
+  p: Project,
+  r: Request,
+  whole: Check | undefined,
+  next: string | undefined,
+) {
+  const draft = answers.peek(whole ? aboutOf(whole).request : r.id);
+  const ups = !!cleaned(draft?.followUps ?? "");
+  return {
+    kept: keptWords(draft ?? {}),
+    along: !!next && (!!whole || showsIn(p, r, next, ups)),
+  };
+}
+/** The same below a request that ended while the owner read it, and that stays as they read it. */
+export function KeptNote({
+  project,
+  request,
+  check,
+}: {
+  project: Project;
+  request: Request;
+  check: Check | undefined;
+}) {
+  const whole = check?.requirements.length ? check : undefined;
+  const { next } = stoppedBy(project, request, whole);
+  const { kept, along } = keptOf(useAnswerDesk(), project, request, whole, next);
+  // Along with the new one it is there to go on with.
+  if (!kept || along) return null;
+  return (
+    <Section title="Your note">
+      <CopyText text={kept} label="your note" />
+    </Section>
+  );
+}
 /**
  * The request the owner had open, when it ended or left the list while they
  * were on it. Saying so beats putting another request under their hands.
@@ -1036,11 +1074,7 @@ export function EndedPane({
   const whole = check?.requirements.length ? check : undefined;
   const [view] = whole?.requirements ?? [];
   const { text, next } = whole ? endedCheck(project, whole) : wentWords(project, r, false, now);
-  const draft = answers.peek(whole ? aboutOf(whole).request : r.id);
-  const kept = keptWords(draft ?? {});
-  // It is in the new one too, or it stands here to read and copy.
-  const ups = !!cleaned(draft?.followUps ?? "");
-  const along = !!next && (!!whole || showsIn(project, r, next, ups));
+  const { kept, along } = keptOf(answers, project, r, whole, next);
   const state = answers.of(r.id)?.state;
   // Settled by the owner's own answer, perhaps: the window finds out in a moment.
   const under = state === "waiting" || state === "sending";
@@ -1144,6 +1178,8 @@ export function DecisionHold({
   );
 }
 
+/** The owner answers it right here, on the work. */
+const hasAnswer = (r: Request) => r.kind === "verify" || forCoordinator(r);
 /** As on its own page: why it came to the owner, before the buttons that settle it. */
 function ItemCheck({ project, request: r, item }: Asked) {
   const { concerns, news } = useConcerns(project, r);
@@ -1190,33 +1226,74 @@ export function ItemRequests({
   const answers = useAnswerDesk();
   const [all, setAll] = useState(false);
   const here = [...requests(project).values()].filter((r) => r.on === item.id);
-  const open = here.filter((r) => !r.resolution && r.id !== item.heldFor);
+  /** The checks as the owner read them last, each with the project it was open in. */
+  const read = useRef(new Map<string, Asked>());
+  /** Those that an agent ended since and that the owner has put away, and the one they went on to. */
+  const [away, putAway] = useState<ReadonlySet<string>>(new Set());
+  const [shown, show] = useState<string>();
+  /**
+   * Why the buttons of a check stop, while the owner reads one that an agent took back, sent again
+   * or settled (B141). It stays where it is, and a newer one waits until they ask for it.
+   */
+  const stopped = (r: Request) => {
+    const had = read.current.get(r.id);
+    if (!had || !r.resolution?.by.agent || answers.savedHere(r.id) || away.has(r.id))
+      return undefined;
+    const state = answers.of(r.id)?.state;
+    // The row says itself that their answer is on its way, and Undo gives it back.
+    const under = state === "waiting" || state === "sending";
+    return { had, under, ...stoppedBy(project, r) };
+  };
+  const stops = new Map(here.flatMap((r) => [[r.id, stopped(r)] as const]));
+  const waits = new Set([...stops.values()].map((stop) => stop?.next));
+  const open = here.filter(
+    (r) => (r.resolution ? stops.get(r.id) : r.id !== item.heldFor) && !waits.has(r.id),
+  );
   const settled = here
-    .filter((r) => r.resolution)
+    .filter((r) => r.resolution && !stops.get(r.id))
     .sort((a, b) => (b.resolution?.revision ?? 0) - (a.resolution?.revision ?? 0));
+  useEffect(() => {
+    for (const r of open)
+      if (!r.resolution && hasAnswer(r)) read.current.set(r.id, { project, request: r, item });
+  });
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (shown) list.current?.querySelector<HTMLElement>("[data-shown]")?.focus();
+  }, [shown]);
   if (!open.length && !settled.length) return null;
   const row = (r: Request) => {
-    const spot = !r.resolution && isSpot(r);
+    const stop = stops.get(r.id);
+    // One that ended while they read it still says what it said.
+    const says = stop?.had.request ?? r;
+    const spot = !says.resolution && isSpot(says);
     const who = spot
       ? `Closed by ${r.by.agent ?? "an agent"}${doneByWords(r.doneBy, r.by.agent)}`
       : r.kind === "decide"
         ? r.by.agent
         : sentBy(project, r);
-    const when = ago(age(Date.parse(r.resolution?.at ?? r.at), now));
+    const when = ago(age(Date.parse(says.resolution?.at ?? r.at), now));
     return (
-      <li key={r.id}>
+      <li
+        key={r.id}
+        data-stops
+        data-shown={shown === r.id || undefined}
+        tabIndex={shown === r.id ? -1 : undefined}
+      >
+        <NewLine project={project} id={r.id} now={now} />
         <div className="item-request">
           <div>
             <span className="req-kind">{kindName(r)}</span>
             {r.raise.decide && <PlainText text={r.raise.decide.question} />}
             <small>
               <Parts parts={[who, when]} />,{" "}
-              <span data-tone={!r.resolution && !r.for && !spot ? "wait" : undefined}>
-                <Said text={settledWords(r, project)} />
+              <span
+                data-tone={(!r.resolution || stop?.next) && !r.for && !spot ? "wait" : undefined}
+              >
+                <Said text={settledWords(says, stop?.had.project ?? project)} />
               </span>
             </small>
           </div>
-          {!r.resolution && (
+          {!says.resolution && (
             <button
               type="button"
               className="soft"
@@ -1230,8 +1307,25 @@ export function ItemRequests({
         </div>
         {r.resolution && isPlan(r) && <FoldedPlan request={r} />}
         <FoldedPictures project={project} request={r} />
-        {!r.resolution && (r.kind === "verify" || forCoordinator(r)) && (
-          <ItemCheck project={project} request={r} item={item} />
+        {(!r.resolution || stop) && hasAnswer(r) && (
+          <>
+            <ItemCheck {...(stop?.had ?? { project, request: r, item })} />
+            <StopLine
+              stop={
+                !stop || stop.under
+                  ? undefined
+                  : {
+                      text: <Said text={stop.text} />,
+                      ...(!stop.next && { label: "Close" }),
+                      show: () => {
+                        if (stop.next) openedAsNew(project.id, stop.next);
+                        putAway(new Set(away).add(r.id));
+                        show(stop.next);
+                      },
+                    }
+              }
+            />
+          </>
         )}
       </li>
     );
@@ -1239,7 +1333,7 @@ export function ItemRequests({
   return (
     <section className="item-requests" aria-label="Questions and checks">
       <h3>Questions and checks</h3>
-      <ul>
+      <ul ref={list}>
         {open.map(row)}
         {(all ? settled : settled.slice(0, settledShown)).map(row)}
       </ul>

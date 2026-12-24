@@ -14,15 +14,7 @@ import "./running.css";
  * coordinator there is nothing here. `latest` is the project as it is now, which can be further on
  * than what the owner reads: a change goes back only as it stands there.
  */
-export function Groomed({
-  project,
-  latest,
-  work,
-}: {
-  project: Project;
-  latest: Project;
-  work: Act;
-}) {
+export function Groomed({ project, work }: { project: Project; work: Act }) {
   const { lanes, priorities } = useContext(Config);
   const rowsOf = (p: Project) => {
     const names = new Map([...lanes, ...priorities].map((r) => [r.id, r.name]));
@@ -59,13 +51,16 @@ export function Groomed({
                 className="text-link"
                 disabled={work.busy}
                 aria-label={`Put back ${row.key}: ${row.says}`}
-                onClick={firstClick(() => {
-                  const now = rowsOf(latest).find(
-                    ({ revision, says }) => revision === row.revision && says === row.says,
-                  );
-                  if (now?.back) void work.act(now.back);
-                  else work.fail("Somebody has changed this since, so it stays as it is.");
-                })}
+                onClick={firstClick(
+                  () =>
+                    void work.act(
+                      (p) =>
+                        rowsOf(p).find(
+                          ({ revision, says }) => revision === row.revision && says === row.says,
+                        )?.back,
+                      "Somebody has changed this since, so it stays as it is.",
+                    ),
+                )}
               >
                 Put back
               </button>

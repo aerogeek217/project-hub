@@ -175,7 +175,7 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip-foot>div{position:relative;display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px 16px;max-width:764px;margin:0 auto}
 .ip-bar{display:grid;flex:1 1 auto;gap:10px;min-width:0;max-height:calc(50dvh - 44px);padding:4px;overflow:auto}
 .ip-bar:has(textarea){flex-basis:100%}
-.ip-bar:empty,.ip-foot:not(:has(.ip-bar>*,.ip-stops)){display:none}
+.ip-bar:not(:has(>:not(.stop-line:empty))),.ip-foot:not(:has(.ip-bar>:not(.stop-line:empty),.ip-stops,.stop-line:not(:empty))){display:none}
 .ip-bar form,.ip-bar .req-form{display:grid;gap:10px;padding:0}
 /* A form with other buttons beside its own has all of them in one row. */
 .ip-bar:has(>.ip-beside){display:flex;flex-wrap:wrap;align-items:center}

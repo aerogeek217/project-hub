@@ -1,0 +1,224 @@
+import { describe, expect, test } from "vitest";
+import type { Project, WorkResult } from "../packages/contracts";
+import { defaults } from "../packages/contracts/preferences";
+import type { WorkInput } from "../packages/contracts/work";
+import { fieldsOf } from "../packages/core/control";
+import { onNewest, writeOn } from "../packages/core/onNewest";
+import { Sends } from "../packages/core/sends";
+import { workspace } from "../packages/core/work";
+import { RequirementDesk } from "./fixtures/requirements-desk";
+
+/*
+ * What the owner does while agents write to the same project (B141, W21): it goes on the newest
+ * state, and Hub asks only when the very same thing has changed. The fixture answers by the rules
+ * every write follows, so the store is as strict as ever.
+ */
+const at = new Date(2026, 11, 22, 12);
+const words = defaults();
+const item = (p: Project, id: string) => {
+  const found = workspace(p).items.get(id);
+  if (!found) throw Error("No such issue");
+  return found;
+};
+/** `between` runs before each write the page sends, as an agent that is a moment faster. */
+function desk(between: ((d: RequirementDesk) => void)[] = []) {
+  const d = new RequirementDesk(at);
+  const sweep = d.issue("Filter sweep");
+  const other = d.issue("Case");
+  const sends = () =>
+    new Sends(d.p, {
+      submit: async (p, action, requestId): Promise<WorkResult> => {
+        between.shift()?.(d);
+        return d.work({ projectId: p.id, requestId, expectedRevision: p.revision, action });
+      },
+      read: async () => d.p,
+      show: () => {},
+      words: ({ reason }) => reason,
+    });
+  /** What the owner does on what they read, by when the page has this. */
+  const write = (
+    read: Project,
+    action: WorkInput,
+    latest = read,
+    opened?: ReturnType<typeof fieldsOf>,
+  ) => writeOn(sends(), { read, latest, action, opened, words });
+  const edit = (p: Project, fields: object): WorkInput => ({
+    type: "edit",
+    id: sweep,
+    fields: { ...fieldsOf(item(p, sweep)), ...fields },
+  });
+  /** An agent changes some fields of an issue. */
+  const agent = (id: string, fields: object) =>
+    d.act({ type: "edit", id, fields: { ...fieldsOf(item(d.p, id)), ...fields } }, 0, "Scout");
+  return { d, sweep, other, write, edit, agent };
+}
+
+describe("an edit", () => {
+  test("goes on what agents wrote elsewhere, and on other fields of the same issue", async () => {
+    const { d, sweep, other, write, edit, agent } = desk();
+    const read = d.p;
+    agent(other, { title: "Case and lid" });
+    agent(sweep, { lane: "Next", description: "From low to high" });
+    const sent = await write(read, edit(read, { title: "Slow filter sweep" }), d.p);
+    expect(sent.ok).toBe(true);
+    expect(item(d.p, sweep)).toMatchObject({
+      title: "Slow filter sweep",
+      lane: "Next",
+      description: "From low to high",
+    });
+    expect(item(d.p, other).title).toBe("Case and lid");
+  });
+  test("keeps up with agents that write as it is sent, up to three times", async () => {
+    const busy = (n: number) => (d: RequirementDesk) => {
+      const [, other] = [...workspace(d.p).items.values()];
+      if (!other) return;
+      const fields = { ...fieldsOf(other), description: `Step ${n}` };
+      d.act({ type: "edit", id: other.id, fields }, 0, "Scout");
+    };
+    const { d, sweep, write, edit } = desk([busy(1), busy(2)]);
+    const read = d.p;
+    expect((await write(read, edit(read, { priority: "High" }))).ok).toBe(true);
+    expect(item(d.p, sweep).priority).toBe("High");
+    const lost = desk([busy(1), busy(2), busy(3)]);
+    const [from, before] = [lost.d.p, lost.d.sent.length];
+    const sent = await lost.write(from, lost.edit(from, { priority: "High" }));
+    expect(sent).toMatchObject({ ok: false, reason: "conflict" });
+    expect(lost.d.sent.length - before).toBe(3);
+  });
+  test("asks when an agent changed the same field, and writes nothing", async () => {
+    const { d, sweep, write, edit, agent } = desk();
+    const read = d.p;
+    agent(sweep, { title: "Sweep, slowly" });
+    const { length } = d.sent;
+    const sent = await write(read, edit(read, { title: "Slow sweep", priority: "High" }), d.p);
+    expect(sent).toMatchObject({
+      ok: false,
+      clash: ["title"],
+      text: "Scout just set Title to “Sweep, slowly”, so nothing was saved. Choose again if you want it different.",
+    });
+    expect(d.sent).toHaveLength(length);
+    // Each is named with what they set, and a comment sets nothing.
+    d.act({ type: "comment", id: sweep, note: "Fine" }, 0, "Builder");
+    const more = { ...fieldsOf(item(d.p, sweep)), priority: "Low" };
+    d.act({ type: "edit", id: sweep, fields: more }, 0, "Tester");
+    const both = await write(read, edit(read, { title: "Slow sweep", priority: "High" }), d.p);
+    expect(both).toMatchObject({
+      clash: ["title", "priority"],
+      text: "Scout just set Title to “Sweep, slowly” and Tester just set Priority to “Low”, so nothing was saved. Choose again if you want it different.",
+    });
+    // The agent is a moment faster than the write itself.
+    const late = desk([(d) => agent2(d)]);
+    const agent2 = (d: RequirementDesk) => {
+      const fields = { ...fieldsOf(item(d.p, late.sweep)), stage: "Doing" as const };
+      d.act({ type: "edit", id: late.sweep, fields }, 0, "Scout");
+    };
+    const from = late.d.p;
+    const missed = await late.write(from, late.edit(from, { stage: "Done" }));
+    expect(missed).toMatchObject({ ok: false, clash: ["stage"] });
+    expect(item(late.d.p, late.sweep).stage).toBe("Doing");
+  });
+  test("has nothing left to write when an agent wrote the same", async () => {
+    const { d, sweep, write, edit, agent } = desk();
+    const read = d.p;
+    agent(sweep, { priority: "High" });
+    const { length } = d.sent;
+    expect((await write(read, edit(read, { priority: "High" }), d.p)).ok).toBe(true);
+    expect(d.sent).toHaveLength(length);
+  });
+  test("never clears the files an agent named meanwhile", async () => {
+    const { d, sweep, write, edit, agent } = desk();
+    const read = d.p;
+    agent(sweep, { resources: ["src/sweep"] });
+    expect((await write(read, edit(read, { title: "Slow sweep" }), d.p)).ok).toBe(true);
+    expect(item(d.p, sweep).resources).toEqual(["src/sweep"]);
+  });
+  test("goes by what the form said as the owner began, where that is older than the page", async () => {
+    const { d, sweep, write, edit, agent } = desk();
+    const began = fieldsOf(item(d.p, sweep));
+    agent(sweep, { title: "Sweep, slowly" });
+    const sent = await write(d.p, edit(d.p, { title: "Slow sweep" }), d.p, began);
+    expect(sent).toMatchObject({ ok: false, clash: ["title"] });
+  });
+  test("answers no check that came meanwhile (B133)", async () => {
+    const { d, sweep, write, edit } = desk();
+    const read = d.p;
+    d.deliver(sweep, 0);
+    const sent = await write(read, edit(read, { stage: "Done" }), d.p);
+    expect(sent.ok).toBe(false);
+    expect(item(d.p, sweep).stage).toBe("Review");
+  });
+});
+
+test("what only adds something goes on whatever changed", async () => {
+  const { d, sweep, write, agent } = desk();
+  const read = d.p;
+  agent(sweep, { title: "Sweep, slowly" });
+  expect((await write(read, { type: "comment", id: sweep, note: "Nice" })).ok).toBe(true);
+  agent(sweep, { title: "Sweep, very slowly" });
+  const create: WorkInput = { type: "create", fields: { kind: "Issue", title: "Knobs" } as never };
+  expect((await write(read, create)).ok).toBe(true);
+  expect((await write(read, { type: "snooze", date: "2027-01-02" })).ok).toBe(true);
+});
+
+test("who works on it, and why it waits, is only changed as the owner read it", async () => {
+  const { d, sweep, other, write, agent } = desk();
+  const read = d.p;
+  agent(other, { title: "Case and lid" });
+  expect((await write(read, { type: "hold", id: sweep, reason: "Parts" }, d.p)).ok).toBe(true);
+  const held = d.p;
+  d.act({ type: "unhold", id: sweep }, 0, "Scout");
+  d.act({ type: "hold", id: sweep, reason: "No power" }, 0, "Scout");
+  const sent = await write(held, { type: "unhold", id: sweep }, d.p);
+  expect(sent).toMatchObject({
+    ok: false,
+    text: "Scout changed this just now, so nothing was saved. Look at what's there now, then do it again if you still want to.",
+  });
+  expect(item(d.p, sweep).hold).toBe("No power");
+});
+
+describe("an answer", () => {
+  test("never goes to work that an agent changed since the owner read it", () => {
+    const { d, sweep, other, agent } = desk();
+    d.claim(sweep, -2);
+    d.act({ type: "review", id: sweep, note: "Ready", release: true }, -1, "Builder");
+    const read = d.p;
+    const close: WorkInput = { type: "close", id: sweep };
+    agent(other, { title: "Case and lid" });
+    expect(onNewest(read, d.p, close)).toEqual({ action: close });
+    d.act({ type: "comment", id: sweep, note: "Wait, one more thing" }, 0, "Builder");
+    expect(onNewest(read, d.p, close)).toEqual({ moved: true });
+  });
+  test("to an idea goes only for what the owner read of it", () => {
+    const { d } = desk();
+    const fields = { kind: "Issue" as const, title: "Glide" };
+    const idea = d.act({ type: "create", fields, suggest: true } as WorkInput, -5, "Scout");
+    const read = d.p;
+    const drop: WorkInput = { type: "triage", id: idea, outcome: "drop" };
+    expect(onNewest(read, d.p, drop)).toEqual({ action: drop });
+    d.act(
+      { type: "edit", id: idea, fields: { ...fieldsOf(item(d.p, idea)), title: "Glide and bend" } },
+      0,
+      "Scout",
+    );
+    expect(onNewest(read, d.p, drop)).toEqual({ moved: true });
+  });
+});
+
+test("a document takes what the owner changed in it, and asks for the same part", () => {
+  const { d } = desk();
+  const fields = { kind: "Decision" as const, title: "Filter", body: "741", source: 1 };
+  const id = d.act({ type: "document", fields }, -5);
+  const read = d.p;
+  const now = { ...fields, body: "TL072" };
+  d.act({ type: "document", id, fields: now }, 0, "Scout");
+  const mine = (more: object): WorkInput => ({
+    type: "document",
+    id,
+    fields: { ...fields, ...more },
+  });
+  expect(onNewest(read, d.p, mine({ title: "Which filter" }))).toEqual({
+    action: { type: "document", id, fields: { ...now, title: "Which filter" } },
+  });
+  expect(onNewest(read, d.p, mine({ body: "LM13700" }))).toEqual({ clash: ["body"] });
+  expect(onNewest(read, d.p, mine({ body: "TL072" }))).toMatchObject({ action: { fields: now } });
+});

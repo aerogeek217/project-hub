@@ -14,7 +14,7 @@ import type { InboxRequest, InboxResult } from "../../packages/contracts/inbox";
 import type { WorkInput } from "../../packages/contracts/work";
 import { type Check, spotChecks } from "../../packages/core/checks";
 import { type Choice, chosenOnly, leftOutWords } from "../../packages/core/choice";
-import { changesRequested, refusalText } from "../../packages/core/control";
+import { changesRequested } from "../../packages/core/control";
 import {
   after,
   type InboxInput,
@@ -32,12 +32,14 @@ import {
 import { nearIn, stopWords } from "../../packages/core/inboxPane";
 import { itemKeys } from "../../packages/core/keys";
 import { waitLine } from "../../packages/core/levelPage";
+import { stoppedBy } from "../../packages/core/newer";
 import { amount } from "../../packages/core/now";
 import { forCoordinator, quoted, type Request, requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
 import {
   answerMany,
+  decidedWords,
   type EntryAnswered,
   type EntryRow,
   type GroupRow,
@@ -55,7 +57,8 @@ import { localDay, workspace } from "../../packages/core/work";
 import { Slots } from "./AnswerForm";
 import { aboutOf, focusPlace, useAnswerDesk } from "./Answers";
 import { askedWords, useAsked } from "./AskFirst";
-import { load, submitWork } from "./catalog";
+import { NewLine, openedAsNew, type Stop, StopLine } from "./asRead";
+import { load } from "./catalog";
 import { forget, typedText, useKept } from "./DiscussionForm";
 import { InboxList } from "./InboxList";
 import {
@@ -75,10 +78,9 @@ import {
   VerifyOpen,
 } from "./InboxPanes";
 import { OwnerOpened } from "./Pulls";
-import { alone, CopyText, EndedPane, Section } from "./Requests";
+import { alone, CopyText, EndedPane, KeptNote, keptOf, Section } from "./Requests";
 import { useSendAny } from "./Requirements";
-import { messages } from "./refusals";
-import { Said } from "./Said";
+import { Named, Said } from "./Said";
 import { LeftOutLine } from "./TopBar";
 import {
   AfterLine,
@@ -96,6 +98,7 @@ import { age, ago } from "./time";
 import { useInSight } from "./useInSight";
 import { useNarrow } from "./useNarrow";
 import { useNow } from "./useNow";
+import { useWrite } from "./useWrite";
 import { WhatItIs, whatId } from "./WhatNext";
 import { WholeCheck } from "./WholeCheck";
 
@@ -151,7 +154,6 @@ const noted = {
   failed: "Hub couldn't save this note. It's still here, so try again.",
 } as const;
 /** It is read again before this is said, so there is nothing to reload. */
-const conflicted = "Somebody changed this project just now, so nothing was saved. Try again.";
 const unreached = "Hub didn't answer. Try again in a moment.";
 
 /** The check a row asks for. A spot check is one of one piece of work. */
@@ -550,26 +552,11 @@ export function InboxPage({
       setBusy(false);
     }
   };
+  const write = useWrite(projects, update);
   async function work(p: Project, action: WorkInput, done: string) {
-    try {
-      const result = await submitWork(p, action);
-      if (result.ok) {
-        update(result.project);
-        say(done);
-        return true;
-      }
-      if (result.reason === "conflict") {
-        refresh(await load());
-        say(conflicted);
-      } else
-        say(
-          ("id" in action && action.id && refusalText(p, action.id, result.reason)) ||
-            messages[result.reason],
-        );
-    } catch {
-      say(messages.storage);
-    }
-    return false;
+    const sent = await write(p, action);
+    say(sent.ok ? done : sent.text);
+    return sent.ok;
   }
   const settleCall = (one: string, request: Extract<InboxRequest, { id: string }>) =>
     act(async () => {
@@ -921,15 +908,49 @@ export function InboxPage({
   const about = row ?? (here ? aboutRecord(projects, here) : undefined);
   const project = projects.find((p) => p.id === about?.projectId);
   const ended = !!here && !found && !under.has(here) && !settled;
+  /** The row that ended and that the owner has asked about, so its pane says what became of it. */
+  const [lookedAt, lookAt] = useState<string>();
+  /**
+   * What the owner reads stays when an agent takes it back, sends another or settles it (B141):
+   * the line by the buttons says so, and they do nothing then. What the owner answered themselves
+   * needs no such line.
+   */
+  function stopped(): Stop | undefined {
+    if (!ended || !row || lookedAt === here) return undefined;
+    const record = recordOf(projects, here);
+    if (!record) return { text: goneWords(row) };
+    if (record.item) {
+      const said = decidedWords(record.project, record.item.id);
+      return said?.by
+        ? { text: <Named text={said.words} name={said.by} />, show: () => lookAt(here) }
+        : undefined;
+    }
+    const { project: p, request: r } = record;
+    if (!byAgents(r) || answered(row)) return undefined;
+    const whole = kept?.requirements.length ? kept : undefined;
+    const { text, next } = stoppedBy(p, r, whole, now);
+    const note = keptOf(answers, p, r, whole, next);
+    return {
+      text: <Said text={`${text}${note.kept && note.along ? " Your note is kept." : ""}`} />,
+      ...(next && {
+        show: () => {
+          openedAsNew(p.id, next);
+          answers.open(p.id, { request: next, label: "Show it" });
+        },
+      }),
+    };
+  }
+  const stop = stopped();
+  const over = ended && !stop;
   const showsPane = here && (row || ended) && (!narrow || up);
-  const key = `${here}:${pane?.turn ?? 0}:${ended}`;
+  const key = `${here}:${pane?.turn ?? 0}:${over}`;
   /** The same number as at the top of the list, since each entry of a group counts. */
   const among = line.filter((one) => one.part === part);
   const nth = among.findIndex((one) => one.id === here) + 1;
 
   function body(): ReactNode {
     if (!here) return null;
-    if (ended || !row) return <Gone {...{ here, row, projects, now }} check={kept} />;
+    if (over || !row) return <Gone {...{ here, row, projects, now }} check={kept} />;
     const { opens } = row;
     const ask = { asked: asked(row), now, openDiscussion };
     switch (opens.pane) {
@@ -995,6 +1016,7 @@ export function InboxPage({
         return (
           <ProposalOpen
             row={opens.row}
+            now={now}
             sends={sends(p)}
             edit={() =>
               openRequirement(
@@ -1100,7 +1122,8 @@ export function InboxPage({
     }
   }
   const stops = row && !ended ? stopWords(row) : undefined;
-  const is = row && !ended ? whatItIs(row.opens, pane?.check) : undefined;
+  const is = row && !over ? whatItIs(row.opens, pane?.check) : undefined;
+  const ofRequest = here && !over ? recordOf(projects, here) : undefined;
   const empty = (
     <Empty
       outside={outside}
@@ -1132,6 +1155,7 @@ export function InboxPage({
                 key={key}
                 nav={here}
                 stops={stops}
+                stop={stop}
                 drawn={() => {
                   drawn.current = key;
                   setTurn((n) => n + 1);
@@ -1154,7 +1178,23 @@ export function InboxPage({
                 }
               >
                 {is && <WhatItIs is={is} id={whatId} />}
+                {ofRequest?.request && (
+                  <NewLine project={ofRequest.project} id={ofRequest.request.id} now={now} />
+                )}
                 {body()}
+                {stop && ofRequest?.request && (
+                  <>
+                    <KeptNote
+                      project={ofRequest.project}
+                      request={ofRequest.request}
+                      check={kept}
+                    />
+                    <YourNote
+                      title="What you wanted to ask"
+                      text={typedText(`ask:${ofRequest.request.id}`)}
+                    />
+                  </>
+                )}
               </Pane>
             </OwnerOpened.Provider>
           ) : (
@@ -1237,12 +1277,15 @@ function Pane({
   nav,
   head,
   stops,
+  stop,
   drawn,
   children,
 }: {
   nav: string;
   head: ReactNode;
   stops: { text: string; wait: boolean } | undefined;
+  /** Why its buttons do nothing any more. */
+  stop: Stop | undefined;
   /** Its content is there, so its title can take the focus. */
   drawn: () => void;
   children: ReactNode;
@@ -1271,7 +1314,7 @@ function Pane({
     if (slots) drawn();
   }, [slots]);
   return (
-    <aside className="inbox-detail" aria-label="Details" data-nav={nav}>
+    <aside className="inbox-detail" aria-label="Details" data-nav={nav} data-stops>
       <div className="ip-scroll" ref={scroll}>
         <div className="ip-body">
           {head}
@@ -1284,6 +1327,7 @@ function Pane({
       </div>
       <div className="ip-foot">
         <div>
+          <StopLine stop={stop} />
           <div className="ip-bar" ref={setBar} />
           {stops?.text && (
             <p className="ip-stops" data-tone={stops.wait ? "wait" : undefined}>
@@ -1391,6 +1435,15 @@ function aboutRecord(projects: readonly Project[], here: string): About | undefi
   const key = itemKeys(project).get(itemId);
   return { projectId: project.id, project: project.title, itemId, ...(key ? { key } : {}) };
 }
+/** Whether an agent ended it, and not the owner in this window or another. */
+const byAgents = ({ resolution }: Request) => !!resolution?.by.agent || !resolution;
+/** What became of something with no record of its own. */
+const goneWords = (row: InboxRow | undefined) =>
+  row?.opens.pane === "approve"
+    ? "This request isn't waiting any more. Its time ran out, or you answered it somewhere else."
+    : row?.opens.pane === "session"
+      ? "The session continues, so it isn't waiting for you any more."
+      : "This isn't waiting for you any more.";
 /** What became of the row that was open, rather than another in its place. */
 function Gone({
   here,
@@ -1443,13 +1496,7 @@ function Gone({
   return (
     <>
       <h2 tabIndex={-1}>{row ? <Said text={row.title} /> : "This isn't here any more"}</h2>
-      <p>
-        {row?.opens.pane === "approve"
-          ? "This request isn't waiting any more. Its time ran out, or you answered it somewhere else."
-          : row?.opens.pane === "session"
-            ? "The session continues, so it isn't waiting for you any more."
-            : "This isn't waiting for you any more."}
-      </p>
+      <p>{goneWords(row)}</p>
       <YourNote text={note || typedText(replyTo(here.split(":").slice(2).join(":")))} />
     </>
   );

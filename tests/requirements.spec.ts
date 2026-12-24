@@ -602,7 +602,7 @@ test("a change that changes nothing any more can only be let go (B62)", async ({
   // The owner's check would end with a new text, so they can say it is only the wording.
   await expect(change.getByRole("checkbox")).not.toBeChecked();
   await meanwhile(page, () => d.rewrite(sweep, { title: "Sweep with no clicks" }));
-  await press(change, "Show it as it is now");
+  await press(change, "Show it");
   await expect(change).toContainText("SY-R2 already says this.");
   await expect(button(change, "Accept change")).toHaveCount(0);
   await press(change, "Keep as it is");
@@ -676,7 +676,7 @@ test("an accept is refused when the text moved, and shows the new text (B62)", a
   d.rewrite(tune, { title: "Stay in tune for two hours" });
   await press(change, "Accept change");
   await expect(change.getByRole("alert")).toContainText("SY-R1 has changed since you read it.");
-  await press(change, "Show it as it is now");
+  await press(change, "Show it");
   await expect(change.locator(".req-change")).toHaveText([
     /you changed this since.*Stay in tune for two hours.*Stay in tune all evening/s,
   ]);

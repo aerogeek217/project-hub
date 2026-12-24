@@ -784,8 +784,9 @@ test("a spot check is failed with a bug, and none is lost when an agent is faste
   await meanwhile(page, () => d.reopen(filter.id, "Third"));
   await expect(title(page)).toHaveText(/Tune the filter$/);
   await expect(pane(page)).toContainText("Third reopened SY-2.");
-  await expect(pane(page)).toContainText("It clicks");
-  await expect(title(page)).toBeFocused();
+  await expect(wrong).toHaveValue("It clicks");
+  await expect(wrong).toBeFocused();
+  await expect(button(pane(page), "Send back")).toBeDisabled();
   await expect(rows(page)).toHaveCount(0);
   // Closed again it is picked for certain, and has their words.
   await meanwhile(page, () => {
@@ -793,7 +794,7 @@ test("a spot check is failed with a bug, and none is lost when an agent is faste
     d.act({ type: "close", id: filter.id, note: "No clicks" }, 4, "Coordinator");
   });
   await expect(pane(page)).toContainText("Coordinator closed SY-2 again. Your note is kept.");
-  await button(pane(page), "Open the new check").click();
+  await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText("Coordinator's noteNo clicks");
   await expect(wrong).toHaveValue("It clicks");
 });
@@ -1232,15 +1233,18 @@ test("a go-ahead never counts for work that was changed after the plan was sent 
   await note(page).fill("Keep the 741.");
   // Changed while they write: what they had stays, and says why there is nothing to answer.
   await meanwhile(page, () => d.reword(trim, "Trim the oscillator and the filter"));
-  await expect(title(page)).toHaveText(brief);
-  await expect(title(page)).toBeFocused();
+  await expect(title(page)).toHaveText("Trim the oscillator");
+  await expect(note(page)).toBeFocused();
   await expect(pane(page)).toContainText(
     "Coordinator changed SY-1 after this plan was sent, so it no longer counts.",
   );
-  await expect(pane(page)).toContainText("Keep the 741.");
-  await expect(button(pane(page), "Approve the plan")).toHaveCount(0);
+  await expect(note(page)).toHaveValue("Keep the 741.");
+  await expect(button(pane(page), "Send back")).toBeDisabled();
   await meanwhile(page, () => d.plan(trim, "Trim both by hand.", how, 2));
-  await button(pane(page), "Open the new plan").click();
+  await expect(pane(page)).toContainText("Builder sent a newer plan. Your note is kept.");
+  await expect(pane(page)).not.toContainText("Trim both by hand.");
+  await button(pane(page), "Show it").click();
+  await expect(pane(page)).toContainText("New from Builder, just now");
   await expect(pane(page)).toContainText("Trim both by hand.");
   await expect(pane(page)).toContainText(
     "Coordinator changed SY-1 after the last plan, so here's a new one.",
@@ -1298,13 +1302,17 @@ test("what the owner reads can't be swapped, though they touched nothing (B63)",
     d.reword(trim, "Trim the oscillator.", 1, "Builder");
     d.plan(trim, brief, `${how}\n3. Replace the power board as well.`, 1);
   });
-  await expect(pane(page)).toContainText(
-    "Builder changed SY-1 after this plan was sent, so it no longer counts.",
-  );
-  await expect(button(pane(page), "Approve the plan")).toHaveCount(0);
-  await button(pane(page), "Open the new plan").click();
+  await expect(pane(page)).toContainText("Builder sent a newer plan. Show it");
+  await expect(title(page)).toHaveText("Trim the oscillator");
+  await expect(plan(page)).not.toContainText("Replace the power board");
+  // The button is where it was, and answers nothing.
+  await expect(button(pane(page), "Approve the plan")).toBeDisabled();
+  await button(pane(page), "Approve the plan").click({ force: true });
+  await expect(bar(page)).toHaveCount(0);
+  await button(pane(page), "Show it").click();
   await expect(plan(page)).toContainText("Replace the power board");
-  await expect(button(pane(page), "Approve the plan")).toBeVisible();
+  await expect(pane(page)).toContainText("New from Builder, just now");
+  await expect(button(pane(page), "Approve the plan")).toBeEnabled();
 });
 
 test("a check that is sent again doesn't replace the one that shows (B63)", async ({ page }) => {
@@ -1316,11 +1324,15 @@ test("a check that is sent again doesn't replace the one that shows (B63)", asyn
   // Builder takes it up again and sends something else.
   const changed = "It has another power board.";
   await meanwhile(page, () => d.send(trim, "Builder", 2, { ...sent, changed }));
+  await expect(pane(page)).toContainText("Builder sent a newer version. Show it");
   await expect(pane(page)).not.toContainText("another power board");
-  await expect(button(pane(page), "Approve")).toHaveCount(0);
-  await button(pane(page), "Open the new check").click();
+  await expect(button(pane(page), "Approve")).toBeDisabled();
+  await button(pane(page), "Approve").click({ force: true });
+  await expect(bar(page)).toHaveCount(0);
+  await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText("another power board");
-  await expect(button(pane(page), "Approve")).toBeVisible();
+  await expect(pane(page)).toContainText("New from Builder, just now");
+  await expect(button(pane(page), "Approve")).toBeEnabled();
 });
 
 for (const width of [1280, 360])
@@ -1691,7 +1703,7 @@ test("the owner takes it themselves (B63)", async ({ page }) => {
     d.act({ ...hand, note } as Parameters<typeof d.act>[0], 2, "Coordinator");
   });
   await expect(pane(page)).toContainText("Coordinator looked at this and left it to you.");
-  await button(pane(page), "Open the new check").click();
+  await button(pane(page), "Show it").click();
   await expect(accept(page)).toHaveCount(0);
   await expect(pane(page)).toContainText("Coordinator looked at this and left it to you.");
   await expect(pane(page)).toContainText("Coordinator's noteI can't tell which side is up.");

@@ -32,6 +32,7 @@ import { waitsForCheck } from "../../packages/core/issuesBoard";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { heldLine, itemLine } from "../../packages/core/levelPage";
 import { planOn } from "../../packages/core/levels";
+import { agentWrote } from "../../packages/core/newer";
 import { startLine } from "../../packages/core/planPage";
 import { stageFields } from "../../packages/core/preferences";
 import { agentMark, servedBy, stageText } from "../../packages/core/project";
@@ -61,6 +62,7 @@ import {
   workspace,
 } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
+import { StopLine, useSeen } from "./asRead";
 import { copyText } from "./copy";
 import { forget, useKept, useKeptForm } from "./DiscussionForm";
 import { checksFold, Fold } from "./Fold";
@@ -89,7 +91,13 @@ type Props = {
   select: (id: string) => void;
 };
 /** That it waits for the owner, and the way to where they answer it. */
-export type Asks = { says: string; go: string; open: () => void };
+export type Asks = {
+  /** Which of all it can wait for, to tell a new one. */
+  id: string;
+  says: string;
+  go: string;
+  open: () => void;
+};
 const isYou = (who: { kind: string; name: string } | null | undefined) =>
   !!who && workerName(who) === "you";
 /** "Builder is working on this", or that the owner is. */
@@ -775,6 +783,8 @@ function Activity({ project, item, now, send }: Props) {
   /** An open check is settled with the requests. Here nothing has a verdict yet (B60, B63). */
   const finished = item.stage === "Review" && !openCheck(project, item);
   const pulls = useOpenPulls(project, finished ? [id] : []);
+  // It has no request to go by, so whatever an agent did since is something to read first.
+  const seen = useSeen(undefined, project, id, String(agentWrote(project, id)));
   async function record(type: "comment" | "progress" | "review" | "return") {
     // A review says what it delivers, so retests can be tied to it (B74).
     const delivered = type === "review" && candidate.trim() ? { candidate: candidate.trim() } : {};
@@ -832,12 +842,25 @@ function Activity({ project, item, now, send }: Props) {
         {live && button("Report progress", () => void record("progress"))}
         {live && button("Ready to check", () => void record("review"))}
         {finished && (
-          <>
+          <span className="finished" data-stops>
             {button("Send back", () => void record("return"))}
-            <button type="button" aria-describedby={`next-${id}`} onClick={() => void accept()}>
+            <button
+              type="button"
+              data-answer
+              aria-describedby={`next-${id}`}
+              onClick={() => void accept()}
+            >
               Approve
             </button>
-          </>
+            <StopLine
+              stop={
+                seen.changed && {
+                  text: <Named text={seen.changed.text} name={seen.changed.by} />,
+                  show: seen.see,
+                }
+              }
+            />
+          </span>
         )}
       </div>
       <label>

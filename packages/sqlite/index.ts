@@ -24,6 +24,7 @@ import { ideaWrong, spotEvery } from "../core/levels";
 import { applyLocation, locationKeys, updateList } from "../core/locations";
 import { isMove, preparePlan, putIn, replayPlan } from "../core/planning";
 import { checkFields, checkItem, configure } from "../core/preferences";
+import { Talks } from "../core/talks";
 import type { There } from "../core/trail";
 import { applyWork, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
@@ -614,6 +615,7 @@ export async function openCatalog(
     // It moves with the writes of others only, such as another program that has the file open.
     const elsewhere = db.prepare("PRAGMA data_version");
     let others = elsewhere.get()?.data_version;
+    const talks = new Talks(() => elsewhere.get()?.data_version);
     /**
      * What was read of the projects that were used last. An entry never changes once it is saved, so
      * a write to a project with a long history reads and checks only what is new in it (B141).
@@ -883,6 +885,10 @@ export async function openCatalog(
             .all(projectId, only),
         );
       },
+      /** When something last changed in the discussions of each project, for who shows them (B141). */
+      talks: () => talks.all(),
+      /** Moves with anything that changed in those of these projects, also who read what. */
+      talked: (projects: Iterable<string>) => talks.of(projects),
       /** The projects that have discussions (PH-15). */
       discussedProjects: () =>
         db
@@ -992,6 +998,8 @@ export async function openCatalog(
           if (next)
             // The same ID and command, so no other work write can take the ID.
             persist(db, next, cmd.requestId, payload, current.revision);
+          talks.changed(home);
+          if (cmd.action.type === "share") talks.changed(cmd.action.guest.project);
           return written;
         });
       },
@@ -1028,6 +1036,7 @@ export async function openCatalog(
           const at = new Date().toISOString();
           for (const { entry, discussion, revision } of fresh)
             add.run(projectId, entry, reader, discussion, revision, at);
+          talks.read(projectId);
         });
       },
       /** What a reader follows and mutes in a project (PH-15). */
@@ -1076,6 +1085,7 @@ export async function openCatalog(
             db.prepare(
               "DELETE FROM discussion_watch WHERE projectId=? AND discussionId=? AND reader=?",
             ).run(projectId, discussion, reader);
+          talks.changed(projectId);
         });
       },
       /** Who has dealt with which events of a project's feed, in the order of the events (PH-7). */
@@ -1205,6 +1215,7 @@ export async function openCatalog(
             client,
             at,
           );
+          talks.changed(projectId);
           return { id, event, agent, at };
         });
       },

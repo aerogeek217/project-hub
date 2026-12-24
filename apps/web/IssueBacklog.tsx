@@ -78,14 +78,14 @@ function Changes({
   return (
     <>
       {work.alert}
-      <Groomed project={project} latest={latest} work={work} />
+      <Groomed project={project} work={work} />
       {(scopeRequired(project) || !several) && (
         <label className="issue-files" title="Agents have to say it before they start.">
           <input
             type="checkbox"
             checked={asked}
             disabled={work.busy}
-            onChange={(e) => void work.act({ type: "scope", required: e.target.checked })}
+            onChange={() => void work.act(() => ({ type: "scope", required: !asked }))}
           />
           Ask which files an issue changes
         </label>

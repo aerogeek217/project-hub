@@ -34,6 +34,7 @@ import { holdWords } from "../../packages/core/focus";
 import { type SessionRow, wantsWords } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { heldLine, waitWords } from "../../packages/core/levelPage";
+import { agentWrote, changedBy } from "../../packages/core/newer";
 import { planChanges } from "../../packages/core/planChanges";
 import { planPane } from "../../packages/core/planPage";
 import { servedBy } from "../../packages/core/project";
@@ -74,6 +75,7 @@ import { workspace } from "../../packages/core/work";
 import { AnswerForm, InBar, More } from "./AnswerForm";
 import { useAnswerDesk } from "./Answers";
 import { type Asked, AskFirst, askedWords, canAsk } from "./AskFirst";
+import { NewMark, StopLine, useAsRead } from "./asRead";
 import { AlsoShown, CheckShown, Lead } from "./CheckShown";
 import { discuss } from "./catalog";
 import { refusals, text, useKept, WriteForm } from "./DiscussionForm";
@@ -102,7 +104,7 @@ import {
   WaitAnswer,
 } from "./Requests";
 import { Differences, tellFailed } from "./Requirements";
-import { Said } from "./Said";
+import { Named, Said } from "./Said";
 import { SentBack } from "./SentBack";
 import { Config } from "./Settings";
 import { agoFrom } from "./time";
@@ -371,9 +373,12 @@ export function PlanOpen({
   const { field, opener } = useOpened(refusing);
   const { asking, close, button } = useAsking(r);
   const [marked, mark] = useKept("inbox:marks", true);
-  const plan = planPane(project, r, review);
+  const live = { plan: planPane(project, r, review), changes: planChanges(project, r) };
+  // The plan itself never changes, but what is approved with it can (B141).
+  const covers = [live.plan?.also, ...(live.changes?.around ?? [])];
+  const asRead = useAsRead(live, JSON.stringify(covers));
+  const { plan, changes } = asRead.value;
   if (!plan) return null;
-  const changes = planChanges(project, r);
   const show = marked && !!changes?.changes;
   const note = cleaned(draft.why ?? "");
   const said = !drawsNothing(note);
@@ -400,6 +405,15 @@ export function PlanOpen({
         </p>
       )}
       <AskedLine {...ask} />
+      <InBar>
+        <StopLine
+          stop={
+            asRead.newer
+              ? { text: "What you approve with this plan has changed.", show: asRead.show }
+              : undefined
+          }
+        />
+      </InBar>
       {(plan.also || !!changes?.around.length) && (
         <ul className="ip-lines" aria-label="What else you approve with this">
           {changes?.around.map((words) => (
@@ -759,11 +773,13 @@ function useIsHere() {
 /** A new requirement or a change to one, read whole: its wording, now and proposed, and why. */
 export function ProposalOpen({
   row,
+  now,
   sends,
   edit,
   done,
 }: {
   row: ProposalRow;
+  now: number;
   sends: Sends;
   /** To its form, in the project's Details. */
   edit: () => void;
@@ -772,12 +788,12 @@ export function ProposalOpen({
 }) {
   const id = useId();
   const { project } = row;
-  // What the owner reads stays. One that an agent changes meanwhile shows once they ask for it.
-  const [view, show] = useState(row.view);
+  const asRead = useAsRead(
+    row.view,
+    JSON.stringify([row.view.record.revision, row.view.proposal?.revision]),
+  );
+  const view = asRead.value;
   const { record, proposal } = view;
-  const moved =
-    row.view.record.revision !== record.revision ||
-    row.view.proposal?.revision !== proposal?.revision;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const answers = useAnswerDesk();
@@ -821,21 +837,7 @@ export function ProposalOpen({
       <Title>
         <Name text={record.title} />
       </Title>
-      {moved && (
-        <p className="ip-alert">
-          This has changed since you opened it.{" "}
-          <button
-            type="button"
-            className="text-link"
-            onClick={() => {
-              show(row.view);
-              setError("");
-            }}
-          >
-            Show it as it is now
-          </button>
-        </p>
-      )}
+      {asRead.again && <NewMark by={proposal.by} at={proposal.at} now={now} />}
       <Lead text={proposal.why} />
       {isNew ? (
         <section className="ip-wording" aria-labelledby={`${id}-wording`}>
@@ -880,6 +882,24 @@ export function ProposalOpen({
         </p>
       </More>
       <InBar>
+        <StopLine
+          stop={
+            asRead.newer
+              ? {
+                  text: (
+                    <Named
+                      text={`${row.view.proposal?.by ?? "An agent"} sent a newer version.`}
+                      name={row.view.proposal?.by}
+                    />
+                  ),
+                  show: () => {
+                    asRead.show();
+                    setError("");
+                  },
+                }
+              : undefined
+          }
+        />
         <div className="req-form">
           {error && <p role="alert">{error}</p>}
           <NextStep
@@ -1379,7 +1399,7 @@ export function NoteOpen({
 
 /** Work in review from before there were requests. */
 export function ReviewOpen({
-  row: r,
+  row,
   busy,
   close,
   back,
@@ -1390,7 +1410,12 @@ export function ReviewOpen({
   back: (why: string) => void;
 }) {
   const id = useId();
+  // It has no request to go by, so what an agent wrote or changed since says that there is more.
+  const wrote = agentWrote(row.project, row.item?.id);
+  const asRead = useAsRead(row, JSON.stringify([row.line, row.title, wrote]));
+  const r = asRead.value;
   const { item } = r;
+  const changed = changedBy(row.project, row.item?.id, r.project.revision);
   const pulls = useOpenPulls(r.project, item ? [item.id] : []);
   const [refusing, setRefusing] = useKept(`denying:${r.id}`, false);
   const { opener } = useOpened(refusing);
@@ -1401,6 +1426,13 @@ export function ReviewOpen({
       </Title>
       {r.line && <Lead text={r.line} />}
       <InBar>
+        <StopLine
+          stop={
+            asRead.newer
+              ? { text: <Named text={changed.text} name={changed.by} />, show: asRead.show }
+              : undefined
+          }
+        />
         {refusing ? (
           <Refuse
             id={r.id}

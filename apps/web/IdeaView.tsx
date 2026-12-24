@@ -25,6 +25,7 @@ import {
 } from "../../packages/core/triagePage";
 import { entryNext, entryStarts, otherAnswer } from "../../packages/core/whatNext";
 import { useAnswerDesk } from "./Answers";
+import { StopLine, useSeen } from "./asRead";
 import { useBecomingDesk } from "./Becoming";
 import { firstClick } from "./press";
 import { OwnText, PlainText } from "./Requests";
@@ -47,7 +48,11 @@ type Props = {
  * says of it, and what the owner can do with it.
  */
 export function IdeaView(props: Props) {
-  const { project, item, row, now, send } = props;
+  const { now, send } = props;
+  const latest = props.project;
+  const answered = readOfEntry(latest, props.item.id, true);
+  const seen = useSeen(props, latest, props.item.id, answered);
+  const { project, item, row } = seen.value;
   const id = useId();
   const answers = useAnswerDesk();
   const { become } = useBecomingDesk();
@@ -69,6 +74,10 @@ export function IdeaView(props: Props) {
   const own = idea && from.mine && !decided?.by && decided?.outcome === "park" && !decided.note;
   const said = own ? undefined : decided;
   const back = !row && canGoBack(project, item, new Date(now));
+  function look() {
+    seen.see();
+    box.current?.focus();
+  }
   const triage = (call: TriageCall) =>
     firstClick(() => void send({ type: "triage", id: item.id, ...call }));
   async function go(to: Becomes) {
@@ -107,7 +116,13 @@ export function IdeaView(props: Props) {
   /** The answer that is suggested stands above, so it isn't there again. */
   const less = call?.under ? undefined : call?.outcome;
   return (
-    <section className="idea-view" ref={box} aria-label="What would you like to do with this?">
+    <section
+      className="idea-view"
+      ref={box}
+      tabIndex={-1}
+      aria-label="What would you like to do with this?"
+      data-stops
+    >
       <p className="dim">
         <Named
           text={`${had}${since ? `${row ? " " : ", "}${agoFrom(Date.parse(since), now)}` : ""}.`}
@@ -140,6 +155,7 @@ export function IdeaView(props: Props) {
                   key={readOfEntry(project, item.id, true)}
                   type="button"
                   className="primary"
+                  data-gives
                   aria-describedby={`${id}-by ${id}`}
                   onClick={follow(call)}
                 >
@@ -157,21 +173,34 @@ export function IdeaView(props: Props) {
         </div>
       )}
       <h3>What would you like to do with this?</h3>
+      <StopLine
+        stop={
+          seen.changed && {
+            text: <Named text={seen.changed.text} name={seen.changed.by} />,
+            show: look,
+          }
+        }
+      />
       {lines.map((line) => (
         <p className="hint" key={line}>
           <Said text={line} />
         </p>
       ))}
       {idea ? (
-        <IdeaChoices {...props} go={go} less={less}>
+        <IdeaChoices {...seen.value} go={go} less={less}>
           {back && (
-            <button type="button" className="text-link" onClick={triage({ outcome: "back" })}>
+            <button
+              type="button"
+              className="text-link"
+              data-gives
+              onClick={triage({ outcome: "back" })}
+            >
               {backWords(project, item)}
             </button>
           )}
         </IdeaChoices>
       ) : (
-        <ReportChoices {...props} triage={triage} less={less} next={!call} />
+        <ReportChoices {...seen.value} triage={triage} less={less} next={!call} />
       )}
       <div className="idea-more">
         <button
@@ -244,6 +273,7 @@ function IdeaChoices({
                   key={id}
                   type="button"
                   className="soft"
+                  data-gives
                   aria-label={`An epic under ${display(lanes, id)}`}
                   onClick={firstClick(() => void go({ to: "epic", lane: id }))}
                 >
@@ -288,6 +318,7 @@ function IdeaChoices({
           <button
             type="button"
             className="text-link"
+            data-gives
             onClick={firstClick(() => void go({ to: "idea" }))}
           >
             Keep it as an idea
@@ -298,6 +329,7 @@ function IdeaChoices({
           <button
             type="button"
             className="text-link"
+            data-gives
             onClick={firstClick(() => void go({ to: "drop" }))}
           >
             Drop it

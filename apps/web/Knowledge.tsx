@@ -1,16 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { LaunchEvent } from "../../packages/contracts/launches";
-import { type DocumentEntry, type Item, topics } from "../../packages/contracts/work";
+import {
+  type DocumentEntry,
+  type Item,
+  topics,
+  type WorkInput,
+} from "../../packages/contracts/work";
 import { namesIn, whoDid, workSaid } from "../../packages/core/activity";
 import { moment } from "../../packages/core/dates";
+import type { DocField, DocFields } from "../../packages/core/onNewest";
 import { quoted } from "../../packages/core/requests";
 import { madeFrom } from "../../packages/core/requirementPage";
 import { requirementKey } from "../../packages/core/requirements";
 import { workspace } from "../../packages/core/work";
 import { Markdown } from "./Markdown";
 import { Named } from "./Said";
-import type { Send } from "./WorkForm";
 
 type Entry = Project["history"][number];
 /** What a named launch left in the history: a check that files were there. Hub has none now (ADR 0067). */
@@ -64,27 +69,31 @@ function Source({ entry, items }: { entry?: Entry; items: ReadonlyMap<string, It
     </details>
   );
 }
+const docFieldNames: Record<DocField, string> = {
+  title: "Title",
+  kind: "Type",
+  body: "Text",
+  source: "The change it's about",
+};
 export function Knowledge({
   project,
   drawn,
   send,
   selected: initial,
   requirement,
-  reloads = 0,
-  seen,
 }: {
   project: Project;
   /** The project by which each document was put in its place in the list. */
   drawn: Project;
-  send: Send;
+  /** Whether it was saved, or which parts say something else by now. */
+  send: (
+    action: WorkInput,
+    opened: DocFields | undefined,
+  ) => Promise<boolean | { names: DocField[]; project: Project }>;
   /** A note to show first, as the palette opens one (B66). */
   selected?: string;
   /** Opens the form for a requirement from this note, or one that was made from it (B62). */
   requirement?: (note: string, made?: string) => void;
-  /** How often the owner has read the project again after a refusal. */
-  reloads?: number;
-  /** They look at what was changed meanwhile, so what was refused before no longer matters. */
-  seen?: () => void;
 }) {
   const { items, documents } = workspace(project);
   const placed = [...workspace(drawn).documents.keys()].reverse();
@@ -92,24 +101,26 @@ export function Knowledge({
   const [selected, select] = useState<string | undefined>(initial);
   /** The one on top as the page opened: one an agent adds meanwhile doesn't take its place. */
   const [first, setFirst] = useState(() => placed[0]);
-  // An edit keeps the document and the project's revision as they were when it opened:
-  // an answer saved meanwhile adds a document of its own, on top of the list (B60).
-  const [mode, setMode] = useState<
-    "create" | { doc: DocumentEntry; opened: number; seen?: number | undefined }
-  >();
+  // An edit keeps the document as it was when it opened: only what the owner changed since is
+  // written, on what it says then (B60, B141).
+  const [mode, setMode] = useState<"create" | { doc: DocumentEntry }>();
+  /** The same part says something else by now, so the owner decides. */
+  const [clash, setClash] = useState<{ names: DocField[]; project: Project }>();
+  const question = useRef<HTMLDivElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (clash) question.current?.focus();
+  }, [clash]);
   const editing = mode === "create" ? undefined : mode;
   const before = editing?.doc;
   /** The document as somebody else saved it while the owner writes in it (B141). */
   const newer = before && workspace(project).documents.get(before.id);
   const changed = before && newer && newer.revision > before.revision ? newer : undefined;
-  /** The owner sees what is there now, so their text can replace it. */
-  const see = () =>
-    editing && setMode({ ...editing, opened: project.revision, seen: changed?.revision });
-  const had = useRef(reloads);
-  useEffect(() => {
-    if (had.current !== reloads) see();
-    had.current = reloads;
-  });
+  const now = before && clash ? workspace(clash.project).documents.get(before.id) : undefined;
+  const leave = () => {
+    setMode(undefined);
+    setClash(undefined);
+  };
   const words = query.trim().toLowerCase().split(/\s+/);
   const docs = placed
     .flatMap((id) => documents.get(id) ?? [])
@@ -123,10 +134,30 @@ export function Knowledge({
   const history = project.history.slice().reverse();
   const saved = history.find((e) => e.revision === changed?.revision);
   const by = saved ? whoDid(saved) : "Somebody";
+  const docSays = (name: DocField, says: DocumentEntry) => {
+    const about = name === "source" && history.find((e) => e.revision === says.source);
+    return about ? entryLine(about, items) : String(says[name]);
+  };
+  function takeTheirs() {
+    for (const name of clash?.names ?? []) {
+      const field = form.current?.elements.namedItem(name);
+      if (field && "value" in field && now) field.value = String(now[name]);
+    }
+    if (before && now)
+      setMode({
+        doc: {
+          ...before,
+          ...Object.fromEntries((clash?.names ?? []).map((name) => [name, now[name]])),
+        },
+      });
+    setClash(undefined);
+    form.current?.querySelector<HTMLElement>("button[type=submit]")?.focus();
+  }
   if (mode)
     return (
       <form
         className="work-form"
+        ref={form}
         onSubmit={async (e) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
@@ -137,8 +168,15 @@ export function Knowledge({
             body: String(data.get("body")),
             source: Number(data.get("source")),
           };
-          if (await send({ type: "document", id: before?.id, fields }, editing?.opened)) {
-            setMode(undefined);
+          const opened = before && {
+            ...before,
+            // They have seen what these say now, and want theirs.
+            ...Object.fromEntries((clash?.names ?? []).map((name) => [name, now?.[name]])),
+          };
+          const sent = await send({ type: "document", id: before?.id, fields }, opened);
+          if (typeof sent === "object") return setClash(sent);
+          if (sent) {
+            leave();
             setQuery("");
             select(before?.id);
             setFirst(undefined);
@@ -146,34 +184,6 @@ export function Knowledge({
         }}
       >
         <h2>{before ? "Edit document" : "New document"}</h2>
-        <div role="status" className="document-news">
-          {changed && editing?.seen !== changed.revision && (
-            <p>
-              <Named text={`${by} changed this while you were writing.`} name={by} />{" "}
-              <button
-                type="button"
-                className="text-link"
-                onClick={() => {
-                  see();
-                  seen?.();
-                }}
-              >
-                Show the change
-              </button>
-            </p>
-          )}
-          {changed && editing?.seen === changed.revision && (
-            <>
-              <p>This is what it says now. When you save, your text takes its place.</p>
-              <div className="md">
-                <blockquote>
-                  <b>{changed.title}</b>
-                  <Markdown text={changed.body} />
-                </blockquote>
-              </div>
-            </>
-          )}
-        </div>
         <label>
           Title
           <input name="title" required maxLength={160} defaultValue={before?.title} />
@@ -200,14 +210,51 @@ export function Knowledge({
             ))}
           </select>
         </label>
+        {clash && now && (
+          <div role="alert" className="editor-clash" tabIndex={-1} ref={question}>
+            <p>
+              {clash.names.length === 1 ? "This has" : "These have"} changed while you were editing,
+              so nothing is saved yet. What you typed is still here.
+            </p>
+            <dl>
+              {clash.names.map((name) => (
+                <div key={name}>
+                  <dt>{docFieldNames[name]}</dt>
+                  <dd>
+                    Now: <bdi>{docSays(name, now)}</bdi>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <button type="button" className="soft" onClick={takeTheirs}>
+              Take what's there now
+            </button>
+          </div>
+        )}
         <footer>
-          <button type="button" onClick={() => setMode(undefined)}>
+          <button type="button" onClick={leave}>
             Cancel
           </button>
           <button type="submit" className="primary">
-            Save
+            {clash ? "Save mine" : "Save"}
           </button>
         </footer>
+        {/* Below what they type in, so that nothing of it moves. */}
+        <div role="status" className="document-news">
+          {changed && !clash && (
+            <>
+              <p>
+                <Named text={`${by} changed this while you were writing. Now it says:`} name={by} />
+              </p>
+              <div className="md">
+                <blockquote>
+                  <b>{changed.title}</b>
+                  <Markdown text={changed.body} />
+                </blockquote>
+              </div>
+            </>
+          )}
+        </div>
       </form>
     );
   return (
@@ -249,12 +296,7 @@ export function Knowledge({
               <button
                 type="button"
                 className="soft"
-                onClick={() =>
-                  setMode({
-                    doc: workspace(project).documents.get(doc.id) ?? doc,
-                    opened: project.revision,
-                  })
-                }
+                onClick={() => setMode({ doc: workspace(project).documents.get(doc.id) ?? doc })}
               >
                 Edit
               </button>

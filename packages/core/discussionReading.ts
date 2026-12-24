@@ -57,6 +57,8 @@ export interface DiscussionShelf {
   alertAcknowledgements?(projectId: string): Kept[];
   /** Who has dealt with what in one discussion, from any project (PH-14). */
   dealtIn?(discussion: string): (Kept & { projectId: string })[];
+  /** Moves with anything that changed in the discussions of these projects (B141). */
+  talked?(projects: Iterable<string>): string;
 }
 
 /** The discussions a seat can read, or `only` one of them. The owner's name is null. */

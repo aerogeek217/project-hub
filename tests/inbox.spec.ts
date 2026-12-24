@@ -884,8 +884,9 @@ test("what the owner was writing is there to copy when what it was for ends (W22
   gone = true;
   hub.changed();
   await expect(row(page, "The case colour")).toHaveCount(0, soon);
-  await expect(pane(page)).toContainText("Your note");
-  await expect(pane(page)).toContainText("Dark green, but matt.");
+  await expect(pane(page)).toContainText("This isn't waiting for you any more.");
+  await expect(pane(page).getByRole("textbox")).toHaveValue("Dark green, but matt.");
+  await expect(pane(page).getByRole("button", { name: "Reply" })).toBeDisabled();
 });
 
 test("the keys go on to the next one from Undo, and typing keeps the focus (W22)", async ({

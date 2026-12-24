@@ -344,10 +344,14 @@ export function nextEntry(
     if (sharedWith(d).length) throw new DiscussionError("audience");
   switch (a.type) {
     case "reply": {
-      const { audience: _, ...said } = a;
+      const { audience: _, seen, ...said } = a;
       if (a.to && !d.messages.some((m) => m.id === a.to)) throw new DiscussionError("invalid");
       if (a.answer && !asks) throw new DiscussionError("invalid");
       if (whole.messages.length >= discussionLimits.messages) throw new DiscussionError("full");
+      // The owner answers what was on their screen, and says what that was (B141).
+      if (by.kind === "Owner" && a.answer && !seen) throw new DiscussionError("invalid");
+      const news = by.kind === "Owner" && seen ? wroteSince(d, seen) : undefined;
+      if (news?.messages.length || news?.outcome) throw new DiscussionError("changed");
       return { ...entry, ...said, to: a.to ?? d.id };
     }
     case "acknowledge": {
@@ -406,6 +410,15 @@ export function nextEntry(
         throw new DiscussionError("invalid");
       return { ...entry, ...a };
   }
+}
+/** What others than the owner have written since a revision, which the owner reads first (B141). */
+export function wroteSince(d: Discussion, revision: number) {
+  const theirs = (x: { revision: number; by: Voice }) =>
+    x.revision > revision && x.by.kind !== "Owner";
+  return {
+    messages: d.messages.filter(theirs),
+    outcome: d.resolutions.some((r) => theirs(r) || (r.ended && theirs(r.ended))),
+  };
 }
 /**
  * What a command writes: its entry and, for a follow-up, the project with the

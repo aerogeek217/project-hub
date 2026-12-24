@@ -14,7 +14,7 @@ import { sortedByHub } from "./tiers";
  */
 
 type Entry = Project["history"][number];
-type ItemEntry = Entry & { work: Extract<WorkEvent, { item: unknown }> };
+export type ItemEntry = Entry & { work: Extract<WorkEvent, { item: unknown }> };
 export const ofItem = (entry: Entry): entry is ItemEntry => !!entry.work && "item" in entry.work;
 /** Who wrote an entry. What Hub writes when it is updated is stored as a migration's (B65). */
 export const whoDid = ({ actor, agent }: Pick<Entry, "actor" | "agent">) =>
