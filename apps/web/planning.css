@@ -15,6 +15,7 @@
 .studio p{white-space:pre-wrap}
 .reply{padding:10px 14px;color:#28574f;border-left:3px solid #85bfab;margin:10px 0;background:#f0f7f4;border-radius:0 7px 7px 0}
 .reply b{margin-right:6px}
+.transcript{max-height:36dvh;overflow:auto;margin:14px 0;padding-right:6px}
 .comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .comparison article{background:#fbf5e8}
 .studio .plan-step{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr);padding:16px;border-radius:12px;border:1px solid #dce5e0;background:#f7faf8}

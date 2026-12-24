@@ -1054,8 +1054,13 @@ test("the owner makes an idea of planned work at every level, and only they plan
       expect(item(), what).toMatchObject({ suggestion: "accepted", lane: "Next" });
       expect(outOfPlan(b.state.p, item())).toBe(false);
       expect(decidedWords(b.state.p, id)?.words).toBe("You accepted this.");
-      expect(back().why, what).toBe(triageWords.wasPlanned);
       expect(ownersIn(b.state.p, item(), items(b)), what).toBe("accepted");
+      // Taken back, that is the idea as well, and never something for triage (B132).
+      expect(refusal(() => b.act(call, asCoordinator)).reason, what).toBe("forbidden");
+      b.act({ type: "triage", id, outcome: "back" });
+      expect(item(), what).toMatchObject({ suggestion: "parked", lane: "Later", stage: "To do" });
+      expect(back().why, what).toBe(triageWords.wasPlanned);
+      b.act({ type: "accept", id });
       // And made an idea of once more.
       park(b, id);
       expect(item().suggestion).toBe("parked");

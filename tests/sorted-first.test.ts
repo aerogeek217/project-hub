@@ -417,8 +417,14 @@ test("the owner accepts an idea as an epic, and takes it back", async () => {
   const { revision: _r, lease: _l, ...idea } = was;
   expect(d.item(id)).toMatchObject(idea);
   // And it can be accepted another way: as an issue, in the lane and under the area they say.
-  await answerEntry(sends(d), d.p, id, { outcome: "accept", kind: "Issue", lane: "Later" });
+  const issue = { outcome: "accept", kind: "Issue", lane: "Later" } as const;
+  await answerEntry(sends(d), d.p, id, { ...issue, under: area });
   expect(d.item(id)).toMatchObject({ kind: "Issue", lane: "Later", parent: area });
+  // Where they say what it becomes and name no area, it is in none (B132).
+  await backEntry(sends(d), d.p, id, trailOf(d.p, id)?.answer?.revision);
+  expect(d.item(id).parent).toBe(area);
+  await answerEntry(sends(d), d.p, id, issue);
+  expect(d.item(id)).toMatchObject({ kind: "Issue", lane: "Later", parent: null });
 });
 
 test("a parked idea can be an epic too, under another one, and in the lane they choose", () => {

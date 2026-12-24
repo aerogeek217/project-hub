@@ -101,6 +101,7 @@ test("an idea goes into a project once the owner knows who can read it there (B6
 }) => {
   const d = await desk();
   const lamp = await d.loose("Desk lamp", "Warm light");
+  await d.loose("Desk clock");
   await open(page, d);
   await openPicture(page);
   await button(ideas(page), "Desk lamp").click();
@@ -150,8 +151,21 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   await expect(news).toContainText("It hums too");
   await expect(panel.getByLabel("Project title")).toHaveValue("Bright lamp");
   await shot(page, "since");
-  await panel.getByLabel("Project title").press("Escape");
+  // It is kept like the message, also when they look at another idea or close the panel.
+  await button(ideas(page), "Desk clock").click();
+  await expect(panel.getByRole("heading", { name: "Desk clock" })).toBeFocused();
+  await button(ideas(page), "Desk lamp").click();
   await expect(panel.getByLabel("Project title")).toHaveValue("Bright lamp");
+  await panel.getByLabel("Project title").press("Escape");
+  await expect(panel).toHaveCount(0);
+  await button(ideas(page), "Desk lamp").click();
+  await expect(panel.getByLabel("Project title")).toHaveValue("Bright lamp");
+  await expect(news).toContainText("It hums too");
+  await button(panel, "Cancel").click();
+  // Cancelled, it starts from the conversation again.
+  await button(what(page), "Make it a project…").click();
+  await expect(panel.getByLabel("Project title")).toHaveValue("Desk lamp");
+  await expect(news).toHaveCount(0);
   await button(panel, "Cancel").click();
 
   const status = what(page).getByRole("status");
@@ -174,6 +188,30 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   await expect(panel.getByRole("heading", { name: "Desk lamp" })).toBeFocused();
   await fold(page, "Activity");
   await expect(panel).toContainText("In brass");
+});
+
+test("a long conversation has a height of its own, and shows its last message (B65, B132)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const lamp = await d.loose("Desk lamp", "Warm light");
+  const say = (text: string) =>
+    d.tell({ type: "turn", ideaId: lamp, kind: "Note", source: "", text }, "Scout");
+  for (let n = 1; n <= 30; n++) await say(`Thought ${n}`);
+  await open(page, d);
+  await openPicture(page);
+  await button(ideas(page), "Desk lamp").click();
+  const log = issue(page).getByRole("log", { name: "Conversation" });
+  const last = () =>
+    log.evaluate((e) => Math.abs(e.scrollHeight - e.clientHeight - e.scrollTop) < 2);
+  await expect.poll(last).toBe(true);
+  // The box for the next message is right under it, so both can be seen together.
+  expect((await log.boundingBox())?.height).toBeLessThanOrEqual(0.36 * 900);
+  await issue(page).getByRole("textbox", { name: "Message", exact: true }).fill("In brass");
+  await expect(log.getByText("Thought 30", { exact: true })).toBeInViewport();
+  await button(issue(page), "Send message").click();
+  await expect(log.getByText("In brass", { exact: true })).toBeInViewport();
+  await expect.poll(last).toBe(true);
 });
 
 test("the form adds an idea to a project or to none, and keeps the words when that changes (B65)", async ({

@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { IdeaDesk } from "./fixtures/idea-desk";
 import { desk, hears, open, openPicture } from "./fixtures/idea-page";
-import { choose, issue, issuesView, topBar, view } from "./fixtures/nav";
+import { choose, issue, issuesView, openProject, projectLink, topBar, view } from "./fixtures/nav";
 
 /* The big picture of the chosen projects on Issues (W21, W23, H37, H38, B132): epics in columns,
    ideas below, and what belongs to no epic. A stubbed desktop answers by the store's rules.
@@ -199,6 +199,50 @@ test("a card goes to another column by its menu, at once and with Undo (W21, B13
   await page.keyboard.press("Escape");
   await expect(button(view(page), "Move to Later")).toBeHidden();
   await expect(menu).toBeFocused();
+
+  // One that isn't saved is back where it was, and the focus with it.
+  let answer = () => {};
+  d.slow = new Promise<void>((done) => {
+    answer = done;
+  });
+  d.down = 9;
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(cards(page, "Next")).toHaveText(["Play a tune", "Follow a clock"]);
+  await expect(menu).toBeFocused();
+  answer();
+  await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
+  await expect(menu).toBeFocused();
+  expect(d.item(play).lane).toBe("Now");
+  // Undo that doesn't get through stays, for when it does.
+  d.down = 0;
+  await menu.click();
+  await button(view(page), "Move to Later").click();
+  await expect(bar(page)).toContainText("Moved SY-1 to Later.");
+  d.down = 9;
+  await button(bar(page), "Undo").last().click();
+  await expect(bar(page)).not.toContainText(/Moved|Taking back/);
+  d.down = 0;
+  await button(bar(page), "Undo").last().click();
+  await expect(bar(page)).toContainText("Moved SY-1 back to Now.");
+  expect(d.item(play).lane).toBe("Now");
+});
+
+test("the panel lies over the big picture alone, and beside every list (W21, B132)", async ({
+  page,
+}) => {
+  const d = await desk();
+  synth(d);
+  await open(page, d);
+  await openPicture(page);
+  await button(card(page, "Follow a clock"), "Follow a clock").click();
+  await expect(issue(page)).not.toHaveAttribute("data-beside", "true");
+  // The project's own list has room for it, also after the big picture was looked at.
+  await openProject(page);
+  await projectLink(page, "All work");
+  await view(page).getByRole("button", { name: "Follow a clock" }).first().click();
+  await expect(issue(page)).toHaveAttribute("data-beside", "true");
 });
 
 test("a card shows where it was dropped before Hub has answered, and goes back if it can't (B132)", async ({
@@ -276,75 +320,203 @@ test("an idea becomes an epic where it is dropped, or an issue in the epic under
   await expect(idea(page, "Plant shelf")).not.toHaveAttribute("draggable", "true");
 });
 
-test("nothing moves under the owner while an agent writes, and it does once they leave (W21, B132)", async ({
+/** Where everything on the page stands, and what it says. */
+const drawn = (page: Page) =>
+  view(page).evaluate((on) => {
+    const all = on.querySelectorAll<HTMLElement>("h1,h2,h3,p,li,summary,button,article,section");
+    return [...all].map((e) => {
+      const { x, y, width, height } = e.getBoundingClientRect();
+      return [x, y, width, height, e.textContent].join(" ");
+    });
+  });
+/** An agent moves, finishes, adds and files. All of it would show. */
+function busy(d: IdeaDesk, box: string, minutes = 2) {
+  const fields = { kind: "Epic", title: "Print the case", lane: "Now" };
+  d.act({ type: "edit", id: box, fields } as never, minutes, "Coordinator");
+  const more = { kind: "Epic", title: "Louder", lane: "Now" };
+  d.act({ type: "create", fields: more } as never, minutes, "Coordinator");
+  const fan = d.idea("A quieter fan", "", { minutes, agent: "Scout" });
+  d.decide(fan, { leave: true, note: "It hums" }, minutes + 1);
+  d.act({ type: "create", fields: { kind: "Issue", title: "Loose end" } } as never, 3, "Scout");
+}
+const newer = (page: Page) => button(view(page), "Changed since. Show");
+
+test("nothing at all moves while the owner is in the page, and it is all there once they leave (W21, B132)", async ({
   page,
 }) => {
   const d = await desk();
-  const { box } = synth(d);
+  const { box, clock } = synth(d);
+  d.issue("Order the case");
   d.delegate();
   await open(page, d);
   await openPicture(page);
   await button(card(page, "Play a tune"), "2 issues in Play a tune").click();
+  await view(page).locator("summary", { hasText: "belongs to no epic" }).click();
   await button(card(page, "Follow a clock"), "Follow a clock").click();
   await expect(issue(page).getByRole("heading", { name: "Follow a clock" })).toBeFocused();
   // Back in the page, with the panel open.
   await card(page, "Play a tune").hover();
-  d.act(
-    { type: "edit", id: box, fields: { kind: "Epic", title: "Print the case", lane: "Now" } },
-    2,
-    "Coordinator",
-  );
-  const idea2 = d.idea("A quieter fan", "", { minutes: 2, agent: "Scout" });
-  d.decide(idea2, { leave: true, note: "It hums" }, 3);
+  await expect(newer(page)).toBeHidden();
+  const was = await drawn(page);
+  busy(d, box);
+  d.reword(clock, "Follow a clock or a phone");
   await hears(page);
-  await expect(idea(page, "A quieter fan")).toBeVisible();
-  await expect(cards(page, "Later")).toHaveText(["Print the case"]);
-  await expect(card(page, "Print the case")).toContainText("An agent moved this to Now");
-  await expect(card(page, "Play a tune").locator(".epic-rows li")).toHaveCount(2);
-  await expect(issue(page).getByRole("heading", { name: "Follow a clock" })).toBeVisible();
-  // The new idea is after those the owner sees already.
-  await expect(ideas(page).locator(".idea-card .pick")).toHaveText(["Tape echo", "A quieter fan"]);
+  await expect(newer(page)).toBeVisible();
+  // Not a row, a height or a word of it, also not in the lists at the end or in the head.
+  expect(await drawn(page)).toEqual(was);
+  // The panel beside it is never held.
+  await expect(
+    issue(page).getByRole("heading", { name: "Follow a clock or a phone" }),
+  ).toBeVisible();
   await leave(page);
-  await expect(cards(page, "Now")).toHaveText(["Play a tune", "Print the case"]);
-  await expect(card(page, "Print the case")).not.toContainText("An agent moved this");
+  await expect(cards(page, "Now")).toHaveText(["Play a tune", "Print the case", "Louder"]);
+  await expect(card(page, "Follow a clock or a phone")).toBeVisible();
   await expect(ideas(page).locator(".idea-card .pick")).toHaveText(["A quieter fan", "Tape echo"]);
+  await expect(view(page).locator("summary", { hasText: "belong to no epic" })).toHaveText(
+    "2 issues belong to no epic",
+  );
+  await expect(view(page).locator(".issues-head")).toContainText("4 epics, 2 ideas");
+  await expect(newer(page)).toBeHidden();
 });
 
-test("an agent's write while a card is dragged leaves it in the owner's hand (W21, B132)", async ({
+test("a small button shows what has changed, and moves nothing itself (W21, B132)", async ({
   page,
 }) => {
   const d = await desk();
   const { play, box } = synth(d);
+  const print = d.issue("Print a hinge", { parent: box });
   await open(page, d);
   await openPicture(page);
-  const from = await card(page, "Play a tune").boundingBox();
+  await card(page, "Play a tune").hover();
+  // What they wouldn't see is nothing to say: this one is folded.
+  d.reword(print, "Print two hinges");
+  await hears(page);
+  await expect(newer(page)).toBeHidden();
+  busy(d, box);
+  await hears(page);
+  await expect(newer(page)).toBeVisible();
+  await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
+  await newer(page).click();
+  await expect(cards(page, "Now")).toHaveText(["Play a tune", "Print the case", "Louder"]);
+  await expect(newer(page)).toBeHidden();
+  await expect(button(view(page), "Big picture")).toBeFocused();
+
+  // Every way to change what is shown shows it all.
+  const late = async (title: string, what: () => Promise<unknown>) => {
+    epicBy(d, title);
+    await hears(page);
+    await expect(newer(page)).toBeVisible();
+    await expect(card(page, title)).toHaveCount(0);
+    await what();
+    await expect(card(page, title)).toBeVisible();
+    await expect(newer(page)).toBeHidden();
+  };
+  await late("One", () => button(card(page, "Play a tune"), "2 issues in Play a tune").click());
+  await late("Two", () => choose(page, "Synth"));
+  await card(page, "Play a tune").hover();
+  // And so does what they do, here, in the panel or in the bar.
+  await late("Three", () => card(page, "Play a tune").dragTo(column(page, "Later")));
+  expect(d.item(play).lane).toBe("Later");
+  await late("Four", async () => {
+    await button(bar(page), "Undo").last().click();
+    await card(page, "Print the case").hover();
+  });
+  await late("Five", async () => {
+    await ideas(page).getByLabel("Add an idea").fill("Fold flat");
+    await page.keyboard.press("Enter");
+  });
+});
+/** A new epic of an agent's, under Next. */
+const epicBy = (d: IdeaDesk, title: string) =>
+  d.act(
+    { type: "create", fields: { kind: "Epic", title, lane: "Next" } } as never,
+    5,
+    "Coordinator",
+  );
+
+test("a pointer that only rests on the page holds it for a minute and no longer (W21, B132)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { box } = synth(d);
+  await open(page, d);
+  await openPicture(page);
+  await card(page, "Play a tune").hover();
+  busy(d, box);
+  await hears(page);
+  await expect(newer(page)).toBeVisible();
+  await page.clock.runFor(40_000);
+  // Any key says that they are still there.
+  await page.keyboard.press("Shift");
+  await page.clock.runFor(50_000);
+  await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
+  await page.clock.runFor(11_000);
+  await expect(cards(page, "Now")).toHaveText(["Play a tune", "Print the case", "Louder"]);
+  // From then on it keeps up by itself, until they touch it again.
+  epicBy(d, "One");
+  await hears(page);
+  await expect(card(page, "One")).toBeVisible();
+  await page.mouse.move(400, 402);
+  epicBy(d, "Two");
+  await hears(page);
+  await expect(newer(page)).toBeVisible();
+  await expect(card(page, "Two")).toHaveCount(0);
+});
+
+test("what the owner drags goes by how it is now, and they hear what changed (W21, B132)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { play, box } = synth(d);
+  const voice = d.idea("A second voice", "Two at once");
+  await open(page, d);
+  await openPicture(page);
+  const from = await card(page, "Print the case").boundingBox();
   const to = await column(page, "Next").boundingBox();
   if (!from || !to) throw Error("Nothing to drag");
   await page.mouse.move(from.x + 40, from.y + 60);
   await page.mouse.down();
   await page.mouse.move(to.x + 60, to.y + 200, { steps: 8 });
   await expect(column(page, "Next")).toHaveAttribute("data-over", "true");
-  d.act(
-    { type: "edit", id: box, fields: { kind: "Epic", title: "Print the case", lane: "Now" } },
-    2,
-    "Coordinator",
-  );
+  busy(d, box);
   await hears(page);
-  await expect(card(page, "Print the case")).toContainText("An agent moved this to Now");
+  // It stays in their hand.
   await expect(cards(page, "Later")).toHaveText(["Print the case"]);
   await page.mouse.move(to.x + 70, to.y + 210, { steps: 3 });
   await page.mouse.up();
-  await expect(cards(page, "Next")).toHaveText(["Play a tune", "Follow a clock"]);
-  await expect(bar(page)).toContainText("Moved SY-1 to Next.");
-  expect(d.item(play).lane).toBe("Next");
-  expect(d.item(box).lane).toBe("Now");
+  await expect(bar(page)).toContainText(
+    "Moved SY-3 to Next. It had been moved to Now since you read it.",
+  );
+  await expect(cards(page, "Next")).toHaveText(["Follow a clock", "Print the case"]);
+  await expect(cards(page, "Now")).toHaveText(["Play a tune", "Louder"]);
+  expect(d.item(box).lane).toBe("Next");
+  await button(bar(page), "Undo").last().click();
+  await expect(cards(page, "Now")).toHaveText(["Play a tune", "Print the case", "Louder"]);
+
+  // An idea that says something else by now stays one until they have read it.
+  await ideas(page).getByRole("checkbox").check();
+  await idea(page, "A second voice").hover();
+  d.act(
+    { type: "edit", id: voice, fields: { kind: "Issue", title: "A third voice" } } as never,
+    6,
+    "Builder",
+  );
+  await hears(page);
+  await expect(idea(page, "A second voice")).toBeVisible();
+  await idea(page, "A second voice").dragTo(card(page, "Play a tune"));
+  await expect(bar(page)).toContainText(
+    "This has changed since you read it, so nothing was saved.",
+  );
+  await expect(idea(page, "A third voice")).toBeVisible();
+  expect(d.item(voice)).toMatchObject({ suggestion: "open", parent: null });
+  expect(d.item(play).lane).toBe("Now");
 });
 
 test("the panel says where an idea came from, and each thing it can become can be undone (H38, B132)", async ({
   page,
 }) => {
   const d = await desk();
-  synth(d);
+  const { play } = synth(d);
   const voice = d.idea("A second voice", "It plays the root note, like SY-1.", { minutes: -30 });
   d.decide(voice, { leave: true, note: "worth keeping, but see <b>SY-2</b>" });
   await open(page, d);
@@ -380,7 +552,7 @@ test("the panel says where an idea came from, and each thing it can become can b
 
   const form = what(page).locator("form");
   await form.getByLabel("Epic").selectOption({ label: "SY-1 · Play a tune" });
-  await expect(form).toContainText("It goes to the end of Up next.");
+  await expect(form).toContainText("It's planned under Next then.");
   await expect(form).toContainText("It counts toward SY-R1 then.");
   await button(form, "Add it").click();
   await expect(card(page, "Play a tune")).toContainText("1 of 3 done");
@@ -388,6 +560,18 @@ test("the panel says where an idea came from, and each thing it can become can b
   await button(bar(page), "Undo").last().click();
   await expect(what(page)).toBeVisible();
   await expect(card(page, "Play a tune")).toContainText("1 of 2 done");
+
+  // In no epic it is under nothing, wherever it was, and Undo puts it back there.
+  await form.getByLabel("Epic").selectOption({ label: "SY-1 · Play a tune" });
+  d.change(voice, { parent: play }, 1);
+  await hears(page);
+  await form.getByLabel("Epic").selectOption({ label: "No epic" });
+  await button(form, "Add it").click();
+  await expect(bar(page)).toContainText(/SY-\d+ is now an issue\./);
+  expect(d.item(voice)).toMatchObject({ parent: null, suggestion: "accepted" });
+  await button(bar(page), "Undo").last().click();
+  await expect(what(page)).toBeVisible();
+  expect(d.item(voice)).toMatchObject({ parent: play, suggestion: "open" });
 
   await button(what(page), "Keep it as an idea").click();
   await expect(idea(page, "A second voice")).not.toContainText("Waits for you");
@@ -420,6 +604,7 @@ test("what a coordinator still sorts is one line, and what nobody sorted is coun
   await expect(ideas(page).locator(".idea-card")).toHaveCount(1);
   await line.check();
   await expect(ideas(page).getByRole("heading")).toHaveText("Ideas 3");
+  await expect(view(page).locator(".issues-head")).toContainText("0 epics, 3 ideas");
   await expect(idea(page, "Third voice")).toContainText(
     "from Builder, a coordinator still sorts it",
   );
@@ -457,6 +642,18 @@ test("an idea needs one line, and goes where the owner says (H37, B132)", async 
   await expect(idea(page, "Fold flat")).toContainText(/SY-\d+ · Synth · from you/);
   await button(bar(page), "Undo").last().click();
   await expect(idea(page, "Fold flat")).toHaveCount(0);
+
+  // The next one can be typed while the first is still being saved.
+  let answer = () => {};
+  d.slow = new Promise<void>((done) => {
+    answer = done;
+  });
+  await field.fill("Sing along");
+  await page.keyboard.press("Enter");
+  await field.fill("Sing alone");
+  answer();
+  await expect(idea(page, "Sing along")).toBeVisible();
+  await expect(field).toHaveValue("Sing alone");
 
   // What is typed stays while the owner looks elsewhere. Of one project there is nothing to choose.
   await field.fill("Glow in the dark");

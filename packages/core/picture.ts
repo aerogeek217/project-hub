@@ -3,6 +3,7 @@ import type { PlanningEntry } from "../contracts/planning";
 import { type Definition, display } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
 import { type LeftOut, leftOutWords } from "./choice";
+import { clean } from "./docs";
 import { bucket, counted } from "./focus";
 import { fromAgent, ideaList } from "./ideas";
 import { amount, type MovingRow, type NeedRow } from "./now";
@@ -10,8 +11,8 @@ import { listed } from "./requests";
 import { criterionMet } from "./requirementPage";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
-import { perProject, takenIn } from "./tiers";
-import { byAgent, trailOf } from "./trail";
+import { perProject, takenIn, waitsInTriage } from "./tiers";
+import { byAgent, originOf, trailOf } from "./trail";
 import { type EntryRow, type TriageRow, waitsForOwner } from "./triagePage";
 import { workspace } from "./work";
 
@@ -23,7 +24,8 @@ import { workspace } from "./work";
  * own, so these rules say which card it stands on:
  *
  * 1. Every planned epic is one card, also one that is part of another epic. A card shows until its
- *    epic is Done, nothing in it is open and every requirement on it is met.
+ *    epic is Done, nothing in it is open, a part of an issue or another epic included, and every
+ *    requirement on it is met.
  * 2. A requirement the owner accepted stands on the card of the epic it belongs to. One is told
  *    with its criteria, as "Requirement, 2 of 4 met". Several share the card, since they share the
  *    epic's lane and move together, and are told as "3 requirements, 1 met". None is ever met
@@ -56,8 +58,12 @@ type Shape = {
   asked: ReadonlyMap<string, RequirementView[]>;
   /** Those that stand on none. */
   without: RequirementView[];
+  /** The epics that something of the owner's is open in, at any depth. */
+  open: ReadonlySet<string>;
   /** The epic something counts in, itself included. */
   epicOf: (id: string) => string | undefined;
+  /** What it is told with where it counts in none: the topmost of those above, and itself. */
+  topOf: (id: string) => string;
 };
 const add = <T>(to: Map<string, T[]>, key: string, value: T) => {
   const had = to.get(key);
@@ -94,6 +100,26 @@ const shape = perProject((p): Shape => {
       }
     return undefined;
   };
+  const topOf = (id: string) => {
+    const seen = new Set<string>();
+    let at = id;
+    for (let up = items.get(id)?.parent; up && !seen.has(up); up = items.get(up)?.parent) {
+      const above = items.get(up);
+      if (!above || !counted(above) || !takenIn(above)) break;
+      seen.add(up);
+      at = up;
+    }
+    return at;
+  };
+  const open = new Set<string>();
+  for (const item of items.values()) {
+    if (item.stage === "Done" || !takenIn(item) || agent.has(item.id)) continue;
+    let at = item.kind === "Epic" ? item.parent : item.id;
+    for (let on = at && epicOf(at); on && !open.has(on); on = at && epicOf(at)) {
+      open.add(on);
+      at = items.get(on)?.parent ?? null;
+    }
+  }
   const issues = new Map<string, Item[]>();
   const loose: Item[] = [];
   for (const item of items.values()) {
@@ -105,7 +131,7 @@ const shape = perProject((p): Shape => {
     if (epic) add(issues, epic, item);
     else if (item.stage !== "Done") loose.push(item);
   }
-  return { epics, issues, loose, asked, without, epicOf };
+  return { epics, issues, loose, asked, without, open, epicOf, topOf };
 });
 
 /** The accepted requirements that stand on an epic's card. */
@@ -128,35 +154,17 @@ export function metWords(views: readonly RequirementView[]) {
   return `Requirement, ${met} of ${criteria.length} met`;
 }
 
-type By = Project["history"][number]["actor"];
-/**
- * Who brought an item to where it is now on this page: its lane, and whether it is an idea,
- * planned or done. What the owner does shows at once, and what an agent does waits while they read.
- */
-const placedBy = perProject((p): ReadonlyMap<string, By> => {
-  const said = new Map<string, string>();
-  const by = new Map<string, By>();
-  for (const { work, actor } of p.history) {
-    if (!work || !("item" in work)) continue;
-    const { id, kind, lane, suggestion, stage } = work.item;
-    const now = JSON.stringify([kind, lane, suggestion, stage === "Done"]);
-    if (said.get(id) === now) continue;
-    said.set(id, now);
-    by.set(id, actor);
-  }
-  return by;
-});
+/** Whether something is still an idea, or waits to be one. */
+export const isIdea = (item: Item | undefined) =>
+  !!item && (waitsInTriage(item) || item.suggestion === "parked");
+/** Whether it is drawn as an idea: one that waits, and everything that is kept, reports too. */
+export const drawnAsIdea = (item: Item) =>
+  isIdea(item) && (!waitsInTriage(item) || originOf(item) === "idea");
 
-/** Something with a place on the page. */
-export type Placed = {
+export type Card = {
   id: string;
+  /** The lane it stands in. */
   column: string;
-  /** The owner put it there. */
-  own: boolean;
-  /** What an agent did with it while the owner was reading. It only moves once they leave. */
-  note?: string;
-};
-export type Card = Placed & {
   project: Project;
   item: Item;
   key?: string;
@@ -173,7 +181,8 @@ export type Card = Placed & {
   /** Who works on something in it now, each once. */
   agents: string[];
 };
-export type IdeaCard = Placed & {
+export type IdeaCard = {
+  id: string;
   /** The item in its project, or the entry in the journal of one with no project. */
   of: string;
   project?: Project;
@@ -189,7 +198,15 @@ export type IdeaCard = Placed & {
   theirs?: "sorting" | "nobody" | "kept";
 };
 export type Column = { id: string; name: string; cards: Card[] };
-export type LooseRow = { id: string; project: Project; item: Item; key?: string; title: string };
+export type LooseRow = {
+  id: string;
+  project: Project;
+  item: Item;
+  key?: string;
+  title: string;
+  /** How many things in it wait for the owner. */
+  waits: number;
+};
 export type AskedRow = {
   id: string;
   project: Project;
@@ -197,6 +214,7 @@ export type AskedRow = {
   key: string;
   title: string;
   met: string;
+  waits: number;
 };
 export type Picture = {
   /** The cards of the columns, by project and the oldest first in each. */
@@ -226,16 +244,24 @@ const openFirst = (rows: readonly Item[]) => [
 const byTitle = (a: Project, b: Project) =>
   a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
 
-/** What waits for the owner, by the card it counts on. */
+/**
+ * What waits for the owner, by what it counts on: an idea for itself, since it has a card of its
+ * own, and else the epic, the issue or the requirement.
+ */
 function waiting({ projects, needs, triage }: PictureInput) {
   const of = new Map(projects.map((p) => [p.id, p]));
   const on = new Map<string, number>();
   const count = (p: Project | undefined, item: string | undefined, ask?: string, n = 1) => {
     if (!p) return;
-    const epic =
-      (item && shape(p).epicOf(item)) || (ask && requirements(p).get(ask)?.record.capability);
-    if (!epic) return;
-    const id = pictureId(p, epic);
+    const { epicOf, topOf } = shape(p);
+    const it = item ? workspace(p).items.get(item) : undefined;
+    const at =
+      it && drawnAsIdea(it)
+        ? it.id
+        : ((it && epicOf(it.id)) ??
+          (ask ? (requirements(p).get(ask)?.record.capability ?? ask) : it && topOf(it.id)));
+    if (!at) return;
+    const id = pictureId(p, at);
     on.set(id, (on.get(id) ?? 0) + n);
   };
   // Of what waits in triage the rows are asked themselves, since the Inbox gathers many in one.
@@ -282,7 +308,6 @@ export function pictureOf(input: PictureInput): Picture {
   for (const project of projects) {
     const { keys } = facts(project);
     const drawn = shape(project);
-    const placed = placedBy(project);
     const keyed = (id: string) => {
       const key = keys.get(id);
       return key ? { key } : {};
@@ -298,7 +323,6 @@ export function pictureOf(input: PictureInput): Picture {
       const card: Card = {
         id,
         column: isLaneHere(item.lane) || known.has(item.lane) ? item.lane : "Later",
-        own: placed.get(item.id) !== "Agent",
         project,
         item,
         ...keyed(item.id),
@@ -310,7 +334,7 @@ export function pictureOf(input: PictureInput): Picture {
         waits: waits.get(id) ?? 0,
         agents: [...(busy.get(id) ?? [])],
       };
-      const ended = item.stage === "Done" && done === issues.length && views.every(isMet);
+      const ended = item.stage === "Done" && !drawn.open.has(item.id) && views.every(isMet);
       (ended ? over : cards).push(card);
     }
     for (const item of drawn.loose)
@@ -320,6 +344,7 @@ export function pictureOf(input: PictureInput): Picture {
         item,
         ...keyed(item.id),
         title: item.title,
+        waits: waits.get(pictureId(project, item.id)) ?? 0,
       });
     for (const view of drawn.without)
       without.push({
@@ -329,16 +354,19 @@ export function pictureOf(input: PictureInput): Picture {
         key: requirementKey(project, view),
         title: view.record.title,
         met: metWords([view]) ?? "",
+        waits: waits.get(pictureId(project, view.record.id)) ?? 0,
       });
   }
-  return { cards, over, ...ideasIn(input, projects), loose, without };
+  return { cards, over, ...ideasIn(input, projects, waits), loose, without };
 }
 
-/** The one place ideas have. */
-const among = "ideas";
 const newest = (a: IdeaCard, b: IdeaCard) =>
   Number(!!b.waits) - Number(!!a.waits) || b.at.localeCompare(a.at) || a.id.localeCompare(b.id);
-function ideasIn({ entries, triage }: PictureInput, projects: readonly Project[]) {
+function ideasIn(
+  { entries, triage }: PictureInput,
+  projects: readonly Project[],
+  waiting: ReadonlyMap<string, number>,
+) {
   const here = new Set(projects.map(({ id }) => id));
   const all: IdeaCard[] = triage
     .filter((row): row is EntryRow => row.kind === "entry" && row.origin === "idea")
@@ -346,8 +374,6 @@ function ideasIn({ entries, triage }: PictureInput, projects: readonly Project[]
     .map(({ project, item, key, title, since, mine, who, waits }) => ({
       id: pictureId(project, item.id),
       of: item.id,
-      column: among,
-      own: placedBy(project).get(item.id) !== "Agent",
       project,
       item,
       ...(key ? { key } : {}),
@@ -362,23 +388,24 @@ function ideasIn({ entries, triage }: PictureInput, projects: readonly Project[]
     const { id, title, at, by, project } = row;
     const agent = by?.actor === "Agent";
     const from = agent ? (by.agent ?? "an agent") : by?.actor === "Owner" ? "you" : undefined;
-    const base = { of: id, column: among, title, at, ...(from ? { from } : {}) };
+    const base = { of: id, title, at, ...(from ? { from } : {}) };
     if (!project) {
       const theirs = fromAgent(row);
-      all.push({ id, ...base, own: !theirs, ...(theirs ? { theirs: "nobody" as const } : {}) });
+      all.push({ id, ...base, ...(theirs ? { theirs: "nobody" as const } : {}) });
       continue;
     }
     const answer = trailOf(project, id)?.answer;
     // An agent's idea that an agent kept was never put to the owner.
     const kept = agent && !!answer && byAgent(answer.by);
+    // A question about it is for the owner, whoever kept it.
+    const asks = waiting.has(pictureId(project, id));
     all.push({
       id: pictureId(project, id),
       ...base,
-      own: placedBy(project).get(id) !== "Agent",
       project,
       item: row.item,
       ...(row.key ? { key: row.key } : {}),
-      ...(kept ? { theirs: "kept" as const } : {}),
+      ...(asks ? { waits: true as const } : kept ? { theirs: "kept" as const } : {}),
     });
   }
   all.sort(newest);
@@ -397,12 +424,11 @@ export function ahead(had: Picture, doing: ReadonlyMap<string, Doing>): Picture 
     const { project, item, key } = idea ?? {};
     if (what.to === "epic") {
       const { lane } = what;
-      cards = cards.map((card) => (card.id === id ? { ...card, column: lane, own: true } : card));
+      cards = cards.map((card) => (card.id === id ? { ...card, column: lane } : card));
       if (!project || !item || cards.some((card) => card.id === id)) continue;
       const card: Card = {
         id,
         column: lane,
-        own: true,
         project,
         item,
         ...(key ? { key } : {}),
@@ -427,51 +453,6 @@ export function ahead(had: Picture, doing: ReadonlyMap<string, Doing>): Picture 
   const stays = ({ id }: IdeaCard) => !doing.has(id);
   return { ...had, cards, ideas: had.ideas.filter(stays), theirs: had.theirs.filter(stays) };
 }
-
-/**
- * The rows with nothing moved under the owner's hand. `had` is what they are looking at, and
- * undefined once they aren't. Until then a row stays where they saw it, also when an agent moved
- * it or took it out, and says so. What is new goes to the end, and what the owner did themselves
- * goes where it belongs. `left` says what became of a row that is gone, or nothing when it goes.
- */
-export function keepPlace<T extends Placed>(
-  rows: readonly T[],
-  had: readonly T[] | undefined,
-  words: { moved: (row: T) => string; left: (row: T) => string | undefined },
-): T[] {
-  if (!had) return [...rows];
-  const now = new Map(rows.map((row) => [row.id, row]));
-  const kept = had.flatMap((row): T[] => {
-    const next = now.get(row.id);
-    if (!next) {
-      const note = words.left(row);
-      return note ? [{ ...row, note }] : [];
-    }
-    if (next.column === row.column) return [next];
-    return next.own ? [] : [{ ...next, column: row.column, note: words.moved(next) }];
-  });
-  const there = new Set(kept.map(({ id }) => id));
-  rows.forEach((row, i) => {
-    if (there.has(row.id)) return;
-    const after = new Set(rows.slice(i + 1).map(({ id }) => id));
-    const at = row.own
-      ? kept.findIndex((one) => one.column === row.column && after.has(one.id))
-      : -1;
-    kept.splice(at < 0 ? kept.length : at, 0, row);
-  });
-  return kept;
-}
-/** What an agent did with something that is gone from where the owner saw it. Undefined when they did it. */
-export function leftWords(row: { project?: Project; item?: Item }, projects: readonly Project[]) {
-  const p = projects.find(({ id }) => id === row.project?.id);
-  const item = p && row.item && workspace(p).items.get(row.item.id);
-  if (!p || !item || placedBy(p).get(item.id) !== "Agent") return undefined;
-  if (item.suggestion === "dismissed")
-    return item.into ? "An agent merged this" : "An agent dropped this";
-  if (item.stage === "Done") return "An agent finished this";
-  return takenIn(item) ? "An agent planned this" : undefined;
-}
-export const movedWords = (lane: string) => `An agent moved this to ${lane}`;
 
 /** The columns with their cards. One of the owner's own lanes shows only while an epic is in it. */
 export function columnsOf(cards: readonly Card[], lanes: readonly Definition[]): Column[] {
@@ -540,16 +521,35 @@ export const plannedLater = perProject((p) => {
   ).length;
 });
 
-/** The first line of the brief that says something, without the marks of a heading or a list. */
+/** What stands before the text of a line in Markdown: a heading, a quote, a list or a box to tick. */
+const lineMarks = /^(?:\s*(?:#{1,6}(?=\s)|>|[-*+](?=\s)|\d{1,9}[.)](?=\s)|\[[ xX]\](?=\s)))+/;
+/** A picture and a tag are no text, and neither is a comment, which can go over several lines. */
+const noText = /!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])|<\/?[a-zA-Z][^>]*>/g;
+const comment = /<!--.*?(?:-->|$)/gs;
+/** The `_` around a word, and not the one in it. */
+const underlined = /(?<![\p{L}\p{N}_])_{1,3}(?=\S)|(?<=\S)_{1,3}(?![\p{L}\p{N}_])/gu;
+const goalLength = 300;
+/** The first line of the brief that says something, as plain words. */
 export function goalOf({ brief }: Pick<Project, "brief">) {
-  const line = brief.split(/\r?\n/).find((one) => /[\p{L}\p{N}]/u.test(one));
-  return line?.replace(/^[\s#>*-]+/, "").trim();
+  for (const line of brief.replace(comment, "").split(/\r?\n/)) {
+    if (/^\s*(?:```|~~~)/.test(line)) continue;
+    const text = line
+      .slice(0, 4 * goalLength)
+      .replace(noText, " ")
+      .replace(lineMarks, "");
+    const goal = clean(text.replace(/\s#+\s*$/, "").replace(underlined, ""), goalLength);
+    if (/[\p{L}\p{N}]/u.test(goal)) return goal;
+  }
+  return undefined;
 }
 
-/** What the choice of projects leaves out here, and how much of that needs the owner. */
-export function leftOutHere({ cards, ideas }: Pick<Picture, "cards" | "ideas">, left: LeftOut) {
+/** What the choice of projects leaves out of the page, and how much of that needs the owner. */
+export function leftOutHere({ cards, ideas, loose, without }: Omit<Picture, "over" | "theirs">) {
+  const rows = [...cards, ...ideas, ...loose, ...without];
+  const none = ideas.filter(({ project }) => !project).length;
+  const left: LeftOut = { others: rows.length - none, none };
   const words = leftOutWords(left);
-  const wait = [...cards, ...ideas].filter(({ waits }) => waits).length;
+  const wait = rows.filter(({ waits }) => waits).length;
   if (!words || !wait) return words;
   if (left.others + left.none === 1) return `${words}, and it waits for you`;
   return `${words}, and ${wait} of them ${wait === 1 ? "waits" : "wait"} for you`;

@@ -2,15 +2,9 @@ import { type FormEvent, useContext, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
-import {
-  type Becomes,
-  becomesWrong,
-  drawnAsIdea,
-  linkWords,
-  planned,
-} from "../../packages/core/becomes";
+import { type Becomes, becomesWrong, linkWords, planned } from "../../packages/core/becomes";
 import { epicsFor } from "../../packages/core/issuePanel";
-import { lanesHere, pictureId } from "../../packages/core/picture";
+import { drawnAsIdea, lanesHere, pictureId } from "../../packages/core/picture";
 import { facts } from "../../packages/core/rollup";
 import { originOf, trailOf } from "../../packages/core/trail";
 import type { TriageCall } from "../../packages/core/triage";
@@ -210,12 +204,7 @@ function IdeaChoices({
       </div>
       <form className="idea-choice" onSubmit={add}>
         <b>{epics.length ? "An issue in an epic" : "An issue"}</b>
-        <p>
-          One piece of work.{" "}
-          {lane === "Next"
-            ? "It goes to the end of Up next."
-            : `It's planned under ${display(lanes, lane)} then.`}
-        </p>
+        <p>One piece of work. It's planned under {display(lanes, lane)} then.</p>
         <div className="idea-into">
           {epics.length > 0 && (
             <select
@@ -230,7 +219,7 @@ function IdeaChoices({
                   {`${nameOf(project, id)} · ${title}`}
                 </option>
               ))}
-              {!at && <option value={alone}>No epic</option>}
+              <option value={alone}>No epic</option>
             </select>
           )}
           <button type="submit" className="soft">

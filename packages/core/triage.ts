@@ -268,7 +268,7 @@ function placeWrong(p: Project, place: Item | null | undefined, items: Items, na
 }
 /** The same for an answer that accepts an entry where it is. */
 const hereWrong = (p: Project, item: Item, { outcome, under, kind }: TriageCall, items: Items) =>
-  outcome === "accept" && under === undefined && item.parent && kind !== "Epic"
+  outcome === "accept" && under === undefined && item.parent && kind === undefined
     ? placeWrong(p, items.get(item.parent), items)
     : undefined;
 /** Whether an item is somewhere under another. */
@@ -480,22 +480,17 @@ function ownersAnswer(
 }
 /**
  * Whether putting an item back makes it the idea it was, and not something that waits in triage:
- * planned work that was made an idea, also by Hub, and that the owner dropped or merged (B65), and
- * an epic the owner made of an idea (B132).
+ * whatever the owner made of an idea they had kept, also of one that Hub or they had made of
+ * planned work (B65, B132). Work that was put away once it was planned goes back to the plan.
  */
-export function backAsIdea(p: Project, item: Item) {
-  const trail = trailOf(p, item.id);
-  if (trail?.idea) return takenIn(item);
-  const gone = item.suggestion === "dismissed" && trail?.answer?.outcome !== "accept";
-  return !!trail?.wasPlanned && !!trail.parked && gone;
-}
+export const backAsIdea = (p: Project, item: Item) =>
+  !!trailOf(p, item.id)?.idea && (takenIn(item) || outOfPlan(p, item));
 /** Why an item can't go back to triage, whoever asks, or undefined. */
 function backWrong(p: Project, item: Item, items: Items) {
   const trail = trailOf(p, item.id);
   if (!trail) return triageWords.never;
   if (waitsInTriage(item)) return triageWords.waiting;
   const idea = backAsIdea(p, item);
-  if (idea && !trail.idea) return undefined;
   if (!idea && hubKept(trail.answer))
     return `${triageWords.sorted}, so it doesn't go back to triage.`;
   if (!idea && trail.wasPlanned) return triageWords.wasPlanned;
@@ -504,6 +499,7 @@ function backWrong(p: Project, item: Item, items: Items) {
   if (was && within(was, item.id, items))
     return `This was under ${keyOf(p, was.id)}, and that is under this now. Move ${keyOf(p, was.id)} first.`;
   if (idea) {
+    if (!takenIn(item)) return undefined;
     if (item.stage !== "To do") return triageWords.parkStarted;
     return begunUnder(item, items) ? triageWords.parkUnder : undefined;
   }
@@ -566,13 +562,11 @@ export function answered(
   { outcome, into, under, kind, lane: chosen }: TriageCall,
 ): Item {
   const { into: _was, ...had } = item;
-  // An epic stands at the top, or under the epic the owner names. What it was called before, such
-  // as a kind of issue of their own, isn't one of an epic (B129).
+  // Where the owner says what it becomes it stands at the top, or under what they name (B132).
+  // What it was called before, such as a kind of issue of their own, isn't one of an epic (B129).
   const { kindId: _id, ...plain } = had;
-  const turns = kind !== undefined && kind !== item.kind;
-  const rest: Omit<Item, "into"> = turns
-    ? { ...plain, kind, ...(kind === "Epic" ? { parent: null } : {}) }
-    : had;
+  const rest: Omit<Item, "into"> =
+    kind === undefined ? had : { ...(kind === item.kind ? had : plain), kind, parent: null };
   if (outcome === "accept") {
     // What only Hub took for an idea is planned again as it was, which is for later, unless the
     // owner chose another lane since. An agent can change that too, but not decide it (B65).
@@ -594,7 +588,6 @@ export function answered(
   if (outcome === "back") {
     const trail = trailOf(p, item.id);
     const idea = backAsIdea(p, item);
-    if (idea && !trail?.idea) return { ...still, suggestion: "parked" };
     const had: NonNullable<typeof trail>["from"] = (idea ? trail?.idea : trail?.from) ?? {
       kind: item.kind,
       lane: item.lane,

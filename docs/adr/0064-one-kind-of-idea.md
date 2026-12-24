@@ -17,8 +17,7 @@ Accepted and built in B65. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H
 - **The owner can make an idea of planned work nobody has started.** It is the way back for an idea that the sorting took for a plan. It was never a report, so it doesn't go to triage.
 - **A plan for a part ends with the work it is in.** Once the owner has parked or put away the work above, a yes to that plan would start nothing.
 - **What Hub sorted goes back to Later** when the owner accepts it, and anything else to Next, since nobody parked these. A lane the owner chose since then stands, and one that an agent chose doesn't.
-- **A parked idea that the owner made an epic of goes back to being that idea** when they take it back (B132). It doesn't go to triage, where an agent could decide on it.
-- **An idea made of planned work goes back to being that idea** when the owner dropped it and puts it back. It never goes to triage, and Hub's own answer stands again where Hub had sorted it.
+- **An idea the owner had kept goes back to being that idea** when they take back what they made of it: an epic, an issue, a requirement, or something merged or dropped (B132). It gets its lane and its place back in one write, and never goes to triage, where an agent could decide on it. The same goes for an idea made of planned work, and Hub's own answer stands again where Hub had sorted it.
 - **The sorting isn't news.** With fifty ideas every agent would get fifty lines about nothing. So the feed and the changes an agent reads leave them out, and a project nobody has touched for a month is still in Revisit.
 - **The extras of free ideas stay:** kinds of message, comparison, opening questions, templates and the preview of a new project. I01 and I02 ask for them. Since B132 the ideas are in the big picture on Issues and open in the issue panel, and Workflows has the window alone.
 

@@ -851,7 +851,7 @@ export async function answerEntry(
     const name = nameOf(now, id);
     const there = call.outcome === "back" ? workspace(now).items.get(id) : undefined;
     const stuck =
-      there && waitsInTriage(there)
+      there && !takenIn(there)
         ? [
             ...waitingWords(now, stranded(there, workspace(now).items), name),
             ...underWords(now, stuckUnder(now, there), name, "accept"),

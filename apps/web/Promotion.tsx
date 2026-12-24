@@ -1,28 +1,39 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 import type { Proposal } from "../../packages/contracts/planning";
 import { lanes } from "../../packages/contracts/work";
 import type { Definition } from "../../packages/core/planning";
 import { Steps } from "./Library";
 
+/**
+ * What a project made of an idea starts with. The panel keeps what the owner changes in it, so
+ * nothing is lost when they open something else.
+ */
 export function Promotion({
   initial,
+  draft,
+  template,
+  change,
   all,
   category,
   since,
   cancel,
   promote,
 }: {
+  /** What the conversation alone gives. */
   initial: Proposal;
+  draft: Proposal;
+  /** The workflow its steps come from, or none for the conversation. */
+  template: string;
+  change: (draft: Proposal, template: string) => void;
   all: Definition[];
   category: string;
   /** The messages that were written in the conversation since the owner opened this. */
   since: ReactNode[];
   cancel: () => void;
-  promote: (draft: Proposal) => void;
+  promote: () => void;
 }) {
-  const [draft, set] = useState(initial);
-  const update = (patch: Partial<Proposal>) => set({ ...draft, ...patch });
-  const [template, setTemplate] = useState("");
+  const update = (patch: Partial<Proposal>, from = template) =>
+    change({ ...draft, ...patch }, from);
   const titled = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
@@ -33,10 +44,10 @@ export function Promotion({
   }, [since.length]);
   return (
     <form
-      data-typed={JSON.stringify(draft) !== JSON.stringify(initial)}
+      data-typed={false}
       onSubmit={(e) => {
         e.preventDefault();
-        promote(draft);
+        promote();
       }}
     >
       <h2 ref={heading} tabIndex={-1}>
@@ -157,8 +168,7 @@ export function Promotion({
           value={template}
           onChange={(e) => {
             const id = e.target.value;
-            setTemplate(id);
-            update({ workflow: all.find((d) => d.id === id)?.content ?? initial.workflow });
+            update({ workflow: all.find((d) => d.id === id)?.content ?? initial.workflow }, id);
           }}
         >
           <option value="">From this conversation</option>

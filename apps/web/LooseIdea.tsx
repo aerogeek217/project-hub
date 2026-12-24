@@ -23,6 +23,17 @@ import { agoFrom } from "./time";
 
 /** A message the owner typed and didn't send, by idea, so looking at another one loses nothing. */
 const unsent = new Map<string, string>();
+/** What a project would start with, as the owner has changed it so far. */
+type Draft = {
+  proposal: Proposal;
+  /** The same from the conversation alone. */
+  start: Proposal;
+  template: string;
+  /** How many messages they had seen by then. */
+  read: number;
+};
+/** The same for that, until it is a project or they cancel it. */
+const drafts = new Map<string, Draft>();
 
 /** A message as it was written, with who wrote it. `n` is its place in the conversation. */
 function Message({ entry: { action: a, at, by }, n }: { entry: PlanningEntry; n: number }) {
@@ -68,8 +79,7 @@ type Props = {
 export function LooseIdea(props: Props) {
   const { id, entries, projects, now, plan, openMade, openProject, openItem } = props;
   const answers = useAnswerDesk();
-  /** What a project would start with. `read` is how many messages the owner had seen by then. */
-  const [draft, setDraft] = useState<{ proposal: Proposal; read: number }>();
+  const [draft, showDraft] = useState(() => drafts.get(id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [compare, setCompare] = useState(false);
@@ -79,6 +89,7 @@ export function LooseIdea(props: Props) {
   const [full, setFull] = useState(false);
   const [talk, setTalk] = useState(() => messagesIn(entries, id).length > 1 || unsent.has(id));
   const heading = useRef<HTMLHeadingElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
   const message = useRef<HTMLTextAreaElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
   /** What takes the focus once it can: while Hub saves, everything here is off. */
@@ -96,6 +107,12 @@ export function LooseIdea(props: Props) {
   const thread = messagesIn(entries, id);
   const first = entries.find((e) => e.requestId === id);
   const who = first && wroteWords(first.by);
+  // A long one shows its end, where the owner goes on.
+  const length = thread.length;
+  useEffect(() => {
+    if (length && talk && transcript.current)
+      transcript.current.scrollTop = transcript.current.scrollHeight;
+  }, [length, talk]);
 
   async function save(action: Action) {
     setBusy(true);
@@ -108,6 +125,11 @@ export function LooseIdea(props: Props) {
     } finally {
       setBusy(false);
     }
+  }
+  function setDraft(value: Draft | undefined) {
+    showDraft(value);
+    if (value) drafts.set(id, value);
+    else drafts.delete(id);
   }
   function setText(value: string) {
     write(value);
@@ -143,7 +165,7 @@ export function LooseIdea(props: Props) {
     answers.say({ ...line, text: `Dropped ${name}.`, undo: () => void undo() });
   }
 
-  if (draft) {
+  if (draft && !ended) {
     const since = thread.slice(draft.read);
     return (
       <div className="panel-body work loose-idea">
@@ -155,14 +177,18 @@ export function LooseIdea(props: Props) {
             ))}
             category={idea.category}
             all={definitions(entries)}
-            initial={draft.proposal}
+            initial={draft.start}
+            draft={draft.proposal}
+            template={draft.template}
+            change={(proposal, template) => setDraft({ ...draft, proposal, template })}
             cancel={() => {
               setDraft(undefined);
               setError("");
               next.current = heading;
             }}
-            promote={async (proposal) => {
-              const made = await save({ type: "promote", ideaId: id, draft: proposal });
+            promote={async () => {
+              const made = await save({ type: "promote", ideaId: id, draft: draft.proposal });
+              if (made) setDraft(undefined);
               if (made?.projectId)
                 await openMade(made.projectId).catch(() =>
                   setError("The project was made, but Hub can't open it. Load the page again."),
@@ -236,7 +262,8 @@ export function LooseIdea(props: Props) {
                 onClick={() =>
                   sentFirst(() => {
                     setError("");
-                    setDraft({ proposal: preview(entries, id), read: thread.length });
+                    const start = preview(entries, id);
+                    setDraft({ proposal: start, start, template: "", read: thread.length });
                   })
                 }
               >
@@ -294,7 +321,7 @@ export function LooseIdea(props: Props) {
                 ))}
               </div>
             )}
-            <div className="transcript" role="log" aria-label="Conversation">
+            <div className="transcript" role="log" ref={transcript} aria-label="Conversation">
               {thread.map((entry, i) => {
                 const { label, text } = underMessage(entry);
                 return (

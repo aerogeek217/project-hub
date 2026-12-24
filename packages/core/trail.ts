@@ -61,13 +61,13 @@ export type Trail = {
   /** The answer that made an idea of it, for when that is dropped and put back (B65). */
   parked?: Answer;
   /**
-   * What it was as an idea and where it stood, for as long as it is the epic the owner made of it
-   * (B132). Planned work that is an issue can be made an idea again. An epic can't, so it goes by this.
+   * What it was and where it stood when the owner answered an idea they had kept, for as long as
+   * it isn't one (B132). Put back it is that again, and never waits in triage on the way.
    */
   idea?: Trail["from"];
   /** The lane the owner last gave it since it came here. An agent's choice of one isn't here. */
   lane?: Item["lane"];
-  /** Whether the owner has written anything on it since the answer. */
+  /** Whether the owner has written anything on it since the answer, taking back a later one included. */
   touched: boolean;
   /** Who put it away once it was planned, while that stands. */
   away?: Pick<Answer, "revision" | "at" | "by">;
@@ -153,6 +153,7 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
           delete trail.passed;
         }
         delete trail.answer;
+        delete trail.idea;
         Object.assign(trail, { at, advice: [], touched: false });
       }
       if (said?.advice) {
@@ -170,7 +171,7 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
     // again, which is a new one (B65).
     const parks = !!had && takenIn(had) && item.suggestion === "parked";
     const again = said?.outcome === "back";
-    // An epic that goes back to being an idea was never planned before that (B132).
+    // What goes back to being an idea is the one it was before it was planned (B132).
     if (parks && !again) trail.wasPlanned = true;
     const settled = had && !waitsInTriage(had) && !parks && trail.answer?.outcome === "accept";
     if (settled || (had && had.suggestion === item.suggestion && !said)) {
@@ -188,11 +189,11 @@ export const trails = perProject((p): ReadonlyMap<string, Trail> => {
     };
     // Put back it is the idea it was, by whoever made it one.
     trail.answer = again ? (trail.parked ?? answer) : answer;
-    const turned = had?.suggestion === "parked" && had.kind !== "Epic" && item.kind === "Epic";
-    if (turned && takenIn(item)) trail.idea = placeOf(had);
-    else delete trail.idea;
+    // One that was dropped and is answered once more still was that idea.
+    if (item.suggestion === "parked" || byAgent(by)) delete trail.idea;
+    else if (had?.suggestion === "parked") trail.idea = placeOf(had);
     if (trail.answer.outcome === "park") trail.parked = trail.answer;
-    trail.touched = false;
+    trail.touched = again && !byAgent(by);
     if (byAgent(by)) trail.answeredByAgent = true;
   }
   return out;

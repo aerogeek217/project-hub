@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 
 /** The views of Issues (W21). The board and the backlog come with B133. */
 export const issueViews = { picture: "Big picture", list: "List" } as const;
@@ -11,6 +11,7 @@ export function IssuesHead({
   show,
   hint,
   size,
+  newer,
   actions,
 }: {
   crumbs: ReactNode;
@@ -18,13 +19,16 @@ export function IssuesHead({
   show: (view: IssuesView) => void;
   hint?: ReactNode;
   size?: string;
+  /** Shows what has changed since the page was drawn, while the owner is in it. */
+  newer?: { on: boolean; show: () => void };
   actions?: ReactNode;
 }) {
+  const views = useRef<HTMLElement>(null);
   return (
     <header className="issues-head">
       <div className="issues-top">
         {crumbs}
-        <nav aria-label="Views of issues">
+        <nav aria-label="Views of issues" ref={views}>
           {(Object.keys(issueViews) as IssuesView[]).map((one) => (
             <button key={one} type="button" aria-pressed={view === one} onClick={() => show(one)}>
               {issueViews[one]}
@@ -36,7 +40,25 @@ export function IssuesHead({
       {hint && (
         <div className="issues-hint">
           <p>{hint}</p>
-          <p className="issues-size">{size}</p>
+          <div className="issues-size">
+            {newer && (
+              <span role="status">
+                {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
+                <button
+                  type="button"
+                  data-on={newer.on}
+                  onClick={() => {
+                    newer.show();
+                    // It is gone then, and the focus stays in the page.
+                    views.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
+                  }}
+                >
+                  Changed since. Show
+                </button>
+              </span>
+            )}
+            <p>{size}</p>
+          </div>
         </div>
       )}
     </header>

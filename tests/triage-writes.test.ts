@@ -841,10 +841,10 @@ test("a requirement made from something in triage is its answer", () => {
       by: { actor: "Owner" },
     });
     expect(b.view(need).status).toBe("accepted");
-    // It is no work any more, and the owner can still put it back.
+    // It is no work any more, and the owner can still put it back: in triage, or as the idea it was.
     expect(refusal(() => claim(b, id)).why).toMatch(/^This was put away from triage/);
     triage(b, id, { outcome: "back" }, owner);
-    expect(b.item(id).suggestion).toBe("open");
+    expect(b.item(id).suggestion).toBe(parked ? "parked" : "open");
   }
   // One that was begun has its check ended, and somebody at work on it comes first.
   const b = at();

@@ -169,6 +169,8 @@ After you save, **Link work** finds work that's already there or adds something 
 
 **To move an epic,** drag its card to another column, or use the menu on it. **Undo** puts it back.
 
+**Nothing moves while you are in it.** What agents change shows once you leave the page, or after a minute in which you touch nothing. **Changed since. Show** at the top shows it at once.
+
 **At the end** are folded lines, such as the issues that belong to no epic. Open one to see them.
 
 With the keyboard, **j** and **k** go from card to card and **Enter** opens one.
@@ -180,14 +182,14 @@ Your ideas are in the big picture, below the epics, those of every project and t
 **An idea in a project** asks what should become of it. Open it and choose:
 
 - **An epic,** under Now, Next or Later, for a bigger goal with its own issues. You can also drag the idea to a column.
-- **An issue in an epic,** for one piece of work. Pick the epic, or drag the idea on its card.
+- **An issue in an epic,** for one piece of work. Pick the epic or **No epic**, or drag the idea on a card.
 - **Keep it as an idea** or **Drop it.**
 
 It stays the same issue with the same key. **Undo** takes it back, and later **Put back as an idea** or **Put back in triage** in its panel does the same.
 
 **An idea without a project** is a conversation you can come back to, under **Conversation** when you open it. Add alternatives and compare them side by side, and note what you found with its source. When you add it with **New issue**, you can give it a category and an opening question. Hub asks fixed follow-up questions. It never opens links or uses AI for this. It can go three ways, and only you decide that:
 
-- **Make it a project…** first shows the brief, requirements, plan, notes, milestone, issues and workflow it would start with. Change what you like, then choose **Create project**.
+- **Make it a project…** first shows the brief, requirements, plan, notes, milestone, issues and workflow it would start with. Change what you like, then choose **Create project**. What you change is kept until you do, or until you choose **Cancel**.
 - **Put it there** makes it an idea in a project you have, with every message. Agents that work there can then read all of it.
 - **Drop it** puts it away. **Undo** takes that back, and later you find it at the end of the big picture under **What became of…**, with **Put back**.
 

@@ -407,7 +407,8 @@ const action = z.discriminatedUnion("type", [
    * an agent sends the same at every level, and Hub keeps it as advice where it can't decide.
    * With `leave` it leaves the entry to the owner, with what it would do or that it can't tell.
    * `doneBy` names the helper of its own that reported it, as in `close`. With accept the owner
-   * may say that an idea is an epic, and which lane it goes to. Neither is for an agent (B129).
+   * may say which lane it goes to, and whether it is an epic or an issue: it is under nothing then
+   * that `under` doesn't name (B132). Neither is for an agent (B129).
    */
   z.strictObject({
     type: z.literal("triage"),

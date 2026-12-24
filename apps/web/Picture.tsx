@@ -1,8 +1,8 @@
 import { Ellipsis, Lightbulb } from "lucide-react";
 import {
+  type ComponentProps,
   type DragEvent,
   type FormEvent,
-  Fragment,
   type ReactNode,
   useContext,
   useEffect,
@@ -20,35 +20,27 @@ import type { Item } from "../../packages/contracts/work";
 import type { Becomes } from "../../packages/core/becomes";
 import { type Choice, nothingMore } from "../../packages/core/choice";
 import { ideaAction } from "../../packages/core/focus";
-import { becameWords, type Planned, sortedWords } from "../../packages/core/ideaPage";
-import { ideaList } from "../../packages/core/ideas";
+import { becameWords, type Planned } from "../../packages/core/ideaPage";
 import type { MovingRow, NeedRow } from "../../packages/core/now";
 import {
-  ahead,
   type Card,
   columnsOf,
   doneWords,
-  goalOf,
   type IdeaCard,
   ideaWords,
   isLaneHere,
   issuesWords,
-  keepPlace,
   type LaneHere,
   lanesHere,
-  leftOutHere,
-  leftWords,
   looseWords,
-  movedWords,
   overWords,
-  pictureOf,
-  plannedLater,
   sizeWords,
   theirsWords,
   waitsForYou,
   withoutWords,
   worksWords,
 } from "../../packages/core/picture";
+import { pictureView, seenOf, showsAtOnce } from "../../packages/core/pictureView";
 import { stageText } from "../../packages/core/project";
 import { freeIdea, reported } from "../../packages/core/report";
 import { quoted } from "../../packages/core/requests";
@@ -63,6 +55,7 @@ import { Config } from "./Settings";
 import type { Beside } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { usePopup } from "./usePopup";
+import { useStill } from "./useStill";
 
 /** What the frame knows and does for the big picture. */
 export type PictureDesk = {
@@ -78,7 +71,8 @@ export type PictureDesk = {
   added: (p: Project, id: string) => void;
   addedFree: (idea: { id: string; title: string }) => void;
 };
-type Head = (hint: ReactNode, size: string) => ReactNode;
+type Newer = { on: boolean; show: () => void };
+type Head = (hint: ReactNode, size: string, newer: Newer) => ReactNode;
 type Props = PictureDesk & {
   projects: Project[];
   choice: Choice;
@@ -93,6 +87,9 @@ const typing = "input:not([type=checkbox]), textarea, select, [contenteditable=t
 /** How many rows a list at the end shows at first. */
 const rowsShown = 50;
 const nobody: ReadonlySet<string> = new Set();
+const noLists: ReadonlyMap<string, number> = new Map();
+const endedWords = (n: number) =>
+  `What became of ${n} ${n === 1 ? "idea" : "ideas"} with no project`;
 
 /**
  * The big picture of the chosen projects (W21, B132): what each is heading for in Now, Next and
@@ -102,79 +99,40 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
   const { entries, needs, triage, moves } = desk;
   const { lanes } = useContext(Config);
   const { doing, become, move, refuse } = useBecomingDesk();
-  const chosen = useMemo(
-    () => projects.filter((p) => !choice.size || choice.has(p.id)),
-    [projects, choice],
-  );
-  const one = chosen.length === 1 ? chosen[0] : undefined;
-  const picture = useMemo(
-    () =>
-      pictureOf({
-        projects: chosen,
-        entries: choice.size ? undefined : entries,
-        needs,
-        triage,
-        moves,
-        lanes,
-      }),
-    [chosen, choice, entries, needs, triage, moves, lanes],
-  );
-  const rest = useMemo(
-    () =>
-      choice.size
-        ? pictureOf({
-            projects: projects.filter((p) => !choice.has(p.id)),
-            entries,
-            needs,
-            triage,
-            moves,
-            lanes,
-          })
-        : undefined,
-    [projects, choice, entries, needs, triage, moves, lanes],
-  );
-  const [opened, setOpened] = useKept("picture:open", nobody);
+  const [cardsOpen, openCards] = useKept("picture:open", nobody);
   const [theirs, showTheirs] = useKept("picture:theirs", false);
+  /** The lists at the end that are folded open, with how many rows each shows. */
+  const [lists, openLists] = useState(noLists);
+  const [told, setTold] = useState(sortedTold);
   const [held, hold] = useState<Held>();
   /** The column or the card what is dragged is over. */
   const [over, setOver] = useState<string>();
-  const box = useRef<HTMLDivElement>(null);
-  const [, look] = useReducer((n: number) => n + 1, 0);
-  /**
-   * Whether the owner is in it. While they are nothing moves, also when an agent writes, and once
-   * they leave everything goes where it belongs.
-   */
-  const reading =
-    !!held ||
-    !!box.current?.matches(":hover") ||
-    (document.hasFocus() && !!box.current?.contains(document.activeElement));
-  const had = useRef<{ cards: Card[]; ideas: IdeaCard[]; theirs: IdeaCard[] }>(undefined);
-  const now = ahead(picture, doing);
-  const words = { moved: () => "", left: (row: Card | IdeaCard) => leftWords(row, chosen) };
-  const before = reading ? had.current : undefined;
+  const latest = useMemo(() => {
+    const from = { projects, choice, entries, needs, triage, moves, lanes, doing };
+    return { ...from, view: pictureView(from) };
+  }, [projects, choice, entries, needs, triage, moves, lanes, doing]);
+  const folds = { cards: cardsOpen, lists, theirs, told };
+  const { value, newer, show, within } = useStill(latest, {
+    own: showsAtOnce,
+    same: (had, now) => seenOf(had.view, folds, had) === seenOf(now.view, folds, now),
+    busy: !!held,
+  });
+  const { view } = value;
+  const { projects: chosen, several } = view;
+  const box = within.ref;
   const laneName = (id: string) => display(lanes, id);
-  const cards = keepPlace(now.cards, before?.cards, {
-    ...words,
-    moved: ({ column }) => movedWords(laneName(column)),
-  });
-  const mine = keepPlace(now.ideas, before?.ideas, words);
-  const others = keepPlace(now.theirs, before?.theirs, words);
-  useEffect(() => {
-    had.current = { cards, ideas: mine, theirs: others };
-  });
-  useEffect(() => {
-    window.addEventListener("blur", look);
-    return () => window.removeEventListener("blur", look);
-  }, []);
-  /** After the browser has said where the focus and the pointer are now. */
-  const later = () => requestAnimationFrame(() => look());
-  /** What a menu moved goes to another column, and the focus goes with it. */
-  const follow = useRef<string>(undefined);
+  /** A card the menu moved is drawn in another column, and the focus goes with it, there and back. */
+  const follow = useRef<{ card: string; done?: true }>(undefined);
+  const [, draw] = useReducer((n: number) => n + 1, 0);
   useLayoutEffect(() => {
-    if (!follow.current) return;
-    const at = `[data-row="${CSS.escape(follow.current)}"] .epic-menu>button`;
-    follow.current = undefined;
-    box.current?.querySelector<HTMLElement>(at)?.focus();
+    const { card, done } = follow.current ?? {};
+    if (!card) return;
+    if (done) follow.current = undefined;
+    // The owner can be somewhere else by now.
+    if (document.activeElement && document.activeElement !== document.body) return;
+    box.current
+      ?.querySelector<HTMLElement>(`[data-row="${CSS.escape(card)}"] .epic-menu>button`)
+      ?.focus();
   });
   const pressed = useRef<(e: KeyboardEvent) => void>(undefined);
   pressed.current = (e) => {
@@ -206,8 +164,11 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
 
   const isOpen = (p: Project | undefined, id: string) =>
     p ? beside?.project === p.id && beside.item === id : beside?.idea === id;
+  /** The project as it is now, and not as it was when the page was drawn. */
+  const today = (p: Project) => projects.find(({ id }) => id === p.id) ?? p;
+  const openHere = (p: Project, id: string) => openItem(today(p), id);
   const open = (row: { project?: Project; of: string }) =>
-    row.project ? openItem(row.project, row.of) : desk.openIdea(row.of);
+    row.project ? openHere(row.project, row.of) : desk.openIdea(row.of);
   function drag(what: Held) {
     return {
       draggable: true,
@@ -230,6 +191,8 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
     e.preventDefault();
     e.stopPropagation();
     if (held) go(held);
+    // What the owner did is what the page goes by from here on.
+    show();
     hold(undefined);
     setOver(undefined);
   };
@@ -273,45 +236,39 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
               if (project.id === card.project.id)
                 return make(what.idea, { to: "issue", epic: card.item.id });
               refuse(
-                project,
+                today(project),
                 of,
                 `${quoted(title, 60)} is an idea in ${quoted(project.title, 60)}, so it can't go in an epic of ${quoted(card.project.title, 60)}.`,
               );
             }),
         }
       : {};
-  /** The project as it is now, and not as it was when a row was drawn for the last time. */
-  const latest = (p: Project) => projects.find(({ id }) => id === p.id) ?? p;
-  function moveCard({ project, item }: Card, lane: string) {
-    void move(latest(project), item.id, lane);
-  }
+  // Each goes by the project as it is now, and says so when it isn't what the page showed.
+  const moveCard = ({ project, item }: Card, lane: string) =>
+    move(today(project), item.id, lane, project);
   function make({ project, of }: IdeaCard, to: Becomes) {
-    if (project) void become(latest(project), of, to);
+    if (project) void become(today(project), of, to, project);
   }
+  /** What the owner folds open or shut changes what they look at, so it is all from now. */
+  function fold(change: () => void) {
+    change();
+    show();
+  }
+  const list = (name: string) => ({
+    shows: lists.get(name) ?? 0,
+    show: (rows: number) => fold(() => openLists(new Map(lists).set(name, rows))),
+  });
 
-  const goal = one && goalOf(one);
-  const hint = one
-    ? goal
-      ? `The goal: ${goal}`
-      : "This project has no goal yet. The first line of its brief is shown here."
-    : "What each project is heading for. Pick one at the top to see it alone.";
-  const several = chosen.length > 1;
-  const shown = theirs ? [...mine, ...others] : mine;
-  const theirsLine = theirsWords(others);
-  const drawn = columnsOf(cards, lanes);
-  const away = rest && {
-    others: rest.cards.length + rest.ideas.filter(({ project }) => project).length,
-    none: rest.ideas.filter(({ project }) => !project).length,
-  };
+  const shown = theirs ? [...view.ideas, ...view.theirs] : view.ideas;
+  const theirsLine = theirsWords(view.theirs);
+  const drawn = columnsOf(view.cards, value.lanes);
+  const size = sizeWords({ cards: view.cards, ideas: shown });
   return (
-    <>
-      {head(<bdi>{hint}</bdi>, sizeWords({ cards, ideas: mine }))}
+    <section className="issues-page" aria-label="Issues" {...within}>
+      {head(<bdi>{view.hint}</bdi>, size, { on: newer, show })}
       <div className="big-picture">
-        {rest && away && (
-          <LeftOutLine words={leftOutHere(rest, away) || nothingMore} all={showAll} />
-        )}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: it only hears that the owner leaves it */}
-        <div className="picture-body" ref={box} onPointerLeave={later} onBlur={later}>
+        {view.left !== undefined && <LeftOutLine words={view.left || nothingMore} all={showAll} />}
+        <div className="picture-body">
           <div className="epic-lanes" data-lanes={drawn.length}>
             {drawn.map(({ id, name, cards }) => (
               <section key={id} className="epic-lane" aria-label={name} {...onColumn(id)}>
@@ -324,21 +281,28 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                     card={card}
                     several={several}
                     current={isOpen(card.project, card.item.id)}
-                    unfolded={opened.has(card.id)}
-                    unfold={(on) => {
-                      const next = new Set(opened);
-                      if (on) next.add(card.id);
-                      else next.delete(card.id);
-                      setOpened(next);
-                    }}
+                    unfolded={cardsOpen.has(card.id)}
+                    unfold={(on) =>
+                      fold(() => {
+                        const next = new Set(cardsOpen);
+                        if (on) next.add(card.id);
+                        else next.delete(card.id);
+                        openCards(next);
+                      })
+                    }
                     held={held?.kind === "card" && held.card.id === card.id}
-                    open={() => openItem(card.project, card.item.id)}
-                    openIssue={(item) => openItem(card.project, item)}
+                    open={() => openHere(card.project, card.item.id)}
+                    openIssue={(item) => openHere(card.project, item)}
                     isOpen={(item) => isOpen(card.project, item)}
                     lanes={lanesHere.map((lane) => ({ id: lane, name: laneName(lane) }))}
-                    move={(lane) => {
-                      follow.current = card.id;
-                      moveCard(card, lane);
+                    move={async (lane) => {
+                      follow.current = { card: card.id };
+                      show();
+                      await moveCard(card, lane);
+                      // By now it stands where it stays, which is where it was if it wasn't saved.
+                      if (follow.current?.card !== card.id) return;
+                      follow.current.done = true;
+                      draw();
                     }}
                     {...drag({ kind: "card", card })}
                     on={onCard(card)}
@@ -354,16 +318,22 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
           </div>
           <Ideas
             projects={chosen}
+            today={today}
             choice={choice}
             count={shown.length}
             desk={desk}
+            sorted={told ? undefined : view.sorted}
+            tell={() => {
+              tellSorted();
+              fold(() => setTold(true));
+            }}
             line={
               theirsLine && (
                 <label className="ideas-theirs">
                   <input
                     type="checkbox"
                     checked={theirs}
-                    onChange={(e) => showTheirs(e.target.checked)}
+                    onChange={(e) => fold(() => showTheirs(e.target.checked))}
                   />
                   {theirsLine}
                 </label>
@@ -395,7 +365,6 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                       </button>
                       <IdeaWhere idea={idea} several={several} />
                       {idea.waits && <p className="waits">Waits for you</p>}
-                      {idea.note && <p className="moved">{idea.note}</p>}
                     </div>
                   </li>
                 ))}
@@ -405,7 +374,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
             )}
           </Ideas>
           <div className="picture-end">
-            <End words={overWords} rows={now.over}>
+            <End words={overWords} rows={view.over} {...list("over")}>
               {({ project, item, key, title }) => (
                 <ItemRow
                   project={project}
@@ -420,7 +389,8 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
             </End>
             <End
               words={withoutWords}
-              rows={now.without}
+              rows={view.without}
+              {...list("without")}
               hint="Each opens on the page of its project, where you can give it an epic."
             >
               {({ project, view, key, title, met }) => (
@@ -430,7 +400,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                     className="pick"
                     data-pick
                     data-nav={`requirement:${view.record.id}`}
-                    onClick={() => desk.openRequirement(project, view.record.id)}
+                    onClick={() => desk.openRequirement(today(project), view.record.id)}
                   >
                     <span className="key">{key}</span> <bdi>{title}</bdi>
                   </button>
@@ -439,10 +409,28 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
                 </>
               )}
             </End>
-            {!choice.size && entries && (
-              <Became entries={entries} projects={projects} open={desk.openIdea} />
-            )}
-            <End words={looseWords} rows={now.loose}>
+            <End words={endedWords} rows={view.ended} {...list("ended")}>
+              {(row) => {
+                const { short, name } = becameWords(row.ended, value.projects);
+                return (
+                  <>
+                    <button
+                      type="button"
+                      className="pick"
+                      data-pick
+                      data-nav={`item:${row.id}`}
+                      onClick={() => desk.openIdea(row.id)}
+                    >
+                      <bdi>{row.title}</bdi>
+                    </button>
+                    <small>
+                      <Named text={short} name={name} />
+                    </small>
+                  </>
+                );
+              }}
+            </End>
+            <End words={looseWords} rows={view.loose} {...list("loose")}>
               {({ project, item, key, title }) => (
                 <ItemRow
                   project={project}
@@ -458,7 +446,7 @@ export function Picture({ projects, choice, showAll, beside, openItem, head, ...
           </div>
         </div>
       </div>
-    </>
+    </section>
   );
 }
 
@@ -500,7 +488,7 @@ function EpicCard({
   onDragStart: (e: DragEvent) => void;
   onDragEnd: () => void;
 }) {
-  const { project, item, key, title, part, issues, done, met, waits, agents, note } = card;
+  const { project, item, key, title, part, issues, done, met, waits, agents } = card;
   const { items } = workspace(project);
   const list = useId();
   const count = issuesWords(issues.length);
@@ -563,7 +551,6 @@ function EpicCard({
           <Named text={works} name={agents} />
         </p>
       )}
-      {note && <p className="moved">{note}</p>}
       {issues.length > 0 && (
         <button
           type="button"
@@ -687,28 +674,22 @@ function tellSorted() {
 }
 /** The ideas under the columns, with the field that writes one down (H38). */
 function Ideas({
-  projects,
-  choice,
   count,
-  desk,
+  sorted,
+  tell,
   line,
   children,
-}: {
-  projects: Project[];
-  choice: Choice;
+  ...add
+}: ComponentProps<typeof AddIdea> & {
   count: number;
-  desk: PictureDesk;
+  /** What Hub kept as ideas when it was updated, until the owner has closed it. */
+  sorted: string | undefined;
+  tell: () => void;
   line: ReactNode;
   children: ReactNode;
 }) {
-  const { lanes } = useContext(Config);
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [told, setTold] = useState(sortedTold);
-  const sorted = useMemo(() => {
-    const later = projects.reduce((sum, p) => sum + plannedLater(p), 0);
-    return told ? undefined : sortedWords(projects, later, display(lanes, "Later"));
-  }, [told, projects, lanes]);
   return (
     <section className="picture-ideas" aria-labelledby={title}>
       <div className="ideas-head">
@@ -716,7 +697,7 @@ function Ideas({
           Ideas <span>{count}</span>
         </h2>
         <p className="dim">Not planned, so no agent works on them.</p>
-        <AddIdea projects={projects} choice={choice} desk={desk} />
+        <AddIdea {...add} />
       </div>
       {sorted && (
         <p className="sorted-note">
@@ -725,8 +706,7 @@ function Ideas({
             type="button"
             className="text-link"
             onClick={() => {
-              tellSorted();
-              setTold(true);
+              tell();
               heading.current?.focus();
             }}
           >
@@ -743,14 +723,18 @@ function Ideas({
 /** Adds an idea from one line. All else about it can come later, or never. */
 function AddIdea({
   projects,
+  today,
   choice,
   desk: { plan, sendsFor, added, addedFree },
 }: {
   projects: Project[];
+  today: (p: Project) => Project;
   choice: Choice;
   desk: PictureDesk;
 }) {
   const [what, type] = useKept("picture:idea", "");
+  const typed = useRef(what);
+  typed.current = what;
   const [at, setAt] = useState<string>("");
   const [error, say] = useState("");
   const [busy, wait] = useState(false);
@@ -766,7 +750,7 @@ function AddIdea({
     try {
       if (to) {
         const action = ideaAction(reported("idea", text));
-        const sent = await sendsFor(to).send(() => ({ action }));
+        const sent = await sendsFor(today(to)).send(() => ({ action }));
         if (!sent.ok) return say(sent.text);
         added(sent.project, sent.requestId);
       } else {
@@ -776,7 +760,8 @@ function AddIdea({
         addedFree({ id: sent.entry.requestId, title: idea.title });
       }
       say("");
-      type("");
+      // What was typed while this one was saved is the next one.
+      if (typed.current === what) type("");
     } finally {
       wait(false);
       field.current?.focus();
@@ -820,29 +805,39 @@ function AddIdea({
 function End<Row extends { id: string }>({
   words,
   rows,
+  shows,
+  show,
   hint,
   children,
 }: {
   words: (n: number) => string;
   rows: readonly Row[];
+  /** How many rows show, which is none while it is folded. */
+  shows: number;
+  show: (rows: number) => void;
   hint?: string;
   children: (row: Row) => ReactNode;
 }) {
-  const [limit, more] = useState(rowsShown);
   if (!rows.length) return null;
   return (
-    <details>
+    <details
+      open={shows > 0}
+      onToggle={(e) => {
+        const { open } = e.currentTarget;
+        if (open !== shows > 0) show(open ? rowsShown : 0);
+      }}
+    >
       <summary>{words(rows.length)}</summary>
       {hint && <p className="dim">{hint}</p>}
       <ul className="end-rows">
-        {rows.slice(0, limit).map((row) => (
+        {rows.slice(0, shows).map((row) => (
           <li key={row.id} data-row={row.id}>
             {children(row)}
           </li>
         ))}
       </ul>
-      {rows.length > limit && (
-        <button type="button" className="text-link" onClick={() => more(limit + rowsShown)}>
+      {shows > 0 && rows.length > shows && (
+        <button type="button" className="text-link" onClick={() => show(shows + rowsShown)}>
           Show more
         </button>
       )}
@@ -881,43 +876,5 @@ function ItemRow({
       <small>{stageText(item, workspace(project).items)}</small>
       {several && <Whose project={project} />}
     </>
-  );
-}
-/** What became of the ideas that were in no project. Each can still be read, and a dropped one put back. */
-function Became({
-  entries,
-  projects,
-  open,
-}: {
-  entries: PlanningEntry[];
-  projects: readonly Project[];
-  open: (id: string) => void;
-}) {
-  const ended = useMemo(() => ideaList([], entries).ended, [entries]);
-  return (
-    <End
-      words={(n) => `What became of ${n} ${n === 1 ? "idea" : "ideas"} with no project`}
-      rows={ended}
-    >
-      {(row) => {
-        const { short, name } = becameWords(row.ended, projects);
-        return (
-          <Fragment>
-            <button
-              type="button"
-              className="pick"
-              data-pick
-              data-nav={`item:${row.id}`}
-              onClick={() => open(row.id)}
-            >
-              <bdi>{row.title}</bdi>
-            </button>
-            <small>
-              <Named text={short} name={name} />
-            </small>
-          </Fragment>
-        );
-      }}
-    </End>
   );
 }

@@ -3,23 +3,27 @@ import { defaults } from "../packages/contracts/preferences";
 import { needsYou } from "../packages/core/now";
 import {
   ahead,
-  type Card,
   columnsOf,
   type Doing,
   goalOf,
   ideaWords,
-  keepPlace,
   leftOutHere,
-  leftWords,
   linksTo,
-  movedWords,
   type Picture,
   type PictureInput,
   pictureId,
   pictureOf,
+  sizeWords,
   theirsWords,
   worksWords,
 } from "../packages/core/picture";
+import {
+  type PictureFolds,
+  type PictureFrom,
+  pictureView,
+  seenOf,
+  showsAtOnce,
+} from "../packages/core/pictureView";
 import { requirementKey, requirements } from "../packages/core/requirements";
 import { triageRows } from "../packages/core/triagePage";
 import { IdeaDesk } from "./fixtures/idea-desk";
@@ -204,9 +208,9 @@ test("a card counts what waits for the owner in it and names who works on it (W2
   if (!filter || !knob) throw Error("No issues");
   d.deliver(filter, -60);
   d.ask(knob, "Which knob?", -50);
-  // Five ideas are one row in the Inbox, and each still counts here.
+  // Five reports are one row in the Inbox, and each still counts here.
   for (let n = 0; n < 5; n++) {
-    const id = d.idea(`Idea ${n}`, "", { fields: { parent: power } });
+    const id = d.bug(`Report ${n}`, "", { fields: { parent: power } });
     d.decide(id, { outcome: "accept", leave: true, note: "Worth a look" }, -10);
   }
   const page = look(d, { coordinator: true });
@@ -325,74 +329,181 @@ test("what the owner drops shows at once, before it is saved and after (B132)", 
   expect(ahead(saved, doing)).toEqual(saved);
 });
 
-test("nothing moves under the owner while they read, and it does once they leave (W21, B132)", () => {
-  const d = new IdeaDesk(now);
-  const [sound, power, shell] = ["Sound", "Power", "Case"].map((title) =>
-    epic(d, title, { lane: "Now" }),
-  );
-  if (!sound || !power || !shell) throw Error("No epics");
-  const had = look(d).cards;
-  const words = {
-    moved: ({ column }: Card) => movedWords(column),
-    left: (row: Card) => leftWords(row, [d.p]),
-  };
-  const seen = (rows: readonly Card[]) =>
-    rows.map(({ title, column, note }) => [title, column, note ?? ""]);
-  // An agent moves one and finishes another, and a new one comes.
-  d.change(sound, { lane: "Later" }, 1);
-  /** The last entry is an agent's and not the owner's. */
-  const byAgent = () => {
-    const last = d.p.history.at(-1);
-    if (!last) throw Error("No entry");
-    const said = { ...last, actor: "Agent" as const, agent: "Coordinator" };
-    d.p = { ...d.p, history: [...d.p.history.slice(0, -1), said] };
-  };
-  byAgent();
-  d.move(power, "Done", 2);
-  byAgent();
-  const battery = epic(d, "Battery", { lane: "Now" });
-  const next = look(d).cards;
-  const kept = keepPlace(next, had, words);
-  expect(seen(kept)).toEqual([
-    ["Sound", "Now", "An agent moved this to Later"],
-    ["Power", "Now", "An agent finished this"],
-    ["Case", "Now", ""],
-    ["Battery", "Now", ""],
-  ]);
-  // Looking again changes nothing, and once they leave everything is where it is.
-  expect(seen(keepPlace(next, kept, words))).toEqual(seen(kept));
-  expect(seen(keepPlace(next, undefined, words))).toEqual([
-    ["Sound", "Later", ""],
-    ["Case", "Now", ""],
-    ["Battery", "Now", ""],
-  ]);
-  // What the owner does themselves goes where it belongs at once.
-  d.change(shell, { lane: "Next" }, 3);
-  d.act({ type: "dismiss", id: battery }, 4);
-  expect(seen(keepPlace(look(d).cards, kept, words))).toEqual([
-    ["Sound", "Now", "An agent moved this to Later"],
-    ["Power", "Now", "An agent finished this"],
-    ["Case", "Next", ""],
-  ]);
-});
-
 test("the choice of projects says what it leaves out and how much of that waits (W21, B132)", () => {
-  const card = (waits: number) => ({ waits }) as Card;
-  const rest = { cards: [card(1), card(0)], ideas: [] };
-  expect(leftOutHere(rest, { others: 2, none: 0 })).toBe(
+  const of = {} as Picture["cards"][number]["project"];
+  const row = (waits: number, project: typeof of | undefined = of) => ({ waits, project });
+  const rest = (more: object) =>
+    leftOutHere({ cards: [], ideas: [], loose: [], without: [], ...more } as unknown as Picture);
+  expect(rest({ cards: [row(1), row(0)] })).toBe(
     "2 more in other projects, and 1 of them waits for you",
   );
-  expect(leftOutHere({ cards: [card(2)], ideas: [] }, { others: 1, none: 0 })).toBe(
-    "1 more in another project, and it waits for you",
-  );
-  expect(leftOutHere({ cards: [card(0)], ideas: [] }, { others: 1, none: 1 })).toBe(
+  expect(rest({ cards: [row(2)] })).toBe("1 more in another project, and it waits for you");
+  expect(rest({ cards: [row(0)], ideas: [{ title: "Plant shelf" }] })).toBe(
     "1 more in another project and 1 without a project",
   );
-  expect(leftOutHere({ cards: [], ideas: [] }, { others: 0, none: 0 })).toBe("");
+  expect(rest({})).toBe("");
+
+  // Issues and requirements that stand on no card are left out as well, and can wait for the owner.
+  const d = new IdeaDesk(now);
+  const order = d.issue("Order the case");
+  d.issue("Draw the panel");
+  d.need("Last a day");
+  d.claim(order, -8);
+  d.ask(order, "Metal or plastic?", -7, true);
+  const page = look(d);
+  expect(page.loose.map(({ title, waits }) => [title, waits])).toEqual([
+    ["Order the case", 1],
+    ["Draw the panel", 0],
+  ]);
+  expect(leftOutHere(page)).toBe("3 more in other projects, and 1 of them waits for you");
+});
+
+test("an idea is counted by its own card and not on the epic it is in (B132)", () => {
+  const d = new IdeaDesk(now);
+  const sound = epic(d, "Sound", { lane: "Now" });
+  const inIt = { fields: { parent: sound } };
+  const voice = d.idea("A second voice", "", inIt);
+  d.decide(voice, { leave: true, note: "worth keeping" });
+  // A kept one can hold a question as well.
+  const echo = d.idea("Tape echo", "", { agent: "", minutes: -90, ...inIt });
+  d.ask(echo, "Which tape?", -5);
+  d.decide(echo, { outcome: "park" }, -4, "");
+  d.bug("The knob squeaks", "", inIt);
+  const page = look(d);
+  expect(page.ideas.map(({ title, waits }) => [title, !!waits])).toEqual([
+    ["A second voice", true],
+    ["Tape echo", true],
+  ]);
+  // The bug has no card of its own, so it counts on this one.
+  expect(card(page, "Sound")).toMatchObject({ waits: 1, issues: [] });
+});
+
+test("an epic isn't over while anything in it is open, a part of a done issue too (B132)", () => {
+  const d = new IdeaDesk(now);
+  const sound = epic(d, "Sound", { lane: "Now" });
+  const filter = d.issue("Filter", { parent: sound });
+  const sand = d.issue("Sand the knob", { kind: "Subtask", parent: filter });
+  const inner = epic(d, "Tuning", { lane: "Later", parent: sound });
+  d.move(filter, "Done");
+  d.move(sound, "Done");
+  const over = () => titles(look(d).over);
+  expect(over()).toEqual([]);
+  d.move(sand, "Done");
+  expect(over()).toEqual([]);
+  d.move(inner, "Done");
+  expect(over()).toEqual(["Sound", "Tuning"]);
+  // An agent's own step isn't the owner's work.
+  const open = d.issue("Tape", { parent: sound });
+  d.task(open, "Read the datasheet", 1);
+  d.move(open, "Done", 2);
+  expect(over()).toEqual(["Sound", "Tuning"]);
+});
+
+test("what the owner did shows at once while they read, and what an agent did waits (W21, B132)", async () => {
+  const d = new IdeaDesk(now);
+  const sound = epic(d, "Sound", { lane: "Now" });
+  const doing: PictureFrom["doing"] = new Map();
+  const from = (more: Partial<PictureFrom> = {}): PictureFrom => ({
+    projects: [d.p],
+    choice: new Set(),
+    entries: [...d.entries],
+    needs: [],
+    triage: triageRows([d.p], { standard: undefined, there: [] }),
+    moves: [],
+    lanes,
+    doing,
+    ...more,
+  });
+  const had = from();
+  d.idea("A second voice");
+  await d.loose("Desk lamp", "Warm light", "Scout");
+  expect(showsAtOnce(had, from())).toBe(false);
+  // The same choice is the same, whatever holds it.
+  expect(showsAtOnce(had, from({ choice: new Set() }))).toBe(false);
+  expect(showsAtOnce(had, from({ choice: new Set([d.p.id]) }))).toBe(true);
+  expect(showsAtOnce(had, from({ doing: new Map([[sound, { to: "away" }]]) }))).toBe(true);
+  // The first read of the journal is nothing that changed.
+  expect(showsAtOnce(from({ entries: undefined }), from())).toBe(true);
+  const then = from();
+  d.change(sound, { lane: "Next" }, 1);
+  expect(showsAtOnce(then, from())).toBe(true);
+  const free = from();
+  await d.loose("Plant shelf");
+  expect(showsAtOnce(free, from())).toBe(true);
+  // A project they made meanwhile is no change to one that is drawn.
+  expect(showsAtOnce(from({ projects: [] }), from())).toBe(false);
+});
+
+test("a change that can't be seen isn't one, folded as the page is (W21, B132)", () => {
+  const d = new IdeaDesk(now);
+  const sound = epic(d, "Sound", { lane: "Now" });
+  const filter = d.issue("Tune the filter", { parent: sound });
+  const order = d.issue("Order the case");
+  const see = (more: Partial<PictureFolds> = {}) => {
+    const from: PictureFrom = {
+      projects: [d.p],
+      choice: new Set(),
+      needs: [],
+      triage: triageRows([d.p], { standard: undefined, there: [] }),
+      moves: [],
+      lanes,
+      doing: new Map(),
+    };
+    const folds = { cards: new Set<string>(), lists: new Map(), theirs: false, told: false };
+    return seenOf(pictureView(from), { ...folds, ...more }, from);
+  };
+  const open = {
+    cards: new Set([pictureId(d.p, sound)]),
+    lists: new Map([["loose", 50]]),
+    theirs: true,
+  };
+  /** Whether it shows on the page as it is folded, and with everything open. */
+  const shows = (what: () => unknown) => {
+    const [folded, all] = [see(), see(open)];
+    what();
+    return [see() !== folded, see(open) !== all];
+  };
+  expect(shows(() => d.act({ type: "comment", id: filter, note: "Later" }, 1))).toEqual([
+    false,
+    false,
+  ]);
+  expect(shows(() => d.reword(filter, "Tune the low filter"))).toEqual([false, true]);
+  expect(shows(() => d.reword(order, "Order two cases"))).toEqual([false, true]);
+  expect(shows(() => d.move(filter, "Done"))).toEqual([true, true]);
+  // One more from an agent is one more in the line that counts them.
+  expect(shows(() => d.idea("A second voice"))).toEqual([true, true]);
+  expect(shows(() => d.issue("Draw the panel"))).toEqual([true, true]);
+  // Of what a list hasn't shown yet there is only the number.
+  const [first, both] = [1, 2].map((n) => see({ lists: new Map([["loose", n]]) }));
+  expect(first).not.toBe(both);
+});
+
+test("the head counts the ideas that show (W21, B132)", () => {
+  const d = new IdeaDesk(now);
+  d.decide(d.idea("A second voice"), { leave: true, note: "worth keeping" });
+  d.idea("Tape echo");
+  const { cards, ideas, theirs } = look(d);
+  expect(sizeWords({ cards, ideas })).toBe("0 epics, 1 idea");
+  expect(sizeWords({ cards, ideas: [...ideas, ...theirs] })).toBe("0 epics, 2 ideas");
 });
 
 test("the goal is the first line of the brief that says something (B132)", () => {
   expect(goalOf({ brief: "\n# A small synth\nIt fits in a pocket" })).toBe("A small synth");
   expect(goalOf({ brief: "---\n- Fit in a pocket" })).toBe("Fit in a pocket");
   expect(goalOf({ brief: "  \n" })).toBeUndefined();
+  // None of the marks of Markdown stay, and what is no text isn't a goal.
+  for (const [brief, goal] of [
+    ["---\n**Bold** goal", "Bold goal"],
+    ["- [ ] do", "do"],
+    ["1. First", "First"],
+    ["> *Small* and `loud`", "Small and loud"],
+    ["## A [small](https://example.test) synth ##", "A small synth"],
+    ["![A logo](logo.png)\nA synth", "A synth"],
+    ["<!-- draft -->\n<p>\nA synth", "A synth"],
+    ["<!-- a draft\nof two lines -->\nA synth", "A synth"],
+    ["__A__ _small_ synth_", "A small synth"],
+    ["```\nA synth", "A synth"],
+    ["-5 degrees, 3 * 4 and snake_case", "-5 degrees, 3 * 4 and snake_case"],
+  ] as const)
+    expect(goalOf({ brief }), brief).toBe(goal);
 });

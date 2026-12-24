@@ -1,12 +1,12 @@
 import type { Project } from "../contracts";
 import type { Item, WorkInput } from "../contracts/work";
 import { fieldsOf } from "./control";
-import { type LaneHere, linksTo } from "./picture";
+import { isIdea, type LaneHere, linksTo } from "./picture";
 import { quoted } from "./requests";
-import { requirementKey } from "./requirements";
+import { requirementKey, requirements } from "./requirements";
 import type { Sends } from "./sends";
 import { takenIn, waitsInTriage } from "./tiers";
-import { originOf, trailOf } from "./trail";
+import { trailOf } from "./trail";
 import { answered, ownerTriage, type TriageCall } from "./triage";
 import {
   answerEntry,
@@ -35,27 +35,22 @@ export type Becomes =
 export type Before = {
   id: string;
   answer: number | undefined;
-  /** It waited for the owner, a coordinator or nobody. Else it was an idea that was kept. */
-  waited: boolean;
-  lane: string;
-  parent: string | null;
   /** The requirement it was linked to with this answer. */
   linked?: string;
+  /** It is an idea again, and only the link is left to take off. */
+  back?: true;
 };
 export type Made =
   | { ok: true; project: Project; text: string; before?: Before }
   | { ok: false; project: Project; text: string };
 
-const itemOf = (p: Project, id: string) => workspace(p).items.get(id);
-/** Whether something is still an idea, or waits to be one. */
-export const isIdea = (item: Item | undefined) =>
-  !!item && (waitsInTriage(item) || item.suggestion === "parked");
-/** Whether it is drawn as an idea: one that waits, and everything that is kept, reports too. */
-export const drawnAsIdea = (item: Item) =>
-  isIdea(item) && (!waitsInTriage(item) || originOf(item) === "idea");
+const itemsOf = (p: Project) => workspace(p).items;
+const itemOf = (p: Project, id: string) => itemsOf(p).get(id);
 const callOf = (to: Becomes): TriageCall => {
   if (to.to === "epic") return { outcome: "accept", kind: "Epic", lane: to.lane };
-  if (to.to === "issue") return { outcome: "accept", ...(to.epic ? { under: to.epic } : {}) };
+  // Named as an issue it is one, also when it was a part of another, and it leaves what it was under.
+  if (to.to === "issue")
+    return { outcome: "accept", kind: "Issue", ...(to.epic ? { under: to.epic } : {}) };
   return { outcome: to.to === "idea" ? "park" : "drop" };
 };
 /** Why an idea can't become that, or undefined. Asked before it is dropped on something. */
@@ -78,8 +73,9 @@ function madeText(p: Project, id: string, to: Becomes, laneName: (lane: string) 
     : `${name} is now an issue.`;
 }
 /**
- * Says what becomes of an idea, for the one the owner read. An issue in an epic with exactly one
- * requirement is linked to that as well (picture.ts, rule 4), in a write of its own.
+ * Says what becomes of an idea, for the one the owner read: `seen` has it as that was, where the page
+ * is from before an agent's last write. An issue in an epic with exactly one requirement is linked
+ * to that as well (picture.ts, rule 4), in a write of its own.
  */
 export async function become(
   sends: Sends,
@@ -87,10 +83,11 @@ export async function become(
   id: string,
   to: Becomes,
   laneName: (lane: string) => string,
+  seen = project,
 ): Promise<Made> {
-  const had = itemOf(project, id);
-  if (!had || !isIdea(had)) return { ok: false, project, text: changedWords };
-  const read = readOfEntry(project, id);
+  const read = readOfEntry(seen, id);
+  if (!isIdea(itemOf(project, id)) || readOfEntry(project, id) !== read)
+    return { ok: false, project, text: changedWords };
   const sent = await answerEntry(
     sends,
     project,
@@ -99,13 +96,7 @@ export async function become(
     (p) => readOfEntry(p, id) === read,
   );
   if (!sent.ok) return { ok: false, project: sent.project, text: sent.text };
-  const before: Before = {
-    id,
-    answer: sent.answer,
-    waited: waitsInTriage(had),
-    lane: had.lane,
-    parent: had.parent,
-  };
+  const before: Before = { id, answer: sent.answer };
   const said = [madeText(sent.project, id, to, laneName), sent.stuck].filter(Boolean).join(" ");
   const view = to.to === "issue" && to.epic ? linksTo(sent.project, to.epic) : undefined;
   const ask = view?.record.id;
@@ -134,83 +125,92 @@ export async function become(
         before,
       };
 }
-/** Takes back what became of an idea, so that it is what it was where it was. */
-export async function unbecome(sends: Sends, project: Project, before: Before): Promise<Made> {
-  const { id, answer, waited, lane, parent, linked } = before;
-  const last = (p: Project) => trailOf(p, id)?.answer?.revision === answer;
-  const item = itemOf(project, id);
-  if (!item) return { ok: false, project, text: changedWords };
-  if (!last(project)) return { ok: false, project, text: newerWords(nameOf(project, id)) };
-  /** An issue is made an idea again as any planned work is, which leaves it where it is. */
-  const parks = !waited && takenIn(item) && item.kind !== "Epic";
-  const call = { outcome: parks ? "park" : "back" } as const;
-  // Asked before anything is written, so that no half of it is taken back.
-  const wrong = ownerTriage(project, item, call, workspace(project).items, new Date())?.why;
-  if (wrong) return { ok: false, project, text: wrong };
+/**
+ * Takes back what became of an idea, in one write, so that it is what it was where it was. The link
+ * to a requirement comes off last, so nothing is lost while the idea can't be put back. `rest` is
+ * what is still to take back when a write didn't get through, for pressing Undo again.
+ */
+export async function unbecome(
+  sends: Sends,
+  project: Project,
+  before: Before,
+): Promise<Made & { rest?: Before }> {
+  const { id, linked } = before;
+  const answerOn = (p: Project) => trailOf(p, id)?.answer?.revision;
   let now = project;
-  if (linked && item.cites?.includes(linked)) {
-    const sent = await sends.send(
-      (p) =>
-        itemOf(p, id)?.cites?.includes(linked)
-          ? { action: { type: "cite", id, remove: [linked] } }
-          : undefined,
-      last,
-    );
-    if (!sent.ok) return sent;
+  let stuck: string | undefined;
+  if (!before.back) {
+    const sent = await backEntry(sends, project, id, before.answer);
     now = sent.project;
-  }
-  const sent = parks
-    ? await answerEntry(sends, now, id, call, last)
-    : await backEntry(sends, now, id, answer);
-  if (!sent.ok) return { ok: false, project: sent.project, text: sent.text };
+    if (!sent.ok) {
+      const item = itemOf(now, id);
+      const why = item && ownerTriage(now, item, { outcome: "back" }, itemsOf(now), new Date());
+      const later = !!item && !sent.changed && why?.reason !== "invalid";
+      return { ok: false, project: now, text: sent.text, ...(later ? { rest: before } : {}) };
+    }
+    stuck = sent.stuck;
+  } else if (answerOn(now) !== before.answer || !isIdea(itemOf(now, id)))
+    return { ok: false, project: now, text: newerWords(nameOf(now, id)) };
+  const item = itemOf(now, id);
+  const again = `${nameOf(now, id)} is ${item && waitsInTriage(item) ? "back in triage" : "an idea again"}.`;
+  const view = linked === undefined ? undefined : requirements(now).get(linked);
+  if (!linked || !item?.cites?.includes(linked))
+    return { ok: true, project: now, text: [again, stuck].filter(Boolean).join(" ") };
+  const key = view ? requirementKey(now, view) : "the requirement";
+  const answer = answerOn(now);
+  const same = (p: Project) => answerOn(p) === answer && isIdea(itemOf(p, id));
+  const sent = await sends.send(
+    (p) =>
+      itemOf(p, id)?.cites?.includes(linked)
+        ? { action: { type: "cite", id, remove: [linked] } }
+        : undefined,
+    same,
+  );
   now = sent.project;
-  // One that was kept once and then dropped goes back to triage first.
-  const again = itemOf(now, id);
-  if (!waited && again && waitsInTriage(again)) {
-    const kept = await answerEntry(sends, now, id, { outcome: "park" });
-    if (!kept.ok) return { ok: false, project: kept.project, text: kept.text };
-    now = kept.project;
+  if (sent.ok) {
+    const text = before.back
+      ? `${nameOf(now, id)} isn't linked to ${key} any more.`
+      : [again, stuck].filter(Boolean).join(" ");
+    return { ok: true, project: now, text };
   }
-  const there = itemOf(now, id);
-  if (there && !waited && (there.lane !== lane || there.parent !== parent)) {
-    const put = await sends.send(
-      (p) => {
-        const one = itemOf(p, id);
-        return one && { action: { type: "edit", id, fields: { ...fieldsOf(one), lane, parent } } };
-      },
-      (p) => isIdea(itemOf(p, id)),
-    );
-    if (!put.ok) return put;
-    now = put.project;
-  }
-  const name = nameOf(now, id);
-  return {
-    ok: true,
-    project: now,
-    text: `${name} is ${waited ? "back in triage" : "an idea again"}.`,
-  };
+  if (!same(now)) return { ok: false, project: now, text: newerWords(nameOf(now, id)) };
+  const still = before.back
+    ? `${nameOf(now, id)} is still linked to ${key}: ${sent.text}`
+    : [again, `It's still linked to ${key}: ${sent.text}`, stuck].filter(Boolean).join(" ");
+  return { ok: false, project: now, text: still, rest: { id, answer, linked, back: true } };
 }
 
-/** Puts an epic in another lane. Everything in it stays as it is. */
+/**
+ * Puts an epic in another lane. Everything in it stays as it is. One that was moved since the owner
+ * read it goes where they say, with a word on where it had gone.
+ */
 export async function moveTo(
   sends: Sends,
   project: Project,
   id: string,
   lane: string,
   laneName: (lane: string) => string,
-  /** The lane it has to be in still, for taking back a move and no later one. */
-  from?: string,
-): Promise<Made & { was?: string }> {
+  {
+    from,
+    seen = project,
+  }: {
+    /** The lane it has to be in still, for taking back a move and no later one. */
+    from?: string;
+    /** What the owner had read, which can be from before it was moved to where it is. */
+    seen?: Project;
+  } = {},
+): Promise<Made & { was?: string; rest?: string }> {
   const epic = (p: Project) => {
     const item = itemOf(p, id);
     return item?.kind === "Epic" && takenIn(item) ? item : undefined;
   };
-  const was = epic(project)?.lane;
+  /** Where it stood when this was written, which can be another place than the owner read. */
+  let was: string | undefined;
   const stands = (p: Project) => {
     const item = epic(p);
     return !!item && (from === undefined || item.lane === from || item.lane === lane);
   };
-  if (was === undefined) return { ok: false, project, text: changedWords };
+  if (!epic(project)) return { ok: false, project, text: changedWords };
   if (!stands(project))
     return {
       ok: false,
@@ -220,12 +220,24 @@ export async function moveTo(
   const sent = await sends.send((p): { action: WorkInput } | undefined => {
     const item = epic(p);
     if (!item || item.lane === lane) return undefined;
+    was = item.lane;
     return { action: { type: "edit", id, fields: { ...fieldsOf(item), lane } } };
   }, stands);
-  if (!sent.ok) return { ok: false, project: sent.project, text: sent.text };
+  if (!sent.ok) {
+    const again = from !== undefined && stands(sent.project) ? { rest: lane } : {};
+    return { ok: false, project: sent.project, text: sent.text, ...again };
+  }
   const name = nameOf(sent.project, id);
-  const text = `Moved ${name} ${from === undefined ? "" : "back "}to ${laneName(lane)}.`;
-  return { ok: true, project: sent.project, text, was };
+  const had = from ?? itemOf(seen, id)?.lane;
+  const text =
+    was === undefined && had !== lane
+      ? `${name} is under ${laneName(lane)} already.`
+      : `Moved ${name} ${from === undefined ? "" : "back "}to ${laneName(lane)}.${
+          was === undefined || was === had
+            ? ""
+            : ` It had been moved to ${laneName(was)} since you read it.`
+        }`;
+  return { ok: true, project: sent.project, text, ...(was === undefined ? {} : { was }) };
 }
 
 /** The requirement an issue is linked to with that, said before the owner puts it there. */

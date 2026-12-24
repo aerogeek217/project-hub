@@ -892,7 +892,7 @@ function App() {
           needs={nowData.needs}
           openNeed={(row) => openInbox(row.id, row.projectId)}
           openProject={openProject}
-          over={issues.view === "picture"}
+          over={page.kind === "issues" && issues.view === "picture"}
           idea={(id) =>
             entries?.some((e) => e.requestId === id && e.action.type === "idea") && (
               <LooseIdea

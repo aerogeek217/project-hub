@@ -179,28 +179,27 @@ export function Issues({
   const failed = error && <p role="alert">{error}</p>;
   if (state.view === "picture")
     return (
-      <section className="issues-page" aria-label="Issues">
-        <Picture
-          {...picture}
-          projects={projects}
-          choice={choice}
-          showAll={showAll}
-          beside={beside}
-          openItem={openItem}
-          head={(hint, size) => (
-            <>
-              <IssuesHead
-                crumbs={crumbs}
-                view={state.view}
-                show={state.show}
-                hint={hint}
-                size={size}
-              />
-              {failed}
-            </>
-          )}
-        />
-      </section>
+      <Picture
+        {...picture}
+        projects={projects}
+        choice={choice}
+        showAll={showAll}
+        beside={beside}
+        openItem={openItem}
+        head={(hint, size, newer) => (
+          <>
+            <IssuesHead
+              crumbs={crumbs}
+              view={state.view}
+              show={state.show}
+              hint={hint}
+              size={size}
+              newer={newer}
+            />
+            {failed}
+          </>
+        )}
+      />
     );
   return (
     <section className="issues-page" aria-label="Issues">

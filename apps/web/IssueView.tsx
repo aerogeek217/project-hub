@@ -27,7 +27,7 @@ import { requirementKey } from "../../packages/core/requirements";
 import { sessionRow } from "../../packages/core/sessionBoard";
 import { takenIn } from "../../packages/core/tiers";
 import { trailOf } from "../../packages/core/trail";
-import { ownerTriage, reportedByWords } from "../../packages/core/triage";
+import { backAsIdea, ownerTriage, reportedByWords } from "../../packages/core/triage";
 import {
   alsoReported,
   awayWords,
@@ -827,6 +827,11 @@ function Details({ project, item, now, send, select }: Props) {
     takenIn(item) &&
     trailOf(project, id)?.answer?.outcome === "accept" &&
     canGoBack(project, item, time);
+  // One that was an idea before goes back to being that, in its place, by the button above.
+  const makes =
+    takenIn(item) &&
+    !(accepted && backAsIdea(project, item)) &&
+    !ownerTriage(project, item, { outcome: "park" }, items, time);
   function copy() {
     const name = branchName(itemKeys(project).get(id) ?? id.slice(0, 8), item.title);
     setCopied(copyText(name) ? `Copied ${name}` : `Couldn't copy. The name is ${name}`);
@@ -889,7 +894,7 @@ function Details({ project, item, now, send, select }: Props) {
         <dt>Version</dt>
         <dd>v{item.revision}</dd>
       </dl>
-      {takenIn(item) && !ownerTriage(project, item, { outcome: "park" }, items, time) && (
+      {makes && (
         <p className="make-idea">
           <button
             type="button"
