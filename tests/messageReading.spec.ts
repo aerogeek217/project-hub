@@ -8,6 +8,7 @@ import {
   replyText,
   said,
   says,
+  showWhose,
   start,
   tooWide,
   topic,
@@ -72,11 +73,17 @@ test("a message under a panel or a dialog isn't read (PH-15)", async ({ page }) 
 
 test("a message is read once it has been in sight for a second (PH-15)", async ({ page }) => {
   const hub = await openHub(page);
+  await goTo(page, "Agents");
   const { discussion } = hub.agent("App", "discuss", start("Which bus?", "Short"));
-  for (let n = 2; n <= 40; n++) hub.agent("Nav", "discuss", says(discussion, long(n)));
+  // Each is to the owner, so none of them folds.
+  for (let n = 2; n <= 40; n++) hub.agent("Nav", "discuss", says(discussion, `${long(n)} @Owner`));
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 39 for you", soon);
   await openTopic(page, /Which bus/);
+  // It opens at the first of those, too long to be read without scrolling.
+  await expect(said(page, 2)).toBeInViewport();
+  await said(page, 1).evaluate((el) => el.scrollIntoView({ block: "end" }));
   await expect.poll(() => read(hub), soon).toBe(1);
-  // Straight through to the end, as with a wheel. Only what they stop at counts, and all of it
+  // Straight through to the end, as with a wheel. Only what they stop at counts, and all
   // before that is still to be read.
   await flow(page).evaluate(async (el) => {
     while (el.scrollTop + el.clientHeight < el.scrollHeight - 2) {
@@ -85,12 +92,12 @@ test("a message is read once it has been in sight for a second (PH-15)", async (
     }
   });
   await page.waitForTimeout(2000);
-  expect(read(hub)).toBe(1);
-  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 39 new", soon);
+  expect(read(hub)).toBe(2);
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 38 for you", soon);
   // One after the other, each for a while.
   for (const n of [2, 3]) {
     await said(page, n).evaluate((el) => el.scrollIntoView({ block: "end" }));
-    await expect.poll(() => read(hub), soon).toBe(n);
+    await expect.poll(() => read(hub), soon).toBe(n + 1);
   }
   hub.close();
 });
@@ -349,9 +356,10 @@ test("a reply to the owner stands out from what agents say to each other (PH-15)
   hub.agent("Nav", "discuss", says(discussion, "Paper"));
   hub.agent("App", "discuss", says(id, "It is wired"));
   await goTo(page, "Messages");
+  await showWhose(page, "Everything");
   await topicRow(page, /Which map/).click();
   await expect(topicRow(page, /Which plug/)).toContainText("Replied to you");
-  await expect(topicRow(page, /Which plug/)).toContainText("1 new.");
+  await expect(topicRow(page, /Which plug/)).toContainText("1 new for you.");
   await expect(topicRow(page, /Which map/)).not.toContainText("Replied to you");
   // Nothing waits for them: it isn't in the Inbox, nor in the color of what is.
   await expect(topicRow(page, /Which plug/).locator("[data-tone=wait]")).toHaveCount(0);

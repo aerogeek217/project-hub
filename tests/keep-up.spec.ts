@@ -96,11 +96,13 @@ test("what is said in Messages is in the menu, and with the issue it is about, a
     },
   });
   await ready(page);
+  // Away from the Inbox, which would open what is for the owner and so read it.
+  await goTo(page, "Agents");
   const menu = entry(page, "Messages");
-  await expect(menu).toHaveAccessibleName("Messages, 1 new");
+  await expect(menu).toHaveAccessibleName("Messages, agents wrote to each other");
   for (const n of [2, 3]) {
-    hub.agent("Nav", "discuss", says(topic, `Thought ${n}`));
-    await expect(menu).toHaveAccessibleName(`Messages, ${n} new`, soon);
+    hub.agent("Nav", "discuss", says(topic, `Thought ${n} for you, @Owner`));
+    await expect(menu).toHaveAccessibleName(`Messages, ${n - 1} for you`, soon);
   }
 
   await goTo(page, "Issues");
@@ -155,7 +157,7 @@ test("what is said is read a few times a second at most, and only where somethin
     hub.agent("App", "discuss", start(`Topic ${n}`, "Which one?", toOwner));
     await until(100);
   }
-  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 20 new", soon);
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 20 for you", soon);
   await expectNeedYou(page, 35);
   expect(asked).toBeLessThan(12);
   expect(hub.reads.length).toBeLessThan(12);

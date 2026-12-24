@@ -95,7 +95,7 @@ import {
   undoFree,
   undoReport,
 } from "../../packages/core/report";
-import { freshTopics } from "../../packages/core/topics";
+import { newsIn } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
 import { nameOf, triageId } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
@@ -557,7 +557,16 @@ function App() {
       : []),
   ];
   const waits = amount(nowData.needs);
-  const fresh = freshTopics(topics.rows);
+  const news = newsIn(topics.rows);
+  // What agents say to each other gets no number, so that a number always means the owner (B148).
+  const messagesNote: MenuNote | undefined = news.toYou
+    ? {
+        ...{ text: `${news.toYou}`, short: `${news.toYou}`, waits: true },
+        says: `${news.toYou} for you`,
+      }
+    : news.others
+      ? { text: "", short: "", says: "agents wrote to each other" }
+      : undefined;
   const agentsNote: MenuNote | undefined = !bridge
     ? undefined
     : activity.error
@@ -576,7 +585,7 @@ function App() {
         }
       : undefined,
     agents: agentsNote,
-    messages: fresh ? { text: `${fresh} new`, short: `${fresh}`, says: `${fresh} new` } : undefined,
+    messages: messagesNote,
   };
   const reports: ReportKind[] = projects?.length ? ["bug", "idea"] : entries ? ["idea"] : [];
   const creates: IssueKind[] = projects?.length ? ["task", ...reports] : reports;

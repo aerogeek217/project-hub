@@ -591,6 +591,66 @@ test("the owner sees what needs them, apart from what waits on agents (PH-15)", 
   b.store.close();
 });
 
+test("what came of the owner's question waits in the Inbox once, until they have read it (B148)", async () => {
+  const b = await bench();
+  const { p } = b;
+  const { start, says, waits, reply, desk, resolve, feed } = talk(b);
+  const ask = (subject: string, more: object = {}) => {
+    const { discussions } = says(null, { ...question, subject, ...more });
+    return String(discussions.find(([one]) => (one as Reply)?.subject === subject)?.[0]?.id);
+  };
+  const id = ask("Which unit?");
+  // A plain reply stays out of the Inbox, as before (ADR 0059).
+  reply("Systems/a", id, "Let me look");
+  expect(waits()).toEqual([]);
+  at(1);
+  const answer = reply("Systems/a", id, "Knots", { answer: true });
+  expect(waits().map((w) => w.event)).toEqual([`answer@${answer}`]);
+  at(2);
+  const closed = resolve("Systems/a", id, { answer, text: "In\nknots" });
+  expect(closed.ok).toBe(true);
+  const outcome = () => waits()[0]?.message ?? "";
+  // One row for the topic, which leads to the outcome and says it.
+  expect(waits()).toMatchObject([
+    { event: `outcome@${outcome()}`, discussion: id, line: "In knots", who: "Systems" },
+  ]);
+  expect(waits()).toHaveLength(1);
+  // Reading something else in it takes nothing away.
+  const read = (entries: string[]) =>
+    desk({ type: "seen", projectId: p, discussion: id, revision: 9, entries });
+  read([answer]);
+  expect(waits()).toHaveLength(1);
+  const first = outcome();
+  read([first]);
+  expect(waits()).toEqual([]);
+  reply("App/one", id, "Good");
+  expect(waits()).toEqual([]);
+  // Another answer in its place is news again.
+  expect(resolve("Systems/a", id, { text: "In meters" }).ok).toBe(true);
+  expect(waits()).toMatchObject([{ line: "In meters" }]);
+  expect(outcome()).not.toBe(first);
+  // They have read it all by opening the topic to its end.
+  desk({ type: "seen", projectId: p, discussion: id, revision: 99 });
+  expect(waits()).toEqual([]);
+
+  // Not what they muted, what they closed themselves, or what agents settle between them.
+  const muted = ask("Quiet?");
+  desk({ type: "watch", projectId: p, discussion: muted, how: "mute" });
+  resolve("Systems/a", muted);
+  const own = ask("Mine?");
+  says(own, { type: "resolve", text: "Mine", rationale: "I know", seen: 1 });
+  const theirs = start("App/one");
+  says(theirs, { type: "reply", to: null, body: "I'd take knots" });
+  resolve("Systems/a", theirs);
+  expect(waits()).toEqual([]);
+  // For agents an outcome is news, as before, and waits for nobody.
+  const news = feed("App/one", { mine: true }).discussions;
+  expect(news.filter((d: Reply) => d.discussion === theirs)).toMatchObject([
+    { kind: "outcome", state: "info" },
+  ]);
+  b.store.close();
+});
+
 test("nothing is lost or repeated over a restart, and a revoked grant gets nothing (PH-15)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-inbox-"));
   const path = join(dir, "catalog.sqlite");

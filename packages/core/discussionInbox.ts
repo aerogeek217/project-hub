@@ -28,7 +28,10 @@ type Kind =
   | "mention"
   /** A reply given as the answer to the reader's question, for the reader to settle. */
   | "answer"
-  /** News: another reply to the reader, an outcome, a reopening, a message in a followed discussion. */
+  /**
+   * News: another reply to the reader, an outcome, a reopening, a message in a followed discussion.
+   * An outcome of what the owner asked waits until they have read it.
+   */
   | "reply"
   | "outcome"
   | "reopened"
@@ -184,8 +187,11 @@ function noticesIn(
   if (last && !muted && tookPart) {
     const { ended } = last;
     if (!ended) {
+      // What the owner asked waits for them to read what came of it, and only for that (B148).
+      const toRead = reader.kind === "Owner" && asked && !given.has(last.id);
+      const state = toRead ? "waiting" : "info";
       if (!isMe(last.by) && !knew(last.id))
-        add("outcome", last.id, { resolution: last, by: last.by, at: last.at });
+        add("outcome", last.id, { resolution: last, by: last.by, at: last.at, state });
     } else if (!questioned && !isMe(ended.by) && wroteLast < ended.revision)
       add("reopened", last.id, { resolution: last, by: ended.by, at: ended.at });
   }

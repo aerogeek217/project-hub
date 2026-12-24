@@ -12,6 +12,7 @@ import {
   said,
   says,
   send,
+  showWhose,
   start,
   tooWide,
   topic,
@@ -31,9 +32,15 @@ const heading = (page: Page) => topic(page).getByRole("heading", { level: 2 });
 const top = (page: Page) => flow(page).evaluate((el) => el.scrollTop);
 /** So long that no screen here has room for two. */
 const long = (n: number) => Array.from({ length: 30 }, (_, i) => `Line ${i} of ${n}.`).join("\n");
-/** How many messages the owner hasn't read, as the menu has it. */
-const unread = (page: Page, n: number) =>
-  expect(entry(page, "Messages")).toHaveAccessibleName(n ? `Messages, ${n} new` : "Messages", soon);
+/** Whether agents wrote something to each other that the owner hasn't read, as the menu has it. */
+const unread = (page: Page, some: boolean) =>
+  expect(entry(page, "Messages")).toHaveAccessibleName(
+    some ? "Messages, agents wrote to each other" : "Messages",
+    soon,
+  );
+/** And how many there are in a topic, as its row has it. */
+const unreadIn = (page: Page, says: RegExp, n: number) =>
+  expect(topicRow(page, says)).toContainText(`${n} new between agents.`, soon);
 type Hub = Awaited<ReturnType<typeof openHub>>;
 /** A topic between agents with so many long messages. */
 function talk(hub: Hub, subject: string, messages: number) {
@@ -53,16 +60,19 @@ test("the topics of all projects are listed, the last written first, and one is 
       hub.agent("App", "discuss", start("Which bus?", "CAN or ARINC?"));
     },
   });
-  await unread(page, 1);
+  await unread(page, true);
   await page.waitForTimeout(20);
   hub.agent("Nav", "discuss", start("Which map?", "Paper or none?", toOwner), air);
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
   await goTo(page, "Messages");
+  // First only those the owner has a part in.
+  await expect(topics(page)).toHaveText([/Which map/], soon);
+  await showWhose(page, "Everything");
   // The first is open beside them, so it is read.
   await expect(topics(page)).toHaveText(
     [
       /^Which map\?.*Nav: Paper or none\?.*Air data.*Waiting for your answer/,
-      /1 new\. .*Which bus\?.*App: CAN or ARINC\?.*Radio/,
+      /1 new between agents\. .*Which bus\?.*App: CAN or ARINC\?.*Radio/,
     ],
     soon,
   );
@@ -70,14 +80,14 @@ test("the topics of all projects are listed, the last written first, and one is 
   await topicRow(page, /Which map/).click();
   await expect(topicRow(page, /Which map/)).toHaveAttribute("aria-current", "true");
   await expect(heading(page)).toHaveText("Which map?");
-  await expect(topicRow(page, /Which map/)).not.toContainText("1 new.");
+  await expect(topicRow(page, /Which map/)).not.toContainText("1 new");
   await topicRow(page, /Which bus/).click();
   await expect(heading(page)).toHaveText("Which bus?");
   await expect(topic(page).locator("header")).toContainText("Radio. Nobody has answered yet");
   await expect(people(page)).toHaveText("App");
   await expect(said(page, 1)).toContainText("App just now, Opus 5.6");
   await expect(note(page)).toContainText("Every agent in Radio can read this.");
-  await unread(page, 0);
+  await unread(page, false);
 
   // Other projects are left out in words, and what waits for the owner there is named.
   await choose(page, "Radio");
@@ -106,8 +116,9 @@ test("a decision for the owner is in the Inbox and in Messages, and an answer in
   const waiting = topicRow(page, /Which bus/);
   await expect(waiting).toContainText("Waiting for your answer");
   // What was read in the Inbox is no longer new.
-  await expect(waiting).not.toContainText("new.");
-  await expect(topicRow(page, /Not yours/)).toContainText("1 new.");
+  await expect(waiting).not.toContainText("new for you");
+  await showWhose(page, "Everything");
+  await expect(topicRow(page, /Not yours/)).toContainText("1 new between agents.");
   await expect(topicRow(page, /Not yours/)).not.toContainText("Waiting");
   await view(page).getByRole("combobox", { name: "Show" }).selectOption("Waiting for you");
   await expect(topics(page)).toHaveCount(1);
@@ -144,15 +155,15 @@ test("only what was in sight is read, and a new message moves nothing (W21)", as
       id = talk(hub, "Which bus?", 5);
     },
   });
-  await unread(page, 5);
+  await unread(page, true);
   await openTopic(page, /Which bus/);
   // Not even the first fits, so it isn't read to its end yet.
   await expect(below(page)).toHaveText("4 new below");
   await page.waitForTimeout(1_500);
-  await unread(page, 5);
+  await unreadIn(page, /Which bus/, 5);
   await flow(page).hover();
   await page.mouse.wheel(0, 700);
-  await unread(page, 4);
+  await unreadIn(page, /Which bus/, 4);
   await expect(below(page)).toHaveText("3 new below");
   const place = await top(page);
   const foot = await reply(page).boundingBox();
@@ -167,14 +178,15 @@ test("only what was in sight is read, and a new message moves nothing (W21)", as
   await expect(said(page, 3)).toBeInViewport();
   await flow(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect(below(page)).toBeHidden();
+  await unreadIn(page, /Which bus/, 3);
   await page.waitForTimeout(1_500);
-  await unread(page, 5);
+  await unreadIn(page, /Which bus/, 3);
 
-  // It opens where the owner stopped, and what came last is at the end.
+  // It opens at the first of those, and what came last is at the end.
   await goTo(page, "Agents");
   await goTo(page, "Messages");
   await expect(heading(page)).toHaveText("Which bus?");
-  await expect(below(page)).toHaveText("4 new below");
+  await expect(below(page)).toHaveText("2 new below");
   await expect(said(page, 2)).toBeInViewport();
   // A reply goes under what is there. What is new before it stays in sight first.
   await send(page, "Got it");
@@ -375,11 +387,11 @@ test("how far a message got shows where it matters, and a muted topic is quiet (
   await pick(page, "Mute this topic");
   await expect(note(page)).toContainText("Muted. Hub still tells you when someone asks you");
   await topicRow(page, /Hi/).click();
-  await unread(page, 0);
+  await unread(page, false);
   hub.agent("Systems", "discuss", says(discussion, "One more"));
   await expect(topicRow(page, /Bus moved/)).toContainText("Systems: One more", soon);
-  await expect(topicRow(page, /Bus moved/)).not.toContainText("new.");
-  await unread(page, 0);
+  await expect(topicRow(page, /Bus moved/)).not.toContainText("new between");
+  await unread(page, false);
   await topicRow(page, /Bus moved/).click();
   await pick(page, "Stop muting this topic");
   await expect(note(page)).toContainText("No longer muted.");
@@ -392,7 +404,9 @@ test("what an agent answered the owner waits until they have seen it (PH-15)", a
   const id = crypto.randomUUID();
   const mine = { requestId: id, projectId: hub.id, discussion: null };
   hub.discuss({ type: "write", command: { ...mine, ...start("Which bus?", "Is it wired?") } });
-  await openTopic(page, /Other/);
+  await goTo(page, "Messages");
+  await showWhose(page, "Everything");
+  await topicRow(page, /Other/).click();
   await expect(topicRow(page, /Which bus/)).toContainText("You: Is it wired?");
   hub.agent("App", "discuss", says(id, "It is", { answer: true }));
   await expect(topicRow(page, /Which bus/)).toContainText("Answered you", soon);
