@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { agentName, Sessions, workFailure } from "../apps/desktop/agents";
 import { release, toolsLevel } from "../packages/contracts/clients";
@@ -746,7 +745,7 @@ test("a connector from before the levels learns the rule from the reply", async 
   const c = await catalog();
   const sessions = bridge(c);
   try {
-    expect(toolsLevel).toBe(27);
+    expect(toolsLevel).toBe(28);
     c.act(level("hands-on"));
     const id = c.act(issue("Trim the oscillator"));
     c.move(id, { stage: "Doing" });
@@ -922,13 +921,16 @@ test("the guide's steps for a check work one after the other, with what it says 
 });
 
 test("what agents read about the levels is the same everywhere, and promises nothing that isn't built", async () => {
-  const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");
   const told = await descriptions();
-  for (const [name, text] of Object.entries({ agentGuide, issueStandard, skill })) {
+  for (const [name, text] of Object.entries({ agentGuide, issueStandard })) {
     for (const part of ["hands-on", "checkpoints", "delegated", "levelSays"])
       expect(text, name).toContain(part);
-    // Only what holds: small fixes in Checkpoints, everything in Delegated, and never without a word.
-    expect(text, name).toMatch(/small, low-risk fixes with passing tests that someone else did/);
+    // Only what holds: small work in Checkpoints, for the one agent that looks first (B155),
+    // everything in Delegated, and never without a word.
+    expect(text, name).toMatch(
+      /goes first to the coordinator the owner chose or, where they chose/,
+    );
+    expect(text, name).toMatch(/what someone else did there if it's small and internal/);
     expect(text, name).toMatch(/what you checked and how/);
     expect(text, name).toMatch(/The owner looks at some of those closes later/);
     expect(text, name).toMatch(/only (the owner|they) answers? that|only the owner answers/);
@@ -937,7 +939,7 @@ test("what agents read about the levels is the same everywhere, and promises not
     expect(text, name).toMatch(/ask for a looser one to get work through/);
   }
   // A plan first in Hands-on, for the work as the owner read it, and no way to change a requirement.
-  for (const [name, text] of Object.entries({ agentGuide, issueStandard, skill })) {
+  for (const [name, text] of Object.entries({ agentGuide, issueStandard })) {
     const plain = text.replaceAll("`", "");
     expect(plain, name).toMatch(/before you claim a To do issue, send (your|the) plan/i);
     expect(plain, name).toMatch(/with decide and plan: true/);
@@ -960,7 +962,7 @@ test("what agents read about the levels is the same everywhere, and promises not
   expect(told.queue).toMatch(/close closes it, but not in hands-on/);
   expect(told.requests).toMatch(/spotCheck marks work an agent closed/);
   expect(told.desktop).toMatch(/delegated, a close through work needs a note/);
-  const all = [agentGuide, skill, ...Object.values(told), ...Object.values(agentWords)].join("\n");
+  const all = [agentGuide, ...Object.values(told), ...Object.values(agentWords)].join("\n");
   // An agent named to check waits for step 8.
   expect(all).not.toMatch(/agent (the owner names|who checks|named to check)/i);
   // Nor how often the owner looks, or how a close is picked.

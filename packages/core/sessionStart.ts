@@ -85,7 +85,7 @@ export function workName(p: Project, picked: readonly string[]) {
 export function checksIn({ level, coordinator }: { level: ReviewLevel; coordinator: string }) {
   if (level === "hands-on") return "You check everything.";
   if (level === "delegated") return `${coordinator} checks finished work.`;
-  return `You check finished work, except small things ${coordinator} may finish.`;
+  return `${coordinator} looks at finished work first and closes small things. You check the rest.`;
 }
 /** The goals of a session whose owner wrote none: the names of the work they picked. */
 export function goalsFrom(p: Project, picked: readonly string[]) {
@@ -158,20 +158,18 @@ export function beforeStart(
   return {
     ...(strict.size
       ? {
-          changes: `You check everything in ${some([...strict])} now. Until this session ends, ${
-            level === "delegated" ? `${who} checks` : "you check only"
-          } finished work, and agents start without a plan.`,
+          changes: `You check everything in ${some([...strict])} now. Until this session ends, ${who} ${
+            level === "delegated" ? "checks finished work" : "looks at finished work first"
+          }, and agents start without a plan.`,
         }
       : {}),
     yours: [
-      ...(level === "checkpoints" ? [`Finished work, except small things ${who} may finish`] : []),
-      asks,
-      ...(level === "delegated"
-        ? [
-            `What ${who} did itself or leaves to you`,
-            `Finished work, if Hub hasn't heard from ${who} for 4 hours`,
-          ]
+      ...(level === "checkpoints"
+        ? [`Finished work once ${who} has looked at it, except small things it closes`]
         : []),
+      asks,
+      `What ${who} did itself${level === "checkpoints" ? "" : " or leaves to you"}`,
+      `${level === "checkpoints" ? "All finished work" : "Finished work"}, if Hub hasn't heard from ${who} for 4 hours`,
       "Work with a problem somebody reported, new ideas and new requirements",
       ...(marked.length ? [`${keysOf(marked)}, marked “I check this myself”`] : []),
       ...(last.length ? [`${keysOf(last)}, which may be the last for a requirement`] : []),

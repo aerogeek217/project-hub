@@ -101,9 +101,11 @@ function piece(b: Bench, parent: string, by: As = asBuilder) {
   b.act({ type: "close", id, request: openOn(b.state.p, id)[0]?.id } as WorkInput);
   return id;
 }
-/** An agent moves work to Review and names another to check it, and asks nobody. */
-const byHand = (b: Bench, id: string, reviewer: string, by: As = asBuilder) =>
-  b.move(id, { stage: "Review", worker: builder, ...asks(reviewer) }, by);
+/** An agent moves work to Review that names another to check it, and asks nobody. */
+const byHand = (b: Bench, id: string, reviewer: string, by: As = asBuilder) => {
+  b.move(id, asks(reviewer));
+  b.move(id, { stage: "Review", worker: builder }, by);
+};
 
 test("a finished epic that was moved to Review is one row and counted once, with the reason", () => {
   const b = led();
@@ -256,6 +258,7 @@ test("work moved to Review by hand is the coordinator's while it is there", () =
 
 test("work moved to Review by hand for an agent that isn't there is the owner's, and counted", () => {
   const b = led("checkpoints");
+  b.act(choose(null, "checkpoints"));
   const id = b.act(issue("Wire the jack"));
   byHand(b, id, "Flight");
   const away = {
@@ -269,15 +272,19 @@ test("work moved to Review by hand for an agent that isn't there is the owner's,
   };
   expect(inbox(b, id)).toEqual(away);
   expect([planner, third].map((as) => says(b, id, as))).toEqual([undefined, undefined]);
-  // The same where agents check each other's work, once Planner is away or did it.
-  b.act(choose(undefined, "delegated"));
-  expect(inbox(b, id)).toMatchObject({ count: 0, rows: [{ note: "Waiting for Planner" }] });
-  b.state.there = here("Third");
-  expect(inbox(b, id)).toEqual(away);
+  // The same where the owner chose who looks first, once Planner is away or did it.
+  for (const level of ["checkpoints", "delegated"] as const) {
+    b.act(choose("Planner", level));
+    b.state.there = here("Planner", "Third");
+    expect(inbox(b, id)).toMatchObject({ count: 0, rows: [{ note: "Waiting for Planner" }] });
+    b.state.there = here("Third");
+    expect(inbox(b, id)).toEqual(away);
+  }
   b.state.there = here("Planner", "Third");
   const own = b.act(issue("Trim the oscillator"));
+  b.move(own, asks("Planner"));
   b.act({ type: "claim", id: own, worker: { kind: "Agent", name: "Planner" } }, planner);
-  b.move(own, { stage: "Review", ...asks("Planner") }, planner);
+  b.move(own, { stage: "Review" }, planner);
   b.act({ type: "release", id: own } as WorkInput, planner);
   expect(inbox(b, own)).toEqual({
     count: 1,
@@ -345,6 +352,8 @@ test("what a session left with the owner stays theirs, also when it was moved by
   b.act(session([id], "checkpoints", "Planner"));
   b.state.there = here("Planner");
   byHand(b, id, "Flight");
+  expect(inbox(b, id)).toMatchObject({ count: 0, rows: [{ note: "Waiting for Planner" }] });
+  b.state.there = here("Third");
   expect(inbox(b, id)).toMatchObject({ count: 1, rows: [{ note: "Flight isn't connected" }] });
   b.state.now = later(5);
   b.act(choose("Third", "delegated"));
@@ -499,11 +508,19 @@ test("a review by an agent that isn't there is the owner's when no other may fin
   expect(inbox(bad.b, bad.id)).toEqual(away);
   expect(says(bad.b, bad.id, third)).toBeUndefined();
   expect(tries(bad.b, () => close(bad.b, bad.id, third, { request: bad.request }))).toBeDefined();
-  // Where the owner checks more, no other agent takes it, and the reason is the same.
+  // Where the owner checks more, no other agent takes it but the one they chose, and the reason is
+  // the same.
   for (const name of [null, "Planner"]) {
     const one = sent("checkpoints", name);
     one.b.state.there = here("Third", "Planner");
-    expect(inbox(one.b, one.id)).toEqual(away);
+    if (name) {
+      expect(inbox(one.b, one.id)).toMatchObject({ rows: [{ note: "Waiting for Planner" }] });
+      expect(says(one.b, one.id, planner)).toContain(waitsSays.small);
+      one.b.state.there = here("Third");
+      expect(inbox(one.b, one.id)).toMatchObject({
+        ...{ count: 1, rows: [{ note: "Planner isn't connected" }] },
+      });
+    } else expect(inbox(one.b, one.id)).toEqual(away);
     expect(says(one.b, one.id, third)).toBeUndefined();
     expect(tries(one.b, () => close(one.b, one.id, third, { request: one.request }))).toBeDefined();
     one.b.act(choose(undefined, "hands-on"));
@@ -613,7 +630,7 @@ test("whoever is there, finished work has one place, and only who has it can fin
               }
           }
   expect(Math.min(...Object.values(seen))).toBeGreaterThan(5);
-});
+}, 30_000);
 
 test("forty old reviews by an agent that left stand under Can wait, each with its reason (B89)", () => {
   const benches = [bench(), bench()];

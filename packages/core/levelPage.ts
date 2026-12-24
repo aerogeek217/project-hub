@@ -21,6 +21,7 @@ import {
 } from "./levels";
 import { isPlan, takesPlans } from "./plans";
 import {
+  agentsFirst,
   didWork,
   filedAlone,
   forCoordinator,
@@ -59,7 +60,7 @@ export const levelMeans: Record<ReviewLevel, string> = {
   "hands-on":
     "Before an agent starts on one of your issues, it sends you a plan and waits for your go-ahead. None of your issues is finished until you've checked it, and you decide on everything agents report or suggest. Another agent can have a look first, but it can't answer for you.",
   checkpoints:
-    "Your coordinator may close small things itself, and you can see which. It also finds the place for bugs you report, and it may say no to what agents report or suggest. Nothing they suggest is built until you say so.",
+    "If you choose a coordinator, it looks at finished work first. It decides what's small and closes that itself, and you can see which. New features, changes you'd notice and anything it isn't sure about should still come to you. A coordinator also finds the place for bugs you report, and may say no to what agents report or suggest. Nothing they suggest is built until you say so.",
   delegated:
     "Your coordinator closes the work or sends it back. You can look at everything afterwards, and Hub picks about one in five of the closed issues for you to look at. Your coordinator also decides on bugs. Ideas worth building, new requirements and your own ideas still come to you.",
 };
@@ -308,7 +309,11 @@ export function waitingLine(
  * Finished work that waits for a coordinator where the owner checks more from now on: whether one
  * may still close it, by the project and the default as they will be once this is saved.
  */
-type Leaving = { closable: boolean };
+type Leaving = {
+  closable: boolean;
+  /** It still waits for the one the owner chose, who looks first here too, and not for them (B155). */
+  first: boolean;
+};
 function leavingIn(p: Project, was: Standard, then: Project, standard: Standard): Leaving[] {
   const { items } = workspace(p);
   return [...items.values()].flatMap((item) => {
@@ -318,28 +323,31 @@ function leavingIn(p: Project, was: Standard, then: Project, standard: Standard)
     if (level === "delegated" || level === levelOf(p, item, items, was).level) return [];
     const own = who.closer !== undefined && ledItself(p, item, who.closer);
     const theirs = item.hold || ownersToClose(p, item) || own || !!withTheOwner(p, item, who);
-    return [{ closable: level === "checkpoints" && !theirs }];
+    return [{ closable: level === "checkpoints" && !theirs, first: agentsFirst(who) && !theirs }];
   });
 }
 /**
  * What becomes of it. It stays with coordinators, or the one the owner names, and the Inbox shows
- * it to the owner until one has settled it.
+ * it to the owner until one has settled it, unless that one still looks first.
  */
 function leavingLine(leaves: Leaving[], name = "a coordinator") {
   const n = leaves.length;
   if (!n) return undefined;
   const closable = leaves.filter((one) => one.closable).length;
+  const shown = leaves.filter((one) => !one.first).length;
+  const which = shown === n ? (n === 1 ? "it" : "them") : `${shown} of them`;
+  const until = shown ? ` Until then you can see ${which} in the Inbox.` : "";
   if (n === 1)
     return `1 finished issue is waiting for ${name}, who ${
       closable
         ? "can still close it if it's small, or leave it to you"
         : "can't close it any more, only send it back or leave it to you"
-    }. Until then you can see it in the Inbox.`;
+    }.${until}`;
   return `${n} finished issues are waiting for ${name}, who ${
     closable
       ? `can still close ${closable === n ? "small ones" : "some of them"} and leave the rest to you`
       : "can't close them any more, only send them back or leave them to you"
-  }. Until then you can see them in the Inbox.`;
+  }.${until}`;
 }
 /** The same in Settings, for every project that goes by the default, when that changes. */
 export function defaultLine(

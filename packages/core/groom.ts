@@ -1,5 +1,10 @@
 import type { Project } from "../contracts";
-import type { GroomAction, GroomChange, GroomField } from "../contracts/groom";
+import {
+  type GroomAction,
+  type GroomChange,
+  type GroomField,
+  groomFields,
+} from "../contracts/groom";
 import { type Item, orderMost, type WorkInput, workFields } from "../contracts/work";
 import { dayOf } from "./dates";
 import { itemKeys } from "./keys";
@@ -14,7 +19,7 @@ import { nextUpOrder, orderKept, workspace } from "./work";
  */
 export const groomWords = {
   shape:
-    "Give groom an item and a note of up to 2,000 characters that says why, and either place, which is top, or before or after with another item, or change, with field, from and to. A lane is Now, Next or Later, or its ID, a priority High, Normal, Low, its ID or null, a due date like 2027-01-31 or null, and dependencies a list.",
+    "Give groom an item and a note of up to 2,000 characters that says why, and either place, which is top, or before or after with another item, or change, with field, from and to. A lane is Now, Next or Later, or its ID, a priority High, Normal, Low, its ID or null, a due date like 2027-01-31 or null, dependencies a list, and a reviewer the name of an agent or null.",
   elsewhere: "One of the items you named isn't in this project.",
   one: "Pass either place, to move the item in Up next, or change, to set one field.",
   unplanned:
@@ -39,6 +44,7 @@ export type GroomValue = GroomChange["to"];
 /** What an item has in a field now, as a coordinator reads and sends it. */
 export function groomValue(item: Item, field: GroomField): GroomValue {
   if (field === "dependencies") return item.dependencies;
+  if (field === "reviewer") return item.reviewer?.name ?? null;
   return item[field] ?? null;
 }
 /** The same value, whatever the order of a list. */
@@ -52,6 +58,7 @@ export function setField(item: Item, field: GroomField, to: GroomValue): WorkInp
   for (const key of workFields.keyof().options)
     if (item[key] !== undefined) fields[key] = item[key];
   if (to === null && field === "priority") delete fields.priority;
+  else if (field === "reviewer" && to !== null) fields.reviewer = { kind: "Agent", name: to };
   else fields[field] = to;
   // A retest names one of the prerequisites, so it goes with that one.
   if (Array.isArray(to)) fields.retests = item.retests.filter((r) => to.includes(r.dependency));
@@ -173,6 +180,9 @@ function changeWords(field: GroomField, from: string, to: string) {
     case "dependencies":
       if (!to) return `let it start without waiting for ${from}`;
       return `made it wait for ${to}${from ? ` instead of ${from}` : ""}`;
+    case "reviewer":
+      if (!to) return `took ${from} off as the agent that checks it`;
+      return `asked ${to} to check it${from ? ` instead of ${from}` : ""}`;
     default: {
       const name = field === "due" ? "due date" : "priority";
       if (!to) return `removed the ${name}, which was ${from}`;
@@ -263,7 +273,7 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
     const { was, to: is } = one;
     const item = items.get(is.id);
     if (!item || own.has(item.id)) continue;
-    for (const field of ["lane", "priority", "due", "parent", "dependencies"] as const) {
+    for (const field of groomFields) {
       const [from, to] = [groomValue(was, field), groomValue(is, field)];
       if (sameValue(from, to)) continue;
       // Only while it is as the agent left it, and nothing it would name again is gone.

@@ -374,10 +374,10 @@ test("Agents has one row per agent, from work events and sessions (B35, B131)", 
     as("Builder", { type: "claim", id: running, worker });
     as("Builder", { type: "progress", id: running, note: "Halfway" });
     const reviewer = { kind: "Agent" as const, name: "Reviewer" };
-    as("Reviewer", { type: "claim", id: sent, worker: reviewer });
     const owner = { kind: "Human" as const, name: "Owner" };
     const fields = { ...fieldsOf(item(p, sent)), reviewer: owner };
-    as("Reviewer", { type: "edit", id: sent, fields });
+    act(p, { type: "edit", id: sent, fields });
+    as("Reviewer", { type: "claim", id: sent, worker: reviewer });
     as("Reviewer", { type: "review", id: sent, note: "Done" });
     act(p, { type: "comment", id: sent, note: `${changesRequested} add a test` });
     const now = Date.now();

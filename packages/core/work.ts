@@ -63,6 +63,7 @@ import {
   unplanned,
   whoAt,
 } from "./levels";
+import { askWrong, namedItself, namingWrong } from "./naming";
 import { isPlan, planChoice, planOver, planWords } from "./plans";
 import {
   agentMayClose,
@@ -1524,6 +1525,13 @@ function update(
     if (handsOn(item) && !task && !a.suggest) throw refused("forbidden", levelWords.add);
     if (agent !== undefined && !task && (item.stage === "Review" || item.stage === "Done"))
       throw refused("forbidden", why.fileDone);
+    // Nor does an agent say who checks what it files and does itself (B155).
+    if (agent !== undefined && !task && item.reviewer) {
+      const who = whoAt(p, item, items, standard, { agent, client });
+      const starts = item.stage !== "To do";
+      const wrong = namingWrong(p, { was: undefined, is: item }, who, { starts, holds: false });
+      if (wrong) throw refused("forbidden", wrong);
+    }
     if (a.cites && item.kind !== "Issue" && item.kind !== "Subtask")
       throw refused("invalid", why.linkKind);
     // An agent's task would never count, so its link belongs on the work above (B62).
@@ -1562,6 +1570,11 @@ function update(
   const here = standing(current);
   const me: Who | undefined =
     agent === undefined ? undefined : whoAt(p, current, items, standard, { agent, client });
+  // Whoever begins or delivers work has no say in which agent checks it, so a name it gave itself
+  // before that goes (B155).
+  const unnames = !!me && !own && namedItself(p, current, me);
+  const unnamed: Item = unnames ? { ...current, reviewer: null } : current;
+  if (unnames && (a.type === "claim" || a.type === "review")) item.reviewer = null;
   // The checks open on work in Review: the owner's Verify, or agents' Reviews (B60).
   const checks = openOn(p, current.id).filter(isCheck);
   /** A check on this item that `request` names, or `invalid`. */
@@ -1734,6 +1747,8 @@ function update(
       // work in Review, before the owner's Verify opens.
       const name = a.for;
       if (current.stage !== "Review" || !name) throw new WorkError("invalid");
+      const barred = me && askWrong(me);
+      if (barred) throw refused("forbidden", barred);
       if (!me || didWork(p, current, me)) throw refused("forbidden", why.reviewAsker);
       if (workedAs(p, current, name, me)) throw refused("forbidden", why.reviewWorker);
       if (name === agent) throw refused("forbidden", why.reviewSelf);
@@ -2075,6 +2090,17 @@ function update(
       if (moved === "agent") throw refused("forbidden", why.becomesTask);
       if (own && moved === "owner" && (item.stage === "Review" || item.stage === "Done"))
         throw refused("forbidden", why.finishedTask);
+      if (me && (!own || moved === "owner")) {
+        const begun = item.stage === "Doing" || item.stage === "Review";
+        const starts = begun && item.stage !== current.stage;
+        const holds = active?.client === client;
+        // Nobody checks a task, so whom it names counts from when it is the owner's work (B155).
+        const was = own ? undefined : current;
+        const wrong = namingWrong(p, { was, is: item }, me, { starts, holds });
+        if (wrong) throw refused("forbidden", wrong);
+        // Moved on by hand, it begins or delivers the work just the same.
+        if (starts && unnames) item.reviewer = null;
+      }
       // Linked, it would count again, as open work of the owner's own: a way to hide the last
       // piece of a requirement behind it (B62).
       if (own && moved === "owner" && current.cites) throw refused("forbidden", why.linkedTask);
@@ -2349,7 +2375,7 @@ function update(
         const heard = { connected: judged?.coordinator, there: judged?.there };
         const asks = tooOften
           ? undefined
-          : asksFor(p, { was: current, is: item }, me, { concerns: a.concerns, ...heard });
+          : asksFor(p, { was: unnamed, is: item }, me, { concerns: a.concerns, ...heard });
         if (asks) {
           raise = {
             id: requestId,

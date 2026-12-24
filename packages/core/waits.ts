@@ -4,6 +4,7 @@ import type { WorkSession } from "../contracts/workSession";
 import { blockedBy } from "./blockers";
 import {
   agentMayClose,
+  agentsFirst,
   answeredAt,
   filedAlone,
   isCheck,
@@ -133,7 +134,7 @@ export function waitsWhere(
     if (!readyWhole(p, item, items, who, now)) return { kind: "owner", name };
   } else if (named !== undefined) {
     if (!takenIn(item)) return undefined;
-    const may = who.level === "delegated" && agentMayClose(p, item, who, { claimed: false }).ok;
+    const may = agentsFirst(who) && agentMayClose(p, item, who, { claimed: false }).ok;
     if (may && !silent(name)) return { kind: "coordinator", name };
     if (named !== name && silent(named)) return { kind: "silent", name: named };
     if (named !== name && !ownWork(p, item, { ...who, agent: named, client: "" }))
@@ -144,9 +145,9 @@ export function waitsWhere(
     // What it filed and nobody has worked on it can't close either.
     const own = ledItself(p, item, name) || filedAlone(p, item, who) !== undefined;
     const [other] = names;
-    if (other && (own || who.level !== "delegated")) return { kind: "silent", name: other };
-    // Where the owner checks more, an agent may be first with something small, and no more.
-    if (own || who.level !== "delegated" || ownersToClose(p, item) || withTheOwner(p, item, who))
+    if (other && (own || !agentsFirst(who))) return { kind: "silent", name: other };
+    // Where the owner checks everything, no agent finishes it for them.
+    if (own || !agentsFirst(who) || ownersToClose(p, item) || withTheOwner(p, item, who))
       return { kind: "owner", name };
   }
   return { kind: silent(name) ? "silent" : "coordinator", name };

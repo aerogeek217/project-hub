@@ -74,7 +74,7 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 | `retest`, `writes`, `hold`, `unhold`, `unreserve`, `comment`, `attach`, `document` | One item, or a document of the project |
 | `assign` | `to`, `was`, `terms` and `note` (see CLIENTS, Work sessions and time) |
 | `order`, `snooze`, `scope` | The order of Up next, a revisit date, and whether work has to say what it writes |
-| `groom` | A `note` and either `place` (`top`, before or after) or `change` (field, from, to). Stored as `order` with a comment, or as `edit`. The owner sends it to put a change back (B115) |
+| `groom` | A `note` and either `place` (`top`, before or after) or `change` (field, from, to), where the field can be the `reviewer`, an agent's name. Stored as `order` with a comment, or as `edit`. The owner sends it to put a change back (B115) |
 | `cite` | `add` and `remove` links to requirements. An agent can only add |
 | `propose` | An agent's: `fields`, `why` and `of` |
 | `session` | Owner: `start` (`objectives`, `coordinator` or null, `timeZone`, `length` as `minutes` or `until`, and with an agent as coordinator `package`: a `level` and the IDs of its `items`), `pause`, `resume`, `extend` (`was` and the new `end`) or `finish`. The requestId becomes the session's ID (ADR 0051) |

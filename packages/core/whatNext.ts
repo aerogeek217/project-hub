@@ -18,6 +18,7 @@ import { isPlan, takesPlans } from "./plans";
 import {
   agentMayClose,
   agentName,
+  agentsFirst,
   didWork,
   filedAlone,
   isSpot,
@@ -151,7 +152,6 @@ export function ownersWhy(
  */
 export function cameWhy(p: Project, item: Item, r: Request, { standard, there }: Now) {
   const who = whoAt(p, item, workspace(p).items, standard, noAgent);
-  const { level } = who;
   // What waited for them when a work session ended stays theirs because of who coordinated that.
   const since = keptSince(p, item, standard.now);
   const name = since?.theirs ? since.coordinator : who.closer;
@@ -162,7 +162,7 @@ export function cameWhy(p: Project, item: Item, r: Request, { standard, there }:
   if (r.raise.handed === "left" && r.by.agent === name)
     return { note: `${name} left this to you`, says: told(`${name} left it to you.`, name) };
   if (ledItself(p, item, name)) return didIt(name);
-  const might = level === "delegated" && there !== undefined && !heard(there, name);
+  const might = agentsFirst(who) && there !== undefined && !heard(there, name);
   return might && agentMayClose(p, item, { ...who, agent: name }, { claimed: false }).ok
     ? away(name, awayOf(there, name), standard)
     : undefined;

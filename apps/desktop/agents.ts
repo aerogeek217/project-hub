@@ -56,9 +56,10 @@ import { InvalidPlan, journalFor } from "../../packages/core/planning";
 import { isSpot, requestRef, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
-import { thereIn } from "../../packages/core/trail";
+import { thereIn, withAsker } from "../../packages/core/trail";
 import { stageSaid, triageReply } from "../../packages/core/triageTools";
 import { thereMs } from "../../packages/core/waits";
+import { whoChecks } from "../../packages/core/whoChecks";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
 import { heardEvery, type WorkflowStore } from "./workflow";
@@ -225,14 +226,15 @@ export function workReply(
  * work without the owner's check (B60), what requirements the item serves,
  * which requirement it proposed or would change, and that a review with
  * `criteria` closed the item without a check, so nobody reads them (B62).
- * `triaged` is what an answer in triage came to (B64).
+ * `more` is what else a write came to: an answer in triage (B64), and who checks work that was
+ * filed, claimed or changed (B155).
  */
 function compact(
   result: unknown,
   itemId?: string,
   requestId?: string,
   criteria = false,
-  triaged?: (changed: Project) => object | undefined,
+  more?: (changed: Project) => object | undefined,
 ) {
   const p = field(result, "project");
   if (!p || typeof p !== "object" || !Array.isArray(field(p, "history"))) return result;
@@ -272,7 +274,7 @@ function compact(
     // Closed by this agent, not checked by the owner. That its own check counts it is told too.
     ...(last && "unchecked" in last && last.unchecked ? { unchecked: true, says: closedSays } : {}),
     ...(criteria && !opened ? { criteriaNote: refusalWords.criteriaNowhere } : {}),
-    ...triaged?.(changed),
+    ...more?.(changed),
   };
 }
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
@@ -661,7 +663,8 @@ export class Sessions {
           const reply = dispatch(this.db, grant, issued, found, reach);
           if (!reply.ok) fail(field(reply, "reason"));
           else if (!reads.has(operation)) this.changed(projectId);
-          if (operation === "standard" && reply.ok && this.links?.() === false)
+          const guide = operation === "standard" && !("topic" in args);
+          if (guide && reply.ok && this.links?.() === false)
             Object.assign(reply, { standard: guideWithoutLinks });
           if ((operation === "standard" || operation === "queue") && reply.ok)
             Object.assign(reply, this.introduce(info, session, parsed.data.client?.tools));
@@ -843,14 +846,18 @@ export class Sessions {
       const criteria = cmd?.action.type === "review" && !!cmd.action.verify?.criteria?.length;
       // The same words as from the `triage` tool: whether Hub settled it or kept it as advice.
       const asker = { agent: info.name, client: holder, full: true };
-      const triaged = (changed: Project) =>
-        cmd?.action.type === "triage"
-          ? triageReply(changed, asker, {
-              review: this.db.preferences().review,
-              now: Date.now(),
-            })
-          : undefined;
-      const reply = compact(result, touched, cmd?.requestId, criteria, triaged);
+      const more = (changed: Project) => {
+        const standard = { review: this.db.preferences().review, now: Date.now() };
+        const type = cmd?.action.type;
+        if (type === "triage") return triageReply(changed, asker, standard);
+        if (type !== "create" && type !== "claim" && type !== "edit") return undefined;
+        const { items } = workspace(changed);
+        const item = touched ? items.get(touched) : undefined;
+        const now = { standard, there: withAsker(this.there(), asker) };
+        const says = item && whoChecks(changed, item, items, now, asker);
+        return says ? { whoChecks: says } : undefined;
+      };
+      const reply = compact(result, touched, cmd?.requestId, criteria, more);
       return { ok: true, requestId, result: reply };
     } catch (e) {
       if (!(e instanceof z.ZodError)) return fail("unavailable");

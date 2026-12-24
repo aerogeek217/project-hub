@@ -233,6 +233,17 @@ export function sessionsCount({ kind }: Item, { level }: Pick<Who, "level">) {
   return level === "delegated" && (kind === "Issue" || kind === "Subtask");
 }
 /**
+ * Whether an agent looks at what others finish before the owner does (B63, B155). In Delegated that
+ * is any that didn't do it, or the one the owner chose. At Checkpoints it is only the one they
+ * chose, which closes what is small and internal and passes the rest on to them. Where they chose
+ * nobody there, only an agent that the work names comes before them.
+ */
+export const agentsFirst = ({ level, closer }: Pick<Who, "level" | "closer">) =>
+  level === "delegated" || (level === "checkpoints" && closer !== undefined);
+/** The same for some work: an agent checks issues and subtasks, and a whole epic goes its own way. */
+export const looksFirst = (item: Item, who: Pick<Who, "level" | "closer">) =>
+  agentsFirst(who) && (item.kind === "Issue" || item.kind === "Subtask");
+/**
  * Whether everyone who worked on it in this round counts, and not only the last, and whether
  * one session is one agent under any grant (B63). In every part of a project with a Delegated
  * part, and not only there, or an agent could move its work to where neither holds and close
@@ -282,6 +293,13 @@ const party = ({ agent, client }: Pick<Who, "agent" | "client">): Party => ({
  */
 export const isAgent = (item: Item, one: Party, who: Omit<Who, "closer" | "kept">) =>
   sameAgent(one, party(who), apart(item, { ...who, closer: undefined }));
+
+/**
+ * Whether somebody in the history of some work is the agent that asks, told apart there as whoever
+ * did it is, for who named the agent that checks it (B155).
+ */
+export const isItself = (item: Item, one: Party, who: Who) =>
+  sameAgent(one, party(who), apart(item, who));
 
 /** Whether the owner chose the one agent that closes what others finish there (B138). */
 const led = ({ closer }: Pick<Who, "closer">) => closer !== undefined;
@@ -393,10 +411,11 @@ export const ledItself = (p: Project, item: Item, closer: string) =>
 
 /**
  * Whether all that is with the owner stays with them until they answer, so that no agent closes it
- * (`leftToOwner`): in Delegated, and for issues and subtasks wherever a project has such a part (B63).
+ * (`leftToOwner`): wherever an agent looks before they do, and for issues and subtasks wherever a
+ * project has a Delegated part (B63).
  */
-const keptForOwner = (item: Item, who: Where) =>
-  who.level === "delegated" || roundCounts(item, who);
+const keptForOwner = (item: Item, who: Where & Pick<Who, "closer">) =>
+  agentsFirst(who) || roundCounts(item, who);
 /** Whether a Review was asked for by this session, under another grant where that is one agent. */
 function askedItself(r: Request, item: Item, who: Who) {
   const { session } = r.by;
@@ -431,7 +450,7 @@ export const namesItsOwn = (p: Project, r: Request, item: Item, who: Who) =>
   !mayReview(p, r, item, who);
 /** What that agent is told, with the ways out there are. */
 export const itsOwnWords =
-  "This names you to review it, but it is your own work or your own request. Give it another reviewer or none with edit, claim it and send it with review again, or leave it to the owner to close.";
+  "This names you to review it, but it is your own work or your own request. Take your name off with edit, claim it and send it with review again, or leave it to the owner to close.";
 
 /** The writes that count as working on an item, as against filing or moving it by hand. */
 const working = new Set(["claim", "progress", "review"]);
@@ -854,6 +873,8 @@ export const closerWords = {
           : goOn
         : `${free ? "Send" : "It's on hold. Once the hold is lifted, send"} it to review, then go on with something else.`
     }`,
+  ask: (closer: string) =>
+    `Only ${closer} or the owner says who checks work here. If this isn't right, return it.`,
   settle: (closer: string) =>
     `This waits for ${closer}, so only ${closer} or the owner settles it. Go on with something else, or return it if it isn't right.`,
 };

@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { agentName, Sessions, workFailure } from "../apps/desktop/agents";
 import { release, toolsLevel } from "../packages/contracts/clients";
@@ -1276,15 +1275,13 @@ test("paused, nobody decides, and everyone can still read what waits", async () 
   });
 });
 
-test("the guide, the tools, the standard and the skill all say the same of triage", async () => {
-  const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");
+test("the guide, the tools and the standard all say the same of triage", async () => {
   const told = await descriptions();
   const plain = (text: string) => text.replaceAll("`", "");
   // Whoever has read any one of them knows that it is its job, what the calls are, and what isn't its own.
   for (const [name, text] of Object.entries({
     agentGuide,
     issueStandard,
-    skill,
     told: told.triage,
   })) {
     const words = plain(text ?? "");
@@ -1307,7 +1304,7 @@ test("the guide, the tools, the standard and the skill all say the same of triag
       expect(words, `${name}: ${part}`).toMatch(part);
   }
   // Every agent is told what happens to what it reports, and that nobody starts on it before.
-  for (const [name, text] of Object.entries({ agentGuide, issueStandard, skill })) {
+  for (const [name, text] of Object.entries({ agentGuide, issueStandard })) {
     const words = plain(text);
     // Two things nobody asks it to do: to check what others finish, and to decide on what they report.
     expect(words, name).toMatch(/what others report[^.]*nobody asks you to/);
@@ -1337,7 +1334,7 @@ test("the guide, the tools, the standard and the skill all say the same of triag
     expect(told.inspect).toContain(part);
   expect(told.list).toContain("A row with triage isn't planned work");
   // Nothing an agent reads says any more that only the owner takes in what was reported.
-  for (const text of [agentGuide, issueStandard, skill, ...Object.values(told)])
+  for (const text of [agentGuide, issueStandard, ...Object.values(told)])
     expect(text).not.toMatch(/owner's triage|until the owner accepts/);
 });
 

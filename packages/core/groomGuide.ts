@@ -12,7 +12,7 @@ This is for an agent with full access that the owner asked to coordinate. If nob
 
 1. Read \`next\` for the order and what is in the way, and \`queue\` and \`feed\` with \`waiting: true\` for what waits for you.
 2. Keep the first five or so items ready to start. Each should fit one session, with a clear result, the right prerequisites and what it writes. Split what is too big: propose the parts with \`issue\`.
-3. Change one thing at a time with \`groom\`: \`place\` moves an item in Up next, and \`change\` sets its lane, priority, due date, parent or prerequisites. Give what you read under \`from\`. If it's refused as changed, read it again before you decide.
+3. Change one thing at a time with \`groom\`: \`place\` moves an item in Up next, and \`change\` sets its lane, priority, due date, parent, prerequisites or reviewer. Give what you read under \`from\`. If it's refused as changed, read it again before you decide.
 4. Say why in \`note\`, in a sentence. The owner sees each change with your reason, and can put it back. If they do, don't make it again.
 5. Leave the owner's goals, holds, assignments and review levels alone. When the order depends on what they want, ask with \`decide\`.
 6. Stop when the first items are ready. Don't shuffle what is further down, and don't do the work yourself.`;

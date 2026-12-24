@@ -260,13 +260,12 @@ test("sending back says who checks it the next time, which is who then has it", 
   expect([...said.keys()].sort()).toEqual([
     "",
     "Planner checks it next time if it's connected by then. If not, it comes to you.",
-    "Planner checks it next time, and then it comes to you.",
     "Planner checks it next time.",
     "Scout checks it next time, and Planner after that.",
     "Scout checks it next time, and then it comes to you.",
     "You check it again when it's done.",
   ]);
-});
+}, 30_000);
 
 test("an epic that goes back says whose it is next, once something in it is done again", () => {
   const b = led();

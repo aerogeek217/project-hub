@@ -61,7 +61,8 @@ const images = z
   .optional();
 export const operations = {
   list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
-  standard: z.strictObject({}),
+  /** Without a topic it is the whole guide. A topic is one page of its own (B155). */
+  standard: z.strictObject({ topic: z.enum(["coordinating"]).optional() }),
   /**
    * `before` pages back through activity: pass the previous reply's `earlier` (B51).
    * `revision` returns the one note written at that revision, whole (B71).
@@ -414,7 +415,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 27;
+export const toolsLevel = 28;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

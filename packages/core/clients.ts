@@ -10,6 +10,7 @@ import { type Alert, alertsOf } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { queueFor, returnedBug } from "./control";
+import { coordinatingGuide } from "./coordinating";
 import { agentSays, waitsFor } from "./coordinators";
 import { readerKey } from "./discussionInbox";
 import {
@@ -77,6 +78,7 @@ import {
   triageReply,
   wholeEntry,
 } from "./triageTools";
+import { whoChecks } from "./whoChecks";
 import {
   blockedBy,
   claimGone,
@@ -1054,6 +1056,14 @@ export function dispatch(
   /** How much the owner checks by default, and the time, which a level goes by as well (B138). */
   const standards = (now = Date.now()): Standard => ({ review: db.preferences().review, now });
   const there = () => withAsker(db.there?.(), { agent: creator.name, client, full: !!grant.full });
+  /** Who checks an item once it's finished, for the replies to what files, claims and reads it (B155). */
+  const checksIt = (p: Project, id: string) => {
+    const { items } = workspace(p);
+    const item = items.get(id);
+    const now = { standard: standards(), there: there() };
+    const says = item && whoChecks(p, item, items, now, { agent: creator.name, client });
+    return says ? { whoChecks: says } : {};
+  };
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
   const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
   /** The item a write is about, for saying why it was refused. */
@@ -1062,8 +1072,11 @@ export function dispatch(
   let near: string | undefined;
   try {
     const data = params.data;
-    if (operation === "standard")
-      return { ok: true, requestId, hub: release, standard: agentGuide };
+    if (operation === "standard") {
+      const { topic } = operations.standard.parse(payload);
+      const standard = topic === "coordinating" ? coordinatingGuide : agentGuide;
+      return { ok: true, requestId, hub: release, standard };
+    }
     if (operation === "images") {
       if (!grant.write) return readOnly();
       if (!db.get(projectId)) return fail("unavailable");
@@ -1204,6 +1217,7 @@ export function dispatch(
         requestId,
         ...written(updated, requestId),
         ...filed(updated, requestId, standards(), there()),
+        ...checksIt(updated, requestId),
         ...citedKeys(updated, workspace(updated).items.get(requestId)),
       };
     }
@@ -1419,6 +1433,8 @@ export function dispatch(
         stage: item.stage,
         ...placing(p, item, numbers),
         ...toldOf(p, item, items, standard),
+        ...(item.reviewer ? { reviewer: item.reviewer.name } : {}),
+        ...checksIt(p, id),
         ...(says ? { levelSays: says } : {}),
         // How it stands with the plan the owner approves before work starts there (B63).
         ...(plan ? { plan: plan.state } : {}),
@@ -1977,6 +1993,8 @@ export function dispatch(
               due: item.due ?? null,
               ...(item.parent ? { parent: keyOf(updated, item.parent) } : { parent: null }),
               dependencies: item.dependencies.map((one) => keyOf(updated, one)),
+              reviewer: item.reviewer?.name ?? null,
+              ...checksIt(updated, id),
             }
           : {}),
       };
@@ -2092,6 +2110,7 @@ export function dispatch(
       requestId,
       ...written(result, id),
       claimedUntil: lease?.client === client ? lease.until : null,
+      ...(operation === "claim" ? checksIt(now, id) : {}),
       // Why this write renewed nothing, when its time is over or paused (PH-4).
       ...closedGate(now, current),
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).

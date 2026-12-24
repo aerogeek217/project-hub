@@ -582,6 +582,6 @@ test("agents hear with `standard` whether links open here (W24)", async () => {
   expect(guideWithoutLinks).not.toContain("localhost");
   expect(guideWithoutLinks).toContain("Links from a chat are off in this Hub.");
   // Nothing else differs.
-  const rest = (text: string) => text.replace(/## Naming an issue in a chat\n\n.*\n/, "");
+  const rest = (text: string) => text.replace(/## Naming an issue in a chat\n\n.*(\n|$)/, "");
   expect(rest(guideWithoutLinks)).toBe(rest(agentGuide));
 });

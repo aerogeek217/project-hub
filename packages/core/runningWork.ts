@@ -11,7 +11,7 @@ import { levelsIn } from "./levels";
  */
 
 /** What the owner tells an agent in a chat that is to coordinate. */
-export const coordinatorPrompt = `You coordinate my work in Project Hub. Read its guide first, with standard.
+export const coordinatorPrompt = `You coordinate my work in Project Hub. Read its guide first, with standard, and then its page for coordinators, with standard and the topic coordinating.
 
 Then keep my backlog in order:
 - Look at what comes next with next, and at what waits for you with queue and feed.

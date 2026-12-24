@@ -30,6 +30,7 @@ import {
   itsOwnWords,
   ledItself,
   listed,
+  looksFirst,
   namesItsOwn,
   openOn,
   ownersToClose,
@@ -753,19 +754,18 @@ export const agentWords = {
   planTurnedDown:
     "The owner turned down the last plan for this. Read why with requests, then send a new one with decide and plan: true.",
   triage: "Only the owner takes in work here, so leave this until they do.",
-  own: "You did or filed this yourself, so you can't close it: once it's in review, the owner or another agent does.",
+  own: "You did or filed this yourself, so you can't close it. Once it's finished, send it to review.",
   ownDelegated:
     "This is your own, so another agent closes it once it's in review. If a helper of yours does it, you may, once you have checked it.",
   withOwner: "This is with the owner to check, so leave it to them.",
   // A grant for one project has no tool that closes the owner's work.
-  sendCheckpoints:
-    "Send finished work here to review: it goes to the owner to check, unless another agent looks at it first, and you can't close it.",
+  sendCheckpoints: "Send finished work here to review. You can't close it.",
   sendDelegated:
     "Agents check each other's work here, so send yours to review and the owner or another agent closes it, never you.",
   small:
-    "Finished work here goes to the owner, but you may close a small, low-risk fix with passing tests that someone else did.",
+    "You may close what someone else did here if it's small and internal and its tests pass. New features, visible changes and security go to the owner.",
   smallNote:
-    "Finished work here goes to the owner, but you may close a small, low-risk fix with passing tests that someone else did, with close and a note that says what you checked and how.",
+    "You may close what someone else did here if it's small and internal and its tests pass, with a note that says what you checked and how. New features, visible changes and security go to the owner.",
   delegated:
     "Agents check each other's work here: look at what someone else delivers, then close it with a note that says what you checked and how, send it back, or leave it to the owner.",
 } as const;
@@ -787,7 +787,7 @@ export function asksFirst(
 ) {
   const { closer } = who;
   if (closer === undefined) return true;
-  if (name === closer) return !sessionsCount(item, who) && heard(there, name);
+  if (name === closer) return !looksFirst(item, who) && heard(there, name);
   const own = closer === who.agent || ledItself(p, item, closer);
   return heard(there, name) || (!own && heard(there, closer));
 }
@@ -820,7 +820,8 @@ export function awaySays(names: readonly string[], there: There | undefined) {
 }
 /**
  * The same where the owner chose the one agent that closes what others finish (B138). The first
- * four are for all the others, and `away` is for when that agent isn't there, with why.
+ * four are for all the others, and `away` is for when that agent isn't there, with why. At
+ * Checkpoints that agent looks first, and closes only what is small and internal (B155).
  */
 export const ledWords = {
   delegated: (name: string) =>
@@ -828,12 +829,15 @@ export const ledWords = {
   away: (name: string, there?: There) =>
     `Send finished work here to review. ${name} checks and closes work here, but ${awaySays([name], there)}, so for now it goes to the owner.`,
   checkpoints: (name: string) =>
-    `Send finished work here to review. It goes to the owner, and ${name} may close small things.`,
+    `Send finished work here to review. ${name} looks at it first, closes what is small and internal, and passes the rest on to the owner.`,
   sent: (name: string) =>
     `This is in review, and only ${name} or the owner closes it, so go on with something else.`,
   /** What that agent reads itself. */
   yours:
     "You check finished work here. Close it with a note that says what you checked and how, send it back, or leave it to the owner.",
+  /** The same at Checkpoints. */
+  small:
+    "You check finished work here first. Close with a note only what is small, internal and tested. Hand new features, visible changes, security and doubts to the owner, or send it back.",
   own: "You did this or part of it yourself, so you can't close it: once it's in review, only the owner does.",
   ownDelegated:
     "You did this or part of it yourself, so only the owner closes it once it's in review. If a helper of yours did it, you may, once you have checked it.",
@@ -843,6 +847,8 @@ export const ledWords = {
   /** For what it has only filed or begun: that isn't doing it, once somebody else has. */
   begun:
     "Once another agent sends this to review, you check it and close it. What you send in yourself, only the owner closes.",
+  begunSmall:
+    "Once another agent sends this to review, you look at it before the owner, and close it if it's small and internal. What you send in yourself, only the owner closes.",
   begunDelegated:
     "Once another agent sends this to review, you check it and close it. What you send in yourself, only the owner closes, unless a helper of yours did it.",
   /** For an epic or a milestone that isn't ready to be looked at as a whole. */
@@ -949,9 +955,8 @@ export function levelSays(
   };
   if (closer !== undefined && !lead) {
     if (item.stage === "Review") return ledWords.sent(closer);
-    if (level !== "delegated") return asked(ledWords.checkpoints(closer));
-    const goes = heard(there, closer) ? ledWords.delegated : ledWords.away;
-    return asked(goes(closer, there));
+    if (!heard(there, closer)) return asked(ledWords.away(closer, there));
+    return asked(ledWords[level](closer));
   }
   if (!full) return level === "delegated" ? agentWords.sendDelegated : agentWords.sendCheckpoints;
   if (!lead && openOn(p, item).some((r) => namesItsOwn(p, r, item, who))) return itsOwnWords;
@@ -963,7 +968,13 @@ export function levelSays(
     const names = item.stage === "Review" ? reviewersIn(openOn(p, item)) : [];
     if (names.length) return ledWords.ownWaits(listed(names));
     if (item.stage !== "Review" && !deliveredHere(p, item, who))
-      return asked(helped ? ledWords.begunDelegated : ledWords.begun);
+      return asked(
+        level !== "delegated"
+          ? ledWords.begunSmall
+          : helped
+            ? ledWords.begunDelegated
+            : ledWords.begun,
+      );
     return asked(helped ? ledWords.ownDelegated : ledWords.own);
   }
   // The agent the owner chose waits for no other agent's review.
@@ -980,6 +991,6 @@ export function levelSays(
   if (first && first !== agent && !itself && !gone) return reviewerWords(first);
   if (claimed) return claimedWords(item.worker);
   if (level === "delegated") return lead ? asked(ledWords.yours) : agentWords.delegated;
-  const small = who.shared ? agentWords.smallNote : agentWords.small;
-  return lead ? asked(small) : small;
+  if (lead) return asked(ledWords.small);
+  return who.shared ? agentWords.smallNote : agentWords.small;
 }

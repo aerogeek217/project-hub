@@ -120,8 +120,9 @@ export function RunningWork({
 
       <Step n={4} title="Choose how much you check">
         <p>
-          That's <b>Your checks</b> at the top of each project. On Hands-on and Checkpoints the work
-          soon waits for you. <b>Delegated</b> keeps it going: another agent checks it first, and
+          That's <b>Your checks</b> at the top of each project. On <b>Hands-on</b> the work soon
+          waits for you. On <b>Checkpoints</b> the coordinator you chose looks first, but closes
+          only small things. <b>Delegated</b> keeps it going: another agent checks the work, and
           closes it or sends it back. Questions, concerns and the last issue of a requirement still
           come to you.
         </p>

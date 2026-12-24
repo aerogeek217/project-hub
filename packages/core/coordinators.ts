@@ -17,6 +17,7 @@ import {
 } from "./levels";
 import {
   agentMayClose,
+  agentsFirst,
   closesHere,
   concernsOf,
   concernText,
@@ -28,6 +29,7 @@ import {
   isSpot,
   ledItself,
   listed,
+  looksFirst,
   mayReview,
   openedBy,
   openOn,
@@ -47,7 +49,7 @@ import {
   type Who,
   withTheOwner,
 } from "./requests";
-import { lastPieceIn } from "./requirements";
+import { lastPieceIn, requirementKey } from "./requirements";
 import { wholeOf } from "./rounds";
 import { agentTasks, takenIn } from "./tiers";
 import { awayOf, type Present, presentIn, type There, withAsker } from "./trail";
@@ -76,16 +78,16 @@ import { openSession, projectSessions } from "./workSession";
  */
 export function passesOn(p: Project, item: Item, who: Who, there: There | undefined) {
   const { closer } = who;
-  if (closer === undefined || !heard(there, closer) || !sessionsCount(item, who)) return false;
+  if (closer === undefined || !heard(there, closer) || !looksFirst(item, who)) return false;
   if (ownersToClose(p, item) || stillTheirs(p, item, closer, who.kept)) return false;
   return !ledItself(p, item, closer);
 }
 /**
  * Whether the check an agent's review asks for waits for any coordinator, and not for the
- * owner. That is so in Delegated, for the owner's issues and subtasks, when somebody could
- * settle it: an agent with full access is connected, and once this review is in it isn't
- * only the owner who closes the work. Nor when the owner still owes an answer on it: what is
- * with them stays with them. Where they chose one agent (B138), it is that one that has to be
+ * owner. That is so in Delegated, and at Checkpoints where they chose who coordinates (B155), for
+ * the owner's issues and subtasks, when somebody could settle it: an agent with full access is
+ * connected, and once this review is in it isn't only the owner who closes the work. Nor when the
+ * owner still owes an answer on it: what is with them stays with them. Where they chose one agent (B138), it is that one that has to be
  * there, and what it did itself is the owner's, never another agent's. What was with the owner only
  * because that agent was away, or for a problem that was sent back to be fixed, goes to it as well.
  * The caller looks at who the work names to check it. `item` is as the review leaves it, with what
@@ -103,18 +105,22 @@ export function goesToCoordinator(
 ) {
   const { closer } = who;
   const anyone = closer === undefined ? connected : heard(there, closer);
-  if (!anyone || !sessionsCount(item, who) || item.ownerCheck) return false;
+  if (!anyone || !looksFirst(item, who) || item.ownerCheck) return false;
   if (who.kept) return false;
   if (closer === undefined ? unanswered(p, item.id).length : stillTheirs(p, item, closer, false))
     return false;
   if (concerns?.length || reportedOn(p, item.id).tasks.length) return false;
   if (closer !== undefined && (closer === who.agent || ledItself(p, item, closer))) return false;
+  return !lastOnceSent(p, item, who).length;
+}
+/** The user requirements some work may be the last piece of, once its review is in, by their keys. */
+export function lastOnceSent(p: Project, item: Item, who: Pick<Who, "agent">) {
   const last = p.history.at(-1);
-  if (!last) return false;
+  if (!last) return [];
   const work = { type: "review" as const, item };
   const entry = { ...last, actor: "Agent" as const, agent: who.agent, work };
   const next = { ...p, history: [...p.history, { ...entry, revision: item.revision }] };
-  return !lastPieceIn(next, item.id).length;
+  return lastPieceIn(next, item.id).map((view) => requirementKey(next, view));
 }
 
 /**
@@ -199,13 +205,18 @@ export const waitsSays = {
     "Check this without claiming it. Close it with a note that says what you checked and how, return it with what to correct, or hand it to the owner with answer and approved when you can't tell.",
   handOver:
     "Check this without claiming it. Only the owner closes it now. If it's right, hand it to them with answer and approved. If it isn't, return it with what to correct.",
+  /** At Checkpoints, for whoever looks before the owner does (B155). */
   small:
-    "The owner checks finished work here now. Close this only if it's a small, low-risk fix with passing tests, with a note. Otherwise hand it to them with answer and approved, or return it.",
+    "Check this without claiming it. Close it with a note only if it's small, internal and tested. Hand features, visible changes, security and doubts to the owner with answer and approved, or return it.",
   first:
     "This waits for the owner, and you may check it first, without claiming it. Close it with a note that says what you checked and how, return it, or leave it to them. Pass no request.",
+  firstSmall:
+    "This waits for the owner, and you may check it first, without claiming it. Close it with a note only if it's small, internal and tested. Otherwise leave it to them, or return it. Pass no request.",
   /** For work that is in Review though nobody asked for a check of it. */
   unasked:
     "Check this without claiming it. Close it with a note that says what you checked and how, return it with what to correct, or leave it to the owner: take its reviewer off with edit. Pass no request.",
+  unaskedSmall:
+    "Check this without claiming it. Close it with a note only if it's small, internal and tested. Otherwise leave it to the owner: take its reviewer off with edit. Or return it. Pass no request.",
   /** The same for the agent it names, where the owner checks more or another agent closes it. */
   named:
     "You're named to check this, without claiming it. If it's right, leave it to the owner: take its reviewer off with edit. If it isn't, return it with what to correct. Pass no request.",
@@ -302,8 +313,8 @@ export function deliveredBy(p: Project, item: Item) {
 /**
  * Whether some finished work waits for this agent as a coordinator, and what it does about it:
  * a check that waits for any of them, also when it did the work, since then it is the one to
- * say who did or to hand it to the owner. And in Delegated a check that waits for the owner,
- * when a worker sent it and this agent may close it, but not what an agent left to them. Not on
+ * say who did or to hand it to the owner. And where agents look first (`agentsFirst`) a check that
+ * waits for the owner, when a worker sent it and this agent may close it, but not what an agent left to them. Not on
  * hold, nor while an agent the work names comes first, unless Hub hasn't heard from that one for
  * hours (`standsIn`). Only an agent with full access can do any of this. `at` is since when.
  *
@@ -361,14 +372,14 @@ export function waitsFor(
   const instead = !lead && names.length > 0;
   if (instead && namedGoes(p, item, items, standard, known) !== "others") return undefined;
   if (instead && !open.some((r) => standsIn(p, r, item, who, known))) return undefined;
-  const agents = level === "delegated";
+  const all = level === "delegated";
   const own = ownWork(p, item, who);
   const left = withTheOwner(p, item, who);
   const owners = level === "hands-on" || ownersToClose(p, item) || !!left;
   const late = timeLeft(p, item, new Date(now));
   const merged = mergedKeys(p, item, items);
   const r = open.find(forCoordinator) ?? (own ? undefined : open.find((r) => r.kind === "review"));
-  const helped = agents && sentIt(p, item, who);
+  const helped = all && sentIt(p, item, who);
   if (r) {
     const what = own
       ? owners || (lead && !helped)
@@ -380,7 +391,7 @@ export function waitsFor(
           : "ownElsewhere"
       : owners
         ? "handOver"
-        : agents
+        : all
           ? "close"
           : "small";
     const others = instead ? leadSays.instead(names, known) : leadSays.asked(names);
@@ -393,7 +404,7 @@ export function waitsFor(
   if (concerns.length)
     return { at: open[0]?.at ?? "", by, says: leadSays.problem(concernText(concerns)) };
   const claimed = item.lease && Date.parse(item.lease.until) > now;
-  if (!agents || (own && !(lead && helped)) || owners || claimed) return undefined;
+  if (!agentsFirst(who) || (own && !(lead && helped)) || owners || claimed) return undefined;
   const sent = open.some(
     (one) => one.kind === "verify" && (one.via === "review" || one.raise.handed === "passed"),
   );
@@ -401,7 +412,8 @@ export function waitsFor(
   const at = open[0]?.at ?? "";
   if (own)
     return { at, by, own: true as const, says: saysTo("ownWithOwner", undefined, late, merged) };
-  return { at, by, says: withFixed(p, item, lead, saysTo("first", undefined, late, merged)) };
+  const first = saysTo(all ? "first" : "firstSmall", undefined, late, merged);
+  return { at, by, says: withFixed(p, item, lead, first) };
 }
 /**
  * The same for work that names an agent to check it which nobody asked (`namedOnly`), such as an
@@ -430,11 +442,12 @@ function unasked(
     ? (on.kind === "coordinator" || on.kind === "reviewer") && on.name === agent
     : goes === "others" || (goes === "named" && namedOnly(p, item) === agent);
   if (!mine || ownWork(p, item, who)) return undefined;
-  const may = who.level === "delegated" && agentMayClose(p, item, who, { claimed }).ok;
+  const may = agentMayClose(p, item, who, { claimed }).ok;
   // Among several that are there, only those that may close it have it.
   if (!may && namedOnly(p, item) !== agent) return undefined;
   const late = timeLeft(p, item, new Date(now));
-  const says = saysTo(may ? "unasked" : "named", undefined, late, mergedKeys(p, item, items));
+  const what = !may ? "named" : who.level === "delegated" ? "unasked" : "unaskedSmall";
+  const says = saysTo(what, undefined, late, mergedKeys(p, item, items));
   return { at: reviewSince(p).get(item.id) ?? "", by: deliveredBy(p, item), says };
 }
 /** What an agent reads that may close something, with the problems the one they chose looks at too. */

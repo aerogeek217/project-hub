@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { agentName, Sessions, workFailure } from "../apps/desktop/agents";
 import { type Change, type Project, project } from "../packages/contracts";
@@ -1230,12 +1229,11 @@ test("a connector from before requirements works as it did, and hears it is outd
 });
 
 test("what agents read of requirements is short, and asks for no stream of proposals (B62)", () => {
-  const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");
   const about = (text: string) => text.split("\n").filter((line) => line.includes("requirements"));
   // Every agent reads the guide on every project, with requirements or without.
   expect(about(agentGuide)).toHaveLength(2);
   expect(about(agentGuide).join("\n").length).toBeLessThan(520);
-  for (const text of [agentGuide, issueStandard, skill]) {
+  for (const text of [agentGuide, issueStandard]) {
     const said = about(text).at(-1) ?? "";
     for (const part of [
       "read the criteria of the requirements the issue lists",

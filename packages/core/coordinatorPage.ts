@@ -8,6 +8,7 @@ import { closesItself, heard, noAgent, type Standard, whoAt } from "./levels";
 import { perMoment } from "./moments";
 import {
   agentMayClose,
+  agentsFirst,
   forCoordinator,
   isCheck,
   isSpot,
@@ -68,7 +69,7 @@ export function leftWaiting(
       if (!request || agentTasks(project).has(item.id)) continue;
       const who = whoAt(project, item, items, goesBy, noAgent);
       const kept = ownersToClose(project, item) || !!withTheOwner(project, item, who);
-      const theirs = who.level !== "delegated" || kept;
+      const theirs = !agentsFirst(who) || kept;
       const late = now - Date.parse(request.at) > day;
       const nobody = coordinator === false ? "nobody" : late ? "late" : undefined;
       const why = theirs ? "yours" : nobody && item.hold ? "held" : nobody;
