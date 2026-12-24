@@ -5,7 +5,7 @@ import { useKept } from "./DiscussionForm";
 export const FoldsOf = createContext("");
 
 /** Where an issue has what was asked about it, and the checks it waits for. */
-export const checksFold = "Requests and checks";
+export const checksFold = "Questions and checks";
 
 /** A part of the issue panel that stays closed until it is wanted (B127). It loads on first opening. */
 export function Fold({
@@ -37,7 +37,7 @@ export function Fold({
     >
       <summary>
         {name}
-        {note && <span> · {note}</span>}
+        {note && <span> ({note})</span>}
       </summary>
       {opened.current && <div className="fold-body">{children}</div>}
     </details>

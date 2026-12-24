@@ -406,16 +406,16 @@ test("the owner reports a bug on the project's page, and can take it back (B64)"
 
   // The line under the box is true for who is connected, also when that changes meanwhile.
   await meanwhile(page, () => d.connect());
-  await goes("It waits for an agent that finds the work it belongs to.");
+  await goes("Your coordinator decides where it goes.");
   await priority(page).check();
-  await goes("It's accepted at once and stands first in the backlog.");
+  await goes("It goes to the top of the backlog right away.");
   await priority(page).uncheck();
   await save(page);
 
   await expect(form(page)).toHaveCount(0);
   await expect(bar(page)).toContainText("Reported as SY-2.");
   await expect(button(view(page), "Report bug")).toBeFocused();
-  await expect(onProject(page, /^Triage/)).toBeVisible();
+  await expect(onProject(page, /^New bugs and ideas/)).toBeVisible();
   expect(d.sent).toMatchObject([
     {
       type: "create",
@@ -1002,7 +1002,7 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
   await expect(ideas).not.toContainText("A second voice");
   // It is planned nowhere, and the list says what became of both, whatever their stage is.
   await issuesView(page, "Backlog");
-  await expect(view(page)).toContainText("There's nothing to take next.");
+  await expect(view(page)).toContainText("The backlog is empty.");
   await issuesView(page, "List");
   await everyIssue(page);
   const row = (name: string) => view(page).getByRole("row").filter({ hasText: name });
@@ -1015,7 +1015,7 @@ test("the palette reports for the open project, and asks for one when none is op
 }) => {
   const d = await desk();
   await open(page, d);
-  const palette = page.getByRole("dialog", { name: "Command palette" });
+  const palette = page.getByRole("dialog", { name: "Search" });
   const command = async (name: string) => {
     await page.keyboard.press("Control+k");
     await palette.getByRole("combobox").fill(name);
@@ -1056,5 +1056,5 @@ test("the demo's form takes no pictures, and saves in the browser (B64)", async 
   await what(page).fill("The lamp hums");
   await save(page);
   await expect(bar(page)).toContainText(/Reported as [A-Z]+-1\./);
-  await expect(onProject(page, /^Triage/)).toContainText("The lamp hums");
+  await expect(onProject(page, /^New bugs and ideas/)).toContainText("The lamp hums");
 });

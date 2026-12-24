@@ -12,18 +12,18 @@ How an agent gets access to Hub, and every tool it can use. Hub sends its own gu
 
 ## Access
 
-In the desktop app open **Settings**, then **Agent access**. Enter a unique agent name and choose one of these. **Review access** and the native prompt copy a private grant. Use one grant for each agent, so that **Live activity** tells them apart.
+In the desktop app open **Settings**, then **Agent access**. Enter a unique agent name and choose one of these. **Give access…** and the native prompt copy a private grant, which the app calls an access key. Use one for each agent, so that **What agents asked Hub for** tells them apart.
 
 | Access | What it allows |
 |---|---|
-| **Read issues and discussions** | Reading titles, stages and discussions of one project for one hour |
-| **Update issues, post in discussions** | The issue tools in one project for one hour (a work grant) |
+| **Read issues and messages for 1 hour** | Reading titles, stages and discussions of one project for one hour |
+| **Change issues and write messages for 1 hour** | The issue tools in one project for one hour (a work grant) |
 | **Full access while Hub is open** | All current and future projects, and what the desktop can do. Only for a trusted agent |
-| **Full access, remembered · for desktop apps** | The same, until you revoke it (see below) |
+| **Full access that stays connected, for desktop apps** | The same, until you take it away (see below) |
 
-You can revoke one grant or all. All but remembered ones end when Hub closes.
+You can take access away from one agent or from all. All but those that stay connected lose it when Hub closes.
 
-The installers include the client, and **Agent access → Client setup** shows its path. On Windows it is `resources/client.cjs` beside the app, with the skill in `resources/skills/project-hub/SKILL.md`. On macOS both are under `Project Hub.app/Contents/Resources/`, normally in `/Applications`. Run it with Node 24. In a checkout, `pnpm install --frozen-lockfile` and `pnpm build` make `dist/client.cjs`.
+The installers include the client, and **Agent access → Set up another program** shows its path. On Windows it is `resources/client.cjs` beside the app, with the skill in `resources/skills/project-hub/SKILL.md`. On macOS both are under `Project Hub.app/Contents/Resources/`, normally in `/Applications`. Run it with Node 24. In a checkout, `pnpm install --frozen-lockfile` and `pnpm build` make `dist/client.cjs`.
 
 An agent's host may send titles and text it reads to its own provider. Check that provider's rules yourself.
 
@@ -62,14 +62,14 @@ None of these hosts has been tested itself, only the protocol. For hosts that us
 
 The Claude and Codex desktop apps start MCP servers from their own config and can't take a grant from a terminal. Remembered access (ADR 0038) needs no Node and no pasted token.
 
-1. In Hub open **Settings → Agent access**, name the app, for example `Claude`, choose **Full access, remembered · for desktop apps** and **Review access**, then confirm.
+1. In Hub open **Settings → Agent access**, name the app, for example `Claude`, choose **Full access that stays connected, for desktop apps** and **Give access…**, then confirm.
 2. Open **Set up Claude** under the app, choose the app and **Copy setup**. The setup holds paths only, never the grant.
    - **Claude desktop app:** Settings → Developer → Edit Config, and merge the entry into `mcpServers` in `claude_desktop_config.json`.
    - **Codex app and CLI:** add the entry to `~/.codex/config.toml`.
    - **Claude Code:** run the copied command once in a terminal.
 3. Quit and reopen the app, then check its MCP list for **project-hub**.
 
-The app then connects whenever Hub is open, until you revoke it. It runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. Make a separate one for each app. **Revoke** deletes the grant file. The desktop apps themselves haven't been tested with this yet. The Claude setup was checked against the client on Linux.
+The app then connects whenever Hub is open, until you take the access away. It runs Hub's own executable with `ELECTRON_RUN_AS_NODE=1` and `client.cjs mcp --grant-file <file>`. Make a separate one for each app. **Take away** deletes the grant file. The desktop apps themselves haven't been tested with this yet. The Claude setup was checked against the client on Linux.
 
 ### A name for one folder or one run
 

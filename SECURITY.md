@@ -173,7 +173,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - An agent's request that needs a native confirmation waits in the owner's inbox, in memory, for up to ten minutes. The confirmation opens only when the owner approves it there. Denying it or letting it expire tells the agent. Revoking the grant or closing Hub ends it without acting (ADR 0032).
 - **Pause all agents** answers reads only and ends waiting requests until the owner resumes. It lives in memory, and leases run on (ADR 0033).
 - Dispatching only records who should do the work. It never starts, stops or messages a session. Agents fetch work with `queue`, which only reads.
-- The history names the agent for writes through the issue tools and the `desktop` methods `work` and `save` (ADR 0041). The name belongs to the grant and doesn't say which program is behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. Agents › Live activity shows every call.
+- The history names the agent for writes through the issue tools and the `desktop` methods `work` and `save` (ADR 0041). The name belongs to the grant and doesn't say which program is behind it. Other desktop writes, most of them confirmed by the owner, record `Owner`. **Settings → Agent access** lists every call under **What agents asked Hub for**.
 - Issue keys are names and not secrets. A grant for one project finds only that project's keys, and another project's key fails like an unknown one ([ADR 0029](docs/adr/0029-issue-keys.md)).
 
 **Remembered apps** (ADR 0038, H32). The owner can let a named desktop app keep full access across restarts until they revoke it.
@@ -324,7 +324,7 @@ Hub decides this inside the write, for the agent tools, `desktop` and a retry al
 
 - Work that finishes a user and a technical requirement at once goes to the owner too.
 - So does the last open piece of new work on a verified requirement, a bug included. The owner checks that piece alone, and the requirement stays Verified.
-- The last piece of a technical one follows the rules under Requests. The requirement then reads Delivered, never Verified.
+- The last piece of a technical one follows the rules under Requests. The requirement is then Delivered, which the page shows as "Built, not checked by you", and never Verified, which it shows as "Met".
 - Open work that only an agent linked or reopened doesn't count as a piece still to come. A link becomes the owner's when they add it too, accept the finding or start work on it. It stays the agent's when a coordinator accepts the finding.
 
 **The owner's check of a whole requirement** is one write, `verify`. Only that, or **I've checked it** on the project page, makes one Verified. It passes the checks it names and closes the bugs it names. When a requirement isn't met it sends back the pieces the owner picked, accepts the others and can file one bug. Another requirement in the same check that is met but has open work stays unchecked and comes back later. So an agent's link can hold up a Pass and never a Fail. Hub refuses the whole write when:

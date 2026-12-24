@@ -36,7 +36,19 @@ const button = (scope: Page | Locator, name: string | RegExp) =>
 const checks = (page: Page) => view(page).locator(".checks-button");
 const dialog = (page: Page) => page.getByRole("dialog", { name: "How much you check in Synth" });
 const settings = (page: Page) => page.getByRole("dialog", { name: "Settings" });
-const radio = (scope: Locator, name: string) => scope.getByRole("radio", { name, exact: true });
+/** A level is named by what it means, with its name beside that. */
+const levelTitles: Record<string, string> = {
+  "Hands-on": "You check everything",
+  Checkpoints: "You check finished work",
+  Delegated: "Your coordinator checks finished work",
+};
+const radio = (scope: Locator, name: string) =>
+  scope.getByRole("radio", {
+    name: levelTitles[name] ? `${levelTitles[name]} ${name}` : name,
+    exact: true,
+  });
+/** The same level in the list of an epic. */
+const own = (name: string) => ({ label: `${levelTitles[name]} (${name})` });
 const area = (scope: Locator, name: string) => scope.getByRole("combobox", { name, exact: true });
 /** An area on the map. */
 const onMap = (page: Page, name: string) =>
@@ -147,32 +159,32 @@ test("the owner sets a level for a project and one area (B63)", async ({ page })
   const before = d.p.revision;
   await open(page, d);
   await openProject(page);
-  await expect(checks(page)).toHaveText("Your checks: Checkpoints");
+  await expect(checks(page)).toHaveText("You check finished work");
   await checks(page).click();
   const box = dialog(page);
   await expect(radio(box, "Same as my other projects")).toBeChecked();
   await expect(radio(box, "Same as my other projects")).toBeFocused();
   await expect(radio(box, "Same as my other projects")).toHaveAccessibleDescription(
-    "That is Checkpoints now.",
+    "At the moment, you check finished work.",
   );
-  await expect(box).toContainText("In the last 30 days agents closed 1 piece without your check.");
+  await expect(box).toContainText("In the last 30 days, agents closed 1 issue without your check.");
   // The areas are folded until one of them has its own.
   await expect(area(box, "Sound")).toBeHidden();
   await expect(waits(page)).toBeEmpty();
   await radio(box, "Delegated").check();
   await expect(waits(page)).toHaveText(
-    "The 3 pieces waiting for you stay with you, but another agent may close them first.",
+    "The 3 issues waiting for your check stay with you, but another agent can close them first.",
   );
-  await box.getByText("Areas", { exact: true }).click();
-  await area(box, "Sound").selectOption("Hands-on");
+  await box.getByText("Epics", { exact: true }).click();
+  await area(box, "Sound").selectOption(own("Hands-on"));
   await expect(waits(page)).toHaveText(
-    "The 3 pieces waiting for you stay with you, and no agent can close them. Work that has started goes on without a plan.",
+    "The 3 issues waiting for your check stay with you, and no agent can close them. Agents go on with what they've started, without a plan.",
   );
-  await area(box, "Power").selectOption("Checkpoints");
-  await expect(box).toContainText("Because part of this project is Delegated");
+  await area(box, "Power").selectOption(own("Checkpoints"));
+  await expect(box).toContainText("Your coordinator checks part of this project");
   await area(box, "Power").selectOption("Same as the project");
-  await expect(box).not.toContainText("Because part of this project is Delegated");
-  await expect(box.locator("summary")).toHaveText("Areas, 1 with its own setting");
+  await expect(box).not.toContainText("Your coordinator checks part of this project");
+  await expect(box.locator("summary")).toHaveText("Epics, 1 with its own setting");
   await shot(page, "dialog");
   // Nothing is written until Save.
   expect(d.p.revision).toBe(before);
@@ -182,10 +194,10 @@ test("the owner sets a level for a project and one area (B63)", async ({ page })
     { type: "level", level: "hands-on", capability: sound },
     { type: "level", level: "delegated" },
   ]);
-  await expect(checks(page)).toHaveText("Your checks: Delegated, 1 area differs");
+  await expect(checks(page)).toHaveText("Your coordinator checks finished work, except in 1 epic");
   await expect(checks(page)).toBeFocused();
-  await expect(onMap(page, "Sound")).toContainText("Your checks: Hands-on");
-  await expect(onMap(page, "Power")).not.toContainText("Your checks");
+  await expect(onMap(page, "Sound")).toContainText("You check everything");
+  await expect(onMap(page, "Power")).not.toContainText("check");
   await shot(page, "project");
 
   // The panel of an item says what holds there.
@@ -195,12 +207,12 @@ test("the owner sets a level for a project and one area (B63)", async ({ page })
     .first()
     .click();
   const line = issue(page).locator(".owner-check small");
-  await expect(line).toHaveText("Only you can finish work here.");
+  await expect(line).toHaveText("Only you can finish issues here.");
   // It is ticked once the desktop has answered.
   const mark = issue(page).getByRole("checkbox", { name: "I check this myself" });
   await mark.click();
   await expect(mark).toBeChecked();
-  await expect(line).toHaveText("No agent can close it without you.");
+  await expect(line).toHaveText("No agent can close this without you.");
   expect(d.sent.at(-1)).toEqual({ type: "ownerCheck", id: filter, on: true });
 
   // Cleared again, history says so in words.
@@ -210,14 +222,14 @@ test("the owner sets a level for a project and one area (B63)", async ({ page })
   await area(dialog(page), "Sound").selectOption("Same as the project");
   await radio(dialog(page), "Same as my other projects").check();
   await button(dialog(page), "Save").click();
-  await expect(checks(page)).toHaveText("Your checks: Checkpoints");
+  await expect(checks(page)).toHaveText("You check finished work");
   await projectLink(page, "History");
   const history = view(page).locator(".project-history");
   for (const words of [
-    "You set how much you check: Hands-on for Sound",
-    "You set how much you check: Delegated",
-    "You set how much you check: Sound no longer has its own setting",
-    "You set how much you check: same as your other projects",
+    "You decided to check everything in “Sound”",
+    "You left it to your coordinator to check finished work",
+    "You decided to check “Sound” like the rest of the project again",
+    "You decided to check this project like your others again",
   ])
     await expect(history.getByText(words, { exact: true })).toHaveCount(1);
   await expect(history).not.toContainText("null");
@@ -231,7 +243,9 @@ test("the default reaches projects without their own (B63)", async ({ page }) =>
   const box = settings(page);
   await button(box, "How much you check").click();
   await expect(radio(box, "Checkpoints")).toBeChecked();
-  await expect(box.getByRole("listitem").filter({ hasText: "Radio" })).toHaveText("Radio Hands-on");
+  await expect(box.getByRole("listitem").filter({ hasText: "Radio" })).toHaveText(
+    "Radio You check everything",
+  );
   await expect(box.getByRole("listitem").filter({ hasText: "Synth" })).toHaveCount(0);
   await radio(box, "Delegated").check();
   await shot(page, "settings");
@@ -250,7 +264,7 @@ test("the default reaches projects without their own (B63)", async ({ page }) =>
   d.settings({ ...d.prefs, statuses, review: { level: "hands-on" } });
   await button(box, "Save settings").click();
   await expect(box.getByRole("alert")).toHaveText(
-    "Nothing was saved. This changed to Hands-on in another window while you had it open. Save again to change it to Delegated.",
+    "Nothing was saved. This changed to “You check everything” in another window while you had it open. Save again to change it to “Your coordinator checks finished work”.",
   );
   expect(d.prefs.review).toEqual({ level: "hands-on" });
   await button(box, "Save settings").click();
@@ -259,14 +273,14 @@ test("the default reaches projects without their own (B63)", async ({ page }) =>
   expect(d.prefs.statuses[0]?.name).toBe("Someday");
   // The one without its own follows, and the other keeps what it has.
   await openProject(page);
-  await expect(checks(page)).toHaveText("Your checks: Delegated");
+  await expect(checks(page)).toHaveText("Your coordinator checks finished work");
   await checks(page).click();
   await expect(radio(dialog(page), "Same as my other projects")).toHaveAccessibleDescription(
-    "That is Delegated now.",
+    "At the moment, your coordinator checks finished work.",
   );
   await button(dialog(page), "Cancel").click();
   await openProject(page, "Radio");
-  await expect(checks(page)).toHaveText("Your checks: Hands-on");
+  await expect(checks(page)).toHaveText("You check everything");
   expect(d.sent).toEqual([]);
 });
 
@@ -286,7 +300,7 @@ test("the settings work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await page.keyboard.press("ArrowDown");
   await expect(radio(box, "Hands-on")).toBeChecked();
   await expect(radio(box, "Hands-on")).toHaveAccessibleDescription(
-    /^Before an agent starts on a piece of work, it sends you its plan/,
+    /^Before an agent starts on one of your issues, it sends you a plan/,
   );
   await page.keyboard.press("Tab");
   await expect(box.locator("summary")).toBeFocused();
@@ -313,7 +327,7 @@ test("the settings work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(box).toHaveCount(0);
   await expect(checks(page)).toBeFocused();
-  await expect(checks(page)).toHaveText("Your checks: Hands-on");
+  await expect(checks(page)).toHaveText("You check everything");
   await fits(page, 360);
   // With nothing chosen, Escape just closes, and focus goes back.
   await page.keyboard.press("Enter");
@@ -354,8 +368,8 @@ test("a save that fails keeps the choices, and levels changed elsewhere are show
   await checks(page).click();
   const box = dialog(page);
   await radio(box, "Hands-on").check();
-  await box.getByText("Areas", { exact: true }).click();
-  await area(box, "Sound").selectOption("Delegated");
+  await box.getByText("Epics", { exact: true }).click();
+  await area(box, "Sound").selectOption(own("Delegated"));
   // Nothing answers, both times it is asked.
   d.down = 2;
   await button(box, "Save").click();
@@ -367,11 +381,13 @@ test("a save that fails keeps the choices, and levels changed elsewhere are show
   await expect(button(box, "Save")).toBeFocused();
   // Another window sets a level meanwhile: the owner sees it before anything of theirs is written.
   await meanwhile(page, () => d.act({ type: "level", level: "checkpoints", capability: power }, 2));
-  await expect(box.getByRole("alert")).toContainText(`${apart("Power")} is Checkpoints now.`);
+  await expect(box.getByRole("alert")).toContainText(
+    `You check finished work in ${apart("Power")} now.`,
+  );
   await expect(button(box, "Save")).toHaveCount(0);
-  await expect(button(box, "Go on with my choices")).toBeFocused();
+  await expect(button(box, "Keep my choices")).toBeFocused();
   expect(d.sent).toEqual([]);
-  await button(box, "Go on with my choices").click();
+  await button(box, "Keep my choices").click();
   await expect(area(box, "Power")).toHaveValue("checkpoints");
   await expect(area(box, "Sound")).toHaveValue("delegated");
   await button(box, "Save").click();
@@ -380,18 +396,20 @@ test("a save that fails keeps the choices, and levels changed elsewhere are show
     { type: "level", level: "hands-on" },
     { type: "level", level: "delegated", capability: sound },
   ]);
-  await expect(checks(page)).toHaveText("Your checks: Hands-on, 2 areas differ");
+  await expect(checks(page)).toHaveText("You check everything, except in 2 epics");
 
   // Seen only on Save, when the page hadn't looked since: refused, shown, and not overwritten.
   await checks(page).click();
   await radio(box, "Checkpoints").check();
   d.act({ type: "level", level: "delegated" }, 3);
   await button(box, "Save").click();
-  await expect(box.getByRole("alert")).toContainText("The project is Delegated now.");
+  await expect(box.getByRole("alert")).toContainText(
+    "Your coordinator checks finished work in the project now.",
+  );
   await expect(radio(box, "Checkpoints")).toBeChecked();
-  await expect(button(box, "Go on with my choices")).toBeFocused();
+  await expect(button(box, "Keep my choices")).toBeFocused();
   await button(box, "Cancel").click();
-  await expect(checks(page)).toHaveText("Your checks: Delegated, 1 area differs");
+  await expect(checks(page)).toHaveText("Your coordinator checks finished work, except in 1 epic");
 });
 
 test("no way out of Settings drops a default the owner hasn't saved (B63)", async ({ page }) => {
@@ -414,12 +432,12 @@ test("no way out of Settings drops a default the owner hasn't saved (B63)", asyn
     () => button(box, "Close settings").click(),
     () => page.keyboard.press("Escape"),
     () => button(box, "Agent access").click(),
-    () => button(box, "Discover projects").click(),
-    () => button(box, "Rescan and review").click(),
+    () => button(box, "Find projects on this computer").click(),
+    () => button(box, "Look through it now").click(),
   ];
   for (const out of outs) {
     await button(box, "Watched folders").click();
-    await expect(button(box, "Rescan and review")).toBeVisible();
+    await expect(button(box, "Look through it now")).toBeVisible();
     await out();
     await expect(box.getByRole("alert")).toHaveText(unsaved);
     await expect(radio(box, "Delegated")).toBeChecked();
@@ -433,7 +451,7 @@ test("no way out of Settings drops a default the owner hasn't saved (B63)", asyn
   expect(d.prefs.review).toBeUndefined();
   await openSettings(page);
   await button(box, "Watched folders").click();
-  await button(box, "Rescan and review").click();
+  await button(box, "Look through it now").click();
   await expect(box).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(1);
 });
@@ -473,7 +491,7 @@ test("Settings saves the default with the other definitions, and says how it wen
     .first()
     .click();
   await expect(issue(page).locator(".owner-check small")).toHaveText(
-    "Only you can finish work here.",
+    "Only you can finish issues here.",
   );
 
   // Its answer lost, it is still known to be saved.
@@ -490,7 +508,7 @@ test("Settings saves the default with the other definitions, and says how it wen
   d.settings({ ...d.prefs, statuses });
   await save();
   await expect(box.getByRole("alert")).toHaveText(
-    "Your settings changed in another window meanwhile. Press Cancel, then open Settings again to see what is saved now.",
+    "Your settings were changed in another window, so yours weren't saved. Press Cancel, then open Settings again to see how they are now.",
   );
   expect(d.prefs.priorities[0]?.name).toBe("Now");
   await button(box, "Cancel").click();
@@ -503,7 +521,9 @@ test("Settings saves the default with the other definitions, and says how it wen
   d.settings({ ...d.prefs, review: { level: "hands-on" } });
   const { revision } = d.prefs;
   await save();
-  await expect(box.getByRole("alert")).toContainText("This changed to Hands-on in another window");
+  await expect(box.getByRole("alert")).toContainText(
+    "This changed to “You check everything” in another window",
+  );
   await radio(box, "Hands-on").check();
   await save();
   await expect(box).toHaveCount(0);
@@ -519,8 +539,8 @@ test("the dialog waits for its save, and keeps what a part of it did (B63)", asy
   const box = dialog(page);
   const body = box.locator(".levels-body");
   await radio(box, "Hands-on").check();
-  await box.getByText("Areas", { exact: true }).click();
-  await area(box, "Sound").selectOption("Delegated");
+  await box.getByText("Epics", { exact: true }).click();
+  await area(box, "Sound").selectOption(own("Delegated"));
   await expect(body).not.toHaveAttribute("inert");
   // The second of the two writes never gets there, asked twice.
   const write = d.work.bind(d);
@@ -542,7 +562,7 @@ test("the dialog waits for its save, and keeps what a part of it did (B63)", asy
   );
   await expect(body).not.toHaveAttribute("inert");
   // What was saved is no change of somebody else's, and only the rest goes again.
-  await expect(button(box, "Go on with my choices")).toHaveCount(0);
+  await expect(button(box, "Keep my choices")).toHaveCount(0);
   await expect(area(box, "Sound")).toHaveValue("delegated");
   await button(box, "Save").click();
   await expect(box).toHaveCount(0);
@@ -554,7 +574,7 @@ test("the dialog waits for its save, and keeps what a part of it did (B63)", asy
   // Another window sets a level between two writes: what was saved is said with what changed.
   await checks(page).click();
   await radio(box, "Checkpoints").check();
-  await area(box, "Sound").selectOption("Hands-on");
+  await area(box, "Sound").selectOption(own("Hands-on"));
   let first = true;
   d.work = (cmd) => {
     const result = write(cmd);
@@ -566,13 +586,13 @@ test("the dialog waits for its save, and keeps what a part of it did (B63)", asy
   await button(box, "Save").click();
   await expect(box.getByRole("alert")).toHaveText([
     `Saved for ${apart("Sound")}, but not for the project.`,
-    "How much you check here changed while you had this open. The project is Delegated now. The rest of what you chose isn't saved yet.",
+    "How much you check here changed while you had this open. Your coordinator checks finished work in the project now. The rest of what you chose isn't saved yet.",
   ]);
-  await expect(button(box, "Go on with my choices")).toBeFocused();
-  await button(box, "Go on with my choices").click();
+  await expect(button(box, "Keep my choices")).toBeFocused();
+  await button(box, "Keep my choices").click();
   await expect(box.getByRole("alert")).toHaveCount(0);
   await button(box, "Save").click();
-  await expect(checks(page)).toHaveText("Your checks: Checkpoints, 1 area differs");
+  await expect(checks(page)).toHaveText("You check finished work, except in 1 epic");
 });
 
 test("an area that goes while the dialog is open is named, and focus stays in the dialog (B63)", async ({
@@ -584,20 +604,20 @@ test("an area that goes while the dialog is open is named, and focus stays in th
   await openProject(page);
   await checks(page).click();
   const box = dialog(page);
-  await box.getByText("Areas", { exact: true }).click();
-  await area(box, "Power").selectOption("Hands-on");
+  await box.getByText("Epics", { exact: true }).click();
+  await area(box, "Power").selectOption(own("Hands-on"));
   await meanwhile(page, () => d.act({ type: "dismiss", id: power }, 2));
   await expect(area(box, "Power")).toHaveCount(0);
   await expect(box.getByRole("alert")).toHaveText(
-    `${apart("Power")} isn't an area of this project any more, so it can't have its own setting.`,
+    `${apart("Power")} isn't an epic of this project any more, so it can't have its own setting.`,
   );
   // The notice of a change elsewhere takes the place of Save, and goes once that is what they chose.
   await radio(box, "Hands-on").check();
   await button(box, "Save").focus();
   await meanwhile(page, () => d.act({ type: "level", level: "delegated" }, 3));
-  await expect(button(box, "Go on with my choices")).toBeFocused();
+  await expect(button(box, "Keep my choices")).toBeFocused();
   await meanwhile(page, () => d.act({ type: "level", level: "hands-on" }, 4));
-  await expect(button(box, "Go on with my choices")).toHaveCount(0);
+  await expect(button(box, "Keep my choices")).toHaveCount(0);
   await expect(radio(box, "Hands-on")).toBeChecked();
   await expect(radio(box, "Hands-on")).toBeFocused();
   await page.keyboard.press("Escape");
@@ -609,26 +629,26 @@ test("an area that goes while the dialog is open is named, and focus stays in th
 test("the demo sets how much you check, for a project and by default (B63)", async ({ page }) => {
   await page.goto("/");
   await openProject(page, "Macro Pad");
-  await expect(checks(page)).toHaveText("Your checks: Checkpoints");
+  await expect(checks(page)).toHaveText("You check finished work");
   await checks(page).click();
   const box = page.getByRole("dialog", { name: "How much you check in Macro Pad" });
   await radio(box, "Hands-on").check();
   await expect(box.locator(".levels-foot [role=status]")).toContainText("waiting for you");
   await button(box, "Save").click();
-  await expect(checks(page)).toHaveText("Your checks: Hands-on");
+  await expect(checks(page)).toHaveText("You check everything");
   await settingsButton(page).click();
   await button(settings(page), "How much you check").click();
-  await expect(settings(page).getByRole("listitem")).toHaveText("Macro Pad Hands-on");
+  await expect(settings(page).getByRole("listitem")).toHaveText("Macro Pad You check everything");
   await radio(settings(page), "Delegated").check();
   await button(settings(page), "Save settings").click();
   await expect(settings(page)).toHaveCount(0);
   // Both are still there after a reload.
   await page.reload();
   await openProject(page, "Macro Pad");
-  await expect(checks(page)).toHaveText("Your checks: Hands-on");
+  await expect(checks(page)).toHaveText("You check everything");
   await checks(page).click();
   await expect(radio(box, "Same as my other projects")).toHaveAccessibleDescription(
-    "That is Delegated now.",
+    "At the moment, your coordinator checks finished work.",
   );
 });
 
@@ -648,9 +668,9 @@ async function lookAt(page: Page, text: string | RegExp) {
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
 const amber = (scope: Locator) => scope.locator("[data-tone=wait]");
 const says = [
-  "Coordinator closed this without your check.",
-  "Hub picked it for you to look at.",
-  "If you leave it, it stays closed.",
+  "Coordinator closed this without asking you.",
+  "Have a look if you like.",
+  "If you do nothing, SY-1 stays closed.",
 ].join(" ");
 const sent = {
   changed: "The trimmer sits on the board.",
@@ -664,8 +684,8 @@ async function onItem(page: Page, name: string) {
   await openProject(page);
   await projectIssues(page, true);
   await button(issueRow(page, name), /./).click();
-  await fold(page, "Requests and checks");
-  return issue(page).getByRole("region", { name: "Requests on this item" });
+  await fold(page, "Questions and checks");
+  return issue(page).getByRole("region", { name: "Questions and checks" });
 }
 
 test("a spot check is passed from Agents (B63, B131)", async ({ page }) => {
@@ -679,11 +699,11 @@ test("a spot check is passed from Agents (B63, B131)", async ({ page }) => {
   await expectNeedYou(page, 0);
   const closed = await unchecked(page);
   await expect(closed.locator("summary")).toHaveText(
-    "Closed without your check · 3 · 2 picked for you to look at",
+    "Closed without your check (3, 2 worth a look)",
   );
   const row = closed.getByRole("listitem");
   await expect(row).toHaveCount(3);
-  const picked = "Closed by Coordinator, not checked by you · Today · Picked for you to look at";
+  const picked = "Today, Synth, worth a look. Closed by Coordinator, not checked by you";
   await expect(row.nth(0)).toContainText("Tune the filter");
   await expect(row.nth(0)).toContainText(picked);
   await expect(row.nth(1)).toContainText("Trim the oscillator");
@@ -710,21 +730,21 @@ test("a spot check is passed from Agents (B63, B131)", async ({ page }) => {
 
   // Five seconds to take it back, as with any answer.
   await button(pane(page), "Approve").click();
-  await expect(bar(page)).toContainText("SY-1 approved. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
   await button(bar(page), "Undo").click();
   await expect(title(page)).toHaveText(/Trim the oscillator$/);
   await expect(button(pane(page), "Approve")).toBeVisible();
   expect(d.sent).toEqual([]);
   await button(pane(page), "Approve").click();
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 approved. It stays closed.");
+  await expect(bar(page)).toContainText("SY-1 is approved. It stays closed.");
   expect(d.sent).toEqual([{ type: "close", id: trim.id, request: trim.spot }]);
   await expect(title(page)).toHaveText(/Tune the filter$/);
   // What they checked is no more among what they didn't.
   await unchecked(page);
   await expect(closed.locator("summary")).toHaveText(
-    "Closed without your check · 2 · 1 picked for you to look at",
+    "Closed without your check (2, 1 worth a look)",
   );
   await expect(row.filter({ hasText: "Trim the oscillator" })).toHaveCount(0);
 });
@@ -743,13 +763,15 @@ test("a spot check is failed with a bug, and none is lost when an agent is faste
   const wrong = pane(page).getByLabel("What went wrong");
   await expect(wrong).toBeFocused();
   await wrong.fill("It drifts when warm");
-  await expect(pane(page)).toContainText("Sends SY-1 back to Builder and files a bug.");
+  await expect(pane(page)).toContainText("SY-1 goes back to Builder, and Hub adds a bug for it.");
   // The answer never gets there. The bar leads back to the check, with the words still in it.
   d.down = 1;
   await button(pane(page), "Send back").click();
-  await expect(bar(page)).toContainText("SY-1 sent back. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("You sent back SY-1. Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("Couldn't confirm your answer was saved.");
+  await expect(bar(page)).toContainText(
+    "Hub can't tell whether your answer was saved. It's still here, so try again.",
+  );
   await goTo(page, "Issues");
   await button(bar(page), "Open").click();
   await expect(looks(page)).toHaveAttribute("open", "");
@@ -795,10 +817,10 @@ test("a spot check of one piece leads to the check of its whole requirement, and
   await open(page, d);
   await expectNeedYou(page, 1);
   await openClosed(page, /Trim the oscillator$/);
-  await expect(pane(page)).toContainText("Part of SY-R1, 2 of 2 pieces done.");
-  await button(pane(page), "Check it whole").click();
+  await expect(pane(page)).toContainText("Part of SY-R1, 2 of 2 issues built.");
+  await button(pane(page), "Check all of it").click();
   await expect(row(page, "Stay in tune")).toHaveAttribute("aria-current", "true");
-  await expect(head(page)).toHaveText("1 waits for you");
+  await expect(head(page)).toHaveText("1 waiting for you");
   await expect(title(page)).toHaveText("Stay in tune");
   await expect(pane(page)).toContainText("Closed by Coordinator, not checked by you");
   // Failed, it is work to come again, and the whole says so before it could be passed.
@@ -826,14 +848,12 @@ test("a spot check that is left alone goes by itself, and can still be answered 
   await expect(lineOf(page, "Closed without your check")).toHaveCount(0);
   await goTo(page, "Inbox");
   const item = await onItem(page, "Trim the oscillator");
-  await expect(item).toContainText("Spot check");
-  await expect(item).toContainText(
-    "Closed by Coordinator · 14 days ago · picked for you to look at",
-  );
+  await expect(item).toContainText("Worth a look");
+  await expect(item).toContainText("Closed by Coordinator, 14 days ago, worth a look");
   await expect(amber(item)).toHaveCount(0);
   await shot(page, "spot-item");
   // All of it is still there to read, for as long as the owner has it open.
-  await button(item, "Open the spot check").click();
+  await button(item, "Open the check").click();
   await expect(looks(page)).toHaveAttribute("open", "");
   await expect(pane(page)).toContainText(says);
   await expect(pane(page)).toContainText("Turn it on cold and count to 120.");
@@ -842,9 +862,9 @@ test("a spot check that is left alone goes by itself, and can still be answered 
   await expect(looks(page)).toHaveCount(0);
   await onItem(page, "Trim the oscillator");
   await button(item, "Approve").click();
-  await expect(bar(page)).toContainText("SY-1 approved.");
+  await expect(bar(page)).toContainText("You approved SY-1.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 approved. It stays closed.");
+  await expect(bar(page)).toContainText("SY-1 is approved. It stays closed.");
   await expect(item).toContainText("you approved it");
 });
 
@@ -865,9 +885,9 @@ test("the spot check in front of the owner stays past its two weeks, picked or n
   await expect(rows(page)).toHaveCount(2);
   // Answered, it is one less, and the next comes up.
   await button(pane(page), "Approve").click();
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 approved. It stays closed.");
+  await expect(bar(page)).toContainText("SY-1 is approved. It stays closed.");
   await expect(title(page)).toHaveText(/Tune the filter$/);
   expect(d.sent).toEqual([{ type: "close", id: trim.id, request: trim.spot }]);
   // The last one stays as well, for as long as they are here.
@@ -888,9 +908,9 @@ test("a spot check that ended first shows all the owner wrote, wherever they com
   await openClosed(page, /Trim the oscillator$/);
   await button(pane(page), "Send back…").click();
   await pane(page).getByLabel("What went wrong").fill("It drifts when warm");
-  await pane(page).getByLabel("Bug title").fill("Drift");
+  await pane(page).getByLabel("Title of the bug").fill("Drift");
   await button(pane(page), "Send back").click();
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   d.reopen(trim.id, "Third");
   await goTo(page, "Issues");
   await page.clock.runFor(5200);
@@ -926,26 +946,26 @@ test("work the owner passed with its whole requirement isn't put before them aga
   d.send(log, "Third", -30);
   await open(page, d);
   const closed = await unchecked(page);
-  await expect(closed.locator("summary")).toContainText("1 picked for you to look at");
+  await expect(closed.locator("summary")).toContainText("1 worth a look");
   await button(closed, /Trim the oscillator$/).click();
-  await button(pane(page), "Check it whole").click();
+  await button(pane(page), "Check all of it").click();
   await expect(title(page)).toHaveText("Stay in tune");
   await button(pane(page), "Approve").click();
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-R1 is verified. SY-1 is closed.");
+  await expect(bar(page)).toContainText("SY-R1 is met. SY-1 is closed.");
   await expect(looks(page)).toHaveCount(0);
   await overview(page);
   await expect(closed).toHaveCount(0);
   await shot(page, "spot-since");
   // On the work itself they can say something of it still.
   await button(agentsPart(page, "Finished today"), /Trim the oscillator$/).click();
-  await fold(page, "Requests and checks");
-  const item = issue(page).getByRole("region", { name: "Requests on this item" });
-  await expect(item).toContainText("Spot check");
+  await fold(page, "Questions and checks");
+  const item = issue(page).getByRole("region", { name: "Questions and checks" });
+  await expect(item).toContainText("Worth a look");
   await button(item, "Approve").click();
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-2 approved. It stays closed.");
+  await expect(bar(page)).toContainText("SY-2 is approved. It stays closed.");
   expect(d.sent.at(-1)).toEqual({ type: "close", id: trim.id, request: trim.spot });
 });
 
@@ -961,7 +981,7 @@ test("on its item a spot check is answered first, and the whole is a link (B63)"
   await open(page, d);
   const item = await onItem(page, "Trim the oscillator");
   await expect(button(item, "Approve")).toHaveClass("primary");
-  await expect(button(item, "Check it whole")).toHaveClass("text-link");
+  await expect(button(item, "Check all of it")).toHaveClass("text-link");
 });
 
 test("the pictures of a spot check say what became of them (B63)", async ({ page }) => {
@@ -989,7 +1009,7 @@ test("a spot check that waited for three weeks says that its pictures are gone (
   d.closed("Trim the oscillator", -120, sent, [], true, [{ ...picture, side: "after" }]);
   await open(page, d, 1280, 21);
   const item = await onItem(page, "Trim the oscillator");
-  await button(item, "Open the spot check").click();
+  await button(item, "Open the check").click();
   const pictures = pane(page).getByRole("region", { name: "Pictures from Builder" });
   await expect(pictures).toContainText(
     "This picture is gone. Hub deletes the pictures of a spot check 21 days after the work was closed.",
@@ -1009,10 +1029,10 @@ test("spot checks work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await button(await unchecked(page), /Trim the oscillator$/).focus();
   await page.keyboard.press("Enter");
   await expect(title(page)).toBeFocused();
-  await expect(pane(page)).toContainText(says);
+  await expect(pane(page)).toContainText(says.replace("SY-1", "SY-2"));
   await expect(pane(page)).toContainText("What Builder says of SY-R1");
   await expect(pane(page)).toContainText("Builder says it's met");
-  await expect(pane(page)).toContainText("Part of SY-R1, 1 of 2 pieces done.");
+  await expect(pane(page)).toContainText("Part of SY-R1, 1 of 2 issues built.");
   await fits(page, 360, pane(page));
   await shot(page, "spot-360");
   await page.keyboard.press("j");
@@ -1023,7 +1043,7 @@ test("spot checks work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await page.keyboard.press("a");
   await expect(button(pane(page), "Approve")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(bar(page)).toContainText("SY-2 approved. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("You approved SY-2. Hub saves this in 5 seconds.");
   await fits(page, 360, pane(page));
   await page.clock.runFor(5200);
   await expect(title(page)).toHaveText(/Tune the filter$/);
@@ -1032,9 +1052,9 @@ test("spot checks work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await page.keyboard.press("d");
   await page.keyboard.type("It clicks");
   await button(pane(page), "Send back").press("Enter");
-  await expect(bar(page)).toContainText("SY-3 sent back.");
+  await expect(bar(page)).toContainText("You sent back SY-3.");
   await page.clock.runFor(5200);
-  await expect(inbox(page)).toContainText("You have answered everything");
+  await expect(inbox(page)).toContainText("You've answered everything");
   expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   await expect(looks(page)).toHaveCount(0);
 });
@@ -1048,7 +1068,7 @@ const how = [
   "",
   "You'll hear less hiss, and it holds its pitch after two minutes.",
 ].join("\n");
-const until = "Nobody starts on it until you answer.";
+const until = "No agent starts on this before you've answered.";
 /** A part of the pane, by how it starts. */
 const part = (page: Page, starts: RegExp) =>
   pane(page).locator(".req-section").filter({ hasText: starts });
@@ -1067,7 +1087,7 @@ test("the owner reads a plan and says go ahead (B63)", async ({ page }) => {
   const request = d.plan(trim, brief, how, -20, [{ ...picture, side: "before" }]);
   await open(page, d);
   await expectNeedYou(page, 1);
-  await expect(rows(page)).toHaveText([/^Review.*Plan for Trim the oscillator.*Synth/s]);
+  await expect(rows(page)).toHaveText([/^Check.*Plan for Trim the oscillator.*Synth/s]);
   await expect(title(page)).toHaveText("Plan for Trim the oscillator");
   await expect(button(pane(page), "SY-2")).toBeVisible();
   await expect(pane(page)).toContainText("from Builder");
@@ -1089,17 +1109,19 @@ test("the owner reads a plan and says go ahead (B63)", async ({ page }) => {
   await expect(work).toContainText("It drifts by a cent when it warms up.");
   await expect(work).toBeVisible();
   await expect(more).toContainText("Part of SY-1 “Sound”");
-  await expect(more).toContainText("For SY-R1 “Stay in tune”");
+  await expect(more).toContainText("Needed for SY-R1 “Stay in tune”");
   await expect(more).toContainText("Under it: SY-3 “Cut the trimmer's hole”.");
 
   // Five seconds to take it back, as with any answer.
   await go.click();
-  await expect(bar(page)).toContainText("You approved the plan for SY-2. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText(
+    "You approved the plan for SY-2. Hub saves this in 5 seconds.",
+  );
   await button(bar(page), "Undo").click();
   await expect(go).toBeVisible();
   expect(d.sent).toEqual([]);
   await go.click();
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("Builder can start on SY-2.");
   // No document comes of it, so there is none to open.
@@ -1109,7 +1131,7 @@ test("the owner reads a plan and says go ahead (B63)", async ({ page }) => {
 
   // The work says so, with the plan to read again, and so does the history.
   const item = await onItem(page, "SY-2");
-  await expect(await fold(page, "Requests and checks")).toContainText(
+  await expect(await fold(page, "Questions and checks")).toContainText(
     "You approved the plan, so agents don't have to ask again.",
   );
   await expect(item).toContainText("Plan");
@@ -1121,7 +1143,9 @@ test("the owner reads a plan and says go ahead (B63)", async ({ page }) => {
   await shot(page, "plan-item");
   await openProject(page);
   await projectLink(page, "History");
-  await expect(view(page).locator(".project-history")).toContainText("Plan approved");
+  await expect(view(page).locator(".project-history")).toContainText(
+    "You approved the plan for “Trim the oscillator”",
+  );
 });
 
 test("a long plan is turned down by keyboard at 360 pixels, with the note beside it (B63)", async ({
@@ -1158,7 +1182,9 @@ test("a long plan is turned down by keyboard at 360 pixels, with the note beside
   const send = button(pane(page), "Send back");
   await expect(send).toBeInViewport();
   await expect(send).toBeDisabled();
-  await expect(pane(page)).toContainText("Nobody starts on SY-1 until you've approved a new plan.");
+  await expect(pane(page)).toContainText(
+    "No agent starts on SY-1 until you've approved a new plan.",
+  );
   // The plan stays where it is while they write beside it.
   const before = await inside(plan(page));
   await page.keyboard.type("Keep the 741.");
@@ -1174,7 +1200,9 @@ test("a long plan is turned down by keyboard at 360 pixels, with the note beside
   await page.keyboard.press("Enter");
   await expect(note(page)).toHaveValue("Keep the 741.\nIt is the sound of it.");
   await send.press("Enter");
-  await expect(bar(page)).toContainText("You sent back the plan for SY-1. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText(
+    "You sent back the plan for SY-1. Hub saves this in 5 seconds.",
+  );
   expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("Builder gets your note.");
@@ -1220,7 +1248,7 @@ test("a go-ahead never counts for work that was changed after the plan was sent 
   await button(pane(page), "Open the new plan").click();
   await expect(pane(page)).toContainText("Trim both by hand.");
   await expect(pane(page)).toContainText(
-    "Coordinator changed SY-1 after the last plan, so this one takes its place.",
+    "Coordinator changed SY-1 after the last plan, so here's a new one.",
   );
   await expect(note(page)).toHaveValue("Keep the 741.");
   await expect(note(page)).toHaveAccessibleDescription("You wrote this about the last plan.");
@@ -1230,7 +1258,9 @@ test("a go-ahead never counts for work that was changed after the plan was sent 
 
   // Changed in the five seconds after Approve the plan: nothing is saved, and the bar leads to the new plan.
   await button(pane(page), "Approve the plan").click();
-  await expect(bar(page)).toContainText("You approved the plan for SY-1. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText(
+    "You approved the plan for SY-1. Hub saves this in 5 seconds.",
+  );
   d.reword(trim, "Trim everything", 3);
   d.plan(trim, "Trim all of it.", how, 4);
   await page.clock.runFor(5200);
@@ -1240,7 +1270,7 @@ test("a go-ahead never counts for work that was changed after the plan was sent 
   await button(bar(page), "Open the new plan").click();
   await expect(pane(page)).toContainText("Trim all of it.");
   await button(pane(page), "Approve the plan").click();
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("Builder can start on SY-1.");
   await expect(bar(page)).not.toContainText("wasn't saved");
@@ -1254,7 +1284,7 @@ test("a go-ahead never counts for work that was changed after the plan was sent 
   await expect(title(page)).toHaveText("Plan for Take the oscillator out");
   await expect(pane(page)).toContainText("The plan reads the same as last time");
   await expect(pane(page).getByRole("listitem").first()).toHaveText(
-    "SY-1 reads differently since your last answer.",
+    "The text of SY-1 has changed since your last answer.",
   );
   await shot(page, "plan-again");
 });
@@ -1338,13 +1368,18 @@ test("the answer stays in reach wherever the owner is in a long plan (B63)", asy
   d.plan(d.issue("Trim the oscillator"), brief, steps.join("\n"));
   await open(page, d);
   // The plan scrolls by itself, up to the line over the bar with the answer.
-  const last = plan(page).getByText("80. Measure the pitch again.");
+  const text = plan(page).getByText("80. Measure the pitch again.");
   const go = button(pane(page), "Approve the plan");
-  await expect(last).not.toBeInViewport();
   await expect(go).toBeInViewport({ ratio: 1 });
+  /** How far the last line of the plan is below the top of the button. The plan is one text. */
+  const below = async () => {
+    const end = await text.evaluate((e) => e.getBoundingClientRect().bottom);
+    return end - ((await go.boundingBox())?.y ?? 0);
+  };
+  expect(await below()).toBeGreaterThan(0);
   await shot(page, "plan-more");
-  await last.scrollIntoViewIfNeeded();
-  await expect(last).toBeInViewport();
+  await text.evaluate((e) => e.scrollIntoView({ block: "end" }));
+  expect(await below()).toBeLessThan(0);
   await expect(go).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
@@ -1361,7 +1396,7 @@ test("a plan says what an agent did to the work, also when that is only its titl
   await expect(title(page)).toHaveText("Plan for Fit the jack and drop the filter");
   await moreAbout(page);
   const work = part(page, /^SY-1, as Builder changed it/);
-  await expect(work).toContainText("It has no description, only the title.");
+  await expect(work).toContainText("SY-1 has only a title, no description.");
 });
 
 test("a note on a plan that was answered in another window stands where it was (B63)", async ({
@@ -1401,7 +1436,7 @@ test("a plan the owner no longer has to answer says so, and can still be (B63)",
   await onItem(page, "SY-2");
   const line = issue(page).locator(".panel-troubles");
   await expect(line).toContainText(
-    "Nobody starts on this until you've answered the plan for SY-1.",
+    "No agent starts on this before you've answered the plan for SY-1.",
   );
   await button(line, "Read the plan").click();
   await expect(title(page)).toHaveText("Plan for Trim the oscillator");
@@ -1427,25 +1462,27 @@ test("the dialog says what becomes of a plan that waits (B63)", async ({ page })
   await checks(page).click();
   const box = dialog(page);
   await expect(radio(box, "Hands-on")).toHaveAccessibleDescription(
-    /^Before an agent starts on a piece of work, it sends you its plan and waits for your go-ahead\./,
+    /^Before an agent starts on one of your issues, it sends you a plan and waits for your go-ahead\./,
   );
   await expect(waits(page)).toBeEmpty();
   await radio(box, "Delegated").check();
   await expect(waits(page)).toHaveText(
-    "The plan waiting for you stays with you, but an agent may start without your answer.",
+    "The plan waiting for you stays in the Inbox, but an agent can start without your answer.",
   );
 });
 
 /* Coordinators: in Delegated they check finished work first, and the owner may at any time (B63). */
 
-const empty = "You have answered everything";
+const empty = "You've answered everything";
 /** The quiet line about finished work nobody came for, on a project's page. */
 const left = (page: Page) => page.locator(".left-waiting");
-const accept = (page: Page) => button(pane(page), "Accept as Done");
-const sendBack = (page: Page) => button(pane(page), "Return for corrections…");
+const accept = (page: Page) => button(pane(page), "Approve");
+const sendBack = (page: Page) => button(pane(page), "Send back…");
 const change = (page: Page) => pane(page).getByLabel("What has to change");
-const nothing = "An agent that coordinates the others can check this. Nothing for you to do.";
-const anytime = "You can accept it or return it yourself at any time.";
+/** With a coordinator there, and while Hub hasn't heard whether one is. */
+const there = "Your coordinator will check this.";
+const nothing = "This is waiting for a coordinator to check it.";
+const anytime = "You can also approve it or send it back yourself.";
 /** A project left to a coordinator, which is connected, with one piece that waits for it. */
 async function leftToAgents(titles = ["Trim the oscillator"]) {
   const d = await desk();
@@ -1468,9 +1505,9 @@ test("finished work waits for a coordinator without asking for the owner (B63)",
   await expect(rows(page)).toBeHidden();
   await lookAt(page, "Trim the oscillator");
   await expect(rows(page)).toContainText("Waiting for a coordinator");
-  await expect(pane(page)).toContainText("Waiting for a coordinator.");
+  await expect(pane(page)).toContainText(there);
   await expect(title(page)).toHaveText("Trim the oscillator");
-  await expect(pane(page)).toContainText(nothing);
+  await expect(pane(page)).toContainText(there);
   await expect(pane(page)).toContainText(anytime);
   await expect(pane(page)).toContainText("What changedThe trimmer sits on the board.");
   await expect(amber(inbox(page))).toHaveCount(0);
@@ -1490,7 +1527,7 @@ test("finished work waits for a coordinator without asking for the owner (B63)",
     d.act(close as Parameters<typeof d.act>[0], -10, "Coordinator");
   });
   await expect((await unchecked(page)).getByRole("listitem")).toContainText(
-    "Closed by Coordinator, not checked by you. It says “code-review” did the work",
+    "Closed by Coordinator, not checked by you. Coordinator says “code-review” did the work",
   );
 });
 
@@ -1502,19 +1539,21 @@ test("after a day the Inbox and a quiet line on the project page say so (B63)", 
   // It is no need of the owner's: under the list and folded, in no count, and never amber.
   await expectNeedYou(page, 0);
   await expect(inbox(page)).toContainText(empty);
-  await expect(looks(page)).toContainText("Worth a look · 2");
+  await expect(looks(page)).toContainText("Worth a look (2)");
   await expect(rows(page).first()).toBeHidden();
   await lookAt(page, "Trim the oscillator");
   await expect(rows(page)).toHaveText([
-    /Trim the oscillator.*No coordinator for over a day/s,
-    /Tune the filter.*No coordinator for over a day/s,
+    /Trim the oscillator.*Not checked for over a day/s,
+    /Tune the filter.*Not checked for over a day/s,
   ]);
-  await expect(pane(page)).toContainText("No coordinator has come for this in more than a day.");
+  await expect(pane(page)).toContainText(
+    "No coordinator has checked this for over a day, so have a look yourself. Approve it or send it back.",
+  );
   await expect(amber(inbox(page))).toHaveCount(0);
   await shot(page, "coordinator-left");
 
   // Its project has a line that leads there, and no other has.
-  const late = "2 finished pieces have waited more than a day for a coordinator.";
+  const late = "2 finished issues have been waiting for a coordinator for over a day.";
   await openProject(page, "Radio");
   await expect(left(page)).toHaveCount(0);
   await openProject(page);
@@ -1531,15 +1570,15 @@ test("after a day the Inbox and a quiet line on the project page say so (B63)", 
   await expect(rows(page).first()).toContainText("No coordinator is connected");
   await openProject(page);
   await expect(left(page)).toHaveText(
-    "2 finished pieces wait for a coordinator, and no agent that could check them is connected. Look at them",
+    "2 finished issues are waiting for a coordinator, but none is connected. Look at them",
   );
   // Where the owner checks more now, it is theirs by the level.
   await meanwhile(page, () => d.act({ type: "level", level: "hands-on" }, 1));
   await expect(left(page)).toHaveText(
-    "A coordinator still has 2 finished pieces that are yours to check. Look at them",
+    "2 finished issues are yours to check now, and no longer for a coordinator. Look at them",
   );
   await button(left(page), "Look at them").click();
-  await expect(pane(page)).toContainText("Only you can finish work here.");
+  await expect(pane(page)).toContainText("Only you can finish issues here.");
   await expect(rows(page).first()).toContainText("Yours to check");
 });
 
@@ -1586,9 +1625,8 @@ test("nothing says that nobody is connected before Hub knows it (B63)", async ({
   d.connect(false);
   d.silent = true;
   await open(page, d);
-  const gone =
-    "1 finished piece waits for a coordinator, and no agent that could check it is connected. Look at it";
-  const none = "No agent with full access is connected now, so finished work comes to you.";
+  const gone = "1 finished issue is waiting for a coordinator, but none is connected. Look at it";
+  const none = "No coordinator is connected now, so finished work comes to you.";
   await expect(inbox(page)).toContainText(empty);
   await lookAt(page, "Trim the oscillator");
   await expect(rows(page).first()).toContainText("Waiting for a coordinator");
@@ -1620,20 +1658,21 @@ test("work on hold says so, and blames no coordinator for it (B63)", async ({ pa
   await open(page, d, 1280, 2);
   await openProject(page);
   await expect(left(page)).toHaveText(
-    "1 finished piece is on hold, so no coordinator can check it. Look at it",
+    "1 finished issue is on hold, so no coordinator can check it. Look at it",
   );
   await button(left(page), "Look at it").click();
   await expect(rows(page).first()).toContainText("On hold: Waiting for parts");
   await expect(pane(page)).toContainText("On hold: Waiting for parts");
-  await expect(pane(page)).toContainText("A coordinator can check this once the hold is lifted.");
-  await expect(pane(page)).toContainText("You can return it yourself at any time.");
+  await expect(pane(page)).toContainText(
+    "Nobody can approve this while it's on hold, but you can send it back.",
+  );
   await expect(pane(page)).not.toContainText(anytime);
   await expect(inbox(page)).not.toContainText(/No coordinator|than a day/);
   await expect(accept(page)).toBeDisabled();
   await shot(page, "coordinator-held");
   await sendBack(page).click();
   await change(page).fill("Fit the parts first");
-  await button(pane(page), "Return for corrections").click();
+  await button(pane(page), "Send back").click();
   await page.clock.runFor(5200);
   expect(d.sent.at(-1)).toMatchObject({ type: "return", id, note: "Fit the parts first" });
 });
@@ -1648,31 +1687,31 @@ test("the owner takes it themselves (B63)", async ({ page }) => {
   await lookAt(page, "Trim the oscillator");
   // Accepted while the worker may still hold it, with five seconds to take it back.
   await accept(page).click();
-  await expect(bar(page)).toContainText("SY-1 accepted. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
   await expect(title(page)).toHaveText("Tune the filter");
   await button(bar(page), "Undo").click();
   await expect(title(page)).toHaveText("Trim the oscillator");
   await expect(accept(page)).toBeVisible();
   expect(d.sent).toEqual([]);
   await accept(page).click();
-  await expect(bar(page)).toContainText("Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 accepted and closed.");
+  await expect(bar(page)).toContainText("SY-1 is approved and closed.");
   expect(d.sent).toEqual([{ type: "close", id: ids[0], request: sentIn[0] }]);
 
   // The next one goes back, with what has to change and no bug.
   await expect(title(page)).toHaveText("Tune the filter");
   await sendBack(page).click();
   await expect(change(page)).toBeFocused();
-  await expect(button(pane(page), "Return for corrections")).toBeDisabled();
-  await expect(pane(page)).toContainText("Sends SY-2 back to Builder.");
+  await expect(button(pane(page), "Send back")).toBeDisabled();
+  await expect(pane(page)).toContainText("SY-2 goes back to Builder.");
   await button(pane(page), "Cancel").click();
   await expect(sendBack(page)).toBeFocused();
   await sendBack(page).click();
   await change(page).fill("It clicks when I turn it");
   await shot(page, "coordinator-return");
-  await button(pane(page), "Return for corrections").click();
-  await expect(bar(page)).toContainText("SY-2 returned. Saving in 5 seconds.");
+  await button(pane(page), "Send back").click();
+  await expect(bar(page)).toContainText("You sent back SY-2. Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
   const back = { type: "return", id: ids[1], request: sentIn[1] };
   expect(d.sent.at(-1)).toEqual({ ...back, note: "It clicks when I turn it" });
@@ -1715,7 +1754,7 @@ test("an open bug and a problem reported since are read before the owner accepts
   await open(page, d, 1280, 2);
   await lookAt(page, "Trim the oscillator");
   await expect(pane(page)).toContainText("It hums");
-  await expect(pane(page)).toContainText("Stays open");
+  await expect(pane(page)).toContainText("SY-2 It hums: stays open");
   await expect(accept(page)).toBeEnabled();
   await meanwhile(page, () => d.trouble(id, "Builder", 2));
   await expect(accept(page)).toHaveAttribute("aria-disabled", "true");
@@ -1726,7 +1765,7 @@ test("an open bug and a problem reported since are read before the owner accepts
   await expect(accept(page)).not.toHaveAttribute("aria-disabled", "true");
   await accept(page).click();
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 accepted and closed.");
+  await expect(bar(page)).toContainText("SY-1 is approved and closed.");
   await openProject(page);
   await projectIssues(page);
   await expect(button(view(page), /It hums/)).toBeVisible();
@@ -1745,29 +1784,29 @@ test("accepting the last piece leads to its requirement, which still needs a che
   d.send(trim, "Builder", -60, sent);
   await open(page, d);
   const on = await onItem(page, "Trim the oscillator");
-  await expect(on).toContainText("Part of SY-R1, 0 of 2 pieces done.");
-  await expect(button(on, "Accept as Done")).toBeVisible();
+  await expect(on).toContainText("Part of SY-R1, 0 of 2 issues built.");
+  await expect(button(on, "Approve")).toBeVisible();
   await goTo(page, "Inbox");
   await lookAt(page, "Trim the oscillator");
   // One of two: what it is part of, as on any check, and nothing more.
-  await expect(pane(page)).toContainText("Part of SY-R1, 0 of 2 pieces done.");
+  await expect(pane(page)).toContainText("Part of SY-R1, 0 of 2 issues built.");
   await expect(button(await moreAbout(page), "Open SY-R1")).toBeVisible();
   await expect(accept(page)).toHaveAccessibleDescription("");
   // The other one is finished, and then this is the last.
   await meanwhile(page, () => d.move(log, "Done", 1));
   const last =
-    "This may be the last piece of SY-R1. If you accept it, SY-R1 still needs your check.";
-  await expect(pane(page)).toContainText("Part of SY-R1, 1 of 2 pieces done.");
+    "This may be the last issue for SY-R1. If you approve it, SY-R1 still needs your check.";
+  await expect(pane(page)).toContainText("Part of SY-R1, 1 of 2 issues built.");
   await expect(pane(page)).toContainText(last);
   await expect(accept(page)).toHaveAccessibleDescription(last);
   await onItem(page, "Trim the oscillator");
-  await expect(on).toContainText("Part of SY-R1, 1 of 2 pieces done.");
+  await expect(on).toContainText("Part of SY-R1, 1 of 2 issues built.");
   await expect(on).toContainText(last);
-  await expect(button(on, "Accept as Done")).toHaveAccessibleDescription(last);
+  await expect(button(on, "Approve")).toHaveAccessibleDescription(last);
   await goTo(page, "Inbox");
   await lookAt(page, "Trim the oscillator");
   await expect(pane(page)).toContainText(
-    "Only you can finish this, since it may be the last piece",
+    "Only you can finish this, since it may be the last issue for SY-R1. Approve it or send it back.",
   );
   await shot(page, "coordinator-last");
   // Returning it leaves nothing of the kind to say.
@@ -1785,10 +1824,14 @@ test("accepting the last piece leads to its requirement, which still needs a che
   await expect(accept(page)).toBeEnabled();
   await accept(page).click();
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 accepted and closed. SY-R1 still needs your check.");
+  await expect(bar(page)).toContainText(
+    "SY-1 is approved and closed. SY-R1 still needs your check.",
+  );
   await button(bar(page), "Check it").click();
   await expect(view(page).locator("#requirement")).toContainText("Stay in tune");
-  await expect(view(page)).toContainText("All its work is done, but you haven't checked it.");
+  await expect(view(page)).toContainText(
+    "Everything for this is built, but you haven't checked it yet.",
+  );
   await expect(button(view(page), "I've checked it")).toBeVisible();
 });
 
@@ -1813,17 +1856,17 @@ test("a check that goes to a coordinator while its answer waits leads there with
   await button(pane(page), "Send back…").click();
   await pane(page).getByLabel("What went wrong").fill("It hums at 50 Hz");
   await button(pane(page), "Send back").click();
-  await expect(bar(page)).toContainText("SY-1 sent back. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("You sent back SY-1. Hub saves this in 5 seconds.");
   await meanwhile(page, again(trim));
   await page.clock.runFor(1000);
-  const moved = "for review again, this time to a coordinator, so your answer wasn't saved.";
-  await expect(bar(page)).toContainText(`Builder sent SY-1 ${moved} Your note is kept.`);
+  const moved = "again, and this time a coordinator checks it, so your answer wasn't saved.";
+  await expect(bar(page)).toContainText(`Builder finished SY-1 ${moved} Your note is kept.`);
   await shot(page, "coordinator-instead");
   await button(bar(page), "Open the new check").click();
-  await expect(pane(page)).toContainText("Waiting for a coordinator.");
+  await expect(pane(page)).toContainText(there);
   await expect(title(page)).toHaveText("Trim the oscillator");
   await expect(change(page)).toHaveValue("It hums at 50 Hz");
-  await button(pane(page), "Return for corrections").click();
+  await button(pane(page), "Send back").click();
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("SY-1 is back with Builder.");
   expect(d.sent.at(-1)).toMatchObject({ type: "return", id: trim, note: "It hums at 50 Hz" });
@@ -1833,10 +1876,10 @@ test("a check that goes to a coordinator while its answer waits leads there with
   await expect(button(pane(page), "Approve")).toBeVisible();
   await meanwhile(page, again(knob));
   await expect(pane(page)).toContainText(
-    "Builder sent SY-2 for review again, this time to a coordinator.",
+    "Builder finished SY-2 again, and this time a coordinator checks it.",
   );
   await button(pane(page), "Open the new check").click();
-  await expect(pane(page)).toContainText("Waiting for a coordinator.");
+  await expect(pane(page)).toContainText(there);
   await expect(pane(page)).toContainText("What changedIt is quieter now.");
   await expect(accept(page)).toBeEnabled();
 });
@@ -1849,9 +1892,9 @@ test("a double click accepts one piece, and opens the form to return one (B63)",
   await lookAt(page, "Trim the oscillator");
   await expect(title(page)).toHaveText("Trim the oscillator");
   await accept(page).dblclick();
-  await expect(bar(page)).toContainText("SY-1 accepted. Saving in 5 seconds.");
+  await expect(bar(page)).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 accepted and closed.");
+  await expect(bar(page)).toContainText("SY-1 is approved and closed.");
   // The second press answered nothing, whatever stood under it by then.
   await expect(title(page)).toHaveText("Tune the filter");
   await expect(accept(page)).toBeEnabled();
@@ -1860,9 +1903,9 @@ test("a double click accepts one piece, and opens the form to return one (B63)",
 
   await sendBack(page).dblclick();
   await expect(change(page)).toBeFocused();
-  await expect(button(pane(page), "Return for corrections")).toBeVisible();
+  await expect(button(pane(page), "Send back")).toBeVisible();
   await change(page).fill("It clicks");
-  await button(pane(page), "Return for corrections").dblclick();
+  await button(pane(page), "Send back").dblclick();
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("SY-2 is back with Builder.");
   await expect(title(page)).toHaveText("Fit the jack");
@@ -1884,7 +1927,7 @@ test("long titles and names fit at 360 pixels, while it waits and once it is clo
   await worthALook(page);
   await fits(page, 360, inbox(page));
   // What the row is about can be read whole.
-  const line = rows(page).first().getByText("No coordinator for over a day", { exact: true });
+  const line = rows(page).first().getByText("Not checked for over a day", { exact: true });
   await expect(line).toBeVisible();
   expect(await line.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
   await openRow(page, long);
@@ -1907,7 +1950,7 @@ test("long titles and names fit at 360 pixels, while it waits and once it is clo
   });
   await page.clock.fastForward("05:00");
   const row = (await unchecked(page)).getByRole("listitem");
-  await expect(row).toContainText(`It says “${helper}” did the work`);
+  await expect(row).toContainText(`Coordinator says “${helper}” did the work`);
   await fits(page, 360);
   await shot(page, "coordinator-long-closed");
   await button(row, new RegExp(long)).click();
@@ -1927,14 +1970,14 @@ test("work that waits for a coordinator is settled in its panel too (B63)", asyn
   await expect(issue(page).locator(".owner-check small")).toHaveText(
     "Another agent may close this.",
   );
-  await expect(button(on, "Accept as Done")).toHaveCount(1);
+  await expect(button(on, "Approve")).toHaveCount(1);
   await fold(page, "Activity");
   // The panel's own two buttons would settle it without naming what was read.
-  await expect(button(issue(page), "Accept as Done")).toHaveCount(1);
-  await expect(button(issue(page), "Return for corrections")).toHaveCount(0);
-  await button(on, "Accept as Done").click();
+  await expect(button(issue(page), "Approve")).toHaveCount(1);
+  await expect(button(issue(page), "Send back")).toHaveCount(0);
+  await button(on, "Approve").click();
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 accepted and closed.");
+  await expect(bar(page)).toContainText("SY-1 is approved and closed.");
   expect(d.sent).toEqual([{ type: "close", id: ids[0], request: sentIn[0] }]);
 });
 
@@ -1964,7 +2007,7 @@ test("a spot check and a check of the whole say what a coordinator said of the w
   await open(page, d);
   await openClosed(page, /Label the jack$/);
   await expect(pane(page)).toContainText(
-    "Coordinator closed this without your check. It says “code-review” did the work. Hub picked it for you to look at.",
+    "Coordinator closed this without asking you. Coordinator says “code-review” did the work. Have a look if you like.",
   );
   await openRow(page, "Stay in tune");
   const piece = pane(page).locator(".whole-piece").filter({ hasText: "Trim the oscillator" });
@@ -2000,12 +2043,12 @@ test("a work session says who has the work, and who did it, as the rest of the p
   await shot(page, "coordinator-session");
   await page.clock.fastForward("30:00");
   const last = view(page).getByRole("region", { name: "Last work session" });
-  await button(last, "Show closing handoff").click();
-  const waiting = last.getByRole("region", { name: "Delivered, not checked yet" });
+  await button(last, "Show summary").click();
+  const waiting = last.getByRole("region", { name: "Finished, not checked yet" });
   await expect(waiting).toContainText("Waiting for a coordinator");
-  await expect(waiting).not.toContainText("Waits for your");
+  await expect(waiting).not.toContainText("Waiting for your");
   const closed = last.getByRole("region", { name: "Closed by an agent, not checked by you" });
-  await expect(closed).toContainText("It says “code-review” did the work");
+  await expect(closed).toContainText("Coordinator says “code-review” did the work");
 });
 
 test("the dialog says when no agent could check (B63)", async ({ page }) => {
@@ -2015,10 +2058,10 @@ test("the dialog says when no agent could check (B63)", async ({ page }) => {
   await openProject(page);
   await checks(page).click();
   const box = dialog(page);
-  const none = "No agent with full access is connected now, so finished work comes to you.";
+  const none = "No coordinator is connected now, so finished work comes to you.";
   await expect(radio(box, "Delegated")).toBeChecked();
   await expect(radio(box, "Delegated")).toHaveAccessibleDescription(
-    /^An agent that coordinates the others checks finished work first, then closes it or sends it back\./,
+    /^Your coordinator closes the work or sends it back\./,
   );
   await expect(box.getByRole("status").filter({ hasText: none })).toBeVisible();
   await shot(page, "dialog-nobody");
@@ -2026,13 +2069,13 @@ test("the dialog says when no agent could check (B63)", async ({ page }) => {
   await radio(box, "Checkpoints").check();
   await expect(box).not.toContainText(none);
   await expect(waits(page)).toHaveText(
-    "1 finished piece waits for a coordinator, which may still close it if it's small, and leaves it to you if not. Until then the Inbox shows it to you.",
+    "1 finished issue is waiting for a coordinator, who can still close it if it's small, or leave it to you. Until then you can see it in the Inbox.",
   );
   await shot(page, "dialog-leaving");
   await button(box, "Save").click();
-  await expect(checks(page)).toHaveText("Your checks: Checkpoints");
+  await expect(checks(page)).toHaveText("You check finished work");
   await expect(left(page)).toHaveText(
-    "A coordinator still has 1 finished piece that is yours to check. Look at it",
+    "1 finished issue is yours to check now, and no longer for a coordinator. Look at it",
   );
   // A coordinator connects, and the dialog promises what will happen then.
   await meanwhile(page, () => d.connect());
@@ -2072,15 +2115,15 @@ for (const width of [1280, 360])
     await page.keyboard.press("a");
     await expect(accept(page)).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(bar(page)).toContainText("SY-1 accepted. Saving in 5 seconds.");
+    await expect(bar(page)).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
     await page.clock.runFor(5200);
     await expect(title(page)).toHaveText("Tune it");
     await page.keyboard.press("d");
     await expect(change(page)).toBeFocused();
     await page.keyboard.type("Too quiet");
     await fits(page, width, pane(page));
-    await button(pane(page), "Return for corrections").press("Enter");
-    await expect(bar(page)).toContainText("SY-2 returned. Saving in 5 seconds.");
+    await button(pane(page), "Send back").press("Enter");
+    await expect(bar(page)).toContainText("You sent back SY-2. Hub saves this in 5 seconds.");
     await page.clock.runFor(5200);
     expect(d.sent).toEqual([
       { type: "close", id: ids[0], request: sentIn[0] },

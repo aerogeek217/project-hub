@@ -5,7 +5,6 @@ import type { Made } from "./becomes";
 import { requestRowId, rowOf } from "./checks";
 import { fieldsOf, refusalText } from "./control";
 import { inAgentReview } from "./focus";
-import { owner } from "./issuePanel";
 import {
   boardType,
   type Filters,
@@ -236,10 +235,6 @@ export async function moveIssue(
       return no(`Somebody has moved ${name} to ${nameAt(item)} since, so it stays there.`);
     const question = asks(p);
     if (question && question !== sure) return { ...no(question), asks: question };
-    if (reason === "claimed" && item?.worker && item.worker.name !== owner.name)
-      return no(
-        `${item.worker.name} is working on this. Open it to take it back or hand it to someone else.`,
-      );
     const why = reason && refusalText(p, id, reason);
     return no(why || text || `${name} has changed, so Hub didn't move it.`);
   };

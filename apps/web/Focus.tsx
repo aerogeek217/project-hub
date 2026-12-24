@@ -1,6 +1,7 @@
 import { type Dispatch, type SetStateAction, useEffect, useId, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item, WorkInput } from "../../packages/contracts/work";
+import { workerName } from "../../packages/core/agentsPage";
 import {
   type AddAs,
   type Area,
@@ -40,26 +41,38 @@ export function status(area: Area) {
   // A harness session's state is shown as its source reported it (ADR 0028).
   if (c?.session)
     return {
-      text: `${c.session.text} · ${c.session.name}`,
+      text: `${c.session.name}: ${c.session.text}`,
       tone: c.waiting ? ("wait" as const) : "",
     };
   if (c?.waiting) return { text: reviewText(c.item), tone: "wait" as const };
   // The owner's hold comes before who works on it, which a hold does not stop (B70).
   if (c && onHold(c.item))
-    return { text: c.who ? `${holdWords} · ${c.who.name}` : holdWords, tone: "held" as const };
+    return {
+      text: c.who ? `${holdWords}, with ${workerName(c.who)}` : holdWords,
+      tone: "held" as const,
+    };
   // An agent's review, such as a coordinator's, waits on nobody: plain text, never amber.
   if (c && inAgentReview(c.item)) return { text: reviewText(c.item), tone: "" };
   // Sent back for corrections: nobody works on it until it is claimed again (B73).
   if (c?.returned)
-    return { text: c.who ? `${returnedWords} · ${c.who.name}` : returnedWords, tone: "" };
+    return { text: c.who ? `${returnedWords} to ${workerName(c.who)}` : returnedWords, tone: "" };
   if (c?.who)
-    return { text: `${c.who.kind === "Agent" ? "Working" : "Claimed"} · ${c.who.name}`, tone: "" };
+    return {
+      text:
+        c.who.name === "Owner"
+          ? "You're working on this"
+          : `${workerName(c.who)} is working on this`,
+      tone: "",
+    };
   const parts = [
     area.blocked && `${area.blocked} blocked`,
     area.counts.planned && `${area.counts.planned} planned`,
     area.counts.done && `${area.counts.done} done`,
   ].filter(Boolean);
-  return { text: parts.join(" · ") || "Empty", tone: area.blocked ? ("blocked" as const) : "" };
+  return {
+    text: parts.join(", ") || "Nothing in it yet",
+    tone: area.blocked ? ("blocked" as const) : "",
+  };
 }
 
 /** Send one work action from the project page; a failure shows Reload work. */
@@ -95,7 +108,7 @@ export function useAct(project: Project, update: (p: Project) => void) {
           }
         }}
       >
-        Reload work
+        Reload
       </button>
     </p>
   ) : null;
@@ -199,7 +212,7 @@ export function AreaPanel({
         {buckets.map((b) => {
           const list = area.items.filter((i) => bucket(i) === b.id);
           return (
-            <section key={b.id} aria-label={`${area.title} · ${b.label}`}>
+            <section key={b.id} aria-label={`${area.title}, ${b.label}`}>
               <h4>
                 {b.label} <span className="quiet">{list.length}</span>
               </h4>
@@ -325,7 +338,7 @@ export function QuickAdd({
               }
             }}
           >
-            Reload work
+            Reload
           </button>
         </p>
       )}

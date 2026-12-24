@@ -1,8 +1,8 @@
 import type { Project } from "../contracts";
-import type { Item, ReviewSetting, WorkEvent } from "../contracts/work";
+import type { Item, ReviewSetting } from "../contracts/work";
 import { itemKeys } from "./keys";
 import { levelFor, planOn } from "./levels";
-import { aside, changed, goAheadIn, isPlan, marks, planAsk, planChoice, takesPlans } from "./plans";
+import { aside, changed, goAheadIn, isPlan, marks, planChoice, takesPlans } from "./plans";
 import { type Author, drawsNothing, listed, quoted, type Request, requests } from "./requests";
 import { isAgentTask, setAside, takenIn, waitsInTriage } from "./tiers";
 import { blockedBy, workspace } from "./work";
@@ -17,7 +17,7 @@ import { blockedBy, workspace } from "./work";
 export function nameOf(p: Project, id: string) {
   const title = workspace(p).items.get(id)?.title;
   const key = p.key && itemKeys(p).get(id);
-  return key || (title === undefined ? "This item" : quoted(title, 60));
+  return key || (title === undefined ? "This issue" : quoted(title, 60));
 }
 /** The same where there is room for both. */
 export function fullName(p: Project, { id, title }: Item) {
@@ -50,7 +50,7 @@ export function planCovers(p: Project, r: Request): Item[] {
     return state === "approved" && on === r.on;
   });
 }
-/** What has to happen besides a go-ahead before anyone can start: "you lift its hold". */
+/** What has to happen besides a go-ahead before anyone can start: "you've taken it off hold". */
 function stillBars(p: Project, r: Request): string[] {
   const { items } = workspace(p);
   const item = items.get(r.on);
@@ -59,11 +59,13 @@ function stillBars(p: Project, r: Request): string[] {
   const first = blockedBy(item, items);
   return [
     ...(item.hold
-      ? [item.heldFor ? "you answer the question that stops it" : "you lift its hold"]
+      ? [item.heldFor ? "you've answered the question about it" : "you've taken it off hold"]
       : []),
-    ...(state === "waiting" ? [`you answer the plan for ${nameOf(p, on)}`] : []),
+    ...(state === "waiting"
+      ? [`you've answered the ${on === r.on ? "new plan for it" : `plan for ${nameOf(p, on)}`}`]
+      : []),
     ...(first.length > 3
-      ? [`the ${first.length} pieces it comes after are done`]
+      ? [`the ${first.length} issues it waits for are done`]
       : first.length
         ? [`${listed(first.map((id) => nameOf(p, id)))} ${first.length > 1 ? "are" : "is"} done`]
         : []),
@@ -88,9 +90,9 @@ export const reworded = (was: Item | undefined, is: Item) =>
  */
 function deed(was: Item | undefined, is: Item, key: string) {
   if (aside(is) && !aside(was)) {
-    if (waitsInTriage(is)) return `put ${key} back in triage`;
-    if (is.suggestion === "parked") return `parked ${key}`;
-    return setAside(is) ? `put ${key} away` : `finished ${key}`;
+    if (waitsInTriage(is)) return `put ${key} back with the new ones`;
+    if (is.suggestion === "parked") return `kept ${key} for later`;
+    return setAside(is) ? `dropped ${key}` : `finished ${key}`;
   }
   if (reworded(was, is)) return `changed ${key}`;
   return was?.parent !== is.parent ? `moved ${key}` : `changed what ${key} waits for`;
@@ -186,7 +188,7 @@ export function planPane(
           ])}.`,
           also: `Approving it also lets ${sender(r)} start on ${
             more > 0
-              ? `${covers.length} pieces of work under it`
+              ? `${covers.length} issues under it`
               : listed(covers.map((one) => nameOf(p, one.id)))
           }.`,
         }
@@ -194,12 +196,12 @@ export function planPane(
     until: [
       // Where they check less now nobody waits for them, so nothing may say so.
       asks
-        ? planAsk("", "").fallback
+        ? "No agent starts on this before you've answered."
         : "You check less here now, so an agent may start without your answer.",
-      ...(bars.length ? [`Even then ${work} waits until ${listed(bars)}.`] : []),
+      ...(bars.length ? [`After that, ${work} still waits until ${listed(bars)}.`] : []),
     ].join(" "),
     afterNo: asks
-      ? `Nobody starts on ${work} until you've approved a new plan.`
+      ? `No agent starts on ${work} until you've approved a new plan.`
       : "You check less here now, so an agent may start all the same.",
   };
 }
@@ -225,8 +227,12 @@ function plansBefore(p: Project, r: Request): PlanPane["before"] {
     const since = endedSince(p, answered);
     if (since) out.push({ said: `You approved ${which} plan, but ${since} since.` });
   }
-  if (last && last !== answered)
-    out.push({ said: `${whyEnded(p, last)} after the last plan, so this one takes its place.` });
+  if (last && last !== answered) {
+    const { actor, agent } = last.resolution?.by ?? {};
+    const same = actor === "Agent" && !!agent && agent === r.by.agent;
+    const end = same ? "and sent you a new plan" : "after the last plan, so here's a new one";
+    out.push({ said: `${whyEnded(p, last)} ${end}.` });
+  }
   return out;
 }
 /**
@@ -296,18 +302,6 @@ export function planLate(p: Project, r: Request) {
 export const nextPlan = (p: Project, r: Request) =>
   [...requests(p).values()].find((one) => one.on === r.on && !one.resolution && isPlan(one))?.id;
 
-/**
- * What a plan or its answer is called where the owner reads the activity, or undefined for any
- * other entry. The answer to every other question comes with a Decision document, so one
- * without is to a plan.
- */
-export function planEntry(work: WorkEvent) {
-  if (work.type === "ask") return work.raise?.decide?.plan ? "Plan" : undefined;
-  const [said] = work.type === "answer" ? (work.resolve ?? []) : [];
-  if (said?.outcome !== "answered" || said.decision || said.choice === undefined) return undefined;
-  return ["Plan approved", "Plan sent back"][said.choice];
-}
-
 export type StartLine = {
   text: string;
   /** Where the plan is, when that isn't on this work: the plan that waits, or its work. */
@@ -334,14 +328,14 @@ export function startLine(
         (r) => r.on === now.on && isPlan(r) && !r.resolution,
       );
       return {
-        text: `Nobody starts on this until you've answered the plan${above ? ` for ${above}` : ""}.`,
+        text: `No agent starts on this before you've answered the plan${above ? ` for ${above}` : ""}.`,
         ...(above && plan ? { to: { label: "Read the plan", request: plan.id } } : {}),
       };
     }
     case "approved":
       return {
         text: above
-          ? `You approved the plan for ${above}, and that covers this.`
+          ? `You approved the plan for ${above}, and this is part of it.`
           : "You approved the plan, so agents don't have to ask again.",
         ...to,
       };

@@ -18,15 +18,15 @@ export function Shortcuts({ project }: { project: Project }) {
       show(
         {
           ok: "",
-          opened: "Application started.",
-          cancelled: "Cancelled.",
-          invalid: "Invalid request.",
+          opened: "The program has started.",
+          cancelled: "Nothing was changed or started.",
+          invalid: "Hub couldn't do that. Try again.",
           unavailable:
-            "Unavailable. Check the folder or remove and add the application again after an update.",
+            "Hub can't start this program. Check that the folder is still there. If the program was updated, remove it here and add it again.",
         }[result.status],
       );
     } catch {
-      show("Shortcuts require the Windows or macOS desktop app.");
+      show("Shortcuts only work in the desktop app, on Windows and macOS.");
     } finally {
       wait(false);
     }
@@ -38,20 +38,20 @@ export function Shortcuts({ project }: { project: Project }) {
         if (e.currentTarget.open) void send({ type: "list" });
       }}
     >
-      <summary>Application shortcuts</summary>
+      <summary>Program shortcuts</summary>
       <p>
-        Pick a trusted application: a program on Windows or an app on macOS. Each launch requires
-        approval.
+        Add a program you trust, then open it from here. Hub asks you each time before it starts
+        one.
       </p>
       <fieldset className="workspace-body" disabled={busy}>
         <button type="button" onClick={() => send({ type: "add" })}>
-          Add application
+          Add a program
         </button>
         <form>
           <label>
-            Folder to open
+            Folder it opens
             <select value={folder} onChange={(e) => choose(e.target.value)}>
-              <option value="">Start without a folder</option>
+              <option value="">No folder</option>
               {project.locations.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.path}
@@ -76,7 +76,7 @@ export function Shortcuts({ project }: { project: Project }) {
                   })
                 }
               >
-                Review launch
+                Open…
               </button>
               <button type="button" onClick={() => send({ type: "remove", id: i.id })}>
                 Remove shortcut

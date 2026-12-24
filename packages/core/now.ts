@@ -254,11 +254,11 @@ export function needsYou(input: NeedsInput): NeedRow[] {
 export type WorkState =
   "waiting" | "review" | "working" | "quiet" | "lapsed" | "returned" | "held" | "person";
 export const stateWords: Record<WorkState, string> = {
-  waiting: "Waiting on you",
+  waiting: "Waiting for you",
   review: "In review",
   working: "Working",
   quiet: "Quiet",
-  lapsed: "Claim lapsed",
+  lapsed: "Stopped reporting",
   returned: returnedWords,
   held: holdWords,
   person: "With a person",
@@ -429,7 +429,7 @@ export function moving(
         state,
         // The session's words, naming it when the row names an agent's claim instead.
         ...(wait
-          ? { text: wait.name === agent ? wait.text : `${wait.text} · ${wait.name}` }
+          ? { text: wait.name === agent ? wait.text : `${wait.name}: ${wait.text}` }
           : (state === "waiting" || state === "review") && reviewed
             ? { text: reviewText(reviewed) }
             : {}),

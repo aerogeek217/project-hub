@@ -14,7 +14,7 @@ import { useAnswerDesk } from "./Answers";
 import { load, openedAt, submitWork } from "./catalog";
 import { forget } from "./DiscussionForm";
 import { FoldsOf } from "./Fold";
-import { IssueView } from "./IssueView";
+import { type Asks, IssueView } from "./IssueView";
 import { type KeyPlace, Keys } from "./KeyText";
 import { messages, refusedWith } from "./refusals";
 import { Changes } from "./SessionBoard";
@@ -197,6 +197,13 @@ const StepBack = ({ nav }: { nav: Navigation }) =>
       <ArrowLeft size={17} />
     </button>
   );
+const question = { says: "Waiting for your answer", go: "Answer" };
+const check = { says: "Waiting for you", go: "Check" };
+/** How the panel says that the issue waits for the owner, and what the way there is called. */
+const asksWords: Partial<Record<string, typeof check>> & { other: typeof check } = {
+  ...{ decide: question, plan: question, verify: check, review: check },
+  other: { says: "Waiting for you", go: "Open" },
+};
 /** What stands above an idea, in place of its kind. */
 const IdeaMark = () => (
   <span className="idea-mark">
@@ -228,7 +235,7 @@ function Loose({
         </p>
         <CloseButton close={close} />
       </header>
-      {children || <h2 tabIndex={-1}>This idea is no longer here.</h2>}
+      {children || <h2 tabIndex={-1}>This idea isn't here any more.</h2>}
     </>
   );
 }
@@ -293,7 +300,7 @@ function Content({
           <span />
           <CloseButton close={close} />
         </header>
-        <h2 tabIndex={-1}>This issue is no longer in the catalog.</h2>
+        <h2 tabIndex={-1}>This issue isn't in Hub any more.</h2>
       </>
     );
   const p = project;
@@ -341,10 +348,13 @@ function Content({
       (row) => row.projectId === p.id && row.itemId === item.id && !(idea && row.kind === "triage"),
     );
   // Several entries of one project are a single row there, which names none of them.
-  const asks = need
-    ? () => openNeed(need)
+  const asks: Asks | undefined = need
+    ? { ...(asksWords[need.kind] ?? asksWords.other), open: () => openNeed(need) }
     : entry?.waits === "owner" && !idea
-      ? () => answers.open(p.id, { entry: entry.item.id, label: "Open" })
+      ? {
+          ...asksWords.other,
+          open: () => answers.open(p.id, { entry: entry.item.id, label: "Open" }),
+        }
       : undefined;
   return (
     <>
@@ -387,7 +397,7 @@ function Content({
         <p role="alert" className="panel-alert">
           {error}{" "}
           <button type="button" className="text-link" onClick={() => void readAgain()}>
-            Reload work
+            Reload
           </button>
         </p>
       )}

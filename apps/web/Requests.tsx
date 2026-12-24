@@ -346,8 +346,8 @@ export function Reports({ criterion, keyed }: { criterion: Criterion; keyed: boo
             {one.text.slice(one.who.length)}
             {keyed && (
               <>
-                {" · "}
-                <Said text={one.key} />
+                {" ("}
+                <Said text={one.key} />)
               </>
             )}
           </small>
@@ -403,7 +403,7 @@ export function CheckBody({
   const more = (
     [
       ["Evidence", text.evidence],
-      ["Checks run", text.checks],
+      ["What was tested", text.checks],
       ["What's left", text.remaining],
       ["Version", text.candidate],
     ] as const
@@ -456,7 +456,7 @@ export function CheckBody({
   );
 }
 
-const wholeLabel = "Check it whole";
+const wholeLabel = "Check all of it";
 /**
  * The check of whole requirements that has this work in it, once one is ready (B62). Work with
  * a spot check is Done, so the whole only counts it (B63).
@@ -543,12 +543,12 @@ export function PartOfLines({
 }
 
 type News = { said: string | undefined; look: () => void };
-/** What agents have reported since, beside the answer it stops: the work can't be approved or accepted. */
-function NewsLine({ news, id, what }: { news: News | undefined; id: string; what: string }) {
+/** What agents have reported since, beside the answer it stops: the work can't be approved. */
+function NewsLine({ news, id }: { news: News | undefined; id: string }) {
   return (
     <>
       <p className="sr-only" role="status">
-        {news && `This check has changed, so it can't be ${what} now.`}
+        {news && "An agent reported a problem with this just now. Read that before you approve it."}
       </p>
       {news && (
         <div className="req-news">
@@ -595,9 +595,9 @@ export function useConcerns(project: Project, r: Request) {
     concerns: shown.said && (
       <>
         {changed && (
-          <section className="whole-changed" aria-label="Changed since you read it">
+          <section className="whole-changed" aria-label="What changed since you read this">
             <h3 tabIndex={-1} ref={title}>
-              Changed since you read it
+              What changed since you read this
             </h3>
             <p>{shown.said}</p>
           </section>
@@ -643,9 +643,9 @@ export function followUpsIn(draft: Draft) {
   const long = titles.find((t) => t.length > titleMax);
   const unfit =
     titles.length > requestLimits.followUps
-      ? `Up to ${requestLimits.followUps} at a time. You have ${titles.length}.`
+      ? `Hub can add ${requestLimits.followUps} at a time, and you have ${titles.length}.`
       : long
-        ? `Up to ${titleMax} characters each. ${quoted(long, 40)} has ${long.length}.`
+        ? `A title can have ${titleMax} characters. ${quoted(long, 40)} has ${long.length}.`
         : undefined;
   return { titles, unfit };
 }
@@ -669,7 +669,7 @@ export function FollowUps({
         />
       </label>
       <p className="hint" id={id} aria-live="polite">
-        <Said text={followUpsIn(draft).unfit ?? "Each becomes a new item beside this one."} />
+        <Said text={followUpsIn(draft).unfit ?? "Hub adds each one as a new issue."} />
       </p>
     </>
   );
@@ -695,7 +695,7 @@ export function Bugs({
   const { needed = [] } = bugs;
   const line = (b: Item, what: string) => (
     <p key={b.id}>
-      <span className="key">{keys.get(b.id)}</span> <bdi>{b.title}</bdi> · {what}
+      <span className="key">{keys.get(b.id)}</span> <bdi>{b.title}</bdi>: {what}
     </p>
   );
   if (!bugs.fixed.length && (failing || !(needed.length + bugs.open.length + bugs.stays.length)))
@@ -703,10 +703,10 @@ export function Bugs({
   return (
     <fieldset className="req-bugs">
       <legend>Bugs from your last check</legend>
-      {bugs.fixed.map((b) => line(b, "Fixed"))}
+      {bugs.fixed.map((b) => line(b, "fixed"))}
       {!failing && (
         <>
-          {needed.map((b) => line(b, "Closes when you approve"))}
+          {needed.map((b) => line(b, "closes when you approve"))}
           {bugs.open.map((b) => (
             <label key={b.id}>
               <input
@@ -722,7 +722,7 @@ export function Bugs({
                 }
               />
               <span>
-                Close {keys.get(b.id)} too · <bdi>{b.title}</bdi>
+                Close {keys.get(b.id)} too: <bdi>{b.title}</bdi>
               </span>
             </label>
           ))}
@@ -730,7 +730,7 @@ export function Bugs({
           {bugs.more > 0 && (
             <p>
               {bugs.more} more {bugs.more === 1 ? "stays" : "stay"} open.
-              {bugs.open.length > 0 && ` One approval closes up to ${requestLimits.closes}.`}
+              {bugs.open.length > 0 && ` You can close up to ${requestLimits.closes} at once.`}
             </p>
           )}
         </>
@@ -762,7 +762,7 @@ export function VerifyAnswer({
   const wrong = useOpened(failing);
   const ups = useOpened(adding);
   const keys = itemKeys(project);
-  const key = keys.get(item.id) ?? "this work";
+  const key = keys.get(item.id) ?? "this issue";
   const bugs = foundBugs(project, r);
   const left = new Set(draft.leave);
   const { titles, unfit } = followUpsIn(draft);
@@ -795,11 +795,11 @@ export function VerifyAnswer({
       {item.hold && (
         <p className="req-stopped">
           {item.heldFor
-            ? `${key} waits for your decision, so it can't be approved yet. Answer the question first.`
-            : `${key} is on hold, so it can't be approved. Lift the hold first.`}
+            ? `${key} waits for your answer to a question, so you can't approve it yet. Answer that first.`
+            : `${key} is on hold, so you can't approve it. Take it off hold first.`}
         </p>
       )}
-      <NewsLine news={news} id={id} what="approved" />
+      <NewsLine news={news} id={id} />
       {failing ? (
         <>
           <label className="req-field">
@@ -813,7 +813,7 @@ export function VerifyAnswer({
             />
           </label>
           <label className="req-field">
-            Bug title
+            Title of the bug
             <input
               maxLength={160}
               value={draft.bug ?? bugTitle(draft.wrong ?? "")}
@@ -821,14 +821,14 @@ export function VerifyAnswer({
             />
           </label>
           <p className="hint">
-            Sends {key} back
+            {key} goes back
             {worker && (
               <>
                 {" "}
                 to <bdi>{worker}</bdi>
               </>
-            )}{" "}
-            and files a bug.
+            )}
+            , and Hub adds a bug for it.
           </p>
           <div className="actions">
             <button
@@ -899,7 +899,7 @@ export function VerifyAnswer({
 }
 
 /**
- * The owner settles work that waits for a coordinator (B63): accepted as Done, or back with what
+ * The owner settles work that waits for a coordinator (B63): approved, or back with what
  * has to change. Nobody asks them to, so neither is the main button.
  */
 export function WaitAnswer({
@@ -908,7 +908,7 @@ export function WaitAnswer({
   item,
   news,
 }: Asked & {
-  /** What an agent reported since they read it, which they have to see before they accept it. */
+  /** What an agent reported since they read it, which they have to see before they approve it. */
   news: News | undefined;
 }) {
   const id = useId();
@@ -916,10 +916,10 @@ export function WaitAnswer({
   const { under, give, alert } = useGive(project, alone(r));
   const back = draft.form === "fail";
   const wrong = useOpened(back);
-  const key = itemKeys(project).get(item.id) ?? "this work";
+  const key = itemKeys(project).get(item.id) ?? "this issue";
   const worker = item.worker?.name;
   const note = cleaned(draft.wrong ?? "");
-  // On hold it can't be accepted, so what that would leave waits as well.
+  // On hold it can't be approved, so what that would leave waits as well.
   const last = item.hold ? undefined : lastPieceWords(project, item.id);
   if (under) return <InBar>{saving}</InBar>;
   return (
@@ -942,11 +942,11 @@ export function WaitAnswer({
       {item.hold && (
         <p className="req-stopped">
           {item.heldFor
-            ? `${key} waits for your decision, so it can't be accepted yet. Answer the question first.`
-            : `${key} is on hold, so it can't be accepted. Lift the hold first.`}
+            ? `${key} waits for your answer to a question, so you can't approve it yet. Answer that first.`
+            : `${key} is on hold, so you can't approve it. Take it off hold first.`}
         </p>
       )}
-      <NewsLine news={news} id={id} what="accepted" />
+      <NewsLine news={news} id={id} />
       {last && !back && (
         <p className="req-spot" id={`${id}-last`}>
           <Said text={last} />
@@ -965,7 +965,7 @@ export function WaitAnswer({
             />
           </label>
           <p className="hint">
-            Sends {key} back
+            {key} goes back
             {worker && (
               <>
                 {" "}
@@ -976,7 +976,7 @@ export function WaitAnswer({
           </p>
           <div className="actions">
             <button type="submit" className="primary" disabled={!note} onClick={once}>
-              Return for corrections
+              Send back
             </button>
             <button type="button" onClick={onePress(() => update({ form: undefined }))}>
               Cancel
@@ -996,7 +996,7 @@ export function WaitAnswer({
             }
             onClick={once}
           >
-            Accept as Done
+            Approve
           </button>
           <button
             type="button"
@@ -1005,7 +1005,7 @@ export function WaitAnswer({
             ref={wrong.opener}
             onClick={onePress(() => update({ form: "fail" }))}
           >
-            Return for corrections…
+            Send back…
           </button>
         </div>
       )}
@@ -1084,10 +1084,10 @@ export function EndedPane({
 
 /** Settled requests shown in an item's panel before Show all. */
 const settledShown = 5;
-const kindWords = { decide: "Question", verify: "Check", review: "Agent review" } as const;
+const kindWords = { decide: "Question", verify: "Check", review: "Check by an agent" } as const;
 /** A spot check has its own name, since it asks for nothing, and so has a plan (B63). */
 const kindName = (r: Request) =>
-  isSpot(r) ? "Spot check" : isPlan(r) ? "Plan" : kindWords[r.kind];
+  isSpot(r) ? "Worth a look" : isPlan(r) ? "Plan" : kindWords[r.kind];
 
 /** A settled plan and the owner's note to it, to read again on the work: Hub writes no document for one. */
 function FoldedPlan({ request: { raise, resolution } }: { request: Request }) {
@@ -1135,7 +1135,7 @@ export function DecisionHold({
           Answer
         </button>
         <button type="button" disabled={busy} onClick={lift}>
-          Lift hold
+          Take off hold
         </button>
       </div>
     </div>
@@ -1196,7 +1196,7 @@ export function ItemRequests({
   const row = (r: Request) => {
     const spot = !r.resolution && isSpot(r);
     const who = spot
-      ? `Closed by ${r.by.agent ?? "an agent"}${doneByWords(r.doneBy)}`
+      ? `Closed by ${r.by.agent ?? "an agent"}${doneByWords(r.doneBy, r.by.agent)}`
       : r.kind === "decide"
         ? r.by.agent
         : sentBy(project, r);
@@ -1208,7 +1208,7 @@ export function ItemRequests({
             <span className="req-kind">{kindName(r)}</span>
             {r.raise.decide && <PlainText text={r.raise.decide.question} />}
             <small>
-              <Parts parts={[who, when]} /> ·{" "}
+              <Parts parts={[who, when]} />,{" "}
               <span data-tone={!r.resolution && !r.for && !spot ? "wait" : undefined}>
                 <Said text={settledWords(r, project)} />
               </span>
@@ -1219,7 +1219,7 @@ export function ItemRequests({
               type="button"
               className="soft"
               data-nav={`request:${r.id}`}
-              aria-label={`Open the ${kindName(r).toLowerCase()}`}
+              aria-label={`Open the ${isSpot(r) ? "check" : kindName(r).toLowerCase()}`}
               onClick={() => answers.open(project.id, { request: r.id, label: "Open" })}
             >
               Open
@@ -1235,15 +1235,15 @@ export function ItemRequests({
     );
   };
   return (
-    <section className="item-requests" aria-label="Requests on this item">
-      <h3>Requests</h3>
+    <section className="item-requests" aria-label="Questions and checks">
+      <h3>Questions and checks</h3>
       <ul>
         {open.map(row)}
         {(all ? settled : settled.slice(0, settledShown)).map(row)}
       </ul>
       {settled.length > settledShown && (
         <button type="button" className="text-link" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${settled.length} settled`}
+          {all ? "Show fewer" : `Show all ${settled.length} that are done`}
         </button>
       )}
     </section>

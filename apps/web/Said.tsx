@@ -12,7 +12,7 @@ export function Parts({ parts }: { parts: ReactNode[] }) {
     .filter((part) => !!part)
     .map((part, i) => (
       <Fragment key={i}>
-        {i > 0 && " · "}
+        {i > 0 && ", "}
         <bdi>{part}</bdi>
       </Fragment>
     ));

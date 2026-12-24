@@ -44,4 +44,4 @@ async function unfold(page: Page, says: RegExp) {
 /** Shows the rows of agents that check each other's work, which are only worth a look. */
 export const worthALook = (page: Page) => unfold(page, /^Worth a look/);
 /** Shows what agents reported or suggested that nobody has put to the owner yet (B129). */
-export const notSorted = (page: Page) => unfold(page, /^\d+ (report|idea)s? /);
+export const notSorted = (page: Page) => unfold(page, /^\d+ (bug|idea)s? /);

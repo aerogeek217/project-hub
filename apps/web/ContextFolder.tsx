@@ -5,6 +5,7 @@ import {
   type ContextState,
   contextResult,
 } from "../../packages/contracts/context";
+import { atTime } from "../../packages/core/dates";
 import { Help } from "./Help";
 
 /**
@@ -28,7 +29,7 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
       } else if (request.type !== "status") setFolder(result.state.folder);
       say(result.state.problem ?? done);
     } catch {
-      say("Could not change the context folder.");
+      say("Hub couldn't change the context folder. Try again.");
     } finally {
       wait(false);
     }
@@ -39,7 +40,8 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
   useEffect(() => {
     if (state && !folder) setFolder(state.folder);
   }, [state, folder]);
-  if (!window.portfolio?.context) return <p className="note">Available in the desktop app.</p>;
+  if (!window.portfolio?.context)
+    return <p className="note">The context folder only works in the desktop app.</p>;
   if (!state) return <p role="status">Loading…</p>;
   const excluded = new Set(state.excluded);
   const changed = folder.trim() !== state.folder;
@@ -48,15 +50,14 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
       <h3>
         Context folder{" "}
         <Help label="About the context folder">
-          Hub keeps a folder of Markdown pages from its catalog: README, NOW across projects and a
-          context page per project. People and agents read it; Hub never reads the pages back.
-          Agents leave notes for you in a project's handoffs folder.
+          Hub writes what's in it into a folder: a README, a page about what's going on in all your
+          projects, and a page for each project. Hub never reads these pages back.
         </Help>
       </h3>
       <p className="note choose-one">
-        For agents that can't connect to Hub, or to read your projects outside Hub. Agents connected
-        through MCP in Settings → Agent access get the same workflow guide and live project data
-        from Hub, so they don't need this folder. You'll generally use one or the other.
+        This is a copy of your projects for agents that can't connect to Hub, or for you to read
+        outside Hub. Agents that you've given access don't need it, since Hub tells them the same
+        and more. You'll usually need only one of the two.
       </p>
       <label className="check">
         <input
@@ -67,8 +68,8 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
             void send(
               { type: "configure", enabled: e.target.checked, folder: folder.trim() },
               e.target.checked
-                ? "Writing the context folder."
-                : "Stopped. The files stay where they are.",
+                ? "Hub is writing the folder."
+                : "Hub has stopped writing to it. The files stay where they are.",
             )
           }
         />
@@ -94,7 +95,7 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
           onClick={() =>
             void send(
               { type: "configure", enabled: state.enabled, folder: folder.trim() },
-              "Folder saved on this computer.",
+              "The folder is saved.",
             )
           }
         >
@@ -103,19 +104,19 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
       </div>
       {state.synced && (
         <p className="warning">
-          This folder is in {state.synced}. The pages are plain text, so your project briefs and
-          work will sync wherever {state.synced} does.
+          This folder is in {state.synced}. The pages are plain text, so everything in them goes
+          wherever {state.synced} takes it.
         </p>
       )}
       {state.enabled && (
         <p className="note">
-          {state.writtenAt ? `Written at ${new Date(state.writtenAt).toLocaleTimeString()}. ` : ""}
-          Hub updates it a few seconds after a change.{" "}
+          {state.writtenAt ? `Hub last wrote to it ${atTime(state.writtenAt)}. ` : ""}
+          Anything you change is in it a few seconds later.{" "}
           <button
             type="button"
             className="link"
             disabled={busy}
-            onClick={() => void send({ type: "write" }, "Written just now.")}
+            onClick={() => void send({ type: "write" }, "The folder is up to date.")}
           >
             Write now
           </button>
@@ -124,10 +125,10 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
       <div role="status">{message}</div>
       {state.edited.length > 0 && (
         <>
-          <h4>Preserve user files</h4>
+          <h4>Files Hub left alone</h4>
           <p className="note">
-            Hub left these alone because someone edited them or Hub did not write them. Delete or
-            restore a file to let Hub write it again.
+            Somebody changed these, or they aren't from Hub, so Hub doesn't write over them. Delete
+            one or undo the change, and Hub writes it again.
           </p>
           <ul className="edited-files" aria-label="Files Hub left alone">
             {state.edited.map((f) => (
@@ -140,16 +141,18 @@ export function ContextSettings({ projects }: { projects: Project[] }) {
       )}
       {state.enabled && (
         <p className="note">
-          Agents can leave notes in <code>projects/&lt;KEY&gt;/handoffs/</code>. Each waits in the
-          Inbox until you accept or dismiss it, and then moves to <code>done/</code>.
+          Agents can leave you notes in <code>projects/&lt;KEY&gt;/handoffs/</code>, where KEY is
+          the letters in front of the project's issue numbers. A note waits in your Inbox until you
+          accept or dismiss it. Then it moves to the folder <code>done/</code>.
         </p>
       )}
       {state.skipped.length > 0 && (
         <>
           <p className="note">
-            Hub would not take these notes: too large, oddly named or not plain files.
+            Hub can't take these notes. They're too large, have a name Hub can't use or aren't plain
+            files.
           </p>
-          <ul className="edited-files" aria-label="Notes Hub would not take">
+          <ul className="edited-files" aria-label="Notes Hub can't take">
             {state.skipped.map((f) => (
               <li key={f}>
                 <code>{f}</code>

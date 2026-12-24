@@ -199,7 +199,7 @@ test("a move is kept as an order and a comment that says why, by that agent (B11
     agent: "Coordinator",
     key: "PS-2",
     title: "Second",
-    says: "Moved to the top of the backlog.",
+    says: "moved it to the top of the backlog",
     note: "The demo needs it",
   });
   // Put back, it is as it was, and the row has nothing more to put back.
@@ -237,11 +237,11 @@ test("a groomed field changes that field only, and can be put back while it stan
   const at = Date.parse(b.get().history.at(-1)?.at ?? "");
   const rows = groomedRows(b.get(), at);
   expect(rows.map((r) => r.says)).toEqual([
-    "Waits for: none → PS-2",
-    "Part of: none → PS-1",
-    "Due date: none → 2027-01-31",
-    "Priority: Low → High",
-    "Lane: Now → Next",
+    "made it wait for PS-2",
+    "made it part of PS-1",
+    expect.stringMatching(/^set the due date to January 31(, 2027)?$/),
+    "changed the priority from Low to High",
+    "moved it from Now to Next",
   ]);
   for (const row of rows) b.act(row.back as WorkInput);
   expect(b.item(id)).toMatchObject({ lane: "Now", priority: "Low", dependencies: [] });
@@ -391,7 +391,7 @@ test("a retest that went with a prerequisite isn't put back by half (B115)", () 
   b.act(groom(id, { change: { field: "dependencies", from: [first], to: [] } }), asCoordinator);
   const [row] = groomedRows(b.get(), now.getTime());
   expect(row).not.toHaveProperty("back");
-  expect(row?.stays).toContain("retest");
+  expect(row?.stays).toContain("fill in the version to check again");
 });
 
 test("next sends nobody to a project the owner has paused or finished (B114)", () => {

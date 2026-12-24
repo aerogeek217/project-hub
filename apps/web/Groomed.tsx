@@ -49,7 +49,7 @@ export function Groomed({
             <span>
               <span className="key">{row.key}</span> <bdi>{row.title}</bdi>
               <small>
-                {row.says} · <bdi>{row.agent}</bdi> · {ago(age(Date.parse(row.at), now))}
+                <bdi>{row.agent}</bdi> {row.says}, {ago(age(Date.parse(row.at), now))}
               </small>
               {row.note && <small className="groomed-why">{row.note}</small>}
             </span>

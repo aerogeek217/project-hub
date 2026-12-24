@@ -31,7 +31,7 @@ export interface ProviderOptions {
 }
 interface Confirmation {
   authorize(): void;
-  confirm(message: string, detail: string): Promise<boolean>;
+  confirm(message: string, detail: string, yes?: string): Promise<boolean>;
 }
 export function initialAI(): AISettings {
   return {
@@ -117,17 +117,24 @@ export async function controlAI(
     if (
       s.enabled &&
       !(await p.confirm(
-        "Enable paid housekeeping?",
+        "Let Hub use AI models that cost money?",
         [
-          `Confirm each request separately. Daily estimate limit in USD cents · ${s.dailyCents}`,
-          `Attempts · ${s.attempts}`,
-          `Categories · ${s.categories ? "allowed" : "off"}   Covers · ${s.covers ? "allowed" : "off"}`,
-          `Organization tags · ${s.tags ? "allowed" : "off"}`,
-          "Verify input and output prices per million tokens with each provider.",
-          ...(["OpenAI", "Claude"] as const).map((k) =>
-            [k, s[k].model, s[k].input, s[k].output].join(" · "),
-          ),
-        ].join("\n"),
+          `Hub still asks you before each request. It sends at most ${s.attempts} a day, and stops when it estimates that they cost ${s.dailyCents} US cents.`,
+          `It may suggest ${
+            new Intl.ListFormat("en-GB").format([
+              ...(s.categories ? ["categories"] : []),
+              ...(s.tags ? ["tags"] : []),
+              ...(s.covers ? ["covers"] : []),
+            ]) || "nothing yet"
+          }.`,
+          [
+            "Check these prices with each provider. They are in US dollars for a million tokens.",
+            ...(["OpenAI", "Claude"] as const).map(
+              (k) => `${k}, ${s[k].model}: ${s[k].input} sent, ${s[k].output} received`,
+            ),
+          ].join("\n"),
+        ].join("\n\n"),
+        "Allow",
       ))
     )
       return cancel;
@@ -139,7 +146,11 @@ export async function controlAI(
   const file = keyPath(profile, provider);
   if (cmd.action === "removeKey") {
     if (
-      !(await p.confirm(`Remove saved ${provider} key?`, "The key is not revoked at the provider."))
+      !(await p.confirm(
+        `Remove your ${provider} key from Hub?`,
+        "The key still works until you delete it with the provider too.",
+        "Remove key",
+      ))
     )
       return cancel;
     p.authorize();
@@ -150,8 +161,9 @@ export async function controlAI(
     if (!vault || !options.key) return invalidKey;
     if (
       !(await p.confirm(
-        `Save or replace ${provider} API key?`,
-        "Read and clear a recognized key from the clipboard. Encrypt it for this Windows user. Clipboard history or sync may keep copies.",
+        `Save your ${provider} key in Hub?`,
+        "Hub takes the key you copied, encrypts it for your user account on this computer and clears the clipboard. A key saved before is replaced. The clipboard's history or sync may keep a copy.",
+        "Save key",
       ))
     )
       return cancel;
@@ -173,8 +185,9 @@ export async function controlAI(
       : "https://api.anthropic.com/v1/models/") + encodeURIComponent(settings[provider].model);
   if (
     !(await p.confirm(
-      `Check ${provider} model access?`,
-      `${url}\nNo project data or generation. ${existsSync(file) ? "Use saved key." : "Read and clear clipboard key."}`,
+      `Ask ${provider} whether your key can use this model?`,
+      `${url}\n\nHub sends nothing about your projects and has nothing written. ${existsSync(file) ? "It uses your saved key." : "It takes the key you copied and clears the clipboard."}`,
+      "Ask",
     ))
   )
     return cancel;
@@ -221,16 +234,18 @@ export async function ask(
   const saved = existsSync(keyPath(options.profile, provider));
   if (
     !(await p.confirm(
-      `Send to ${provider} · ${model}?`,
+      `Send this to ${provider}?`,
       [
         url,
-        `Paid request ${before.count + 1} of ${config.attempts} today (UTC), up to 768 output tokens. Reserve USD ${(maximum / 1000000).toFixed(6)} at configured prices. Actual billing may vary.`,
+        `This is paid request ${before.count + 1} of ${config.attempts} today, counted from midnight UTC. ${model} may answer with up to 768 tokens, which costs up to ${(maximum / 1000000).toFixed(6)} US dollars at the prices you entered. ${provider} may charge something else.`,
         saved
-          ? "Use the saved key."
-          : "Read and clear the clipboard key. Clipboard history may keep a copy.",
+          ? "Hub uses your saved key."
+          : "Hub takes the key you copied and clears the clipboard, whose history may keep a copy.",
+        "This is everything Hub sends:",
         instructions,
         input,
       ].join("\n\n"),
+      "Send",
     ))
   )
     return cancel;

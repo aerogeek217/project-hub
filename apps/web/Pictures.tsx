@@ -201,7 +201,7 @@ export function PictureHost({ children }: { children: ReactNode }) {
     else {
       learn(source.id, image, { saving: false });
       const { on, name } = source;
-      const about = [itemKeys(project).get(on), name(image)].filter(Boolean).join(" · ");
+      const about = [itemKeys(project).get(on), name(image)].filter(Boolean).join(", ");
       answers.tell({ about, text: refused, projectId: project.id, item: on });
     }
     if (result.problem === "changed")
@@ -408,10 +408,10 @@ function Small({ project, source, image, named }: Ask & { named: Image }) {
         <b>
           <Said text={named.side ? pictureName({ name: named.name, side: named.side }) : name} />
         </b>
-        {facts && cut && " · Top part"}
+        {facts && cut && ", top part only"}
         {kept && (
           <>
-            {" · "}
+            {", "}
             <Kept />
           </>
         )}
@@ -762,10 +762,10 @@ function Large({ project, source, image: start, close }: Ask & { close: () => vo
                   </>
                 )}
               </span>
-              {order.length > 1 && ` · ${place + 1} of ${order.length}`}
+              {order.length > 1 && `, ${place + 1} of ${order.length}`}
               {facts?.changed && (
                 <>
-                  {" · "}
+                  {". "}
                   <b>{source.changed}</b>
                 </>
               )}

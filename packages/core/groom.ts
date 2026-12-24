@@ -1,8 +1,10 @@
 import type { Project } from "../contracts";
 import type { GroomAction, GroomChange, GroomField } from "../contracts/groom";
 import { type Item, orderMost, type WorkInput, workFields } from "../contracts/work";
+import { dayOf } from "./dates";
 import { itemKeys } from "./keys";
 import { plannedWork } from "./next";
+import { listed } from "./requests";
 import { agentTasks } from "./tiers";
 import { nextUpOrder, orderKept, workspace } from "./work";
 
@@ -142,7 +144,7 @@ export type GroomedRow = {
   id: string;
   key: string;
   title: string;
-  /** What changed, in one line. */
+  /** What the agent did, as it follows its name. */
   says: string;
   /** Why, in the agent's words. */
   note?: string;
@@ -158,15 +160,26 @@ const stays = {
   changed: "Changed since",
   done: "Done since",
   claimed: "An agent is working on this now",
-  retest: "A retest went with it, so link it again in the item",
+  retest: "To put this back, edit the issue and fill in the version to check again",
 };
-const fieldWords: Record<GroomField, string> = {
-  lane: "Lane",
-  priority: "Priority",
-  due: "Due date",
-  parent: "Part of",
-  dependencies: "Waits for",
-};
+/** What an agent did to a field, as it follows its name: "changed the priority from Low to High". */
+function changeWords(field: GroomField, from: string, to: string) {
+  switch (field) {
+    case "lane":
+      return `moved it from ${from} to ${to}`;
+    case "parent":
+      if (!to) return `took it out of ${from}`;
+      return from ? `moved it from ${from} to ${to}` : `made it part of ${to}`;
+    case "dependencies":
+      if (!to) return `let it start without waiting for ${from}`;
+      return `made it wait for ${to}${from ? ` instead of ${from}` : ""}`;
+    default: {
+      const name = field === "due" ? "due date" : "priority";
+      if (!to) return `removed the ${name}, which was ${from}`;
+      return from ? `changed the ${name} from ${from} to ${to}` : `set the ${name} to ${to}`;
+    }
+  }
+}
 /**
  * What agents groomed in the owner's work, the newest first (B115): those entries of history that
  * carry a reason, as `groom` writes them. A change that is no longer there, because it was put
@@ -185,13 +198,14 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
   const places = (ids: readonly string[]) =>
     ids.filter((id) => items.get(id)?.stage === "To do").join();
   const current = places(nextUpOrder(p));
-  const say = (value: GroomValue) => {
-    if (value === null || (Array.isArray(value) && !value.length)) return "none";
-    return [value]
-      .flat()
-      .map((one) => keys.get(one) ?? label(one))
-      .join(", ");
-  };
+  const say = (field: GroomField, value: GroomValue) =>
+    listed(
+      [value ?? []]
+        .flat()
+        .map((one) =>
+          field === "due" ? dayOf(`${one}T12:00`, { now }) : (keys.get(one) ?? label(one)),
+        ),
+    );
   for (const [i, h] of p.history.entries()) {
     const w = h.work;
     if (!w) continue;
@@ -218,7 +232,7 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
         key: keys.get(id) ?? id,
         title: item.title,
         // Agents know it by the name it has among their tools.
-        says: said.replace("Up next", "the backlog"),
+        says: said.replace("Moved", "moved it").replace("Up next.", "the backlog"),
         ...(why.length ? { note: why.join("\n\n") } : {}),
         ...(places(w.ids) === current
           ? { back: { type: "order", ids: kept } }
@@ -257,7 +271,7 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
         id: item.id,
         key: keys.get(item.id) ?? item.id,
         title: item.title,
-        says: `${fieldWords[field]}: ${say(from)} → ${say(to)}`,
+        says: changeWords(field, say(field, from), say(field, to)),
         note: w.note,
         ...(why
           ? { stays: why }

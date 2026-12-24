@@ -13,6 +13,7 @@ import {
 import { type ReviewLevel, stages } from "../../packages/contracts/work";
 import { saveDefault } from "../../packages/core/levelPage";
 import { references } from "../../packages/core/preferences";
+import { namedTypes, taskType } from "../../packages/core/typeName";
 import { ContextSettings } from "./ContextFolder";
 import { demo, demoSettings, load } from "./catalog";
 import { Help } from "./Help";
@@ -62,6 +63,9 @@ export function Mark({
 }
 /** Pages and tools Settings opens in its place (B58). */
 export type SettingsTarget = "access" | "sessions" | "sources" | "discover";
+/** A type as the pages call it. */
+const typeName = (kinds: Definition[], row: Definition) =>
+  namedTypes(kinds).find((r) => r.id === row.id)?.name ?? row.name;
 /** Whether both hold the same definitions, whichever write they are from. */
 const alike = (a: Preferences, b: Preferences) =>
   JSON.stringify({ ...a, revision: 1 }) === JSON.stringify({ ...b, revision: 1 });
@@ -175,11 +179,11 @@ export function Settings({
         if (sent && alike(now, sent)) return close();
         // Another window was first, so trying these again would only be refused again.
         return say(
-          "Your settings changed in another window meanwhile. Press Cancel, then open Settings again to see what is saved now.",
+          "Your settings were changed in another window, so yours weren't saved. Press Cancel, then open Settings again to see how they are now.",
         );
       }
       say(
-        "Could not save. Check duplicate or empty names, defaults and removals. Release active claims before reassigning issue priorities.",
+        "Your settings weren't saved. Every name has to be filled in and used only once. A priority can't be replaced while an agent is working on an issue that has it.",
       );
     } finally {
       wait(false);
@@ -323,19 +327,19 @@ export function Settings({
                   className="ticket"
                   onClick={() => leave(() => open("sessions"))}
                 >
-                  Agent sessions
+                  Claude Code and Codex sessions
                 </button>
                 <button
                   type="button"
                   className="ticket"
                   onClick={() => leave(() => open("sources"))}
                 >
-                  Session sources
+                  Where sessions come from
                 </button>
               </>
             )}
             <button type="button" className="ticket" onClick={() => leave(() => open("discover"))}>
-              Discover projects
+              Find projects on this computer
             </button>
           </fieldset>
         </div>
@@ -366,15 +370,15 @@ export function Settings({
             <div className="row">
               <h3>
                 {groups[tab]}{" "}
-                <Help label="About these definitions">
-                  {flexible
-                    ? tab === "statuses"
-                      ? "Completed statuses are hidden from the revisit queue by default."
-                      : "Priorities sort from highest to lowest."
-                    : tab === "stages"
-                      ? "Work leaves To do once its prerequisites are in Review or Done. Claims move work to Doing. Owners mark it Done."
-                      : "Renaming updates names throughout the catalog. Used definitions are protected."}
-                </Help>
+                {tab !== "priorities" && (
+                  <Help label="About this list">
+                    {tab === "statuses"
+                      ? "Projects with a completed status are left out of “Projects to come back to”, unless you show them there."
+                      : tab === "stages"
+                        ? "An agent can start on an issue once everything it waits for is in Review or Done. That moves the issue to Doing, and your approval moves it to Done."
+                        : "If you rename one, the new name shows everywhere in Hub. One that's in use can't be removed."}
+                  </Help>
+                )}
               </h3>
               {field && (
                 <label>
@@ -389,6 +393,8 @@ export function Settings({
             </div>
 
             {rows.map((r, i) => {
+              // The type that Hub calls a task says so here too, until the owner types another name.
+              const name = original.kinds.includes(r) ? typeName(p.kinds, r) : r.name;
               function change(patch: Partial<Definition>) {
                 replace(rows.map((row) => (row === r ? { ...r, ...patch } : row)));
               }
@@ -397,32 +403,38 @@ export function Settings({
                   <div className="definition">
                     <input
                       type="color"
-                      aria-label={`${r.name} color`}
+                      aria-label={`${name} color`}
                       value={r.color}
                       onChange={(e) => change({ color: e.target.value })}
                     />
                     <input
                       aria-label={`Name ${i + 1}`}
                       maxLength={80}
-                      value={r.name}
+                      value={name}
                       onChange={(e) => change({ name: e.target.value })}
                     />
                     {tab === "statuses" ? (
                       <label className="completion">
                         <input
                           type="checkbox"
-                          aria-label={`${r.name} counts as completed`}
+                          aria-label={`${name} counts as completed`}
                           checked={!!r.completed}
                           onChange={(e) => change({ completed: e.target.checked })}
                         />
                         Counts as completed
                       </label>
                     ) : (
-                      <small>{tab === "priorities" ? `Rank ${i + 1}` : r.semantic}</small>
+                      <small>
+                        {tab === "priorities"
+                          ? `Rank ${i + 1}`
+                          : r.semantic === taskType
+                            ? "Task"
+                            : r.semantic}
+                      </small>
                     )}
                     <button
                       type="button"
-                      aria-label={`Move up ${r.name}`}
+                      aria-label={`Move up ${name}`}
                       disabled={!i}
                       onClick={() => move(i, -1)}
                     >
@@ -430,7 +442,7 @@ export function Settings({
                     </button>
                     <button
                       type="button"
-                      aria-label={`Move down ${r.name}`}
+                      aria-label={`Move down ${name}`}
                       disabled={i === rows.length - 1}
                       onClick={() => move(i, 1)}
                     >
@@ -438,7 +450,7 @@ export function Settings({
                     </button>
                     <button
                       type="button"
-                      aria-label={`Remove ${r.name}`}
+                      aria-label={`Remove ${name}`}
                       disabled={
                         flexible
                           ? rows.length === 1
@@ -456,8 +468,8 @@ export function Settings({
                   {flexible && removing === r.id && (
                     <div className="remap">
                       <p>
-                        Remove {r.name}? Reassign current uses and any default. History keeps the
-                        old name. Changes apply when you save.
+                        Choose what takes the place of {r.name} wherever it's used now. The history
+                        keeps the old name, and nothing changes until you save.
                       </p>
                       <label>
                         Replace {r.name} with
@@ -467,7 +479,7 @@ export function Settings({
                             if (e.target.value) retire(r, e.target.value);
                           }}
                         >
-                          <option value="">Choose replacement…</option>
+                          <option value="">Choose one…</option>
                           <Options rows={rows.filter((x) => x !== r)} />
                         </select>
                       </label>
@@ -490,7 +502,7 @@ export function Settings({
                     (r) => r.id === id || r.name.toLowerCase() === name.trim().toLowerCase(),
                   )
                 )
-                  return say("Choose a unique name.");
+                  return say("Choose a name that isn't in the list yet.");
                 replace([
                   ...rows,
                   {
@@ -514,7 +526,7 @@ export function Settings({
               </label>
               {!!meanings.length && (
                 <label>
-                  Behaves like
+                  Works like
                   <select value={meaning || meanings[0]} onChange={(e) => map(e.target.value)}>
                     {meanings.map((m) => (
                       <option key={m}>{m}</option>
@@ -544,29 +556,30 @@ export function Settings({
   );
 }
 
+const noBackup =
+  "The backup wasn't saved. Check that there's enough free disk space, then try again.";
 /** A manual snapshot of the catalog (B58). */
 function Backup() {
   const [state, set] = useState("");
   async function save() {
     set("Saving…");
     try {
-      set(
-        (await window.portfolio?.backup()) ? "Backup saved." : "Backup failed. Check free space.",
-      );
+      set((await window.portfolio?.backup()) ? "The backup is saved." : noBackup);
     } catch {
-      set("Backup failed. Check free space.");
+      set(noBackup);
     }
   }
   return (
     <div className="reading settings-backup">
       <h3>Backup</h3>
       <p>
-        Save a snapshot of the catalog now. Hub also saves one each day. Snapshots aren't encrypted
-        and stay until you remove them. Keep a copy off this device too.
+        Save a copy of everything in Hub now. Hub also saves one every day. The copies aren't
+        encrypted, and they stay until you delete them. Keep one somewhere else than on this
+        computer too.
       </p>
       <div className="actions">
         <button type="button" disabled={state === "Saving…"} onClick={save}>
-          Back up
+          Back up now
         </button>
         <small role="status">{state}</small>
       </div>

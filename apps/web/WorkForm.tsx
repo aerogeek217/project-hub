@@ -32,19 +32,28 @@ export function roleValue(data: FormData, name: string): Participant | null {
     ? { kind: data.get(`${name}Kind`) === "Agent" ? "Agent" : "Human", name: value }
     : null;
 }
-export function Role({ name, value }: { name: string; value?: Participant | null }) {
+/** A person or an agent by name. `says` is what they are to the issue, where a form asks for several. */
+export function Role({
+  name,
+  says,
+  value,
+}: {
+  name: string;
+  says?: string;
+  value?: Participant | null;
+}) {
   return (
     <div className="role-input">
       <label>
-        {name} kind
+        {says ? `${says} (person or agent)` : "Person or agent"}
         <select name={`${name}Kind`} defaultValue={value?.kind}>
-          <option>Human</option>
-          <option>Agent</option>
+          <option value="Human">Person</option>
+          <option value="Agent">Agent</option>
         </select>
       </label>
       <label>
-        {name} name
-        <input maxLength={80} name={name} defaultValue={value?.name} placeholder="Unassigned" />
+        {says ? `${says} (name)` : "Name"}
+        <input maxLength={80} name={name} defaultValue={value?.name} placeholder="Nobody" />
       </label>
     </div>
   );
@@ -77,7 +86,7 @@ function Needs({
   });
   return (
     <fieldset className="checks">
-      <legend>Requirements it is for</legend>
+      <legend>Requirements this is for</legend>
       {needs.length > needsListed && (
         <input
           type="search"
@@ -106,7 +115,7 @@ function Needs({
           {name}
         </label>
       ))}
-      {!rows.some(({ found }) => found) && <small>No requirement says that.</small>}
+      {!rows.some(({ found }) => found) && <small>No requirement matches.</small>}
     </fieldset>
   );
 }
@@ -241,7 +250,8 @@ export function WorkForm({
     const data = new FormData(form.current);
     const has = (name: string) => !!String(data.get(name) ?? "").trim();
     const stage = String(data.get("stage") ?? prefs.defaultStage);
-    const lane = String(data.get("lane"));
+    // There is none while the form saves, since its fields are off then.
+    const lane = data.get("lane");
     const writes = linesOf(data.get("resources")).length;
     const [needed, cited] = [data.getAll("dependencies").length, data.getAll("cites").length];
     setSet(
@@ -249,15 +259,17 @@ export function WorkForm({
         stage !== prefs.defaultStage && `status ${display(prefs.stages, stage)}`,
         whole && !partFirst && `part of ${nameOf(project, whole)}`,
         has("milestone") && "milestone",
-        lane !== prefs.lanes[0]?.id && `lane ${display(prefs.lanes, lane)}`,
+        lane && lane !== prefs.lanes[0]?.id && `comes ${display(prefs.lanes, String(lane))}`,
         has("start") && "start date",
         has("due") && "due date",
         cited > 0 && `for ${cited} ${cited === 1 ? "requirement" : "requirements"}`,
-        needed > 0 && `depends on ${needed}`,
-        data.get("readOnly") ? "writes nothing" : writes > 0 && `writes ${writes}`,
-        has("Assignee") && "assignee",
-        has("Worker") && "worker",
-        has("Reviewer") && "reviewer",
+        needed > 0 && `waits for ${needed} ${needed === 1 ? "issue" : "issues"}`,
+        data.get("readOnly")
+          ? "changes no files"
+          : writes > 0 && `changes ${writes} ${writes === 1 ? "file" : "files"}`,
+        has("Assignee") && "given to somebody",
+        has("Worker") && "somebody works on it",
+        has("Reviewer") && "somebody checks it",
       ]
         .filter(Boolean)
         .join(", "),
@@ -281,7 +293,7 @@ export function WorkForm({
         value={whole}
         onChange={(e) => setParent(e.target.value)}
       >
-        <option value="">{isPart ? "Choose its work" : "No other work"}</option>
+        <option value="">{isPart ? "Choose an issue" : "Nothing else"}</option>
         {wholes.map((one) => (
           <option key={one.id} value={one.id}>
             {one.title}
@@ -348,8 +360,8 @@ export function WorkForm({
           const first = wrong.includes("resources") ? "resources" : (wrong[0] ?? "title");
           setError(
             first === "resources"
-              ? "Check Writes: one path or name per line, each once, without * or ? or a .. step."
-              : "Check the title, dates and assignments.",
+              ? "Something in “Files it changes” isn't right. Write one path on each line, each only once, without *, ? or .. in it."
+              : "Something isn't filled in right. Check the title, the dates and the names.",
           );
           return goTo(
             {
@@ -362,7 +374,7 @@ export function WorkForm({
         }
         const cites = data.getAll("cites").map(String);
         if (cites.length > requirementLimits.cites) {
-          setError(`An item can be for up to ${requirementLimits.cites} requirements.`);
+          setError(`An issue can be for up to ${requirementLimits.cites} requirements.`);
           return goTo("cites");
         }
         setError("");
@@ -384,7 +396,8 @@ export function WorkForm({
       </h2>
       {draft && item && item.revision > draft.from && (
         <p role="status">
-          This changed after you began. What you typed is still here, and the rest is as it is now.
+          Somebody changed this issue after you started. What you typed is still here, and
+          everything else is up to date.
         </p>
       )}
       <label>
@@ -409,7 +422,7 @@ export function WorkForm({
           <label>
             Priority
             <select name="priority">
-              <option value="">{`${display(prefs.priorities, project.priority)}, as the project`}</option>
+              <option value="">{`${display(prefs.priorities, project.priority)}, like the project`}</option>
               <Options rows={prefs.priorities} />
             </select>
           </label>
@@ -435,14 +448,14 @@ export function WorkForm({
               <input type="checkbox" name="ownerCheck" aria-describedby="new-owner-check" />I check
               this myself
             </label>
-            <small id="new-owner-check">Agents can't close it.</small>
+            <small id="new-owner-check">Then no agent can close it.</small>
           </div>
         </>
       )}
       <details className="fold">
         <summary>
-          More fields
-          {set && <span> · {set}</span>}
+          More
+          {set && <span> ({set})</span>}
         </summary>
         <div className="fold-body">
           <div className="pair">
@@ -471,7 +484,7 @@ export function WorkForm({
               </label>
             )}
             <label>
-              Roadmap lane
+              When
               <select name="lane" defaultValue={item?.lane}>
                 <Options rows={prefs.lanes} />
               </select>
@@ -496,7 +509,7 @@ export function WorkForm({
           )}
           {!!others.length && (
             <fieldset className="checks">
-              <legend>Depends on</legend>
+              <legend>Waits for</legend>
               {others.map((i) => (
                 <label key={i.id}>
                   <input
@@ -512,17 +525,17 @@ export function WorkForm({
           )}
           {item?.retests.map((r) => (
             <label key={r.dependency}>
-              Retest candidate · {items.find((i) => i.id === r.dependency)?.title}
+              Version to check of {items.find((i) => i.id === r.dependency)?.title}
               <input name={`retest:${r.dependency}`} maxLength={200} defaultValue={r.candidate} />
             </label>
           ))}
           <label>
-            Writes
+            Files it changes
             <textarea
               name="resources"
               rows={3}
               defaultValue={item?.resources?.join("\n")}
-              placeholder="One path or name per line, such as src/core or branch:ps-12. Leave empty when not known."
+              placeholder="One per line, such as src/core. Leave this empty if you don't know."
             />
           </label>
           <fieldset className="checks">
@@ -532,12 +545,12 @@ export function WorkForm({
                 name="readOnly"
                 defaultChecked={item?.resources?.length === 0}
               />
-              Writes nothing
+              Changes no files
             </label>
           </fieldset>
-          <Role name="Assignee" value={item?.assignee} />
-          <Role name="Worker" value={item?.worker} />
-          <Role name="Reviewer" value={item?.reviewer} />
+          <Role name="Assignee" says="Given to" value={item?.assignee} />
+          <Role name="Worker" says="Worked on by" value={item?.worker} />
+          <Role name="Reviewer" says="Checked by" value={item?.reviewer} />
         </div>
       </details>
       {error && <p role="alert">{error}</p>}
@@ -546,7 +559,7 @@ export function WorkForm({
           Cancel
         </button>
         <button type="submit" className="primary">
-          Save item
+          Save
         </button>
       </footer>
     </form>

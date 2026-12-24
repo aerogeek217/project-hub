@@ -153,7 +153,7 @@ export async function unbecome(
   } else if (answerOn(now) !== before.answer || !isIdea(itemOf(now, id)))
     return { ok: false, project: now, text: newerWords(nameOf(now, id)) };
   const item = itemOf(now, id);
-  const again = `${nameOf(now, id)} is ${item && waitsInTriage(item) ? "back in triage" : "an idea again"}.`;
+  const again = `${nameOf(now, id)} is ${item && waitsInTriage(item) ? "waiting for you again" : "an idea again"}.`;
   const view = linked === undefined ? undefined : requirements(now).get(linked);
   if (!linked || !item?.cites?.includes(linked))
     return { ok: true, project: now, text: [again, stuck].filter(Boolean).join(" ") };

@@ -460,7 +460,7 @@ test("nothing is approved by a drag, and no work is taken from an agent (H33, B1
   // What an agent has stays with it, and the bar says why and opens it.
   await row(page, "Tune the filter").dragTo(column(page, "To do"));
   await expect(bar(page)).toContainText(
-    "Builder is working on this. Open it to take it back or hand it to someone else.",
+    "Nothing was saved, because Builder is working on SY-2 right now. Wait until Builder is done, or open SY-2 and take it from Builder first.",
   );
   await expect(button(bar(page), "Open SY-2")).toBeVisible();
   await expect(cards(page, "Doing")).toHaveText(["Tune the filter"]);
@@ -506,7 +506,7 @@ test("what waits for a check opens it, wherever it is dropped and whatever its p
   expect([mine, theirs].map((id) => d.item(id).stage)).toEqual(["Review", "Review"]);
 
   // The answers are there. What the owner accepts for a coordinator is theirs, by its request.
-  await button(view(page), "Accept as Done").click();
+  await button(view(page), "Approve").click();
   await page.clock.runFor(6_000);
   await expect.poll(() => d.item(theirs).stage).toBe("Done");
   expect(d.p.history.at(-1)).toMatchObject({
@@ -554,12 +554,12 @@ test("a check under a hold opens in the panel (B70, B133)", async ({ page }) => 
   await open(page, d, { width: 1440, height: 900 });
   await openIssues(page, "Board");
   const writes = d.sent.length;
-  const answer = issue(page).getByText("is on hold, so it can't be");
+  const answer = issue(page).getByText("is on hold, so you can't approve it");
   await row(page, "Print the case").dragTo(column(page, "Doing"));
   await expect(issue(page).getByRole("heading", { name: "Print the case" })).toBeVisible();
   await expect(answer).toBeVisible();
   // It does so again while the panel is there, and the panel does the same with its status.
-  const checks = issue(page).locator("summary", { hasText: "Requests and checks" });
+  const checks = issue(page).locator("summary", { hasText: "Questions and checks" });
   await checks.click();
   await expect(answer).toBeHidden();
   await row(page, "Print the case").dragTo(column(page, "To do"));
@@ -1082,6 +1082,6 @@ test("a project with nothing in it says what to do (B133)", async ({ page }) => 
   await issuesView(page, "Board");
   await expect(column(page, "To do")).toContainText("Nothing here.");
   await issuesView(page, "Backlog");
-  await expect(view(page)).toContainText("There's nothing to take next.");
+  await expect(view(page)).toContainText("The backlog is empty.");
   await expect(topBar(page).getByRole("button", { name: "New issue" })).toBeVisible();
 });

@@ -4,7 +4,6 @@ import { agentName, Sessions, workFailure } from "../apps/desktop/agents";
 import { release, toolsLevel } from "../packages/contracts/clients";
 import { hiddenText } from "../packages/contracts/requests";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
-import { entryWords } from "../packages/core/checks";
 import { dispatch, refusalWords } from "../packages/core/clients";
 import { type QueueRow, queueLimit } from "../packages/core/control";
 import { mergedSays, saysTo } from "../packages/core/coordinators";
@@ -34,6 +33,7 @@ import {
   thereWhen,
   builder as worker,
 } from "./fixtures/requirements";
+import { said } from "./fixtures/said";
 import { descriptions } from "./fixtures/toolTexts";
 
 /*
@@ -773,7 +773,7 @@ test("a coordinator hears that nobody could work on something where it is, and w
   // Where it is, it can't be accepted, and the refusal says the same as those words.
   expect(h.triage(lead, inner, { outcome: "accept" })).toMatchObject({
     ok: false,
-    why: "PS-2 above this is still in triage. Accept that first, or put this somewhere else.",
+    why: "PS-2, which this is under, hasn't been accepted yet. Accept that first, or put this somewhere else.",
   });
   // Both ways work: the one above it first, or other work.
   const other = under("It hisses", outer);
@@ -793,7 +793,7 @@ test("a coordinator hears that nobody could work on something where it is, and w
   );
   expect(h.triage(lead, theirs, { outcome: "accept" })).toMatchObject({
     ok: false,
-    why: `${key} above this was put away. Put this somewhere else.`,
+    why: `${key}, which this is under, isn't planned. Put this somewhere else.`,
   });
   expect(h.triage(lead, theirs, { outcome: "accept", under: "PS-1" })).toMatchObject(settled);
   // Whoever can't decide is told nothing of it: its advice is kept all the same.
@@ -894,7 +894,7 @@ test("inspect gives what was merged in, the owner's pictures, the advice and the
   // Advice that can't be followed any more says so.
   h.move(h.target, { stage: "Done" });
   expect(look(lead).advice).toMatchObject({
-    gone: "PS-1 is done. Name other work, or accept this.",
+    gone: "PS-1 is done. Name another issue, or accept this.",
   });
   h.move(h.target, { stage: "To do" });
   const helped = h.filed(third, "It hums at night");
@@ -1039,7 +1039,7 @@ test("a call that can't be right says what is wrong with it, and changes nothing
   // The second one learns who was first.
   expect(h.triage(second, id, { outcome: "park" })).toMatchObject({
     reason: "invalid",
-    why: "Coordinator has already merged this into PS-1, so there is nothing left to decide.",
+    why: "Coordinator has already merged this into PS-1, so there's nothing left to decide.",
   });
   h.store.close();
 });
@@ -1343,25 +1343,24 @@ test("the guide, the tools, the standard and the skill all say the same of triag
 
 test("the owner's activity names every answer, and advice as advice (B64)", () => {
   const h = hub("delegated");
-  const words = () => {
-    const work = h.get().history.at(-1)?.work;
-    return work && entryWords(work);
-  };
-  const said = (call: object, as = lead) => {
+  const words = () => said(h.get());
+  const does = (call: object, as = lead) => {
     expect(h.triage(as, h.filed(third, "It hums"), call).ok).toBe(true);
     return words();
   };
-  expect(said({ outcome: "accept" })).toBe("Accepted");
-  expect(said(into(h))).toBe("Merged");
-  expect(said({ outcome: "park" })).toBe("Parked");
-  expect(said({ outcome: "drop" })).toBe("Dropped");
-  expect(said({ outcome: "drop" }, builder)).toBe("Advice to drop it");
-  expect(said({ leave: true })).toBe("Left to you");
-  expect(said({ outcome: "accept", leave: true })).toBe("Left to you, with advice to accept it");
+  expect(does({ outcome: "accept" })).toBe("Coordinator accepted this");
+  expect(does(into(h))).toMatch(/^Coordinator merged this into [\da-f-]+$/);
+  expect(does({ outcome: "park" })).toBe("Coordinator kept this for later");
+  expect(does({ outcome: "drop" })).toBe("Coordinator dropped this");
+  expect(does({ outcome: "drop" }, builder)).toBe("Builder would drop this");
+  expect(does({ leave: true })).toBe("Coordinator left this to you");
+  expect(does({ outcome: "accept", leave: true })).toBe(
+    "Coordinator left this to you and would accept it",
+  );
   const id = h.filed(third, "It ticks");
   h.act({ type: "triage", id, outcome: "park" });
   h.act({ type: "triage", id, outcome: "back" });
-  expect(words()).toBe("Put back in triage");
+  expect(words()).toBe("You put this back with the new ones");
   h.act({
     type: "requirement",
     fields: { title: "No ticking" },
@@ -1370,7 +1369,7 @@ test("the owner's activity names every answer, and advice as advice (B64)", () =
   expect(
     h
       .get()
-      .history.flatMap(({ work }) => (work?.type === "triage" ? [entryWords(work)] : []))
+      .history.flatMap((entry) => (entry.work?.type === "triage" ? [said(entry)] : []))
       .at(-1),
-  ).toBe("Made a requirement");
+  ).toBe("You turned this into a requirement");
 });

@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { summary } from "../apps/web/Knowledge";
 import type { Project } from "../packages/contracts";
 import type { SessionInput } from "../packages/contracts/workSession";
+import { workSaid } from "../packages/core/activity";
 import { dispatch, historySince } from "../packages/core/clients";
 import { WorkError, workspace } from "../packages/core/work";
 import { projectSessions, sessionClock } from "../packages/core/workSession";
@@ -141,10 +141,13 @@ test("history keeps the first window and every change to it (PH-2)", async () =>
   }
   // It is not an item, so nothing that reads items sees it.
   expect(workspace(get(p)).items.size).toBe(0);
-  expect(get(p).history.slice(-3).map(summary)).toEqual([
-    "Work session started · until 2026-12-21 13:00 America/New_York",
-    "Work session extended · until 2026-12-21 14:00 America/New_York",
-    "Work session finished · until 2026-12-21 14:00 America/New_York",
+  const said = get(p)
+    .history.slice(-3)
+    .map((one) => workSaid(one, new Map()));
+  expect(said).toEqual([
+    "You started a work session, which runs until December 21 at 1:00 PM (America/New_York)",
+    "You extended the work session, which runs until December 21 at 2:00 PM (America/New_York)",
+    "You finished the work session",
   ]);
   store.close();
 });
@@ -188,7 +191,7 @@ test("of two starts one wins, and the other says why (PH-2)", async () => {
   expect(() => session(p, start, { revision })).toThrow("Conflict");
   expect(refusal(() => session(p, start))).toEqual({
     reason: "open",
-    why: expect.stringContaining("already open"),
+    why: expect.stringContaining("has a work session already"),
   });
   expect(projectSessions(get(p)).size).toBe(1);
   // The next one starts only when somebody starts it.

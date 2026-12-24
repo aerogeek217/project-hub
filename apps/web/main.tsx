@@ -566,7 +566,9 @@ function App() {
   }
   const more: MoreItem[] = [
     ...(entries ? [{ label: "Workflows", run: () => showPlanning({}) }] : []),
-    ...(projects?.length ? [{ label: "Revisit queue", run: () => showQueue(true) }] : []),
+    ...(projects?.length
+      ? [{ label: "Projects to come back to", run: () => showQueue(true) }]
+      : []),
     ...(bridge
       ? [
           {
@@ -581,9 +583,9 @@ function App() {
   const agentsNote: MenuNote | undefined = !bridge
     ? undefined
     : activity.error
-      ? { text: "Unavailable", short: "?", says: "status unavailable" }
+      ? { text: "Unknown", short: "?", says: "Hub can't tell how they're doing" }
       : activity.state.paused
-        ? { text: "Paused", short: "Paused", says: "paused" }
+        ? { text: "Paused", short: "II", says: "paused" }
         : menuWords(everyone, activity.state.events);
   const notes = {
     // Of every project, whatever is chosen.
@@ -591,7 +593,7 @@ function App() {
       ? {
           text: `${waits}`,
           short: `${waits}`,
-          says: `${waits} ${waits === 1 ? "needs" : "need"} you`,
+          says: `${waits} waiting for you`,
           waits: true,
         }
       : undefined,
@@ -608,7 +610,7 @@ function App() {
         // The names these pages had before still find them.
         {
           label: "Inbox",
-          also: "now home needs you requests triage",
+          also: "now home needs you waiting requests triage",
           run: () => openMenu("inbox"),
         },
         { label: "Projects", also: "portfolio", run: () => openMenu("portfolio") },
@@ -632,12 +634,25 @@ function App() {
               },
             ]),
         {
-          label: agentWork ? "Hide agent work" : "Show agent work",
+          label: agentWork ? "Hide agents' own issues" : "Show agents' own issues",
+          also: "agent work tasks steps",
           run: () => showAgentWork(!agentWork),
         },
-        { label: "Discover projects", run: () => showDiscovery(true) },
+        {
+          label: "Find projects on this computer",
+          also: "discover import",
+          run: () => showDiscovery(true),
+        },
         ...(entries ? [{ label: "Workflows", run: () => showPlanning({}) }] : []),
-        ...(projects.length ? [{ label: "Revisit queue", run: () => showQueue(true) }] : []),
+        ...(projects.length
+          ? [
+              {
+                label: "Projects to come back to",
+                also: "revisit queue",
+                run: () => showQueue(true),
+              },
+            ]
+          : []),
         { label: "Settings", run: () => showSettings(true) },
         // Near the end, so that what people already type still finds the same command first.
         ...(bridge
@@ -693,11 +708,12 @@ function App() {
         )}
         {failed && (!projects || page.kind === "inbox") && (
           <p role="alert">
-            Could not open the local catalog. Check the database version and permissions.
+            Hub couldn't open your projects. Quit Hub and start it again. If that doesn't help,
+            check that you have the latest version and some free disk space.
           </p>
         )}
         {!projects ? (
-          !failed && <p>Loading projects…</p>
+          !failed && <p>Loading your projects…</p>
         ) : page.kind === "project" ? (
           current ? (
             <Changes.Provider value={changes}>
@@ -749,7 +765,7 @@ function App() {
           ) : (
             <section className="page" aria-label="Project not found">
               <Crumbs path={projectPath} current="Project not found" back={nav.back} />
-              <p>This project is no longer in the catalog.</p>
+              <p>This project isn't in Hub any more.</p>
             </section>
           )
         ) : page.kind === "issues" ? (

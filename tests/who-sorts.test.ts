@@ -456,15 +456,17 @@ test("the quiet line says how many have waited for more than a day", () => {
     const { groups } = inboxView(inboxRows({ projects: [p], now: now.getTime(), triage }));
     return groups.find((g) => g.id === "unsorted")?.says;
   };
-  expect(says(another, 0.5)).toBe("1 report a coordinator sorts");
-  expect(says(another, 2)).toBe("1 report a coordinator sorts, for more than a day");
+  expect(says(another, 0.5)).toBe("1 bug is waiting for your coordinator");
+  expect(says(another, 2)).toBe("1 bug has been waiting for your coordinator for over a day");
   const first = h.state.p.history.length;
   h.file("Hiss", "report");
-  expect(says(another, 2, first)).toBe("2 reports a coordinator sorts, 1 for more than a day");
-  expect(says(another, 2)).toBe("2 reports a coordinator sorts, all for more than a day");
+  expect(says(another, 2, first)).toBe(
+    "2 bugs are waiting for your coordinator, 1 of them for over a day",
+  );
+  expect(says(another, 2)).toBe("2 bugs have been waiting for your coordinator for over a day");
   h.file("Second voice", "idea", { client: "x/one", agent: "Another" });
   expect(says(another, 2, first)).toBe(
-    "2 reports a coordinator sorts, 1 for more than a day, and 1 idea nobody has sorted",
+    "2 bugs are waiting for your coordinator, 1 of them for over a day, and 1 idea isn't sorted yet",
   );
   expect(unsortedWords([])).toBeUndefined();
 });

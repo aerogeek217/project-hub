@@ -18,11 +18,10 @@ import { age } from "./time";
  * look and what nobody has sorted yet are folded at its end. It scrolls by itself under its head, so the filters stay in sight.
  */
 
-/** "7 wait for you", or how many of them the filters leave. */
+/** "7 waiting for you", or how many of them the filters leave. */
 export function countWords(count: number, all: number) {
   if (!all) return "Empty";
-  if (count < all) return `${count} of ${all} wait for you`;
-  return all === 1 ? "1 waits for you" : `${all} wait for you`;
+  return `${count < all ? `${count} of ` : ""}${all} waiting for you`;
 }
 
 export type RowKeys = (e: KeyboardEvent<HTMLButtonElement>, id: string) => void;
@@ -88,7 +87,7 @@ export function InboxList(props: ListProps) {
             value={order}
             onChange={(e) => setOrder(e.target.value === "newest" ? "newest" : "stops")}
           >
-            <option value="stops">Stopped agents first</option>
+            <option value="stops">Holding up work first</option>
             <option value="newest">Newest first</option>
           </select>
         </div>
@@ -99,7 +98,7 @@ export function InboxList(props: ListProps) {
             partOf({ id }) === "waits" && (
               <div key={id}>
                 <h2 id={`inbox-${id}`}>
-                  {groupWords[id]} · {count}
+                  {groupWords[id]} ({count})
                 </h2>
                 <Rows label={`inbox-${id}`} rows={rows} {...props} />
               </div>
@@ -116,7 +115,7 @@ export function InboxList(props: ListProps) {
               onToggle={(e) => look(part, e.currentTarget.open)}
             >
               <summary id={`inbox-${part}`}>
-                {group.says ?? `${groupWords[part]} · ${group.count}`}
+                {group.says ?? `${groupWords[part]} (${group.count})`}
               </summary>
               <Rows label={`inbox-${part}`} rows={group.rows} {...props} />
             </details>

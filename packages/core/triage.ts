@@ -116,33 +116,34 @@ export function tooMany(p: Project, agent: string, items: Items, kind: "report" 
 export const triageWords = {
   outcome: "Say in outcome what should happen: accept, merge, park or drop. Back undoes that.",
   into: "Say in into which work already covers this.",
-  elsewhere: "That work isn't in this project.",
+  elsewhere: "That issue isn't in this project.",
   intoOnly: "into goes with merge and with nothing else.",
   underOnly: "under goes with accept and with nothing else.",
   asOnly: "What it becomes and which lane it goes to go with accept and with nothing else.",
   ownersKind:
     "Only the owner says what an idea becomes and which lane it goes to, so leave out kind and lane.",
-  epicIdea: "Only an idea can become an epic. This is a report.",
+  epicIdea: "Only an idea can become an epic, and this is a bug.",
   epicStarted: "Somebody has started this, so it can't become an epic.",
   epicLinked: "This is linked to a requirement, and an epic can't be. Take that link away first.",
   epicHolds:
-    "A report was merged into this, and nobody fixes that in an epic. Put that report back in triage first.",
+    "A bug was merged into this, and nobody would fix it in an epic. Put that bug back first.",
   leaveBack: "leave is for something that waits in triage. Leave it out to put this back.",
   note: "Say why in note. The owner and whoever reported it will read it.",
   mine: "This is yours to answer, so leave out leave and doneBy.",
-  never: "This was never in triage.",
-  waiting: "This is in triage already.",
-  planned: "This is planned work, so there is nothing to decide in triage.",
-  putAway: "This was planned work when it was put away, so it doesn't go back to triage.",
-  wasPlanned: "This was planned work when it was parked, so it doesn't go back to triage.",
+  never: "Nobody has decided anything on this, so there's nothing to take back.",
+  waiting: "This is waiting for a decision already.",
+  planned: "This is planned already, so there's nothing left to decide.",
+  putAway: "This was planned when it was dropped, so it can't go back to the new bugs and ideas.",
+  wasPlanned:
+    "This was planned when it was kept for later, so it can't go back to the new bugs and ideas.",
   sorted: "Hub kept this as an idea when it was updated",
-  gone: "This was planned work when it was put away, so there is nothing to decide in triage.",
-  parkGone: "This was put away, so it can't be an idea. Bring it back first, then park it.",
-  parkHolds: "This holds other work and is none itself, so it can't be an idea.",
-  parkStep: "This is an agent's own step, so it can't be an idea.",
-  parkStarted: "Somebody has started this, so it can't be an idea.",
-  parkUnder: "Somebody has started work under this, so it can't be an idea.",
-  started: "Somebody has started this, so it can't go back to triage.",
+  gone: "This was planned when it was dropped, so there's nothing left to decide.",
+  parkGone: "This was dropped, so it can't become an idea. Bring it back first.",
+  parkHolds: "Only an issue can become an idea, not an epic or a milestone.",
+  parkStep: "This is one of the agents' own issues, so it can't become an idea.",
+  parkStarted: "Somebody has started this, so it can't become an idea.",
+  parkUnder: "Somebody has started on an issue under this, so it can't become an idea.",
+  started: "Somebody has started this, so it can't go back to the new bugs and ideas.",
   instead:
     "Use triage for this, and say why in note: accept, merge, park or drop. Drop also takes back what you reported.",
   back: "This was put away from triage, so it only goes back there. Use triage with back.",
@@ -173,7 +174,8 @@ export const triageWords = {
     "This was put away from triage, so its text stays as it was. Add what you know with comment.",
   textParked: "This is parked, so its text stays as it is. Add what you know with comment.",
   textTheirs: "The owner has this now, so its text stays as it is. Add what you know with comment.",
-  claimed: "An agent is still working on this. Try again once it is done or its claim ends.",
+  claimed:
+    "An agent is working on this right now. Wait until it's done, or open the issue to take it over.",
 } as const;
 /** Why an answer is the owner's to give, so that Hub keeps it as advice and leaves the entry to them. */
 export const ownersWords = {
@@ -229,19 +231,23 @@ function targetWrong(
   const on = items.get(id);
   if (!on) return triageWords.elsewhere;
   const key = keyOf(p, id);
-  if (id === item.id) return "Name other work than this.";
+  if (id === item.id) return "Name another issue, not this one.";
   const merges = call.into !== undefined;
   const kinds = merges ? ["Issue", "Subtask"] : ["Epic", "Issue", "Subtask"];
   if (!kinds.includes(on.kind))
-    return `${key} is ${on.kind === "Epic" ? "an epic" : "a milestone"}, so nothing goes ${merges ? "into" : "under"} it here. Name an issue or a subtask${merges ? "" : ", or an epic"}.`;
-  if (agentTasks(p).has(id)) return `${key} is an agent's own step. Name the work above it.`;
+    return `${key} is ${on.kind === "Epic" ? "an epic" : "a milestone"}, so nothing can go ${merges ? "into" : "under"} it here. Name an issue or a subtask${merges ? "" : ", or an epic"}.`;
+  if (agentTasks(p).has(id))
+    return `${key} is one of the agents' own issues. Name the issue above it.`;
   if (waitsInTriage(on))
-    return merges ? undefined : `${key} is still in triage itself. Name planned work.`;
-  if (!takenIn(on)) return `${key} was put away. Name other work, or accept this.`;
-  if (on.stage === "Done") return `${key} is done. Name other work, or accept this.`;
+    return merges
+      ? undefined
+      : `${key} hasn't been accepted itself yet. Name an issue that's planned.`;
+  if (!takenIn(on)) return `${key} isn't planned. Name another issue, or accept this.`;
+  if (on.stage === "Done") return `${key} is done. Name another issue, or accept this.`;
   if (!merges && on.stage === "Review")
-    return `${key} is in review, so nothing new goes under it. Name other work, or try again later.`;
-  if (!merges && within(on, item.id, items)) return `${key} is under this itself. Name other work.`;
+    return `${key} is in review, so nothing new can go under it. Name another issue, or try again later.`;
+  if (!merges && within(on, item.id, items))
+    return `${key} is under this itself. Name another issue.`;
   return placeWrong(p, on, items, key);
 }
 /** Why the owner can't make an epic of something, or put it where they say, or undefined (B129). */
@@ -254,17 +260,17 @@ function epicWrong(p: Project, item: Item, { kind, under }: TriageCall, items: I
     return triageWords.epicHolds;
   const on = under === undefined ? undefined : items.get(under);
   return on && on.kind !== "Epic"
-    ? `${keyOf(p, on.id)} is no epic, so no epic goes under it. Name an epic, or none.`
+    ? `${keyOf(p, on.id)} isn't an epic, so no epic can go under it. Name an epic, or none.`
     : undefined;
 }
 /** Why nothing is accepted or merged into a place: no agent could work on it there. */
 function placeWrong(p: Project, place: Item | null | undefined, items: Items, name = "this") {
   const at = place && waitsAbove(p, place, items);
   if (!at) return undefined;
-  const key = `${keyOf(p, at.id)} above ${name}`;
+  const key = `${keyOf(p, at.id)}, which ${name} is under,`;
   return waitsInTriage(at)
-    ? `${key} is still in triage. Accept that first, or put this somewhere else.`
-    : `${key} was put away. Put this somewhere else.`;
+    ? `${key} hasn't been accepted yet. Accept that first, or put this somewhere else.`
+    : `${key} isn't planned. Put this somewhere else.`;
 }
 /** The same for an answer that accepts an entry where it is. */
 const hereWrong = (p: Project, item: Item, { outcome, under, kind }: TriageCall, items: Items) =>
@@ -301,16 +307,24 @@ export const did = {
 } as const;
 /** Whether an item was put away as planned work, so not from triage. */
 const goneFromPlan = (p: Project, item: Item) => !takenIn(item) && !outOfPlan(p, item);
-/** Why there is nothing to decide on an item that doesn't wait in triage. */
-export function answeredWords(p: Project, item: Item) {
+/** What each answer was, inside a sentence. */
+const decided = {
+  accept: "accepted this",
+  merge: "merged this",
+  park: "kept this for later",
+  drop: "dropped this",
+} as const;
+/** Why there is nothing to decide on an item that doesn't wait in triage. `reader` is who asks. */
+export function answeredWords(p: Project, item: Item, reader: "agent" | "owner" = "agent") {
   // What triage made of it once isn't how it stands now.
   if (goneFromPlan(p, item)) return triageWords.gone;
   const { answer } = trailOf(p, item.id) ?? {};
   if (!answer) return triageWords.planned;
   const { by, outcome, into } = answer;
-  if (hubKept(answer)) return `${triageWords.sorted}, so there is nothing left to decide.`;
+  if (hubKept(answer)) return `${triageWords.sorted}, so there's nothing left to decide.`;
   const where = outcome === "merge" && into ? ` into ${keyOf(p, into.id)}` : "";
-  return `${by.agent ?? "The owner"} has already ${did[outcome]} this${where}, so there is nothing left to decide.`;
+  const who = by.agent ? `${by.agent} has` : reader === "owner" ? "You have" : "The owner has";
+  return `${who} already ${decided[outcome]}${where}, so there's nothing left to decide.`;
 }
 
 /** What an agent's call comes to. `why` is for its reply: why the answer is the owner's to give. */
@@ -492,7 +506,7 @@ function backWrong(p: Project, item: Item, items: Items) {
   if (waitsInTriage(item)) return triageWords.waiting;
   const idea = backAsIdea(p, item);
   if (!idea && hubKept(trail.answer))
-    return `${triageWords.sorted}, so it doesn't go back to triage.`;
+    return `${triageWords.sorted}, so it can't go back to the new bugs and ideas.`;
   if (!idea && trail.wasPlanned) return triageWords.wasPlanned;
   const { parent } = (idea ? trail.idea : undefined) ?? trail.from;
   const was = parent && items.get(parent);
@@ -546,7 +560,7 @@ export function ownerTriage(
           epicWrong(p, item, call, items))
         : call.outcome === "park"
           ? parkWrong(p, item, items)
-          : answeredWords(p, item));
+          : answeredWords(p, item, "owner"));
   if (wrong) return no(wrong);
   const claimed = item.lease && Date.parse(item.lease.until) > now.getTime();
   return claimed ? { reason: "claimed", why: triageWords.claimed } : undefined;
@@ -693,8 +707,8 @@ function standing(p: Project, since: number): Decided[] {
   return out.sort((a, b) => last(b) - last(a));
 }
 /** Who reported something, on the word of the agent that answered it, so never as Hub's own. */
-export const reportedByWords = (doneBy: string | undefined) =>
-  doneBy === undefined ? "" : `It says ${quoted(doneBy)} reported it.`;
+export const reportedByWords = (doneBy: string | undefined, agent = "It") =>
+  doneBy === undefined ? "" : `${agent} says ${quoted(doneBy)} reported it.`;
 /**
  * The note of advice as it is kept. Only an answer has a place for a helper's name in the history,
  * so with advice, and what is passed on, Hub says it above the agent's own words (B129).

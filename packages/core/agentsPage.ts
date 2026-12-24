@@ -202,7 +202,9 @@ export function agentsView(
     const lead = row.coordinator.owner
       ? helpers.length
         ? `coordinates ${some(helpers)}`
-        : "coordinated by you"
+        : row.coordinator.named
+          ? "coordinated by you"
+          : "no coordinator"
       : `coordinated by ${leadWords(row.coordinator)}`;
     const mark = (names.get(row.name) ?? 0) > 1 && row.session ? short(row.session) : undefined;
     const works = only(row.works);
@@ -216,7 +218,7 @@ export function agentsView(
       ...{ works, elsewhere },
       away: !works.length && elsewhere > 0 && row.state !== "idle",
       ...(row.model ? { model: row.model.text } : {}),
-      about: row.model ? lead : `model not said · ${lead}`,
+      about: row.model ? lead : `Model unknown, ${lead}`,
       ...(mark ? { mark } : {}),
       agent: {
         ...row,
@@ -241,7 +243,7 @@ export function agentsView(
       ...{ state, says: crewStates[state], since: waitedFrom(s, now) },
       ...(project ? { project } : {}),
       ...{ works: work ? [work] : [], elsewhere: 0, away: false },
-      about: [`session in ${s.harness}`, s.session.machine].filter(Boolean).join(" · "),
+      about: [`session in ${s.harness}`, s.session.machine].filter(Boolean).join(" on "),
       session: s,
     };
   };
@@ -272,13 +274,13 @@ export function agentsView(
       : "",
   };
 }
-/** "3 more in other projects. 1 of them waits for you." */
+/** "3 more in other projects. 1 of them is waiting for you." */
 function leftWords(left: LeftOut, out: readonly AgentRow[]) {
   const waits = out.filter((row) => row.state === "waits").length;
   const words = leftOutWords(left);
   if (!waits) return words;
-  if (out.length === 1) return `${words}, which waits for you`;
-  return `${words}. ${waits} of them ${waits === 1 ? "waits" : "wait"} for you`;
+  if (out.length === 1) return `${words}, which is waiting for you`;
+  return `${words}. ${waits} of them ${waits === 1 ? "is" : "are"} waiting for you`;
 }
 function byState(rows: AgentRow[]): AgentGroup[] {
   const sorted = [...rows].sort(byStuck);
@@ -291,7 +293,10 @@ function byState(rows: AgentRow[]): AgentGroup[] {
     .map(([id, name, of]) => ({ id, name, rows: sorted.filter(of) }))
     .filter((group) => group.rows.length);
 }
-/** Each coordinator with those below it, then those the owner coordinates, then the sessions. */
+/**
+ * Each coordinator with those below it, then those the owner coordinates, those nobody does, and
+ * the sessions.
+ */
 function teams(rows: AgentRow[], byId: ReadonlyMap<string, CrewRow>): AgentGroup[] {
   const groups = new Map<string, AgentGroup>();
   const add = (id: string, name: string, row: AgentRow) => {
@@ -299,6 +304,7 @@ function teams(rows: AgentRow[], byId: ReadonlyMap<string, CrewRow>): AgentGroup
     groups.set(id, group);
     group.rows.push(row);
   };
+  const yours: AgentRow[] = [];
   const alone: AgentRow[] = [];
   const sessions: AgentRow[] = [];
   for (const row of rows) {
@@ -317,11 +323,12 @@ function teams(rows: AgentRow[], byId: ReadonlyMap<string, CrewRow>): AgentGroup
     const team = (name: string) => `${agentName(name)}'s team`;
     if (!coordinator.owner) add(`team:${coordinator.name}`, team(coordinator.name), row);
     else if (top.coordinates.length) add(`team:${top.id}`, team(top.name), row);
-    else alone.push(row);
+    else (coordinator.named ? yours : alone).push(row);
   }
   return [
     ...groups.values(),
-    ...(alone.length ? [{ id: "you", name: "Coordinated by you", rows: alone }] : []),
+    ...(yours.length ? [{ id: "you", name: "Coordinated by you", rows: yours }] : []),
+    ...(alone.length ? [{ id: "none", name: "No coordinator", rows: alone }] : []),
     ...(sessions.length ? [{ id: "sessions", name: "Sessions", rows: sessions }] : []),
   ];
 }
@@ -462,13 +469,13 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
   const { work, at } = entry;
   if (!work || !("item" in work)) return undefined;
   const { item, note, raise, resolve } = work;
-  const it = step ? "a task" : "it";
+  const it = step ? "one of its own issues" : "it";
   switch (work.type) {
     case "claim": {
       // Claiming again while it still holds the work only gives it more time.
       const had = before?.lease;
       const again = had && had.client === item.lease?.client && had.until > at;
-      return again || step ? undefined : said("Took it");
+      return again || step ? undefined : said("Started on it");
     }
     case "progress":
     case "comment": {
@@ -485,19 +492,19 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
             ? `to ${agentName(by)} to check`
             : raise?.for
               ? "to a coordinator to check"
-              : "to review";
+              : "in to be checked";
       return said(`Sent it ${to}`, note, by ? [agentName(by)] : []);
     }
     case "ask":
       if (raise?.decide?.plan) return said("Sent you its plan");
       if (raise?.decide) return said("Asked you", raise.decide.question);
-      return said("Asked for a review", note);
+      return said("Asked for a check", note);
     case "handoff": {
       const to = item.worker ? workerName(item.worker) : "somebody";
       return said(`Handed ${it} to ${to}`, note, [to]);
     }
     case "release":
-      return said(`Put ${it} back`, note);
+      return said(`Stopped working on ${it}`, note);
     case "return":
       return said(`Sent ${it} back`, note?.replace(changesRequested, ""));
     case "close":
@@ -513,10 +520,13 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       );
     case "triage": {
       const { left, advice, outcome } = work.triage ?? {};
-      if (left) return said("Passed it on to you", note);
+      if (left) return said("Left the decision to you", note);
       if (advice || !outcome) return said("Said what it would do", note);
-      const did = { accept: "Accepted", merge: "Merged", park: "Parked", drop: "Dropped" };
-      return said(outcome === "back" ? "Put it back in triage" : `${did[outcome]} it`, note);
+      const did = {
+        ...{ accept: "Accepted it", merge: "Merged it", drop: "Dropped it" },
+        ...{ park: "Kept it for later", back: "Put it back with the new ones" },
+      };
+      return said(did[outcome], note);
     }
     default:
       return undefined;

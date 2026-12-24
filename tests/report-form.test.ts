@@ -212,7 +212,7 @@ test("the line under the box says what then happens, at every level and whoever 
       expect(row).toMatchObject({ item: { id } });
       expect(said, `${level} ${coordinator}`).toBe(
         row?.kind === "entry" && row.waits === "coordinator"
-          ? "It waits for an agent that finds the work it belongs to."
+          ? "Your coordinator decides where it goes."
           : "You decide where it goes.",
       );
       says.add(said);
@@ -236,7 +236,7 @@ test("a priority is planned at once and first in Up next, and an idea is parked 
   const places = { standard: undefined, there: another };
   bug.form.write({ what: "The lamp hums", first: true });
   expect(goesTo(bug.d.p, "bug", true, places)).toBe(
-    "It's accepted at once and stands first in the backlog.",
+    "It goes to the top of the backlog right away.",
   );
   const first = await bug.save();
   if (!first) throw Error("Not saved");
@@ -357,7 +357,7 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
     for (const title of ["Scale", "Label", "Case", "Box"]) d.issue(title, { dependencies: [id] });
   });
   await hangs("work on it has started", (d, id) => d.claim(id, 3));
-  await hangs("it's done by now", (d, id) => d.change(id, { stage: "Done" }, 3));
+  await hangs("it's done already", (d, id) => d.change(id, { stage: "Done" }, 3));
 
   // What was put away is nothing it would take along.
   const { d, add, undo } = reporter();

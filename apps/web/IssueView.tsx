@@ -1,11 +1,22 @@
-import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Item, ReviewSetting } from "../../packages/contracts/work";
 import { author } from "../../packages/core";
+import { entrySaid, ofItem, whoDid } from "../../packages/core/activity";
+import { workerName } from "../../packages/core/agentsPage";
 import { ranOut } from "../../packages/core/assignments";
-import { entryWords } from "../../packages/core/checks";
 import { fieldsOf } from "../../packages/core/control";
+import { moment, timeOf } from "../../packages/core/dates";
 import { awaitingDecision } from "../../packages/core/focus";
 import {
   claimed,
@@ -24,12 +35,12 @@ import { planOn } from "../../packages/core/levels";
 import { startLine } from "../../packages/core/planPage";
 import { stageFields } from "../../packages/core/preferences";
 import { agentMark, servedBy, stageText } from "../../packages/core/project";
-import { doneByWords, requests } from "../../packages/core/requests";
+import { requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import { sessionRow } from "../../packages/core/sessionBoard";
 import { takenIn } from "../../packages/core/tiers";
 import { trailOf } from "../../packages/core/trail";
-import { backAsIdea, ownerTriage, reportedByWords } from "../../packages/core/triage";
+import { backAsIdea, ownerTriage } from "../../packages/core/triage";
 import {
   alsoReported,
   awayWords,
@@ -37,7 +48,6 @@ import {
   type EntryRow,
   heldWords,
   nameOf,
-  triageEntryWords,
   waitsForWords,
 } from "../../packages/core/triagePage";
 import {
@@ -66,7 +76,7 @@ import { Named, Said } from "./Said";
 import { ItemSession } from "./SessionBoard";
 import { Config, Mark, Options } from "./Settings";
 import { EntryStanding } from "./Triage";
-import { agoFrom } from "./time";
+import { lasted } from "./time";
 import { Role, roleValue, type Send } from "./WorkForm";
 
 type Props = {
@@ -77,8 +87,29 @@ type Props = {
   /** Opens other work in the panel. */
   select: (id: string) => void;
 };
-const time = (at: string) =>
-  new Date(at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+/** That it waits for the owner, and the way to where they answer it. */
+export type Asks = { says: string; go: string; open: () => void };
+const isYou = (who: { kind: string; name: string } | null | undefined) =>
+  !!who && workerName(who) === "you";
+/** "Builder is working on this", or that the owner is. */
+const worksOn = (who: { kind: string; name: string } | null | undefined): [string, string] => {
+  if (isYou(who)) return ["You're working on this", ""];
+  const name = who ? workerName(who) : "Somebody";
+  return [`${name} is working on this`, name];
+};
+/** Who sent it back, by the entry that says so. */
+function sentBackBy(p: Project, revision: number) {
+  const entry = p.history.find((one) => one.revision === revision);
+  return entry ? whoDid(entry) : "Somebody";
+}
+/** A few things in a sentence: "A", "A and B", "A, B and C". */
+const inWords = (all: ReactNode[]) =>
+  all.map((one, i) => (
+    <Fragment key={i}>
+      {i > 0 && (i === all.length - 1 ? " and " : ", ")}
+      {one}
+    </Fragment>
+  ));
 
 /** Other work by its key and title, which opens it here. */
 function ItemLink({ project, id, select }: Pick<Props, "project" | "select"> & { id: string }) {
@@ -134,7 +165,7 @@ export function IssueView({
   /** Its row in triage, while it waits there. */
   entry: EntryRow | undefined;
   /** Goes to what it asks the owner in the Inbox. Undefined when it asks nothing. */
-  asks: (() => void) | undefined;
+  asks: Asks | undefined;
   openDiscussion: (id: string) => void;
 }) {
   const { project, item, now, send, select } = props;
@@ -165,9 +196,9 @@ export function IssueView({
     <>
       {asks && (
         <p className="panel-asks" data-tone="wait">
-          <b>It waits for your answer</b>
-          <button type="button" className="text-link" data-nav={`asks:${id}`} onClick={asks}>
-            Open it
+          <b>{asks.says}</b>
+          <button type="button" className="text-link" data-nav={`asks:${id}`} onClick={asks.open}>
+            {asks.go}
           </button>
         </p>
       )}
@@ -179,18 +210,18 @@ export function IssueView({
       <BugPictures project={project} item={id} />
       {idea ? <IdeaView project={project} item={item} row={entry} now={now} send={send} /> : facts}
       {bugs.length > 0 && (
-        <Part title={`Bugs · ${bugs.length}`}>
+        <Part title={`Bugs (${bugs.length})`}>
           <Rows project={project} rows={bugs} select={select} />
         </Part>
       )}
       {issues.length > 0 && (
-        <Part title={`${item.kind === "Epic" ? "Issues" : "Parts of it"} · ${issues.length}`}>
+        <Part title={`${item.kind === "Epic" ? "Issues" : "Issues under this"} (${issues.length})`}>
           <Rows project={project} rows={issues} select={select} />
         </Part>
       )}
       <div className="folds">
         {steps.length > 0 && (
-          <Fold name="Agents' own steps" note={`${done} of ${steps.length} done`}>
+          <Fold name="Agents' own issues" note={`${done} of ${steps.length} done`}>
             <Rows project={project} rows={steps} select={select} />
           </Fold>
         )}
@@ -208,12 +239,12 @@ export function IssueView({
           </Fold>
         )}
         {also.length > 0 && (
-          <Fold name="Merged into it" note={`${also.length}`}>
+          <Fold name="Merged into this" note={`${also.length}`}>
             <Also project={project} rows={also} />
           </Fold>
         )}
         {item.dependencies.length > 0 && (
-          <Fold name="What it waits for" note={`${item.dependencies.length}`}>
+          <Fold name="What this waits for" note={`${item.dependencies.length}`}>
             <Rows
               project={project}
               rows={item.dependencies.flatMap((one) => items.get(one) ?? [])}
@@ -230,15 +261,23 @@ export function IssueView({
           </Fold>
         )}
         {files && (
-          <Fold name="Files and reservations">
+          <Fold
+            name={
+              !item.candidate
+                ? "Files it changes"
+                : item.resources
+                  ? "Files and version"
+                  : "Version"
+            }
+          >
             <Files {...props} />
           </Fold>
         )}
         <Pulls project={project} items={[id]} now={now} fold />
         <ItemDiscussions project={project} item={id} open={openDiscussion} />
         {(item.stage !== "Done" || claimed(item, now)) && (
-          <Fold name="Claim and hold" at={claim}>
-            <ClaimAndHold {...props} />
+          <Fold name="Who's working on this" at={claim}>
+            <WhoWorks {...props} />
           </Fold>
         )}
         <Activity {...props} />
@@ -265,7 +304,7 @@ function Troubles({ project, item, now, send, select }: Props) {
   // Other items in Doing or Review that write the same files (B72).
   const taken =
     item.stage === "Done" ? [] : reservedBy(item, items, sharing(project, Date.now(), true));
-  // Retests that name another candidate than their prerequisite delivered (B74).
+  // Checks set up for another version than the one that was handed in since (B74).
   const again = recheck(item, items);
   const link = (one: string) => <ItemLink key={one} project={project} id={one} select={select} />;
   const stopped = item.hold ? undefined : ranOut(project, item, now);
@@ -276,20 +315,30 @@ function Troubles({ project, item, now, send, select }: Props) {
     lines.push([
       "hold",
       <>
-        On hold · <bdi>{item.hold}</bdi>{" "}
+        On hold: <bdi>{item.hold}</bdi>{" "}
         <button
           type="button"
           className="text-link"
           onClick={() => void send({ type: "unhold", id })}
         >
-          Lift hold
+          Take off hold
         </button>
       </>,
     ]);
-  if (blocked.length) lines.push(["blocked", <>Blocked by {blocked.map(link)}</>]);
+  if (blocked.length)
+    lines.push([
+      "blocked",
+      <>
+        This has to wait until {inWords(blocked.map(link))} {blocked.length === 1 ? "is" : "are"}{" "}
+        done.
+      </>,
+    ]);
   if (stopped) {
-    const who = item.worker?.name ?? "Somebody";
-    const words = `${who}'s claim ran out ${agoFrom(stopped.at, now)}, and nobody works on it.`;
+    const who = item.worker ? workerName(item.worker) : "Somebody";
+    const words =
+      item.worker?.kind === "Agent"
+        ? `${who} hasn't reported for ${lasted(stopped.heard, now)}, so nobody is working on this now.`
+        : `${isYou(item.worker) ? "Your" : `${who}'s`} half hour is over, so nobody is working on this now.`;
     lines.push([
       "claim",
       <>
@@ -299,7 +348,7 @@ function Troubles({ project, item, now, send, select }: Props) {
           className="text-link"
           onClick={() => void send({ type: "claim", id, worker: owner })}
         >
-          Take over
+          {isYou(item.worker) ? "Go on with it" : "Take over"}
         </button>
       </>,
     ]);
@@ -308,28 +357,32 @@ function Troubles({ project, item, now, send, select }: Props) {
     lines.push([
       "back",
       <>
-        Returned for corrections · waiting for <bdi>{back.to.worker ?? "a worker"}</bdi> to claim it
+        <bdi>{sentBackBy(project, back.revision)}</bdi> sent this back, and{" "}
+        <bdi>{back.to.worker ? workerName({ kind: "Agent", name: back.to.worker }) : "nobody"}</bdi>{" "}
+        {back.to.worker ? "hasn't" : "has"} started on it again yet.
       </>,
     ]);
   for (const r of again)
     lines.push([
       `retest:${r.dependency}`,
       <>
-        Retest of {link(r.dependency)} names {r.candidate}, but{" "}
-        {r.delivered ? `${r.delivered} was delivered` : "its review named no candidate"}. Check
-        again on what was delivered.
+        {link(r.dependency)} has changed since this check was set up. Check again with{" "}
+        {r.delivered ? "the new version" : "what's there now"}.
       </>,
     ]);
   if (taken.length)
     lines.push([
       "taken",
       <>
-        Reserved by{" "}
-        {taken.map((c) => (
-          <span key={`${c.id} ${c.resource}`}>
-            {link(c.id)} · {c.resource}{" "}
-          </span>
-        ))}
+        This has to wait, because{" "}
+        {inWords(
+          taken.map((c) => (
+            <span key={`${c.id} ${c.resource}`}>
+              {link(c.id)} is changing {c.resource}
+            </span>
+          )),
+        )}{" "}
+        too.
       </>,
     ]);
   for (const words of [heldWords(project, item), ...waitsForWords(project, item)])
@@ -370,8 +423,8 @@ function Facts({
   const inEpic = item.kind === "Issue" && (!parent || epics.includes(parent));
   const mark = agentMark(project, item);
   const line = item.ownerCheck
-    ? "No agent can close it without you."
-    : (itemLine(project, item, items, prefs.review) ?? "Then no agent can close it without you.");
+    ? "No agent can close this without you."
+    : (itemLine(project, item, items, prefs.review) ?? "Then no agent can close this without you.");
   return (
     <>
       <div className="panel-facts">
@@ -394,7 +447,7 @@ function Facts({
           value={item.priority ?? ""}
           onChange={(e) => void change({ priority: e.target.value || undefined })}
         >
-          <option value="">{`${display(prefs.priorities, project.priority)}, as the project`}</option>
+          <option value="">{`${display(prefs.priorities, project.priority)}, like the project`}</option>
           <Options rows={prefs.priorities} />
         </select>
         <Who
@@ -475,20 +528,22 @@ function Who({
   const [asking, ask] = useKept(`${id}:who`, false);
   const typed = useKeptForm(`${id}:who:typed`);
   const who = holderOf(item);
-  if (lease && claimed(item, now))
+  if (lease && claimed(item, now)) {
+    const [words, name] = worksOn(who);
     return (
       <>
         <span>Who</span>
         <p className="fact-pair">
           <span>
-            <bdi>{who?.name}</bdi> has it until {time(lease.until)}
+            <Named text={words} name={name} />
           </span>
           <button type="button" className="text-link" onClick={openClaim}>
-            Hand off or release
+            Change
           </button>
         </p>
       </>
     );
+  }
   const named = people(project);
   const close = () => {
     forget(`${id}:who`);
@@ -585,26 +640,30 @@ function Files({ item, now, send }: Props) {
     <>
       {resources && (
         <p>
-          Writes · {resources.length ? resources.join(", ") : "nothing"}
-          {held && " · reserved "}
-          {/* A live claim keeps what it protects: release the claim first (B75). */}
+          {resources.length ? resources.join(", ") : "None."}
+          {held && ". No other issue can change them until this is done. "}
+          {/* While somebody works on it, it keeps them: that ends first (B75). */}
           {held && !claimed(item, now) && (
             <button
               type="button"
               className="text-link"
               onClick={() => void send({ type: "unreserve", id })}
             >
-              Release reservation
+              Let others change them
             </button>
           )}
         </p>
       )}
-      {item.candidate && <p>Delivered · {item.candidate}</p>}
+      {item.candidate && (
+        <p>
+          Version to check: <bdi>{item.candidate}</bdi>
+        </p>
+      )}
     </>
   );
 }
 
-function ClaimAndHold({ project, item, now, send }: Props) {
+function WhoWorks({ project, item, now, send }: Props) {
   const { id, lease } = item;
   const { items } = workspace(project);
   const [transfer, setTransfer] = useKept(`${id}:handoff`, false);
@@ -617,6 +676,9 @@ function ClaimAndHold({ project, item, now, send }: Props) {
   /** A reason for a hold is typed. */
   const [reason, setReason] = useKept(`${id}:hold`, "");
   const live = claimed(item, now);
+  const [words, worker] = worksOn(item.worker);
+  const yours = isYou(item.worker);
+  const starts = item.worker ?? owner;
   useRefreshHold(!!reason || (transfer && live));
   const free =
     item.stage !== "Done" &&
@@ -628,29 +690,31 @@ function ClaimAndHold({ project, item, now, send }: Props) {
       {live && lease ? (
         <>
           <p>
-            Claimed by {item.worker?.name} until {new Date(lease.until).toLocaleString()}
+            <Named text={words} name={worker} />
+            {yours
+              ? ` until ${timeOf(lease.until)}.`
+              : `. If Hub hears nothing more, this is free again at ${timeOf(lease.until)}.`}
           </p>
           <div className="actions">
             <button type="button" onClick={() => (transfer ? closeTransfer() : setTransfer(true))}>
-              {transfer ? "Cancel handoff" : "Hand off"}
+              {transfer ? "Cancel" : "Give to somebody else"}
             </button>
             <button type="button" onClick={() => void send({ type: "release", id })}>
-              Release
+              {yours ? "Stop working on this" : `Take it from ${worker}`}
             </button>
           </div>
         </>
       ) : free ? (
         <div className="actions">
-          <button
-            type="button"
-            onClick={() => void send({ type: "claim", id, worker: item.worker ?? owner })}
-          >
-            Claim
+          <button type="button" onClick={() => void send({ type: "claim", id, worker: starts })}>
+            Start working on this
           </button>
-          <small>{item.worker?.name ?? owner.name} · 30 min</small>
+          <small>
+            For <bdi>{workerName(starts)}</bdi>, for 30 minutes
+          </small>
         </div>
       ) : (
-        <p className="quiet">Nobody can claim it now.</p>
+        <p className="quiet">Nobody can start on this now.</p>
       )}
       {transfer && live && (
         <form
@@ -659,7 +723,7 @@ function ClaimAndHold({ project, item, now, send }: Props) {
             e.preventDefault();
             const data = new FormData(e.currentTarget);
             const worker = roleValue(data, "Recipient");
-            if (!worker) return setError("Enter a recipient.");
+            if (!worker) return setError("Fill in who gets it.");
             if (await send({ type: "handoff", id, worker, note: String(data.get("note")) })) {
               closeTransfer();
               setError("");
@@ -668,12 +732,12 @@ function ClaimAndHold({ project, item, now, send }: Props) {
         >
           <Role name="Recipient" />
           <label>
-            Handoff note
+            What they need to know
             <textarea required name="note" maxLength={16000} />
           </label>
           {error && <p role="alert">{error}</p>}
           <button className="soft" type="submit">
-            Confirm handoff
+            Give it to them
           </button>
         </form>
       )}
@@ -691,10 +755,10 @@ function ClaimAndHold({ project, item, now, send }: Props) {
             onChange={(e) => setReason(e.target.value)}
             required
             maxLength={500}
-            aria-label="Reason for a hold"
-            placeholder="Reason for a hold"
+            aria-label="Why this has to wait"
+            placeholder="Why this has to wait"
           />
-          <button type="submit">Hold</button>
+          <button type="submit">Put on hold</button>
         </form>
       )}
     </>
@@ -729,7 +793,9 @@ function Activity({ project, item, now, send }: Props) {
       const content = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
       await send({ type: "attach", id, attachment: { name: file.name, content } });
     } catch {
-      setError("Select a nonempty UTF-8 text file up to 32 KiB.");
+      setError(
+        "The file wasn't attached. It has to be a text file of up to 32 KB with something in it.",
+      );
     }
   }
   const button = (label: string, act: () => void, needsNote = true) => (
@@ -740,39 +806,39 @@ function Activity({ project, item, now, send }: Props) {
   return (
     <Fold name="Activity" start={!!note || !!candidate}>
       <label>
-        Activity note
+        Note
         <textarea
           maxLength={16000}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="Add context or record progress…"
+          placeholder="Add a comment, or say how far it is"
         />
       </label>
       {live && (
         <label>
-          Candidate for review (optional)
+          Version (optional)
           <input
             maxLength={200}
             value={candidate}
             onChange={(e) => setCandidate(e.target.value)}
-            placeholder="Commit or digest delivered"
+            placeholder="For example a commit"
           />
         </label>
       )}
       <div className="actions">
         {button("Comment", () => void record("comment"))}
-        {live && button("Progress", () => void record("progress"))}
-        {live && button("Review", () => void record("review"))}
+        {live && button("Report progress", () => void record("progress"))}
+        {live && button("Ready to check", () => void record("review"))}
         {/* An open check is settled with the requests. Neither of these gives it a verdict (B60, B63). */}
         {item.stage === "Review" && !openCheck(project, item) && (
           <>
-            {button("Return for corrections", () => void record("return"))}
-            {button("Accept as Done", () => void accept(), false)}
+            {button("Send back", () => void record("return"))}
+            {button("Approve", () => void accept(), false)}
           </>
         )}
       </div>
       <label>
-        Attach text file · 32 KiB max
+        Attach a text file, up to 32 KB
         <input
           type="file"
           accept="text/plain,.txt,.md,.csv,.json"
@@ -785,52 +851,44 @@ function Activity({ project, item, now, send }: Props) {
       </label>
       {error && <p role="alert">{error}</p>}
       {project.history
-        .filter(({ work }) => work && "item" in work && work.item.id === id)
+        .filter(ofItem)
+        .filter(({ work }) => work.item.id === id)
         .reverse()
-        .map(
-          ({ at, work, revision, actor, agent, session }) =>
-            work &&
-            "item" in work && (
-              <article key={revision}>
-                <small>
-                  v{revision} ·{" "}
-                  <Said
-                    text={
-                      triageEntryWords({ actor, work }, (one) => nameOf(project, one)) ??
-                      entryWords(work)
-                    }
-                  />
-                  {work.unchecked && ", not checked by you"} · {author({ actor, agent, session })}
-                  {work.doneBy && (
-                    <Said
-                      text={
-                        work.type === "triage"
-                          ? `. ${reportedByWords(work.doneBy)}`
-                          : doneByWords(work.doneBy)
-                      }
-                    />
-                  )}{" "}
-                  · {new Date(at).toLocaleString()}
-                </small>
-                {work.raise?.decide && <PlainText text={work.raise.decide.question} />}
-                <p>
-                  <Mark rows={prefs.stages} id={work.item.stageId ?? work.item.stage} /> ·{" "}
-                  <Mark rows={prefs.lanes} id={work.item.lane} />
-                  {work.item.worker && ` · ${work.item.worker.name}`}
-                </p>
-                {work.note && <Markdown text={work.note} />}
-                {work.attachment && (
-                  <details>
-                    <summary>{work.attachment.name}</summary>
-                    <p>{work.attachment.content}</p>
-                  </details>
-                )}
-              </article>
-            ),
-        )}
+        .map((entry) => {
+          const { at, work, revision } = entry;
+          const { text, names } = entrySaid(entry, (one) => nameOf(project, one));
+          return (
+            <article key={revision}>
+              <small title={author(entry)}>
+                <Named text={text} name={names} />, {moment(at, { now })}
+              </small>
+              {work.raise?.decide && <PlainText text={work.raise.decide.question} />}
+              <p>
+                <Mark rows={prefs.stages} id={work.item.stageId ?? work.item.stage} />,{" "}
+                <Mark rows={prefs.lanes} id={work.item.lane} />
+              </p>
+              {work.note && <Markdown text={work.note} />}
+              {work.attachment && (
+                <details>
+                  <summary>{work.attachment.name}</summary>
+                  <p>{work.attachment.content}</p>
+                </details>
+              )}
+            </article>
+          );
+        })}
     </Fold>
   );
 }
+
+const roles = [
+  ["assignee", "Given to"],
+  ["worker", "Worked on by"],
+  ["reviewer", "Checked by"],
+] as const;
+/** A person or an agent by name, where nothing else says which it is. */
+const named = (who: Item["worker"] | undefined) =>
+  who && (isYou(who) ? "You" : who.kind === "Agent" ? `${who.name} (agent)` : who.name);
 
 function Details({ project, item, now, send, select }: Props) {
   const prefs = useContext(Config);
@@ -871,7 +929,7 @@ function Details({ project, item, now, send, select }: Props) {
       ))}
       {accepted && <EntryStanding project={project} item={item} send={send} select={select} />}
       <label className="panel-lane">
-        Move to lane
+        When
         <select
           value={item.lane}
           onChange={(e) =>
@@ -896,20 +954,18 @@ function Details({ project, item, now, send, select }: Props) {
             <dd>{item.start}</dd>
           </>
         )}
-        {(["assignee", "worker", "reviewer"] as const).map((role) => (
+        {roles.map(([role, words]) => (
           <div key={role}>
-            <dt>{role}</dt>
-            <dd>{item[role] ? `${item[role].name} · ${item[role].kind}` : "Unassigned"}</dd>
+            <dt>{words}</dt>
+            <dd>{named(item[role]) ?? "Nobody"}</dd>
           </div>
         ))}
         {(mark || item.creator) && (
           <>
             <dt>Made by</dt>
-            <dd>{mark ?? `${item.creator?.name} · ${item.creator?.kind}`}</dd>
+            <dd>{mark ?? named(item.creator)}</dd>
           </>
         )}
-        <dt>Version</dt>
-        <dd>v{item.revision}</dd>
       </dl>
       {makes && (
         <p className="make-idea">
@@ -920,7 +976,7 @@ function Details({ project, item, now, send, select }: Props) {
           >
             Make it an idea
           </button>{" "}
-          <small>Nobody works on it then until you plan it.</small>
+          <small>Then nobody works on it until you plan it.</small>
         </p>
       )}
       <p>

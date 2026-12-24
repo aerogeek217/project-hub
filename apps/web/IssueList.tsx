@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { type MouseEvent, type RefObject, useContext } from "react";
 import { display } from "../../packages/contracts/preferences";
+import { dayOf } from "../../packages/core/dates";
 import {
   type IssueRow,
   type Listed,
@@ -28,18 +29,16 @@ const heads: { by: SortBy; name: string }[] = [
   { by: "who", name: "Who" },
   { by: "changed", name: "Changed" },
 ];
-const day = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric" });
-const dayAndYear = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
-/** "December 26", with the year when that is another one. It is at noon, so no time zone moves it. */
-const dayOf = (date: string, today: string) =>
-  (date.slice(0, 4) === today.slice(0, 4) ? day : dayAndYear).format(new Date(`${date}T12:00:00`));
+/** A date at noon, so no time zone moves it to another day. */
+const dayNamed = (date: string, today: string) =>
+  dayOf(`${date}T12:00:00`, { now: `${today}T12:00:00` });
 
 /** When an issue is due: that it is late always, and any other date only when nothing else is said. */
 export function DueNote({ row, today, alone }: { row: IssueRow; today: string; alone: boolean }) {
   const { due } = row.item;
   if (!due || !row.open || row.away) return null;
-  if (overdue(row, today)) return <small data-tone="wait">Was due {dayOf(due, today)}</small>;
-  return alone && <small>Due {dayOf(due, today)}</small>;
+  if (overdue(row, today)) return <small data-tone="wait">Was due {dayNamed(due, today)}</small>;
+  return alone && <small>Due {dayNamed(due, today)}</small>;
 }
 /** What a row waits for, what its session asks and when it is due, in a few words. */
 export function IssueNotes({

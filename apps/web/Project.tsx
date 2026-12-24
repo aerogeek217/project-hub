@@ -47,7 +47,7 @@ import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
 import { type Act, type Adding, AreaPanel, QuickAdd, useAct } from "./Focus";
 import { SessionsPanel } from "./Harness";
-import { entryLine, summary } from "./Knowledge";
+import { entryLine } from "./Knowledge";
 import { ChecksButton } from "./Levels";
 import { Locations } from "./Locations";
 import { Markdown } from "./Markdown";
@@ -343,7 +343,7 @@ function Overview({
     () => inWork(project, data.areas, now, data.sessions),
     [project, data, now],
   );
-  // A chip and its detail say what In work says of the same work.
+  // A chip and its detail say what the project page says of the same work.
   const held = useMemo(
     () => new Map(progress.map((r) => [r.item.id, { wait: r.wait, text: r.text }])),
     [progress],
@@ -825,7 +825,7 @@ function WorkDetail({
   items: Map<string, Item>;
   keys: Map<string, string>;
   area: string | null;
-  /** In work by item, so the detail says what In work says. */
+  /** What is being worked on, by item, so the detail says the same. */
   held: Map<string, Held>;
   agentWork: boolean;
   now: number;
@@ -1093,7 +1093,7 @@ function History({ project }: { project: Project }) {
           {item.after.key && item.before?.key !== item.after.key && (
             <p>Key prefix · {[item.before?.key, item.after.key].filter(Boolean).join(" → ")}</p>
           )}
-          {item.launch && <p>{summary(item)}</p>}
+          {item.launch && <p>{entryLine(item, items)}</p>}
           {item.location && (
             <p>
               {item.location.before ? (item.location.after ? "Relinked" : "Detached") : "Attached"}{" "}

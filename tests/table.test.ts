@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { defaults } from "../packages/contracts/preferences";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
+import { dayOf, lately, moment, timeOf, zoneOf } from "../packages/core/dates";
+import { withLabels } from "../packages/core/preferences";
 import {
   attentionLabel,
   type PortfolioRow,
@@ -10,6 +12,7 @@ import {
   sortRows,
   viewRows,
 } from "../packages/core/table";
+import { ownName } from "../packages/core/typeName";
 import { applyWork } from "../packages/core/work";
 
 /* Synthetic projects only (B32). */
@@ -100,10 +103,10 @@ test("each Needs attention reason is named and views keep the right rows (B32)",
   const asked = portfolioRow(due, { ...ctx, needs: 3 });
   expect(asked.attention).toEqual(["waiting", "revisit"]);
   expect(asked.attention.map((a) => attentionLabel(asked, a))).toEqual([
-    "3 waiting on you",
-    "Revisit due",
+    "3 waiting for you",
+    "Due for another look",
   ]);
-  expect(attentionLabel(rows[1] as PortfolioRow, "waiting")).toBe("Waiting on a person");
+  expect(attentionLabel(rows[1] as PortfolioRow, "waiting")).toBe("Waiting for a person");
   expect(rows[2]).toMatchObject({ agents: 1, sessions: 1 });
   // A location not checked yet is unknown, never reported missing.
   expect(portfolioRow(drive, ctx)).toMatchObject({ missing: null, attention: [] });
@@ -171,4 +174,34 @@ test("saved views keep definition IDs and drop retired ones visibly (B32)", () =
   expect(
     reviveView({ ...saved, status: crypto.randomUUID(), tag: undefined }, prefs).view.status,
   ).toBe("All");
+});
+
+test("a type reads as the owner says it, and what is stored stays (B133)", () => {
+  const kinds = (p = defaults()) => withLabels(p, []).kinds.map(({ id, name }) => [id, name]);
+  expect(kinds()).toContainEqual(["Issue", "Task"]);
+  expect(kinds()).toContainEqual(["Epic", "Epic"]);
+  // A name the owner gave stays, and no two types share one.
+  const called = (id: string, name: string) => {
+    const p = defaults();
+    return kinds({ ...p, kinds: p.kinds.map((k) => (k.id === id ? { ...k, name } : k)) });
+  };
+  expect(called("Issue", "Job")).toContainEqual(["Issue", "Job"]);
+  expect(called("Epic", "task")).toContainEqual(["Issue", "Issue"]);
+  expect(ownName({ id: "Issue", name: "Task", color: "#218467" })).toBe(false);
+  expect(ownName({ id: "Issue", name: "Job", color: "#218467" })).toBe(true);
+});
+
+test("dates read as they are said, with the year only when it is another one", () => {
+  const now = "2026-12-24T10:00:00Z";
+  const at = "2026-12-21T08:51:07Z";
+  const utc = { now, timeZone: "UTC" };
+  expect(moment(at, utc)).toBe("December 21 at 8:51 AM");
+  expect(moment("2025-12-21T08:51:07Z", utc)).toBe("December 21, 2025 at 8:51 AM");
+  expect(dayOf(at, utc)).toBe("December 21");
+  expect(timeOf(at, { timeZone: "Europe/Berlin" })).toBe("9:51 AM");
+  // Which day and which year it is goes by the same time zone.
+  expect(lately("2026-12-24T08:51:00Z", utc)).toBe("8:51 AM");
+  expect(lately(at, utc)).toBe("December 21 at 8:51 AM");
+  expect(dayOf("2026-12-31T23:30:00Z", { now, timeZone: "Europe/Berlin" })).toBe("January 1, 2027");
+  expect([zoneOf("Europe/Berlin"), zoneOf("Mars/Olympus")]).toEqual(["Europe/Berlin", "UTC"]);
 });

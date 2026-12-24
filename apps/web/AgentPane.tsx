@@ -34,7 +34,7 @@ import { KeyText } from "./KeyText";
 import { Named, Parts, Said } from "./Said";
 import { AgentWorkSwitch } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
-import { age, agoFrom } from "./time";
+import { age, lasted } from "./time";
 
 /** What every pane of the page is given. */
 export type PaneProps = AgentsPageProps & {
@@ -123,9 +123,11 @@ const Quote = ({ text }: { text: string }) => (
     “<KeyText text={text.trim().replace(/[\u201c\u201d]/g, '"')} />”
   </bdi>
 );
+const capital = (part: ReactNode) =>
+  typeof part === "string" ? part.charAt(0).toUpperCase() + part.slice(1) : part;
 /** What is said of some work beside its title, when there is something to say. */
 export function Beside({ parts }: { parts: ReactNode[] }) {
-  const said = parts.filter(Boolean);
+  const said = parts.filter(Boolean).map((part, i) => (i ? part : capital(part)));
   return (
     said.length > 0 && (
       <span className="agents-by">
@@ -136,8 +138,8 @@ export function Beside({ parts }: { parts: ReactNode[] }) {
 }
 /** That work was sent back, and that whoever has it can't open its project. */
 export const workNotes = ({ back, noAccess }: { back?: true; noAccess?: boolean }) => [
-  back && "Sent back",
-  noAccess && "no access",
+  back && "sent back",
+  noAccess && "no access to this project",
 ];
 
 /** What it is called and how it stands, with what the owner can do about it. */
@@ -150,8 +152,11 @@ function Head({ row, now, children }: { row: AgentRow; now: number; children: Re
         </h2>
         <p data-tone={row.state === "waits" ? "wait" : undefined}>
           {row.says}
-          {row.since !== undefined && ` · ${age(row.since, now)}`}
-          {row.noAccess && " · no access"}
+          {row.since !== undefined &&
+            (row.state === "silent"
+              ? ` ${lasted(row.since, now)} ago`
+              : ` for ${lasted(row.since, now)}`)}
+          {row.noAccess && ", with no access to its work"}
         </p>
       </div>
       <div className="actions">{children}</div>
@@ -200,9 +205,9 @@ const asked = { permission: "Your permission", question: "Your answer", other: u
 function asksFact({ session }: SessionRow): Fact | undefined {
   const { waitingReason, waitingText: text } = session;
   const reason = waitingReason ? asked[waitingReason] : undefined;
-  if (!text) return reason === undefined ? undefined : ["Waits for", reason];
+  if (!text) return reason === undefined ? undefined : ["Waiting for", reason];
   return [
-    "Waits for",
+    "Waiting for",
     <>
       {reason && `${reason}: `}
       <Quote text={text} />
@@ -293,12 +298,11 @@ export function AgentPane({
         facts={[
           [
             "Model",
-            agent.model ? <bdi>{modelWords(agent)}</bdi> : "Not said",
-            !agent.model
-              ? "It didn't say which model it is"
-              : agent.model.by === "agent"
-                ? "Its own word"
-                : "From the settings of the program that started it",
+            <bdi key="model">{modelWords(agent)}</bdi>,
+            agent.model &&
+              (agent.model.by === "agent"
+                ? `${row.name} says so itself`
+                : `From the settings of the program that started ${row.name}`),
           ],
           [
             "Coordinated by",
@@ -323,7 +327,7 @@ export function AgentPane({
       {shows && <Works {...props} {...{ who, works, stopped, noAccess }} mine={row.project?.id} />}
       {row.elsewhere > 0 && choice.size > 0 && (
         <LeftOutLine
-          words={`${row.elsewhere} more of its issues in other projects`}
+          words={`${row.elsewhere} more of ${row.name}'s issues ${row.elsewhere === 1 ? "is" : "are"} in ${row.elsewhere === 1 ? "another project" : "other projects"}`}
           all={props.showAll}
         />
       )}
@@ -391,7 +395,9 @@ export function AgentPane({
             )}
           </Rows>
         ) : (
-          <p className="agents-none">Nothing yet. It takes the top of the backlog.</p>
+          <p className="agents-none">
+            Nothing yet. <bdi>{row.name}</bdi> can take the first issue in the backlog that's ready.
+          </p>
         )}
       </Part>
       {finished.length > 0 && (
@@ -413,11 +419,8 @@ export function AgentPane({
 export const standsWords = (item: Item) => (item.stage === "Review" ? "In review" : "Done");
 
 /** What stopped, in a sentence. */
-function stoppedWords(one: Lapsed | Resting, now: number) {
-  const ago = agoFrom(one.at, now);
-  if ("why" in one) return `Its claim ran out ${ago}, while agents were paused.`;
-  return one.by === "claim" ? `Its claim ran out ${ago}.` : `Its run was last heard from ${ago}.`;
-}
+const stoppedWords = (one: Lapsed | Resting, who: string, now: number) =>
+  `${who} hasn't reported on this for ${lasted(one.heard, now)}${"why" in one ? ", because agents were paused" : ""}.`;
 
 /** What it has in hand, each with its last few reports, and what it stopped on. */
 function Works({
@@ -446,7 +449,7 @@ function Works({
   const withTasks = all.some(({ work }) => tasksOf(work.project, work.item).length > 0);
   return (
     <Part
-      title={works.length ? "Works on" : "Was working on"}
+      title={works.length ? "Working on" : "Was working on"}
       beside={withTasks && <AgentWorkSwitch shown={agentWork} show={showAgentWork} />}
     >
       {all.map(({ work: one, stop }) => {
@@ -461,7 +464,7 @@ function Works({
         const words = [
           project.id !== mine && project.title,
           rollupWords(rollupOf(project, item)),
-          noAccess(project) && "no access",
+          noAccess(project) && "no access to this project",
         ].filter(Boolean);
         return (
           <article key={item.id} className="agents-on">
@@ -470,14 +473,14 @@ function Works({
             </h4>
             {(words.length > 0 || says) && (
               <p className="agents-none">
-                {words.join(" · ")}
-                {words.length > 0 && says && " · "}
+                {words.join(", ")}
+                {words.length > 0 && says && ". "}
                 {says && <span data-tone={says.wait ? "wait" : undefined}>{says.text}</span>}
               </p>
             )}
             {stop && (
               <p className="agents-lapsed">
-                <span>{stoppedWords(stop, now)}</span>
+                <span>{stoppedWords(stop, agentName(who.name), now)}</span>
                 {/* A hold refuses every claim, the owner's too (B60, B70), and a claim would bring
                     what was delivered back to Doing. */}
                 {!item.hold && (item.stage === "Doing" || item.stage === "To do") && (
@@ -493,7 +496,10 @@ function Works({
               </p>
             )}
             {agentWork && tasks.length > 0 && (
-              <ul className="agents-tasks" aria-label={`Agent tasks of ${key(project, item)}`}>
+              <ul
+                className="agents-tasks"
+                aria-label={`Agents' own issues under ${key(project, item)}`}
+              >
                 {tasks.map((task) => (
                   <li key={task.id}>
                     <KeyText text={key(project, task)} /> <bdi>{task.title}</bdi>
@@ -522,7 +528,7 @@ function Works({
 function Last({ rows, now }: { rows: LastReport[]; now: number }) {
   return (
     rows.length > 0 && (
-      <Part title="Did last">
+      <Part title="What it did last">
         <Log rows={rows} now={now} />
       </Part>
     )
@@ -551,7 +557,7 @@ export function SessionPane({
           data-nav="agents:sessions"
           onClick={() => openSettings("sessions")}
         >
-          Agent sessions
+          See all sessions
         </button>
       </Head>
       <Facts
@@ -563,15 +569,15 @@ export function SessionPane({
         ]}
       />
       {work && (
-        <Part title="Works on">
+        <Part title="Working on">
           <h4 className="agents-on">
             <WorkLink work={work} at="agents-on" open={open} />
           </h4>
         </Part>
       )}
       <p className="agents-none">
-        Hub can't tell which agent this is. It only reads the session, so you answer it in its own
-        window.
+        Hub can't tell which agent this is. Hub can only read the session, so you answer it in its
+        own window.
       </p>
     </>
   );
@@ -594,7 +600,7 @@ export function GonePane({
           <h2 tabIndex={-1}>{name ? <bdi>{name}</bdi> : "Not here any more"}</h2>
           <p>
             {session
-              ? "This session isn't in the list any more. It ended, or it doesn't work or ask anything now."
+              ? "This session isn't in the list any more. Either it ended, or it isn't working or asking anything right now."
               : "This agent isn't in the list any more."}
           </p>
         </div>

@@ -137,7 +137,7 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-backlog h2{display:flex;align-items:center;gap:8px;margin:0;padding:18px 20px 8px;font-size:15px;font-weight:700;letter-spacing:0}
 .issue-backlog h2 span:last-child{font-weight:400;color:#55625c}
 .issue-backlog section>:is(p,.groomed,[role=alert]){margin:0;padding:6px 20px}
-.issue-files{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:6px 20px;font-size:13px;color:#46544d}
+.issue-files{display:inline-flex;width:auto;align-items:center;gap:8px;min-height:32px;padding:6px 20px;border:0;background:none;font-size:13px;color:#46544d}
 .issue-files input{width:auto;margin:0;accent-color:#155747}
 .issue-backlog :is(ol,details:not(.groomed) ul){margin:0;padding:0;list-style:none}
 .issue-backlog :is(ol,details:not(.groomed) ul)>li{position:relative;display:flex;align-items:center;gap:12px;min-height:52px;padding:6px 20px;border-bottom:1px solid #eaeeeb}

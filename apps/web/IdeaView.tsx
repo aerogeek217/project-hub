@@ -73,7 +73,7 @@ export function IdeaView(props: Props) {
   const told = passed && advice?.by === passed.by && advice.note === passed.why;
   const words = told ? advice.would : advice?.words;
   return (
-    <section className="idea-view" aria-label="What should become of it">
+    <section className="idea-view" aria-label="What would you like to do with this?">
       <p className="dim">
         <Named
           text={`${had}${since ? `, ${agoFrom(Date.parse(since), now)}` : ""}.`}
@@ -84,7 +84,7 @@ export function IdeaView(props: Props) {
       </p>
       {passed && (
         <div>
-          <bdi>{passed.by}</bdi> passed it on: <PlainText text={passed.why} />
+          <bdi>{passed.by}</bdi> left this to you: <PlainText text={passed.why} />
         </div>
       )}
       {said?.note && (said.by ? <PlainText text={said.note} /> : <OwnText text={said.note} />)}
@@ -96,12 +96,12 @@ export function IdeaView(props: Props) {
           {advice.note && !told && <PlainText text={advice.note} />}
           {advice.call && (
             <button type="button" className="soft" onClick={triage(advice.call)}>
-              Do that
+              Yes, do that
             </button>
           )}
         </div>
       )}
-      <h3>What should become of it?</h3>
+      <h3>What would you like to do with this?</h3>
       {lines.map((line) => (
         <p className="hint" key={line}>
           <Said text={line} />
@@ -216,7 +216,7 @@ function IdeaChoices({
               <option value="">Choose an epic</option>
               {epics.map(({ id, title }) => (
                 <option key={id} value={id}>
-                  {`${nameOf(project, id)} · ${title}`}
+                  {`${nameOf(project, id)}: ${title}`}
                 </option>
               ))}
               <option value={alone}>No epic</option>
@@ -281,7 +281,7 @@ function ReportChoices({
               <option value="">Choose an epic</option>
               {epics.map(({ id, title }) => (
                 <option key={id} value={id}>
-                  {`${nameOf(project, id)} · ${title}`}
+                  {`${nameOf(project, id)}: ${title}`}
                 </option>
               ))}
             </select>

@@ -17,8 +17,7 @@ import { Config } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { useFollow } from "./useFollow";
 
-export const nothingNext =
-  "There's nothing to take next. Use New issue at the top to plan something.";
+export const nothingNext = "The backlog is empty. Use New issue at the top to plan something.";
 
 type Props = {
   /** The page, where the focus follows a row that was moved. */
@@ -80,10 +79,7 @@ function Changes({
       {work.alert}
       <Groomed project={project} latest={latest} work={work} />
       {(asked || !several) && (
-        <label
-          className="issue-files"
-          title="An agent can't start an issue here before it has said."
-        >
+        <label className="issue-files" title="Agents have to say it before they start.">
           <input
             type="checkbox"
             checked={asked}
@@ -229,7 +225,9 @@ function Group({
         </ol>
       )}
       {!rows.length && (
-        <p className="dim">{later.length ? "Nothing is ready to be taken next." : nothingNext}</p>
+        <p className="dim">
+          {later.length ? "The backlog is empty until you put something in it." : nothingNext}
+        </p>
       )}
       {ids.length > rows.length && (
         <button

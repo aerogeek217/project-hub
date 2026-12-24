@@ -112,13 +112,13 @@ test("an epic that serves one requirement is one card, met only by the owner's c
   expect(piece).toBeTruthy();
   // All of its issues are done, and that says nothing about what is met.
   expect(look(d).cards).toHaveLength(1);
-  expect(card(look(d), "Sound")).toMatchObject({ done: 1, met: "Requirement, 0 of 3 met" });
+  expect(card(look(d), "Sound")).toMatchObject({ done: 1, met: "0 of 3 criteria met" });
   d.check([tune], -90, [2]);
-  expect(card(look(d), "Sound").met).toBe("Requirement, 2 of 3 met");
+  expect(card(look(d), "Sound").met).toBe("2 of 3 criteria met");
   const bug = [...requirements(d.p).values()][0]?.work.at(-1);
   if (bug) d.move(bug, "Done", -80);
   d.check([tune], -70);
-  expect(card(look(d), "Sound").met).toBe("Requirement, 3 of 3 met");
+  expect(card(look(d), "Sound").met).toBe("3 of 3 criteria met");
 });
 
 test("a requirement with no criteria says so in words (B132)", () => {
@@ -140,7 +140,7 @@ test("several requirements of one epic share its card, and only accepted ones co
   expect(card(page, "Power").met).toBe("2 requirements, 0 met");
   // One that is put off leaves one, which is told with its criteria again.
   d.set(way.charge, "deferred");
-  expect(card(look(d), "Power").met).toBe("Requirement, 0 of 2 met");
+  expect(card(look(d), "Power").met).toBe("0 of 2 criteria met");
   // A dropped one stands nowhere, and one with no epic is listed below the columns.
   expect(page.without).toEqual([]);
   const quiet = d.need("Make no noise", met(["At night"]));
@@ -148,7 +148,7 @@ test("several requirements of one epic share its card, and only accepted ones co
   expect(look(d).without).toMatchObject([
     {
       title: "Make no noise",
-      met: "Requirement, 0 of 1 met",
+      met: "0 of 1 criterion met",
       key: view && requirementKey(d.p, view),
     },
   ]);
@@ -227,9 +227,9 @@ test("a card counts what waits for the owner in it and names who works on it (W2
   ];
   expect(card(look(d, { moves }), "Sound").agents).toEqual(["Builder", "Tester"]);
   expect(worksWords([])).toBeUndefined();
-  expect(worksWords(["Builder"])).toBe("Builder works on it");
-  expect(worksWords(["Builder", "Tester"])).toBe("Builder and Tester work on it");
-  expect(worksWords(["A", "B", "C"])).toBe("A and 2 more work on it");
+  expect(worksWords(["Builder"])).toBe("Builder is working on this");
+  expect(worksWords(["Builder", "Tester"])).toBe("Builder and Tester are working on this");
+  expect(worksWords(["A", "B", "C"])).toBe("A and 2 more are working on this");
 });
 
 test("the owner's ideas show, and those of agents are told in one line (W23, B129, B132)", async () => {
@@ -261,19 +261,19 @@ test("the owner's ideas show, and those of agents are told in one line (W23, B12
     ["Paint it red", "kept"],
   ]);
   expect(theirsWords(page.theirs)).toBe(
-    "Show 3 from agents: 1 a coordinator still sorts, 1 nobody has sorted and 1 a coordinator kept for later",
+    "Show 3 from agents: 1 your coordinator hasn't sorted yet, 1 nobody has sorted yet and 1 your coordinator kept for later",
   );
   // With no coordinator, nobody sorts it, and it is counted in the same line.
   const alone = look(d);
   expect(theirsWords(alone.theirs.filter(({ theirs }) => theirs !== "kept"))).toBe(
-    "Show 1 from agents that nobody has sorted",
+    "Show 1 from agents that nobody has sorted yet",
   );
   expect(theirsWords(page.theirs.filter(({ theirs }) => theirs === "sorting"))).toBe(
-    "Show 1 from agents that a coordinator still sorts",
+    "Show 1 from agents that your coordinator hasn't sorted yet",
   );
   expect(theirsWords([])).toBeUndefined();
   const words = page.theirs.map(ideaWords).map(({ from }) => from);
-  expect(words).toContain("from Builder, a coordinator kept it for later");
+  expect(words).toContain("from Builder, your coordinator kept it for later");
   expect(page.ideas.map(ideaWords)).toContainEqual({ at: "No project yet", from: "from you" });
   // Ideas with no project are left out with a choice of projects.
   expect(titles(look(d).ideas)).not.toContain("A weather station");
@@ -335,9 +335,9 @@ test("the choice of projects says what it leaves out and how much of that waits 
   const rest = (more: object) =>
     leftOutHere({ cards: [], ideas: [], loose: [], without: [], ...more } as unknown as Picture);
   expect(rest({ cards: [row(1), row(0)] })).toBe(
-    "2 more in other projects, and 1 of them waits for you",
+    "2 more in other projects, and 1 of them is waiting for you",
   );
-  expect(rest({ cards: [row(2)] })).toBe("1 more in another project, and it waits for you");
+  expect(rest({ cards: [row(2)] })).toBe("1 more in another project, and it's waiting for you");
   expect(rest({ cards: [row(0)], ideas: [{ title: "Plant shelf" }] })).toBe(
     "1 more in another project and 1 without a project",
   );
@@ -355,7 +355,7 @@ test("the choice of projects says what it leaves out and how much of that waits 
     ["Order the case", 1],
     ["Draw the panel", 0],
   ]);
-  expect(leftOutHere(page)).toBe("3 more in other projects, and 1 of them waits for you");
+  expect(leftOutHere(page)).toBe("3 more in other projects, and 1 of them is waiting for you");
 });
 
 test("an idea is counted by its own card and not on the epic it is in (B132)", () => {

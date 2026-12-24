@@ -14,6 +14,7 @@ import { type Bar, barsOn, byPriority, inactiveStatuses, plannedWork, rankBy } f
 import { listed } from "./requests";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
+import { planLines } from "./sessionBoard";
 import { takenIn } from "./tiers";
 import { waitsAbove } from "./trail";
 import { nameOf } from "./triagePage";
@@ -147,17 +148,17 @@ export function barWords(
           ? { text: "Waiting for your answer", wait: true }
           : { text: "On hold" };
       case "over":
-        return { text: "Out of time" };
+        return { text: "Ran out of time" };
       case "sessionPaused":
-        return { text: "Its work session is paused" };
+        return { text: "The work session is paused" };
       case "blocked":
         return { text: waitsForText(by) ?? "Waiting for something else" };
       case "reserved":
         return { text: `Changes the same files as ${names}` };
-      default:
-        return planWaits(p, item, items, standard) === "waiting"
-          ? { text: "Its plan is waiting for you", wait: true }
-          : { text: "Needs a plan first" };
+      default: {
+        const plan = planWaits(p, item, items, standard) ?? "needed";
+        return { text: planLines[plan], ...(plan === "waiting" ? { wait: true } : {}) };
+      }
     }
   };
   const bars = barsOn(p, item, { now, ...(standard ? { standard } : {}) }).map(say);

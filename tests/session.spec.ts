@@ -47,30 +47,32 @@ test("an open session shows its time, its workers and what waits, as the items d
   const panel = panelOf(page);
   const check = async () => {
     await expect(fact(page, "Time left")).toHaveText("1 h 15 min");
-    await expect(fact(page, "Started")).toHaveText("09:00");
-    await expect(fact(page, "Ends")).toHaveText("11:00 (America/New_York)");
+    await expect(fact(page, "Started")).toHaveText("9:00 AM");
+    await expect(fact(page, "Ends")).toHaveText("11:00 AM, New York time");
     // 42 and a half minutes twice, 30 for the claim that ran out, and 25 and 26 for the two delivered.
-    await expect(fact(page, "Worked by all together")).toHaveText("2 h 46 min");
-    await expect(fact(page, "Next report")).toHaveText("due since 09:22 PS-3");
-    await expect(fact(page, "Look at the plan")).toHaveText("10:02 PS-2");
+    await expect(fact(page, "Time worked, all together")).toHaveText("2 h 46 min");
+    await expect(fact(page, "Next report")).toHaveText("due since 9:22 AM PS-3");
+    await expect(fact(page, "Look at the plan again")).toHaveText("10:02 AM PS-2");
     await expect(fact(page, "Coordinator")).toHaveText("Lead");
     const heads = panel.getByRole("heading", { level: 3 });
     await expect(heads).toHaveText([
-      "Claim ran out · 1",
-      "Working · 2",
-      "Not started · 1",
-      "In review · 1",
+      "Stopped reporting (1)",
+      "Being worked on (2)",
+      "Not started (1)",
+      "In review (1)",
     ]);
-    const working = panel.getByRole("region", { name: "Working" });
-    await expect(working).toContainText("Builder · 17 min left of 1 h");
-    await expect(working).toContainText("Tester · 1 h 15 min left of 3 h, until the session ends");
-    await expect(panel.getByRole("region", { name: "Claim ran out" })).toContainText(
-      "The claim of Helper ran out 09:32, no word since 09:02",
+    const working = panel.getByRole("region", { name: "Being worked on" });
+    await expect(working).toContainText("Builder has 17 min left of 1 h");
+    await expect(working).toContainText(
+      "Tester has 1 h 15 min left of 3 h, because the session ends then",
+    );
+    await expect(panel.getByRole("region", { name: "Stopped reporting" })).toContainText(
+      "Helper hasn't reported since 9:02 AM",
     );
     await expect(panel.getByRole("region", { name: "Not started" })).toContainText(
-      "Free to start since 09:40",
+      "Ready to start since 9:40 AM",
     );
-    await expect(panel.getByRole("region", { name: "In review" })).toContainText("Waiting on you");
+    await expect(panel.getByRole("region", { name: "In review" })).toContainText("Waiting for you");
   };
   await check();
   await page.screenshot({ path: "test-results/session-open.png", fullPage: true });
@@ -87,7 +89,9 @@ test("an open session shows its time, its workers and what waits, as the items d
   expect(lines.length).toBeGreaterThan(1);
   await row.getByRole("button").click();
   await fold(page, "Sessions");
-  const detail = issue(page).getByRole("region", { name: "In the work session · Claim ran out" });
+  const detail = issue(page).getByRole("region", {
+    name: "In the work session: stopped reporting",
+  });
   for (const line of lines) await expect(detail).toContainText(line);
   await expect(detail).toContainText("Asked for: Check the parser");
 });
@@ -97,20 +101,20 @@ test("work isn't free to start before its plan is approved, on the panel and the
 }) => {
   await open(page, (await fixture()).running(), 44.5);
   const waits = panelOf(page).getByRole("region", { name: "Not started" });
-  await expect(waits).toContainText("Free to start since 09:40");
+  await expect(waits).toContainText("Ready to start since 9:40 AM");
   await settingsButton(page).click();
   const box = page.getByRole("dialog", { name: "Settings" });
   await box.getByRole("button", { name: "How much you check", exact: true }).click();
-  await box.getByRole("radio", { name: "Hands-on", exact: true }).check();
+  await box.getByRole("radio", { name: "You check everything Hands-on", exact: true }).check();
   await box.getByRole("button", { name: "Save settings", exact: true }).click();
   await expect(box).toHaveCount(0);
-  await expect(waits).toContainText("Needs a plan you've approved");
-  await expect(waits).not.toContainText("Free to start");
+  await expect(waits).toContainText("Needs a plan that you've approved");
+  await expect(waits).not.toContainText("Ready to start");
   await waits.getByRole("listitem").first().getByRole("button").click();
   await fold(page, "Sessions");
   await expect(
-    issue(page).getByRole("region", { name: "In the work session · Not started" }),
-  ).toContainText("Needs a plan you've approved");
+    issue(page).getByRole("region", { name: "In the work session: not started" }),
+  ).toContainText("Needs a plan that you've approved");
 });
 
 test("the countdown runs by itself, and the panel closes with the deadline (PH-5)", async ({
@@ -123,7 +127,7 @@ test("the countdown runs by itself, and the panel closes with the deadline (PH-5
   await expect(fact(page, "Time left")).toHaveText(/^9:[12]\d$/);
   await page.clock.runFor(10 * 60_000);
   const last = view(page).getByRole("region", { name: "Last work session" });
-  await expect(last).toContainText("Ended 2026-12-21 11:00");
+  await expect(last).toContainText("Ended December 21 at 11:00 AM.");
   await expect(last).toContainText("3 reports never came");
   // Time writes nothing.
   expect((await stored(page)).revision).toBe(revision);
@@ -135,12 +139,12 @@ test("a computer that slept shows the time as it is when it wakes (PH-6)", async
   // The lid is closed for half an hour, and then past the deadline.
   await page.clock.fastForward("30:00");
   await expect(fact(page, "Time left")).toHaveText("45 min");
-  await expect(panelOf(page).getByRole("region", { name: "Claim ran out" })).toContainText(
-    "The claim of Builder ran out",
+  await expect(panelOf(page).getByRole("region", { name: "Stopped reporting" })).toContainText(
+    "Builder hasn't reported since",
   );
   await page.clock.fastForward("02:00:00");
   await expect(view(page).getByRole("region", { name: "Last work session" })).toContainText(
-    "Ended 2026-12-21 11:00",
+    "Ended December 21 at 11:00 AM.",
   );
   await expect(panelOf(page)).toHaveCount(0);
 });
@@ -153,7 +157,7 @@ test("the owner starts, pauses, extends and finishes a session by keyboard (PH-5
   await start.focus();
   await page.keyboard.press("Enter");
   const form = view(page).getByRole("form", { name: "Start a work session" });
-  await form.getByLabel("Objectives, one on each line").fill("Tune the filter\n\nTest it");
+  await form.getByLabel("Goals, one on each line").fill("Tune the filter\n\nTest it");
   // There is no usual length: it has to be said.
   await form.getByRole("button", { name: "Start now" }).press("Enter");
   await expect(form.getByRole("alert")).toHaveText("Say how long, or until when.");
@@ -163,7 +167,7 @@ test("the owner starts, pauses, extends and finishes a session by keyboard (PH-5
   await page.screenshot({ path: "test-results/session-start.png", fullPage: true });
   await form.getByRole("button", { name: "Start now" }).press("Enter");
   const panel = panelOf(page);
-  await expect(panel.getByRole("list", { name: "Objectives" }).getByRole("listitem")).toHaveText([
+  await expect(panel.getByRole("list", { name: "Goals" }).getByRole("listitem")).toHaveText([
     "Tune the filter",
     "Test it",
   ]);
@@ -174,9 +178,9 @@ test("the owner starts, pauses, extends and finishes a session by keyboard (PH-5
   const resume = panel.getByRole("button", { name: "Resume the work session" });
   await expect(resume).toBeFocused();
   await expect(panel.locator(".session-said")).toHaveText(
-    "The work session is paused. Its time goes on.",
+    "The work session is paused, but the clock keeps running.",
   );
-  await expect(panel).toContainText("Paused. The time goes on.");
+  await expect(panel).toContainText("Paused, but the clock keeps running.");
   // An agent wrote meanwhile: the owner's click still counts.
   await page.evaluate(() => {
     const data = JSON.parse(localStorage.getItem("hub.demo.v2") as string);
@@ -206,7 +210,7 @@ test("the owner starts, pauses, extends and finishes a session by keyboard (PH-5
       .replace(" ", "T");
   const end = Date.parse(work.session.end);
   await more.getByLabel(/^Until \(/).fill(zoned(end - 20 * 60_000));
-  await expect(more.getByRole("status")).toContainText("To end sooner, finish the session.");
+  await expect(more.getByRole("status")).toContainText("To end it sooner, finish the session.");
   await more.getByRole("button", { name: "Extend" }).press("Enter");
   await expect(more.getByRole("alert")).toContainText("Choose a time later than");
   await more.getByLabel("How long").selectOption("Add time");
@@ -216,7 +220,7 @@ test("the owner starts, pauses, extends and finishes a session by keyboard (PH-5
   await page.screenshot({ path: "test-results/session-extend.png", fullPage: true });
   await more.getByRole("button", { name: "Extend" }).press("Enter");
   await expect(extend).toBeFocused();
-  await expect(fact(page, "Ends")).toContainText("first set to");
+  await expect(fact(page, "Ends")).toContainText(/It was \d+:\d\d [AP]M at first\./);
   await expect(fact(page, "Time left")).toHaveText(/^2 h 1\d min$/);
 
   const finish = panel.getByRole("button", { name: "Finish the work session" });
@@ -241,19 +245,19 @@ test("finishing names who still has work, on a narrow window (PH-5)", async ({ p
   const panel = panelOf(page);
   await panel.getByRole("button", { name: "Finish the work session" }).click();
   const form = panel.getByRole("form", { name: "Finish the work session" });
-  await expect(form).toContainText("It ends now, 1 h 15 min before 11:00.");
+  await expect(form).toContainText("The session ends now, 1 h 15 min before 11:00 AM.");
   await expect(form.getByRole("listitem")).toHaveCount(3);
-  await expect(form).toContainText("Report due since 09:22");
+  await expect(form).toContainText("A report has been due since 9:22 AM");
   await expect(form).toContainText("Hub can't stop an agent.");
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(wide).toBeLessThanOrEqual(0);
   await page.screenshot({ path: "test-results/session-narrow.png", fullPage: true });
   await form.getByRole("button", { name: "Finish now" }).click();
   const last = view(page).getByRole("region", { name: "Last work session" });
-  await expect(last).toContainText("Ended 2026-12-21 09:44");
-  await expect(last).toContainText("3 not confirmed");
-  await last.getByRole("button", { name: "Show closing handoff" }).click();
-  await expect(last).toContainText("You finished it before its deadline at 11:00.");
+  await expect(last).toContainText("Ended December 21 at 9:44 AM.");
+  await expect(last).toContainText("3 may still be running");
+  await last.getByRole("button", { name: "Show summary" }).click();
+  await expect(last).toContainText("You finished it before its end at 11:00 AM.");
 });
 
 test("a window that Hub no longer answers says so, and still counts down (PH-5)", async ({
@@ -284,14 +288,14 @@ test("a window that Hub no longer answers says so, and still counts down (PH-5)"
     { prefs: prefs.defaults(), p: (await fixture()).running() },
   );
   await open(page, (await fixture()).running(), 44.5);
-  await expect(fact(page, "Last read from Hub")).toHaveText("09:44");
+  await expect(fact(page, "Last update")).toHaveText("9:44 AM");
   await expect(panelOf(page).getByRole("alert")).toHaveCount(0);
   await page.evaluate(() => {
     (window as unknown as { gone: boolean }).gone = true;
   });
   await page.clock.runFor(6 * 60_000);
   await expect(panelOf(page).getByRole("alert")).toContainText(
-    "Hub is not answering this window since 09:44.",
+    "This window hasn't heard from Hub since 9:44 AM, so what you see may be old. The time left is right.",
   );
   await expect(fact(page, "Time left")).toHaveText(/^1 h (8|9) min$/);
 });
@@ -299,35 +303,39 @@ test("a window that Hub no longer answers says so, and still counts down (PH-5)"
 test("the last session's closing handoff opens on the project page (PH-9)", async ({ page }) => {
   await open(page, (await fixture()).ended(), 200);
   const panel = view(page).getByRole("region", { name: "Last work session" });
-  await expect(panel).toContainText("Ended 2026-12-21 11:00");
-  await expect(panel).toContainText("1 not confirmed · 1 delivered · 1 not started");
-  const button = panel.getByRole("button", { name: "Show closing handoff" });
+  await expect(panel).toContainText("Ended December 21 at 11:00 AM.");
+  await expect(panel).toContainText(
+    "1 may still be running, 1 finished but not checked yet, 1 not started. 1 report never came.",
+  );
+  const button = panel.getByRole("button", { name: "Show summary" });
   await expect(button).toHaveAttribute("aria-expanded", "false");
   // By keyboard, as anything else on the page.
   await button.focus();
   await page.keyboard.press("Enter");
-  const hide = panel.getByRole("button", { name: "Hide closing handoff" });
+  const hide = panel.getByRole("button", { name: "Hide summary" });
   await expect(hide).toBeFocused();
-  await expect(panel).toContainText("2026-12-21, 09:00 to 11:00 (America/New_York).");
+  await expect(panel).toContainText("December 21, 9:00 AM to 11:00 AM, New York time.");
   await expect(panel).toContainText("Ship the filter");
-  const silent = panel.getByRole("region", { name: "Not confirmed as stopped" });
+  const silent = panel.getByRole("region", { name: "Maybe still running" });
   await expect(silent).toContainText("Knob labels");
-  await expect(silent).toContainText("Last heard from Builder 09:02, a report was due 09:22");
+  await expect(silent).toContainText(
+    "Hub last heard from Builder at 9:02 AM, and a report that was due at 9:22 AM never came.",
+  );
   await expect(silent).toContainText("It may still be running.");
-  const delivered = panel.getByRole("region", { name: "Delivered, not checked yet" });
+  const delivered = panel.getByRole("region", { name: "Finished, not checked yet" });
   for (const text of [
     "abc1234",
     "Scope trace",
     "Windows build",
     "skipped tests",
-    "Waits for your check",
+    "Waiting for your check",
   ])
     await expect(delivered).toContainText(text);
-  await expect(panel.getByRole("region", { name: "Accepted" })).toHaveCount(0);
-  await expect(panel.getByRole("region", { name: "Where to go on" })).toContainText(
-    "Needs a new work session and a new assignment",
+  await expect(panel.getByRole("region", { name: "Done" })).toHaveCount(0);
+  await expect(panel.getByRole("region", { name: "What's left to do" })).toContainText(
+    "Needs a new work session, and has to be given out again",
   );
-  await expect(panel).toContainText("Hub doesn't record whether delivered work was merged");
+  await expect(panel).toContainText("Hub doesn't know whether finished work was merged");
   // It leads to the item.
   await delivered.getByRole("button", { name: /Filter sweep/ }).click();
   await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeVisible();
@@ -336,12 +344,12 @@ test("the last session's closing handoff opens on the project page (PH-9)", asyn
 test("work accepted later updates the handoff, on a narrow window (PH-9)", async ({ page }) => {
   await open(page, (await fixture()).updated(), 400, { width: 390, height: 844 });
   const panel = view(page).getByRole("region", { name: "Last work session" });
-  await panel.getByRole("button", { name: "Show closing handoff" }).click();
+  await panel.getByRole("button", { name: "Show summary" }).click();
   await expect(panel.getByRole("note")).toContainText(
-    "Updated since it ended: 1 later entry, the last 14:00 by Owner.",
+    "1 thing changed after the session ended, the last at 2:00 PM by you.",
   );
-  await expect(panel.getByRole("region", { name: "Accepted" })).toContainText(
-    "Accepted 14:00 by Owner",
+  await expect(panel.getByRole("region", { name: "Done" })).toContainText(
+    "You closed this at 2:00 PM",
   );
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   expect(wide).toBeLessThanOrEqual(0);
@@ -352,9 +360,9 @@ test("an item closes, and Back returns, to the closing handoff as it was (PH-9)"
 }) => {
   await open(page, (await fixture()).ended(), 200);
   const panel = view(page).getByRole("region", { name: "Last work session" });
-  await panel.getByRole("button", { name: "Show closing handoff" }).click();
+  await panel.getByRole("button", { name: "Show summary" }).click();
   const item = panel
-    .getByRole("region", { name: "Delivered, not checked yet" })
+    .getByRole("region", { name: "Finished, not checked yet" })
     .getByRole("button", { name: /Filter sweep/ });
   await item.click();
   await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeFocused();
@@ -372,7 +380,7 @@ test("a session that is being set up keeps what was typed, and a pause leaves th
   await open(page, (await fixture()).quiet(), 5);
   await view(page).getByRole("button", { name: "Start a work session" }).click();
   const form = view(page).getByRole("form", { name: "Start a work session" });
-  await form.getByLabel(/Objectives/).fill("Ship\tthe filter");
+  await form.getByLabel(/Goals/).fill("Ship\tthe filter");
   await form.getByLabel("Hours").fill("2");
   await openProject(page, "Pocket Synth");
   await view(page).getByRole("button", { name: "Start a work session" }).click();
@@ -380,12 +388,12 @@ test("a session that is being set up keeps what was typed, and a pause leaves th
   // A tab in a pasted line is a space.
   await form.getByRole("button", { name: "Start now" }).click();
   const panel = panelOf(page);
-  await expect(panel.getByRole("list", { name: "Objectives" })).toHaveText("Ship the filter");
+  await expect(panel.getByRole("list", { name: "Goals" })).toHaveText("Ship the filter");
   await panel.getByRole("button", { name: "Extend the work session" }).click();
   const more = panel.getByRole("form", { name: "Extend the work session" });
   await more.getByLabel("Minutes").fill("20");
   await panel.getByRole("button", { name: "Pause the work session" }).click();
-  await expect(panel).toContainText("Paused. The time goes on.");
+  await expect(panel).toContainText("Paused, but the clock keeps running.");
   await expect(more.getByLabel("Minutes")).toHaveValue("20");
 });
 
@@ -419,12 +427,12 @@ test("an item's detail follows its session while agents write (PH-5)", async ({ 
     .click();
   await fold(page, "Sessions");
   const about = issue(page).getByRole("region", { name: /In the work session/ });
-  await expect(about).toContainText("Last report 09:25");
+  await expect(about).toContainText("Last report at 9:25 AM");
   await page.evaluate(() => {
     (window as unknown as { changes: number }).changes = 1;
   });
   // The claim the page knew has run out by then.
   await page.clock.runFor(12 * 60_000);
-  await expect(about).toContainText("Last report 09:54");
-  await expect(about).not.toContainText("ran out");
+  await expect(about).toContainText("Last report at 9:54 AM");
+  await expect(about).not.toContainText("hasn't reported");
 });

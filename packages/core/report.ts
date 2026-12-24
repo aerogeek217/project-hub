@@ -144,7 +144,7 @@ export function alongWords(text: ReportText) {
   const category = text.category?.trim();
   const words = [
     asks(text) && "The opening question goes into its description.",
-    category && category !== plainCategory && `The category ${quoted(category)} doesn't go along.`,
+    category && category !== plainCategory && `The category ${quoted(category)} isn't kept.`,
   ].filter(Boolean);
   return words.length ? words.join(" ") : undefined;
 }
@@ -190,13 +190,13 @@ export function goesTo(
 ) {
   if (!p) return "It's kept under Ideas. You can put it in a project later, or make it one.";
   if (kind === "idea") return "It's kept under Ideas. No agent works on it until you accept it.";
-  if (first) return "It's accepted at once and stands first in the backlog.";
+  if (first) return "It goes to the top of the backlog right away.";
   const { items } = workspace(p);
   const who = (one: There) => decides(p, asked, items, standard, one);
   // Until Hub has said who is there, only what holds either way is said.
   if (there === undefined && who(someone) !== who([])) return "It goes to the Inbox.";
   return who(there ?? []) === "coordinator"
-    ? "It waits for an agent that finds the work it belongs to."
+    ? "Your coordinator decides where it goes."
     : "You decide where it goes.";
 }
 
@@ -234,7 +234,7 @@ function stays(p: Project, id: string): string | undefined {
   const because = (why: string) => `${name} stays, because ${why}.`;
   if (item.into) return because("it's a requirement now");
   if (item.suggestion === "dismissed") return undefined;
-  if (item.stage === "Done") return because("it's done by now");
+  if (item.stage === "Done") return because("it's done already");
   if (begun(p, id)) return because("work on it has started");
   // Nobody but the owner parks or drops it, and then Undo is only the last word.
   const answer = trailOf(p, id)?.answer;
@@ -289,7 +289,7 @@ export async function undoFree(
     return { text: `Dropped ${name}. You can put it back under Ideas.` };
   if (ended)
     return {
-      text: `${name} stays, because it ${ended.how === "moved" ? "is in a project" : "became a project"} by now.`,
+      text: `${name} stays, because it ${ended.how === "moved" ? "is in a project" : "became a project"} already.`,
     };
   if (!sent || sent.ok || sent.unsure)
     return { text: `Hub couldn't confirm that ${name} was dropped. Try again.`, again: true };

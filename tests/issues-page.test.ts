@@ -549,7 +549,7 @@ test("a move never takes work from an agent that has it (B133)", async () => {
   const moved = await moveIssue(writes(d), d.p, filter, stage("To do"), prefs, { from: "Doing" });
   expect(moved).toMatchObject({
     ok: false,
-    text: "Builder is working on this. Open it to take it back or hand it to someone else.",
+    text: "Nothing was saved, because Builder is working on SY-1 right now. Wait until Builder is done, or open SY-1 and take it from Builder first.",
   });
   expect(d.item(filter)).toMatchObject({ stage: "Doing", worker: { name: "Builder" } });
 });
@@ -872,9 +872,9 @@ test("the backlog says in a few words why something can't be taken yet (W17, B13
   const mine = d.issue("Fourth", { assignee: { kind: "Human", name: "Owner" } });
   expect(says(mine)?.text).toBe("For you");
   d.handsOn();
-  expect(says(first)?.text).toBe("Needs a plan first");
+  expect(says(first)?.text).toBe("Needs a plan that you've approved");
   d.plan(first, "Solder it?", "It holds better.");
-  expect(says(first)).toEqual({ text: "Its plan is waiting for you", wait: true });
+  expect(says(first)).toEqual({ text: "Its plan is waiting for your answer", wait: true });
 });
 
 test("a move in the backlog writes the order Hub keeps, and nothing else moves (B133)", async () => {

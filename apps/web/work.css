@@ -78,6 +78,10 @@ header .soft{display:flex;align-items:center;gap:6px}
 .definition input[type=color]{padding:2px;flex:none;width:36px;height:36px}
 .studio .definition-add{align-items:end;padding:20px 0;border:none}
 .definition-add button{display:flex;align-items:center;gap:4px}
+/* A label or a button takes the room it needs, before a name's field does. */
+.settings .reading :is(label,button){overflow-wrap:normal}
+.settings :is(.reading>.row>label,.definition button,.definition-add button,.definition svg,.definition-add svg){flex:none}
+.settings .definition input:not([type=color],[type=checkbox]){min-width:0}
 .settings .plan-index button{font-weight:570;padding:14px}
 .settings .plan-index button[aria-pressed=true]{background:#e5f2ec;color:#155747}
 /* Over the dialog's padding below it as well, or what scrolls by would show there. */

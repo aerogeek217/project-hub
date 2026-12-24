@@ -290,7 +290,7 @@ async function two() {
   return { request, stages: [project, one.p] };
 }
 /** Opens the first check the Inbox lists. */
-const openCheck = (page: Page) => openRow(page, /^Review/);
+const openCheck = (page: Page) => openRow(page, /^Check/);
 const box = async (one: Locator) => {
   const found = await one.boundingBox();
   if (!found) throw Error("Not on the page");
@@ -475,7 +475,7 @@ test("one picture on its own has the room, and a tall one shows its top (B61)", 
   );
   await openCheck(page);
   await expect(small(page, "Open “SY-1-whole-page.png”, 1200 by 6000 pixels")).toBeVisible();
-  await expect(frames(page)).toContainText("Top part");
+  await expect(frames(page)).toContainText("top part only");
   await shot(page, "tall");
 });
 
@@ -658,7 +658,7 @@ test("Keep says what it means, keeps the picture shown, and then says Kept (B61)
   await expect(keep).toBeVisible();
   await expect(large(page).getByRole("status").first()).toHaveText("");
   await page.keyboard.press("Escape");
-  await expect(frames(page).nth(1)).toContainText("After · Kept");
+  await expect(frames(page).nth(1)).toContainText("After, Kept");
   await expect(frames(page).nth(0)).not.toContainText("Kept");
   // Nothing was read again to say so.
   expect(await reads(page)).toEqual([0, 1, 1, 0]);
@@ -785,7 +785,7 @@ test("a picture that changed since the pane showed it is shown again there, and 
   expect(await reads(page)).toEqual([0, 1, 1, 0]);
   await set(page, 1, { ...later, kept: "yes" });
   await page.clock.runFor(500);
-  await expect(frames(page).nth(1)).toContainText("After · Kept");
+  await expect(frames(page).nth(1)).toContainText("After, Kept");
   expect(await reads(page)).toEqual([0, 1, 1, 0, 1]);
   await expect(frames(page).nth(1)).toContainText("Changed after it was sent.");
   await page.keyboard.press("Escape");
@@ -800,7 +800,7 @@ test("a picture that changed since the pane showed it is shown again there, and 
   await openCheck(page);
   await page.clock.runFor(500);
   await expect(frames(page).nth(1)).toContainText("Hub's kept copy is damaged.");
-  await expect(frames(page).nth(1)).not.toContainText("After · Kept");
+  await expect(frames(page).nth(1)).not.toContainText("After, Kept");
 });
 
 test("a Keep that fails once the dialog has closed says so under the picture, or in the bar when that has gone too (B61)", async ({
@@ -836,13 +836,13 @@ test("a Keep that fails once the dialog has closed says so under the picture, or
   await expect(details(page)).toHaveCount(0);
   await release(page);
   await expect(bar(page).getByRole("alert")).toContainText(
-    "SY-1 · After, “Settings page” Nothing was kept: Hub's space for kept pictures is full.",
+    "SY-1, After, “Settings page” Nothing was kept: Hub's space for kept pictures is full.",
   );
   expect(new Set((await kept(page)).map((one) => one.id)).size).toBe(1);
   await shot(page, "keep-failed-elsewhere");
   // It leads to the item, whose panel still has the picture.
   await press(bar(page), "Open");
-  await fold(page, "Requests and checks");
+  await fold(page, "Questions and checks");
   await expect(issue(page)).toContainText("Pictures (2)");
   await press(bar(page), "Close this message");
   await expect(bar(page)).toHaveCount(0);
@@ -860,7 +860,7 @@ test("with a picture open the owner can still undo an answer (B61)", async ({ pa
   await expect(title(page)).toHaveText("Search page");
   await small(page, openBefore).click();
   const line = large(page).locator(".answer");
-  await expect(line).toContainText("SY-1 approved. Saving in 5 seconds.");
+  await expect(line).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
   await expect(large(page).getByRole("heading")).toBeFocused();
   await expect(shown(page, before)).toBeVisible();
   await shot(page, "answer-waiting", false);
@@ -889,7 +889,7 @@ test("a picture stays open as the answer before it is saved (B61)", async ({ pag
   await expect(shown(page, before)).toBeVisible();
   await page.clock.runFor(5000);
   const line = large(page).locator(".answer");
-  await expect(line).toHaveText("SY-1 approved and closed.");
+  await expect(line).toHaveText("SY-1 is approved and closed.");
   expect(await worked(page)).toHaveLength(1);
   await expect(shown(page, before)).toBeVisible();
   await page.keyboard.press("ArrowRight");
@@ -897,7 +897,7 @@ test("a picture stays open as the answer before it is saved (B61)", async ({ pag
   // The bar behind lets its line go after a while. Here it stays, so the picture doesn't move.
   const place = await box(shown(page, after));
   await page.clock.runFor(20_000);
-  await expect(line).toHaveText("SY-1 approved and closed.");
+  await expect(line).toHaveText("SY-1 is approved and closed.");
   expect(await box(shown(page, after))).toEqual(place);
   await shot(page, "answer-saved", false);
   await press(large(page), "Close");
@@ -1045,7 +1045,7 @@ const states: [name: string, sent: Sent, words: string][] = [
   ["too-large", { problem: "too-large" }, "This picture is now too big to show."],
   ["broken", { broken: true }, "This picture is damaged and can't be shown."],
   ["changed", { text: "Another page", changed: true }, "Changed after it was sent."],
-  ["kept", { ...twoPages[1], kept: "yes" }, "After · Kept"],
+  ["kept", { ...twoPages[1], kept: "yes" }, "After, Kept"],
   [
     "kept-copy-damaged",
     { ...twoPages[1], kept: "damaged" },
@@ -1075,7 +1075,7 @@ for (const [name, sent, words] of states)
     }
     await page.keyboard.press("Escape");
     await press(details(page), "Approve");
-    await expect(bar(page)).toContainText("SY-1 approved. Saving in 5 seconds.");
+    await expect(bar(page)).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
   });
 
 test("a slow disk is said to be slow, and one that couldn't be read can be tried again (B61)", async ({
@@ -1314,7 +1314,7 @@ test("an agent's review shows them too, and an item's panel reads them once unfo
   await projectIssues(page);
   await issueRow(page, "Settings page").click();
   const panel = issue(page);
-  await fold(page, "Requests and checks");
+  await fold(page, "Questions and checks");
   const shut = panel.getByText("Pictures (2)");
   await expect(shut).toBeVisible();
   await page.clock.runFor(2000);
