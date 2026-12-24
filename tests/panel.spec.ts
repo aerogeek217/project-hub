@@ -10,6 +10,7 @@ import {
   fold,
   goTo,
   issue,
+  issueRow,
   moreButton,
   moreFields,
   newTask,
@@ -754,4 +755,23 @@ test("the folds of an issue stand close together, and an empty one is left out (
     expect(top - (tops[i] ?? 0)).toBeLessThanOrEqual(36);
   }
   await expect(issue(page).locator("details[open]")).toHaveCount(0);
+});
+
+test("work the owner takes from an agent is theirs to start, and nobody says the agent is on it (B151)", async ({
+  page,
+}) => {
+  const hub = await openHub(page);
+  const id = hub.issue("Draw the needle", hub.id, { assignee: { kind: "Agent", name: "Builder" } });
+  const { revision: expectedRevision } = hub.store.get(hub.id) ?? {};
+  hub.agent("Builder", "claim", { id, expectedRevision });
+  await goTo(page, "Issues");
+  await issueRow(page, "Draw the needle").click();
+  await fold(page, "Who's working on this");
+  await expect(issue(page)).toContainText("Builder is working on this");
+  await button(issue(page), "Take it from Builder").click();
+  await expect(issue(page)).toContainText("For you, for 30 minutes");
+  await button(issue(page), "Start working on this").click();
+  await expect(issue(page)).toContainText("You're working on this until");
+  await expect(button(issue(page), "Stop working on this")).toBeVisible();
+  hub.close();
 });

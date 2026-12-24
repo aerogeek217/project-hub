@@ -279,6 +279,8 @@ All of these are checked on every claim, also for work already in Doing. Replies
 
 **Your own steps** go under the issue you hold, or one of its subtasks, with `task`. Never use `issue` for one. You need a live claim there, and nobody else may have one: `expired`, `claimed`, `held`, or `invalid` for an epic, a milestone, a Done item or something in triage. The owner sees tasks as a count.
 
+**The owner can take work back** while you hold it, or give it to somebody else. Your claim ends with those on your steps under it, and the work leaves your `queue`. Your next write there says `expired`, with the reason in `why`. Leave it unless they ask you to go on.
+
 **Note what a new session needs** in the claim: session, branch and worktree.
 
 ## Delivering work
@@ -575,7 +577,7 @@ Each has `id`, `key`, `title`, `stage`, `at` and `to`, and the first two `last`,
 |---|---|
 | `accepted`, `closed` | The owner closed it, or an agent did without their check |
 | `delivered`, `returned` | It waits to be checked, or was sent back |
-| `released`, `handedOff`, `stopped` | The worker let go of it, or an edit took it away |
+| `released`, `handedOff`, `stopped` | The worker let go of it, or the owner or an edit took it away |
 | `unconfirmed` | Nobody said that work stopped. The worker may still be running |
 | `notStarted` | Nobody claimed it |
 

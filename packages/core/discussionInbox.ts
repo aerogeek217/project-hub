@@ -64,7 +64,8 @@ export const readerKey = (r: Named) =>
   r.kind === "Owner" ? "owner" : `agent${r.project ? `:${r.project}` : ""}/${fold(r.name ?? "")}`;
 /** The name in an agent's key, whatever its project. */
 const nameIn = (key: string) => key.slice(key.indexOf("/") + 1);
-const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A text for a pattern that takes it as it is. */
+export const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A block of code, code in a line, and a quoted line. */
 const shownOnly = [
   /^[ \t]*(`{3,}|~{3,})[^`\n]*\n[\s\S]*?(?:^[ \t]*\1.*$|$(?![\s\S]))/gm,

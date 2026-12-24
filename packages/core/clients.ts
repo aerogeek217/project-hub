@@ -79,6 +79,7 @@ import {
 } from "./triageTools";
 import {
   blockedBy,
+  claimGone,
   claimInHand,
   claimsAbove,
   gateOf,
@@ -417,12 +418,15 @@ function written(p: Project, id: string) {
  * lost, so every way to claim asks this after the write (PH-6).
  */
 export function claimLost(p: Project, id: string, client: string) {
-  const lease = workspace(p).items.get(id)?.lease;
+  const { items } = workspace(p);
+  const item = items.get(id);
+  const lease = item?.lease;
   const live = !!lease && Date.parse(lease.until) > Date.now();
   if (live && lease.client === client) return null;
+  const took = item && !live ? claimGone(p, item, items, client).why : undefined;
   return {
     reason: live ? ("claimed" as const) : ("expired" as const),
-    why: refusalWords.pastClaim,
+    why: took ?? refusalWords.pastClaim,
   };
 }
 /**
@@ -1223,7 +1227,7 @@ export function dispatch(
         // it, and nobody else holds: once the owner takes the issue, no more go under it.
         const now = new Date();
         const claims = claimsAbove(above, items, now);
-        if (!claims.length) throw new WorkError("expired");
+        if (!claims.length) throw claimGone(current, above, items, client);
         if (claims.some((c) => c.client !== client)) throw new WorkError("claimed");
         // Under held work, the claim in hand adds tasks only at or below the held item (B70).
         const chain = [above, ...workAbove(above, items)];

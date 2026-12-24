@@ -189,6 +189,8 @@ export function stints(p: Project, id: string, now: Date): Stint[] {
         by.last = last;
       continue;
     }
+    // The owner ended a claim that wasn't theirs, which is no report by whoever had it (B151).
+    const took = entry.actor === "Owner" && open?.worker?.kind === "Agent" && !item.lease;
     if (type === "claim" && item.lease) {
       const until = Date.parse(item.lease.until);
       open = { worker: item.worker, session, from: at, last, ended: null, until };
@@ -205,7 +207,7 @@ export function stints(p: Project, id: string, now: Date): Stint[] {
       open = late;
     }
     if (!open) continue;
-    if (reports.has(type)) open.last = last;
+    if (reports.has(type) && !took) open.last = last;
     open.delivered = item.stage === "Review";
     if (item.lease) {
       open.until = Date.parse(item.lease.until);
@@ -213,7 +215,9 @@ export function stints(p: Project, id: string, now: Date): Stint[] {
     }
     const how =
       type === "release" && !open.delivered
-        ? "released"
+        ? took
+          ? "ended"
+          : "released"
         : type === "handoff"
           ? "handedOff"
           : type === "review" || type === "release"

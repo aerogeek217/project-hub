@@ -541,7 +541,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   await projectIssues(page);
   await issueRow(page, "Assemble kit").click();
   await fold(page, "Details");
-  await expect(issue(page)).toContainText("Worked on byBuilder");
+  await expect(issue(page)).toContainText("Worked on byNobody");
   await expect(d.getByLabel("When")).toHaveValue("Later");
   await openProject(page, "Pocket Synth");
   await projectLink(page, "Docs");

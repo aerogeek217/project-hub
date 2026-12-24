@@ -1,5 +1,14 @@
 import { ChevronRight, Ellipsis, Reply } from "lucide-react";
-import { Fragment, memo, type ReactNode, useContext, useId, useState } from "react";
+import {
+  Fragment,
+  memo,
+  type ReactNode,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Project } from "../../packages/contracts";
 import type { Voice } from "../../packages/contracts/discussions";
 import { moment, timeOf } from "../../packages/core/dates";
@@ -150,7 +159,7 @@ function Text({
     from = link.at + link.text.length;
   }
   return (
-    <p className="talk-text">
+    <p className="talk-text" dir="auto">
       {before}
       {parts}
       <Numbers text={text.slice(from)} {...numbers} />
@@ -263,6 +272,11 @@ const MessageRow = memo(function MessageRow({
   const own = by.kind === "Owner";
   const id = useId();
   const { open, setOpen, box, toggle, pick } = usePopup();
+  const menu = useRef<HTMLDivElement>(null);
+  // On a low window it can open past the edge.
+  useLayoutEffect(() => {
+    if (open) menu.current?.scrollIntoView({ block: "nearest" });
+  }, [open]);
   const [at, place] = useState({ above: false, shift: 0, known: false });
   const name = nameIn(by);
   const got = open && acts.reach(m);
@@ -359,6 +373,7 @@ const MessageRow = memo(function MessageRow({
                 <Ellipsis size={16} aria-hidden="true" />
               </button>
               <div
+                ref={menu}
                 id={id}
                 className="popup"
                 hidden={!open}

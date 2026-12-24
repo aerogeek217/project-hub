@@ -15,7 +15,7 @@ import { author } from "../../packages/core";
 import { entrySaid, ofItem, whoDid } from "../../packages/core/activity";
 import { workerName } from "../../packages/core/agentsPage";
 import { approveWords } from "../../packages/core/answerNames";
-import { ranOut } from "../../packages/core/assignments";
+import { ownEntries, ranOut } from "../../packages/core/assignments";
 import { fieldsOf } from "../../packages/core/control";
 import { moment, timeOf } from "../../packages/core/dates";
 import { awaitingDecision } from "../../packages/core/focus";
@@ -704,7 +704,11 @@ function WhoWorks({ project, item, now, send }: Props) {
   const live = claimed(item, now);
   const [words, worker] = worksOn(item.worker);
   const yours = isYou(item.worker);
-  const starts = item.worker ?? owner;
+  // An agent takes work up itself. A name the owner wrote there is for somebody Hub doesn't reach.
+  const itself = ownEntries(project, id)
+    .filter(({ work }) => work.type === "claim")
+    .at(-1);
+  const starts = (itself?.actor === "Agent" ? null : item.worker) ?? owner;
   const free =
     item.stage !== "Done" &&
     !item.hold &&

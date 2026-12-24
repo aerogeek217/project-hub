@@ -550,6 +550,44 @@ test("a question to the owner and one to agents never look alike (B148)", () => 
   expect(toAgents(d).has(plain)).toBe(false);
 });
 
+test("a message is for whom it calls, and not for whom it only speaks of (B148)", () => {
+  const { discussion } = hub.agent("App", "discuss", { action: start });
+  says("Nav", discussion, "CAN");
+  says("Claude Code", discussion, "Hi");
+  own(discussion, { type: "reply", to: null, body: "I'll decide tomorrow" });
+  const cases: [string, "you" | "", string[] | undefined][] = [
+    ["@Owner forty euros, as @Nav measured. Do you want it?", "you", undefined],
+    ["@Owner should I go with what @Nav said?", "you", undefined],
+    ["Owner, is it OK?", "you", undefined],
+    ["Is it OK for you, Owner?", "you", undefined],
+    ["@Owner: which color?\n@Nav: which screws?", "you", ["Nav"]],
+    ["Nav, can you check pin 4?", "", ["Nav"]],
+    ["It's done. @Nav, please check it.", "", ["Nav"]],
+    ["Can @Nav or @Claude Code check it?", "", ["Nav", "Claude Code"]],
+    ["@Nav @Claude Code which of you has the plug?", "", ["Nav", "Claude Code"]],
+    ["Thanks, @Nav!", "", ["Nav"]],
+    ["Done as @Nav said.", "", undefined],
+    ["@Nav's measurement was right.", "", undefined],
+    ["Nav, App and I are done.", "", undefined],
+    ["@Buyer: order it.", "", ["Buyer"]],
+    ["@media rules overlap", "", undefined],
+    ["@deprecated in v4, so I left it out.", "", undefined],
+    ["@everyone who has the plug?", "", []],
+    ["I measured it. Is it CAN or serial? Tell me by noon.", "", []],
+    ["誰が持っていますか？", "", []],
+    ["The wire was cut. Why? It was too long.", "", undefined],
+    ["I set it to a ? b : c for now.", "", undefined],
+  ];
+  // The first of them would be an answer to what the owner wrote.
+  says("App", discussion, "Fine");
+  const ids = cases.map(([text]) => says("App", discussion, text));
+  const { d } = by("Which bus?");
+  const [yours, others] = [toOwner(d), toAgents(d)];
+  expect(ids.map((id, i) => [cases[i]?.[0], yours.has(id) ? "you" : "", others.get(id)])).toEqual(
+    cases,
+  );
+});
+
 test("between agents only the question itself says whom it is for, until the owner has a part (B148)", () => {
   const to = { kind: "Agent", name: "Nav" };
   const { discussion } = hub.agent("App", "discuss", { action: { ...start, to } });

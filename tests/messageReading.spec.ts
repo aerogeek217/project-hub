@@ -518,3 +518,78 @@ test("the keyboard reaches the answer, and a long one leaves room for the rest (
   await expect(answer(page)).toBeVisible();
   hub.close();
 });
+
+/** A topic of the owner's in which they and Nav take turns. */
+function turns(hub: Hub, n: number) {
+  const { discussion } = hub.agent("Nav", "discuss", start("Which bus?", "CAN or ARINC?", toOwner));
+  for (let i = 0; i < n; i++) {
+    hub.agent("Nav", "discuss", says(discussion, `Answer ${i}. I measured it twice.`));
+    hub.discuss({
+      type: "write",
+      command: {
+        ...{ requestId: crypto.randomUUID(), projectId: hub.id, discussion },
+        action: { type: "reply", to: null, body: `And pin ${i}?` },
+      },
+    });
+  }
+  return discussion;
+}
+
+test("at the end of a topic an answer comes into sight, and the owner's place stays otherwise (B148)", async ({
+  page,
+}) => {
+  const hub = await openHub(page);
+  const discussion = turns(hub, 12);
+  await openTopic(page, /Which bus/);
+  await through(page);
+  await expect(said(page, 25)).toBeInViewport({ ratio: 1 });
+  hub.agent("Nav", "discuss", says(discussion, "It's a DB9.\nIt has nine pins."));
+  await expect(said(page, 26)).toBeInViewport({ ratio: 1, ...soon });
+  await expect(topicRow(page, /Which bus/)).not.toContainText("new for you", soon);
+  // What they answer stays in sight above eight lines of an answer.
+  await replyText(page).click();
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.type(`Line ${i}`);
+    await page.keyboard.press("Enter");
+  }
+  await expect(said(page, 26)).toBeInViewport({ ratio: 1 });
+  // One that is longer than the screen shows from its first line.
+  await replyText(page).fill("");
+  hub.agent("Nav", "discuss", says(discussion, long(1)));
+  await expect(said(page, 27)).toBeInViewport(soon);
+  const room = (await flow(page).boundingBox())?.y ?? 0;
+  expect(await y(page, 27)).toBeGreaterThanOrEqual(room);
+  // Further up nothing moves.
+  await flow(page).evaluate((el) => el.scrollTo(0, 200));
+  const place = await y(page, 10);
+  hub.agent("Nav", "discuss", says(discussion, "And one more"));
+  await expect(hint(page, "below")).toBeVisible(soon);
+  expect(await y(page, 10)).toBe(place);
+  hub.close();
+});
+
+test("the menu of a message is in sight in a low window, and a long answer leaves room to read (B148)", async ({
+  page,
+}) => {
+  const hub = await openHub(page, { size: { width: 1280, height: 500 } });
+  const discussion = turns(hub, 6);
+  await openTopic(page, /Which bus/);
+  for (const n of [4, 9, 13]) {
+    await said(page, n).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await said(page, n).hover();
+    await said(page, n).getByRole("button", { name: "More for this message" }).click();
+    const copy = said(page, n).getByRole("button", { name: "Copy a link to this message" });
+    await expect(copy).toBeInViewport({ ratio: 1 });
+    const [box, at] = [await flow(page).boundingBox(), await copy.boundingBox()];
+    if (!box || !at) throw Error("nothing there");
+    expect(at.y).toBeGreaterThanOrEqual(box.y);
+    expect(at.y + at.height).toBeLessThanOrEqual(box.y + box.height);
+    await page.keyboard.press("Escape");
+  }
+  const closes = { type: "resolve", text: long(1), rationale: long(2), seen: 13 };
+  const command = { requestId: crypto.randomUUID(), projectId: hub.id, discussion, action: closes };
+  expect(hub.discuss({ type: "write", command }).ok).toBe(true);
+  await expect(answer(page)).toBeVisible(soon);
+  expect((await flow(page).boundingBox())?.height).toBeGreaterThan(70);
+  hub.close();
+});

@@ -27,7 +27,7 @@ export const outcomes = [
   "returned",
   "released",
   "handedOff",
-  /** Taken out of the worker's hands by an edit. */
+  /** Taken out of the worker's hands, by the owner or an edit. */
   "stopped",
   /** Nobody said that work stopped: its claim is live, or ran out. */
   "unconfirmed",

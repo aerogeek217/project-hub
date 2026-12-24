@@ -85,7 +85,7 @@ import {
 } from "./TopicSaid";
 import { useSame } from "./useCrew";
 import { usePopup } from "./usePopup";
-import { showEntry, useSight } from "./useSight";
+import { showEntry, useSight, useStaysAtEnd } from "./useSight";
 import type { TopicNote, Topics } from "./useTopics";
 
 /*
@@ -278,6 +278,9 @@ export function TopicPane({
     wrote.current = undefined;
     showEntry(scroll.current, at.below);
   }, [topic]);
+  // Who is at the end stays there when something comes in or the reply takes more room. Nobody else
+  // is moved (B148).
+  useStaysAtEnd(scroll, topic, () => newIn(topic, seen).map(placeOf), unfolded);
 
   const [opened, setOpened] = useKept<{ panel: Panel; at: number; read: HasRead } | undefined>(
     `${d.id}:panel`,

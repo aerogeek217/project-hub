@@ -192,4 +192,6 @@
 .ip .talk-foot.ip-foot{padding:4px 12px 10px}
 .talk-form{max-height:58dvh}
 }
+/* On a low window the messages need the room more than the answer over them, which scrolls. */
+@media(max-height:639px){.ip .talk-stands{max-height:18dvh}}
 @media(max-height:479px){.talk-form,.ip .talk-stands{max-height:none;overflow:visible}}

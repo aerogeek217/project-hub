@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toOwner } from "../../packages/core/toOwner";
 import { newIn, type Written } from "../../packages/core/topics";
 
@@ -110,7 +110,8 @@ export function useSight(
         if (last && wasSeen(end, last, last.getBoundingClientRect()))
           for (const id of shown)
             if (passed.current.has(id) || !yours?.has(id)) sight.current.add(id);
-      }
+        // What comes later has to be in sight for as long again.
+      } else since.delete(end);
       setOut((had) => (same(had.above, above) && same(had.below, below) ? had : { above, below }));
       // Nothing tells when something comes to lie over the page or goes, so it is looked at again.
       if (waits) timer = setTimeout(look, lookMs);
@@ -154,18 +155,85 @@ export function useSight(
   useEffect(() => again.current?.(), [topic, seen, stands]);
   return out;
 }
-/** Shows an entry at the top of the box, or the end of all of them. */
-export function showEntry(scroll: HTMLElement | null, id: string | undefined, room = 14) {
-  if (!scroll) return undefined;
-  const at = id ? placeIn(scroll, id) : undefined;
-  // With the lines over it that say which day it was and that it's new.
+/** Where an entry begins, with the lines over it that say which day it was and that it's new. */
+function lineOver(at: HTMLElement | null | undefined) {
   let from = at;
   for (let line = at?.previousElementSibling; line?.matches(".talk-day,.talk-fresh"); ) {
     if (line instanceof HTMLElement) from = line;
     line = line.previousElementSibling;
   }
+  return from;
+}
+/** Shows an entry at the top of the box, or the end of all of them. */
+export function showEntry(scroll: HTMLElement | null, id: string | undefined, room = 14) {
+  if (!scroll) return undefined;
+  const at = id ? placeIn(scroll, id) : undefined;
+  const from = lineOver(at);
   scroll.scrollTop = from ? from.offsetTop - room : scroll.scrollHeight;
   // On a low window the page scrolls instead.
   if (at && scroll.scrollHeight <= scroll.clientHeight + 1) at.scrollIntoView({ block: "nearest" });
   return at;
+}
+
+/** So far from the end is still at it. */
+const atEnd = 24;
+/**
+ * Keeps the end of the topic in sight for who is there, when there is more of it or less room for it.
+ * What is new keeps its first line on the screen, so whoever was away starts reading there. With a
+ * menu open or text marked in there nothing moves. `unread` says which entries are new,
+ * and `unfolded` changes when the owner opens or closes something in there.
+ */
+export function useStaysAtEnd(
+  scroll: RefObject<HTMLElement | null>,
+  topic: Written,
+  unread: () => readonly string[],
+  unfolded: unknown,
+) {
+  const isAtEnd = useRef(false);
+  const room = useRef(0);
+  const latest = useRef(unread);
+  latest.current = unread;
+  const stay = useCallback(() => {
+    const box = scroll.current;
+    if (!box || !isAtEnd.current) return;
+    const marked = getSelection();
+    if (box.querySelector(".popup:not([hidden])")) return;
+    if (marked && !marked.isCollapsed && box.contains(marked.anchorNode)) return;
+    const tops = latest
+      .current()
+      .map((id) => (lineOver(placeIn(box, id))?.offsetTop ?? 0) - 14)
+      .filter((top) => top >= box.scrollTop);
+    const end = box.scrollHeight - box.clientHeight;
+    const to = Math.min(end, ...tops);
+    if (to > box.scrollTop) box.scrollTop = to;
+    // Stopped at the first line of what is new, they read on by themselves.
+    isAtEnd.current = end - to <= atEnd;
+  }, [scroll]);
+  const look = useCallback(() => {
+    const box = scroll.current;
+    if (box) isAtEnd.current = box.scrollHeight - box.clientHeight - box.scrollTop <= atEnd;
+  }, [scroll]);
+  useLayoutEffect(look, [unfolded]);
+  useLayoutEffect(stay, [topic.entries.length]);
+  useEffect(() => {
+    const box = scroll.current;
+    if (!box) return;
+    look();
+    room.current = box.clientHeight;
+    // A scroll is told a frame late. By then the reply can have taken more room, which `stay` is
+    // about to make up for and which nobody scrolled away from.
+    const scrolled = () => {
+      if (box.clientHeight === room.current) look();
+    };
+    box.addEventListener("scroll", scrolled, { passive: true });
+    const sizes = new ResizeObserver(() => {
+      stay();
+      room.current = box.clientHeight;
+    });
+    sizes.observe(box);
+    return () => {
+      box.removeEventListener("scroll", scrolled);
+      sizes.disconnect();
+    };
+  }, [scroll, look, stay]);
 }

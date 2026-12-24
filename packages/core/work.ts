@@ -610,10 +610,20 @@ const why = {
   noCheck: "One of these isn't a check that waits for you.",
   sameFollowUp: "Two of these follow-ups have the same ID.",
   takenBack:
-    "The owner took this back from you or gave it to somebody else. Leave it unless they ask you to go on.",
+    "The owner took this work back from you or gave it to somebody else. Leave it, with your steps under it, unless they ask you to go on.",
   claimBug:
     "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
 } as const;
+/** Refuses who has no claim any more, and says so where the owner took the work from them (B151). */
+export const claimGone = (
+  p: Project,
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  client: string,
+) =>
+  [item, ...workAbove(item, items)].some((i) => takenFrom(p, i) === client)
+    ? refused("expired", why.takenBack)
+    : new WorkError("expired");
 /** Why an agent's step can't report a concern under work the owner is done with (B63). */
 const concernUnseen = (key: string, how: string, held: boolean) =>
   `${key} above this ${how}, so the owner wouldn't see this problem. File it with issue, and leave that to the owner with triage and leave: true. ${held ? "This is on hold as well, so once the hold is lifted," : "Then"} send this review again without it.`;
@@ -1693,7 +1703,7 @@ function update(
         if (a.blocks) {
           // Only work the caller holds blocks, as for `task`, checked inside the write.
           const claims = claimsAbove(current, items, now);
-          if (!claims.length) throw new WorkError("expired");
+          if (!claims.length) throw claimGone(p, current, items, client);
           if (claims.some((c) => c.client !== client)) throw new WorkError("claimed");
           // Work already on hold keeps that hold, and the question does not block.
           blocks = !on.hold;
@@ -2230,7 +2240,7 @@ function update(
       ) {
         const claim =
           active ?? (above ? coveringClaim(above, items, now) : null) ?? (late ? { client } : null);
-        if (!claim) throw new WorkError("expired");
+        if (!claim) throw claimGone(p, current, items, client);
         if (claim.client !== client) throw new WorkError("claimed");
         // The claim in hand closes the task unless a hold sits below it (B70).
         const chain = [current, ...workAbove(current, items)];
@@ -2269,10 +2279,7 @@ function update(
           current.found &&
           above &&
           coveringClaim(above, items, now)?.client === client;
-        if (!covers)
-          throw takenFrom(p, current) === client
-            ? refused("expired", why.takenBack)
-            : new WorkError("expired");
+        if (!covers) throw claimGone(p, current, items, client);
         // The claim it is told to make would be refused for its time first (PH-4).
         refuseTime(gate);
         // One an agent has changed needs a go-ahead before anyone can claim it (B63).
@@ -2281,13 +2288,32 @@ function update(
       }
       // Only whoever holds it reports on it. The owner can take it back, or give it to somebody
       // else, at any time (B151).
-      const takes = owner && (a.type === "release" || a.type === "handoff");
-      if (active && active.client !== client && !takes) throw new WorkError("claimed");
+      const lets = owner && (a.type === "release" || a.type === "handoff");
+      if (active && active.client !== client && !lets) throw new WorkError("claimed");
       if (a.type === "handoff") {
         item.worker = a.worker;
+        // Whom the owner gives it to finds it in their queue.
+        if (owner) item.assignee = a.worker;
         item.lease = null;
       }
       if (a.type === "release") item.lease = null;
+      const from = current.worker;
+      if (lets && active && from?.kind === "Agent") {
+        // Nor does the agent's queue go on offering it, and its steps under it end as well.
+        if (a.type === "release") {
+          item.worker = null;
+          if (current.assignee?.kind === "Agent" && current.assignee.name === from.name)
+            item.assignee = null;
+        }
+        const tasks = agentTasks(p);
+        for (const step of items.values())
+          if (
+            tasks.has(step.id) &&
+            live(step)?.client === active.client &&
+            workAbove(step, items).some((i) => i.id === current.id)
+          )
+            quiet.push({ type: "release", item: { ...step, worker: null, lease: null } });
+      }
       // After the cutoff, or in a pause, progress is a note and moves nothing (PH-4).
       if (a.type === "review" || (a.type === "progress" && !gate)) {
         if (!gate) item.lease = lease;
