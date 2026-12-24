@@ -3,6 +3,7 @@ import { type Project, project, type WorkResult } from "../packages/contracts";
 import type { Item, WorkInput } from "../packages/contracts/work";
 import { backlogIds } from "../packages/core/backlog";
 import { bugsLeft, checksOf, foundBugs } from "../packages/core/checks";
+import { inboxRows } from "../packages/core/inboxPage";
 import { needsByProject, needsYou } from "../packages/core/now";
 import {
   entryMoved,
@@ -58,6 +59,7 @@ import {
   waitsForWords,
   waitsWords,
 } from "../packages/core/triagePage";
+import { whatItIs } from "../packages/core/whatNext";
 import { mergedFor, mergedIn } from "../packages/core/wholeCheck";
 import { workspace } from "../packages/core/work";
 import { goesBy } from "./fixtures/levels";
@@ -209,11 +211,9 @@ test("more than three from one project share one row, and proposals and other pr
       id: `triage:${d.p.id}`,
       title: "4 bugs and ideas to look at",
       projectId: d.p.id,
-      project: "Synth",
-      line: "",
       since: at.getTime() - 200 * 60_000,
     },
-    { title: "Hiss", projectId: d.other.p.id, who: "Builder" },
+    { title: "Hiss", projectId: d.other.p.id },
     { title: "Stay in tune", requirement: need },
   ]);
   expect(needs()[0]?.itemId).toBeUndefined();
@@ -948,7 +948,7 @@ test("something reported once it was fixed is accepted as it is, and isn't said 
   expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Accepted ${nameOf(d.p, id)}.`);
 });
 
-test("Needs you says who each is from and what it is, in a line", () => {
+test("the Inbox says who each is from and what it is, in a line", () => {
   const d = new TriageDesk(at);
   d.bug("Hum", "", { minutes: -90 });
   const voice = d.idea("Second voice", "", { minutes: -80, agent: "Scout" });
@@ -956,12 +956,15 @@ test("Needs you says who each is from and what it is, in a line", () => {
   d.mine("Loose knob", "It turns freely", { minutes: -70 });
   const need = d.need("Stay in tune");
   d.propose({ title: "Stay in tune all day" }, "It drifts", need, -60);
-  const needs = needsYou({ projects: d.projects(), triage: rowsOf(d, alone) });
-  expect(needs.map((r) => [r.title, r.who, r.line])).toEqual([
-    ["Hum", "Builder", "A report to look at"],
-    ["Second voice", "Scout", "An idea to look at"],
-    ["Loose knob", "You", "It turns freely"],
-    ["Stay in tune", "Builder", "A change to it: It drifts"],
+  const rows = inboxRows({ projects: d.projects(), triage: rowsOf(d, alone), now: at.getTime() });
+  expect(rows.map((r) => [r.title, r.who, whatItIs(r.opens, alone).text])).toEqual([
+    [
+      ...["Change to a requirement: Stay in tune", "Builder"],
+      "A change to a requirement, from Builder.",
+    ],
+    ["Loose knob", "You", "A new bug you reported, not planned yet."],
+    ["Hum", "Builder", "A new bug from Builder, not planned yet."],
+    ["Idea: Second voice", "Scout", "An idea from Scout, not planned yet."],
   ]);
 });
 

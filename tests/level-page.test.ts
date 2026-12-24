@@ -4,7 +4,7 @@ import { defaults, type Preferences } from "../packages/contracts/preferences";
 import { type ReviewLevel, reviewLevels, type WorkInput } from "../packages/contracts/work";
 import { workSaid } from "../packages/core/activity";
 import { fieldsOf } from "../packages/core/control";
-import { leftWaiting, leftWords } from "../packages/core/coordinatorPage";
+import { leftWaiting } from "../packages/core/coordinatorPage";
 import {
   alwaysYours,
   areaChoices,
@@ -409,21 +409,17 @@ test("work on hold is said to be on hold, by whoever put it there, and never as 
     const { p, standard } = b.state;
     return leftWaiting([p], { standard, coordinator, now: now.getTime() + days * day });
   };
-  const words = (...how: Parameters<typeof left>) => leftWords(left(...how));
+  const why = (...how: Parameters<typeof left>) => left(...how).map((row) => row.why);
   b.act({ type: "hold", id, reason: "Wait for the case" }, asBuilder);
   // An agent's hold can't take finished work out of the owner's sight.
-  expect(words()).toBe(
-    "2 finished issues are waiting for a coordinator. You may want to look at them.",
-  );
-  expect(left().map((row) => row.why)).toEqual(["held", "late"]);
+  expect(why()).toEqual(["held", "late"]);
   b.act({ type: "close", id: other });
-  expect(words()).toBe("1 finished issue is on hold, so no coordinator can check it.");
-  expect(words(false, 0)).toBe("1 finished issue is on hold, so no coordinator can check it.");
+  expect([why(), why(false, 0)]).toEqual([["held"], ["held"]]);
   // As without the hold, nothing is said within a day while somebody could come.
-  expect([words(true, 0), words(undefined, 0)]).toEqual([undefined, undefined]);
+  expect([why(true, 0), why(undefined, 0)]).toEqual([[], []]);
   // What is the owner's to check is that first.
   b.act({ type: "ownerCheck", id, on: true });
-  expect(words()).toBe("1 finished issue is yours to check now, and no longer for a coordinator.");
+  expect(why()).toEqual(["yours"]);
   b.act({ type: "ownerCheck", id, on: false });
 
   // A question of the one that still has the work holds this one, and is named on the page.
@@ -436,11 +432,11 @@ test("work on hold is said to be on hold, by whoever put it there, and never as 
   const decide = { question: "Which case?", options, fallback: "Steel" };
   const question = b.act({ ...ask, decide } as WorkInput, asBuilder);
   expect(b.item(asked).heldFor).toBe(question);
-  expect(words()).toBe("2 finished issues are on hold, so no coordinator can check them.");
+  expect(why()).toEqual(["held", "held"]);
   const says = () => {
     const { p, standard } = b.state;
-    const why = left().find((row) => row.item.id === asked)?.why;
-    return [waitLine(p, b.item(asked), why), waitWords(p, b.item(asked), goesBy(standard), why)];
+    const now = left().find((row) => row.item.id === asked)?.why;
+    return [waitLine(p, b.item(asked), now), waitWords(p, b.item(asked), goesBy(standard), now)];
   };
   expect(says()).toEqual([
     "On hold until you answer “Which case?”",

@@ -14,7 +14,6 @@ import { ideaList, plainLater } from "../packages/core/ideas";
 import { itemKeys } from "../packages/core/keys";
 import { needsYou } from "../packages/core/now";
 import { conversation, copied, definitions, preview } from "../packages/core/planning";
-import { portfolioRow } from "../packages/core/table";
 import { lastTouched } from "../packages/core/tiers";
 import { answeredWords } from "../packages/core/triage";
 import { decidedWords } from "../packages/core/triagePage";
@@ -828,8 +827,6 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
     const narrow = { ...wide, projects: [u.was] };
     expect(needsYou(wide).map((r) => r.title)).toEqual(needsYou(narrow).map((r) => r.title));
     expect(lastTouched(p)).toBe(u.was.history.at(-1)?.at);
-    const row = (one: Project) => portfolioRow(one, { now, rank: () => 0 }).touched;
-    expect(row(p)).toBe(u.was.history.at(-1)?.at);
     for (const one of u.ideas) {
       const had = workspace(u.was).items.get(one);
       const at = u.was.history[(had?.revision ?? 0) - 1]?.at;

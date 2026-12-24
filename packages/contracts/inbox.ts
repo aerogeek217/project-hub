@@ -26,7 +26,6 @@ export const pendingRequest = z.strictObject({
 });
 export type PendingRequest = z.infer<typeof pendingRequest>;
 export const inboxState = z.strictObject({ pending: pendingRequest.array().max(100) });
-export type InboxState = z.infer<typeof inboxState>;
 export const inboxRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("list") }),
   z.strictObject({ type: z.literal("approve"), id: z.uuid() }),

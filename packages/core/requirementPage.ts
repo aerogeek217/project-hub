@@ -227,16 +227,26 @@ export const mapsRequirements = perProject((p) =>
 export function requirementRows(p: Project, areas: Area[]): RequirementRow[] {
   const { items, agent } = facts(p);
   const chips = new Map<string, RequirementChip[]>();
-  const known = new Map(areas.map((a) => [a.id, a]));
+  const known = new Set(areas.map(({ id }) => id));
+  const placeOf = (item: Item) => {
+    const id = areaOf(item, items);
+    return known.has(id) ? id : otherArea;
+  };
   for (const view of requirements(p).values()) {
     // A capability moved under another is part of that one now.
     const epic = view.record.capability ? items.get(view.record.capability) : undefined;
-    const place = epic ? areaOf(epic, items) : otherArea;
-    const id = known.has(place) ? place : otherArea;
+    const id = epic ? placeOf(epic) : otherArea;
     const chip = { view, key: requirementKey(p, view), standing: standing(p, view) };
     chips.set(id, [...(chips.get(id) ?? []), chip]);
   }
   const serving = served(p);
+  const loose = new Map<string, number>();
+  for (const item of items.values()) {
+    if (item.stage === "Done" || serving.has(item.id) || !isTop(item, items, agent)) continue;
+    if (bucket(item) === "ideas") continue;
+    const id = placeOf(item);
+    loose.set(id, (loose.get(id) ?? 0) + 1);
+  }
   const row = (id: string, area: Area | null): RequirementRow => {
     const all = chips.get(id) ?? [];
     const open = all.filter((c) => c.standing.state !== "folded");
@@ -248,13 +258,7 @@ export function requirementRows(p: Project, areas: Area[]): RequirementRow[] {
       folded: all
         .filter((c) => c.standing.state === "folded")
         .sort((a, b) => foldPlace(a) - foldPlace(b) || a.view.number - b.view.number),
-      loose: (area?.items ?? []).filter(
-        (i) =>
-          isTop(i, items, agent) &&
-          i.stage !== "Done" &&
-          bucket(i) !== "ideas" &&
-          !serving.has(i.id),
-      ).length,
+      loose: loose.get(id) ?? 0,
       counts: count(all),
     };
   };

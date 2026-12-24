@@ -30,7 +30,6 @@ export const groomChange = z.discriminatedUnion("field", [
   z.strictObject({ field: z.literal("parent"), from: parent, to: parent }),
   z.strictObject({ field: z.literal("dependencies"), from: dependencies, to: dependencies }),
 ]);
-export type GroomPlace = z.infer<typeof groomPlace>;
 export type GroomChange = z.infer<typeof groomChange>;
 export const groomFields = ["lane", "priority", "due", "parent", "dependencies"] as const;
 export type GroomField = (typeof groomFields)[number];

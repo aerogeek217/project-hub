@@ -454,19 +454,6 @@ export function checkWords(checks: PullChecks | undefined): {
   const lead = verdict === "passed" ? `${seen} passed (${checks.passed})` : none;
   return say([lead, ...rest].join(", "));
 }
-/**
- * The same as one line of plain text, for a place that can't set names apart.
- * Each name stands in quotation marks and holds none itself.
- */
-export function checkLine(checks: PullChecks | undefined) {
-  const { text, failing } = checkWords(checks);
-  const names = failing.map(({ name, how }) => {
-    const quoted = `“${quotable(name, pullLimits.check)}”`;
-    return how === "failed" ? quoted : `${quoted} ${how}`;
-  });
-  return names.length ? `${text}: ${names.join(", ")}` : text;
-}
-
 export const stateWords: Record<PullState, string> = {
   open: "Open",
   draft: "Draft",

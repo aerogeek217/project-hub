@@ -22,6 +22,7 @@ import {
   undoMs,
   wentWords,
 } from "../packages/core/answers";
+import { ownerRows } from "../packages/core/attention";
 import { fieldsOf } from "../packages/core/control";
 import { needsYou } from "../packages/core/now";
 import { planAsk } from "../packages/core/plans";
@@ -1288,14 +1289,13 @@ test("the demo shows a question that stops work and a check, both sample data (B
   expect(projects.filter((p) => p.id !== "keys")).toEqual(samples.filter((p) => p.id !== "keys"));
   expect(demoProjects(at)).toEqual(projects);
   const rows = needsYou({ projects, now: at.getTime() });
-  expect(rows.map((r) => [r.kind, r.title, r.line, r.who])).toEqual([
-    [
-      "decide",
-      "What should the encoder control first?",
-      "Blocks Map the rotary encoder",
-      "Builder",
-    ],
-    ["verify", "Label the function row", expect.any(String), "Builder"],
+  expect(rows.map((r) => [r.kind, r.title])).toEqual([
+    ["decide", "What should the encoder control first?"],
+    ["verify", "Label the function row"],
+  ]);
+  expect(ownerRows(projects, at).map((r) => [r.line, r.requester])).toEqual([
+    ["Blocks Map the rotary encoder", "Builder"],
+    [expect.any(String), "Builder"],
   ]);
   expect(rows.every((r) => r.since !== null && r.since < at.getTime())).toBe(true);
   const [question, check] = rows.map((r) =>

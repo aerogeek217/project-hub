@@ -57,19 +57,6 @@ export function indexPortfolio(projects: Project[], prefs?: Preferences) {
     },
   };
 }
-export function filterProjects(
-  projects: Project[],
-  status: string,
-  query: string,
-  facets: Facets = {},
-) {
-  return indexPortfolio(projects)
-    .search(query, facets)
-    .filter((p) => status === "All" || p.status === status);
-}
-export interface Inference {
-  complete(prompt: string): Promise<string>;
-}
 export class Conflict extends Error {
   /**
    * Why a work write conflicted, for the agent's reply (B50): the project moved

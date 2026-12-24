@@ -18,8 +18,7 @@ import { type Project, project } from "../packages/contracts";
 import { keepProblem, pictureProblem } from "../packages/contracts/pictures";
 import { type Image, image as imageShape, type Kept } from "../packages/contracts/requests";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
-import { checkText, sentBy } from "../packages/core/checks";
-import { removesAt } from "../packages/core/evaluation";
+import { checksOf, checkText, picturesIn, sentBy } from "../packages/core/checks";
 import {
   firstGroups,
   imageFolders,
@@ -32,7 +31,6 @@ import {
   inLine,
   keepRefused,
   keptOf,
-  pictureCount,
   pictureFit,
   pictureName,
   pictureOrder,
@@ -58,6 +56,7 @@ import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { noDefault } from "./fixtures/levels";
 import { png } from "./fixtures/pictures";
 import { said } from "./fixtures/said";
+import { removesAt } from "./fixtures/sweep";
 
 /* B61: synthetic projects, pictures drawn here, and temporary folders only. */
 const roots: string[] = [];
@@ -1468,7 +1467,6 @@ test("the words on when pictures go follow who answers and whether they have (B6
     return r && picturesGo(r);
   };
   expect(words()).toBe("Hub deletes these 7 days after you answer, unless you keep them.");
-  expect(pictureCount(one.request(verify))).toBe("1 picture");
   one.act({ type: "return", id, note: "Not yet", request: verify } as WorkInput);
   expect(words()).toBe("Hub deletes these 7 days after the answer, unless you keep them.");
 
@@ -1480,14 +1478,16 @@ test("the words on when pictures go follow who answers and whether they have (B6
   expect(asked && picturesGo(asked)).toBe(
     "Hub deletes these 7 days after the review ends, unless you keep them.",
   );
-  expect(pictureCount(asked)).toBe("2 pictures");
-  expect(pictureCount(undefined)).toBeUndefined();
-  // Now says so on the row that waits on the owner, and on no other.
+  // The check that waits on the owner says how many came with it.
   const more = one.deliver(id, { images: [image("DE-1-a.png")] });
   expect(one.request(more)?.for).toBeNull();
   expect(needsYou({ projects: [one.state.p], now: one.state.now })).toMatchObject([
-    { kind: "verify", title: "Labels", pictures: "1 picture" },
+    { kind: "verify", title: "Labels" },
   ]);
+  const [mine] = checksOf(one.state.p);
+  expect(mine && picturesIn(mine.requests)).toBe("1 picture");
+  expect(asked && picturesIn([asked])).toBe("2 pictures");
+  expect(picturesIn([])).toBeUndefined();
 });
 
 test("pictures are read one at a time, what the owner looks at first, and one nobody waits for is never read (B61)", async () => {

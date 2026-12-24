@@ -424,7 +424,7 @@ test("only what an agent closed without the owner's look is closed unchecked (B6
   synth.send(mine, "Builder", -8);
   synth.act({ type: "close", id: mine }, -7);
   const rows = closedUnchecked(projectsOf(hub), now);
-  expect(rows.map((r) => [r.title, r.unchecked])).toEqual([["Fix the label", "Planner"]]);
+  expect(rows.map((r) => [r.item.title, r.unchecked])).toEqual([["Fix the label", "Planner"]]);
   // A week later it is no news any more.
   expect(closedUnchecked(projectsOf(hub), now + 8 * 24 * 60 * minute)).toEqual([]);
 });

@@ -9,8 +9,8 @@ import { Conflict } from "../packages/core";
 import { placed } from "../packages/core/backlog";
 import { dispatch } from "../packages/core/clients";
 import { readyToDispatch } from "../packages/core/control";
-import { bucket, focus, nextUpOrder } from "../packages/core/focus";
-import { gist, needsYou } from "../packages/core/now";
+import { bucket, counted, focus, nextUpOrder } from "../packages/core/focus";
+import { needsYou } from "../packages/core/now";
 import { triageRows } from "../packages/core/triagePage";
 import { WorkError, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
@@ -87,7 +87,6 @@ test("agent ideas wait for the owner and never count as planned until accepted",
     expect(bucket(item("Notch mode"))).toBe("ideas");
     let f = focus(current(), rank);
     expect(waits(current())).toEqual(["Notch mode"]);
-    expect(f.ideas).toEqual([]);
     expect(f.nextUp).toEqual([]);
     owner({ type: "accept", id: idea.id });
     expect(item("Notch mode")).toMatchObject({ suggestion: "accepted", lane: "Next" });
@@ -153,11 +152,8 @@ test("an agent's issue waits in triage with its scope, criteria and prerequisite
     expect(filed.description).toBe(
       "Scope\nOutput stage\n\nAcceptance criteria\nHeadphones mute the speaker",
     );
-    // Triage reads the scope, not its label.
     const triage = needsYou({ projects: [current()], now: Date.now() });
-    expect(triage.map((r) => [r.kind, r.title, r.line])).toEqual([
-      ["triage", "Jack detect", "Output stage"],
-    ]);
+    expect(triage.map((r) => [r.kind, r.title])).toEqual([["triage", "Jack detect"]]);
     let f = focus(current(), rank);
     expect(waits(current())).toEqual(["Jack detect"]);
     expect(f.nextUp.map((i) => i.title)).toEqual(["Clock"]);
@@ -175,17 +171,6 @@ test("an agent's issue waits in triage with its scope, criteria and prerequisite
   });
 });
 
-test("a triage line skips a leading heading or label (B59)", () => {
-  expect(gist("Scope\nOutput stage\n\nAcceptance criteria\nMutes")).toBe("Output stage");
-  expect(gist("## Problem\n\n  Clicks at power on")).toBe("Clicks at power on");
-  expect(gist("Steps to reproduce:\n1. Plug in")).toBe("1. Plug in");
-  expect(gist("Warmer sound\nScope\nFilter")).toBe("Warmer sound");
-  expect(gist("Fix: the jack sticks")).toBe("Fix: the jack sticks");
-  expect(gist("# Only a heading")).toBe("Only a heading");
-  expect(gist("Scope")).toBe("Scope");
-  expect(gist(undefined)).toBe("");
-});
-
 test("dismiss hides an item but keeps it and its history, and accept restores it", async () => {
   await withCatalog((db) => {
     const { agent, owner, current, item } = setup(db);
@@ -193,9 +178,9 @@ test("dismiss hides an item but keeps it and its history, and accept restores it
     owner({ type: "create", fields: { kind: "Issue", title: "Busy", stage: "Doing" } });
     const id = item("Wavefolder").id;
     owner({ type: "dismiss", id });
-    const f = focus(current(), rank);
+    const seen = () => [...workspace(current()).items.values()].filter(counted).length;
     expect(waits(current())).toEqual([]);
-    expect(f.total).toBe(1);
+    expect(seen()).toBe(1);
     expect(item("Wavefolder").suggestion).toBe("dismissed");
     expect(
       current().history.filter((h) => h.work && "item" in h.work && h.work.item.id === id),
@@ -204,7 +189,7 @@ test("dismiss hides an item but keeps it and its history, and accept restores it
     expect(() => owner({ type: "dismiss", id: item("Busy").id })).toThrow(WorkError);
     owner({ type: "accept", id });
     expect(item("Wavefolder").suggestion).toBe("accepted");
-    expect(focus(current(), rank).total).toBe(2);
+    expect(seen()).toBe(2);
   });
 });
 

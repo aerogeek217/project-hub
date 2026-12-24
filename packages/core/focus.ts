@@ -1,9 +1,9 @@
 import type { Project } from "../contracts";
-import type { Item, Participant } from "../contracts/work";
+import type { Item } from "../contracts/work";
 import type { SessionHold } from "./harness";
 import { listed, waitsForCoordinator } from "./requests";
-import { agentTasks, ownerOf, takenIn, waitsInTriage } from "./tiers";
-import { blockedBy, nextUpOrder, orderKept, returned, workspace } from "./work";
+import { agentTasks, takenIn } from "./tiers";
+import { nextUpOrder, orderKept, workspace } from "./work";
 
 export { nextUpOrder };
 
@@ -12,36 +12,17 @@ export const otherArea = "other";
 export const nextUpLimit = 5;
 
 export type Bucket = "ideas" | "planned" | "inWork" | "done";
-export type Holder = {
-  item: Item;
-  who: Participant | null;
-  waiting: boolean;
-  /** A linked harness session holding the item (ADR 0028). */
-  session?: SessionHold;
-  /** Sent back from review for corrections, and nobody has claimed it since (B73). */
-  returned?: boolean;
-};
+/** An epic at the top of a project, or what is under none ("Other"). */
 export type Area = {
   id: string;
   title: string;
   epic: Item | null;
-  /** The owner's work in the area; agent tasks roll up into it (B59). */
-  items: Item[];
-  counts: Record<Bucket, number>;
-  blocked: number;
-  current: Holder | null;
 };
 export type Focus = {
   areas: Area[];
   nextUp: Item[];
-  ideas: Item[];
-  done: number;
-  total: number;
-  waiting: number;
   /** Harness sessions linked to this project, needing you first. */
   sessions: SessionHold[];
-  /** Linked sessions whose source reports they need you. */
-  sessionsWaiting: number;
 };
 
 /** Containers are areas or markers, not work to count. Dismissed items are hidden. */
@@ -97,11 +78,6 @@ export const holdWords = "On hold";
 export function holdText(item: Item) {
   if (awaitingDecision(item)) return { text: decisionWords, wait: true };
   return onHold(item) ? { text: holdWords, wait: false } : null;
-}
-/** The same for the next thing to do as a table keeps it: only that it is held, and by a question. */
-export function nextHold(next: { held?: boolean; waits?: boolean }) {
-  if (!next.held) return null;
-  return next.waits ? { text: decisionWords, wait: true } : { text: holdWords, wait: false };
 }
 /** A review sent back for corrections, until someone claims it (B73). */
 export const returnedWords = "Sent back";
@@ -162,132 +138,34 @@ export function areaOf(item: Item, items: Map<string, Item>) {
 export const forNextUp = (item: Item) =>
   counted(item) && bucket(item) === "planned" && (item.lane === "Now" || item.lane === "Next");
 
-function blocked(item: Item, items: Map<string, Item>) {
-  return item.stage !== "Done" && blockedBy(item, items).length > 0;
-}
-
 /**
- * Who holds an area's work now. `tasks` are the area's agent tasks: an agent
- * at work on one, or a session linked to one, shows on the owner's work it
- * counts under (`lift`), and never waits on you (B59).
- */
-function holder(
-  list: Item[],
-  tasks: Item[],
-  now: Date,
-  holds: SessionHold[],
-  lift: (item: Item) => Item,
-  back: ReadonlyMap<string, unknown> = new Map(),
-): Holder | null {
-  // A linked session is the current holder; amber only for a reported wait (ADR 0028).
-  const open = new Map(list.filter((i) => i.stage !== "Done").map((i) => [i.id, i]));
-  for (const t of tasks) if (t.stage !== "Done") open.set(t.id, lift(t));
-  const mine = holds.filter((h) => h.itemId && open.has(h.itemId));
-  const session = mine.find((h) => h.needsYou) ?? mine[0];
-  const sessionItem = session?.itemId ? open.get(session.itemId) : undefined;
-  const asAgent = (h: SessionHold): Participant => ({ kind: "Agent", name: h.name.slice(0, 80) });
-  if (session?.needsYou && sessionItem)
-    return { item: sessionItem, who: asAgent(session), waiting: true, session };
-  const active = list.filter((i) => bucket(i) === "inWork");
-  // A question can hold work nobody has started, when it was asked from a task under it (B60).
-  const review = active.find(waiting) ?? list.find(awaitingDecision);
-  // Only a named person is shown as the holder; with no reviewer, nobody stands in for you,
-  // and a decision is always yours.
-  if (review)
-    return {
-      item: review,
-      who: !awaitingDecision(review) && review.reviewer?.kind === "Human" ? review.reviewer : null,
-      waiting: true,
-    };
-  if (session && sessionItem)
-    return { item: sessionItem, who: asAgent(session), waiting: false, session };
-  const working = [...active, ...tasks.filter((t) => bucket(t) === "inWork")];
-  if (!working.length) return null;
-  const live = (i: Item) => !!i.lease && Date.parse(i.lease.until) > now.getTime();
-  const pick =
-    working.filter(live).sort((a, b) => b.revision - a.revision)[0] ??
-    working.slice().sort((a, b) => b.revision - a.revision)[0];
-  if (!pick) return null;
-  return {
-    item: lift(pick),
-    who: pick.worker,
-    waiting: false,
-    ...(back.has(pick.id) && !live(pick) ? { returned: true } : {}),
-  };
-}
-
-/**
- * Read projection behind the project page. Pure: derives everything from the
- * project's work events, adds no fields and writes nothing. Counts, areas, Next up
- * and ideas hold the owner's work only; agent tasks never appear (B59).
- * `rank` orders priority IDs, lower first, and receives the project's
- * priority for items that inherit it.
+ * A project's epics at the top, as areas its work and requirements go under, and the work that comes
+ * next. Pure: it adds no fields and writes nothing. Both hold the owner's work only; agent tasks
+ * never appear (B59). `rank` orders priority IDs, lower first, and receives the project's priority
+ * for items that inherit it.
  */
 export function focus(
   p: Project,
   rank: (priority: string) => number,
-  now = new Date(),
   holds: SessionHold[] = [],
 ): Focus {
   const { items } = workspace(p);
   const agent = agentTasks(p);
   const order = new Map([...items.keys()].map((id, i) => [id, i]));
-  const areas = new Map<string, Area>();
-  const make = (id: string, epic: Item | null): Area => ({
-    id,
-    title: epic?.title ?? "Other",
-    epic,
-    items: [],
-    counts: { ideas: 0, planned: 0, inWork: 0, done: 0 },
-    blocked: 0,
-    current: null,
-  });
-  for (const item of items.values())
-    if (item.kind === "Epic" && !agent.has(item.id) && areaOf(item, items) === item.id)
-      areas.set(item.id, make(item.id, item));
-  const all = [...items.values()].filter(counted);
-  const work = all.filter((i) => !agent.has(i.id));
-  for (const item of work) {
-    const id = areaOf(item, items);
-    let area = areas.get(id);
-    if (!area) {
-      area = make(otherArea, null);
-      areas.set(otherArea, area);
-    }
-    area.items.push(item);
-    area.counts[bucket(item)]++;
-    // Nobody may start what isn't taken in, so nothing holds it up. Portfolio counts it the same.
-    if (takenIn(item) && blocked(item, items)) area.blocked++;
-  }
-  const tasks = new Map<string, Item[]>();
-  for (const task of all) {
-    if (!agent.has(task.id)) continue;
-    const id = areaOf(task, items);
-    const list = tasks.get(id) ?? [];
-    list.push(task);
-    tasks.set(id, list);
-  }
-  const lift = (i: Item) => ownerOf(i, items, agent);
-  const back = returned(p);
-  for (const area of areas.values())
-    area.current = holder(area.items, tasks.get(area.id) ?? [], now, holds, lift, back);
-  const other = areas.get(otherArea);
-  areas.delete(otherArea);
-  const list = [...areas.values()];
-  if (other) list.push(other);
-  const nextUp = work
-    .filter(forNextUp)
-    .sort(nextUpCompare(p, rank, order))
-    .slice(0, nextUpLimit);
+  const areas: Area[] = [...items.values()]
+    .filter((i) => i.kind === "Epic" && !agent.has(i.id) && areaOf(i, items) === i.id)
+    .map((epic) => ({ id: epic.id, title: epic.title, epic }));
+  const known = new Set(areas.map(({ id }) => id));
+  const work = [...items.values()].filter((i) => counted(i) && !agent.has(i.id));
+  if (work.some((i) => !known.has(areaOf(i, items))))
+    areas.push({ id: otherArea, title: "Other", epic: null });
   return {
-    areas: list,
-    nextUp,
-    ideas: work.filter((i) => bucket(i) === "ideas" && !waitsInTriage(i)),
-    done: work.filter((i) => i.stage === "Done").length,
-    total: work.length,
-    waiting: work.filter(waiting).length,
+    areas,
+    nextUp: work
+      .filter(forNextUp)
+      .sort(nextUpCompare(p, rank, order))
+      .slice(0, nextUpLimit),
     sessions: holds,
-    sessionsWaiting: holds.filter((h) => h.needsYou).length,
   };
 }
 

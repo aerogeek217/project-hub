@@ -259,7 +259,6 @@ export const settleAction = z
 export const requirementAnswer = z
   .strictObject({ id, wording: revision, met: z.boolean(), unmet: numbers.optional() })
   .refine((a) => !a.met || a.unmet === undefined);
-export type RequirementAnswer = z.infer<typeof requirementAnswer>;
 /**
  * Links work to requirements, or removes links. Its own write, because an edit
  * is refused while someone else holds the work. Only the owner removes one.

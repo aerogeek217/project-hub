@@ -1,8 +1,7 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
-import { bucket, counted, inAgentReview } from "./focus";
+import { counted, inAgentReview } from "./focus";
 import { itemKeys } from "./keys";
-import { requests } from "./requests";
 import { type RequirementView, requirements } from "./requirements";
 import { agentTasks, ownerOf, perProject } from "./tiers";
 import { blockedBy, type Returned, returned, workspace } from "./work";
@@ -53,22 +52,16 @@ export type Facts = {
    * included, and open work in an agent's review, whoever did it.
    */
   held: Item[];
-  /** Top-level work, not ideas: how much is done out of planned, in work and done. */
-  top: { done: number; total: number };
-  /**
-   * What `landed` reads, newest first: top-level work that is Done, with its latest
-   * close and its time, and any other work whose latest close was an agent's that
-   * the owner did not check, such as a subtask or an epic (B60), or checked later (B63).
-   */
-  landings: { item: Item; close: Closed; at: number }[];
+  /** Done work that an agent closed last and the owner hasn't checked since, newest first (B60). */
+  unchecked: { item: Item; close: Closed; at: number }[];
   /** Reviews sent back for corrections that nobody has claimed since (B73). */
   returned: Map<string, Returned>;
   /** Requirements the owner wants, accepted ones, and how many of those are verified (B62). */
   wanted: { verified: number; total: number };
   /** Requirements an agent proposed, or proposed to change, which wait for the owner. */
   proposals: RequirementView[];
-  /** Verified requirements by when the owner checked them, newest first, with the work that same answer closed. */
-  verified: { view: RequirementView; at: number; closed: string[] }[];
+  /** Verified requirements by when the owner checked them, newest first. */
+  verified: { view: RequirementView; at: number }[];
 };
 
 const none: ReadonlySet<string> = new Set();
@@ -135,7 +128,6 @@ export const facts = perProject((p): Facts => {
   const children = new Map<string, Item[]>();
   const heard = new Map<string, Heard>();
   const held: Item[] = [];
-  const top = { done: 0, total: 0 };
   for (const item of items.values()) {
     const said = byAgent.get(item.id) ?? byAnyone.get(item.id);
     if (said) heard.set(item.id, said);
@@ -148,18 +140,14 @@ export const facts = perProject((p): Facts => {
         inAgentReview(item))
     )
       held.push(item);
-    if (isTop(item, items, agent) && bucket(item) !== "ideas") {
-      top.total++;
-      if (item.stage === "Done") top.done++;
-    }
   }
-  const landings: Facts["landings"] = [];
+  const unchecked: Facts["unchecked"] = [];
   for (const [id, close] of closed) {
     const item = items.get(id);
-    if (item?.stage === "Done" && (isTop(item, items, agent) || close.unchecked || close.checked))
-      landings.push({ item, close, at: Date.parse(close.at) });
+    if (item?.stage === "Done" && close.unchecked)
+      unchecked.push({ item, close, at: Date.parse(close.at) });
   }
-  landings.sort((a, b) => b.at - a.at);
+  unchecked.sort((a, b) => b.at - a.at);
   const views = [...requirements(p).values()];
   const met = views.filter((view) => view.status === "verified");
   return {
@@ -172,8 +160,7 @@ export const facts = perProject((p): Facts => {
     sent,
     created,
     held,
-    top,
-    landings,
+    unchecked,
     returned: returned(p),
     wanted: {
       verified: met.length,
@@ -181,24 +168,10 @@ export const facts = perProject((p): Facts => {
     },
     proposals: views.filter((view) => view.proposal && view.record.state !== "dropped"),
     verified: met
-      .flatMap((view) => {
-        const { checked } = view;
-        return checked
-          ? [{ view, at: Date.parse(checked.at), closed: closedBy(p, checked.revision) }]
-          : [];
-      })
+      .flatMap((view) => (view.checked ? [{ view, at: Date.parse(view.checked.at) }] : []))
       .sort((a, b) => b.at - a.at),
   };
 });
-
-/** The work a check of a requirement closed in the same write, by the entry that says it is met. */
-function closedBy(p: Project, revision: number) {
-  const w = p.history.find((entry) => entry.revision === revision)?.work;
-  const known = requests(p);
-  return (w?.type === "requirement" && w.check ? w.check.requests : []).flatMap(
-    (id) => known.get(id)?.on ?? [],
-  );
-}
 
 /** Agent tasks under an item at any depth (B59): what its roll-up counts and Show agent work lists. */
 export function tasksOf(p: Project, item: Item) {

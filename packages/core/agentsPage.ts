@@ -2,7 +2,7 @@ import type { Project } from "../contracts";
 import type { PendingRequest } from "../contracts/inbox";
 import type { Item } from "../contracts/work";
 import { ownEntries } from "./assignments";
-import { cutText, rowOf } from "./checks";
+import { cutText, rowOf, sinceWords } from "./checks";
 import { type Choice, chosenOnly, type LeftOut, leftOutWords } from "./choice";
 import { changesRequested } from "./control";
 import {
@@ -19,9 +19,9 @@ import {
 import { holdText, reviewText, waiting } from "./focus";
 import type { SessionRow } from "./harness";
 import { itemKeys } from "./keys";
-import { agentsWorking, landed, sessionWork } from "./now";
+import { agentsWorking, sessionWork } from "./now";
 import { agentName, listed, optionTitle, requests, spelled } from "./requests";
-import { tasksOf } from "./rollup";
+import { facts, tasksOf } from "./rollup";
 import { perProject } from "./tiers";
 import { workspace } from "./work";
 
@@ -443,11 +443,52 @@ export function finishedToday(rows: readonly AgentRow[]): AgentWork[] {
       .sort((a, b) => b.at - a.at),
   );
 }
-/** Work agents closed this week that the owner hasn't checked, what Hub picked for them first (B63). */
-export const closedUnchecked = (projects: readonly Project[], now: number) =>
-  landed([...projects], now, Number.POSITIVE_INFINITY).rows.filter(
-    (row) => row.item && (row.unchecked || row.spot),
+const weekMs = 7 * 86_400_000;
+/** Work an agent closed before the owner checked it (B60). */
+export type ClosedRow = {
+  project: Project;
+  item: Item;
+  key?: string;
+  at: string;
+  /** The agent that closed it, by its plain name. */
+  unchecked: string;
+  /** The helper that did the work, on the word of the agent that closed it (B63). */
+  doneBy?: string;
+  /** The spot check on that close, by its request, while the owner hasn't answered it (B63). */
+  spot?: string;
+};
+/**
+ * Work agents closed in the last seven days that the owner hasn't checked, subtasks and epics
+ * included, newest first (B60). What Hub picked for them to look at comes before the rest, but for
+ * one they have looked at since with all it is for (B63). A project keeps its own closes newest
+ * first, so one with nothing in the window costs one comparison.
+ */
+export function closedUnchecked(projects: readonly Project[], now: number): ClosedRow[] {
+  const rows: ClosedRow[] = [];
+  for (const project of projects) {
+    const f = facts(project);
+    for (const { item, close, at } of f.unchecked) {
+      if (at < now - weekMs) break;
+      if (at > now || sinceWords(project, close)) continue;
+      const key = f.keys.get(item.id);
+      rows.push({
+        project,
+        item,
+        ...(key ? { key } : {}),
+        at: close.at,
+        unchecked: close.agent ?? "an agent",
+        ...(close.doneBy ? { doneBy: close.doneBy } : {}),
+        ...(close.spot ? { spot: close.spot } : {}),
+      });
+    }
+  }
+  return rows.sort(
+    (a, b) =>
+      Number(!!b.spot) - Number(!!a.spot) ||
+      b.at.localeCompare(a.at) ||
+      a.project.title.localeCompare(b.project.title),
   );
+}
 
 /** What some work in hand stands still on, or who checks it, and whether that is a person. */
 export const standOf = (item: Item) =>
@@ -461,7 +502,8 @@ type Who = { name: string; session?: string | undefined };
  * it, and `quote` is what somebody wrote, which never stands as if Hub said it. `it` is the work.
  */
 export type Report = { id: string; at: string; says?: string; names?: string[]; quote?: string };
-export type LastReport = Report & { project: Project; item: Item; key?: string };
+/** The same of work that stands nowhere else on the page, so its key goes before it. */
+export type LastReport = Report & { key?: string };
 type Words = Pick<Report, "says" | "names" | "quote">;
 type Entry = Project["history"][number];
 const reportMost = 280;
@@ -625,10 +667,8 @@ export function lastOf(projects: readonly Project[], who: Who, most = 5): LastRe
       const words = item && ownWords(entry, undefined, false);
       if (!item || !words) continue;
       const key = keys.get(item.id);
-      rows.push({
-        ...{ id: `${p.id}:${entry.revision}`, at: entry.at, ...words, project: p, item },
-        ...(key ? { key } : {}),
-      });
+      const id = `${p.id}:${entry.revision}`;
+      rows.push({ id, at: entry.at, ...words, ...(key ? { key } : {}) });
     }
     return rows;
   });

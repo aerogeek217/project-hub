@@ -3,13 +3,12 @@ import type { PlanningEntry } from "../contracts/planning";
 import type { Item, WorkEvent } from "../contracts/work";
 import { details } from "./index";
 import { itemKeys, itemNumbers, namesIn, prefixesOf } from "./keys";
-import { anyStandard } from "./levels";
 import { conversation, type Ended } from "./planning";
 import type { Author } from "./requests";
 import { facts } from "./rollup";
-import { agentMade, waitsInTriage } from "./tiers";
-import { originOf, trailOf } from "./trail";
-import { answered, decides, recorded } from "./triage";
+import { agentMade } from "./tiers";
+import { trailOf } from "./trail";
+import { answered, recorded } from "./triage";
 import { workspace } from "./work";
 
 /*
@@ -189,19 +188,12 @@ export type IdeaList = {
   ideas: IdeaRow[];
   /** Those with no project that ended: made a project, put in one, or dropped. The last to end first. */
   ended: (IdeaRow & { ended: Ended })[];
-  /** How many more wait in triage for the owner, as every count of theirs has it. */
-  waiting: number;
-  /** How many more agents suggested that nobody has put to the owner yet (B129). */
-  unsorted: number;
 };
 /**
  * Whether an agent wrote an idea that belongs to no project, so that a page can fold those apart
  * from the owner's own. Of an older one nobody knows who wrote it, and it isn't folded (B129).
  */
 export const fromAgent = ({ project, by }: IdeaRow) => !project && by?.actor === "Agent";
-/** What such a fold is called, or undefined when it holds nothing. */
-export const fromAgentsWords = (n: number) =>
-  n ? `${n} ${n === 1 ? "idea" : "ideas"} from agents` : undefined;
 const newest = (a: IdeaRow, b: IdeaRow) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id);
 /**
  * Every idea there is, once. One that was put in a project is there as the item it became, and
@@ -210,8 +202,6 @@ const newest = (a: IdeaRow, b: IdeaRow) => b.at.localeCompare(a.at) || a.id.loca
 export function ideaList(projects: readonly Project[], entries: PlanningEntry[]): IdeaList {
   const ideas: IdeaRow[] = [];
   const ended: IdeaList["ended"] = [];
-  let waiting = 0;
-  let unsorted = 0;
   for (const { requestId: id, action, at, by } of entries) {
     if (action.type !== "idea") continue;
     const row = { id, title: action.title, at, ...(by ? { by } : {}) };
@@ -224,11 +214,6 @@ export function ideaList(projects: readonly Project[], entries: PlanningEntry[])
     const { created } = facts(project);
     const { items } = workspace(project);
     for (const item of items.values()) {
-      if (waitsInTriage(item) && originOf(item) === "idea") {
-        // Whose an idea is depends on neither the level nor who is there.
-        if (decides(project, item, items, anyStandard, undefined) === "owner") waiting++;
-        else unsorted++;
-      }
       if (item.suggestion !== "parked") continue;
       const { id, title } = item;
       const trail = trailOf(project, id);
@@ -249,7 +234,5 @@ export function ideaList(projects: readonly Project[], entries: PlanningEntry[])
   return {
     ideas: ideas.sort(newest),
     ended: ended.sort((a, b) => last(b) - last(a)),
-    waiting,
-    unsorted,
   };
 }

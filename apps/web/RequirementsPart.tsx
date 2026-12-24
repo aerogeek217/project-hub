@@ -56,16 +56,7 @@ export function RequirementsPart({
 }) {
   const send = useSend(project, update);
   // What is said of its work here is what the other pages say of it.
-  const held = useMemo(
-    () =>
-      new Map(
-        inWork(project, data.areas, now, data.sessions).map((r) => [
-          r.item.id,
-          { wait: r.wait, text: r.text },
-        ]),
-      ),
-    [project, data, now],
-  );
+  const held = useMemo(() => inWork(project, now, data.sessions), [project, data, now]);
   const { project: had } = drawn;
   const rows = useMemo(
     () => (mapsRequirements(had) ? requirementRows(had, drawn.data.areas) : []),

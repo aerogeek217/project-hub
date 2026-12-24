@@ -1023,10 +1023,6 @@ export function doneByWords(doneBy: string | undefined, agent = "The agent") {
 export function uncheckedWords(agent: string | undefined, doneBy?: string) {
   return `Closed by ${agent ?? "an agent"}, not checked by you${doneByWords(doneBy, agent)}`;
 }
-/** The same once the owner has looked at it and passed it (B63). */
-export function checkedWords(agent: string | undefined, doneBy?: string) {
-  return `Closed by ${agent ?? "an agent"}, checked by you${doneByWords(doneBy, agent)}`;
-}
 /** Why an agent can't close work while a Review is open on it (B60). */
 export function reviewsOpenWords(names: string[]) {
   return names.length === 1

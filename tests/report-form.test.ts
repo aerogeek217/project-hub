@@ -241,7 +241,7 @@ test("a priority is planned at once and first in Up next, and an idea is parked 
   );
   const first = await bug.save();
   if (!first) throw Error("Not saved");
-  const next = focus(first.project, () => 0, at).nextUp.map((i) => i.title);
+  const next = focus(first.project, () => 0).nextUp.map((i) => i.title);
   expect(next).toEqual(["The lamp hums", "Quiet the supply"]);
   expect(triageRows([first.project], places)).toEqual([]);
   expect(savedAs(first.project, first.id, "bug")).toBe("Added SY-2 to the backlog.");
@@ -259,9 +259,7 @@ test("a priority is planned at once and first in Up next, and an idea is parked 
     ["Dark colours", "idea", null, "ideas"],
     ["Fold flat", "idea", sound, "ideas"],
   ]);
-  const now = focus(bug.d.p, () => 0, at);
-  expect(now.ideas.map((i) => i.title)).toEqual(["Dark colours", "Fold flat"]);
-  expect(now.nextUp.map((i) => i.title)).toEqual(next);
+  expect(focus(bug.d.p, () => 0).nextUp.map((i) => i.title)).toEqual(next);
   expect(triageRows([bug.d.p], places)).toEqual([]);
 });
 

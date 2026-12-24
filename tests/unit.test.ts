@@ -4,26 +4,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import { samples } from "../apps/web/fixtures";
-import { filterProjects, type Inference, list } from "../packages/core";
+import { indexPortfolio, list } from "../packages/core";
 import { openCatalog } from "../packages/sqlite";
 
 test("catalog rejects unexpected fields including local paths", () => {
   expect(() => list({ all: () => [{ ...samples[0], path: "private" }] })).toThrow();
 });
-test("status and trimmed search intersect", () => {
-  expect(filterProjects(samples, "Active", "  FiLTeR ")).toEqual([samples[0]]);
-  expect(filterProjects(samples, "Paused", "filter")).toEqual([]);
-});
-test("synthetic inference can run deterministically and fail offline", async () => {
-  const fake: Inference = {
-    async complete(prompt) {
-      if (prompt !== "fixture") throw Error("offline");
-      return "Synthetic response";
-    },
-  };
-  await expect(fake.complete("fixture")).resolves.toBe("Synthetic response");
-  await expect(fake.complete("unavailable")).rejects.toThrow("offline");
+test("the catalog lists every project, and a search trims what is typed", () => {
   expect(list({ all: () => samples }).projects).toEqual(samples);
+  expect(indexPortfolio(samples).search("  FiLTeR ")).toEqual([samples[0]]);
 });
 test("reopen, index changes and reject future schema", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hub-"));
@@ -336,7 +325,7 @@ test("failed history insert rolls back fields, membership and search", async () 
   }
 });
 
-test("global search intersects tokens across current fields and exact portfolio facets", () => {
+test("global search intersects tokens across current fields and exact labels", () => {
   const [first] = samples;
   if (!first) throw Error("Missing fixture");
   const p = {
@@ -350,11 +339,11 @@ test("global search intersects tokens across current fields and exact portfolio 
   };
   const records = [p, ...samples];
   const filters = { category: "Electronics", tag: "lab", priority: "High" };
-  expect(filterProjects(records, "Active", "CAFE audio arrive 2027 calib", filters)).toEqual([p]);
-  expect(filterProjects(records, "Paused", "", filters)).toEqual([]);
-  expect(filterProjects(records, "All", "", { ...filters, tag: "la" })).toEqual([]);
-  expect(filterProjects(records, "All", "", { ...filters, category: "Art" })).toEqual([]);
-  expect(filterProjects(records, "All", "", { ...filters, priority: "Low" })).toEqual([]);
+  const { search } = indexPortfolio(records);
+  expect(search("CAFE audio arrive 2027 calib", filters)).toEqual([p]);
+  expect(search("", { ...filters, tag: "la" })).toEqual([]);
+  expect(search("", { ...filters, category: "Art" })).toEqual([]);
+  expect(search("", { ...filters, priority: "Low" })).toEqual([]);
 });
 
 test("managed covers are scoped, deduplicated, verified, backed up and retained for history", async () => {

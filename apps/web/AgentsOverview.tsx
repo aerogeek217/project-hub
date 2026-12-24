@@ -116,10 +116,7 @@ export function Overview({ from, ...live }: PaneProps & Giving & { from: AgentsF
                             row.spot && "worth a look",
                           ]}
                         />
-                        .{" "}
-                        <Said
-                          text={uncheckedWords(agentName(row.unchecked ?? row.by), row.doneBy)}
-                        />
+                        . <Said text={uncheckedWords(agentName(row.unchecked), row.doneBy)} />
                       </p>
                     </li>
                   )

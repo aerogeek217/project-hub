@@ -277,14 +277,6 @@ export function useOpened(open: boolean) {
   return { field, opener };
 }
 
-export function Meta({ parts }: { parts: ReactNode[] }) {
-  return (
-    <p className="req-meta">
-      <Parts parts={parts} />
-    </p>
-  );
-}
-
 type Asked = { project: Project; request: Request; item: Item };
 export function Open({ label, open }: { label: ReactNode; open: () => void }) {
   return (

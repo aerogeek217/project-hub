@@ -3,15 +3,15 @@ import { type Project, project } from "../packages/contracts";
 import { defaults } from "../packages/contracts/preferences";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
 import { indexPortfolio, list } from "../packages/core";
+import { closedUnchecked } from "../packages/core/agentsPage";
 import { ownerRows } from "../packages/core/attention";
 import { checksOf } from "../packages/core/checks";
 import { fieldsOf } from "../packages/core/control";
 import { firstSort, type IssueList, noFilters } from "../packages/core/issuesPage";
 import { type IssuesFrom, issuesView } from "../packages/core/issuesView";
-import { landed, moving, needsYou, projectLines } from "../packages/core/now";
+import { moving, needsYou } from "../packages/core/now";
 import { finishes, requirements } from "../packages/core/requirements";
 import { facts } from "../packages/core/rollup";
-import { portfolioRow, viewRows } from "../packages/core/table";
 import { applyWork, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { noDefault } from "./fixtures/levels";
@@ -53,38 +53,6 @@ test("10,000 project search and filter benchmark", async () => {
     }
     durations.sort((a, b) => a - b);
     console.log({ buildMs: build, medianMs: durations[49], p95Ms: durations[94] });
-    // B32: table rows and the Needs attention view over every project (ADR 0031).
-    const now = new Date();
-    const t1 = performance.now();
-    const table = rows.map((p) => portfolioRow(p, { now, rank: () => 0 }));
-    const rowsMs = performance.now() - t1;
-    const t2 = performance.now();
-    const attention = viewRows(table, "attention", now);
-    const again = rows.map((p) => portfolioRow(p, { now, rank: () => 0 }));
-    console.log({ rowsMs, cachedMs: performance.now() - t2 });
-    expect(attention).toHaveLength(
-      rows.filter((p) => p.status === "Active" && !p.nextAction).length,
-    );
-    expect(again).toHaveLength(10000);
-    // B58: Now over every project, then again with each project's facts cached.
-    const pass = () => {
-      const needs = needsYou({ projects: rows, now: now.getTime() });
-      const moves = moving(rows, now.getTime());
-      return projectLines(rows, {
-        now,
-        rank: () => 0,
-        completed: () => false,
-        needs,
-        moving: moves,
-      });
-    };
-    const t3 = performance.now();
-    const lines = pass();
-    const nowMs = performance.now() - t3;
-    const t4 = performance.now();
-    pass();
-    console.log({ nowMs, nowCachedMs: performance.now() - t4 });
-    expect(lines).toHaveLength(10000);
   } finally {
     store.close();
   }
@@ -217,11 +185,8 @@ test("10,000 projects with work: Now's lists per tick (B58)", () => {
   const moves = moving(rows, now);
   const needsMs = median(() => needsYou({ projects: rows, now, owner }));
   const movingMs = median(() => moving(rows, now));
-  const landedMs = median(() => landed(rows, now));
-  const linesMs = median(() =>
-    projectLines(rows, { now: date, rank: () => 0, completed: () => false, needs, moving: moves }),
-  );
-  console.log({ factsColdMs, factsReloadMs, needsMs, movingMs, landedMs, linesMs });
+  const closedMs = median(() => closedUnchecked(rows, now));
+  console.log({ factsColdMs, factsReloadMs, needsMs, movingMs, closedMs });
   const [open] = facts(kinds.busy).held;
   const finishesMs = median(() => finishes(kinds.busy, open?.id ?? ""), 101);
   console.log({ finishesMs });
@@ -229,7 +194,6 @@ test("10,000 projects with work: Now's lists per tick (B58)", () => {
   // The one review in each busy project. Its requirements wait for other work.
   expect(checks).toBe(200);
   expect(requirementsReloadMs).toBeLessThan(requirementsColdMs);
-  expect(landed(rows, now).total).toBe(1000);
   expect(factsReloadMs).toBeLessThan(factsColdMs);
   expect(moves).toHaveLength(400);
   // An agent's review opens a check for the owner (B60).

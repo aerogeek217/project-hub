@@ -12,7 +12,6 @@ import {
   harnessState,
   inert,
 } from "../packages/contracts/harness";
-import { focus } from "../packages/core/focus";
 import {
   groupRows,
   HarnessInvalid,
@@ -30,6 +29,7 @@ import {
   sessionViews,
 } from "../packages/core/harness";
 import { itemKeys } from "../packages/core/keys";
+import { inWork } from "../packages/core/project";
 import { workspace } from "../packages/core/work";
 import { getJson, HarnessUnavailable } from "../packages/platform/harness";
 import { openCatalog } from "../packages/sqlite";
@@ -340,7 +340,7 @@ test("Needs you only when reported; other sources show quiet time, never a guess
     "Working for under a minute",
   );
 
-  // Focus shows a linked session as the holder, amber only for a reported wait.
+  // Work says what a linked session on it does, amber only for a reported wait.
   const { db, make, add } = await catalog();
   try {
     const p0 = make("Pocket Synth", "PS");
@@ -360,15 +360,9 @@ test("Needs you only when reported; other sources show quiet time, never a guess
       ],
     };
     const links = linkSessions(state.sessions, [p], {}, "linux");
-    const rank = () => 0;
-    let view = focus(p, rank, new Date(now), holdsFor(p.id, state, links, now));
-    expect(view.areas[0]?.current).toMatchObject({
-      item: { id: filter },
-      who: { kind: "Agent", name: "Quiet agent" },
-      waiting: false,
-    });
-    expect(view.sessionsWaiting).toBe(0);
-    expect(view.sessions[0]?.text).toBe("Working, quiet for 15 min");
+    let holds = holdsFor(p.id, state, links, now);
+    const quiet = { text: "Working, quiet for 15 min", wait: false };
+    expect([...inWork(p, now, holds)]).toEqual([[filter, quiet]]);
     state.sessions.push(
       session({
         id: "b",
@@ -379,10 +373,12 @@ test("Needs you only when reported; other sources show quiet time, never a guess
       }),
     );
     const more = linkSessions(state.sessions, [p], {}, "linux");
-    view = focus(p, rank, new Date(now), holdsFor(p.id, state, more, now));
-    expect(view.areas[0]?.current).toMatchObject({ who: { name: "Asking agent" }, waiting: true });
-    expect(view.sessionsWaiting).toBe(1);
-    expect(view.sessions.map((s) => s.id)).toEqual(["b", "a"]);
+    holds = holdsFor(p.id, state, more, now);
+    expect(holds.map((s) => [s.id, s.needsYou])).toEqual([
+      ["b", true],
+      ["a", false],
+    ]);
+    expect(inWork(p, now, holds).get(filter)?.wait).toBe(true);
     expect(holdsFor("other", state, more, now)).toEqual([]);
   } finally {
     db.close();

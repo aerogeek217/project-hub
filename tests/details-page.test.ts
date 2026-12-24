@@ -15,7 +15,7 @@ import { IdeaDesk } from "./fixtures/idea-desk";
 const now = new Date("2026-12-24T12:00:00.000Z");
 const closed: DetailsOpen = { view: undefined, requirements: false, sessions: false };
 const seen = (project: Project, open: Partial<DetailsOpen> = {}, waits = 0) => {
-  const data = focus(project, () => 0, now, []);
+  const data = focus(project, () => 0);
   return detailsSeen({ project, data, waits, needs: [] }, { ...closed, ...open }, now, undefined);
 };
 const wants = (title: string) => ({

@@ -8,7 +8,6 @@ import {
   finishedToday,
   type LastReport,
   lastOf,
-  type Report,
   reportsOn,
   standOf,
   whoIs,
@@ -219,7 +218,7 @@ function asksFact({ session }: SessionRow): Fact | undefined {
 }
 
 /** What an agent said and did, the newest first. */
-function Log({ rows, now, of }: { rows: (Report | LastReport)[]; now: number; of?: ReactNode }) {
+function Log({ rows, now, of }: { rows: LastReport[]; now: number; of?: ReactNode }) {
   if (!rows.length) return of ?? null;
   return (
     <ul className="agents-log">
@@ -227,7 +226,7 @@ function Log({ rows, now, of }: { rows: (Report | LastReport)[]; now: number; of
         <li key={row.id}>
           <time dateTime={row.at}>{age(Date.parse(row.at), now)}</time>
           <p>
-            {"key" in row && row.key && (
+            {row.key && (
               <>
                 <KeyText text={row.key} />{" "}
               </>

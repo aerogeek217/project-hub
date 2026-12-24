@@ -295,15 +295,6 @@ function named(references: readonly ImageReference[]) {
   return byKey;
 }
 
-function due(file: HubFile, index: Map<string, Map<string, Named>>, rule: Retention) {
-  const entry = index.get(keyOf(file.key))?.get(nameOf(file.name));
-  if (!Number.isFinite(file.changedAt) || entry?.open) return null;
-  const at = entry
-    ? Math.max(entry.resolvedAt, file.changedAt) + rule.keepMs
-    : file.changedAt + rule.unnamedMs;
-  return Number.isFinite(at) ? at : null;
-}
-
 /**
  * When cleanup may remove an image, or null to keep it. An open request
  * naming it keeps it. Once every request naming it is answered, it goes
@@ -311,12 +302,13 @@ function due(file: HubFile, index: Map<string, Map<string, Named>>, rule: Retent
  * request names it, `unnamedMs` after its last change. A time that is not a
  * finite number keeps it, and a future time keeps it until that time passes.
  */
-export function removesAt(
-  file: HubFile,
-  references: readonly ImageReference[],
-  rule: Retention = retentionOf(),
-) {
-  return due(file, named(references), rule);
+function due(file: HubFile, index: Map<string, Map<string, Named>>, rule: Retention) {
+  const entry = index.get(keyOf(file.key))?.get(nameOf(file.name));
+  if (!Number.isFinite(file.changedAt) || entry?.open) return null;
+  const at = entry
+    ? Math.max(entry.resolvedAt, file.changedAt) + rule.keepMs
+    : file.changedAt + rule.unnamedMs;
+  return Number.isFinite(at) ? at : null;
 }
 
 /**

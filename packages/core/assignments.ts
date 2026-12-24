@@ -274,13 +274,6 @@ export function ranOut(p: Project, item: Item, now: number) {
   const claim = runsOut(p, item);
   return claim && claim.at <= now ? claim : undefined;
 }
-/** Whether whoever has the work in Doing put it back themselves, so that nobody works on it. */
-export function putBack(p: Project, item: Item) {
-  if (item.stage !== "Doing" || !item.worker) return false;
-  const hold = lastHold(p, item);
-  return hold?.ended?.how === "released" && theirs(hold, item);
-}
-
 /** Work that can be assigned, or follow: accepted, and neither an agent's step nor finished. */
 function assignable(item: Item | undefined, tasks: ReadonlySet<string>) {
   return (

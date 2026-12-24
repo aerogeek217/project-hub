@@ -29,7 +29,7 @@ import { pictureResult, reportProblem } from "../packages/contracts/pictures";
 import { image as imageShape } from "../packages/contracts/requests";
 import { type Item, type WorkInput, workCommand } from "../packages/contracts/work";
 import { refusalWords } from "../packages/core/clients";
-import { imageNameRule, removesAt } from "../packages/core/evaluation";
+import { imageNameRule } from "../packages/core/evaluation";
 import {
   imageReferences,
   imagesWrong,
@@ -62,6 +62,7 @@ import {
   issue,
   now,
 } from "./fixtures/requirements";
+import { removesAt } from "./fixtures/sweep";
 
 /*
  * The pictures the owner adds to a bug they report (B64, step 3), from the window's channel to

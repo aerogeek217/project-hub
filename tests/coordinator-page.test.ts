@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { WorkInput } from "../packages/contracts/work";
+import { closedUnchecked } from "../packages/core/agentsPage";
 import {
   type AnswerInput,
   acceptAction,
@@ -26,7 +27,6 @@ import {
 import { closingHandoff } from "../packages/core/closing";
 import { handedWords } from "../packages/core/coordinatorPage";
 import { Drafts } from "../packages/core/drafts";
-import { landed } from "../packages/core/now";
 import { openOn, spotOn } from "../packages/core/requests";
 import { facts } from "../packages/core/rollup";
 import { checkNext } from "../packages/core/whatNext";
@@ -121,12 +121,15 @@ test("everywhere Hub says who closed something, a helper is told as that agent's
     `Coordinator closed PS-1 before you checked it. ${says}.`,
   ]);
   const later = now.getTime() + 60_000;
-  expect(landed([b.state.p], later).rows[0]).toMatchObject({ unchecked: "Coordinator", ...helper });
+  expect(closedUnchecked([b.state.p], later)[0]).toMatchObject({
+    unchecked: "Coordinator",
+    ...helper,
+  });
   // One that names nobody says nothing of it.
   const other = send();
   close(other.id, { request: other.request });
   expect(settledWords(b.request(other.request))).toBe("closed by Coordinator, not checked by you");
-  const row = landed([b.state.p], later).rows.find((one) => one.item?.id === other.id);
+  const row = closedUnchecked([b.state.p], later).find((one) => one.item.id === other.id);
   expect(row).toBeDefined();
   expect(row).not.toHaveProperty("doneBy");
 });
@@ -252,9 +255,7 @@ test("the owner accepts or returns what waits for a coordinator in one write (B6
   expect(b.item(one.id).stage).toBe("Done");
   // What the button said, here and wherever it is told later.
   expect(settledWords(b.request(one.request))).toBe("approved by you");
-  const row = landed([b.state.p], now.getTime() + 60_000).rows[0];
-  expect(row).toMatchObject({ by: "you" });
-  expect(row).not.toHaveProperty("unchecked");
+  expect(closedUnchecked([b.state.p], now.getTime() + 60_000)).toEqual([]);
   const two = send();
   const back = returnAction(b.request(two.request), "  It hums\n");
   expect(back).toEqual({ type: "return", id: two.id, request: two.request, note: "It hums" });

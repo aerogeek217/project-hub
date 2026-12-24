@@ -71,7 +71,6 @@ export const harnessCapabilities = [
   { id: "needsYou", key: "needs-you", label: "When it waits for you" },
   { id: "quietFor", key: "quiet-for", label: "How long it's been quiet" },
 ] as const;
-export type HarnessCapability = (typeof harnessCapabilities)[number]["id"];
 const lookoutCapability = z
   .object({ level: z.enum(["yes", "no", "partly"]), reason: text(200).optional() })
   .optional()
@@ -167,7 +166,6 @@ export const localHarness = z.strictObject({
   checkedAt: time.optional(),
   folders: z.strictObject({ claude: z.string(), codex: z.string() }),
 });
-export type LocalHarness = z.infer<typeof localHarness>;
 
 export const harnessState = z.strictObject({
   /** Agent Lookout is read. `state`, `port` and `version` describe it alone. */

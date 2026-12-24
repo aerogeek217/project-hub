@@ -156,22 +156,6 @@ export function checkerOf(
   const others = !request && namedGoes(p, item, items, standard, there) === "others";
   return others ? "a coordinator" : reviewer;
 }
-/** The quiet row's sentence. Undefined when there is nothing to say. */
-export function leftWords(rows: LeftWaiting[]) {
-  const [first] = rows;
-  if (!first) return undefined;
-  const one = rows.length === 1;
-  const issues = one ? "1 finished issue" : `${rows.length} finished issues`;
-  const wait = `${issues} ${one ? "is" : "are"} waiting for a coordinator`;
-  if (rows.some(({ why }) => why !== first.why))
-    return `${wait}. You may want to look at ${one ? "it" : "them"}.`;
-  return {
-    yours: `${issues} ${one ? "is" : "are"} yours to check now, and no longer for a coordinator.`,
-    held: `${issues} ${one ? "is" : "are"} on hold, so no coordinator can check ${one ? "it" : "them"}.`,
-    nobody: `${wait}, but none is connected.`,
-    late: `${issues} ${one ? "has" : "have"} been waiting for a coordinator for over a day.`,
-  }[first.why];
-}
 /**
  * How a check came to the owner from a coordinator, for the check itself: who left it to them,
  * and whether that agent did the work. Undefined for any other check.

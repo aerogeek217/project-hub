@@ -268,7 +268,7 @@ test("the Details move only for what shows of it, and say what the session has o
   const seen = (more: Partial<DetailsFrom> = {}, sessions = true) =>
     detailsSeen(
       {
-        ...{ project: b.state.p, data: focus(b.state.p, () => 0, b.state.now, []), waits: 0 },
+        ...{ project: b.state.p, data: focus(b.state.p, () => 0), waits: 0 },
         ...{ needs: needs(b), ...more },
       },
       { view: undefined, requirements: false, sessions },

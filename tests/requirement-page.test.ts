@@ -4,7 +4,7 @@ import type { WorkInput } from "../packages/contracts/work";
 import { ownerRows } from "../packages/core/attention";
 import { focus } from "../packages/core/focus";
 import { needsYou } from "../packages/core/now";
-import { inWork, servedBy } from "../packages/core/project";
+import { servedBy } from "../packages/core/project";
 import {
   acceptedWords,
   asksSame,
@@ -42,7 +42,7 @@ import { asBuilder, asCoordinator, bench, issue, now, texts } from "./fixtures/r
 
 /* What the project page says of requirements (B62). Synthetic projects in memory only. */
 type Bench = ReturnType<typeof bench>;
-const areas = (b: Bench) => focus(b.state.p, () => 0, now).areas;
+const areas = (b: Bench) => focus(b.state.p, () => 0).areas;
 const rows = (b: Bench) => requirementRows(b.state.p, areas(b));
 const stands = (b: Bench, id: string) => standing(b.state.p, b.view(id));
 const day = (at: string) => at.slice(0, 10);
@@ -182,7 +182,7 @@ describe("where a requirement stands", () => {
 test("the demo has requirements to try, beside the question and the check it had", () => {
   const p = demoProjects(now).find((one) => one.id === "keys");
   if (!p) throw Error("No demo");
-  const [row, ...rest] = requirementRows(p, focus(p, () => 0, now).areas);
+  const [row, ...rest] = requirementRows(p, focus(p, () => 0).areas);
   expect(rest).toEqual([]);
   const said = (chips = row?.open) => chips?.map((c) => [c.view.record.title, c.standing.text]);
   expect(said()).toEqual([
@@ -477,8 +477,6 @@ describe("work and requirements", () => {
     const id = work(b, "Tune the filter", [kept, gone], "Doing");
     b.set(gone, "dropped");
     expect(servedBy(b.state.p, b.item(id)).map((v) => v.record.id)).toEqual([kept]);
-    const [row] = inWork(b.state.p, areas(b), now.getTime());
-    expect(row).toMatchObject({ key: "PS-1", serves: ["H33"] });
   });
 });
 

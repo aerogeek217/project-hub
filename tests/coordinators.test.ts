@@ -9,19 +9,13 @@ import { settledWords } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
 import { contextPages } from "../packages/core/context";
 import { dispatchAction, queueFor, queueLimit } from "../packages/core/control";
-import { handedWords, leftWaiting, leftWords } from "../packages/core/coordinatorPage";
+import { handedWords, leftWaiting } from "../packages/core/coordinatorPage";
 import { agentSays, helperWords, saysTo, waitsFor, waitsSays } from "../packages/core/coordinators";
-import { focus, inAgentReview, reviewText, waiting } from "../packages/core/focus";
+import { inAgentReview, reviewText, waiting } from "../packages/core/focus";
 import { itemKeys } from "../packages/core/keys";
 import { agentWords } from "../packages/core/levels";
-import {
-  checkedWords,
-  itsOwnWords,
-  openOn,
-  requests,
-  spotOn,
-  uncheckedWords,
-} from "../packages/core/requests";
+import { needsYou } from "../packages/core/now";
+import { itsOwnWords, openOn, requests, spotOn, uncheckedWords } from "../packages/core/requests";
 import { facts } from "../packages/core/rollup";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
@@ -134,7 +128,7 @@ test("in Delegated a review waits for any coordinator, and for the owner whereve
   // Out of Needs you and its counts, and it says so.
   expect([waiting(b.item(plain)), inAgentReview(b.item(plain))]).toEqual([false, true]);
   expect(reviewText(b.item(plain))).toBe("Waiting for a coordinator");
-  expect(focus(b.state.p, () => 0).waiting).toBe(0);
+  expect(needsYou({ projects: [b.state.p], now: now.getTime() })).toEqual([]);
   expect(goes({ kind: "Subtask", parent: plain })).toBe("coordinator");
 
   // An agent the work names comes first. One that is the worker is nobody, and a person is the owner's.
@@ -1160,13 +1154,7 @@ test("a coordinator closes what a helper of its own did by saying so, and it is 
   expect(uncheckedWords("Coordinator", closed?.doneBy)).toBe(
     "Closed by Coordinator, not checked by you. Coordinator says \u201cBuilder\u201d did the work",
   );
-  expect(checkedWords("Coordinator", "Builder")).toBe(
-    "Closed by Coordinator, checked by you. Coordinator says \u201cBuilder\u201d did the work",
-  );
-  expect([uncheckedWords("Coordinator"), checkedWords("Coordinator")]).toEqual([
-    "Closed by Coordinator, not checked by you",
-    "Closed by Coordinator, checked by you",
-  ]);
+  expect(uncheckedWords("Coordinator")).toBe("Closed by Coordinator, not checked by you");
   // A call without a session may say it too: Hub can't tell that it was another one.
   const once = b.act(issue("Tune the filter"));
   close(b, once, bare, { request: b.deliver(once, lead), doneBy: "Builder" });
@@ -1581,11 +1569,11 @@ test("what is with the owner isn't put away by an agent, and what nobody started
 
 /* What the owner sees of it */
 
-test("the owner reads of finished work nobody came for, and why, in one quiet row", () => {
+test("the owner is told of finished work nobody came for, and why (B63)", () => {
   const b = delegated();
-  const words = (...of: Parameters<typeof left> extends [Bench, ...infer R] ? R : never) =>
-    leftWords(left(b, ...of));
-  expect([words(true, 9), leftWords([])]).toEqual([undefined, undefined]);
+  const why = (...of: Parameters<typeof left> extends [Bench, ...infer R] ? R : never) =>
+    left(b, ...of).map((row) => row.why);
+  expect(why(true, 9)).toEqual([]);
   const send = () => {
     const id = b.act(issue("Trim the oscillator"));
     b.deliver(id, worker);
@@ -1593,40 +1581,22 @@ test("the owner reads of finished work nobody came for, and why, in one quiet ro
   };
   const first = send();
   // Within a day nothing is said of it while somebody could still come.
-  expect([words(true), words(true, 1)]).toEqual([undefined, undefined]);
-  expect(words(true, 1.01)).toBe(
-    "1 finished issue has been waiting for a coordinator for over a day.",
-  );
-  expect(words(false)).toBe(
-    "1 finished issue is waiting for a coordinator, but none is connected.",
-  );
+  expect([why(true), why(true, 1)]).toEqual([[], []]);
+  expect(why(true, 1.01)).toEqual(["late"]);
+  expect(why(false)).toEqual(["nobody"]);
   // While Hub doesn't know who is connected it doesn't say so.
-  expect([words("unknown"), words("unknown", 2)]).toEqual([
-    undefined,
-    "1 finished issue has been waiting for a coordinator for over a day.",
-  ]);
+  expect([why("unknown"), why("unknown", 2)]).toEqual([[], ["late"]]);
   const second = send();
-  expect(words(true, 2)).toBe(
-    "2 finished issues have been waiting for a coordinator for over a day.",
-  );
-  expect(words(false)).toBe(
-    "2 finished issues are waiting for a coordinator, but none is connected.",
-  );
+  expect(why(true, 2)).toEqual(["late", "late"]);
   // What became theirs is, whoever is connected.
   b.act({ type: "ownerCheck", id: second, on: true });
-  expect(words(true)).toBe(
-    "1 finished issue is yours to check now, and no longer for a coordinator.",
-  );
-  expect(words(true, 2)).toBe(
-    "2 finished issues are waiting for a coordinator. You may want to look at them.",
-  );
+  expect(left(b).map((row) => [row.item.id, row.why])).toEqual([[second, "yours"]]);
+  expect(why(true, 2)).toEqual(["late", "yours"]);
   b.act({ type: "ownerCheck", id: first, on: true });
-  expect(words(true)).toBe(
-    "2 finished issues are yours to check now, and no longer for a coordinator.",
-  );
+  expect(why(true)).toEqual(["yours", "yours"]);
   // Settled, it is gone from there.
   for (const id of [first, second]) b.act({ type: "close", id });
-  expect(words(false, 9)).toBeUndefined();
+  expect(why(false, 9)).toEqual([]);
 });
 
 test("the check itself says that it waits for a coordinator, in the app and in the context folder", () => {

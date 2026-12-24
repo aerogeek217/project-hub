@@ -7,10 +7,6 @@ import { type Project, prefixPattern } from "../contracts";
  */
 const keyPattern = /^([A-Za-z][A-Za-z0-9]{1,5})-([1-9][0-9]{0,5})$/;
 
-export function normalizePrefix(value: string) {
-  return value.trim().toUpperCase();
-}
-
 /** Suggest a prefix from the title's initials, adding letters until it is free. */
 export function suggestPrefix(title: string, taken: (prefix: string) => boolean) {
   const ascii = title

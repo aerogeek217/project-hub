@@ -2,14 +2,7 @@ import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
 import type { Action, Idea, PlanningEntry } from "../packages/contracts/planning";
 import { author } from "../packages/core";
-import {
-  becameWords,
-  longest,
-  PlanIds,
-  sendPlan,
-  sortedWords,
-  waitWords,
-} from "../packages/core/ideaPage";
+import { becameWords, longest, PlanIds, sendPlan, sortedWords } from "../packages/core/ideaPage";
 import { sortLater } from "../packages/core/ideas";
 import { plannedLater } from "../packages/core/picture";
 import {
@@ -363,11 +356,6 @@ test("what became of an idea is said with where it went (B65)", async () => {
     short: "Put in a project",
     words: "This was put in a project.",
   });
-  expect([0, 1, 2].map(waitWords)).toEqual([
-    undefined,
-    "1 idea is waiting in the Inbox",
-    "2 ideas are waiting in the Inbox",
-  ]);
 });
 
 test("a project that Hub sorted says so once, as Hub's doing (B65)", () => {

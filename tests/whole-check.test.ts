@@ -17,7 +17,7 @@ import { type Check, checksOf } from "../packages/core/checks";
 import { contextPages } from "../packages/core/context";
 import { Drafts, goneWords, keptWords, splitWords } from "../packages/core/drafts";
 import { itemKeys } from "../packages/core/keys";
-import { landed, needsYou, projectLines } from "../packages/core/now";
+import { needsYou } from "../packages/core/now";
 import { requirements } from "../packages/core/requirements";
 import { requirementSearch } from "../packages/core/shell";
 import {
@@ -1995,65 +1995,15 @@ test("a proposed requirement, or a change to one, waits with triage (B62)", () =
   b.propose({ title: "Stay in tune all day" }, tune, asCoordinator);
   const rows = needsYou({ projects: [b.state.p], now: now.getTime() });
   const id = b.state.p.id;
-  expect(rows.map((r) => [r.kind, r.id, r.key, r.title, r.who, r.line])).toEqual([
-    [
-      "triage",
-      `triage:${id}:${tune}`,
-      "PS-R1",
-      "Stay in tune",
-      "Coordinator",
-      "A change to it: It came up",
-    ],
-    ["triage", `triage:${id}:${drift}`, "PS-R2", "No drift", "Builder", "It came up"],
+  expect(rows.map((r) => [r.kind, r.id, r.key, r.title])).toEqual([
+    ["triage", `triage:${id}:${tune}`, "PS-R1", "Stay in tune"],
+    ["triage", `triage:${id}:${drift}`, "PS-R2", "No drift"],
   ]);
   expect(rows[1]).toMatchObject({ requirement: drift });
   expect(rows[1]?.itemId).toBeUndefined();
   b.settle(drift, "drop");
   b.settle(tune, "keep");
   expect(needsYou({ projects: [b.state.p], now: now.getTime() })).toEqual([]);
-});
-
-test("a verified requirement lands once, with the pieces that one answer closed (B62)", () => {
-  const { b, tune, work, checks } = three();
-  b.act({ type: "close", id: work[0], request: checks[0] });
-  b.act(wholePass(b.state.p, only(b), {}));
-  b.verify([b.need("Quiet when idle")]);
-  const week = landed([b.state.p], now.getTime());
-  expect(week.rows.map((r) => [r.key, r.title, r.by, r.pieces])).toEqual([
-    ["PS-R1", "Stay in tune", "you", 2],
-    ["PS-R2", "Quiet when idle", "you", 0],
-    ["PS-1", "Trim the oscillator", "you", undefined],
-  ]);
-  expect([week.total, week.work, week.verified]).toEqual([3, 3, 2]);
-  expect(week.rows[0]?.requirement?.record.id).toBe(tune);
-  // Reopened since, it isn't verified any more, and the work it closed stands for itself.
-  b.move(work[1], { stage: "Doing" });
-  expect(landed([b.state.p], now.getTime()).rows.map((r) => r.key)).toEqual([
-    "PS-R2",
-    "PS-1",
-    "PS-3",
-  ]);
-});
-
-test("Projects counts verified requirements, and work where there are none (B62)", () => {
-  const { b } = three();
-  b.verify([b.need("Quiet when idle")]);
-  b.set(b.need("Later"), "deferred");
-  b.set(b.need("Never"), "dropped");
-  b.propose({ title: "Maybe", criteria: texts("Yes") });
-  const plain = bench();
-  plain.act(issue("Label the box"));
-  const line = (p: Project) =>
-    projectLines([p], {
-      now,
-      rank: () => 0,
-      completed: () => false,
-      needs: [],
-      moving: [],
-    })[0];
-  expect(line(b.state.p)?.requirements).toEqual({ verified: 1, total: 2 });
-  expect(line(plain.state.p)).toMatchObject({ done: 0, total: 1 });
-  expect(line(plain.state.p)?.requirements).toBeUndefined();
 });
 
 test("the folder lists requirements and how far each is (B62)", () => {

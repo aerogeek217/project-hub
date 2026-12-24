@@ -1130,24 +1130,13 @@ export type SortedRow = {
   id: string;
   project: Project;
   item: Item;
-  key?: string;
-  title: string;
-  origin: EntryRow["origin"];
-  what: "passed" | "merge" | "park" | "drop";
-  /** What it went into, by key, or by title where that has none. */
-  into?: string;
-  /** The agent, and the reason it gave. */
-  by: string;
+  /** The reason the agent gave. */
   why: string;
   /** That a helper of the agent's reported it, which only the agent says. */
   helper?: string;
   at: string;
   /** "Left to you", "Merged into SY-3", "Kept for later" or "Dropped". */
   words: string;
-  /** Which answer it was, for `backEntry`. Nothing takes back what was passed on. */
-  answer?: number;
-  /** Somebody has put it back or answered it another way since. */
-  undone?: true;
 };
 /** One such thing, and when, before anybody asks for a time or an agent. */
 type Sorting = { time: number; by: string; session: string | undefined; row: SortedRow };
@@ -1156,10 +1145,9 @@ type Sorting = { time: number; by: string; session: string | undefined; row: Sor
  * closely, once for as long as the project stays as it is.
  */
 const sortings = perProject((project): readonly Sorting[] => {
-  const keys = itemKeys(project);
   const { items } = workspace(project);
   const rows: Sorting[] = [];
-  for (const { work, at, actor, agent: by = "An agent", session, revision } of project.history) {
+  for (const { work, at, actor, agent: by = "An agent", session } of project.history) {
     if (work?.type !== "triage" || !work.triage || actor !== "Agent") continue;
     const { outcome, into, advice, left } = work.triage;
     const { id } = work.item;
@@ -1170,29 +1158,16 @@ const sortings = perProject((project): readonly Sorting[] => {
     const itsOwn = sameAgent(trail?.by, { agent: by, ...(session ? { session } : {}) });
     if (what === "drop" && itsOwn && work.doneBy === undefined) continue;
     const name = into?.type === "item" ? nameOf(project, into.id) : undefined;
-    const key = keys.get(id);
     const helper =
       what === "passed" ? undefined : reportedByWords(work.doneBy, by && agentName(by));
     const row: SortedRow = {
       id: triageId(project, id),
       project,
       item,
-      ...(key ? { key } : {}),
-      title: item.title,
-      origin: originOf(item),
-      what,
-      ...(name ? { into: name } : {}),
-      by,
       why: work.note ?? "",
       ...(helper ? { helper } : {}),
       at,
       words: what === "passed" ? "Left to you" : `${did[what]}${name ? ` into ${name}` : ""}`,
-      ...(what === "passed"
-        ? {}
-        : {
-            answer: revision,
-            ...(trail?.answer?.revision === revision ? {} : { undone: true as const }),
-          }),
     };
     rows.push({ time: Date.parse(at), by, session, row });
   }
