@@ -11,6 +11,7 @@ import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import type { SessionInput, WorkSession } from "../../packages/contracts/workSession";
 import { moment, timeOf, zoneName } from "../../packages/core/dates";
+import { placedIn } from "../../packages/core/detailsPage";
 import {
   type Board,
   type BoardGroup,
@@ -21,6 +22,7 @@ import {
   sessionRow,
   span,
 } from "../../packages/core/sessionBoard";
+import { workspace } from "../../packages/core/work";
 import {
   extension,
   instantAt,
@@ -47,6 +49,15 @@ const groupWords: Record<BoardGroup, string> = {
   free: "Nobody has it",
   review: "In review",
   done: "Done",
+};
+/** What a row says that stands in another group than it belongs to by now (B141). */
+const byNow: Record<BoardGroup, string> = {
+  lapsed: "Has stopped reporting by now",
+  working: "Being worked on now",
+  waiting: "Given to somebody else now",
+  free: "Nobody has it now",
+  review: "In review now",
+  done: "Done now",
 };
 /** A time on the session's own clock, with the day when it is another one than `day`. */
 export const clock = (instant: string, zone: string, day?: string) =>
@@ -84,6 +95,7 @@ function Countdown({ end, over }: { end: string; over: () => void }) {
 export function OpenSession({
   project,
   board,
+  placed,
   keys,
   now,
   sync,
@@ -99,6 +111,8 @@ export function OpenSession({
 }: {
   project: Project;
   board: Board;
+  /** The one by which each issue was put in its place. */
+  placed: Board;
   keys: ReadonlyMap<string, string>;
   now: number;
   sync?: Sync | undefined;
@@ -116,6 +130,7 @@ export function OpenSession({
   open: (id: string) => void;
 }) {
   const { session, phase, rows, checkpoint, reassess } = board;
+  const { items } = workspace(project);
   const zone = session.timeZone;
   const today = dayOf(now, zone);
   const time = (at: string) => clock(at, zone, today);
@@ -178,7 +193,7 @@ export function OpenSession({
           <li key={o}>{o}</li>
         ))}
       </ul>
-      <dl className="session-facts">
+      <dl className="session-facts" data-keeps>
         <Fact name="Time left">
           <Countdown end={session.end} over={over} />
         </Fact>
@@ -238,27 +253,29 @@ export function OpenSession({
         </p>
       )}
       <div className="session-groups">
-        {boardGroups.map((group) => {
-          const some = rows.filter((r) => r.group === group);
-          if (!some.length) return null;
+        {placedIn(boardGroups, (row) => row.group, placed.rows, rows).map((put) => {
+          const { group } = put;
           const list = (
             <ul className="handoff-rows">
-              {some.map((r) => (
-                <li key={r.item.id}>
+              {put.rows.map(({ id, row: r, moved }) => (
+                <li key={id} data-keeps>
                   <button
                     type="button"
                     className="text-link"
-                    data-nav={`session-item:${r.item.id}`}
-                    onClick={() => open(r.item.id)}
+                    data-nav={`session-item:${id}`}
+                    onClick={() => open(id)}
                   >
-                    <span className="key">{keys.get(r.item.id)}</span> {r.item.title}
+                    <span className="key">{keys.get(id)}</span> {(r?.item ?? items.get(id))?.title}
                   </button>
-                  <Lines project={project} row={r} now={now} time={time} at={on} keyOf={key} />
+                  {moved && <small>{r ? byNow[r.group] : "Not in this session any more"}</small>}
+                  {r && (
+                    <Lines project={project} row={r} now={now} time={time} at={on} keyOf={key} />
+                  )}
                 </li>
               ))}
             </ul>
           );
-          const words = `${groupWords[group]} (${some.length})`;
+          const words = `${groupWords[group]} (${put.count})`;
           return group === "done" ? (
             <details key={group}>
               <summary>{words}</summary>

@@ -4,6 +4,7 @@ import type { Availability } from "../packages/contracts/locations";
 import { defaults } from "../packages/contracts/preferences";
 import { needsYou } from "../packages/core/now";
 import {
+  cardsNow,
   everyStatus,
   hiddenWords,
   lostWords,
@@ -30,15 +31,16 @@ const named = (p: Project, title: string, more: Partial<Project> = {}): Project 
   status: "Active",
   ...more,
 });
-function look(projects: Project[], more: Partial<ShelfFrom> = {}) {
+function shelfFrom(projects: Project[], more: Partial<ShelfFrom> = {}): ShelfFrom {
   const triage = triageRows(projects, { standard: undefined, there: [] });
   const needs = needsYou({ projects, triage, now: now.getTime() });
-  return shelfOf({
+  return {
     ...{ projects, choice: none, order: "name", statuses, lanes, entries: [], needs, triage },
     agents: new Map(),
     ...more,
-  });
+  };
 }
+const look = (...from: Parameters<typeof shelfFrom>) => shelfOf(shelfFrom(...from));
 const titles = ({ cards }: ReturnType<typeof shelfOf>) => cards.map(({ project }) => project.title);
 
 test("a card names the epic in Now with its count, and what comes after it", () => {
@@ -196,7 +198,7 @@ test("a folder that Hub can't find is told once Hub has looked at all of them", 
   expect(lostWords(2)).toBe("2 projects have a folder that Hub can't find.");
 });
 
-test("only another card, another order or another line on a card moves anything", () => {
+test("only another card or another order moves anything, and each card says what is so now", () => {
   const d = new IdeaDesk(now);
   d.issue("Tune the filter");
   const before = look([named(d.p, "Air"), named(d.p, "Synth")]);
@@ -206,13 +208,16 @@ test("only another card, another order or another line on a card moves anything"
   expect(after.cards[0]?.open).toBe(2);
   expect(placesOf(after)).toBe(placesOf(before));
   expect(placesOf(look([named(d.p, "Air")]))).not.toBe(placesOf(before));
-  // An epic brings a line, and so does the first thing there is to count.
+  // An epic brings a line, for which the card has to find room.
   d.issue("Play a tune", { kind: "Epic", lane: "Next" });
-  expect(placesOf(look([named(d.p, "Air"), named(d.p, "Synth")]))).not.toBe(placesOf(before));
-  const empty = new IdeaDesk(now);
-  const bare = placesOf(look([named(empty.p, "Air")]));
-  empty.issue("Tune the filter");
-  expect(placesOf(look([named(empty.p, "Air")]))).not.toBe(bare);
+  expect(placesOf(look([named(d.p, "Air"), named(d.p, "Synth")]))).toBe(placesOf(before));
+  // One that belongs to another status now is still there with it, and one that is gone says so.
+  const air = { ...named(d.p, "Air"), status: "Paused" };
+  const from = shelfFrom([air]);
+  const [first, second] = cardsNow(before.cards, shelfOf(from), from);
+  expect(first).toMatchObject({ project: air, open: 2, ahead: "1 next" });
+  expect(first?.gone).toBeUndefined();
+  expect(second).toMatchObject({ project: { title: "Synth" }, gone: true });
 });
 
 test("a project the owner has just made shows beside those that are chosen", () => {

@@ -1,28 +1,24 @@
 import type { Project } from "../contracts";
-import type { ReviewSetting } from "../contracts/work";
+import type { Item, ReviewSetting } from "../contracts/work";
 import { closingHandoff, endedSessions } from "./closing";
 import { moment } from "./dates";
 import type { Focus } from "./focus";
-import { details } from "./index";
-import { openCount } from "./issuesPage";
-import { areaLine } from "./levelPage";
 import {
-  madeFrom,
   mapsRequirements,
   type RequirementChip,
-  requirementCounts,
+  type RequirementRow,
   requirementNotes,
   requirementRows,
 } from "./requirementPage";
-import { requirementKey, requirements } from "./requirements";
+import { requirements } from "./requirements";
 import { sessionBoard } from "./sessionBoard";
 import { workspace } from "./work";
 import { projectSessions, sessionClock } from "./workSession";
 
 /*
- * What the owner sees in the Details of a project (B134). While they are in the page it is drawn
- * from one state of the project, so that nothing in it moves, and this says whether a newer one
- * would look any different. Pure.
+ * What the owner sees in the Details of a project (B134). All of it says what is so now, and while
+ * they are in the page each thing stays where it was put, so that nothing moves under their hands
+ * (B141). This says where things are, and what is to be said of them there by now. Pure.
  */
 
 /** Everything the page is drawn from. */
@@ -68,55 +64,89 @@ export function looseSessions({ project, data }: DetailsFrom) {
   });
 }
 
-const chipSeen = ({ view, key, standing }: RequirementChip) => [
-  view.record.id,
-  key,
-  view.record.title,
-  standing.text,
-];
-/** All that can be seen of the page, so that two that look the same are the same text. */
-export function detailsSeen(
+/** Each of those that were there as it is now, in the order they had. */
+export const asPlaced = <T extends { id: string }>(had: readonly T[], now: readonly T[]) => {
+  const newest = new Map(now.map((one) => [one.id, one]));
+  return had.map((one) => newest.get(one.id) ?? one);
+};
+const nothing = { verified: 0, total: 0, waiting: 0, unchecked: 0, inWork: 0 };
+/** The rows of requirements where they were put, each with what it says now. */
+export function rowsNow(had: RequirementRow[], now: RequirementRow[]): RequirementRow[] {
+  const rows = new Map(now.map((row) => [row.id, row]));
+  const chips = new Map(
+    now.flatMap((row) => [...row.open, ...row.folded]).map((one) => [one.view.record.id, one]),
+  );
+  const chip = (one: RequirementChip) => chips.get(one.view.record.id) ?? one;
+  return had.map((row) => ({
+    ...(rows.get(row.id) ?? { ...row, loose: 0, counts: nothing }),
+    ...{ open: row.open.map(chip), folded: row.folded.map(chip) },
+  }));
+}
+/** What was put in a group, with how many are in it now. A row says its own group by now. */
+export type Placed<Row, Group> = {
+  group: Group;
+  count: number;
+  /** None once it is in no group any more. */
+  rows: { id: string; row: Row | undefined; moved: boolean }[];
+};
+/** Rows by the group they were put in, each as it is now. */
+export function placedIn<Row extends { item: Item }, Group extends string>(
+  groups: readonly Group[],
+  groupOf: (row: Row) => Group,
+  had: readonly Row[],
+  now: readonly Row[],
+): Placed<Row, Group>[] {
+  const newest = new Map(now.map((row) => [row.item.id, row]));
+  return groups.flatMap((group) => {
+    const rows = had
+      .filter((row) => groupOf(row) === group)
+      .map(({ item: { id } }) => {
+        const row = newest.get(id);
+        return { id, row, moved: !row || groupOf(row) !== group };
+      });
+    const count = now.filter((row) => groupOf(row) === group).length;
+    return rows.length ? [{ group, count, rows }] : [];
+  });
+}
+
+/** Where everything on the page is, so that what only says something else is the same text. */
+export function detailsPlaces(
   from: DetailsFrom,
   open: DetailsOpen,
   now: Date,
   standard: ReviewSetting | undefined,
 ): string {
-  const { project: p, data, waits } = from;
+  const { project: p, data } = from;
   const { documents } = workspace(p);
-  const links = [openCount(p), documents.size, mapsRequirements(p)];
+  const links = mapsRequirements(p);
   const parts: Record<NonNullable<DetailsOpen["view"]>, () => unknown> = {
     // Each change to the project is a line there.
     history: () => p.revision,
-    docs: () =>
-      [...documents.values()].map((d) => [
-        ...[d.id, d.revision],
-        madeFrom(p, d.id).map((view) => [requirementKey(p, view), view.record.title]),
-      ]),
+    docs: () => [...documents.keys()],
     // It is made anew from the newest state all the time.
     release: () => "",
   };
   if (open.view) return JSON.stringify([links, parts[open.view]()]);
   const last = open.sessions && endedSessions(p, now)[0];
+  const ended = last && closingHandoff(p, last.id, now);
+  const board = open.sessions && sessionBoard(p, now, standard);
+  const ids = (chips: RequirementChip[]) => chips.map(({ view }) => view.record.id);
   return JSON.stringify([
     links,
-    details(p),
-    requirementCounts(p),
-    noneWanted(p),
-    sessionNote(p, now),
     open.requirements && [
-      suggested(p).length,
-      requirementNotes(p).map(({ id }) => id),
+      // A line of its own above the rows or below them.
+      ...[suggested(p).length > 0, requirementNotes(p).length > 0],
       mapsRequirements(p) &&
-        requirementRows(p, data.areas).map((row) => [
-          ...[row.id, row.title, row.loose, areaLine(p, row.id), row.counts],
-          ...[row.open.map(chipSeen), row.folded.map(chipSeen)],
-        ]),
+        requirementRows(p, data.areas).map((row) => [row.id, ids(row.open), ids(row.folded)]),
     ],
     open.sessions && [
-      waits,
-      sessionBoard(p, now, standard),
-      last && closingHandoff(p, last.id, now),
-      looseSessions(from).map((one) => [one.id, one.needsYou]),
+      board && [board.session.id, board.rows.map(({ item, group }) => [item.id, group])],
+      ended && [
+        ended.session.id,
+        ended.rows.map(({ item, outcome }) => [item.id, outcome]),
+        [ended.triage, ended.next].map((items) => items.map(({ id }) => id)),
+      ],
+      looseSessions(from).map(({ id }) => id),
     ],
   ]);
 }

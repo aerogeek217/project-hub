@@ -28,6 +28,19 @@ export class KeepsSize extends Component<{
   on: boolean;
   turn: unknown;
 }> {
+  /** What the owner opens themselves needs its room, and is theirs to move what is below. */
+  private readonly opened = ({ target }: Event) => {
+    if (!(target instanceof Element) || !this.props.box.current?.contains(target)) return;
+    if (!target.closest("summary,[aria-expanded],[data-more]")) return;
+    let one = target.closest<HTMLElement>("[data-kept]");
+    for (; one; one = one.parentElement?.closest<HTMLElement>("[data-kept]") ?? null) free(one);
+  };
+  override componentDidMount() {
+    document.addEventListener("click", this.opened, true);
+  }
+  override componentWillUnmount() {
+    document.removeEventListener("click", this.opened, true);
+  }
   /** What is in sight, or near: what is further away isn't laid out, and has no size to keep. */
   private all() {
     return [...(this.props.box.current?.querySelectorAll<HTMLElement>("[data-keeps]") ?? [])];

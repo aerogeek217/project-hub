@@ -1,5 +1,5 @@
 import type { Project } from "../contracts";
-import { type Definition, display } from "../contracts/preferences";
+import { display } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
 import { goneWords, issueRows } from "./issuesPage";
 import type { AskedRow, Card, IdeaCard, LooseRow } from "./picture";

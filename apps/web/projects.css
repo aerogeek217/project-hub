@@ -26,6 +26,11 @@ main:has(>.projects-page){max-width:none;padding:0}
 
 /* As high as what it has to say, so one where nothing goes on is short. */
 .project-card{display:flex;flex-direction:column;gap:8px;align-self:start;min-width:0;padding:9px 14px 10px;border:1px solid #dde3de;border-radius:10px;background:white}
+/* It keeps its height while the owner is in the page, so what it is for gives way (B141). */
+.project-card[data-tight]{gap:4px;overflow:hidden}
+.project-card[data-tight]>:not(.project-card-head){flex:none}
+.project-card[data-tight]>.project-card-head{flex:0 1 auto;min-height:0;overflow:hidden}
+.free-ideas li[data-tight]{overflow:hidden}
 .project-card[data-ticked]{border-color:#1b6b55;box-shadow:0 0 0 1px #1b6b55}
 .project-card-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:1px 10px;align-items:start}
 .project-card-head .project-dot{width:13px;height:13px;margin-top:5px;border-radius:4px}

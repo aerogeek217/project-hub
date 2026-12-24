@@ -257,7 +257,7 @@ function Chips({
   return (
     <ul className="chips" aria-label={label}>
       {chips.map(({ view: { record }, key, standing: s }) => (
-        <li key={record.id}>
+        <li key={record.id} data-keeps="size">
           <button
             type="button"
             className="chip req-chip"
@@ -307,7 +307,7 @@ export function RequirementLine({
   const pick = (id: string) => choose(chosen === id ? undefined : id);
   const { counts } = row;
   return (
-    <li className="map-row" ref={box}>
+    <li className="map-row" ref={box} data-keeps>
       <div className="map-area">
         {row.area ? (
           <button type="button" className="map-name" data-nav={`area:${row.id}`} onClick={openArea}>
@@ -335,6 +335,7 @@ export function RequirementLine({
                 <button
                   type="button"
                   className="text-link"
+                  data-more
                   onClick={() => {
                     setAll(true);
                     goTo(more[0] && spot.chip(more[0].view.record.id));

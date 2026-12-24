@@ -10,6 +10,7 @@ import {
   type Outcome,
 } from "../../packages/core/closing";
 import { dayOf, zoneName } from "../../packages/core/dates";
+import { placedIn } from "../../packages/core/detailsPage";
 import { coordinatorWait } from "../../packages/core/focus";
 import { planWaits } from "../../packages/core/levels";
 import { agentName, concernWords, doneByWords, forCoordinator } from "../../packages/core/requests";
@@ -46,9 +47,13 @@ const short: Record<Outcome, string> = {
   closed: "closed by an agent",
   accepted: "done",
 };
-/** The project's work session, on its page: the open one, or what came of the last (PH-5, PH-9). */
+/**
+ * The project's work session, on its page: the open one, or what came of the last (PH-5, PH-9).
+ * Each issue stays where `drawn` had it while the owner is in the page, and says what is so now.
+ */
 export function SessionPanel({
   project,
+  drawn,
   keys,
   now: tick,
   sync,
@@ -58,6 +63,7 @@ export function SessionPanel({
   update,
 }: {
   project: Project;
+  drawn: Project;
   keys: ReadonlyMap<string, string>;
   now: number;
   sync?: Sync | undefined;
@@ -77,11 +83,17 @@ export function SessionPanel({
   const [now, setNow] = useState(tick);
   useEffect(() => setNow(tick), [tick]);
   const board = useMemo(() => sessionBoard(project, new Date(now), review), [project, now, review]);
-  const handoff = useMemo(() => {
+  const handoff = useMemo(() => lastOf(project, new Date(now)), [project, now]);
+  // Another session has nothing where the last one had it.
+  const placed = useMemo(() => {
     const at = new Date(now);
-    const last = endedSessions(project, at)[0];
-    return last ? closingHandoff(project, last.id, at) : null;
-  }, [project, now]);
+    const had = sessionBoard(drawn, at, review);
+    const last = lastOf(drawn, at);
+    return {
+      board: board && had?.session.id === board.session.id ? had : board,
+      handoff: handoff && last?.session.id === handoff.session.id ? last : handoff,
+    };
+  }, [drawn, now, review, board, handoff]);
   const { form, busy, control, close, change } = useSession({
     project,
     update: (p) => {
@@ -117,6 +129,7 @@ export function SessionPanel({
         <OpenSession
           project={project}
           board={board}
+          placed={placed.board ?? board}
           keys={keys}
           now={now}
           sync={sync}
@@ -170,12 +183,23 @@ export function SessionPanel({
       {note}
       <div id="closing-handoff" hidden={!shown}>
         {shown && (
-          <HandoffView project={project} handoff={handoff} keys={keys} now={now} open={openItem} />
+          <HandoffView
+            project={project}
+            handoff={handoff}
+            placed={placed.handoff ?? handoff}
+            keys={keys}
+            now={now}
+            open={openItem}
+          />
         )}
       </div>
     </section>
   );
 }
+const lastOf = (project: Project, at: Date) => {
+  const last = endedSessions(project, at)[0];
+  return last ? closingHandoff(project, last.id, at) : null;
+};
 /** The owner's changes to a project's work session, wherever it shows (PH-5). */
 export function useSession({
   project,
@@ -278,20 +302,26 @@ const refusals: Partial<Record<string, string>> & { storage: string } = {
 function HandoffView({
   project,
   handoff,
+  placed,
   keys,
   now,
   open,
 }: {
   project: Project;
   handoff: Handoff;
+  /** The one by which each issue was put in its place. */
+  placed: Handoff;
   keys: ReadonlyMap<string, string>;
   now: number;
   open: (id: string) => void;
 }) {
   const { review } = useContext(Config);
-  const { session, ended, rows, triage, next, updated } = handoff;
+  const { session, ended, rows, updated } = handoff;
   const { items } = workspace(project);
+  const triage = placed.triage.map((i) => items.get(i.id) ?? i);
+  const next = placed.next.map((i) => items.get(i.id) ?? i);
   const start = (i: Item) => {
+    if (i.stage === "Done") return "Done by now";
     const plan = planWaits(project, i, items, review);
     return startWords(project, i, new Date(now), (id) => keys.get(id) ?? "", plan);
   };
@@ -330,28 +360,41 @@ function HandoffView({
           {atClock(updated.at, zone, day)} by {nameOf(updated.by)}.
         </p>
       )}
-      {groups.map(([outcome, words]) => {
-        const some = rows.filter((r) => r.outcome === outcome);
-        return some.length ? (
-          <section key={outcome} aria-label={words}>
+      {placedIn(
+        groups.map(([outcome]) => outcome),
+        (row) => row.outcome,
+        placed.rows,
+        rows,
+      ).map(({ group, rows: some }) => {
+        const words = groups.find(([outcome]) => outcome === group)?.[1];
+        return (
+          <section key={group} aria-label={words}>
             <h3>{words}</h3>
             <ul className="handoff-rows">
-              {some.map((r) => (
-                <li key={r.item.id}>
-                  {link(r.item)}
-                  <Facts row={r} at={(at) => atClock(at, zone, day)} />
-                </li>
-              ))}
+              {some.map(({ id, row: r, moved }) => {
+                const item = r?.item ?? items.get(id);
+                return (
+                  item && (
+                    <li key={id} data-keeps>
+                      {link(item)}
+                      {r && moved && <small>By now: {short[r.outcome]}</small>}
+                      {r && <Facts row={r} at={(at) => atClock(at, zone, day)} />}
+                    </li>
+                  )
+                );
+              })}
             </ul>
           </section>
-        ) : null;
+        );
       })}
       {triage.length > 0 && (
         <section aria-label="New bugs and ideas">
           <h3>New bugs and ideas</h3>
           <ul className="handoff-rows">
             {triage.map((i) => (
-              <li key={i.id}>{link(i)}</li>
+              <li key={i.id} data-keeps>
+                {link(i)}
+              </li>
             ))}
           </ul>
         </section>
@@ -361,7 +404,7 @@ function HandoffView({
         {next.length ? (
           <ul className="handoff-rows">
             {next.map((i) => (
-              <li key={i.id}>
+              <li key={i.id} data-keeps>
                 {link(i)}
                 <small>{start(i)}</small>
               </li>

@@ -74,7 +74,7 @@ export function Knowledge({
   seen,
 }: {
   project: Project;
-  /** The project as the page draws it. A form is about the newest. */
+  /** The project by which each document was put in its place in the list. */
   drawn: Project;
   send: Send;
   /** A note to show first, as the palette opens one (B66). */
@@ -86,11 +86,12 @@ export function Knowledge({
   /** They look at what was changed meanwhile, so what was refused before no longer matters. */
   seen?: () => void;
 }) {
-  const { items, documents } = workspace(drawn);
+  const { items, documents } = workspace(project);
+  const placed = [...workspace(drawn).documents.keys()].reverse();
   const [query, setQuery] = useState("");
   const [selected, select] = useState<string | undefined>(initial);
   /** The one on top as the page opened: one an agent adds meanwhile doesn't take its place. */
-  const [first, setFirst] = useState(() => [...documents.keys()].at(-1));
+  const [first, setFirst] = useState(() => placed[0]);
   // An edit keeps the document and the project's revision as they were when it opened:
   // an answer saved meanwhile adds a document of its own, on top of the list (B60).
   const [mode, setMode] = useState<
@@ -109,18 +110,17 @@ export function Knowledge({
     if (had.current !== reloads) see();
     had.current = reloads;
   });
-  const docs = [...documents.values()].reverse().filter((doc) =>
-    query
-      .trim()
-      .toLowerCase()
-      .split(/\s+/)
-      .every((q) => [doc.kind, doc.title, doc.body].join(" ").toLowerCase().includes(q)),
-  );
+  const words = query.trim().toLowerCase().split(/\s+/);
+  const docs = placed
+    .flatMap((id) => documents.get(id) ?? [])
+    .filter((doc) =>
+      words.every((q) => [doc.kind, doc.title, doc.body].join(" ").toLowerCase().includes(q)),
+    );
   const doc =
     docs.find((d) => d.id === selected) ??
     (query ? undefined : docs.find((d) => d.id === first)) ??
     docs[0];
-  const history = (mode ? project : drawn).history.slice().reverse();
+  const history = project.history.slice().reverse();
   const saved = history.find((e) => e.revision === changed?.revision);
   const by = saved ? whoDid(saved) : "Somebody";
   if (mode)
@@ -234,6 +234,7 @@ export function Knowledge({
                 type="button"
                 key={d.id}
                 className="ticket"
+                data-keeps
                 aria-pressed={doc.id === d.id}
                 onClick={() => select(d.id)}
               >
@@ -242,7 +243,7 @@ export function Knowledge({
               </button>
             ))}
           </div>
-          <aside key={doc.revision} className="inspector">
+          <aside key={doc.id} className="inspector">
             <div className="row">
               <small>{doc.kind}</small>
               <button
@@ -258,9 +259,9 @@ export function Knowledge({
                 Edit
               </button>
             </div>
-            <h2>{doc.title}</h2>
+            <h2 data-keeps>{doc.title}</h2>
             {requirement && doc.kind === "Requirement" && (
-              <div className="note-requirements">
+              <div className="note-requirements" data-keeps>
                 <button
                   type="button"
                   className="soft"
@@ -269,7 +270,7 @@ export function Knowledge({
                 >
                   Make a requirement from this note
                 </button>
-                {madeFrom(drawn, doc.id).map((view) => (
+                {madeFrom(project, doc.id).map((view) => (
                   <button
                     type="button"
                     className="text-link"
@@ -277,13 +278,15 @@ export function Knowledge({
                     data-nav={`note-made:${view.record.id}`}
                     onClick={() => requirement(doc.id, view.record.id)}
                   >
-                    <span className="key">{requirementKey(drawn, view)}</span>{" "}
+                    <span className="key">{requirementKey(project, view)}</span>{" "}
                     <bdi>{view.record.title}</bdi>
                   </button>
                 ))}
               </div>
             )}
-            <Markdown text={doc.body} />
+            <div className="doc-body" data-keeps>
+              <Markdown text={doc.body} />
+            </div>
             <Source entry={history.find((e) => e.revision === doc.source)} items={items} />
             <h3>Who changed it</h3>
             {history

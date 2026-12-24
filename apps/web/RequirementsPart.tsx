@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import { type DetailsFrom, suggested } from "../../packages/core/detailsPage";
+import { type DetailsFrom, rowsNow, suggested } from "../../packages/core/detailsPage";
 import type { Focus } from "../../packages/core/focus";
 import { areaLine } from "../../packages/core/levelPage";
 import { inWork } from "../../packages/core/project";
@@ -42,7 +42,7 @@ export function RequirementsPart({
   /** The newest, which what is open beside the list and every write are about. */
   project: Project;
   data: Focus;
-  /** The same as the page draws it, so that no row moves under the owner's hands. */
+  /** The state by which each row was put in its place, so that none moves under their hands. */
   drawn: DetailsFrom;
   page: ProjectPageState;
   nav: Navigation;
@@ -68,10 +68,14 @@ export function RequirementsPart({
   );
   const { project: had } = drawn;
   const rows = useMemo(
-    () => (mapsRequirements(had) ? requirementRows(had, drawn.data.areas) : []),
-    [had, drawn.data.areas],
+    () =>
+      mapsRequirements(had)
+        ? rowsNow(requirementRows(had, drawn.data.areas), requirementRows(project, data.areas))
+        : [],
+    [had, drawn.data.areas, project, data.areas],
   );
-  const waiting = suggested(had);
+  // The line is there from the first on, and says how many there are now.
+  const waiting = suggested(had).length ? suggested(project) : [];
   const notes = useMemo(() => requirementNotes(project), [project]);
   const [saved, setSaved] = useState("");
   const { write } = page;
@@ -185,7 +189,7 @@ export function RequirementsPart({
                 <RequirementLine
                   key={row.id}
                   row={row}
-                  checks={areaLine(had, row.id)}
+                  checks={areaLine(project, row.id)}
                   chosen={view?.record.id}
                   choose={(id) => (id ? choose({ requirement: id }) : clear())}
                   openArea={() => openArea(row.id)}
@@ -194,7 +198,7 @@ export function RequirementsPart({
             </ul>
           )}
           <NotesLine
-            notes={requirementNotes(had)}
+            notes={requirementNotes(had).length ? notes : []}
             open={() => {
               setSaved("");
               choose({ write: { note: notes[0]?.id, rest: true } });
