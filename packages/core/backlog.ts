@@ -1,5 +1,5 @@
 import type { Project } from "../contracts";
-import { type Definition, display } from "../contracts/preferences";
+import type { Definition } from "../contracts/preferences";
 import { orderMost, type ReviewSetting } from "../contracts/work";
 import type { Made } from "./becomes";
 import type { Choice } from "./choice";
@@ -118,9 +118,9 @@ export function backlogOf(input: BacklogInput): Backlog {
     const empty = !ids.length && !later.length;
     if (empty && epic !== "any") return [];
     if (empty && chosen.length > 1 && !groomedRows(project, now).length) return [];
-    const still = inactive.has(project.status)
-      ? `Agents don't take anything from here while the project is ${display([...statuses], project.status).toLowerCase()}.`
-      : undefined;
+    const rests = inactive.get(project.status);
+    const still =
+      rests && `Agents don't take anything from here while the project is ${rests.toLowerCase()}.`;
     return [
       {
         ...{ project, drawn: project, count: ids.length },

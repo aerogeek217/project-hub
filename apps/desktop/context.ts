@@ -11,6 +11,7 @@ import {
   contextSettings,
   type DroppedNote,
 } from "../../packages/contracts/context";
+import type { Definition } from "../../packages/contracts/preferences";
 import type { WorkInput } from "../../packages/contracts/work";
 import { contextPages, noteTarget, noteWork, syncedService } from "../../packages/core/context";
 import { folderKey } from "../../packages/core/keys";
@@ -48,6 +49,8 @@ export type ContextOptions = {
   projects(): Project[];
   /** Priority IDs, highest first, for the Next up order. */
   priorities?(): string[];
+  /** The statuses of projects, for their names and for what agents leave alone (B154). */
+  statuses?(): Definition[];
   /** Changes whenever any project changes; cheap to compute. */
   fingerprint(): string;
   /** The system folder picker. */
@@ -196,6 +199,7 @@ export function contextFolder(o: ContextOptions) {
         now: at,
         excluded: new Set(settings.excluded),
         ...(o.priorities ? { priorities: o.priorities() } : {}),
+        ...(o.statuses ? { statuses: o.statuses() } : {}),
       });
       const result = await writeContext(settings.folder, pages, before);
       manifest = { folder: settings.folder, files: result.manifest };

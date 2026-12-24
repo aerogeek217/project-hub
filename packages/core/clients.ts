@@ -1068,6 +1068,7 @@ export function dispatch(
   /** Who could decide what is in triage, such as this one (B64). */
   /** How much the owner checks by default, and the time, which a level goes by as well (B138). */
   const standards = (now = Date.now()): Standard => ({ review: db.preferences().review, now });
+  const inactive = () => inactiveStatuses(db.preferences().statuses ?? defaults().statuses);
   const there = () => withAsker(db.there?.(), { agent: creator.name, client, full: !!grant.full });
   /** Who checks an item once it's finished, for the replies to what files, claims and reads it (B155). */
   const checksIt = (p: Project, id: string) => {
@@ -1171,13 +1172,13 @@ export function dispatch(
           : [];
       if (projectId && !projects.length) return fail("unavailable");
       const kept = db.preferences();
-      const { priorities, statuses } = { ...defaults(), ...kept };
+      const { priorities } = { ...defaults(), ...kept };
       const rank = rankBy(priorities);
       const later = laterCount(projects, rank);
       const rows = nextRows(projects, rank, {
         agent: creator.name,
         standard: kept.review,
-        inactive: inactiveStatuses(statuses),
+        inactive: inactive(),
       });
       const shown = rows.slice(offset, offset + nextPage);
       return {
@@ -1596,7 +1597,7 @@ export function dispatch(
       const delivery: Delivery = (all) =>
         all.some((a) => a.agent === to) ? "acknowledged" : reachable ? "queued" : "unavailable";
       const kept = db.alertAcknowledgements?.(projectId) ?? [];
-      const alerts = alertsOf(p, now, standard.review, lead)
+      const alerts = alertsOf(p, now, standard.review, lead, inactive())
         .filter((a) => !mine || a.to === creator.name)
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
@@ -1812,7 +1813,7 @@ export function dispatch(
         if (!p || !db.acknowledgeAlert || !(item || projectSessions(p).has(id)))
           return fail("unavailable");
         const { review } = db.preferences();
-        const holds = alertsOf(p, new Date(), review, Number.POSITIVE_INFINITY).some(
+        const holds = alertsOf(p, new Date(), review, Number.POSITIVE_INFINITY, inactive()).some(
           (a) => a.id === id && a.event === event,
         );
         const before = db

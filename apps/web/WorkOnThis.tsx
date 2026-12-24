@@ -15,7 +15,7 @@ import type { Item } from "../../packages/contracts/work";
 import { type Becomes, becomesWrong, callOf, linkWords } from "../../packages/core/becomes";
 import { epicsFor } from "../../packages/core/issuePanel";
 import { itemKeys } from "../../packages/core/keys";
-import { rankBy } from "../../packages/core/next";
+import { inactiveStatuses, rankBy } from "../../packages/core/next";
 import { type LaneHere, lanesHere } from "../../packages/core/picture";
 import { stageText } from "../../packages/core/project";
 import { originOf, trailOf } from "../../packages/core/trail";
@@ -88,7 +88,7 @@ export function WorkOnThis(props: Props) {
   const { within } = props;
   const id = useId();
   const answers = useAnswerDesk();
-  const { priorities, review } = useContext(Config);
+  const { priorities, review, statuses } = useContext(Config);
   const { items } = workspace(project);
   const call = advice?.call;
   const own = item.priority ?? project.priority;
@@ -115,7 +115,9 @@ export function WorkOnThis(props: Props) {
   /** Whether what stands there is still what the agent suggests. */
   const same = suggested?.to !== "issue" || (call?.under ?? item.parent ?? "") === under;
   const rank = rankBy(priorities);
-  const says = (one: TriageCall) => entryNext(project, item, one, review, rank, new Date(now));
+  const inactive = inactiveStatuses(statuses);
+  const says = (one: TriageCall) =>
+    entryNext(project, item, one, review, rank, new Date(now), inactive);
   const counts = under && linkWords(project, under);
   const from = trailOf(project, item.id)?.by?.agent;
   const no = suggested && advice && otherAnswer(advice.by, from, !!reason);

@@ -109,7 +109,8 @@ export const preferences = z
   });
 export type Preferences = z.infer<typeof preferences>;
 /** What of a project's status says how Hub treats the project. */
-export type ProjectStatus = Pick<Definition, "id" | "completed" | "resting">;
+export type ProjectStatus = Pick<Definition, "id" | "completed" | "resting"> &
+  Partial<Pick<Definition, "name">>;
 /**
  * Whether agents are offered nothing from projects with this status: one that counts as completed,
  * one the owner ticked for it, and Hub's own Paused for as long as the owner said nothing else.

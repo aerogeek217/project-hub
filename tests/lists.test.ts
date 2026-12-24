@@ -11,11 +11,16 @@ import {
   type Preferences,
   preferences,
 } from "../packages/contracts/preferences";
+import { workFields } from "../packages/contracts/work";
 import { details } from "../packages/core";
 import { backlogOf } from "../packages/core/backlog";
 import { dispatch } from "../packages/core/clients";
+import { contextPages } from "../packages/core/context";
+import { readyToDispatch, restingWork } from "../packages/core/control";
 import { levelWords } from "../packages/core/levels";
 import { clash, newClash, roleOf, worksLike } from "../packages/core/listNames";
+import { inactiveStatuses, rankBy } from "../packages/core/next";
+import { entryNext } from "../packages/core/whatNext";
 import { openCatalog } from "../packages/sqlite";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
 import { bench, type Reply, uuid } from "./timed";
@@ -90,7 +95,8 @@ test("agents get no work from a project whose status says so, under any name (B1
   });
   expect(write(store, swap)).toBe("saved");
   expect(get(p).status).toBe(hold.id);
-  expect(next(store, p)).toEqual(unready(hold.id));
+  // By the name the owner sees, since an ID says nothing to an agent.
+  expect(next(store, p)).toEqual(unready("On hold"));
   expect(backlogSays(store, p)).toBe(
     "Agents don't take anything from here while the project is on hold.",
   );
@@ -101,6 +107,114 @@ test("agents get no work from a project whose status says so, under any name (B1
   expect(write(store, tick(false))).toBe("saved");
   expect(next(store, p)).toEqual([["Solder it", true]]);
   expect(backlogSays(store, p)).toBeUndefined();
+});
+
+test("nothing else offers work from a project that rests, unless the owner gave it by name (B154, W21)", async () => {
+  const { store, p, get, ask, write: put, issue, item } = await bench();
+  put(p, { type: "level", level: "delegated" });
+  const first = issue("Cut the case");
+  const second = issue("Solder it", { dependencies: [first] });
+  const idea = put(p, {
+    ...{ type: "create", suggest: "park", origin: "idea" },
+    fields: { kind: "Issue", title: "Try felt" },
+  });
+  const free = issue("Print the lid");
+  const status = (to: string) => {
+    const now = get(p);
+    const command = { version: 2, id: p, requestId: uuid(), expectedRevision: now.revision };
+    store.save({ ...command, fields: { ...details(now), status: to } });
+  };
+  const change = (id: string, more: object, who?: string) => {
+    const now = workFields.strip().parse(item(id));
+    put(p, { type: "edit", id, fields: { ...now, ...more } }, who);
+  };
+  const { priorities } = defaults();
+  const rank = rankBy(priorities);
+  const inactive = () => inactiveStatuses(store.preferences().statuses);
+  const offered = () => {
+    const now = get(p);
+    const waits = ask(p, "Lead/one", "feed").alerts.filter((a: Reply) => a.kind === "ready");
+    const page = contextPages([now], { now: new Date(), statuses: store.preferences().statuses });
+    const told = [...page].find(([name]) => name.endsWith("context.md"))?.[1] ?? "";
+    const idle = item(idea);
+    if (!idle) throw Error("No idea");
+    const yes = { outcome: "accept" } as const;
+    return {
+      alerts: waits.map((a: Reply) => a.id),
+      give: readyToDispatch([now], rank, Date.now(), inactive()).map((r) => r.item.id),
+      left: restingWork([now], rank, Date.now(), inactive()),
+      idea: entryNext(now, idle, yes, undefined, rank, new Date(), inactive()).text,
+      notes: told.split("## Next up\n\n")[1]?.split("\n\n## ")[0],
+    };
+  };
+  change(first, { stage: "Done" });
+  expect(offered()).toEqual({
+    alerts: [second],
+    give: [second, free],
+    left: undefined,
+    idea: "It'll be 2nd in the backlog. Agents can start on it then.",
+    notes: "- **DE-2** Solder it\n- **DE-4** Print the lid",
+  });
+  expect(write(store, (now) => named(now, "statuses", "Paused", "On the shelf"))).toBe("saved");
+  status("Paused");
+  expect(offered()).toEqual({
+    alerts: [],
+    give: [],
+    left: "Agents leave Demo alone while it's On the shelf, so nothing from it is here.",
+    idea: "It'll be 2nd in the backlog. Agents leave this project alone while it's On the shelf.",
+    notes:
+      "_The owner has this project under On the shelf. Leave it alone, unless they ask you for something in it._",
+  });
+  expect(next(store, p)).toEqual([
+    ["Solder it", false, { reason: "inactive", by: ["On the shelf"] }],
+    ["Print the lid", false, { reason: "inactive", by: ["On the shelf"] }],
+  ]);
+
+  // What the owner gave an agent by name is ready for that one, and for nobody else.
+  change(second, { assignee: { kind: "Agent", name: "Builder" } });
+  expect(next(store, p)[0]).toEqual(["Solder it", true]);
+  const others = ask(p, "Lead/one", "next").items[0];
+  expect(others).toMatchObject({ ready: false, bars: [{ reason: "inactive" }, {}] });
+  expect(offered()).toMatchObject({
+    alerts: [second],
+    notes: expect.stringMatching(/ask you for something in it\._\n\n- \*\*DE-2\*\* Solder it$/),
+  });
+  // An agent can't send another there that way.
+  change(free, { assignee: { kind: "Agent", name: "Builder" } }, "Lead/one");
+  expect(next(store, p)[1]).toEqual([
+    "Print the lid",
+    false,
+    { reason: "inactive", by: ["On the shelf"] },
+  ]);
+});
+
+test("Give out work names every project it leaves out, each with its own status (B154)", async () => {
+  const { store, p, get, issue } = await bench();
+  issue("Solder it");
+  const rank = rankBy(defaults().priorities);
+  const now = get(p);
+  const of = (n: number, status: string) => ({
+    ...{ ...now, id: `${n}${now.id.slice(1)}`, title: `Lamp ${n}`, status },
+  });
+  const left = (...all: string[]) =>
+    restingWork(
+      all.map((status, n) => of(n + 1, status)),
+      ...[rank, Date.now(), inactiveStatuses(store.preferences().statuses)],
+    );
+  expect(left("Active", "Paused")).toBe(
+    "Agents leave Lamp 2 alone while it's Paused, so nothing from it is here.",
+  );
+  expect(left("Paused", "Completed")).toBe(
+    "Agents leave these projects alone, so nothing from them is here: Lamp 1 (Paused) and Lamp 2 (Completed).",
+  );
+  expect(left("Paused", "Paused", "Paused", "Completed", "Paused")).toBe(
+    "Agents leave these projects alone, so nothing from them is here: Lamp 1 (Paused), Lamp 2 (Paused), Lamp 3 (Paused) and 2 more.",
+  );
+  // A project with nothing to give is no loss.
+  const empty = { ...of(1, "Paused"), history: [] };
+  expect(restingWork([empty], rank, Date.now(), inactiveStatuses(defaults().statuses))).toBe(
+    undefined,
+  );
 });
 
 test("Hub's own Paused rests until the owner unticks it, and what is completed always does", () => {

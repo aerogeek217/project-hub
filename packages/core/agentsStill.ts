@@ -13,10 +13,11 @@ import {
   workerName,
 } from "./agentsPage";
 import type { Choice } from "./choice";
-import { type Ready, readyToDispatch } from "./control";
+import { type Ready, readyToDispatch, restingWork } from "./control";
 import { type CrewInput, silentRuns } from "./crew";
 import { claimed } from "./issuePanel";
 import { goneWords } from "./issuesPage";
+import type { Inactive } from "./later";
 import { runsSince } from "./runs";
 import { type DecidedRow, decidedRows } from "./triagePage";
 import { workspace } from "./work";
@@ -40,6 +41,8 @@ export type AgentsFrom = {
   order: AgentOrder;
   access: AgentAccess | undefined;
   rank: (priority: string) => number;
+  /** The statuses of projects that agents leave alone. */
+  inactive: Inactive;
   paused: boolean;
   now: number;
   /** What is about all of them, worked out once it is asked for. */
@@ -54,8 +57,9 @@ export type AgentsAbout = {
   runs: { all: Run[]; going: Run[]; silent: Run[]; ended: Run[] };
   /** The projects with a work session that is open. */
   sessions: readonly string[];
-  /** What could be given to an agent. */
+  /** What could be given to an agent, and which projects that leaves out. */
   ready: () => Ready[];
+  resting: () => string | undefined;
 };
 export function agentsFrom(from: Omit<AgentsFrom, "about">): AgentsFrom {
   let kept: AgentsAbout | undefined;
@@ -68,7 +72,7 @@ export function agentsFrom(from: Omit<AgentsFrom, "about">): AgentsFrom {
   };
 }
 function aboutAll(from: Omit<AgentsFrom, "about">): AgentsAbout {
-  const { view, crew, chosen, access, rank, now } = from;
+  const { view, crew, chosen, access, rank, inactive, now } = from;
   let ready: Ready[] | undefined;
   const rows = view.groups.flatMap((group) => group.rows);
   const all = (crew.runs ?? []).filter((run) => chosen.some((p) => p.id === run.projectId));
@@ -81,9 +85,10 @@ function aboutAll(from: Omit<AgentsFrom, "about">): AgentsAbout {
       .filter((p) => openSession(projectSessions(p), new Date(now)))
       .map(({ id }) => id),
     ready: () => {
-      ready ??= readyToDispatch([...chosen], rank, now);
+      ready ??= readyToDispatch(chosen, rank, now, inactive);
       return ready;
     },
+    resting: () => restingWork(chosen, rank, now, inactive),
   };
 }
 /** Whether what is new shows at once, since the owner did it or asked for something else. */
@@ -158,6 +163,7 @@ export function aboutNow(
     },
     sessions: had.sessions,
     ready: had.ready,
+    resting: had.resting,
   };
 }
 /** The same of what agents decided. What was decided again since can't go back from here. */

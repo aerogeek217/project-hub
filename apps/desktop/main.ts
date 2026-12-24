@@ -371,6 +371,7 @@ app
       readOnly: smoke,
       projects: () => list(store).projects,
       priorities: () => store.preferences().priorities.map((r) => r.id),
+      statuses: () => store.preferences().statuses,
       // An accepted handoff note is recorded as the owner, with a revision check (ADR 0037).
       record: (projectId, action) => {
         const p = list(store).projects.find((x) => x.id === projectId);
@@ -391,6 +392,7 @@ app
             .all()
             .map((p) => [(p as { id?: unknown }).id, (p as { revision?: unknown }).revision]),
           store.preferences().priorities.map((r) => r.id),
+          store.preferences().statuses,
         ]),
       pick: async () => {
         const chosen = await dialog.showOpenDialog(win, {

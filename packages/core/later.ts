@@ -55,6 +55,43 @@ const given = perProject((p): ReadonlyMap<string, string> => {
   return out;
 });
 
+/** Some work, and all that it is part of. */
+function* upFrom(item: Item, items: Items) {
+  const seen = new Set<string>();
+  for (let at: Item | undefined = item; at && !seen.has(at.id); ) {
+    yield at;
+    seen.add(at.id);
+    at = at.parent ? items.get(at.parent) : undefined;
+  }
+}
+/**
+ * Whether the owner gave this agent the work, or what it is part of, by name. Without `agent` it
+ * is whether they gave it to any.
+ */
+function byName(p: Project, item: Item, items: Items, agent: string | undefined) {
+  return [...upFrom(item, items)].some(({ id }) => {
+    const to = given(p).get(id);
+    return to !== undefined && (agent === undefined || to === agent);
+  });
+}
+
+/** The statuses of projects that agents leave alone, by ID, each with the owner's name for it. */
+export type Inactive = ReadonlyMap<string, string>;
+/**
+ * The name of the status that keeps Hub from offering some work, or undefined (B154, ADR 0078).
+ * What the owner gave this agent by name they want all the same. Every place that offers work asks
+ * here, and a claim doesn't.
+ */
+export function restsWith(
+  p: Project,
+  item: Item,
+  items: Items,
+  { inactive, agent }: { inactive?: Inactive | undefined; agent?: string | undefined },
+): string | undefined {
+  const name = inactive?.get(p.status);
+  return name === undefined || byName(p, item, items, agent) ? undefined : name;
+}
+
 /**
  * The epic under Later that keeps agents from starting on some work, or undefined. What somebody
  * has begun goes on, with all that is under it. And what the owner gave this agent by name, or put
@@ -69,15 +106,11 @@ export function heldByEpic(
 ): Item | undefined {
   const epic = epicOf(p, item, items);
   if (epic?.lane !== "Later" || epic.stage === "Done") return undefined;
+  if (byName(p, item, items, agent)) return undefined;
   const picked = openPackage(p, now)?.items;
-  const seen = new Set<string>();
-  for (let at: Item | undefined = item; at && !seen.has(at.id); ) {
+  for (const at of upFrom(item, items)) {
     if (at.kind !== "Epic" && (at.stage === "Doing" || at.stage === "Review")) return undefined;
-    const to = given(p).get(at.id);
-    if (to !== undefined && (agent === undefined || to === agent)) return undefined;
     if (picked?.includes(at.id)) return undefined;
-    seen.add(at.id);
-    at = at.parent ? items.get(at.parent) : undefined;
   }
   return epic;
 }

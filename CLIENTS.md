@@ -501,7 +501,7 @@ ADR 0065 and ADR 0077, B114 to B117 and B153.
 ] }
 ```
 
-A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has finished the project, or agents leave projects with its status alone, as with Paused), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your own name. `scopeRequired` means that a claim has to list `resources`. Work in triage and ideas aren't in the list. `epic` and `lane` are there for an issue in an epic: which one, and where the owner has that.
+A row with `ready` can be claimed now. Any other says why under `bars`: `inactive` (the owner has finished the project, or agents leave projects with its status alone, as with Paused, and `by` has the owner's name for that status), `claimed`, `assigned` (with whose it is), `held`, `over` or `sessionPaused` (its time), `blocked` or `reserved` (with the keys in the way), or `plan` (the owner approves one first). `yours` marks what is assigned to your own name. What the owner themselves gave you by name is never `inactive` for you. `scopeRequired` means that a claim has to list `resources`. Work in triage and ideas aren't in the list. `epic` and `lane` are there for an issue in an epic: which one, and where the owner has that.
 
 **An epic under Later.** Its issues and their subtasks aren't in the list either, and `later` says how many there are. A claim there is `forbidden`, with the epic in `why`, and so is any other write that would begin one. In `list` and `inspect` they have `later`, the key of that epic. What was begun before goes on. The owner lets you in by giving you an issue by name, or by putting it in a work session. An issue in no epic isn't touched by this.
 
@@ -580,7 +580,7 @@ The owner sees each change with its reason in the project's backlog, under Issue
 | `reassess` | It is time to look at the assignment again | `reassess@` and that time |
 | `ready` | Something held the work back, and now it can start. `because` names what freed it | `ready@` and that revision |
 
-Each has `id`, `key`, `title`, `stage`, `at` and `to`, and the first two `last`, the last report. The name stays the same at every read, so announce it once. New time, a new report or a new blocker makes a new alert. Work that was ready when it was filed gives none, nor does a yes to its own plan, which is in the events.
+Each has `id`, `key`, `title`, `stage`, `at` and `to`, and the first two `last`, the last report. The name stays the same at every read, so announce it once. New time, a new report or a new blocker makes a new alert. Work that was ready when it was filed gives none, nor does a yes to its own plan, which is in the events. What waits for an epic under Later gives none either, nor does work in a project that agents leave alone, unless the owner gave it to an agent by name.
 
 **Discussions** come with every reply too, up to 25 with `moreDiscussions` (see Discussions).
 

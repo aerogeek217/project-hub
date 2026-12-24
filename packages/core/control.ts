@@ -12,14 +12,15 @@ import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
-import { heldByEpic } from "./later";
+import { heldByEpic, type Inactive } from "./later";
 import { levelOf, planOn, type Standard, toldOf, whoAt } from "./levels";
-import { barsOn, byPriority, plannedWork } from "./next";
+import { barsOn, byPriority, plannedWork, type Rank } from "./next";
 import { hasReply, textAsks } from "./ownerAsks";
 import type { PlanState } from "./plans";
 import {
   forCoordinator,
   heldQuestion,
+  listed,
   mayReview,
   quoted,
   type Request,
@@ -53,14 +54,17 @@ export type Ready = { project: Project; item: Item; key?: string };
  * Items the owner can give an agent now: planned work that nothing keeps from starting (B114).
  * What is assigned to a person may still be given to an agent, and a plan comes after that, so
  * neither counts here. Agent tasks are never dispatched (B59). Projects follow their priority;
- * items keep Next up order within each project.
+ * items keep Next up order within each project. A project that agents leave alone isn't here
+ * (B154), and `restingWork` says so.
  */
 export function readyToDispatch(
-  projects: Project[],
-  rank: (priority: string) => number,
+  projects: readonly Project[],
+  rank: Rank,
   now = Date.now(),
+  inactive?: Inactive,
 ): Ready[] {
   return byPriority(projects, rank).flatMap((p) => {
+    if (inactive?.has(p.status)) return [];
     const keys = itemKeys(p);
     return plannedWork(p, rank)
       .filter(
@@ -71,6 +75,28 @@ export function readyToDispatch(
       )
       .map((item) => ({ project: p, item, key: keys.get(item.id) }));
   });
+}
+
+const restingMost = 3;
+/** Which projects aren't in that list although something in them could start, and why. */
+export function restingWork(
+  projects: readonly Project[],
+  rank: Rank,
+  now: number,
+  inactive: Inactive,
+): string | undefined {
+  const left = projects.filter(
+    (p) => inactive.has(p.status) && readyToDispatch([p], rank, now).length,
+  );
+  const [only] = left;
+  if (!only) return undefined;
+  if (left.length === 1)
+    return `Agents leave ${only.title} alone while it's ${inactive.get(only.status)}, so nothing from it is here.`;
+  const more = left.length - restingMost;
+  return `Agents leave these projects alone, so nothing from them is here: ${listed([
+    ...left.slice(0, restingMost).map((p) => `${p.title} (${inactive.get(p.status)})`),
+    ...(more > 0 ? [`${more} more`] : []),
+  ])}.`;
 }
 
 /**

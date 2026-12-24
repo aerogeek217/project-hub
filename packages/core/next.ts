@@ -3,7 +3,7 @@ import { leftAlone, type ProjectStatus } from "../contracts/preferences";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { counted, nextUpCompare } from "./focus";
 import { itemKeys } from "./keys";
-import { epicOf, heldByEpic } from "./later";
+import { epicOf, heldByEpic, type Inactive, restsWith } from "./later";
 import { claimWaits } from "./levels";
 import { agentTasks, perProject, takenIn } from "./tiers";
 import { waitsAbove } from "./trail";
@@ -149,9 +149,12 @@ export type NextRow = {
   scopeRequired?: true;
 };
 
-/** The statuses of projects that the owner has set aside or finished, so nobody is sent there. */
-export const inactiveStatuses = (statuses: readonly ProjectStatus[]) =>
-  new Set(statuses.filter(leftAlone).map((s) => s.id));
+/**
+ * The statuses of projects that the owner has set aside or finished, so nobody is sent there, each
+ * with its name.
+ */
+export const inactiveStatuses = (statuses: readonly ProjectStatus[]): Inactive =>
+  new Map(statuses.filter(leftAlone).map(({ id, name = id }) => [id, name]));
 
 /** Every planned item of these projects, in order: by project priority, then as in the backlog. */
 export function nextRows(
@@ -160,7 +163,7 @@ export function nextRows(
   o: {
     agent?: string;
     standard?: ReviewSetting;
-    inactive?: ReadonlySet<string>;
+    inactive?: Inactive;
     now?: number;
   } = {},
 ): NextRow[] {
@@ -172,7 +175,8 @@ export function nextRows(
     return plannedWork(p, rank, now).map((item) => {
       const epic = epicOf(p, item, items);
       const bars = barsOn(p, item, { ...o, now });
-      if (o.inactive?.has(p.status)) bars.unshift({ reason: "inactive", by: [p.status] });
+      const rests = restsWith(p, item, items, o);
+      if (rests) bars.unshift({ reason: "inactive", by: [rests] });
       const mine = item.assignee?.kind === "Agent" && item.assignee.name === o.agent;
       return {
         projectId: p.id,

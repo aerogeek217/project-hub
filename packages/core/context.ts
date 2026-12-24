@@ -1,9 +1,12 @@
 import type { Project } from "../contracts";
+import { type Definition, display } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
 import { ownerRows } from "./attention";
-import { focus } from "./focus";
+import { nextUpLimit } from "./focus";
 import { organization, ownerSees, rules, tools } from "./guide";
 import { folderKey, itemByNumber, itemKeys, prefixesOf } from "./keys";
+import { restsWith } from "./later";
+import { inactiveStatuses, plannedWork } from "./next";
 import { needWords } from "./now";
 import { decidedIn, heldQuestion, requests, waitsForCoordinator } from "./requests";
 import { type RequirementStatus, requirementKey, requirements } from "./requirements";
@@ -157,7 +160,13 @@ function requirementLines(p: Project) {
 /** Every page, by path relative to the folder, in a stable order. */
 export function contextPages(
   projects: Project[],
-  o: { now: Date; excluded?: ReadonlySet<string>; priorities?: readonly string[] },
+  o: {
+    now: Date;
+    excluded?: ReadonlySet<string>;
+    priorities?: readonly string[];
+    /** The owner's statuses of projects, for their names and for what agents leave alone (B154). */
+    statuses?: readonly Definition[];
+  },
 ): Map<string, string> {
   const shown = projects
     .filter((p) => !o.excluded?.has(p.id))
@@ -168,6 +177,8 @@ export function contextPages(
     const i = order.indexOf(id);
     return i < 0 ? order.length : i;
   };
+  const inactive = inactiveStatuses(o.statuses ?? []);
+  const statusOf = (p: Project) => line(display([...(o.statuses ?? [])], p.status), 80);
   const keysOf = new Map(shown.map((p) => [p.id, itemKeys(p)]));
 
   const inWork: string[] = [];
@@ -204,7 +215,7 @@ export function contextPages(
         shown.map((p) => {
           const { verified, total } = factsOf(p).wanted;
           const met = total ? ` · ${verified} of ${total} requirements verified` : "";
-          return `- [${line(p.title)}](projects/${folderKey(p)}/context.md) · ${p.status}${met}`;
+          return `- [${line(p.title)}](projects/${folderKey(p)}/context.md) · ${statusOf(p)}${met}`;
         }),
         "No projects.",
       ),
@@ -244,10 +255,17 @@ export function contextPages(
         return `- ${at.slice(0, 10)} · ${key ? `**${key}** ` : ""}${line(item.title)}${to}: ${line(note)}`;
       });
     const wanted = requirementLines(p);
-    const nextUp = focus(p, rank).nextUp.map((i) => itemLine(p, i, keys?.get(i.id)));
+    // Of a project that rests only what the owner gave an agent by name is offered.
+    const nextUp = plannedWork(p, rank, o.now.getTime())
+      .filter((i) => !restsWith(p, i, items, { inactive }))
+      .slice(0, nextUpLimit)
+      .map((i) => itemLine(p, i, keys?.get(i.id)));
+    const rests = inactive.has(p.status)
+      ? `The owner has this project under ${statusOf(p)}. Leave it alone, unless they ask you for something in it.`
+      : undefined;
     const facts = [
       p.key ? `Key ${p.key}` : "",
-      `Status ${p.status}`,
+      `Status ${statusOf(p)}`,
       `Priority ${p.priority}`,
       p.revisitDate ? `Revisit ${p.revisitDate}` : "",
     ].filter(Boolean);
@@ -271,7 +289,11 @@ export function contextPages(
         ...(p.resumeConditions.trim() ? ["## Resume when", "", block(p.resumeConditions), ""] : []),
         ...(wanted ? ["## Requirements", "", wanted, ""] : []),
         section("Decisions", decisions, "No decisions recorded."),
-        section("Next up", nextUp, "Nothing is planned."),
+        section(
+          "Next up",
+          rests && nextUp.length ? [`_${rests}_`, "", ...nextUp] : nextUp,
+          rests ?? "Nothing is planned.",
+        ),
         section("Doing", byStage("Doing"), "Nothing in Doing."),
         section("Review", byStage("Review"), "Nothing in Review."),
         section("To do", byStage("To do"), "Nothing to do."),
