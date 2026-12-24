@@ -234,8 +234,12 @@ export function talk(
       const all = new Map<string, Notice[]>();
       for (const n of list) all.set(n.discussion.id, [...(all.get(n.discussion.id) ?? []), n]);
       const isNew = (n: Notice) => !mine.has(n.message?.id ?? n.resolution?.id ?? "");
+      /** Its place in the discussion, since two can be written at the same moment. */
+      const order = ({ kind, message, resolution: r }: Notice) =>
+        message?.revision ?? (kind === "reopened" ? r?.ended?.revision : r?.revision) ?? 0;
       return [...all.values()]
         .flatMap((some) => {
+          some.sort((a, b) => order(a) - order(b));
           // What waits comes one by one, what the reader hasn't had first. Of news the last will do.
           const waits = some.filter((n) => n.state === "waiting" && n.mine);
           const news = some.filter((n) => n.state === "info");
