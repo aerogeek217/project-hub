@@ -373,7 +373,7 @@ test("the backlog has what is planned for later, and the big picture says once w
   // Its Details lead to its ideas, on the page of that project. The choice at the top stays.
   await projectLink(page, "Big picture");
   await expect(view(page).getByRole("heading", { level: 1 })).toHaveText("Synth");
-  await expect(topBar(page).getByRole("button", { name: "All projects" })).toBeVisible();
+  await expect(topBar(page)).toContainText("Only Synth");
   const note =
     "When Hub was updated, it turned 2 issues from Later into ideas. The other one in Later counts as planned now.";
   await expect(ideas(page)).toContainText(note);

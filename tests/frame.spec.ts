@@ -316,7 +316,7 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
     expect.stringContaining("Find an issue, such as PH-"),
     "New issue",
   ]);
-  await openProject(page, "Macro Pad");
+  await goTo(page, "Projects");
   await choiceButton(page).focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
@@ -325,6 +325,8 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
   await page.keyboard.press("Escape");
   await expect(list(page)).toHaveCount(0);
   await expect(choiceButton(page)).toBeFocused();
+  await topBar(page).getByRole("button", { name: "Remove Pocket Synth" }).click();
+  await openProject(page, "Macro Pad");
   await moreButton(page).focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");

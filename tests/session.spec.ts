@@ -90,13 +90,13 @@ test("an open session shows its time, its workers and what waits, as the items d
   };
   await check();
   await page.screenshot({ path: "test-results/session-open.png", fullPage: true });
-  // The number that waits leads to the Inbox of this project. The choice at the top stays.
+  // The number that waits leads to the Inbox of this project. The top names it.
   await fact(page, "Waiting for you").getByRole("button").click();
   await expect(waits(page)).toHaveText("1 waiting for you");
   await expect(view(page).getByRole("navigation", { name: "Breadcrumb" })).toContainText(
     "Pocket Synth",
   );
-  await expect(topBar(page).getByRole("button", { name: "All projects" })).toBeVisible();
+  await expect(topBar(page)).toContainText("Only Pocket Synth");
   await page.reload();
   await openSession(page);
   await check();

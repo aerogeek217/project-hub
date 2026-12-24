@@ -32,6 +32,9 @@ const says = (page: Page) => projects(page).locator(".projects-says");
 const order = (page: Page) => projects(page).getByRole("combobox", { name: "Order" });
 const free = (page: Page) =>
   projects(page).getByRole("region", { name: "Ideas without a project", exact: true });
+/** On a page of one project the top says which, whatever is chosen. */
+const only = (page: Page, name: string) =>
+  expect(topBar(page).getByText(`Only ${name}`, { exact: true })).toBeVisible();
 /** Which projects are chosen at the top, or that none is, which means all of them. */
 async function picked(page: Page, ...names: string[]) {
   const chips = topBar(page).getByRole("list", { name: "Chosen projects" });
@@ -143,17 +146,14 @@ test("a card leads to the page of its project, and no way there changes what is 
   await expect(heading("Synth")).toBeVisible();
   await expect(button(view(page), "Big picture")).toHaveAttribute("aria-pressed", "true");
   await expect(view(page)).toContainText("What it's for: A synth that fits in a coat pocket");
-  await picked(page);
-  // Its Details are one press away, and what is chosen changes nothing on its page.
+  await only(page, "Synth");
+  // Its Details are one press away.
   await button(view(page), "Details of Synth").click();
   await expect(view(page).getByRole("region", { name: "About this project" })).toBeVisible();
+  await only(page, "Synth");
   await back();
-  await choose(page, "Radio");
-  await expect(heading("Synth")).toBeVisible();
-  await expect(view(page)).toContainText("Play a tune");
-  await expect(view(page)).not.toContainText("isn't shown");
-  await choose(page, "Radio");
   await back();
+  await picked(page);
   await expect(names(page)).toHaveText(["Synth", "Radio"]);
   await expect(button(card(page, "Synth"), "Synth")).toBeFocused();
 
@@ -168,11 +168,14 @@ test("a card leads to the page of its project, and no way there changes what is 
   await palette.getByRole("combobox").fill("tune the filter");
   await palette.getByRole("option", { name: /Tune the filter/ }).click();
   await button(issue(page), "Open Synth").click();
+  // What is chosen changes nothing on its page, and is there again on the next.
   await expect(heading("Synth")).toBeVisible();
-  await picked(page, "Radio");
-  // The menu keeps the choice as well.
+  await only(page, "Synth");
+  await expect(view(page)).toContainText("Play a tune");
+  await expect(view(page)).not.toContainText("aren't shown");
   await goTo(page, "Projects");
   await expect(names(page)).toHaveText(["Radio"]);
+  await picked(page, "Radio");
 });
 
 test("a count on a card chooses its project, in sight, until Back or the owner's own choice (W21, B134)", async ({
@@ -278,8 +281,9 @@ test("a count opens Issues with just what it counted, says so, and gives the own
   await projectLinks(page).getByRole("link", { name: "Issues (2 open)", exact: true }).click();
   await expect(view(page).getByRole("heading", { name: "Synth", level: 1 })).toBeVisible();
   await expect(issueRow(page, /./)).toHaveCount(2);
-  await picked(page);
+  await only(page, "Synth");
   await goTo(page, "Issues");
+  await picked(page);
   await expect(find).toHaveValue("knobs");
 });
 
@@ -660,7 +664,7 @@ test("Details has what is known of a project and isn't work, folded, and Back le
   await expect(about).toBeVisible();
   await projectLink(page, "Big picture");
   await expect(view(page)).toContainText("What it's for: A synth that fits in a coat pocket");
-  await picked(page);
+  await only(page, "Synth");
   await button(view(page), "Back").click();
   await expect(about).toBeVisible();
   await button(view(page), "Back").click();

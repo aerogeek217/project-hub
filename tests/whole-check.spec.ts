@@ -1515,7 +1515,7 @@ test("work names what it is for, and a requirement is found by key, ID or title 
   await expect(inspector).toContainText("For SY-R1 Stay in tune for an hour");
   await expect(inspector).toContainText("Part of SY-R1, 3 of 3 issues built.");
   // While the whole can be checked, that is the main button.
-  const green = "rgb(21, 87, 71)";
+  const green = "rgb(27, 107, 85)";
   await expect(button(inspector, "Check all of it")).toHaveCSS("background-color", green);
   await expect(button(inspector, "Approve")).not.toHaveCSS("background-color", green);
   await shot(page, "issue-panel");

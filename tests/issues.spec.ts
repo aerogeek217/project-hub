@@ -746,7 +746,7 @@ test("a row and a card say when an issue is due, unless it says something else (
     await expect(due).not.toHaveAttribute("data-tone", "wait");
     await expect(row(page, "Write the manual").getByText("Due February 1, 2027")).toBeVisible();
     const late = row(page, "Print the case").getByText("Was due December 20");
-    await expect(late, name).toHaveAttribute("data-tone", "wait");
+    await expect(late, name).toHaveAttribute("data-tone", "late");
     await expect(row(page, "Wire the jack"), name).toContainText("On hold");
     await expect(row(page, "Wire the jack"), name).not.toContainText("Due");
   }

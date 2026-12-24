@@ -746,10 +746,10 @@ test("independent conversation, editable promotion and linked project survive re
   await page.getByLabel("Project title").fill("Window garden");
   await click("Create project");
   const project = view(page);
-  // It opens on the page of the new project, at its big picture. The choice at the top stays.
+  // It opens on the page of the new project, at its big picture, and the top names it.
   await expect(project.getByRole("heading", { level: 1 })).toHaveText("Window garden");
   await expect(project.getByRole("region", { name: /^Issues/ })).toBeVisible();
-  await expect(topBar(page).getByRole("button", { name: "All projects" })).toBeVisible();
+  await expect(topBar(page)).toContainText("Only Window garden");
   await openProject(page, "Window garden");
   await projectIssues(page, true);
   await expect(issueRow(page, /./)).toHaveCount(4);
