@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { WorkInput } from "../packages/contracts/work";
 import { lineOf, openAgent, overview } from "./fixtures/agents";
+import { grow } from "./fixtures/grow";
 import { bar as foot, moreAbout, openRow, pane, row, rows, title, waits } from "./fixtures/inbox";
 import {
   expectNeedYou,
@@ -1308,6 +1309,21 @@ test("the answer moves the pane only when it hides what has the focus (B62)", as
   await goTo(page, "Issues");
   await expect(inbox(page)).toHaveCount(0);
   expect(await kept()).toBe("");
+});
+
+test("a scroll in the moment the answer grows isn't taken back (B62, W21)", async ({ page }) => {
+  const d = await desk();
+  d.three();
+  await open(page, d, 1280, 740);
+  await openRow(page, "Stay in tune for an hour");
+  await unmet(page, "Battery and mains sound the same").check();
+  await pane(page).getByLabel(what).focus();
+  await clear(page);
+  await page.clock.runFor(500);
+  const left = await grow(page, ".ip-scroll", false);
+  expect(left.asked).toBe(1);
+  expect(left.is).toBeGreaterThan(left.was);
+  expect(await grow(page, ".ip-scroll", true)).toMatchObject({ asked: 1, is: 0 });
 });
 
 for (const [width, height] of [

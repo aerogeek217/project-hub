@@ -52,7 +52,7 @@ import { AlsoShown, CheckShown } from "./CheckShown";
 import { useKept } from "./DiscussionForm";
 import { Pictures } from "./Pictures";
 import { Pulls } from "./Pulls";
-import { afterPress } from "./press";
+import { afterPress, unscrolled } from "./press";
 import {
   Bugs,
   bodyText,
@@ -126,7 +126,8 @@ export function useClearOfAnswer(form: RefObject<HTMLElement | null>) {
       if (down) window.scrollBy({ top: down, behavior: "instant" });
     };
     const { settle, stop } = afterPress(clear);
-    page.addEventListener("focusin", settle);
+    const taken = () => settle();
+    page.addEventListener("focusin", taken);
     // The bar of answers lifts it, so that growing counts as well.
     const bar = document.querySelector<HTMLElement>(".answers");
     let had: number | undefined;
@@ -136,13 +137,14 @@ export function useClearOfAnswer(form: RefObject<HTMLElement | null>) {
       const grown = height - (had ?? height);
       had = height;
       const at = grown > 0 ? focused() : undefined;
-      if (at && wasClear(at, answer.getBoundingClientRect().top, grown)) settle();
+      if (at && wasClear(at, answer.getBoundingClientRect().top, grown))
+        settle(unscrolled(at, () => window.scrollY));
     });
     watch.observe(answer);
     if (bar) watch.observe(bar);
     return () => {
       stop();
-      page.removeEventListener("focusin", settle);
+      page.removeEventListener("focusin", taken);
       watch.disconnect();
       style.removeProperty("--whole-answer");
     };
