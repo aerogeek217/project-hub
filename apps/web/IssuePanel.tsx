@@ -106,11 +106,18 @@ export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, .
   const panel = useRef<HTMLElement>(null);
   const latest = useRef(nav);
   latest.current = nav;
-  const { turn, left } = shown ?? {};
+  const { turn, left, fold } = shown ?? {};
   // What opened the next one, on the way back to it. Else its heading.
   useEffect(() => {
     if (turn === undefined) return;
     panel.current?.scrollTo(0, 0);
+    const part =
+      fold && panel.current?.querySelector<HTMLDetailsElement>(`[data-fold="${CSS.escape(fold)}"]`);
+    if (part) {
+      part.open = true;
+      part.querySelector("summary")?.focus();
+      return;
+    }
     const link =
       left && panel.current?.querySelector<HTMLElement>(`[data-nav="${CSS.escape(left)}"]`);
     if (link) link.focus();
@@ -119,7 +126,7 @@ export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, .
         panel.current?.querySelector<HTMLElement>(".work-form [name=title]") ??
         panel.current?.querySelector<HTMLElement>("h2")
       )?.focus({ preventScroll: true });
-  }, [turn, left]);
+  }, [turn, left, fold]);
   const open = turn !== undefined;
   /** What was open in it is closed again the next time. */
   function close() {

@@ -8,6 +8,7 @@ import { author } from "../../packages/core";
 import { sentBy } from "../../packages/core/checks";
 import type { LeftWaiting } from "../../packages/core/coordinatorPage";
 import { awaitingDecision, holdWords } from "../../packages/core/focus";
+import { openCount } from "../../packages/core/issuesPage";
 import { itemKeys } from "../../packages/core/keys";
 import { areaLine } from "../../packages/core/levelPage";
 import { amount, type NeedRow, needWords } from "../../packages/core/now";
@@ -34,7 +35,6 @@ import {
 } from "../../packages/core/requirementPage";
 import { requirementKey, requirements } from "../../packages/core/requirements";
 import { facts, rollUp, rollupWords, tasksOf } from "../../packages/core/rollup";
-import { openWork } from "../../packages/core/shell";
 import { issueStandard } from "../../packages/core/standard";
 import type { EntryRow, TriageRow } from "../../packages/core/triagePage";
 import { blockedBy, workspace } from "../../packages/core/work";
@@ -167,7 +167,7 @@ export function ProjectPage({
   const counts = useMemo(
     () => ({
       docs: workspace(project).documents.size,
-      work: openWork(project),
+      work: openCount(project),
       // Linked-folder docs are not counted: Hub reads them only when Docs opens (B66).
       linked: docsBridge() && project.locations.length > 0,
       // Notes are made of requirements, so there are none without (B68).

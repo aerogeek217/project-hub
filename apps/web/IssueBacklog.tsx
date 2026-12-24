@@ -5,10 +5,12 @@ import { display } from "../../packages/contracts/preferences";
 import type { Backlog, BacklogGroup } from "../../packages/core/backlog";
 import { barWords, laterWords } from "../../packages/core/backlog";
 import type { IssueRow } from "../../packages/core/issuesPage";
+import { pictureId } from "../../packages/core/picture";
 import { scopeRequired } from "../../packages/core/work";
 import { useAct } from "./Focus";
+import { focusRow } from "./focusRow";
 import { Groomed } from "./Groomed";
-import { type Opens, PickIssue } from "./IssueList";
+import { DueNote, type Opens, PickIssue } from "./IssueList";
 import type { IssueMoves } from "./IssueMoves";
 import { IssueSign } from "./IssueSign";
 import { Config } from "./Settings";
@@ -28,8 +30,10 @@ type Props = {
   moves: IssueMoves;
   update: (p: Project) => void;
   now: number;
-  /** Shows all of one project's. */
-  all: (project: string) => void;
+  /** Today, as due dates have it. */
+  day: string;
+  /** Shows at least so many of one project's. */
+  reach: (project: string, rows: number) => void;
 } & Opens;
 /**
  * What can be taken next, in the order agents take it (W21, B133). Each project has an order of its
@@ -103,7 +107,8 @@ function Group({
   moves,
   update,
   now,
-  all,
+  day,
+  reach,
   ...opens
 }: Props & { group: BacklogGroup; several: boolean }) {
   const { priorities, review } = useContext(Config);
@@ -120,6 +125,8 @@ function Group({
     setOver(undefined);
   };
   const title = <bdi>{project.title}</bdi>;
+  /** The first of those that don't show yet. */
+  const first = pictureId(project, ids[rows.length] ?? "");
   return (
     <section aria-label={several ? project.title : "Backlog"}>
       {several && (
@@ -179,6 +186,7 @@ function Group({
                 <div>
                   <PickIssue row={row} {...opens} />
                   {bar && <small data-tone={bar.wait && "wait"}>{bar.text}</small>}
+                  <DueNote row={row} today={day} alone={!bar} />
                 </div>
                 <span className="issue-priority" data-top={row.priority === priorities[0]?.id}>
                   {display(priorities, row.priority)}
@@ -204,11 +212,13 @@ function Group({
                     aria-label={`Move ${row.item.title} down`}
                     title="Move down"
                     disabled={i === ids.length - 1}
-                    onClick={() =>
+                    onClick={() => {
+                      // Below the last one that shows it would be out of sight.
+                      if (i + 1 === rows.length) reach(project.id, i + 2);
                       void follow(row.id, ["[data-way=down]", "[data-way=up]"], () =>
                         place(row, ids[i + 2]),
-                      )
-                    }
+                      );
+                    }}
                   >
                     <ArrowDown size={16} aria-hidden="true" />
                   </button>
@@ -222,7 +232,11 @@ function Group({
         <p className="dim">{later.length ? "Nothing is ready to be taken next." : nothingNext}</p>
       )}
       {ids.length > rows.length && (
-        <button type="button" className="issue-more" onClick={() => all(project.id)}>
+        <button
+          type="button"
+          className="issue-more"
+          onClick={() => focusRow(box, () => reach(project.id, Number.POSITIVE_INFINITY), first)}
+        >
           Show all {ids.length}
         </button>
       )}
@@ -238,19 +252,27 @@ function Group({
                 </span>
                 <div>
                   <PickIssue row={row} {...opens} />
+                  {row.waits && <small>{row.waits}</small>}
                 </div>
-                <button
-                  type="button"
-                  className="text-link"
-                  aria-label={`Put ${row.item.title} in the backlog`}
-                  onClick={() =>
-                    void follow(row.id, ["[data-way=up]", "[data-way=down]", ".pick"], () =>
-                      moves.plan(today(project), row.item.id),
-                    )
-                  }
-                >
-                  Put in the backlog
-                </button>
+                {!row.waits && (
+                  <button
+                    type="button"
+                    className="text-link"
+                    aria-label={`Put ${row.item.title} in the backlog`}
+                    onClick={() =>
+                      void follow(
+                        row.id,
+                        ["[data-way=up]", "[data-way=down]", ".pick"],
+                        async () => {
+                          const at = await moves.plan(today(project), row.item.id);
+                          if (at !== undefined) reach(project.id, at + 1);
+                        },
+                      )
+                    }
+                  >
+                    Put in the backlog
+                  </button>
+                )}
               </li>
             ))}
           </ul>

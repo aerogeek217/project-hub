@@ -142,7 +142,7 @@ One scrolling page. At the top a breadcrumb, the title, key and status, a button
 - **Requirements,** or **Areas** until the owner has written or accepted a requirement. An agent's proposal never makes that change.
 - **Sessions** that are linked to the project and to no issue, when there are any.
 - **Triage** is described below. A link after it leads to [the big picture](#issues) with this project chosen, where its ideas are.
-- **Links** to Docs, Issues, History, and Details and locations, and to Release notes once there is a requirement. "Issues (6 open)" leads to [the list](#issues) with this project chosen.
+- **Links** to Docs, Issues, History, and Details and locations, and to Release notes once there is a requirement. "Issues (6 open)" leads to [the list](#issues) of just these: with this project chosen, no other filter, and new bugs among them.
 
 **Areas** has each top-level epic with its done count and its open top-level work as chips, waiting work first, each with its stage in words. An area or a chip fills the panel beside it. The add box there parks an idea, or puts planned work in Next, under the chosen area or none, and says below where it went. A conflict keeps the text until **Reload work**. A chip's panel lists the owner's own subtasks and the count of agent tasks.
 
@@ -188,24 +188,26 @@ One scrolling page. At the top a breadcrumb, the title, key and status, a button
 
 A head stays above the four views, with what the open one says of itself, how many issues it shows and what the choice of projects leaves out. The view, the filters and the order stay as the owner left them while Hub runs. **Show agents' own issues** is off at first.
 
-**List** (B133) has a row for each issue: a sign for its type, its number, with several projects a square in the color of its own, which says the name under the pointer and on a phone beside it, its title with what it waits for, its status and priority, who has it and when it last changed. A click on a head sorts by it, and another one turns that round. An issue opens in the panel, and its row stays marked and in its place. An agent's own issue stands under the owner's it belongs to. An issue nobody has is with the agent that works on something of its own for it.
+**List** (B133) has a row for each issue: a sign for its type, its number, with several projects a square in the color of its own, which says the name under the pointer and on a phone beside it, its title with what it waits for or, when nothing presses, when it is due, its status and priority, who has it and when it last changed. A click on a head sorts by it, and another one turns that round. An issue opens in the panel, and its row stays marked and in its place. An agent's own issue stands under the owner's it belongs to. An issue nobody has is with the agent that works on something of its own for it.
 
 - **The filters** stand in one line and hold for the board too: Type, Status, which only the list has, Who, and words in the title, the number or the description. An issue that only its description brings up says "Found in the description". No choice is ever cut: what has no room goes to the next line. How many issues there are, **Clear filters** and **Save this view** stand below them, and beside them from 1860 pixels up. All of that is laid out as if the panel was open, so no row moves when it opens. Between 1200 and 1440 pixels the priority and the time are hidden while it is. At first the list has tasks and bugs that aren't done. **Clear filters** is there while one is set.
-- **A whole number,** such as PS-4, shows that issue alone. When a filter hides it, one line says why, as in "PS-4 is done, so the filters leave it out.", with **Show it**.
+- **A whole number,** such as PS-4, shows that issue alone, and a bare 4 the issues that have it as their number or in their title. When a filter hides it, one line says why, as in "PS-4 is done, so the filters leave it out.", with **Show it**. For words the line counts, as in "2 more have these words, but the filters leave them out.", and **Show them** keeps the words.
 - **Ideas with no project** aren't in the list. With ideas among what it shows, a line below counts them and leads to the big picture.
 - **Save this view** keeps the filters, the order and the view under a name on this computer.
 
 **Board** (B133) has a column for each status. A card has the title, what it waits for, the type, the number, with several projects the project, and who has it.
 
-- **A card moves** by drag or with the menu on it, and by the same rules as the status in the panel. The bar offers Undo where moving it back makes everything as it was.
-- **Nothing is approved by a drag.** Work that waits for the owner's check opens that check when it is dropped on Done, and the column says so before it lands. What an agent holds stays with the agent. The bar says why, and opens the issue.
-- **What has no card** is counted in one line: in the first column new bugs nobody has sorted, and under Done what is older than 7 days. Both lead to the list. Ideas and epics are in the list and the big picture.
+- **A card moves** by drag or with the menu on it, and by the same rules as the status in the panel. The bar offers Undo only where that makes everything as it was. Where something would be lost, Hub asks before it writes and says what, as in "Planner closed this, and you haven't looked at it yet. Open it again?", and offers no Undo after that. When somebody else has moved or dropped it meanwhile, the bar says so, and the card goes where it belongs.
+- **Nothing is approved by a drag.** Work in Review that waits for a check, the owner's or a coordinator's, opens that check wherever it is dropped, and the column says so before it lands. The status in the panel does the same. What an agent holds stays with the agent. The bar says why, and opens the issue.
+- **What has no card** is counted in one line: in the first column new bugs nobody has sorted, as Who and the words leave them, and under Done what is older than 7 days. Both lead to the list. Ideas and epics are in the list and the big picture.
 
 **Backlog** (B133) has what can be taken next in each project, in the order agents take it, and in a few words why something can't be started yet, such as "Waiting for PS-3". When it waits for the owner, only that is said, in amber.
 
-- **The order** changes by drag or with the arrows, within a project. Hub keeps the first 50 places. With several projects each shows its first five, then "Show all 12".
-- **What is planned for later** is folded below, each with **Put in the backlog**.
+- **The order** changes by drag or with the arrows, within a project. Hub keeps the first 50 places, and says so when one is put further down. What falls out of them comes right after. With several projects each shows its first five, then "Show all 12". What a move takes below the last one that shows stays in sight.
+- **What is planned for later** is folded below, each with **Put in the backlog**, or with what it waits for, such as "Belongs to PS-3, which is kept for later".
 - **At the end of a project** stand what a coordinator changed, with why and **Put back** (ADR 0065), and **Ask which files an issue changes**, which refuses to start work that doesn't say.
+
+**The focus** goes to the first new row after **Show 39 more** and the like, and to the first row after **Show in the list**. Nothing above the rows moves the page when it gets the focus.
 
 **The list, the board and the backlog stay still** while the owner is in them, by the rule of the big picture below. A row or card they changed themselves shows that at once and keeps its place, also when it would now sort elsewhere or no longer fits.
 
@@ -272,7 +274,7 @@ Two buttons at the top of the project page, both in the palette, and Bug and Ide
 
 ## Work
 
-- **Keys** such as PS-12 name an issue, and search takes a full one, also under an earlier prefix. [Issues](#issues) lists all work, and what waits in triage or was merged, dropped or parked says so in the place of its status.
+- **Keys** such as PS-12 name an issue, and search takes a full one, also under an earlier prefix. [Issues](#issues) lists all work, and what isn't sorted yet or was merged, dropped or kept for later says so in the place of its status.
 - **In the panel's folds.** Details has the lane, the milestone, who is named for it, a copy of the branch name, which starts with the key, and **Make it an idea** for planned work nobody has started. Sessions shows a linked harness session read-only, with why it is linked and where to answer it.
 - **Its requests** come with the open ones first, then the latest five settled in words. While a check is open, Approve and Send back take the place of Return for corrections and Accept as Done. A question that holds the work has Answer and Lift hold.
 - **Reload work** recovers the current worker after a conflict.

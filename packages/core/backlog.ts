@@ -7,6 +7,7 @@ import { fieldsOf } from "./control";
 import { awaitingDecision, bucket, counted } from "./focus";
 import { groomedRows, orderWith } from "./groom";
 import { owner } from "./issuePanel";
+import { leftWords } from "./issuesBoard";
 import { type IssueRow, issueRows, waitsForText } from "./issuesPage";
 import { planWaits } from "./levels";
 import { type Bar, barsOn, byPriority, inactiveStatuses, plannedWork, rankBy } from "./next";
@@ -14,6 +15,7 @@ import { listed } from "./requests";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
 import { takenIn } from "./tiers";
+import { waitsAbove } from "./trail";
 import { nameOf } from "./triagePage";
 
 /*
@@ -26,8 +28,8 @@ export type BacklogGroup = {
   /** The first of them, and the IDs of all, in the order agents take them. */
   rows: IssueRow[];
   ids: readonly string[];
-  /** What the owner planned for later, which no agent takes. */
-  later: IssueRow[];
+  /** What the owner planned for later, which no agent takes, and what each of it waits for. */
+  later: (IssueRow & { waits?: string })[];
   /** Why agents take nothing from this project. */
   still?: string;
 };
@@ -93,12 +95,34 @@ export function backlogOf(input: BacklogInput): Backlog {
         later: rowsOf(
           project,
           later.map(({ id }) => id),
-        ).sort((a, b) => rank(a.priority) - rank(b.priority) || a.number - b.number),
+        )
+          .sort((a, b) => rank(a.priority) - rank(b.priority) || a.number - b.number)
+          .map((row) => {
+            const waits = waitsWords(project, row.item);
+            return waits ? { ...row, waits } : row;
+          }),
         ...(still ? { still } : {}),
       },
     ];
   });
   return { groups, others, count: groups.reduce((sum, { ids }) => sum + ids.length, 0) };
+}
+
+/**
+ * Why an issue wouldn't come into the backlog, whenever it was planned for: what it belongs to is
+ * kept for later, was dropped, or isn't sorted yet.
+ */
+function waitsWords(p: Project, item: Item) {
+  const above = waitsAbove(p, item, facts(p).items);
+  if (!above || above === item) return undefined;
+  const put = above.into ? "was merged into something else" : "was dropped";
+  const is =
+    above.suggestion === "parked"
+      ? "is kept for later"
+      : above.suggestion === "dismissed"
+        ? put
+        : "isn't sorted yet";
+  return `Belongs to ${nameOf(p, above.id)}, which ${is}`;
 }
 
 /**
@@ -153,7 +177,7 @@ export const placed = (ids: readonly string[], id: string, before: string | unde
   const at = before === undefined ? others.length : others.indexOf(before);
   return at < 0 ? [...ids] : [...others.slice(0, at), id, ...others.slice(at)];
 };
-export const farWords = `Agents go by your order for the first ${orderMost} issues only. Move it further up, or give it a higher priority.`;
+export const farWords = `Hub keeps the order you set for ${orderMost} issues in each project. Move it further up, or give it a higher priority.`;
 /**
  * Puts one of them at another place, counted among all that can be taken next. All else keeps its
  * place, also when an agent has begun one or added one since the owner looked.
@@ -176,7 +200,8 @@ export async function placeIssue(
   const changed = (p: Project): Made => ({
     ok: false,
     project: p,
-    text: `The backlog has changed, so ${nameOf(p, id)} wasn't moved. Try again.`,
+    text:
+      leftWords(p, id) ?? `The backlog has changed, so ${nameOf(p, id)} wasn't moved. Try again.`,
   });
   const place = next(project);
   if (!place) return changed(project);
@@ -212,12 +237,13 @@ export async function planFor(
   const itemIn = (p: Project): Item | undefined => facts(p).items.get(id);
   const stands = (p: Project) => {
     const item = itemIn(p);
-    return !!item && takenIn(item) && item.stage === "To do" && item.lane === from;
+    const planned = !!item && takenIn(item) && item.stage === "To do" && item.lane === from;
+    return planned && (lane === "Later" || !waitsWords(p, item));
   };
   const changed = (p: Project): Made => ({
     ok: false,
     project: p,
-    text: `${nameOf(p, id)} has changed, so Hub didn't move it.`,
+    text: leftWords(p, id) ?? `${nameOf(p, id)} has changed, so Hub didn't move it.`,
   });
   if (!stands(project)) return changed(project);
   let gone = false;

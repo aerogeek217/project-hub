@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { type MouseEvent, useContext } from "react";
+import { type MouseEvent, type RefObject, useContext } from "react";
 import { display } from "../../packages/contracts/preferences";
 import {
   type IssueRow,
@@ -11,6 +11,7 @@ import {
   sortOn,
   whoWords,
 } from "../../packages/core/issuesPage";
+import { focusRow } from "./focusRow";
 import { IssueSign } from "./IssueSign";
 import { Config } from "./Settings";
 import { ProjectDot } from "./TopBar";
@@ -27,11 +28,20 @@ const heads: { by: SortBy; name: string }[] = [
   { by: "who", name: "Who" },
   { by: "changed", name: "Changed" },
 ];
-/** A due date is at noon, so that no time zone moves it to another day. */
-const dayOf = (date: string) =>
-  new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: "long", day: "numeric" });
+const day = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric" });
+const dayAndYear = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
+/** "December 26", with the year when that is another one. It is at noon, so no time zone moves it. */
+const dayOf = (date: string, today: string) =>
+  (date.slice(0, 4) === today.slice(0, 4) ? day : dayAndYear).format(new Date(`${date}T12:00:00`));
 
-/** What a row waits for, what its session asks and that it is late, in a few words. */
+/** When an issue is due: that it is late always, and any other date only when nothing else is said. */
+export function DueNote({ row, today, alone }: { row: IssueRow; today: string; alone: boolean }) {
+  const { due } = row.item;
+  if (!due || !row.open || row.away) return null;
+  if (overdue(row, today)) return <small data-tone="wait">Was due {dayOf(due, today)}</small>;
+  return alone && <small>Due {dayOf(due, today)}</small>;
+}
+/** What a row waits for, what its session asks and when it is due, in a few words. */
 export function IssueNotes({
   row,
   today,
@@ -48,9 +58,7 @@ export function IssueNotes({
     <>
       {note && <small data-tone={note.wait && "wait"}>{note.text}</small>}
       {asked && <small data-tone="wait">{asked}</small>}
-      {overdue(row, today) && row.item.due && (
-        <small data-tone="wait">Was due {dayOf(row.item.due)}</small>
-      )}
+      <DueNote row={row} today={today} alone={!note && !asked} />
       {row.inText && <small>Found in the description</small>}
     </>
   );
@@ -82,6 +90,7 @@ function press(e: MouseEvent<HTMLElement>) {
 /** The issues as a list (W21, B133). A click on a head sorts it, and on a row opens the issue. */
 export function IssueList({
   rows,
+  box,
   several,
   most,
   more,
@@ -93,6 +102,8 @@ export function IssueList({
   ...opens
 }: {
   rows: readonly Listed[];
+  /** The page, where the focus goes to the first of the rows that come with more. */
+  box: RefObject<HTMLElement | null>;
   /** Whether the rows can be of more than one project, and say which. */
   several: boolean;
   /** How many are drawn, and the way to more of them. */
@@ -174,7 +185,11 @@ export function IssueList({
         </tbody>
       </table>
       {rows.length > most && (
-        <button type="button" className="issue-more" onClick={more}>
+        <button
+          type="button"
+          className="issue-more"
+          onClick={() => focusRow(box, more, rows[most]?.id)}
+        >
           Show {Math.min(rows.length - most, listStep)} more
         </button>
       )}

@@ -12,6 +12,7 @@ import { barWords } from "../../packages/core/backlog";
 import { type Choice, leftOutWords, nothingMore } from "../../packages/core/choice";
 import type { SessionHold } from "../../packages/core/harness";
 import { ideaList } from "../../packages/core/ideas";
+import { freshFilters } from "../../packages/core/issuesBoard";
 import {
   anyIssue,
   boardType,
@@ -37,6 +38,7 @@ import {
 } from "../../packages/core/issuesView";
 import { localDay } from "../../packages/core/work";
 import { load } from "./catalog";
+import { focusRow } from "./focusRow";
 import { IssueBacklog, nothingNext } from "./IssueBacklog";
 import { boardStep, IssueBoard } from "./IssueBoard";
 import { IssueFilters } from "./IssueFilters";
@@ -47,13 +49,13 @@ import { Picture, type PictureDesk } from "./Picture";
 import { messages } from "./refusals";
 import { Config } from "./Settings";
 import { AgentWorkSwitch, type Beside } from "./Shell";
+import { SureDialog } from "./SureDialog";
 import { LeftOutLine } from "./TopBar";
 import { useRows } from "./useRows";
 import { useStill } from "./useStill";
 import "./issues.css";
 
-const nothing: ReadonlySet<string> = new Set();
-const noCards: ReadonlyMap<string, number> = new Map();
+const nothing: ReadonlyMap<string, number> = new Map();
 /** How many of each project the backlog shows at first, among several projects and on its own. */
 const backlogFew = 5;
 const backlogMost = 50;
@@ -66,18 +68,18 @@ export function useIssues() {
   /** The one that shows although the filters hide it, until they are changed. */
   const [shown, reveal] = useState<string>();
   const [rows, setRows] = useState(listStep);
-  const [cards, setCards] = useState(noCards);
-  /** The projects the backlog shows whole. */
-  const [whole, setWhole] = useState(nothing);
+  const [cards, setCards] = useState(nothing);
+  /** How many rows of a project the backlog shows at least, by its ID. */
+  const [reached, setReached] = useState(nothing);
   /** The status the board shows where there is only room for one. */
   const [column, setColumn] = useState<string>();
   return {
-    ...{ view, show, filters, sort, shown, reveal, rows, cards, whole, column, setColumn },
+    ...{ view, show, filters, sort, shown, reveal, rows, cards, reached, column, setColumn },
     filter(next: Filters) {
       setFilters(next);
       reveal(undefined);
       setRows(listStep);
-      setCards(noCards);
+      setCards(nothing);
     },
     setSort(next: Sort) {
       setSort(next);
@@ -86,7 +88,8 @@ export function useIssues() {
     moreRows: () => setRows((n) => n + listStep),
     moreCards: (of: string) =>
       setCards((had) => new Map(had).set(of, (had.get(of) ?? boardStep) + boardStep)),
-    all: (project: string) => setWhole((had) => new Set(had).add(project)),
+    reach: (project: string, rows: number) =>
+      setReached((had) => new Map(had).set(project, Math.max(rows, had.get(project) ?? 0))),
   };
 }
 type Props = {
@@ -174,15 +177,15 @@ function Views({
   entries: PictureDesk["entries"];
 }) {
   const { stages, priorities, statuses, kinds, review } = useContext(Config);
-  const { filters, sort, shown, whole, cards, rows } = state;
+  const { filters, sort, shown, reached, cards, rows } = state;
   /** The card or the row the owner drags. */
   const [held, hold] = useState<IssueRow>();
   const today = localDay(new Date(now));
   const { doing, placing } = moves;
   const most = useCallback(
     (project: string, several: boolean) =>
-      whole.has(project) ? Number.POSITIVE_INFINITY : several ? backlogFew : backlogMost,
-    [whole],
+      Math.max(reached.get(project) ?? 0, several ? backlogFew : backlogMost),
+    [reached],
   );
   // Sessions are read every few seconds, and what they ask is mostly the same.
   const said = JSON.stringify(asksOf(holds));
@@ -242,7 +245,7 @@ function Views({
   const list = view.tab === "list" ? view.list : undefined;
   const board = view.tab === "board" ? view.board : undefined;
   const backlog = view.tab === "backlog" ? view.backlog : undefined;
-  const { asked } = list ?? board ?? {};
+  const { asked, hidden } = list ?? board ?? {};
   const ideasToo = filters.type === "idea" || filters.type === "all";
   const loose = list && !asked && !choice.size && ideasToo ? looseIn : 0;
   const several = (choice.size || projects.length) > 1;
@@ -252,15 +255,16 @@ function Views({
     isOpen: (row: IssueRow) => beside?.project === row.project.id && beside.item === row.item.id,
     open: (row: IssueRow) => openItem(latestOf(row.project), row.item.id),
   };
-  /** The list, narrowed down to what a line on the board counts. */
-  const toList = (some: Partial<Filters>) => {
-    state.filter({ ...filters, type: boardType(filters.type), ...some });
-    state.show("list");
-  };
+  /** The list, narrowed down to what a line on the board counts, with the focus on the first row. */
+  const toList = (narrow: Filters) =>
+    focusRow(box, () => {
+      state.filter(narrow);
+      state.show("list");
+    });
   const type = backlog ? "work" : board ? boardType(filters.type) : filters.type;
   const { count, steps: own } = list ?? board ?? { count: backlog?.count ?? 0, steps: 0 };
   return (
-    <section className="issues-page" aria-label="Issues" {...within}>
+    <section className="issues-page" data-tab={tab} aria-label="Issues" {...within}>
       <IssuesHead
         crumbs={crumbs}
         view={tab}
@@ -324,10 +328,30 @@ function Views({
           )}
         </p>
       )}
+      {hidden && (
+        <p className="issue-asked">
+          <span role="status">{hidden.text}</span>{" "}
+          <button
+            type="button"
+            className="text-link"
+            onClick={() =>
+              focusRow(box, () => {
+                const { show } = hidden;
+                state.filter(show.filters);
+                if (show.list) state.show("list");
+                if (show.steps !== steps) showAgentWork(show.steps);
+              })
+            }
+          >
+            Show {hidden.one ? "it" : "them"}
+          </button>
+        </p>
+      )}
       {list &&
         (next.rows.length ? (
           <IssueList
             rows={next.rows}
+            box={box}
             several={several}
             most={rows}
             more={state.moreRows}
@@ -339,7 +363,8 @@ function Views({
             {...opens}
           />
         ) : (
-          !asked && <p className="issue-none">{noneWords(projects.length, anyIssue(projects))}</p>
+          !asked &&
+          !hidden && <p className="issue-none">{noneWords(projects.length, anyIssue(projects))}</p>
         ))}
       {loose > 0 && (
         <p className="issue-loose dim">
@@ -364,8 +389,8 @@ function Views({
             show();
             await moves.move(latestOf(project), item.id, to, item.stageId ?? item.stage);
           }}
-          toOlder={(status) => toList({ status })}
-          toFresh={() => toList({ type: "bug", status: "triage" })}
+          toOlder={(status) => toList({ ...filters, type: boardType(filters.type), status })}
+          toFresh={() => toList(freshFilters(filters))}
           today={today}
           asks={drawnAsks}
           {...opens}
@@ -383,12 +408,16 @@ function Views({
             moves={moves}
             update={update}
             now={now}
-            all={state.all}
+            day={today}
+            reach={state.reach}
             {...opens}
           />
         ) : (
           <p className="issue-none">{projects.length ? nothingNext : noneWords(0, false)}</p>
         ))}
+      {moves.asks && (
+        <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />
+      )}
     </section>
   );
 }

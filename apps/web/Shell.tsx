@@ -97,6 +97,8 @@ export type Beside = {
   item?: string;
   /** The form for all of its fields. */
   editing?: true;
+  /** The fold of it that opens and takes the focus, by its name (B133). */
+  fold?: string;
   /** In place of both: an idea that belongs to no project, by its entry in the journal (B132). */
   idea?: string;
 };

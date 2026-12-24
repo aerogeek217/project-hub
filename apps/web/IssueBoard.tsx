@@ -8,6 +8,7 @@ import {
   waitsForCheck,
 } from "../../packages/core/issuesBoard";
 import { type IssueRow, whoWords } from "../../packages/core/issuesPage";
+import { focusRow } from "./focusRow";
 import { IssueNotes, type Opens, PickIssue } from "./IssueList";
 import { IssueSign } from "./IssueSign";
 import { MoveMenu } from "./MoveMenu";
@@ -63,12 +64,14 @@ export function IssueBoard({
   const follow = useFollow(box);
   const [first] = board.columns;
   const alone = board.columns.some(({ id }) => id === column) ? column : first?.id;
-  function onColumn({ id, done }: BoardColumn) {
+  /** Wherever a card would go that waits for a check, that opens instead. */
+  const checked = !!held && waitsForCheck(held.project, held.item);
+  function onColumn({ id }: BoardColumn) {
     const takes = !!held && !board.columns.find((one) => one.id === id)?.cards.includes(held);
+    const review = stages.find((stage) => stage.id === id)?.semantic === "Review";
     return {
       "data-over": (over === id && takes) || undefined,
-      "data-drop":
-        takes && done && waitsForCheck(held.project, held.item) ? "Opens your check" : undefined,
+      "data-drop": takes && checked && !review ? "Opens its check" : undefined,
       onDragOver: (e: DragEvent) => {
         if (!takes) return;
         e.preventDefault();
@@ -168,7 +171,11 @@ export function IssueBoard({
                 ))}
               </ul>
               {cards.length > shown.length && (
-                <button type="button" className="issue-more" onClick={() => more(id)}>
+                <button
+                  type="button"
+                  className="issue-more"
+                  onClick={() => focusRow(box, () => more(id), cards[shown.length]?.id)}
+                >
                   Show {Math.min(cards.length - shown.length, boardStep)} more
                 </button>
               )}

@@ -3,7 +3,7 @@ import type { Item, Participant, WorkInput } from "../contracts/work";
 import type { SessionHold } from "./harness";
 import { listed, waitsForCoordinator } from "./requests";
 import { agentTasks, ownerOf, takenIn, waitsInTriage } from "./tiers";
-import { blockedBy, nextUpOrder, returned, workspace } from "./work";
+import { blockedBy, nextUpOrder, orderKept, returned, workspace } from "./work";
 
 export { nextUpOrder };
 
@@ -310,7 +310,7 @@ export function nextUpCompare(
 ) {
   const priority = (i: Item) => rank(i.priority ?? p.priority);
   const lane = (i: Item) => (i.lane === "Now" ? 0 : 1);
-  const explicit = new Map(nextUpOrder(p).map((id, i) => [id, i]));
+  const explicit = new Map(orderKept(p).map((id, i) => [id, i]));
   const placed = (i: Item) => explicit.get(i.id) ?? Number.POSITIVE_INFINITY;
   return (a: Item, b: Item) =>
     placed(a) - placed(b) ||

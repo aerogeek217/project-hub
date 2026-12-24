@@ -17,6 +17,7 @@ import {
   people,
   personId,
 } from "../../packages/core/issuePanel";
+import { waitsForCheck } from "../../packages/core/issuesBoard";
 import { branchName, itemKeys } from "../../packages/core/keys";
 import { heldLine, itemLine } from "../../packages/core/levelPage";
 import { planOn } from "../../packages/core/levels";
@@ -52,7 +53,7 @@ import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
 import { forget, useKept, useKeptForm } from "./DiscussionForm";
 import { ItemDiscussions } from "./Discussions";
-import { Fold } from "./Fold";
+import { checksFold, Fold } from "./Fold";
 import { SessionDetails, useSessionViews } from "./Harness";
 import { IdeaView } from "./IdeaView";
 import { Markdown } from "./Markdown";
@@ -145,6 +146,7 @@ export function IssueView({
   const inSession = !!sessionRow(project, id, new Date(now), prefs.review);
   const also = alsoReported(project, [id]);
   const claim = useRef<HTMLDetailsElement>(null);
+  const answers = useAnswerDesk();
   // Nobody has planned it: what becomes of it comes before its fields.
   const idea = !!entry || item.suggestion === "parked";
   const asked =
@@ -156,7 +158,8 @@ export function IssueView({
     claim.current.open = true;
     claim.current.querySelector("summary")?.focus();
   }
-  const facts = <Facts {...props} openClaim={openClaim} />;
+  const toCheck = () => answers.open(project.id, { check: id, label: "Open" });
+  const facts = <Facts {...props} openClaim={openClaim} toCheck={toCheck} />;
   const files = item.resources || item.candidate;
   return (
     <>
@@ -192,7 +195,7 @@ export function IssueView({
           </Fold>
         )}
         {asked && (
-          <Fold name="Requests and checks">
+          <Fold name={checksFold}>
             {awaitingDecision(item) && (
               <DecisionHold
                 project={project}
@@ -347,7 +350,15 @@ function Troubles({ project, item, now, send, select }: Props) {
 
 const other = "other";
 /** The fields the owner changes in place, each by today's edit of the whole item. */
-function Facts({ project, item, now, send, select, openClaim }: Props & { openClaim: () => void }) {
+function Facts({
+  project,
+  item,
+  now,
+  send,
+  select,
+  openClaim,
+  toCheck,
+}: Props & { openClaim: () => void; toCheck: () => void }) {
   const prefs = useContext(Config);
   const { id } = item;
   const { items } = workspace(project);
@@ -368,7 +379,12 @@ function Facts({ project, item, now, send, select, openClaim }: Props & { openCl
         <select
           id={`${id}-status`}
           value={item.stageId ?? item.stage}
-          onChange={(e) => void change(stageFields(prefs, e.target.value))}
+          onChange={(e) => {
+            const fields = stageFields(prefs, e.target.value);
+            // No status answers a check, and none ends it (B133).
+            if (fields.stage !== "Review" && waitsForCheck(project, item)) toCheck();
+            else void change(fields);
+          }}
         >
           <Options rows={prefs.stages} />
         </select>

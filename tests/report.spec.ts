@@ -1006,7 +1006,7 @@ test("an idea is kept under Ideas, from the form and from the add box (B64, B132
   await issuesView(page, "List");
   await everyIssue(page);
   const row = (name: string) => view(page).getByRole("row").filter({ hasText: name });
-  await expect(row("Tape echo")).toContainText("Parked");
+  await expect(row("Tape echo")).toContainText("Kept for later");
   await expect(row("A second voice")).toContainText("Dropped");
 });
 

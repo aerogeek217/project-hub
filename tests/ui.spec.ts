@@ -1012,11 +1012,14 @@ test("configure a workflow, triage shared issues and retain owner edits offline"
   await moreFields(page);
   await issue(page).getByLabel("Assignee name").fill("Sam");
   await click("Save item");
+  // It waits for the owner's check, so its status opens that, and the answer makes it done (B133).
   await status(page).selectOption("Done");
-  await expect(status(page)).toHaveValue("Done");
-  await click("Open Pocket Synth");
+  await expect(view(page).getByRole("heading", { name: "Align knobs" }).first()).toBeVisible();
+  await click("Mark done");
+  await openProject(page, "Pocket Synth");
   await projectIssues(page, true);
   await issueRow(page, "Align knobs").click();
+  await expect(status(page)).toHaveValue("Done", { timeout: 15_000 });
   await unfold(page);
   await expect(issue(page)).toContainText("Sam");
   await expect(issue(page)).toContainText("Inspection");
@@ -3927,7 +3930,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   const links = d.getByRole("navigation", { name: "More about this project" });
   await expect(links.getByRole("link")).toHaveText([
     "Docs (0)",
-    "Issues (6 open)",
+    "Issues (7 open)",
     "Discussions",
     "History",
     "Details and locations",
@@ -4028,10 +4031,11 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
   await expect(detail.locator(".work-rollup")).toHaveText("0 of 1 agent tasks done");
   await expect(detailTasks.getByRole("listitem")).toHaveText([/SY-4.*Log readings.*To do/s]);
   const areas = await map.locator(".section-head").textContent();
-  await expect(d.getByRole("link", { name: "Issues (6 open)" })).toBeVisible();
+  await expect(d.getByRole("link", { name: "Issues (7 open)" })).toBeVisible();
 
   // Its issues: the owner's subtask shows, and the agent's task doesn't, in no view.
   await projectIssues(page);
+  await expect(issueRow(page, /./)).toHaveCount(7);
   const all = page.getByRole("region", { name: "Issues" });
   const own = all.getByRole("checkbox", { name: "Show agents' own issues" });
   await expect(own).not.toBeChecked();
@@ -4118,7 +4122,7 @@ test("Show agent work reveals agent tasks in every view and changes no count (B5
     /SY-10.*Measure.*Agent task · Builder.*In work/s,
   ]);
   expect(await map.locator(".section-head").textContent()).toBe(areas);
-  await expect(d.getByRole("link", { name: "Issues (6 open)" })).toBeVisible();
+  await expect(d.getByRole("link", { name: "Issues (7 open)" })).toBeVisible();
   // In the list it stands right under the issue it belongs to, and the count says that it is there.
   await projectIssues(page, true);
   await expect(own).toBeChecked();

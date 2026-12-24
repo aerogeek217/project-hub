@@ -13,7 +13,7 @@ import { closingHandoff } from "../packages/core/closing";
 import { contextPages } from "../packages/core/context";
 import { queueFor, readyToDispatch } from "../packages/core/control";
 import { bucket, focus } from "../packages/core/focus";
-import { firstSort, issueList, noFilters } from "../packages/core/issuesPage";
+import { firstSort, issueList, noFilters, openCount } from "../packages/core/issuesPage";
 import { areaChoices, itemLine } from "../packages/core/levelPage";
 import { checkComes, levelSays, levelWords, planOn } from "../packages/core/levels";
 import { needsYou, projectLines } from "../packages/core/now";
@@ -25,7 +25,7 @@ import { linkedRows, linkFinds, requirementRows } from "../packages/core/require
 import { lastPieceOf } from "../packages/core/requirements";
 import { facts } from "../packages/core/rollup";
 import { sessionBoard } from "../packages/core/sessionBoard";
-import { openWork, paletteSearch } from "../packages/core/shell";
+import { paletteSearch } from "../packages/core/shell";
 import { portfolioRow } from "../packages/core/table";
 import { takenIn, waitsInTriage } from "../packages/core/tiers";
 import { awayWords, triageRows } from "../packages/core/triagePage";
@@ -135,7 +135,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
   });
 
   // Counts: open issues, Portfolio, the areas, the bar and the line on Now.
-  expect(openWork(p)).toBe(2);
+  expect(openCount(p)).toBe(2);
   expect(row).toMatchObject({ open: 2, waiting: 0, next: { text: "Knob none" } });
   expect(audio?.counts).toEqual({ ideas: 2, planned: 2, inWork: 0, done: 0 });
   expect(facts(p).top).toEqual({ done: 0, total: 2 });
@@ -190,7 +190,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
     open: "Not sorted yet",
     accepted: "To do",
     dismissed: "Dropped",
-    parked: "Parked",
+    parked: "Kept for later",
   });
   expect(among(ids, linkFinds(p, b.view(other), "knob"))).toEqual(planned);
   // Work that serves none is told of under its area, once the owner drops the one it was for.
@@ -530,6 +530,7 @@ test("the list of issues says what is new, kept for later or dropped (B64, B133)
     ...{ rows: list.rows, most: 50, sort: firstSort, now: now.getTime(), today: "2026-01-01" },
     ...{ more: () => {}, setSort: () => {}, isOpen: () => false, open: () => {} },
     several: false,
+    box: { current: null },
     asks: new Map(),
   };
   const rows = renderToStaticMarkup(createElement(IssueList, props)).split("<tr").slice(2);

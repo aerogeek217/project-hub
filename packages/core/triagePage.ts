@@ -1335,7 +1335,7 @@ export function triageEntryWords(
 /** What an item outside the plan is called in a list. Undefined for planned work. */
 export function awayWords({ suggestion, into }: Item) {
   if (suggestion === "open") return "Not sorted yet";
-  if (suggestion === "parked") return "Parked";
+  if (suggestion === "parked") return "Kept for later";
   if (suggestion !== "dismissed") return undefined;
   if (into) return into.type === "item" ? "Merged" : "Now a requirement";
   return "Dropped";

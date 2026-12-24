@@ -157,14 +157,21 @@ export const blockersOf = ({ project, item, open }: IssueRow) =>
   open ? blockedBy(item, facts(project).items) : [];
 const isOverdue = ({ item, open }: IssueRow, today: string) =>
   open && !!item.due && item.due < today;
-const ofStatus = (row: IssueRow, status: string, today: string) => {
+/** The status it stands under. One the owner has taken out of Settings since is the one it was made from. */
+export const stageOf = ({ stage, item }: IssueRow, stages: readonly Definition[]) =>
+  stages.some(({ id }) => id === stage) ? stage : item.stage;
+const ofStatus = (
+  row: IssueRow,
+  status: string,
+  { today, stages }: Pick<IssuesInput, "today" | "stages">,
+) => {
   if (status === "any") return true;
   if (status === "open") return row.open;
   if (status === "triage") return row.item.suggestion === "open";
   if (status === "blocked") return blockersOf(row).length > 0;
   if (status === "held") return row.open && !!row.item.hold;
   if (status === "overdue") return isOverdue(row, today);
-  return !row.away && row.stage === status;
+  return !row.away && stageOf(row, stages) === status;
 };
 const ofWho = ({ who }: IssueRow, wanted: string) =>
   wanted === "anyone" || (wanted === "nobody" ? !who : !!who && personId(who) === wanted);
@@ -179,15 +186,41 @@ const textsOf = perProject(
     ),
 );
 const wordsIn = (text: string) => text.toLowerCase().split(/\s+/).filter(Boolean);
+/** A number on its own, as "8" or "#8". */
+const bareNumber = /^#?([1-9][0-9]{0,5})$/;
+/**
+ * Whether a row has what the owner looks for, in its number and title or only in its description.
+ * A number on its own finds the issues that have it, and is a word like any other when none does.
+ */
+function finder(projects: readonly Project[], typed: string) {
+  const words = wordsIn(typed);
+  const number = bareNumber.exec(typed)?.[1];
+  const has = ({ number: own }: IssueRow) => own === Number(number);
+  if (number && projects.some((p) => [...issueRows(p).values()].some(has))) {
+    const whole = new RegExp(`(?<![0-9])${number}(?![0-9])`);
+    return {
+      what: "this number",
+      find: (row: IssueRow) => (has(row) || whole.test(row.item.title) ? "name" : undefined),
+    };
+  }
+  return {
+    what: words.length === 1 ? "this word" : "these words",
+    find(row: IssueRow): "name" | "text" | undefined {
+      const text = textsOf(row.project).get(row.item.id);
+      if (!text || words.every((word) => text.name.includes(word))) return "name";
+      return words.every((word) => text.all.includes(word)) ? "text" : undefined;
+    },
+  };
+}
 
 /** What keeps an issue the owner named by its key from showing, as a sentence. */
 function whyAway(row: IssueRow, input: IssuesInput, board: boolean) {
   const { item, key: name, project } = row;
-  const { filters, choice, steps, stages, today } = input;
+  const { filters, choice, steps, stages } = input;
   const leaves = (is: string) => `${name} ${is}, so the filters leave it out.`;
   if (choice.size && !choice.has(project.id))
     return `${name} is in ${project.title}, which you haven't picked at the top.`;
-  if (item.suggestion === "dismissed" && (board || !ofStatus(row, filters.status, today)))
+  if (item.suggestion === "dismissed" && (board || !ofStatus(row, filters.status, input)))
     return leaves(item.into ? "was merged into something else" : "was dropped");
   if (row.under && !steps) return `${name} is one of the agents' own issues, and those are hidden.`;
   const kinds: Record<IssueRow["sign"], string> = {
@@ -196,9 +229,9 @@ function whyAway(row: IssueRow, input: IssuesInput, board: boolean) {
   };
   if (!ofType(row, filters.type)) return leaves(`is ${kinds[row.sign]}`);
   if (row.away)
-    return leaves(item.suggestion === "open" ? "is new and isn't sorted yet" : "is kept for later");
-  if (!board && !ofStatus(row, filters.status, today)) {
-    const at = stages.find(({ id }) => id === row.stage)?.name ?? item.stage;
+    return leaves(item.suggestion === "open" ? "isn't sorted yet" : "is kept for later");
+  if (!board && !ofStatus(row, filters.status, input)) {
+    const at = stages.find(({ id }) => id === stageOf(row, stages))?.name ?? item.stage;
     return leaves(item.stage === "Done" ? "is done" : `has the status ${at}`);
   }
   if (!ofWho(row, filters.who))
@@ -213,17 +246,24 @@ export type Let = {
   left: LeftOut;
   /** Said when the owner typed a key: why that issue is hidden, or that there is none. */
   asked?: { text: string; row?: IssueRow };
+  /** How many more have the words they look for, and what shows all of them. */
+  hidden?: {
+    text: string;
+    one: boolean;
+    show: Pick<IssuesInput, "filters" | "steps"> & { list: boolean };
+  };
 };
 /** What the filters let through, in every project, and of that what is chosen. */
 export function letThrough(input: IssuesInput, board = false): Let {
-  const { projects, choice, steps, shown, today } = input;
+  const { projects, choice, steps, shown } = input;
   const filters = board ? { ...input.filters, type: boardType(input.filters.type) } : input.filters;
+  const typed = filters.words.trim();
+  const { type, status, who } = filters;
   const fits = (row: IssueRow) =>
     (steps || !row.under) &&
-    ofType(row, filters.type) &&
-    (board ? !row.away : ofStatus(row, filters.status, today)) &&
-    ofWho(row, filters.who);
-  const typed = filters.words.trim();
+    ofType(row, type) &&
+    (board ? !row.away : ofStatus(row, status, input)) &&
+    ofWho(row, who);
   if (parseKey(typed)) {
     const to = knownKeys(projects)(typed);
     const p = projects.find(({ id }) => id === to?.project);
@@ -236,25 +276,66 @@ export function letThrough(input: IssuesInput, board = false): Let {
       return { rows: [], left: { others: 0, none: 0 }, asked: { text, row } };
     }
   }
-  const words = wordsIn(typed);
+  const look = typed ? finder(projects, typed) : undefined;
   const found: IssueRow[] = [];
-  for (const p of projects) {
-    const texts = words.length ? textsOf(p) : undefined;
+  const hides: IssueRow[] = [];
+  for (const p of projects)
     for (const row of issueRows(p).values()) {
-      if (!fits(row) && row.id !== shown) continue;
-      const text = texts?.get(row.item.id);
-      if (!text || words.every((word) => text.name.includes(word))) found.push(row);
-      else if (words.every((word) => text.all.includes(word))) found.push({ ...row, inText: true });
+      const there = fits(row) || row.id === shown;
+      if (!there && (!look || (choice.size && !choice.has(p.id)))) continue;
+      const at = look ? look.find(row) : "name";
+      if (!at) continue;
+      if (!there) hides.push(row);
+      else found.push(at === "text" ? { ...row, inText: true } : row);
     }
-  }
   const { rows, left } = chosenOnly(found, choice, (row) => row.project.id);
   const none = parseKey(typed) && !rows.length && !left.others;
+  const other = (fit: (row: IssueRow) => boolean) => hides.some((row) => !fit(row));
+  // What has no card at all shows in the list, with what is done.
+  const kinds = other((row) => ofType(row, type));
+  const list = board && (kinds || other((row) => !row.away));
   return {
     rows,
     left,
     ...(none ? { asked: { text: `There's no issue ${typed.toUpperCase()}.` } } : {}),
+    ...(look && hides.length
+      ? {
+          hidden: {
+            text: hiddenWords(hides.length, rows.length > 0, look.what),
+            one: hides.length === 1,
+            show: {
+              list,
+              steps: steps || other((row) => !row.under),
+              filters: {
+                type: kinds ? "all" : type,
+                status:
+                  list || (!board && other((row) => ofStatus(row, status, input))) ? "any" : status,
+                who: other((row) => ofWho(row, who)) ? "anyone" : who,
+                words: filters.words,
+              },
+            },
+          },
+        }
+      : {}),
   };
 }
+/** "2 more have these words, but the filters leave them out." */
+function hiddenWords(n: number, more: boolean, what: string) {
+  const one = n === 1;
+  const counted = more ? "more" : one ? "issue" : "issues";
+  return `${n} ${counted} ${one ? "has" : "have"} ${what}, but the filters leave ${one ? "it" : "them"} out.`;
+}
+/**
+ * How many issues of a project aren't done yet, agents' own left out: what the list shows of it
+ * while nothing narrows that down, so that a link which says how many opens these.
+ */
+export const openCount = perProject(
+  (p) =>
+    letThrough({
+      ...{ projects: [p], choice: new Set<string>(), filters: noFilters, steps: false },
+      ...{ stages: [], priorities: [], today: "" },
+    }).rows.length,
+);
 
 /** Whether the owner has narrowed anything down. The board has no filter for the status. */
 export const isFiltered = ({ type, status, who, words }: Filters, board: boolean) =>
@@ -277,7 +358,7 @@ function compare({ stages, priorities }: IssuesInput, { by, down }: Sort) {
   const rank = rankBy(priorities);
   const place = new Map(stages.map(({ id }, i) => [id, i]));
   const stage = (row: IssueRow) =>
-    row.away ? stages.length : (place.get(row.stage) ?? stages.length);
+    row.away ? stages.length : (place.get(stageOf(row, stages)) ?? stages.length);
   const at = (a: IssueRow, b: IssueRow) =>
     a.project.title.localeCompare(b.project.title) || a.number - b.number;
   const ways: Record<SortBy, (a: IssueRow, b: IssueRow) => number> = {

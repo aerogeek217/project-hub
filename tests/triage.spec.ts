@@ -711,7 +711,7 @@ test("an item's panel says where it stands, and brings it back (B64)", async ({ 
   const ticket = (name: string) => issueRow(page, name);
   const idea = issue(page).getByRole("region", { name: "What should become of it" });
   const stands = issue(page).locator(".suggestion-row");
-  await expect(ticket("A strap")).toContainText("Parked");
+  await expect(ticket("A strap")).toContainText("Kept for later");
   await ticket("A strap").click();
   await expect(idea).toContainText("You parked this.");
   await expect(idea).toContainText("Next year");

@@ -9,6 +9,7 @@ import { useChatLinks } from "./ChatLinks";
 import { type AgentView, agentViews, ClientAccess, useActivity } from "./ClientAccess";
 import { DiscoveryView } from "./Discovery";
 import { docsBridge, searchDocs } from "./Docs";
+import { checksFold } from "./Fold";
 import { Harness, useHarnessSource, useHoldsByProject } from "./Harness";
 import { InboxPage } from "./InboxPage";
 import { useIssueMoves } from "./IssueMoves";
@@ -28,7 +29,6 @@ import { GitHubPlace, type OpenGitHub } from "./Pulls";
 import { setPaused } from "./pause";
 import { Queue } from "./Queue";
 import { ReportDialog } from "./Report";
-import { openCheck } from "./Requests";
 import { formPlace, useSendAny } from "./Requirements";
 import { RefreshHold, useRefreshHolds } from "./refreshHold";
 import { Changes } from "./SessionBoard";
@@ -87,6 +87,8 @@ import {
   nothingMore,
 } from "../../packages/core/choice";
 import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
+import { checkRow } from "../../packages/core/issuesBoard";
+import { noFilters } from "../../packages/core/issuesPage";
 import { knownKeys } from "../../packages/core/keyText";
 import { freshMessages } from "../../packages/core/messages";
 import { amount } from "../../packages/core/now";
@@ -363,6 +365,8 @@ function App() {
   /** Issues in one of its views, of one project or of what is chosen. */
   const openIssues = (view: IssuesView, of?: string) => {
     if (of) choose(new Set([of]));
+    // The link to the list says how many aren't done, so nothing else narrows it down.
+    if (view === "list") issues.filter(noFilters);
     issues.show(view);
     nav.go({ kind: "issues" });
   };
@@ -377,6 +381,15 @@ function App() {
     showInbox(id);
   };
   const openRequest = (p: Project, request: string) => openInbox(rowOf(p, request), p.id);
+  /** The check that some work waits for: in the Inbox, or in its panel where it isn't there. */
+  function openCheck(p: Project, id: string) {
+    const item = workspace(p).items.get(id);
+    const row = item && checkRow(p, item);
+    const need = nowData.needs.find((one) => one.projectId === p.id && one.itemId === id);
+    if (row) return openInbox(row, p.id);
+    if (need) return openInbox(need.id, need.projectId);
+    nav.show({ project: p.id, item: id, fold: checksFold });
+  }
   /** The project an idea became, which this window doesn't have yet. */
   async function openMade(id: string) {
     const rows = await load();
@@ -410,6 +423,7 @@ function App() {
         else openItem(p, target.item);
       } else if ("requirement" in target) openRequirement(p, target.requirement);
       else if ("entry" in target) openInbox(triageId(p, target.entry), p.id);
+      else if ("check" in target) openCheck(p, target.check);
       else if ("requirementFrom" in target)
         nav.go({ kind: "project", id: p.id, write: { entry: target.requirementFrom } });
       else openRequest(p, target.request);
@@ -500,14 +514,7 @@ function App() {
     say: answers.say,
     waitFor: answers.waitFor,
     prefs,
-    openCheck: (p, id) => {
-      const item = workspace(p).items.get(id);
-      const request = item && openCheck(p, item);
-      const need = nowData.needs.find((row) => row.projectId === p.id && row.itemId === id);
-      if (request) openRequest(p, request.id);
-      else if (need) openInbox(need.id, need.projectId);
-      else openItem(p, id);
-    },
+    openCheck,
   });
   const reportOn = projects?.find((p) => p.id === reporting?.project);
   // Docs search covers the projects indexed this session and the open one, never every project.

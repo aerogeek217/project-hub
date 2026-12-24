@@ -142,13 +142,13 @@ export function seenOfIssues(
     const { list } = view;
     const shown = list.rows.slice(0, rows);
     return JSON.stringify([
-      [others, none, list.count, list.steps, list.asked?.text],
+      [others, none, list.count, list.steps, list.asked?.text, list.hidden?.text],
       shown.map((row) => [...seen(row), row.changed]),
     ]);
   }
   if (view.tab === "board")
     return JSON.stringify([
-      [others, none, view.board.fresh, view.board.asked?.text],
+      [others, none, view.board.fresh, view.board.asked?.text, view.board.hidden?.text],
       view.board.columns.map(({ id, cards, older }) => [
         id,
         older,

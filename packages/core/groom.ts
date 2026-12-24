@@ -4,7 +4,7 @@ import { type Item, orderMost, type WorkInput, workFields } from "../contracts/w
 import { itemKeys } from "./keys";
 import { plannedWork } from "./next";
 import { agentTasks } from "./tiers";
-import { nextUpOrder, workspace } from "./work";
+import { nextUpOrder, orderKept, workspace } from "./work";
 
 /**
  * Grooming (B115, ADR 0065): one small change to the backlog, turned into the `order` or `edit`
@@ -75,7 +75,7 @@ function saidOf(p: Project, value: GroomValue) {
  */
 export function orderWith(p: Project, shown: readonly string[], id: string, at: number) {
   const others = shown.filter((one) => one !== id);
-  const placed = new Set(nextUpOrder(p));
+  const placed = new Set(orderKept(p));
   const next = [...others.slice(0, at), id, ...others.slice(at)];
   // Behind the last one somebody has placed, the ordinary rule goes on deciding.
   const last = next.reduce((far, one, i) => (i <= at || placed.has(one) ? i : far), 0);

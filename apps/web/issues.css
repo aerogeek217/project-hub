@@ -53,6 +53,12 @@ main:has(>.issues-page){max-width:none;padding:0}
 .issues-page .key{font-size:14px;color:#16211d}
 .issue-asked{margin:0;padding:12px 20px;border-bottom:1px solid #eaeeeb;background:#fbf7ec;font-size:14px}
 .issue-asked .text-link{font-size:14px}
+dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:1.5;color:#16211d}
+.sure-dialog p{margin:0;white-space:normal;overflow-wrap:anywhere}
+.sure-dialog div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px}
+.sure-dialog button{min-height:40px;padding:0 16px;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px;font-weight:500}
+.sure-dialog .primary{border-color:#1b6b55;background:#1b6b55;color:white}
+.sure-dialog .primary:hover{background:#14513f}
 .issue-none{margin:0;padding:24px 20px;font-size:14px;color:#55625c}
 .issue-loose{margin:0;padding:12px 20px}
 .issue-more{display:block;min-height:40px;margin:12px 20px;padding:0 16px;border:1px solid #cbd4ce;border-radius:8px;background:white;font-size:14px;font-weight:500}
@@ -187,8 +193,13 @@ main:has(>.issues-page){max-width:none;padding:0}
 }
 /* The heads of the list sort it where there are any. */
 @media(min-width:900px){.issues-hint .issue-filters>.issue-order{display:none}}
-/* What gets the focus isn't left below the head. */
-@media(min-width:900px){html:has(.issues-head){scroll-padding-top:calc(var(--top) + var(--issues-head,105px) + 45px)}}
+/* What gets the focus isn't left below the head. The room for that belongs to the rows and the cards,
+   since the page would make it for what stands in the head as well, and move under it (B133). */
+html:has(.issues-page[data-tab]>.issues-head .issues-top){scroll-padding-top:0}
+.issues-page[data-tab]>:not(.issues-head,dialog),.issues-page[data-tab]>:not(.issues-head,dialog) :is(button,summary,input):not(thead *){scroll-margin-top:calc(var(--top) + 12px)}
+@media(min-width:900px){
+.issues-page[data-tab]>:not(.issues-head,dialog),.issues-page[data-tab]>:not(.issues-head,dialog) :is(button,summary,input):not(thead *){scroll-margin-top:calc(var(--top) + var(--issues-head,105px) + 45px)}
+}
 @media(max-width:899px){
 .issues-head{position:static;padding:12px}
 .issue-asked,.issue-none,.issue-loose{padding-inline:12px}
