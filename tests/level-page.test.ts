@@ -540,9 +540,12 @@ test("what an agent left to the owner is theirs to finish, and no other agent is
   expect(itemSays(b, id, "delegated")).toBe(
     "Only you can finish this, since it came to you to check and you haven't answered yet.",
   );
-  // Where the owner checks more, a coordinator may close small things, whoever had them before.
+  // Where the owner checks more, a coordinator may close small things, but not what one of them has
+  // left to the owner (B138).
   level(b, "checkpoints");
-  expect(itemSays(b, id, "delegated")).toBe("Another agent may close this if it's small.");
+  expect(itemSays(b, id, "delegated")).toBe(
+    "Only you can finish this, since it came to you to check and you haven't answered yet.",
+  );
   // Delegated again, an agent may be first with the one that nobody left to them, and only that.
   const line = () => waitingLine(b.state.p, { own: "delegated", areas: {} }, undefined, now);
   expect(line()).toBe(

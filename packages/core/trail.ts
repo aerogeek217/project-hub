@@ -3,7 +3,8 @@ import type { SessionInfo } from "../contracts/clients";
 import type { Item, TriageOutcome, WorkEvent } from "../contracts/work";
 import { landed } from "./blockers";
 import { holderSession } from "./index";
-import { type Author, isAgent, openOn, type Party, type Who } from "./requests";
+import { type Author, isAgent, openOn, type Who } from "./requests";
+import type { Party } from "./rounds";
 import { agentMade, ownersReport, perProject, placedAsTask, takenIn, waitsInTriage } from "./tiers";
 
 /*

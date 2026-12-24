@@ -5,7 +5,7 @@ import { waitsForWorker } from "./assignments";
 import { author } from "./index";
 import { levelOf, type Standard } from "./levels";
 import { isPlan } from "./plans";
-import { forCoordinator, isSpot, type Request, requests } from "./requests";
+import { forCoordinator, isSpot, ledItself, type Request, requests } from "./requests";
 import { agentTasks, perProject, setAside, sortedByHub } from "./tiers";
 import type { There } from "./trail";
 import { decides } from "./triage";
@@ -58,6 +58,8 @@ type Happened = {
    * owner's here. Whether a coordinator may decide on it changes with no entry: see `feedNow`.
    */
   to: string | null;
+  /** The agent the owner chose to close work, which needn't wait for the one this is for (B138). */
+  also?: string;
   /** The request it opened, or the question it answered. */
   request?: string;
   state: "waiting" | "settled" | "info";
@@ -258,7 +260,8 @@ export const feedEvents = perProject((p): readonly FeedEvent[] => {
  * coordinator may sort it, or when nobody is there to (B129). It goes by the level where it is, by
  * what is with the owner and by who with full access is there, so it is worked out each time (B64).
  * And a check that waits for a coordinator waits for the one the owner chose, by name (B138): they
- * may choose another at any time, and a work session sets it only until it ends.
+ * may choose another at any time, and a work session sets it only until it ends. A review by an
+ * agent that was asked to look first is that one's `also`, unless it did the work itself.
  */
 export function feedNow(
   p: Project,
@@ -272,9 +275,10 @@ export function feedNow(
     if (e.until === "checked") {
       const asked = e.request ? requests(p).get(e.request) : undefined;
       if (!item || asked?.kind !== "review") return e;
-      const { level, coordinator } = levelOf(p, item, items, standard);
-      const its = forCoordinator(asked) || level === "delegated";
-      return coordinator !== undefined && its ? { ...e, to: coordinator } : e;
+      const { coordinator } = levelOf(p, item, items, standard);
+      if (coordinator === undefined) return e;
+      if (forCoordinator(asked)) return { ...e, to: coordinator };
+      return ledItself(p, item, coordinator) ? e : { ...e, also: coordinator };
     }
     if (e.until !== "triaged") return e;
     const who = item && decides(p, item, items, standard, there);

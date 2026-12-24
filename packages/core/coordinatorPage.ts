@@ -1,15 +1,23 @@
 import type { Project } from "../contracts";
 import type { Item, ReviewSetting } from "../contracts/work";
-import { levelFor } from "./levels";
+import type { AgentReviewRow } from "./checks";
+import { requestRowId, sentBy } from "./checks";
+import { onOwner, type WaitsOn, waitsOn } from "./coordinators";
+import { itemKeys } from "./keys";
+import { levelOf, partDelegated } from "./levels";
 import {
   forCoordinator,
+  isCheck,
   isSpot,
-  leftToOwner,
+  openedBy,
   openOn,
   ownersToClose,
   type Request,
-  requests,
+  withTheOwner,
 } from "./requests";
+import { wholeOf } from "./rounds";
+import { agentTasks } from "./tiers";
+import type { There } from "./trail";
 import { workspace } from "./work";
 
 /*
@@ -50,12 +58,14 @@ export function leftWaiting(
   const rows: LeftWaiting[] = [];
   for (const project of projects) {
     const { items } = workspace(project);
+    const goesBy = { review: standard, now };
+    const shared = partDelegated(project, goesBy);
     for (const item of items.values()) {
       const request = item.stage === "Review" && openOn(project, item).find(forCoordinator);
-      const level = request && levelFor(project, item, items, { review: standard, now });
-      if (!request || !level) continue;
-      const theirs =
-        level !== "delegated" || ownersToClose(project, item) || !!leftToOwner(project, item);
+      if (!request || agentTasks(project).has(item.id)) continue;
+      const { level, coordinator: closer } = levelOf(project, item, items, goesBy);
+      const kept = withTheOwner(project, item, { level, shared, closer });
+      const theirs = level !== "delegated" || ownersToClose(project, item) || !!kept;
       const late = now - Date.parse(request.at) > day;
       const nobody = coordinator === false ? "nobody" : late ? "late" : undefined;
       const why = theirs ? "yours" : nobody && item.hold ? "held" : nobody;
@@ -63,6 +73,43 @@ export function leftWaiting(
     }
   }
   return rows.sort((a, b) => a.since.localeCompare(b.since));
+}
+/** Finished work only the owner can go on with, though no check of their own is open on it. */
+export type OwnersNow = AgentReviewRow & { waits: WaitsOn };
+/**
+ * What waits for the agent the owner chose to close work, or for one it was to ask first, and is
+ * the owner's now (B138): neither has been heard from for hours, or the coordinator may not close
+ * it, as with an epic it did all of. Unlike `leftWaiting` it counts as what needs them, so the
+ * Inbox and every count of it are given the same rows. Oldest first, without what is on hold.
+ * `there` is who with full access Hub has heard from.
+ */
+export function ownersNow(
+  projects: Project[],
+  { standard, there, now }: { standard: ReviewSetting | undefined; there: There; now: number },
+): OwnersNow[] {
+  const rows: OwnersNow[] = [];
+  for (const project of projects) {
+    const { items } = workspace(project);
+    for (const item of items.values()) {
+      if (item.hold) continue;
+      const waits = waitsOn(project, item, items, { review: standard, now }, there);
+      if (!waits || !onOwner(waits)) continue;
+      const request = openOn(project, item).find(isCheck);
+      const key = itemKeys(project).get(item.id);
+      rows.push({
+        id: requestRowId(project, request?.id ?? item.id),
+        project,
+        item,
+        ...(key ? { key } : {}),
+        ...(request ? { request } : {}),
+        reviewer: waits.name,
+        requester: request ? sentBy(project, request) : null,
+        since: request?.at ?? wholeOf(project, item)?.settled ?? null,
+        waits,
+      });
+    }
+  }
+  return rows.sort((a, b) => (a.since ?? "").localeCompare(b.since ?? ""));
 }
 /** The quiet row's sentence. Undefined when there is nothing to say. */
 export function leftWords(rows: LeftWaiting[]) {
@@ -90,11 +137,9 @@ export const leftButton = (rows: LeftWaiting[]) =>
  */
 export function handedWords(p: Project, r: Request) {
   if (r.kind !== "verify" || isSpot(r) || r.via !== "answer") return undefined;
-  const was = [...requests(p).values()].find(
-    (one) => forCoordinator(one) && one.on === r.on && one.resolution?.revision === r.revision,
-  );
+  const was = openedBy(p, r);
   const by = r.by.agent;
-  if (!was || !by) return undefined;
+  if (!was || !forCoordinator(was) || !by) return undefined;
   return was.resolution?.outcome === "approved"
     ? `${by} looked at this and left it to you.`
     : `${by} did this and left the check to you. No other agent has looked at it.`;

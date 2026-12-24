@@ -7,6 +7,7 @@ import type { Item } from "../contracts/work";
 import { ranOut } from "./assignments";
 import { type OwnerRow, ownerRows } from "./attention";
 import { picturesIn, sinceWords } from "./checks";
+import type { OwnersNow } from "./coordinatorPage";
 import {
   holdWords,
   inAgentReview,
@@ -105,7 +106,14 @@ export type NeedsInput = {
   sessions?: SessionRow[];
   /** What waits on the owner in discussions: the desktop only. */
   discussions?: DiscussionsWaiting;
+  /** Finished work that was an agent's to check and is the owner's by now, as `ownersNow` has it. */
+  owners?: OwnersNow[];
 };
+/** Those of it that have no row for having been handed to a person, which counts already. */
+export function withoutHanded(owners: OwnersNow[], rows: OwnerRow[]) {
+  const handed = new Set(rows.flatMap((r) => (r.kind === "handoff" ? [r.item?.id] : [])));
+  return owners.filter(({ item }) => !handed.has(item.id));
+}
 
 const firstLine = (text: string | undefined) =>
   (text ?? "").split(/\r?\n/, 1)[0]?.trim().slice(0, 200) ?? "";
@@ -238,6 +246,20 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     who: w.who,
     since: Date.parse(w.since),
   }));
+  const theirs = withoutHanded(input.owners ?? [], owner).map(
+    (r): NeedRow => ({
+      kind: "review",
+      id: r.id,
+      title: r.item.title,
+      ...(r.key ? { key: r.key } : {}),
+      projectId: r.project.id,
+      project: r.project.title,
+      itemId: r.item.id,
+      line: firstLine(r.request?.note) || `Check ${r.item.title}`,
+      who: r.requester,
+      since: r.since ? Date.parse(r.since) : null,
+    }),
+  );
   const of = (kind: OwnerRow["kind"]) => owner.filter((r) => r.kind === kind).map(fromOwner);
   return [
     ...approvals.sort(oldest),
@@ -246,7 +268,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     ...of("decide"),
     ...asked.sort(oldest),
     ...of("verify").sort(oldest),
-    ...of("review").sort(oldest),
+    ...[...of("review"), ...theirs].sort(oldest),
     ...[...triage, ...notes].sort(oldest),
     ...of("handoff").sort(oldest),
     // Revisits keep the revisit queue's order: overdue first, then by date.

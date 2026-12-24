@@ -292,10 +292,8 @@ function reviewsFor(
     const item = items.get(r.on);
     if (r.resolution || !item || forCoordinator(r)) continue;
     const { level, coordinator: closer } = levelOf(p, item, items, standard);
-    // Where agents check each other's work and the owner chose who does, `waitsFor` has it all for
-    // that agent, and nobody else is asked. Elsewhere it is asked only for what names it (B138).
-    if (closer !== undefined && level === "delegated") continue;
-    if (closer === agent && !(r.for?.kind === "Agent" && r.for.name === agent)) continue;
+    // Where the owner chose who closes work, `waitsFor` has these too, with what to do (B138).
+    if (closer !== undefined) continue;
     if (!mayReview(p, r, item, { agent, client, level, shared, closer })) continue;
     out.set(r.on, { at: r.at, review: { request: r.id, by: deliveredBy(p, item) } });
   }
@@ -369,7 +367,10 @@ export function queueFor(
       if (since.has(id)) continue;
       since.set(id, at);
       const asked = requests(p).get(review.request ?? "");
-      toCheck.set(id, !asked ? "owner" : forCoordinator(asked) ? "any" : "mine");
+      // An epic with nothing left to do has no check, and waits for nobody but this agent (B138).
+      const whole = items.get(id)?.stage !== "Review";
+      const of = asked ? (forCoordinator(asked) ? "any" : "mine") : whole ? "any" : "owner";
+      toCheck.set(id, of);
     }
     // And what waits in triage for an agent with full access, whatever its stage says (B64).
     const reader = { agent, client, full, there };

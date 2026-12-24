@@ -21,6 +21,7 @@ import {
   withOwner,
 } from "./trail";
 import { agentTriage, decides, untakenWords, type WaitsFor } from "./triage";
+import { openPackage } from "./workSession";
 
 /*
  * What an agent is told about a report or an idea (H37, B64, ADR 0063): how it stands, and what
@@ -68,6 +69,11 @@ export const triageSays = {
     "This was reported from your session, and the owner decides here but doesn't see it yet. If it's real, use triage with leave: true and say why in note. If a helper reported it, add doneBy.",
   ownIdeaYours:
     "This was suggested from your session. If a helper of yours suggested it and the owner should see it, use triage with doneBy and leave: true. Another agent sorts your own.",
+  /** After the words for a report, for the coordinator of a package it could join: one or a few (B138). */
+  joins: (key: string) =>
+    `If it belongs under ${key}, which you coordinate now, you may accept it there yourself, with under: ${key}.`,
+  joinsOne: (key: string) =>
+    `If it belongs under an issue you coordinate now, such as ${key}, you may accept it there yourself: name that issue in under.`,
   /** Goes after the words for a report. */
   unsure:
     "If accepting it would change what the product must do, or you can't tell, pass leave: true and say why.",
@@ -163,6 +169,17 @@ export function entryOf(
     level,
     shared: partDelegated(p, standard),
   });
+  /** What the coordinator of a package reads besides, of a report that could join it (B138). */
+  const joins = () => {
+    const work = openPackage(p, standard.now);
+    if (!full || stands.decides !== "coordinator" || work?.coordinator !== agent) return undefined;
+    if (work.level !== "delegated" || (originOf(item) === "idea" && !ownersBug(p, item)))
+      return undefined;
+    const here = levelOf(p, item, items, standard);
+    const outside = here.level !== "delegated" || here.coordinator !== agent;
+    const [key = "", ...more] = work.items.map((id) => keyOf(p, id));
+    return outside ? triageSays[more.length ? "joinsOne" : "joins"](key) : undefined;
+  };
   const says = () => {
     if (stands.state === "merged") return triageSays.merged(stands.into ?? "");
     if (stands.state === "requirement") return triageSays.requirement(stands.into ?? "");
@@ -202,7 +219,7 @@ export function entryOf(
     origin: originOf(item),
     by: by ? (by.agent ?? "Agent") : "Owner",
     ...(own ? { own: true as const } : {}),
-    says: says(),
+    says: [says(), joins()].filter(Boolean).join(" "),
   };
 }
 

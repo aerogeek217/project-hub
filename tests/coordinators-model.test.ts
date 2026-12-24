@@ -80,12 +80,14 @@ type Told = {
   out: Set<string>;
   /**
    * The owner's checks they haven't answered: why no agent closes the work while there are
-   * any, if that is so. Empty once they have answered one, or moved the work.
+   * any, if that is so. Empty once they have answered one, or moved the work. What a coordinator
+   * `handed` to them stays theirs at every level (B138).
    */
-  owed: Map<string, ("left" | "concern" | "none")[]>;
+  owed: Map<string, Owed[]>;
   /** Items an agent filed under other work: its own steps. */
   steps: Set<string>;
 };
+type Owed = "handed" | "left" | "concern" | "none";
 const levels = ["delegated", "delegated", "delegated", "checkpoints", "hands-on"] as const;
 const seen = {
   waits: 0,
@@ -193,10 +195,12 @@ function run(seed: number) {
     const by = told.reviews.get(i.id);
     return !!by && levelOf(i) === "delegated" && one(by, who, "session");
   };
-  /** What somebody left to the owner, or a person has to check, where any part is Delegated. */
-  const kept = (i: Item) =>
-    shared() &&
-    (i.reviewer?.kind === "Human" || (told.owed.get(i.id) ?? []).some((why) => why !== "none"));
+  /** What a coordinator left to the owner, and where any part is Delegated all that is with them. */
+  const kept = (i: Item) => {
+    const owed = told.owed.get(i.id) ?? [];
+    const all = i.reviewer?.kind === "Human" || owed.some((why) => why !== "none");
+    return owed.includes("handed") || (shared() && all);
+  };
   /** Whether the agent it names to review it had a hand in it, so that nobody comes first. */
   const itself = (i: Item, by: As) => {
     const name = i.reviewer?.name;
@@ -283,7 +287,10 @@ function run(seed: number) {
         expect(r.resolution?.outcome, where).toBe("ended");
         seen.handed++;
       }
-      if (entry.type === "answer" && check(id)?.kind === "verify") owe(id, "left");
+      if (entry.type === "answer" && check(id)?.kind === "verify") {
+        const r = b.request((action as { request: string }).request);
+        owe(id, r.for?.kind === "Coordinator" ? "handed" : "left");
+      }
       if (entry.type === "return") seen.returned++;
     }
     keep(id, by, action);
@@ -312,7 +319,7 @@ function run(seed: number) {
   function check(id: string) {
     return openOn(b.state.p, id).find((r) => r.kind !== "decide");
   }
-  function owe(id: string, why: "left" | "concern" | "none") {
+  function owe(id: string, why: Owed) {
     told.owed.set(id, [...(told.owed.get(id) ?? []), why]);
   }
 

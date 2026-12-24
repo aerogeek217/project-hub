@@ -72,6 +72,7 @@ A request ID is used once across history, discussions and acknowledgements. An a
 
 - `images` have a folder, a file name and the SHA-256 of what Hub read, with a side and a label. `concerns` come from the review. `criteria` in a review's `verify` are an agent's report on up to 80 criteria, and no status is read from them.
 - A Decide with `plan` is a plan. It has Hub's two options and its answer no document. It ends as `superseded`, `moved` or `closed` when nothing is left to approve.
+- A Verify with `handed` came to the owner from an agent where they chose who closes work: `left` by that one, or `passed` on by an agent that was asked to look first. Only Hub sets it. `next` in `resolve` is the check an approval opened, a Verify or a Review (B138).
 - A Verify with `spot` is a spot check. Only Hub sets that, and the close entry holds it, so a restore keeps what was drawn.
 - A Review for any coordinator has `for: { kind: "Coordinator" }` without a name.
 

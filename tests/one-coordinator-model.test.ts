@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { Item, ReviewLevel, WorkInput } from "../packages/contracts/work";
 import { fieldsOf, queueFor } from "../packages/core/control";
-import { waitsSays } from "../packages/core/coordinators";
+import { leadSays, onOwner, waitsOn, waitsSays } from "../packages/core/coordinators";
 import { levelOf } from "../packages/core/levels";
 import { openOn } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
@@ -12,9 +12,10 @@ import { type As, bench, now, owner } from "./fixtures/requirements";
  * W25). The owner chooses who coordinates for all projects, for the project and for a session's
  * package, changes it on the way, and time goes by, now and then backwards. Whatever comes in
  * whatever order, where they chose somebody no other agent closes their work, what that agent did
- * itself it doesn't close either, and no agent's write changes who may close anything. Who that is
- * is worked out here from the writes as they are sent, and shares no code with the rules: Hub has to
- * come to the same for every item, after every write.
+ * itself it doesn't close either, and no agent's write changes who may close anything. Nor is any
+ * finished work lost: an agent Hub hears from has it in its queue, or it is the owner's. Who that
+ * is is worked out here from the writes as they are sent, and shares no code with the rules: Hub has
+ * to come to the same for every item, after every write.
  */
 
 /** mulberry32: small, and the same on every system. */
@@ -51,6 +52,17 @@ const minute = 60_000;
 const seen = {
   ...{ closed: 0, packaged: 0, refused: 0, helped: 0, steps: 0, bugs: 0, taken: 0, returned: 0 },
   ...{ moved: 0, over: 0, back: 0, waits: 0, does: 0, unchosen: 0, owners: 0 },
+  ...{
+    joined: 0,
+    epics: 0,
+    asked: 0,
+    passed: 0,
+    problems: 0,
+    whole: 0,
+    silent: 0,
+    theirs: 0,
+    free: 0,
+  },
 };
 let ran = 0;
 const runs = 10;
@@ -84,8 +96,27 @@ function run(seed: number) {
   /** Subtasks an agent made, and bugs the owner filed by sending work back. */
   const made = new Set<string>();
   const bugs = new Set<string>();
-  /** Who had a part in each since the owner put it To do or it was Done, by name. */
-  const part = new Map<string, Set<string>>();
+  /**
+   * What agents did to each since the owner put it To do or it was Done, by name: who sent it, who
+   * sent it last, and who claimed it, wrote on it or handed it over, ever or since then.
+   */
+  type Round = {
+    sent: Set<string>;
+    last?: string;
+    since: Set<string>;
+    ever: Set<string>;
+    from: number;
+  };
+  const rounds = new Map<string, Round>();
+  const round = (id: string) => {
+    const one = rounds.get(id) ?? { sent: new Set(), since: new Set(), ever: new Set(), from: 0 };
+    rounds.set(id, one);
+    return one;
+  };
+  /** The steps agents finished: who, when, and the work above each then. */
+  const ends: { step: string; on: string | undefined; name: string; at: number }[] = [];
+  /** Who sent what led to each piece that is Done. */
+  const delivered = new Map<string, string | undefined>();
   const claimed = new Map<string, string>();
   const sent = new Map<string, As>();
   const items = () => workspace(b.state.p).items;
@@ -123,6 +154,35 @@ function run(seed: number) {
     );
   };
   const inPlan = (i: Item) => !i.suggestion || i.suggestion === "accepted";
+  /** The owner's work a step is for. */
+  const workOf = (i: Item, from: ReadonlyMap<string, Item>) => {
+    let at: Item | undefined = i;
+    while (at && step(at, from)) at = at.parent ? from.get(at.parent) : undefined;
+    return at?.id;
+  };
+  /** Everything of the owner's in an epic, but for what was put away with all that is in it. */
+  const inside = (id: string, from: ReadonlyMap<string, Item>): Item[] =>
+    [...from.values()]
+      .filter((i) => i.parent === id && !step(i, from) && (inPlan(i) || i.suggestion === "open"))
+      .flatMap((i) => [i, ...inside(i.id, from)]);
+  /** Whether the coordinator may close none of it, since it did it or a part of it itself. */
+  const its = (i: Item, name: string, from: ReadonlyMap<string, Item>) => {
+    const { sent: all, last, since, ever, from: began } = round(i.id);
+    if (all.has(name)) return true;
+    const steps = ends.filter((one) => one.name === name && one.at > began);
+    const under = (one: (typeof ends)[number]) => {
+      const now = from.get(one.step);
+      return one.on === i.id || (!!now && step(now, from) && workOf(now, from) === i.id);
+    };
+    if (steps.some(under)) return true;
+    const pieces = i.kind === "Epic" ? inside(i.id, from) : [];
+    if (pieces.some((one) => finished(one) && other(one.id, name))) return false;
+    return last ? since.has(name) : ever.has(name) || claimed.get(i.id) === name;
+  };
+  const other = (id: string, name: string) => {
+    const by = delivered.get(id);
+    return by !== undefined && by !== name;
+  };
   const finished = (i: Item | undefined) => !!i && i.stage === "Done" && inPlan(i);
 
   const epic = (title: string) =>
@@ -149,7 +209,7 @@ function run(seed: number) {
     b.move(legacy, { stage: "Doing" });
     b.act({ type: "close", id: legacy, request: b.deliver(legacy) && check(legacy) } as WorkInput);
   });
-  part.set(legacy, new Set(["Builder"]));
+  delivered.set(legacy, "Builder");
   latest = +now;
 
   for (let n = 0; n < steps; n++) {
@@ -157,7 +217,9 @@ function run(seed: number) {
     if (roll.chance(0.3)) b.state.now = new Date(+b.state.now + roll.pick([5, 20, 90]) * minute);
     if (roll.chance(0.03)) b.state.now = new Date(+b.state.now - 60 * minute);
     if (roll.chance(0.1)) {
-      const who = roll.chance(0.8) ? ["Planner", "Fixer"] : [roll.pick(["Planner", "Third"])];
+      const who = roll.chance(0.7)
+        ? ["Planner", "Fixer", "Third"]
+        : [roll.pick(["Planner", "Third", "Other"])];
       b.state.there = who.map((name) => ({ name, sessions: [] }));
     }
     b.state.coordinator = roll.chance(0.9);
@@ -201,8 +263,13 @@ function run(seed: number) {
         }
         const here = ruled.get(key) as ReturnType<typeof rule>;
         const there = rule(i, items());
-        // Nobody's work goes to another coordinator, unless no agent closes it there at all.
-        if (there.level !== "hands-on") expect(there.name, `${at}, ${key}`).toBe(here.name);
+        // Nobody's work goes to another coordinator, unless no agent closes it there at all. Only a
+        // report joins a package, and never an idea, at the word of the agent that closes it there.
+        const answers = action.type === "triage" && action.outcome === "accept" && !!action.under;
+        const report = key === id && had.suggestion === "open" && had.origin !== "idea";
+        const closes = there.inside && there.level === "delegated" && by.agent === there.name;
+        if (there.name !== here.name && answers && report && closes) seen.joined++;
+        else if (there.level !== "hands-on") expect(there.name, `${at}, ${key}`).toBe(here.name);
         seen.moved += Number(had.parent !== i.parent);
         if (!finished(i) || finished(had)) continue;
         if (bugs.has(key) && action.type === "review") {
@@ -219,7 +286,20 @@ function run(seed: number) {
         }
         // The limit itself: that agent and nobody else, by its exact name.
         expect(by.agent, `${at}, ${key}`).toBe(here.name);
-        const own = part.get(key)?.has(here.name) || claimed.get(key) === here.name;
+        const own = its(had, here.name, was);
+        const pieces = had.kind === "Epic" ? inside(key, was) : [];
+        if (pieces.length) {
+          // An epic only once nothing in it is open, and not where the coordinator did all of it.
+          expect(
+            pieces.filter((one) => !finished(one)),
+            `${at}, ${key}`,
+          ).toEqual([]);
+          expect(
+            pieces.some((one) => other(one.id, here.name ?? "")),
+            `${at}, ${key}`,
+          ).toBe(true);
+          seen.epics++;
+        }
         const helper = "doneBy" in action ? action.doneBy : undefined;
         if (own) {
           expect([here.level, !!helper], `${at}, ${key}`).toEqual(["delegated", true]);
@@ -275,49 +355,143 @@ function run(seed: number) {
       else if (session && a.type === "extend") session.end = Date.parse(a.end);
     }
     if (!by.agent && action.type === "return" && action.bug) bugs.add(action.bug.id as string);
-    if (by.agent && ["review", "progress", "handoff"].includes(action.type))
-      part.set(id, new Set([...(part.get(id) ?? []), by.agent]));
-    if (by.agent && action.type === "claim") claimed.set(id, by.agent);
-    if (by.agent && action.type === "review") sent.set(id, by);
+    const had = was.get(id);
+    const now = items().get(id);
+    const name = by.agent;
+    if (name && action.type === "claim") claimed.set(id, name);
+    if (name && ["claim", "progress", "handoff"].includes(action.type)) {
+      round(id).since.add(name);
+      if (action.type !== "claim") round(id).ever.add(name);
+    }
+    /** Whoever this write says did it. */
+    let did: string[] = [];
+    if (name && action.type === "review") {
+      sent.set(id, by);
+      Object.assign(round(id), { last: name, since: new Set() });
+      did = [name];
+    } else if (name && now && had && had.stage !== now.stage) {
+      const last = round(id);
+      if (now.stage === "Review") did = [name];
+      else if (now.stage === "Done" && step(now, items()) && !last.sent.size)
+        did = last.since.size ? [...last.since] : [name];
+    }
+    for (const one of did) round(id).sent.add(one);
+    if (now && step(now, items()))
+      for (const one of did)
+        ends.push({ step: id, on: workOf(now, items()), name: one, at: b.state.p.revision });
     seen.returned += Number(!!by.agent && action.type === "return");
     for (const [key, i] of items()) {
-      const undone = !by.agent && i.stage === "To do" && was.get(key)?.stage !== "To do";
-      if (finished(i) || undone) part.delete(key);
+      const before = was.get(key);
+      const undone = !by.agent && i.stage === "To do" && !!before && before.stage !== "To do";
+      if (i.stage === "Done" && before?.stage !== "Done") delivered.set(key, round(key).last);
+      if (i.stage !== "Done" && !undone) continue;
+      rounds.delete(key);
+      round(key).from = b.state.p.revision;
     }
   }
 
-  /** What waits for the coordinator is in its queue and in no other, and what that says works. */
+  /**
+   * What waits for the coordinator is in its queue, what waits for an agent it names is in that
+   * one's as well, and in no other. What each is told works. Nothing is in nobody's.
+   */
   function found(at: string) {
     const now = b.state.now.getTime();
+    const there = new Set(b.state.there?.map((one) => one.name));
     const shown = agents.map((as) => ({
       as,
       rows: queueFor([b.state.p], as.agent ?? "", as.client, every, now, { full: !!as.full }),
     }));
     for (const item of all()) {
-      const { level, name } = rule(item, items());
-      if (level !== "delegated" || !name || step(item, items())) continue;
+      const { name } = rule(item, items());
+      if (!name || step(item, items()) || item.stage === "Done") continue;
       const open = openOn(b.state.p, item.id).filter((r) => r.kind !== "decide");
       const waits = open.find((r) => r.for?.kind === "Coordinator");
+      const named = open.flatMap((r) =>
+        r.for?.kind === "Agent" ? [{ id: r.id, name: r.for.name }] : [],
+      );
+      const own = its(item, name, items());
+      const whole = item.kind === "Epic" && inside(item.id, items()).length > 0;
+      const free = item.stage === "Review" && !item.hold;
+      const heard = new Set<string | undefined>();
       for (const { as, rows } of shown) {
         const review = rows.find((row) => row.id === item.id)?.review;
-        if (as.agent !== name) expect(review, `${at}, ${as.client}`).toBeUndefined();
-        else if (waits && item.stage === "Review" && !item.hold) {
-          expect(review, `${at}, ${as.client}`).toMatchObject({ request: waits.id });
+        const where = `${at}, ${item.id}, ${as.client}`;
+        const mine = named.find((r) => r.name === as.agent && as.agent !== name);
+        if (as.agent !== name) {
+          const may = !!as.full && !!mine && free && !did(item, as.agent ?? "");
+          if (!may) expect(review, where).toBeUndefined();
+          else expect(review, where).toMatchObject({ request: mine.id });
+          seen.asked += Number(may);
+        } else if (free && !whole && (waits || (named.length && !own))) {
+          expect(review, where).toMatchObject(waits ? { request: waits.id } : {});
           seen.waits++;
         }
-        if (!review || !("says" in review) || !roll.chance(0.4)) continue;
-        // On a copy with an ID of its own, since what is read from a history is kept by ID.
-        if (![waitsSays.close, waitsSays.first].some((says) => review.says.startsWith(says)))
-          continue;
-        const { p } = b.state;
-        b.state.p = { ...p, id: crypto.randomUUID() };
-        const request = review.request ? { request: review.request } : {};
-        b.act({ type: "close", id: item.id, note: "Tried it", ...request } as WorkInput, as);
-        expect(b.item(item.id).stage, `${at}, ${as.client}`).toBe("Done");
-        b.state.p = p;
-        seen.does++;
+        if (!review || !("says" in review)) continue;
+        // What it can only hand on is the owner's already.
+        const hands = [waitsSays.handOver, waitsSays.ownHandOver, waitsSays.ownLead];
+        if (!hands.some((one) => review.says.startsWith(one))) heard.add(as.agent);
+        if (roll.chance(0.4)) obey(item, as, review, where);
       }
+      // The owner has a check of their own on it, or an agent that is there has it, or it counts
+      // as theirs because nobody who is there can go on with it.
+      const on = waitsOn(b.state.p, item, items(), { review: every, now }, b.state.there ?? []);
+      if (
+        open.some((r) => r.kind === "verify") ||
+        (!open.length && item.stage === "Review" && !whole)
+      )
+        continue;
+      const acts = [...heard].some((one) => there.has(one ?? ""));
+      if (free && !whole) expect(!!on && onOwner(on), `${at}, ${item.id}`).toBe(!acts);
+      if (on) seen[onOwner(on) ? (on.kind === "silent" ? "silent" : "theirs") : "free"]++;
     }
+  }
+  /** Whether an agent sent some work itself in this round, or did a step of it. */
+  function did(item: Item, name: string) {
+    const { sent: all, from } = round(item.id);
+    return (
+      all.has(name) ||
+      ends.some((one) => {
+        const now = items().get(one.step);
+        const on = now && step(now, items()) ? workOf(now, items()) : undefined;
+        return one.name === name && one.at > from && (one.on === item.id || on === item.id);
+      })
+    );
+  }
+  /** Does what a row says, on a copy with an ID of its own, since what is read of one is kept by ID. */
+  function obey(item: Item, as: As, row: { request?: string; says: string }, where: string) {
+    const { p } = b.state;
+    b.state.p = { ...p, id: crypto.randomUUID() };
+    const { id } = item;
+    const request = row.request ? { request: row.request } : {};
+    const act = (action: object) => {
+      try {
+        b.act({ id, note: "Tried it", ...action } as WorkInput, as);
+      } catch (e) {
+        throw Error(`${at}: ${JSON.stringify(e)}`);
+      }
+      return b.item(id).stage;
+    };
+    const starts = (...words: string[]) => words.some((one) => row.says.startsWith(one));
+    const at = `${where}, ${row.says}`;
+    if (starts(waitsSays.close, waitsSays.first, waitsSays.small)) {
+      expect(act({ type: "close", ...request }), at).toBe("Done");
+      seen.does++;
+    } else if (starts("Everything under")) {
+      expect(row.says).toBe(leadSays.whole(row.says.slice(17, row.says.indexOf(" is done"))));
+      expect(act({ type: "close", ...request }), at).toBe("Done");
+      seen.whole++;
+    } else if (starts("An agent reported")) {
+      expect(act({ type: "return" }), at).toBe("Doing");
+      seen.problems++;
+    } else if (starts(waitsSays.asked)) {
+      // It passes the work on, and closes nothing.
+      expect(act({ type: "answer", ...request, outcome: "approved" }), at).toBe("Review");
+      seen.passed++;
+    } else if (starts(waitsSays.handOver, waitsSays.ownHandOver, waitsSays.ownLead)) {
+      expect(act({ type: "answer", ...request, outcome: "approved" }), at).toBe("Review");
+      expect(openOn(b.state.p, id).at(-1), at).toMatchObject({ kind: "verify" });
+    } else expect(starts(waitsSays.ownWithOwner), at).toBe(true);
+    b.state.p = p;
   }
 
   /** One random write. Many are refused, which is part of the point. */
@@ -326,6 +500,23 @@ function run(seed: number) {
     const open = list.filter((i) => i.stage !== "Done");
     const review = open.filter((i) => i.stage === "Review");
     const waiting = list.filter((i) => i.suggestion === "open");
+    // What the runs would seldom come to: an epic that is ready, and a report beside a package.
+    const ready = open.find((i) => {
+      const pieces = i.kind === "Epic" ? inside(i.id, items()) : [];
+      return pieces.length > 0 && pieces.every(finished);
+    });
+    const checks = agents.filter(({ agent }) => ready && agent === rule(ready, items()).name);
+    if (ready && checks.length && roll.chance(0.2)) {
+      const action = { type: "close", id: ready.id, note: "Tried it all" } as WorkInput;
+      return { action, by: roll.pick(checks) };
+    }
+    const beside = waiting.find((i) => !rule(i, items()).inside);
+    const leads = agents.filter(({ agent }) => agent === holds()?.name);
+    if (beside && leads.length && roll.chance(0.2)) {
+      const into = { id: beside.id, under: roll.pick(holds()?.items ?? []) };
+      const joins = { type: "triage", outcome: "accept", note: "It belongs there", ...into };
+      return { action: joins as WorkInput, by: roll.pick(leads) };
+    }
     const item =
       roll.chance(0.08) && waiting.length
         ? roll.pick(waiting)
@@ -347,6 +538,8 @@ function run(seed: number) {
     const reviewer = roll.pick([
       null,
       { kind: "Agent", name: "Third" },
+      { kind: "Agent", name: "Third" },
+      { kind: "Agent", name: "Other" },
       { kind: "Agent", name: "Planner" },
       { kind: "Agent", name: "Fixer" },
       { kind: "Human", name: "Ann" },
@@ -431,6 +624,7 @@ function run(seed: number) {
       { type: "return", id, note: "It hums", request },
       { type: "return", id, note: "It hums" },
       { type: "answer", id, request, outcome: "approved" },
+      { type: "ask", id, kind: "review", for: roll.pick(["Third", "Other", "Planner"]), note },
       done,
     ];
     if (item.stage === "Review" && name === by.agent && sent.get(id)?.agent === name)
@@ -458,14 +652,18 @@ function run(seed: number) {
       edit({ parent: place, stage: "Done" }),
       { type: "groom", id, change, note: "It belongs there" },
       edit({ reviewer }),
+      edit({ reviewer }),
+      edit({ reviewer }),
       edit({ reviewer, stage: "Done" }),
       edit({ stage: roll.pick(["To do", "Doing", "Review"]) }),
       done,
-      { type: "ask", id, kind: "review", for: roll.pick(["Third", "Planner", "Fixer"]) },
       { type: "create", fields: filed },
       { type: "create", fields: filed, creator: { kind: "Agent", name: by.agent } },
       { type: "create", fields: { ...filed, stage: "Done" } },
-      { type: "create", fields: { kind: "Issue", title: "Idea", parent: place }, suggest: true },
+      {
+        ...{ type: "create", suggest: true, origin: roll.pick(["report", "report", "idea"]) },
+        fields: { kind: "Issue", title: "Found", parent: roll.pick([place, null]) },
+      },
       { type: "dismiss", id },
       { type: "accept", id },
       { type: "ownerCheck", id, on: false },
@@ -485,7 +683,8 @@ test("the runs come to every case often enough to mean something", ({ skip }) =>
   const least = {
     ...{ closed: 20, packaged: 5, refused: 80, helped: 2, steps: 4, bugs: 2, taken: 2 },
     ...{ returned: 30, moved: 60, over: 50, back: 8, waits: 50, does: 30, unchosen: 12 },
-    owners: 30,
+    ...{ owners: 30, joined: 12, epics: 5, asked: 12, passed: 4, problems: 1, whole: 6 },
+    ...{ silent: 3, theirs: 2, free: 25 },
   };
   if (process.env.SEEN) console.log(seen);
   for (const [what, times] of Object.entries(least))

@@ -282,7 +282,7 @@ All of these are checked on every claim, also for work already in Doing. Replies
 | `criteria` | Your report on its requirements (see Requirements) |
 | `images` | See Pictures |
 
-- **The owner's work** moves to Review and goes to the agent it names as reviewer first, in `delegated` to any coordinator, and otherwise to the owner. `request` in the reply says which. In `delegated` that is the one the owner chose, if they did, and it comes before any reviewer the item names (see Review settings).
+- **The owner's work** moves to Review and goes to the agent it names as reviewer first, in `delegated` to any coordinator, and otherwise to the owner. `request` in the reply says which. Where the owner chose one coordinator, only that one closes it (see Review settings).
 - **Your own task** closes to Done at once and lets go of its claim and resources. A concern on it counts for the owner's work above.
 - **A review that is sent back** returns to Doing with nobody holding it. Your `queue` has it as `returned`. Inspect it and claim it. Any session may. A bug that a failed check filed is a subtask for you, which shares the resources of the work above and closes with your `review`. When that review has to go to the owner, the bug needs a claim of its own, and the refusal says so.
 - **Closing the owner's work** takes full access and `close`. You may close what somebody else did, unless it is marked `ownerCheck`, its last review or a task under it had a concern, it is on hold (`held`), somebody has a live claim (`claimed`), or it may be the last piece of a user requirement. Close only small, low-risk fixes with passing tests and evidence. Leave new features, visible changes, and anything about security or the owner's data to the owner. Hub records that they didn't check it (`unchecked: true`). Settle a Review that names you without a claim, since a claim ends it. The owner's review setting changes this rule (see Review settings).
@@ -320,11 +320,15 @@ The owner sets how much they check for each project or area, with a default for 
 **Where the owner chose who coordinates** (B138), `coordinator` gives its name beside the level. Only that agent or the owner closes what others finish there: for all projects, for one, or in the `package` of a work session until that ends.
 
 - **It goes by the name of the access,** compared exactly, in every session and under every grant of that name.
-- **If it isn't you,** send your work to `review` and go on. You find no `review` rows there in `delegated`. `close` and an edit to Done are `forbidden`, and so is `approved` on a check that waits for that agent. You can still `return` work that isn't right.
-- **If it is you,** you may close any of it that you had no part in, also past a review that names another agent: pass that one's ID as `request`. In `checkpoints` keep to small things.
-- **Your own work** goes to the owner and to no other agent. In `delegated` you can still say with `doneBy` that a helper did it.
+- **If it isn't you,** send your work to `review` and go on. `close` and an edit to Done are `forbidden`, and so is `approved` on a check that waits for that agent. You can still `return` work that isn't right. You find `review` rows there only for work that names you as its reviewer: `answer` with `approved` passes that on.
+- **If it is you,** you may close any of it that you didn't do. In `checkpoints` keep to small things. When the work names another agent as reviewer, both of you have it in `queue`, and you needn't wait: pass that review's ID as `request`.
+- **What you did** is what you sent to `review`, or moved there, since it was last Done or the owner moved it to To do, and what has a step under it that you finished. Filing it, claiming it, handing it on and writing notes don't count, once another agent has sent it.
+- **Your own work** goes to the agent it names as reviewer, and otherwise to the owner. After that one's `approved`, or when Hub hasn't heard from it for hours, it is the owner's as well. In `delegated` you can still say with `doneBy` that a helper did it.
+- **An epic or a milestone** is in your `queue` under `review` once everything under it is Done or put away, and another agent did any of it. Look at it as a whole and `close` it with a note. To leave it to the owner, claim it and send it with `review`.
+- **A reported problem** sends the work to the owner, and your `queue` says so. If it has to be fixed first, `return` it without `request`. When it comes back with no problem you check it like any other, and Hub adds to your note what was reported before.
+- **A report that belongs in your `package`** you can accept in `delegated`: `triage` with `accept`, and `under` an item of the package. An idea stays with the owner.
 - **When Hub hasn't heard from that agent** in the last hours, finished work goes to the owner at once. It can still be first once it's back.
-- **Changing the reviewer** changes nobody who closes, though a person you name sends the work to the owner. Moving the owner's work to where somebody else closes it is `forbidden`.
+- **Changing the reviewer** changes who is asked first and nobody who closes, though a person you name sends the work to the owner. Moving the owner's work to where somebody else closes it is `forbidden`.
 
 - **What you can check** is in your `queue` with `review`: `by`, who delivered it, `request`, and `says`. When the check is the owner's and an agent may be first, there is no `request`, and you settle it without one. Time that is over or paused stops nobody from checking.
 - **Settle it** without a claim: `close`, `return`, or `answer` with `approved`, which hands it to the owner. The first one counts, and the next is told who was first. What an agent left to the owner, and work that names a person to check it, only the owner closes. You can still return it.
@@ -510,7 +514,7 @@ The owner sees each change with its reason under Up next, for seven days, and ca
 
 | `kind` | What it is |
 |---|---|
-| `review` | Work delivered to be checked. With nobody in `to`, any agent with full access that didn't do it can check it. A name there is a reviewer, or the coordinator the owner chose |
+| `review` | Work delivered to be checked. With nobody in `to`, any agent with full access that didn't do it can check it. A name there is a reviewer, or the coordinator the owner chose. With `mine` that one also gets what waits for a reviewer |
 | `handoff` | Work given to someone, or sent back for corrections |
 | `blocker` | Unfinished work was released, or a hold was set or lifted |
 | `decision` | A question, a proposed requirement or something in triage that waits, or what the owner decided |

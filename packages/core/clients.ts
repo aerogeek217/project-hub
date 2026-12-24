@@ -97,7 +97,7 @@ import {
   workAbove,
   workspace,
 } from "./work";
-import { openSession, projectSessions, sessionClock } from "./workSession";
+import { openPackage, openSession, projectSessions, sessionClock } from "./workSession";
 export interface Owner extends DiscussionShelf {
   get(id: string): Project | undefined;
   /**
@@ -665,6 +665,7 @@ function sessionNow(p: Project, now = new Date()) {
   const s = [...projectSessions(p).values()].at(-1);
   if (!s) return {};
   const { phase, left } = sessionClock(s, now);
+  const work = openPackage(p, now.getTime());
   return {
     workSession: {
       id: s.id,
@@ -679,13 +680,8 @@ function sessionNow(p: Project, now = new Date()) {
             objectives: s.objectives,
             coordinator: s.coordinator,
             // The work whose level and coordinator it sets, until it ends (B138).
-            ...(s.package
-              ? {
-                  package: {
-                    level: s.package.level,
-                    items: s.package.items.map((id) => keyOf(p, id)),
-                  },
-                }
+            ...(work?.session === s.id
+              ? { package: { level: work.level, items: work.items.map((id) => keyOf(p, id)) } }
               : {}),
           }
         : {}),
@@ -1547,7 +1543,7 @@ export function dispatch(
         (e) =>
           e.event > from &&
           (progress || e.kind !== "progress") &&
-          (!mine || e.to === creator.name) &&
+          (!mine || e.to === creator.name || e.also === creator.name) &&
           (!waiting || (e.state === "waiting" && !by(e).some((a) => a.agent === creator.name))),
       );
       const page = found.slice(0, feedPage);

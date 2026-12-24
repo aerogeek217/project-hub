@@ -245,7 +245,9 @@ export function triageReply(
     outcome === "drop" && work.doneBy === undefined && was && who && reportedBy(before, was, who);
   // Advice from one that settles none, or what the agent left itself, needs no reason from Hub.
   const why =
-    was && (reader.full || withdraws) ? leftWhy(before, was, call, had, standard) : undefined;
+    was && (reader.full || withdraws)
+      ? leftWhy(before, was, call, reader.agent, had, standard)
+      : undefined;
   if (left) return { advice, left, says: why ? `${why} ${savedSays.theirs}` : savedSays.left };
   const waits = item && decides(p, item, items, standard, withAsker(reader.there, reader));
   // Where a coordinator settles nothing, it is the one that has to put it to the owner.

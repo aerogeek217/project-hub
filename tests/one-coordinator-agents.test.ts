@@ -138,7 +138,8 @@ test("what each agent is told is what Hub then does", async () => {
       // Its own it is never told that it may close, but for what a helper did in Delegated.
       const own = c.act(issue("Tune the filter"));
       c.act({ type: "claim", id: own, worker: { kind: "Agent", name: "Planner" } }, planner);
-      expect(says(planner, own)).toBe(level === "delegated" ? ledWords.ownDelegated : ledWords.own);
+      const begun = level === "delegated" ? ledWords.begunDelegated : ledWords.begun;
+      expect(says(planner, own)).toBe(begun);
       c.act({ type: "review", id: own, note: "Ready", release: true }, planner);
       expect(openOn(c.get(), own)[0]?.kind).toBe("verify");
       expect(says(planner, own)).toBe(
@@ -206,6 +207,20 @@ test("only the coordinator finds finished work in its queue, and the feed waits 
     expect([to(planner), to(third)]).toEqual([[], [[id, "Third"]]]);
     c.act(choose(null));
     expect([to(planner), to(third, false)]).toEqual([[], [[id, null]]]);
+    // What waits for an agent it names is in the feed of both, unless the coordinator did it.
+    c.act(choose("Planner"));
+    closes(c, id, planner);
+    const named = (title: string, as: As) => {
+      const one = c.act(issue(title, { reviewer: { kind: "Agent", name: "Third" } }));
+      c.deliver(one, as);
+      return one;
+    };
+    const [theirs, own] = [named("Tune the filter", asBuilder), named("Print the box", planner)];
+    expect(to(planner)).toEqual([[theirs, "Third"]]);
+    expect(to(third)).toEqual([
+      [theirs, "Third"],
+      [own, "Third"],
+    ]);
   } finally {
     c.store.close();
   }

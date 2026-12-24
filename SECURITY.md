@@ -236,9 +236,9 @@ Agents ask through typed requests (ADR 0044, B60), which live in each project's 
 
 **Checks**
 
-- An agent's `review` of the owner's work opens a Verify in the same write. When the work names another agent as reviewer, that agent's Review comes first. An agent with full access can add a Review for another named agent. In Delegated, work that names no other agent waits for any coordinator (see Who checks in Delegated).
+- An agent's `review` of the owner's work opens a Verify in the same write. When the work names another agent as reviewer, that agent's Review comes first. An agent with full access can add a Review for another named agent. In Delegated, work that names no other agent waits for a coordinator (see Who checks in Delegated).
 - Only a full session finds a Review in its `queue`, and never the agent that did the work. The reviewer can pass the work on to the owner, send it back, or close it under the rules below.
-- **A Review comes first.** While one is open, no agent closes the work or edits it to Done. Only a named reviewer may, by approving its own when no other is open, and never the agent that asked for it.
+- **A Review comes first.** While one is open, no agent closes the work or edits it to Done. Only a named reviewer may, by approving its own when no other is open, and never the agent that asked for it. Where the owner chose who closes work, that agent may too, and a named reviewer may not (see Where the owner chose one coordinator).
 - An approval hands the owner only what the review of this round delivered. Work that was moved into Review by hand brings no build, steps or worker.
 - The owner's Approve closes the work over a live claim and ends that claim, and the same for the bugs it closes. It never closes a bug that was put away or parked. An agent's close is refused over another session's live claim, except for work that waits for a coordinator in Delegated.
 - Send back returns the work and files a bug under it, linked to the same requirements. The bug carries the owner's mark when the work does. It shares the files of the work above it, so the worker can claim it.
@@ -247,7 +247,7 @@ Agents ask through typed requests (ADR 0044, B60), which live in each project's 
   - No check is open on it, and none that came to the owner went unanswered.
   - The owner hasn't marked it, nothing was merged into it (see Triage), and it isn't the last piece of a user requirement.
 
-**When an agent may close the owner's work.** With full access, and only when all of this holds:
+**When an agent may close the owner's work.** With full access, and only when all of this holds. Where the owner chose one coordinator, only that agent may, and what counts as its own work, a problem that was fixed and an epic go by the rules there.
 
 - The owner hasn't marked it, and it isn't the last piece of a user requirement (see Requirements).
 - The agent didn't do the work. Filing it, or starting it by hand with an edit, counts as doing it until somebody else claims it, reports on it or sends it to review.
@@ -259,7 +259,7 @@ Hub records it as closed by that agent and not checked by the owner, and ends an
 
 **The owner's mark, "I check this myself".** Only the owner sets or clears it, also in the write that files an item. Marked work is the owner's wherever it sits, so no agent closes or dismisses it. The mark can't be on a suggestion or on an item that names an agent as its creator.
 
-**Concerns.** A review can report failed or skipped tests, a security-sensitive change, a large overrun or a requirement change. Then the work goes to the owner and no agent closes it.
+**Concerns.** A review can report failed or skipped tests, a security-sensitive change, a large overrun or a requirement change. Then the work goes to the owner and no agent closes it. Where they chose one coordinator, that agent may have it fixed first.
 
 - An agent's own step closes at once, so its concern counts for the owner's work above it, until a later review of that step reports none.
 - When that work is Done or was put away, nobody would read it. So Hub refuses the step's review and says to file the problem with `issue`, and in Delegated to leave it to the owner with `triage` and `leave: true`.
@@ -375,7 +375,7 @@ What the screen shows of a criterion is the agent's word, with its name and evid
 
 The owner chooses how much they check (H36, ADR 0044, B63). **Hands-on**: the owner checks everything. **Checkpoints**: finished work comes to the owner, and another agent may close small things itself. This holds until the owner chooses something else. **Delegated**: agents check and finish each other's work, and the owner sees it afterwards.
 
-The owner sets a level for a project, for one of its areas, or as the default for every project without its own. The nearest epic above a piece of work that has a level decides, then the project, then the default, then Checkpoints. Hub works this out at each write and never stores it on the work, so a changed level holds from the next write on.
+The owner sets a level for a project, for one of its areas, or as the default for every project without its own. An open work session with a package comes first for the work in that package. Then the nearest epic above a piece of work that has a level decides, then the project, then the default, then Checkpoints. Hub works this out at each write and never stores it on the work, so a changed level holds from the next write on.
 
 What Hub decides at each level, for an agent with full access. A grant for one project has no tool for most of this at any level.
 
@@ -397,7 +397,7 @@ What Hub decides at each level, for an agent with full access. A grant for one p
 | Dismiss its own task, file a finding or an idea | Yes | Yes | Yes |
 | Start one of the owner's issues or subtasks without an approved plan (see below) | No | Yes | Yes |
 | Start a step of its own under the owner's work that isn't started and has no approved plan, or still waits for other work (see below) | No | Yes | Yes |
-| Set a level | No | No | No |
+| Set a level, or choose who coordinates | No | No | No |
 
 An agent named as reviewer in Hands-on can pass the work on to the owner or send it back, but not close it. The owner's mark and the last piece of a user requirement come before any level.
 
@@ -433,7 +433,7 @@ No agent starts one of the owner's issues or subtasks there without an approved 
 
 ### Who checks in Delegated
 
-When an agent sends one of the owner's issues or subtasks to review there, the check waits for any **coordinator**: an agent with full access that didn't do the work. The owner names none. The work isn't counted for the owner, and they can still accept or return it at any time. Accepting names the check the owner read, ends the worker's claim and counts as checked by them. Hub refuses it once the work was sent again.
+When an agent sends one of the owner's issues or subtasks to review there, the check waits for any **coordinator**: an agent with full access that didn't do the work. The owner can choose one, and then the next section says what differs. The work isn't counted for the owner, and they can still accept or return it at any time. Accepting names the check the owner read, ends the worker's claim and counts as checked by them. Hub refuses it once the work was sent again.
 
 **It goes to the owner at once** when no agent with full access is connected, when the work names a person as reviewer, or when no agent could close it: it is marked, may be the last piece of a user requirement, or carries a concern. When it names another agent, that agent comes first.
 
@@ -442,7 +442,7 @@ When an agent sends one of the owner's issues or subtasks to review there, the c
 - **An agent never closes what it did itself.** That is everyone who sent the work to review, by hand too, reported progress on it or handed it over in this round, and whoever holds it or held it last. Another agent's delivery on top changes nothing. A move by the owner counts for nobody. A claim let go with none of those doesn't count once somebody else has claimed the work.
 - **A round ends** when the work is Done, or when the owner moves it to To do. An agent that moves it there ends nothing.
 - **What is with the owner stays with them until they answer.** When their check ended without an answer, the next review opens theirs again and not a coordinator's. No agent puts such work away. An answer to any check of the work, or a move of it by the owner, ends that. At every level, a bug a check found doesn't close with that review either.
-- **What an agent left to the owner, no agent closes** until they have answered. The same goes for work that names a person, and for work with a concern they haven't answered. Any agent with full access may still send it back. What waits for the owner only because no agent was connected, or from before Delegated, a coordinator may close first.
+- **What an agent left to the owner, no agent closes** until they have answered. What a coordinator left to them stays theirs at every level, also once no part of the project is Delegated any more. The same goes for work that names a person, and for work with a concern they haven't answered. Any agent with full access may still send it back. What waits for the owner only because no agent was connected, or from before Delegated, a coordinator may close first.
 
 **Who counts as one agent**
 
@@ -468,7 +468,23 @@ A resumed session with the same ID is the same agent. A move to Review by hand h
 - Who is connected is the app's list of open grants at the time of the review. It decides only who sees the work first. Who may close it is judged at the close.
 - When the owner turns Delegated off, checks that wait for a coordinator stay there, and a coordinator can do what the new level allows. When they turn it on, checks that wait for the owner stay with them, and coordinators may close those a worker sent first, but not what an agent left to the owner.
 - A Review can name another grant of the very session that did the work. Hub finds that out only when it answers, and refuses. Until the reviewer is changed with `edit` and the work sent again, only the owner can close it.
-- **Nothing waits unseen.** Finished work that isn't on hold is in the Inbox, with an agent it names, or in the `queue` of every connected agent with full access. A queue shows 50 rows and leaves out work to check before what was sent to the agent. An assignment whose time is over stops nobody from checking. The Inbox and the project page show what has waited for more than a day, what nobody connected could check and what is the owner's by now, on hold too.
+- **Nothing waits unseen.** Finished work that isn't on hold is in the Inbox, with an agent it names, or in the `queue` of every connected agent with full access, or of the one the owner chose. A queue shows 50 rows and leaves out work to check before what was sent to the agent. An assignment whose time is over stops nobody from checking. The Inbox and the project page show what has waited for more than a day, what nobody connected could check and what is the owner's by now, on hold too.
+
+### Where the owner chose one coordinator
+
+The owner can choose one agent that alone closes what others finish (B138, W25): for every project, for one of them, or for the package of a work session, which is one epic or a few issues with a level of their own. Any agent with full access can change the reviewer an item names, so the limit is in Hub and not there. In Hands-on only the owner closes, whoever is chosen. Where they chose nobody, this section changes nothing.
+
+**Who it is** goes by the name of the agent's access, compared exactly, in every session and under every grant of that name. `agentMayClose` is the one place that answers who may close, and every write that takes the owner's work to Done goes through it.
+
+- **No other agent closes it,** by an approval, an edit, a move or a helper's name either. Everyone can still send work back. An agent's own steps, and bugs a check found, close as anywhere else.
+- **The coordinator closes nothing it did itself.** It did a piece of work when it sent it to review in this round, by hand too, or finished a step that is part of it. Filing it, claiming it, handing it on, writing a note on it and sending it back are coordinating, once another agent has sent it to review. In Delegated it can still say with `doneBy` that a helper did what its session sent.
+- **An agent that the work names as reviewer is asked first, and never closes it.** The coordinator has that work in its `queue` as well, and whoever comes first settles it. The named agent's approval passes others' work on: to the coordinator in Delegated, and to the owner in Checkpoints. What the coordinator did itself it passes on to the owner. That work waits for the named agent only while Hub has heard from it in the last four hours, and is the owner's after that.
+- **An epic or a milestone** closes from any stage once everything under it is Done or put away, whoever filed it. Another agent has to have delivered at least one piece, or only the owner closes it. What waits in triage under it is still open.
+- **What the coordinator left to the owner is theirs until they answer,** also when the session ends, the level changes or they choose somebody else.
+- **Work with a reported problem is the owner's, and the coordinator is told.** It can send that back to be fixed. When a later review reports no problem, it checks the work like any other, at both levels. Its close then says what was reported before and by whom. Hub adds that, so nobody can leave it out.
+- **When Hub hasn't heard from the coordinator for four hours,** what others finish is the owner's at once. The coordinator may still be first when it is back.
+- **When a session ends,** by the owner or by the clock, the other settings hold for its package again, also for what still waits. A clock that was set back opens no package that Hub has written past.
+- **No agent changes who may close something** by moving it, except into Hands-on. The one other exception is a report that the coordinator of a Delegated package takes into it (see Triage).
 
 ### Spot checks
 
@@ -486,9 +502,10 @@ Where any part of a project is Delegated, an agent's close of one of the owner's
 
 ### What never happens at any level
 
-- An agent sets, clears or loosens a level: not by its action, by the default, by leaving the default out of a write to the definitions, or by an edit.
-- An agent's write leaves work of the owner's where they check less than before. Hub compares every item before and after, finished work and findings included, so it covers any way of moving one.
+- An agent sets, clears or loosens a level, or chooses who coordinates: not by its action, by the default, by leaving the default out of a write to the definitions, or by an edit.
+- An agent's write leaves work of the owner's where they check less than before, or where another agent closes it, but for a report that joins a package (see Triage). Hub compares every item before and after, finished work and findings included, so it covers any way of moving one.
 - An agent closes work it did itself, as far as Hub can tell. In Delegated it has to say that a helper did it, and the owner reads that it said so.
+- An agent that the owner didn't choose closes what others finished where they chose one.
 - An agent's word on who did the work counts anywhere but in Delegated, or stands as something Hub knows.
 - An agent makes a requirement Verified.
 - A level opens a gated action, a grant or a file, or lets an agent answer a question.
@@ -502,6 +519,7 @@ Where any part of a project is Delegated, an agent's close of one of the owner's
 
 - **Two grants of one agent count as two agents,** and in Delegated two of its sessions do too. A session is a name the connector gives and no credential (ADR 0043), and it can be new after every restart. In Delegated that gets round the only check there is on most work.
 - **An agent's part can go unseen.** A release with a note, a comment and steps under the work don't count as work on it. An agent that did the only subtask may close the issue above when another agent sent that.
+- **A chosen coordinator goes by its name,** so every access the owner gives that name is that agent. It can do part of some work, hand it on with a note, and close it once another agent has sent it to review.
 - **`doneBy` is a word on trust,** and so are a closing note and a missing concern. Hub checks that there is a note, not that it is true. The owner decided to trust the coordinator.
 - **Four in five closes in Delegated are never looked at,** unless the owner opens them. Ten in a row go by unpicked about one time in nine. Pictures go 7 days after a spot check leaves the list, seen or not.
 - An agent can leave picked work reopened, file the same thing anew and have that closed with a new draw. Filed as an epic or a milestone it closes with no draw and no note. The reopened work stays in the owner's list.
@@ -525,7 +543,7 @@ What agents report and suggest waits in triage until it is accepted (H37, H18, B
 | Report something or suggest an idea | Any agent that can write | The same | The same |
 | Advise what should happen with an entry | Any agent that can write | The same | The same |
 | Pass an entry on to the owner, with a reason | Any agent that can write. An idea never by the agent that suggested it, unless it names a helper that did | The same | The same |
-| Accept an agent's report | Owner | Owner | A coordinator |
+| Accept an agent's report | Owner | Owner | A coordinator. The level where it goes to decides when it joins the package of a work session (see below) |
 | Accept an agent's idea | Owner | Owner | Owner. A coordinator can advise it |
 | Merge, park or drop an agent's report or idea | Owner | A coordinator | A coordinator |
 | Decide on what a helper in the same session reported | Owner | As in the three rows above, with `doneBy` | The same |
@@ -537,7 +555,7 @@ What agents report and suggest waits in triage until it is accepted (H37, H18, B
 | Put back what an agent decided | Owner | Owner | Owner, or a coordinator |
 | Work on an entry, or on anything under one | No agent | No agent | No agent |
 
-- **A coordinator** is any agent with full access that didn't report the entry, which can be another session of the same name (see Who reported it). The owner names none, and the coordinator a work session names may do no more here than any other. An agent without full access can only advise and withdraw. Main knows from the grant which it is.
+- **A coordinator** is any agent with full access that didn't report the entry, which can be another session of the same name (see Who reported it). Whom the owner chose to close work makes no difference here, but for one thing: the coordinator of a Delegated package may accept a report into that package, under its epic or a picked issue, whatever the level is where the report waits. That goes for no idea, and for nothing that is with the owner. An agent without full access can only advise and withdraw. Main knows from the grant which it is.
 - **Whom an entry waits for.** What is with the owner already waits for them (see below). Anything else an agent filed waits for a coordinator at every level, while one that could sort it is there (B129, [ADR 0066](docs/adr/0066-five-pages.md)). An agent with full access is there for four hours after Hub last heard from it. So a remembered app that isn't running doesn't count, and an agent that is alone never waits for itself. While nobody else is there, a report waits for the owner, since it may be a real fault, and an idea waits for nobody yet. Hub works this out each time and stores nothing, so a new level, another agent or one that has gone counts for every waiting entry at once.
 - **Only what waits for the owner is counted,** everywhere Hub counts. One quiet line says how many wait for a coordinator, or for nobody, and how many of them for more than a day. It opens them. The owner can answer any of them at any time.
 - **Passing on** says why, and the owner reads who did it and why, also when somebody advises something else later. In Hands-on it is all a coordinator can do, beside advising. Advice alone leaves an entry where it waits.
@@ -551,13 +569,13 @@ What agents report and suggest waits in triage until it is accepted (H37, H18, B
 
 **Where an entry lands.** Accepting can put it under other work, and merging puts it into other work.
 
-- Hub judges both by the stricter of the two places. An agent never settles one into a place where the owner checks less.
+- Hub judges both by the stricter of the two places. An agent never settles one into a place where the owner checks less, but for a report that joins a package as above.
 - Nothing is accepted or merged under another entry, or under something that was parked, dropped or put away by the owner, since no agent could work on it there. That goes for the owner's Accept too, and for an entry that would stay where it was filed. An entry the owner starts by hand is the one exception: it is accepted where it is, and agents can go on with it. One that waits in such a place can still be parked, dropped or left to the owner.
 - Nothing is merged into work that is Done or put away, an epic, a milestone or an agent's own task. An agent also doesn't merge into work in Review, since somebody may be reading that check, or into another entry. Of two entries that say the same, it accepts one and merges the other into it.
 
 **What isn't the agent's to answer is kept as advice, and the entry is left to the owner.** The reply says so, and why. That happens where a coordinator would otherwise decide, and it:
 
-- accepts an idea, or in Checkpoints anything else an agent reported;
+- accepts an idea, or in Checkpoints anything else an agent reported, unless that joins its own package;
 - parks or drops the owner's bug, or an entry that something was merged into. Withdrawing one is the same;
 - names a place where the owner checks less, or where only the owner decides on such an entry;
 - parks, drops or merges an entry that planned work depends on, when that work would then wait for something put away, or for itself;

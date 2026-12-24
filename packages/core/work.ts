@@ -35,12 +35,13 @@ import {
   unstarted,
 } from "./assignments";
 import { blockedBy, landed } from "./blockers";
-import { goesToCoordinator, helperWords, helperWrong, lateWords } from "./coordinators";
+import { goesToCoordinator, helperWords, helperWrong, lateWords, passesOn } from "./coordinators";
 import { type Groomed, GroomRefused, groomed } from "./groom";
 import { imageFolders, imageKeys, imagesWrong, keptOf, namedByHub, picturesOn } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
 import {
+  asksFirst,
   byHandWords,
   closesItself as closesByReview,
   fixCloses,
@@ -86,6 +87,7 @@ import {
   namesItsOwn,
   openOn,
   ownWork,
+  problemsBefore,
   type Request,
   reportedOn,
   requests,
@@ -93,11 +95,11 @@ import {
   reviewersIn,
   reviewsItself,
   reviewsOpenWords,
-  sessionsCount,
   spotOn,
   theirReviewWords,
   twoReviewsWords,
   type Who,
+  withProblems,
   workedAs,
   yourReviewWords,
 } from "./requests";
@@ -113,6 +115,7 @@ import {
   withChange,
 } from "./requirements";
 import { agentReturns, backTooOften, returnsWords } from "./returns";
+import { wholeOf } from "./rounds";
 import {
   agentTasks,
   lastTouched,
@@ -137,6 +140,7 @@ import {
   agentTriage,
   answered,
   answeredWords,
+  joinsPackage,
   ownersWords,
   ownerTriage,
   recorded,
@@ -924,6 +928,21 @@ function verifyAfter(p: Project, on: string, id: string, client: string): Raise 
     ...(delivered?.raise.images ? { images: delivered.raise.images } : {}),
   };
 }
+/**
+ * The same for the agent the owner chose to close work, once one that was asked to look first has
+ * approved it: that one checks it then, and only it or the owner closes it (B138).
+ */
+function reviewAfter(p: Project, on: string, id: string, client: string): Raise {
+  const { verify, ...raise } = verifyAfter(p, on, id, client);
+  const { candidate, ...texts } = verify ?? {};
+  return {
+    ...raise,
+    kind: "review",
+    for: { kind: "Coordinator" },
+    review: candidate ? { candidate } : {},
+    ...(Object.keys(texts).length ? { verify: texts } : {}),
+  };
+}
 /** What a write that composes several entries needs for each: its revision, and the checks any entry meets. */
 type Composing = {
   items: Map<string, Item>;
@@ -1519,19 +1538,25 @@ function update(
   const about = "request" in a && a.request ? known.get(a.request) : undefined;
   if (!owner && about && isSpot(about)) throw refused("forbidden", levelWords.spot);
   const looked = !!spot && about?.id === spot.id;
+  // An epic or a milestone is finished with what is in it, so it is closed from any stage (B138).
+  const inside =
+    here.coordinator !== undefined && current.stage !== "Done" ? wholeOf(p, current) : undefined;
   // What waits for a coordinator goes to whoever comes first, and the next one is told who
   // that was. Until then its check can be settled past the claim of whoever did it (B63).
-  if (me && (a.type === "answer" || a.type === "return" || a.type === "close")) {
-    const late = lateWords(p, current, a.request);
+  const settles = a.type === "answer" || a.type === "return" || a.type === "close";
+  if (me && settles && (a.request || !inside)) {
+    const late = lateWords(p, current, a.request, here.coordinator !== undefined);
     if (late) throw refused("invalid", late);
   }
   /** An agent's answer to a Review it can't settle. The one it names is told why. */
   const notYours = (r: Request, by: Who) =>
     namesItsOwn(p, r, current, by) ? refused("forbidden", itsOwnWords) : new WorkError("forbidden");
+  /** Whether it is the one agent the owner chose that writes, which waits for no other's review (B138). */
+  const leads = !!me && me.closer === agent;
   const coordinated =
     !!about &&
     about.on === current.id &&
-    (forCoordinator(about) || (about.kind === "review" && here.coordinator === agent));
+    (forCoordinator(about) || (leads && about.kind === "review"));
   /** Entries composed ahead of this write's own. */
   const before: WorkEvent[] = [];
   /** Entries that only end what waited on parts of this, which stay as they are (B65). */
@@ -1757,7 +1782,12 @@ function update(
       // A Verify is passed with `close` and failed with `return`.
       if (r.kind !== "review" || a.outcome !== "approved" || a.choice !== undefined || a.decision)
         throw new WorkError("invalid");
-      const left = checks.filter((c) => c.id !== r.id);
+      const others = checks.filter((c) => c.id !== r.id);
+      // The one the owner chose leaves it to them, whoever else was still asked to look (B138).
+      const left = leads ? [] : others;
+      const ends = leads
+        ? others.map((c) => ({ id: c.id, outcome: "ended" as const, why: "superseded" as const }))
+        : [];
       // From the agent that did the work this is no verdict on it. The check ends, and the
       // owner's opens in its place (B63).
       const over: Resolution | undefined =
@@ -1776,15 +1806,23 @@ function update(
             resolve: [over ?? { id: r.id, outcome: "approved" }],
           },
         ];
-      // The last approval passes the work on to the owner's Verify, in the same entry (B60).
+      // The last approval passes the work on to the owner's Verify, in the same entry (B60). Where
+      // they chose who closes it, one that was asked to look first passes it on to that agent (B138).
       fresh(requestId);
+      const onward = !!me && !leads && passesOn(p, current, me, judged?.there);
+      const handed = me?.closer === undefined ? undefined : leads ? "left" : "passed";
       return [
         {
           type: a.type,
-          item: { ...item, check: { kind: "verify" as const } },
+          item: {
+            ...item,
+            check: onward ? { kind: "review" as const, for: [] } : { kind: "verify" as const },
+          },
           note: a.note,
-          resolve: [over ?? { id: r.id, outcome: "approved", next: requestId }],
-          raise: verifyAfter(p, current.id, requestId, client),
+          resolve: [over ?? { id: r.id, outcome: "approved", next: requestId }, ...ends],
+          raise: onward
+            ? reviewAfter(p, current.id, requestId, client)
+            : { ...verifyAfter(p, current.id, requestId, client), ...(handed ? { handed } : {}) },
         },
       ];
     }
@@ -1911,7 +1949,8 @@ function update(
       // Pass, which ends the claim as a return does (B60, B73). A Pass on a spot check leaves
       // the work Done and says that the owner has looked (B63). Whoever settles the check that
       // waits for a coordinator ends the claim too, the owner included.
-      if (current.stage !== "Review" && !looked) throw new WorkError("invalid");
+      if (current.stage !== "Review" && !looked && (!inside || (owner && inside.open.length)))
+        throw new WorkError("invalid");
       // Whoever may not close work here hears that before anything about how to (B138).
       if (me && !own && !closesHere(me)) {
         const may = agentMayClose(p, current, me, { claimed: active?.client === client });
@@ -1924,7 +1963,7 @@ function update(
       if (active && active.client !== client && !(a.request && (owner || coordinated))) {
         // Past the worker's claim goes only a close that says which check it settles (B63).
         const waits = me && checks.find(forCoordinator);
-        const theirs = me?.closer === agent ? checks.find((r) => r.kind === "review") : undefined;
+        const theirs = leads ? checks.find((r) => r.kind === "review") : undefined;
         const how = waits
           ? coordinatorWords(waits.id)
           : theirs && theirReviewWords(reviewersIn(checks), theirs.id);
@@ -1951,9 +1990,15 @@ function update(
               ? { id: r.id, outcome: "approved" }
               : { id: r.id, outcome: "ended", why: "closed" },
           );
-        else if (forCoordinator(r) && !a.followUps?.length && !a.closes?.length)
-          // The owner may come before any coordinator (B63). Follow-ups, and bugs closed with the
-          // work, come only with a check of their own, which lists them.
+        else if (
+          (forCoordinator(r) || (named && here.coordinator !== undefined)) &&
+          !a.followUps?.length &&
+          !a.closes?.length
+        )
+          // The owner may come before any coordinator (B63), and before an agent that was asked to
+          // look first where they chose who closes it, since nobody else may once it is silent
+          // (B138). Follow-ups, and bugs closed with the work, come only with a check of their own,
+          // which lists them.
           resolve.push({ id: r.id, outcome: "approved" });
         else {
           if (r.kind !== "verify") throw new WorkError("invalid");
@@ -2079,7 +2124,7 @@ function update(
       // Reopened under a spot check, it could else be put away where the owner never sees it (B63).
       if (!owner && owed(p, current.id) === "look") throw refused("forbidden", levelWords.putAway);
       // Nor is what is with them until they answer.
-      if (!owner && shared && answerOwed(p, current))
+      if (!owner && answerOwed(p, current, shared))
         throw refused("forbidden", levelWords.putAwayOwed);
       item.suggestion = "dismissed";
       item.lease = null;
@@ -2245,18 +2290,18 @@ function update(
           known === current.worker?.name ||
           (known !== undefined &&
             reviewsItself(p, current, known, { shared, closer: here.coordinator }));
-        // Where agents check each other's work and the owner chose who does, no agent it names
-        // comes first: any agent could name another, and nobody else closes it (B138).
-        const led = !!me && me.closer !== undefined && sessionsCount(current, me);
         // Sent back and forth as often as the owner allows, it is theirs from now on, whoever it
         // names and whatever the level: the mark is the one thing no agent can take away (B117).
         const tooOften = backTooOften(p, current.id, judged?.returns);
         if (tooOften) item.ownerCheck = true;
-        const reviewer = did || tooOften || led ? undefined : known;
+        // Where they chose who closes it, one that nobody hears from isn't waited for (B138).
+        const there = judged?.there;
+        const first =
+          known !== undefined && (!me || asksFirst(p, item, me, { name: known, there }));
+        const reviewer = did || tooOften || !first ? undefined : known;
         const nobody = !current.reviewer || (known !== undefined && !reviewer);
         const connected = judged?.coordinator;
         const { concerns } = a;
-        const there = judged?.there;
         if (
           reviewer ||
           (me && nobody && goesToCoordinator(p, item, me, { concerns, connected, there }))
@@ -2272,7 +2317,9 @@ function update(
           };
           item.check = { kind: "review", for: reviewer ? [reviewer] : [] };
         } else {
-          raise = { id: requestId, kind: "verify", for: null, grant, verify, ...images };
+          // An epic that agent has seen the end of it leaves to the owner by sending it (B138).
+          const handed = leads && inside ? { handed: "left" as const } : {};
+          raise = { id: requestId, kind: "verify", for: null, grant, verify, ...images, ...handed };
           item.check = { kind: "verify" };
         }
       }
@@ -2334,6 +2381,8 @@ function update(
   // agent closes past one still open, though the agent it names may close by
   // approving its own, as its verdict (B60).
   let unchecked = false;
+  /** What agents reported before the last review, which the note of a close by that agent says (B138). */
+  let problems: string[] = [];
   // Finished work that nobody had accepted counts as closed by whoever takes it in: no check of it
   // was ever answered, and in the plan it would read as Done like all else there (B138).
   const takes = current.stage === "Done" && !takenIn(current) && takenIn(item);
@@ -2382,6 +2431,10 @@ function update(
         throw refused("forbidden", words(first.id));
       }
       if (!may.ok) throw refused("forbidden", may.why);
+      problems = closer === undefined ? [] : problemsBefore(p, current);
+      // Only a close has a note that can say so.
+      if (problems.length && a.type !== "close" && !pickable(p, current, standard))
+        throw refused("forbidden", levelWords.closeWithNote);
       if (!takes && pickable(p, current, standard)) {
         // The close says what was checked, and may be picked for the owner to look at. Nothing
         // refused here depends on the draw, the write's ID included, or an agent could tell
@@ -2401,13 +2454,14 @@ function update(
   // here, and the write's own entry still comes last.
   const ends = quiet.map((e) => ({ ...e, item: { ...e.item, revision: next++ } }));
   item = { ...item, revision: next };
+  const said = "note" in a ? a.note : undefined;
   return [
     ...before,
     ...ends,
     {
       type: a.type,
       item,
-      note: "note" in a ? a.note : undefined,
+      note: problems.length ? withProblems(said, problems) : said,
       ...(raise ? { raise } : {}),
       ...(resolve.length ? { resolve } : {}),
       ...(a.type === "review" && a.concerns ? { concerns: a.concerns } : {}),
@@ -2477,7 +2531,12 @@ export function applyWork(
     const { action } = cmd;
     const wrote = "id" in action ? action.id : undefined;
     const standard = { review: judged.standard, now: now.getTime() };
-    const loose = loosened(p, items, standard, wrote);
+    const waiting = action.type === "triage" ? items.before.get(action.id) : undefined;
+    const joins =
+      action.type === "triage" &&
+      waiting &&
+      joinsPackage(p, waiting, action, agent, items.before, standard);
+    const loose = loosened(p, items, standard, { wrote, joins: joins ? waiting.id : undefined });
     if (loose) throw refused("forbidden", loose);
     const early = unplanned(p, next, items, standard, wrote);
     if (early) throw refused("forbidden", early);
