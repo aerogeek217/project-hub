@@ -103,6 +103,15 @@ export function lastHolder(p: Project, item: Item) {
   }
   return null;
 }
+/** Whose live claim the owner ended, while nobody has claimed the work since (B151). */
+export function takenFrom(p: Project, item: Item) {
+  let took = false;
+  for (const { actor, work } of [...ownEntries(p, item.id)].reverse()) {
+    if (work.item.lease) return took ? work.item.lease.client : null;
+    if (work.type === "release" || work.type === "handoff") took = actor === "Owner";
+  }
+  return null;
+}
 
 type ItemWork = Extract<WorkEvent, { item: Item }>;
 export type ItemEntry = Project["history"][number] & { work: ItemWork };

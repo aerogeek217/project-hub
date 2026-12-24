@@ -277,9 +277,16 @@ test("the owner takes work back from an agent that is on it, or gives it to some
     expect(() => act({ type: "progress", id, note: "Half" })).toThrow("claimed");
     expect(act({ type: "release", id })).toMatchObject({ lease: null, stage: "Doing", worker });
     // The agent is told that its claim is over, and somebody else can go on.
-    expect(() => act({ type: "progress", id, note: "Half" }, "grant/a", "Builder")).toThrow(
-      "expired",
-    );
+    let told: unknown;
+    try {
+      act({ type: "progress", id, note: "Half" }, "grant/a", "Builder");
+    } catch (error) {
+      told = error;
+    }
+    expect(told).toMatchObject({
+      reason: "expired",
+      why: expect.stringMatching(/^The owner took this back/),
+    });
     claim();
     expect(act({ type: "handoff", id, worker: other, note: "Go on here" })).toMatchObject({
       lease: null,

@@ -31,6 +31,7 @@ import {
   nextAssignment,
   startAssignment,
   type TimeGate,
+  takenFrom,
   timeGate,
   unstarted,
 } from "./assignments";
@@ -608,6 +609,8 @@ const why = {
   requirementCheck: "Only the owner says whether a requirement is met.",
   noCheck: "One of these isn't a check that waits for you.",
   sameFollowUp: "Two of these follow-ups have the same ID.",
+  takenBack:
+    "The owner took this back from you or gave it to somebody else. Leave it unless they ask you to go on.",
   claimBug:
     "Claim this bug first. Its review goes to the owner to check, which needs your claim on the bug itself, not on the work above it.",
 } as const;
@@ -2266,7 +2269,10 @@ function update(
           current.found &&
           above &&
           coveringClaim(above, items, now)?.client === client;
-        if (!covers) throw new WorkError("expired");
+        if (!covers)
+          throw takenFrom(p, current) === client
+            ? refused("expired", why.takenBack)
+            : new WorkError("expired");
         // The claim it is told to make would be refused for its time first (PH-4).
         refuseTime(gate);
         // One an agent has changed needs a go-ahead before anyone can claim it (B63).
