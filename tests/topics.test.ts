@@ -1,18 +1,20 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DiscussionInput, DiscussionResult } from "../packages/contracts/discussions";
-import { toOwner } from "../packages/core/toOwner";
+import { toAgents, toOwner } from "../packages/core/toOwner";
 import {
   agentsIn,
   findTopics,
   firstNew,
   guestsOf,
   hitIn,
+  huesIn,
   liftTopics,
   newIn,
   newsIn,
   ownIn,
   peopleIn,
   peopleWords,
+  placesIn,
   runsIn,
   runWords,
   saidIn,
@@ -373,6 +375,102 @@ test("a question to the owner is for them, and an agent with a like name isn't t
   const { discussion } = hub.agent("Owner Tools", "discuss", { action: map });
   says("Owner", discussion, "Paper");
   expect(theirs("Which map?")).toEqual([]);
+});
+
+test("a question to the owner and one to agents never look alike (B148)", () => {
+  const owner = { to: { kind: "Owner" } };
+  const { discussion } = hub.agent("App", "discuss", {
+    action: { ...start, subject: "Hinge", body: "Which hinge?", ...owner },
+  });
+  const anyone = says("App", discussion, "How far does the lid open? I need the angle.");
+  const angle = says("Nav", discussion, "110 degrees");
+  own(discussion, { type: "reply", to: null, body: "The brass one" });
+  // Right after the owner's words, but it says whom it is for.
+  const nav = says("App", discussion, "@Nav does that one open to 110?");
+  // Hub doesn't know this one yet. A package isn't an agent.
+  const buyer = says("App", discussion, "@Buyer-2 can you order it?");
+  const both = says("App", discussion, "@Owner polished or not? @nav which screws?");
+  own(discussion, { type: "reply", to: null, body: "Polished" });
+  const thanks = says("App", discussion, "@types/lid has the size. Done.");
+  const plain = says("Nav", discussion, "M3 by 8", { to: angle });
+  const { d } = by("Hinge");
+  expect([...toOwner(d)]).toEqual([d.id, both, thanks]);
+  expect([...toAgents(d)]).toEqual([
+    [anyone, []],
+    [nav, ["Nav"]],
+    [buyer, ["Buyer-2"]],
+    [both, ["Nav"]],
+  ]);
+  expect(toAgents(d).has(plain)).toBe(false);
+});
+
+test("between agents only the question itself says whom it is for, until the owner has a part (B148)", () => {
+  const to = { kind: "Agent", name: "Nav" };
+  const { discussion } = hub.agent("App", "discuss", { action: { ...start, to } });
+  says("Nav", discussion, "@App why do you ask?");
+  hub.agent("App", "discuss", { action: { ...start, subject: "Which map?" } });
+  hub.agent("App", "discuss", { action: { ...start, subject: "Moved", kind: "update" } });
+  expect([...toAgents(by("Which bus?").d).values()]).toEqual([["Nav"]]);
+  expect([...toAgents(by("Which map?").d).values()]).toEqual([[]]);
+  expect(toAgents(by("Moved").d).size).toBe(0);
+  own(discussion, { type: "reply", to: null, body: "I'd like to know too" });
+  expect([...toAgents(by("Which bus?").d).values()]).toEqual([["Nav"], ["App"]]);
+});
+
+test("a topic reads like a chat: days, one line over what is new, and a name once for a group (B148)", () => {
+  const { discussion } = hub.agent("App", "discuss", { action: start });
+  const second = says("App", discussion, "It's for the panel");
+  later(24 * 60);
+  const nav = says("Nav", discussion, "CAN");
+  const navToo = says("Nav", discussion, "It's cheaper");
+  later(24 * 60);
+  const mine = own(discussion, { type: "reply", to: null, body: "OK" });
+  const mineToo = own(discussion, { type: "reply", to: null, body: "CAN, then" });
+  const theirs = says("App", discussion, "Thanks", { to: mine });
+  const theirsToo = says("App", discussion, "And the plug?", { to: mine });
+  const other = says("App", discussion, "@Nav which plug?");
+  const topic = by("Which bus?");
+  const flow = saidIn(topic);
+  const none = { fresh: new Set<string>(), runs: [], folded: new Set<string>(), now: Date.now() };
+  const places = placesIn(topic, flow, none);
+  expect(flow.map((one) => [one.id, places.get(one.id)])).toEqual([
+    [topic.id, { day: "December 22", first: true }],
+    // The question says "To anyone", so what follows has a name of its own.
+    [second, { first: true }],
+    [nav, { day: "Yesterday", first: true }],
+    [navToo, {}],
+    [mine, { day: "Today", first: true }],
+    [mineToo, {}],
+    [theirs, { first: true }],
+    [theirsToo, {}],
+    [other, { first: true }],
+  ]);
+  // What is new begins once, and the owner's own words in between don't begin it again.
+  const fresh = new Set([navToo, theirs, theirsToo, other]);
+  const marked = [...placesIn(topic, flow, { ...none, fresh })].filter(([, p]) => p.fresh);
+  expect(marked).toEqual([[navToo, { fresh: true, first: true }]]);
+  // Where all of it is new there is nothing to tell it from.
+  const all = new Set(flow.map((one) => one.id));
+  expect([...placesIn(topic, flow, { ...none, fresh: all }).values()].some((p) => p.fresh)).toBe(
+    false,
+  );
+  // What is folded has one place, where the line of the run stands.
+  const ids = [second, nav, navToo];
+  const run = { id: second, ids, by: [] } as unknown as ReturnType<typeof runsIn>[number];
+  const folded = placesIn(topic, flow, {
+    ...none,
+    fresh: new Set([nav, navToo]),
+    runs: [run],
+    folded: new Set(ids),
+  });
+  expect([...folded].slice(0, 3)).toEqual([
+    [topic.id, { day: "December 22", first: true }],
+    [second, { fresh: true, first: true }],
+    [mine, { day: "Today", first: true }],
+  ]);
+  // Each agent has a color of its own here, in the order in which they first wrote.
+  const hue = huesIn(topic.d);
+  expect(topic.d.messages.map((m) => hue(m.by))).toEqual([0, 0, 1, 1, 0, 0, 0, 0, 0]);
 });
 
 test("what waits for the owner in the Inbox is always for them by the same rule (B148)", () => {

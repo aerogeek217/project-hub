@@ -6,7 +6,9 @@ Accepted for B148, with W21, W22, W12 and W13. Changes ADR 0059, where the feed 
 
 **Decision, for the owner.**
 
-- **One rule says what is written to them:** a message put to them or with `@Owner`, a reply to one of theirs, what an agent says right after them unless it answers another message, and an answer or outcome where they asked or were asked. It is worked out from the entries and never changes for an old message. The menu, the list, a topic and the Inbox go by it.
+- **One rule says what is written to them:** a message put to them or with `@Owner`, a reply to one of theirs, what an agent says right after them unless it answers another message or begins with another agent's name, and an answer or outcome where they asked or were asked. It is worked out from the entries and never changes for an old message. The menu, the list, a topic and the Inbox go by it.
+- **A message to somebody else says so.** In one topic an agent asked the owner something and then asked the other agents, and the two looked alike. Now the first says "To you" and the other "To App" or "To anyone". A name is taken from `@` and an agent that Hub knows there, or from how the message begins. A question mark without a name means anyone. Agents are asked to put a question to the owner in a message of its own.
+- **A topic looks like a chat app,** with the owner at the right and agents at the left, and one line where the new messages begin instead of a mark on each. Whom it is for stays in words, since a side and a color alone don't tell the owner from an agent.
 - **A number always means the owner.** What agents write to each other only gets a dot. Messages opens on **For you**, or on **Everything** when nothing is theirs.
 - **A topic opens at the first new message to them,** and five or more messages between agents fold into one line. Which ones fold is settled as it opens, so a new message moves nothing.
 - **What was read is kept for each message.** A fold's line that was in sight counts for all in it, or the dot would never go. In the Inbox, what stands under "earlier messages" stays unread until it is opened.

@@ -460,7 +460,7 @@ export function placesIn(
   o: { fresh: ReadonlySet<string>; runs: readonly Run[]; folded: ReadonlySet<string>; now: number },
 ): ReadonlyMap<string, Place> {
   const [theirs, others] = [toOwner(d), toAgents(d)];
-  const begins = new Set(o.runs.map((run) => run.id));
+  const begins = new Map(o.runs.map((run) => [run.id, run]));
   const places = new Map<string, Place>();
   let day: string | undefined;
   /** Whether there was something to read above, and whether the last of it was new. */
@@ -468,22 +468,24 @@ export function placesIn(
   let isNew = false;
   let above = "";
   for (const one of flow) {
-    const hidden = o.folded.has(one.id) && !begins.has(one.id);
+    const run = begins.get(one.id);
+    const folds = o.folded.has(one.id);
+    if (folds && !run) continue;
     const place: Place = {};
     if (one.is === "message" || one.is === "closed") {
-      const news = o.fresh.has(one.id);
-      if (news && !isNew && read && !hidden) place.fresh = true;
+      // The line of a run says how many of it are new, and the first of them needn't be.
+      const news = (folds ? (run?.ids ?? []) : [one.id]).some((id) => o.fresh.has(id));
+      if (news && !isNew && read) place.fresh = true;
       if (!mine(one.by)) isNew = news;
       read = true;
     }
-    if (hidden) continue;
     const said = daySaid(one.at, o.now);
     if (said !== day) place.day = said;
     day = said;
-    const line = begins.has(one.id) || (one.is === "message" && one.reads.length > 0);
+    const line = !!run || (one.is === "message" && one.reads.length > 0);
     const by = one.by.kind === "Agent" ? [fold(one.by.name), one.by.project, one.by.grant] : "";
     const whom = [theirs.has(one.id), others.get(one.id)];
-    const group = one.is === "message" && !o.folded.has(one.id) ? JSON.stringify([by, whom]) : "";
+    const group = one.is === "message" && !folds ? JSON.stringify([by, whom]) : "";
     if (!group || line || place.day || place.fresh || group !== above) place.first = true;
     above = group;
     places.set(one.id, place);

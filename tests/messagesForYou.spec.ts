@@ -178,9 +178,12 @@ for (const [width, height] of [
     await topicRow(page, /Which bus/).click();
     // The reply to them is number 24: after 12 messages, their own, and 9 more.
     await expect(said(page, 24)).toBeInViewport();
-    expect(await marks(page, 24)).toEqual(["To you", "New"]);
-    await expect(said(page, 24)).toContainText("You wrote: “What does CAN cost?”");
-    expect(await marks(page, 37)).toEqual(["New"]);
+    expect(await marks(page, 24)).toEqual(["To you"]);
+    await expect(said(page, 24)).toContainText("You wrote: What does CAN cost?");
+    // One line says where the new ones begin, over the fold that has the first.
+    const line = topic(page).locator(".talk-fresh");
+    await expect(line).toHaveText("New messages");
+    await expect(line.locator("+ li")).toHaveText(/^9 messages between Nav and App/);
     await expect(fold(page, "12 messages between Nav and App")).toHaveCount(1);
     await expect(fold(page, "9 messages between Nav and App 9 new")).toHaveCount(1);
     await expect(fold(page, "11 messages between Nav, App and Systems 11 new")).toBeVisible();
@@ -200,7 +203,7 @@ for (const [width, height] of [
     await expect(said(page, 25)).toHaveCount(0);
     // It says "To you" also once it's read, and nothing is counted any more.
     await expect(entry(page, "Messages")).not.toHaveAccessibleName(/for you/, soon);
-    expect(await marks(page, 24)).toEqual(["To you", "New"]);
+    expect(await marks(page, 24)).toEqual(["To you"]);
     // Pressing the quote goes to what they wrote, whose neighbors stay folded.
     await said(page, 24)
       .getByRole("button", { name: /You wrote/ })
@@ -208,6 +211,66 @@ for (const [width, height] of [
     await expect(said(page, 14)).toBeFocused();
     hub.close();
   });
+
+test("a question to the owner and one to agents say whom they are for, in a chat with two sides (B148)", async ({
+  page,
+}) => {
+  const hub = await openHub(page);
+  await goTo(page, "Agents");
+  const { discussion } = hub.agent("App", "discuss", start("Hinge", "Which hinge?", toOwner));
+  hub.agent("App", "discuss", says(discussion, "Has anyone measured how far the lid opens?"));
+  hub.agent("Nav", "discuss", says(discussion, "110 degrees."));
+  hub.agent("Nav", "discuss", says(discussion, "On the bench."));
+  own(hub, discussion, { type: "reply", to: null, body: "The brass one." });
+  hub.agent("App", "discuss", says(discussion, "@Nav does that one open to 110?"));
+  hub.agent("App", "discuss", says(discussion, "@Owner polished, or as it comes?"));
+  await openTopic(page, /Hinge/);
+  const all = [["To you"], ["To anyone"], [], [], [], ["To Nav"], ["To you"]];
+  for (const [i, words] of all.entries()) expect(await marks(page, i + 1)).toEqual(words);
+  // The owner's stand at the right, and all others at the left under a name, given once for a group.
+  const pane = await flow(page).boundingBox();
+  const side = async (n: number) => {
+    const box = await said(page, n).locator(".talk-bubble").boundingBox();
+    if (!box || !pane) throw Error("Not there");
+    return box.x - pane.x < pane.x + pane.width - box.x - box.width ? "left" : "right";
+  };
+  expect(await Promise.all([1, 3, 4, 5, 6].map(side))).toEqual([
+    "left",
+    "left",
+    "left",
+    "right",
+    "left",
+  ]);
+  await expect(said(page, 3).locator(".talk-by")).toHaveText("Nav");
+  await expect(said(page, 4).locator(".talk-by")).toHaveCount(0);
+  await expect(said(page, 4)).toContainText("Nav");
+  await expect(said(page, 5)).toContainText("You");
+  await expect(topic(page).locator(".talk-day")).toHaveText("Today");
+  await expect(said(page, 5)).toContainText("App isn't connected");
+  // The Inbox says the same.
+  await goTo(page, "Inbox");
+  const chips = inbox(page).locator(".ip-messages .talk-by em");
+  await expect(chips).toHaveText(["To you", "To anyone", "To Nav", "To you"]);
+  hub.close();
+});
+
+test("the menu of a message stays inside, on whichever side it is (B148)", async ({ page }) => {
+  const hub = await openHub(page, { size: { width: 390, height: 844 } });
+  const { discussion } = hub.agent("App", "discuss", start("Hinge", "Hm?"));
+  own(hub, discussion, { type: "reply", to: null, body: "Brass" });
+  await openTopic(page, /Hinge/);
+  for (const n of [1, 2]) {
+    await said(page, n).hover();
+    await said(page, n).getByRole("button", { name: "More for this message" }).click();
+    const menu = said(page, n).locator(".popup");
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    expect(await tooWide(page)).toBeLessThanOrEqual(0);
+    await page.keyboard.press("Escape");
+  }
+  await said(page, 2).getByRole("button", { name: "Reply to your message" }).click();
+  await expect(topic(page).locator(".talk-answers")).toContainText("Brass");
+  hub.close();
+});
 
 test("a link into folded messages opens them, and so does a search (B148)", async ({ page }) => {
   const hub = await openHub(page);
@@ -326,6 +389,8 @@ test("the Inbox reads only what it showed, and says what is for the owner in the
   await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 1 for you", soon);
   await page.screenshot({ path: "test-results/for-you-inbox-1280.png" });
   await earlier.click();
+  await expect.poll(() => readOf(hub, discussion), soon).toEqual([1, 3, 4, 7, 8]);
+  await inbox(page).locator(".ip-earlier li").last().scrollIntoViewIfNeeded();
   await expect.poll(() => readOf(hub, discussion), soon).toEqual([1, 3, 4, 5, 6, 7, 8]);
   await expect(earlier).toHaveText("6 earlier messages");
   await expect(entry(page, "Messages")).toHaveAccessibleName("Messages");

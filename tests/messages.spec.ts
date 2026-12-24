@@ -85,7 +85,8 @@ test("the topics of all projects are listed, the last written first, and one is 
   await expect(heading(page)).toHaveText("Which bus?");
   await expect(topic(page).locator("header")).toContainText("Radio. Nobody has answered yet");
   await expect(people(page)).toHaveText("App");
-  await expect(said(page, 1)).toContainText("App just now, Opus 5.6");
+  await expect(said(page, 1)).toContainText("App Opus 5.6");
+  await expect(said(page, 1).locator("time")).toHaveText(/^\d+:\d\d [AP]M$/);
   await expect(note(page)).toContainText("Every agent in Radio can read this.");
   await unread(page, false);
 
