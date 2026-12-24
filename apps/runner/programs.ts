@@ -50,7 +50,7 @@ export function instruction(task: Task, turn?: string): string {
       "Don't claim it. Read what was asked with inspect, and what was delivered with requests.",
       "This folder is a worktree of the project at the branch of that work, or at the main branch if it has none. Look at the change itself, at the commit that the item names as its candidate, run the tests, and try to break it.",
       heavy,
-      "Change nothing in the work: edit no files, commit nothing, and don't merge, push or switch branches.",
+      "Change nothing in the work: edit no files, commit nothing, and don't merge, push or switch branches, not even if you are the coordinator here. If you close it, say in the note that its branch still has to be merged.",
       "Then settle it as its row in queue says: pass it on, close it, or return it with what to correct. If you can't tell, or it touches security or the owner's data, don't close it: pass it on with answer and approved, and say why. Say in the note what you looked at, what you ran and what came of it. If another agent was first, there is nothing left to do.",
       data,
       alone,

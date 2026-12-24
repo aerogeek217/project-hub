@@ -161,7 +161,7 @@ To remove everything, stop the runner, remove the worktrees like that, and delet
 
 - Start by itself, or take work from a project you haven't named.
 - Take what a person or another agent has.
-- Merge, push, or delete a branch.
+- Merge, push, or delete a branch. A reviewer it starts is told not to merge either, also when it is the coordinator, and to say in its note that the branch still has to be merged.
 - Close or accept work. Only a reviewer session does that, and only where the project's review level lets it.
 - Switch off permissions, read a sign-in, or buy usage.
 - Put a title or a description from Hub into a command, a file name, a report or its own messages.

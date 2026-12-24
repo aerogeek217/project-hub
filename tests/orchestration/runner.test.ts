@@ -167,6 +167,11 @@ test("a run is told fixed words with only a key and a project ID in them (rule 9
   );
   expect(check).toContain("don't close it: pass it on with answer and approved, and say why.");
   expect(check).toContain("run the tests, and try to break it.");
+  // The page for coordinators has them merge, which nobody does in a run of the runner's.
+  expect(check).toContain(
+    "don't merge, push or switch branches, not even if you are the coordinator",
+  );
+  expect(check).toContain("say in the note that its branch still has to be merged.");
   expect(told).toContain("Don't merge, push, rebase or switch branches");
   const groom = instruction({ role: "coordinator", projectIds: ["p1", "p2"], below: 3 });
   expect(groom).toMatch(/p1, p2.*first 3 items.*Leave the owner's goals alone/);
