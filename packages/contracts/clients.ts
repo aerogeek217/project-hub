@@ -356,12 +356,10 @@ const method = z.enum([
   "draft",
   "usage",
   "work",
-  "operate",
   "discover",
   "destinations",
   "manageLocation",
   "checkLocations",
-  "launch",
   "shortcut",
   "backup",
 ]);
@@ -401,7 +399,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 24;
+export const toolsLevel = 25;
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),

@@ -24,7 +24,7 @@ import { awayWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 
 /** A project's sub-pages, under its one-page overview (B58). */
-export type ProjectView = "docs" | "discussions" | "history" | "details" | "tools" | "release";
+export type ProjectView = "docs" | "discussions" | "history" | "details" | "release";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =

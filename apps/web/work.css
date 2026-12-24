@@ -67,14 +67,6 @@
 .context-preview article{background:white;margin-top:8px}
 .context-preview p{margin-bottom:0}
 .draft .actions{margin-top:10px}
-.operations{padding:24px;max-width:920px;margin:auto}
-.operations .workspace-body{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
-.operations form{width:100%;max-width:none}
-.operations pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;font-size:12px}
-.operations article{background:#f5f8f6;padding:16px;border:1px solid #dce5df;border-radius:12px;margin:10px 0}
-.operations details{margin:12px 0}
-.operations strong{font-size:14px;color:#135b4e}
-.operations nav{flex-wrap:wrap}
 header .soft{display:flex;align-items:center;gap:6px}
 .bar nav{flex-wrap:wrap}
 .dot{display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;flex:none}

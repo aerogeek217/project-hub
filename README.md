@@ -45,7 +45,7 @@ Open **Settings** to customize statuses, priorities, labels, issue types, stages
 
 ![Cross-project issues with dependencies, priorities and review stages](docs/screenshots/issues.png)
 
-Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. Open a project to see what waits on you there, and its areas or requirements. Use **More → Tools & runs** for local tools and workflow approvals, or **Details and locations** to edit the project and **Draft a brief or next action** from selected notes offline. **Back** or Escape returns to where you were.
+Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. Open a project to see what waits on you there, and its areas or requirements. Use **Details and locations** to edit the project and **Draft a brief or next action** from selected notes offline. **Back** or Escape returns to where you were.
 
 ![A project page: what needs you here, its areas, work in progress, Up next, Triage and Ideas](docs/screenshots/project.png)
 
@@ -55,7 +55,7 @@ Choose **how much you check**, for all projects, one project or one of its areas
 
 What agents report waits in **triage**, and nobody works on it before it's accepted. A coordinating agent sorts it first and says why, so an idea reaches you only when one passes it on. Hands-on leaves every answer to you. In Checkpoints it puts away what isn't needed, and in Delegated it also decides what gets done, but for ideas. A bug you report yourself it puts with the work it belongs to, in Checkpoints too.
 
-Write down what a project must do as **requirements**, each with how you can tell it's met, and link the work to them. The project page then shows how far each one has come. When all the work for one is ready, you check it once, as a whole. Agents can propose requirements, but nothing counts until you accept it, and only you can say that one is met. See [how requirements work](GUIDE.md#requirements). **Release notes**, under More on the project, drafts a list of what you've checked since a day you choose.
+Write down what a project must do as **requirements**, each with how you can tell it's met, and link the work to them. The project page then shows how far each one has come. When all the work for one is ready, you check it once, as a whole. Agents can propose requirements, but nothing counts until you accept it, and only you can say that one is met. See [how requirements work](GUIDE.md#requirements). **Release notes**, on the page of the project, drafts a list of what you've checked since a day you choose.
 
 A check can show **pictures** of before and after, side by side, and the **pull request** it belongs to with whether its tests passed. Hub reads GitHub only after you allow it for a project, and never writes there.
 

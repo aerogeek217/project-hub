@@ -66,17 +66,12 @@ type ProjectLink =
   | "Discussions"
   | "History"
   | "Details and locations"
-  | "Tools & runs"
   | "Release notes";
 /** Opens a page of the open project. */
 export async function projectLink(page: Page, name: ProjectLink) {
-  const links = projectLinks(page);
-  if (name === "Tools & runs" || name === "Release notes") {
-    const rest = links.locator("details.project-more");
-    if (!(await rest.evaluate((d) => (d as HTMLDetailsElement).open)))
-      await rest.locator("summary").click();
-  }
-  await links.getByRole("link", { name: new RegExp(`^${name}( \\(\\d+( open)?\\))?$`) }).click();
+  await projectLinks(page)
+    .getByRole("link", { name: new RegExp(`^${name}( \\(\\d+( open)?\\))?$`) })
+    .click();
 }
 
 /**

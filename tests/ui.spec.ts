@@ -42,6 +42,7 @@ import {
   openProject,
   projectIssues,
   projectLink,
+  projectLinks,
   projects,
   settingsButton,
   status,
@@ -272,45 +273,6 @@ test("demo manages two folders and Git roots, offline relinking, cancellation an
   await expect(projects(page)).toBeVisible();
   await page.getByRole("searchbox").fill("Controller");
   await expect(page.locator(".card")).toHaveCount(1);
-});
-
-test("named checks distinguish local and manifest entries and never execute in demo", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await openProject(page, "Pocket Synth");
-  const d = view(page);
-  await projectLink(page, "Details and locations");
-  await d.getByText("Add folder").click();
-  await d.getByLabel("Sample location").selectOption({ label: "Design" });
-  await d.getByText("Confirm attachment").click();
-  await d.getByText("Add launch").click();
-  await d.getByLabel("Launch name").fill("Parts");
-  await d.getByLabel("File names").fill("parts.csv");
-  await d.getByText("Save launch").click();
-  await expect(d.locator(".launches article")).toContainText("local");
-  await d.getByText("Import manifest").click();
-  const json = d.getByLabel("Manifest JSON");
-  await json.fill('{"schemaVersion":2}');
-  await d.getByText("Import checks").click();
-  await expect(d.getByText(/Check version 1/)).toBeVisible();
-  await json.fill(
-    JSON.stringify({
-      schemaVersion: 1,
-      launches: [
-        { adapter: "builtin.check-files", name: "Guide", cwd: "docs", argv: ["Guide.txt"] },
-      ],
-    }),
-  );
-  await d.getByText("Import checks").click();
-  await expect(d.locator(".launches article")).toHaveCount(2);
-  await page.reload();
-  await openProject(page, "Pocket Synth");
-  await projectLink(page, "Details and locations");
-  await expect(d.locator(".launches article").last()).toContainText("manifest");
-  await expect(d.getByText("Review and run")).toHaveCount(0);
-  await d.getByText("Remove launch").first().click();
-  await expect(d.locator(".launches article")).toHaveCount(1);
 });
 
 test("a hold removes Claim and refuses Done until the owner lifts it (B70)", async ({ page }) => {
@@ -899,83 +861,66 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
   await expect(project.getByText(/Cached ·/)).toHaveCount(0);
 });
 
-test("quarantine and advance one approved operation at a time", async ({ page }) => {
-  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  await page.goto("/");
-  await openProject(page, "Pocket Synth");
-  await projectLink(page, "Tools & runs");
-  await click("Propose words counter");
-  await click("Add to quarantine");
-  await expect(page.getByText("Quarantined", { exact: true })).toBeVisible();
-  await click("Validate in isolation");
-  await click("Approve activation");
-  await click("Use in run");
-  await page.getByLabel("Selected text").fill("Check tuning");
-  await click("Plan run");
-  await click("Approve draft");
-  await page.reload();
-  await openProject(page, "Pocket Synth");
-  await projectLink(page, "Tools & runs");
-  await click("Runs");
-  for (const name of ["proposal", "context", "review", "measure", "check"])
-    await click(`Approve ${name}`);
-  await expect(page.getByText("Run · Succeeded")).toBeVisible();
-  await expect(page.getByText(/Independent count matched/).first()).toBeVisible();
-});
-
-test("automated graph stops for owner approval and compares two tool versions", async ({
+test("what Tools & runs and named launches left stays, and nothing leads to them (B137)", async ({
   page,
 }) => {
-  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  const { readFileSync } = await import("node:fs");
+  const left = JSON.parse(
+    readFileSync(new URL("./fixtures/taken-out.json", import.meta.url), "utf8"),
+  );
+  const at = "2026-12-20T12:00:00.000Z";
+  const facts = { title: "Shelf" };
+  const made = { revision: 1, at, actor: "Owner", before: null, after: facts };
+  const launches = left.launches.map((launch: object, i: number) => ({
+    ...{ revision: i + 2, at, actor: "Owner", launch, before: facts, after: facts },
+  }));
+  const history = [made, ...launches];
+  const operations = [{ projectId: "shelf", ...left.operations }];
+  const projects = [{ id: "shelf", ...facts, revision: history.length, history }];
+  await page.addInitScript(
+    (data) => {
+      if (!localStorage.getItem("hub.demo.v2"))
+        localStorage.setItem("hub.demo.v2", JSON.stringify(data));
+    },
+    { version: 2, projects, operations },
+  );
   await page.goto("/");
-  await openProject(page, "Pocket Synth");
-  await projectLink(page, "Tools & runs");
-  await click("Propose words counter");
-  const field = page.getByLabel("Manifest JSON");
-  const spec = JSON.parse(await field.inputValue());
-  await click("Add to quarantine");
-  await click("Validate in isolation");
-  await click("Approve activation");
-  await field.fill(JSON.stringify({ ...spec, adapter: "builtin.spaces", version: "2.0.0" }));
-  await click("Add to quarantine");
-  await click("Evaluation");
-  await click("local.words · Compare 1.0.0 with 2.0.0");
-  await expect(page.getByText("Regression detected")).toBeVisible();
-  await click("Runs");
-  await click("Parallel review");
-  await page.getByLabel("Selected text").fill("One line");
-  await click("Plan run");
-  await click("Run to next gate");
-  await click("Cancel run");
-  await click("Resume run");
-  await click("Approve accept");
-  await expect(page.getByText("Run · Succeeded")).toBeVisible();
-});
-
-test("owner gates two scoped agents and publishes exactly one reviewed issue", async ({ page }) => {
-  const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  await page.goto("/");
-  await openProject(page, "Pocket Synth");
-  await projectLink(page, "Tools & runs");
-  await click("Team");
-  await page.getByLabel("Goal", { exact: true }).fill("Inspect panel");
-  await page.getByLabel("Expected evidence", { exact: true }).fill("Log three readings");
-  await click("Authorize team");
-  await click("Run planner");
-  await click("Approve handoff");
-  await click("Run reviewer");
-  await click("Override draft");
-  await page.getByLabel("Revised title").fill("Inspect the new panel");
-  await click("Replace and require review");
-  await expect(page.getByRole("button", { name: "Approve and create issue" })).toHaveCount(0);
-  await click("Approve handoff");
-  await click("Run reviewer");
-  await click("Approve and create issue");
-  await expect(page.getByText("Issue created. Find it in Work.")).toBeVisible();
-  await page.reload();
-  await openProject(page, "Pocket Synth");
-  await projectIssues(page);
-  await expect(issueRow(page, "Inspect the new panel")).toHaveCount(1);
+  await openProject(page, "Shelf");
+  await projectLink(page, "History");
+  const said = view(page).locator(".project-history article");
+  await expect(said.filter({ hasText: "file check" })).toHaveCount(launches.length);
+  for (const words of [
+    "Added the file checks “Guide” and “Plan”",
+    "Ran the file check “Parts” and found every file",
+    "Removed the file check “Guide”",
+  ])
+    await expect(said.getByText(words, { exact: true })).toHaveCount(1);
+  await expect(projectLinks(page).getByRole("link")).toHaveText([
+    "Overview",
+    "Docs (0)",
+    "Issues (0 open)",
+    "Discussions",
+    "History",
+    "Details and locations",
+  ]);
+  await projectLink(page, "Details and locations");
+  await expect(view(page).getByRole("heading", { name: "Linked locations" })).toBeVisible();
+  await expect(view(page)).not.toContainText(/launches|file check/i);
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("combobox").fill("Tools");
+  await expect(palette.getByRole("option", { name: /Tools|launch/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await projectLink(page, "Overview");
+  await view(page).getByLabel("Add to project").fill("Sand the boards");
+  await view(page).getByLabel("Add to project").press("Enter");
+  await expect(view(page).getByText("Sand the boards").first()).toBeVisible();
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem("hub.demo.v2") ?? "{}"));
+  expect(after.operations).toEqual(operations);
+  expect(after.projects[0].revision).toBe(history.length + 1);
+  expect(after.projects[0].history.flatMap((e: { launch?: object }) => e.launch ?? [])).toEqual(
+    left.launches,
+  );
 });
 
 test("review offline categories and import a selection once", async ({ page }) => {
@@ -3987,7 +3932,6 @@ test("the project page shows what needs you here, its areas, what is in work and
     "History",
     "Details and locations",
   ]);
-  await expect(links.locator(".project-more summary")).toHaveText("More");
   await page.screenshot({ path: "test-results/project.png", fullPage: true });
 
   // Amber only marks what waits on you.

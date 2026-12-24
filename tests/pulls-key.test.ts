@@ -15,7 +15,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { contextFolder } from "../apps/desktop/context";
 import { discoverySession } from "../apps/desktop/discovery";
 import { githubKeys, type KeyVault } from "../apps/desktop/githubKeys";
-import { manageLaunch } from "../apps/desktop/launch";
 import { manageLocation } from "../apps/desktop/locations";
 import { type Confirm, pauseMs, pullsFileName, pullsSource } from "../apps/desktop/pulls";
 import {
@@ -1652,7 +1651,7 @@ test("a title can't pass for Hub's words in a native prompt", () => {
   expect(linkPrompt(repo, "\u200b\u202e").detail).toContain("“No name”");
 });
 
-test("nor in the prompts for linking on GitHub, for a folder and for a launch", async () => {
+test("nor in the prompts for linking on GitHub and for a folder", async () => {
   const { store, project: add } = await desk();
   const { projectId } = add("PS");
   const change = (title: string) =>
@@ -1685,17 +1684,8 @@ test("nor in the prompts for linking on GitHub, for a folder and for a launch", 
   await manageLocation(store, { ...attach, ...at() }, { choose, confirm });
   answer = true;
   await manageLocation(store, { ...attach, ...at() }, { choose, confirm });
-  const locationId = store.get(projectId)?.locations[0]?.id;
-  const launch = { name: "Look", adapter: "builtin.check-files", argv: ["README.md"], cwd: "." };
-  const source = JSON.stringify({ schemaVersion: 1, launches: [launch] });
-  await manageLaunch(
-    store,
-    { action: "add", locationId, origin: "manifest", source, ...at() },
-    confirm,
-  );
-  answer = false;
-  await manageLaunch(store, { action: "run", name: "Look", ...at() }, confirm);
-  expect(heard).toHaveLength(5);
+  expect(store.get(projectId)?.locations).toHaveLength(1);
+  expect(heard).toHaveLength(4);
   for (const said of heard) expect(said).toContain("“Site' 'Allowed'. 'x”");
 });
 

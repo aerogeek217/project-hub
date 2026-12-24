@@ -128,6 +128,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 18, 19 | What a repeated claim answers. Plans in `decide`, so an older one can't start new work in `hands-on` |
 | 20, 21 | `triage`, so an older one without full access can't advise or withdraw. What Later means |
 | 24 | Agents' ideas are sorted before the owner sees them: `nobody` in `decides`, and who may merge, park and drop in `checkpoints`. `me`, and `model` in `run` |
+| 25 | Nothing new. `operate` and `launch` are gone from `desktop` |
 
 ## Tools
 
@@ -172,7 +173,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | `schema` | method | The JSON schema of the method's input, or null for none |
 | `desktop` | method, input, jpeg for `save` | The result of a desktop command. One that changed a project gives only its ID, title, key and revision, and a `work` result the item as well |
 
-- **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `operate`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `launch`, `shortcut` and `backup`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
+- **Methods:** `preferences`, `save`, `cover`, `planning`, `plan`, `draft`, `usage`, `work`, `discover`, `destinations`, `manageLocation`, `checkLocations`, `shortcut` and `backup`. Read the `schema` first. An agent can do without a prompt what the desktop does without one.
 - **IDs of writes.** Give the latest revision and a new UUID inside `input` where the command asks for them. The outer `requestId` only names the call, and doesn't make it safe to repeat.
 - **`save` replaces all fields,** so read the project first and send them all.
 - **A native confirmation,** such as for a folder move, waits in the owner's **Inbox** (ADR 0032). Keep the call open for up to ten minutes. It then returns the result, or fails with `denied`, which can carry the owner's `comment`, `cancelled` or `expired`. If the grant is revoked or Hub closes, the client says `unavailable`.

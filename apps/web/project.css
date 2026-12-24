@@ -75,15 +75,9 @@ form.work-hold input{flex:1 1 160px;min-width:0}
 /* More about this project: at the bottom of the overview, at the top of each sub-page. */
 .project-page .project-links{display:block}
 .project-links ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.project-links button,.project-more summary{display:inline-block;border-radius:8px;padding:7px 12px;font-size:13.5px;font-weight:580;color:#16584a;background:#eef5f1;cursor:pointer}
-.project-links button:hover,.project-more summary:hover{background:#dfece6}
+.project-links button{display:inline-block;border-radius:8px;padding:7px 12px;font-size:13.5px;font-weight:580;color:#16584a;background:#eef5f1;cursor:pointer}
+.project-links button:hover{background:#dfece6}
 .project-links [aria-current=page],.project-links [aria-current=page]:hover{background:#174e43;color:white}
-.project-more{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0}
-.project-more summary{list-style:none}
-.project-more summary::-webkit-details-marker{display:none}
-.project-more summary::after{content:" +"}
-.project-more[open] summary::after{content:" −"}
-.project-more summary:focus-visible{outline:3px solid #329681}
 .project-links.top{padding:10px 22px;border-bottom:1px solid #eef1ee}
 .project-history article{padding:8px 0;border-bottom:1px solid #eef1ee}
 .project-history article p{margin:2px 0;font-size:13px;line-height:1.5}

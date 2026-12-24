@@ -86,9 +86,6 @@ async function start(page: Page, desks: RequirementDesk[], width = 1280) {
   await page.goto("/");
 }
 async function openNotes(page: Page) {
-  const more = projectLinks(page).locator("details.project-more");
-  if (!(await more.evaluate((d) => (d as HTMLDetailsElement).open)))
-    await more.locator("summary").click();
   await projectLinks(page).getByRole("link", { name: "Release notes", exact: true }).click();
   await expect(notes(page)).toBeVisible();
 }
@@ -413,9 +410,8 @@ test("a project without requirements has no link to release notes (B68)", async 
   d.issue("Tune the filter");
   await start(page, [d]);
   await openProject(page, "Synth");
-  await projectLinks(page).locator("details.project-more summary").click();
   await expect(
-    projectLinks(page).getByRole("link", { name: "Tools & runs", exact: true }),
+    projectLinks(page).getByRole("link", { name: "History", exact: true }),
   ).toBeVisible();
   await expect(projectLinks(page).getByRole("link", { name: "Release notes" })).toHaveCount(0);
 });
@@ -427,9 +423,6 @@ test("release notes work by keyboard at 360 pixels (B68)", async ({ page }) => {
   d.check([long], on(12, 7));
   await start(page, [d], 360);
   await openProject(page, "Synth");
-  const more = projectLinks(page).locator("details.project-more summary");
-  await more.focus();
-  await page.keyboard.press("Enter");
   await projectLinks(page).getByRole("link", { name: "Release notes", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(range(page)).toContainText("made from 3 requirements");

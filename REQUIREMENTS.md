@@ -1,6 +1,6 @@
 # Requirements and acceptance criteria
 
-Each row is a release test for the earliest phase it belongs to. Phases 0 to 8 are built. The release gates B01 (Windows) and B39 (macOS) are open, and [BACKLOG](BACKLOG.md) has their manual checks. Security requirements hold as soon as the capability exists. Use synthetic data and fake providers, unless a test asks for Windows.
+Each row is a release test for the earliest phase it belongs to. Phases 0 to 8 are built, and what phases 6 and 7 built was taken out again ([ADR 0067](docs/adr/0067-taken-out.md)). The release gates B01 (Windows) and B39 (macOS) are open, and [BACKLOG](BACKLOG.md) has their manual checks. Security requirements hold as soon as the capability exists. Use synthetic data and fake providers, unless a test asks for Windows.
 
 | ID | Phase | Requirement | Acceptance test |
 |---|---:|---|---|
@@ -15,7 +15,6 @@ Each row is a release test for the earliest phase it belongs to. Phases 0 to 8 a
 | C02 | 1 | External references | Attach two folders and two Git roots, move one offline, see it marked missing, relink and detach without writing source files. |
 | C03 | 1 | Resume state | Change lifecycle, priority, brief, next action, revisit date and resume conditions. Reopen and verify ordered history, actor and previous values. |
 | C04 | 1 | Portfolio | Select manual cover or fallback, toggle grid/list, combine category, status and tag filters with global search. Results and selected project agree. |
-| C05 | 1 | Named launches | Import a versioned manifest and add a local launch. Reject invalid versions. Preview resolved arguments and working directory, cancel with zero processes, approve one and capture exit status. |
 | C06 | 1 | Portability | Export Markdown and versioned JSON offline. Restore scheduled snapshot on clean profile and compare records, history and managed file hashes. Corrupt archives fail before replacement. |
 | W01 | 2 | Work hierarchy | Add epic, milestone, issue, subtask, dependency, comment and attachment. Reject a cycle. A dependent starts when each prerequisite is Done, or in Review for a retest that names the candidate the review delivered. Deliver another candidate: the retest is flagged, also when Done, and keeps its earlier reviews. A hold with a reason refuses starts and acceptance until lifted. Move a card: the list, the board and the panel agree. |
 | W02 | 2 | Roadmap and assignments | Move an unscheduled item Now → Next → Later, add optional dates and distinct human/agent assignee, worker and reviewer. Reload without loss. |
@@ -50,13 +49,8 @@ Each row is a release test for the earliest phase it belongs to. Phases 0 to 8 a
 | D01 | 5 | Discovery | Scan a synthetic tree containing links, duplicates and malicious instructions. Review optional AI classification. Accept selected matches only. Source hashes and timestamps remain unchanged by app writes. |
 | D02 | 5 | Generated previews | Rank existing images, screenshots and approved CAD/3D renders. Handle invalid and oversized inputs. Preserve manual override. |
 | D03 | 5 | Git and GitHub | Show local branch and dirty state offline. Link a remote with consent, handle denied access and rate limits, keep cached data visibly dated. |
-| T01 | 6 | Tool registry | Validate all fields in TOOL_SPEC for commercial, open-source, AI and custom tools. Detect missing dependencies and quarantine proposed discoveries. |
-| T02 | 6 | Tool development | Suggest a missing tool, review a generated implementation in isolation and require independent validation and approval before activation. |
 | P01 | 4 | Documented workflows | Save two immutable versions of a skill and workflow. Reopen earlier steps, human gates and expected evidence without execution. |
-| P02 | 6 | Assisted runs | Execute one approved step at a time across tool, inference, agent, API, human and validation steps. Inspect artifacts, cost, duration and provenance after interruption. |
-| P03 | 7 | Automated DAG | Reject cycles and incompatible types. Run independent steps, block failed descendants, cancel and resume without duplicating side effects. |
-| P04 | 7 | Evaluation | Replay a pinned fixture across two tool or pipeline versions, compare quality, latency and cost, flag injected regression. |
-| O01 | 8 | Orchestration | Two agents with different grants coordinate work, honor review gates and stop on revocation or exhausted budget. |
+| O01 | 8 | Orchestration | Two agents with different grants coordinate work, honor review gates and stop on revocation. |
 | O02 | 8 | An optional runner | Unused, Hub works as before. A dry run says what would start and starts nothing. With fake agents that finish, hang, crash, meet a limit and ask a question, each item ends as the plan says, no item is held twice and no work is lost, also when the runner is killed at any point. It never takes what a person has, loosens a permission, reads a sign-in, or puts a title or a note in a command or a log. Pausing agents starts nothing more. The app says how to run it, by hand and with the runner. |
 | S01 | all | Local operation | Disconnect network and remove credentials. Launch desktop, read local data and perform every shipped manual local workflow. External features explain unavailability. |
 | S02 | all | Untrusted data | Render hostile text inertly, refuse arbitrary IPC, never auto-run discovered commands, and reject tool requests for direct machinery control. |

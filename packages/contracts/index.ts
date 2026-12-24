@@ -2,7 +2,7 @@ import { z } from "zod";
 import { type Access, type AccessState, session } from "./clients";
 import type { DiscussionRequest, DiscussionResult, DiscussionsWaiting } from "./discussions";
 import type { DraftRequest, DraftResult } from "./inference";
-import { type LaunchAction, launchEvent } from "./launches";
+import { launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
 import type { Command, PlanningEntry, PlanningResult } from "./planning";
 import { type Preferences, priorityKey, statusKey } from "./preferences";
@@ -127,14 +127,6 @@ export const locationResult = z.discriminatedUnion("ok", [
   }),
 ]);
 export type LocationResult = z.infer<typeof locationResult>;
-export const launchResult = z.discriminatedUnion("ok", [
-  z.strictObject({ ok: z.literal(true), project }),
-  z.strictObject({
-    ok: z.literal(false),
-    reason: z.enum(["cancelled", "invalid", "conflict", "unavailable", "storage", "unrecorded"]),
-  }),
-]);
-export type LaunchResult = z.infer<typeof launchResult>;
 export const workResult = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true), project }),
   z.strictObject({
@@ -210,7 +202,6 @@ import type { HarnessRequest, HarnessState } from "./harness";
 import type { InboxRequest, InboxResult } from "./inbox";
 import type { LinksRequest, LinksState } from "./links";
 import { listing, type MoveCommand, moveError } from "./moves";
-import type { OperationRequest, OperationResult } from "./operations";
 import type { PictureRequest, PictureResult } from "./pictures";
 import type { GithubKeysRequest, GithubKeysResult, PullsRequest, PullsResult } from "./pulls";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
@@ -232,7 +223,6 @@ export interface Portfolio {
   destinations(input: MoveCommand): Promise<MoveResult>;
   preferences(input?: Preferences): Promise<Preferences>;
   shortcut(input: Shortcut): Promise<ShortcutResult>;
-  operate(input: OperationRequest): Promise<OperationResult>;
   discover(input: Discovery): Promise<DiscoveryResult>;
   planning(): Promise<PlanningEntry[]>;
   plan(input: Command): Promise<PlanningResult>;
@@ -240,7 +230,6 @@ export interface Portfolio {
   usage(): Promise<number>;
   access(input: Access): Promise<AccessState>;
   work(input: WorkCommand): Promise<WorkResult>;
-  launch(input: LaunchAction): Promise<LaunchResult>;
   manageLocation(input: LocationAction): Promise<LocationResult>;
   checkLocations(id: string): Promise<Record<string, Availability>>;
 

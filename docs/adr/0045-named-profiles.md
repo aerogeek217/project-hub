@@ -11,7 +11,7 @@ The owner uses Hub every day while the owner workflow (B58 onward) is built on a
 - **The window says which profile it shows.** The window and notification titles read `Project Hub (<name>)`. The page cannot change the window title.
 - **The context folder suggests its own place.** A named profile's default context folder is `~/Project Hub (<name>)`, so turning it on in a preview does not overwrite the everyday pages. The folder is still off until the owner turns it on.
 
-**What it does not separate.** Agents connected to the everyday app keep talking to it: a grant's channel comes from its own secret. A preview needs its own Connect. Claude Code approvals (ADR 0036) are installed into Claude Code itself, and Named launches start real applications, so leave both off in a preview unless the test needs them. An installed build from a branch still replaces the installed app, because both share one app ID. A side-by-side installer is not part of this change.
+**What it does not separate.** Agents connected to the everyday app keep talking to it: a grant's channel comes from its own secret. A preview needs its own Connect. Claude Code approvals (ADR 0036) are installed into Claude Code itself, and shortcuts start real applications, so use neither in a preview unless the test needs it. An installed build from a branch still replaces the installed app, because both share one app ID. A side-by-side installer is not part of this change.
 
 **Rejected.** Changing the product name or app ID for branch builds. That would split release configuration by branch and would not help `pnpm desktop`.
 

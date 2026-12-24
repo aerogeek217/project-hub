@@ -1,6 +1,6 @@
 # Security model and review
 
-Protect local project data, credentials, external files, spending authority and process execution. Treat project files, filenames, Git metadata, web content, model replies, imported manifests and tool output as hostile. The signed-in user controls their own profile. A compromised system, or malware that runs as the same user, is outside this model. SQLite is plaintext, so use account protection and device encryption.
+Protect local project data, credentials, external files, spending authority and process execution. Treat project files, filenames, Git metadata, web content, model replies and tool output as hostile. The signed-in user controls their own profile. A compromised system, or malware that runs as the same user, is outside this model. SQLite is plaintext, so use account protection and device encryption.
 
 Read this first part, then the sections your change concerns:
 
@@ -9,7 +9,7 @@ Read this first part, then the sections your change concerns:
 | [Verification and reporting](#verification-and-reporting), [Dependency review](#dependency-review--phase-0) | How to check a change, and what to do about a problem |
 | [Manual covers](#manual-covers), [Linked locations](#linked-locations), [Docs from linked folders](#docs-from-linked-folders) | Files and folders the owner links |
 | [Evaluation images](#evaluation-images), [Pictures the owner adds to a bug](#pictures-the-owner-adds-to-a-bug) | `_hub`: who writes, reads, keeps and deletes there |
-| [Named checks](#named-checks), [Operations](#operations), [Local teams](#local-teams), [Shortcuts](#harness-issue-tracking-and-shortcuts) | What Hub may run |
+| [Shortcuts](#harness-issue-tracking-and-shortcuts) | What Hub may run |
 | [Work and knowledge](#work-and-knowledge), [External work clients](#external-work-clients) | Grants, tiers, claims, holds and remembered apps |
 | [Work sessions, time and the feed](#work-sessions-time-and-the-feed), [Discussions](#discussions) | What agents read and write to coordinate |
 | [Requests](#requests), [Requirements](#requirements) | Questions, checks, closing the owner's work, and what the product must do |
@@ -30,7 +30,7 @@ Read this first part, then the sections your change concerns:
 | Exfiltration or spending | Nothing needs a provider, a secret or telemetry. Saved keys are sealed by the system. The browser demo uses made-up data | Keep secrets out of logs and exports. Show the context before sending it, reserve its cost and grant each connection |
 | Untrusted dependencies | Frozen lockfile, explicit build policy, read-only CI permission, no checkout credential kept | Review lockfile changes. Pin actions by SHA before a trusted release, keep signing apart from pull request builds and check licenses |
 
-Hub has no implicit shell, runs no command it discovers, controls no machine and gives no broad access to the file system. A check that passes never gives permission to run anything, and a model may only propose. Enforce the [tool policy](TOOL_SPEC.md) and refuse unknown capabilities. MCP and CLI calls are limited like any other client. Keep backup keys and consent records apart.
+Hub has no implicit shell, runs no command it discovers, controls no machine and gives no broad access to the file system. A check that passes never gives permission to run anything, and a model may only propose. Refuse unknown capabilities. MCP and CLI calls are limited like any other client. Keep backup keys and consent records apart.
 
 **Everywhere in this file:** what an agent, a file or a website wrote is untrusted text. It is shown and never run, opened or followed, and it gives nobody a right. Hub judges a write by who makes it and never by what it says. Everything in the catalog is plaintext, there and in backups and exports, so keep secrets out of it.
 
@@ -155,13 +155,6 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - **How long they stay.** As long as the bug waits, is parked or is planned, then 7 days after it is Done or dropped. After a merge that goes by the work it was merged into. An open check of that work holds them, and a spot check as above. They are in no backup unless the owner keeps them.
 - **Going back to an older backup deletes some.** That catalog doesn't know newer bugs and requests, so the cleanup removes their pictures once they are over 30 days old, agents' too. Copy `_hub` first.
 - **When `_hub` can't be used,** the form says so and can report the bug without pictures. The browser demo takes none.
-
-## Named checks
-
-- The desktop finds a stored definition by project, revision and name. The renderer can't supply an approval, runtime, environment, absolute folder or result. Source labels only describe. Importing starts nothing, and removed definitions stay in the history.
-- Native consent covers one check and ends after 60 seconds. Hub checks the identity of the location and the working folder and the catalog's revision again before it starts.
-- Only the bundled metadata check can run. File names go to it as data. It gets a minimal environment, its output is ignored, and it checks the folder's identity after it has changed into it. It can't load a project's scripts.
-- It has ordinary account permissions, so use trusted local drives. A mapped path can use the network, and the checks can't rule out every race. Arguments, paths and names can show in process lists and in the history, so never put a secret in them.
 
 ## Work and knowledge
 
@@ -500,7 +493,7 @@ Where any part of a project is Delegated, an agent's close of one of the owner's
 - An agent makes a requirement Verified.
 - A level opens a gated action, a grant or a file, or lets an agent answer a question.
 - A write by an agent is judged without the default. Core refuses one when the caller doesn't say what the default is, and the catalog reads it inside the same transaction.
-- An agent adds the owner's work in Hands-on by a way that records it as the owner's. An issue from a local review team is created only after the owner approves that very issue. Taking a priority out of the definitions changes nothing else on the items that had it. An accepted handoff note and a kept picture are written only when the owner asks for them in the window.
+- An agent adds the owner's work in Hands-on by a way that records it as the owner's. Taking a priority out of the definitions changes nothing else on the items that had it. An accepted handoff note and a kept picture are written only when the owner asks for them in the window.
 - An agent answers a spot check. One that reopens the work ends it without an answer. It then can't put the work away, and its next close is picked.
 - An agent approves a plan, or gets an approval to count for other work than the owner read about.
 - An agent starts a finding the owner hasn't taken in where they check everything, or does work there as steps of its own before the work may start.
@@ -716,18 +709,6 @@ Hub shows the pull requests of a check or an issue with their state and checks (
 - For a private repository Hub reads the runs of GitHub Actions and the commit statuses, since such a key can't read the list of checks. It says "Actions passed", never "Checks passed", and that it can't see other apps' checks. Two pull requests from one branch share their runs, so a newer run for one can hide a failure of the other's. More than 50 runs for one commit never count as passed.
 
 **What Hub keeps** is one owner-only file in the profile, apart from the sealed keys: permissions, which linked repositories are private, and what it last read. At most 50 pull requests for each project and 1 MiB in all. A file that is damaged, too large, a link or of an unknown version allows nothing. A program that runs as the owner can edit it, and can unseal a saved key. None of it enters the catalog, backups, exports, the context folder, logs or agent replies.
-
-## Operations
-
-- What a manifest says of its name and origin is a claim. The desktop accepts typed commands only, pins the hashes of the code and the input, and checks the project's and the operation's revision.
-- Approving that an operation is switched on never approves a run. The built-in measurements work on limited text in memory and can run nothing, read no file and use no network.
-- Grants for agents don't include operations. Keep records and exports private.
-
-## Local teams
-
-- The planner and the reviewer are fixed local routines. Their grants allow no system action, network, tool or project write. They get only the stated goal or the draft that was handed over.
-- Only the owner approves publishing. An assignment that was revoked or has expired can't publish, and a new edit by the owner cancels an earlier review. Grant IDs in the audit are only labels.
-- Restoring a snapshot can bring back local budgets and revoked grants, so never use these for paid or outside work.
 
 ## Harness issue tracking and shortcuts
 

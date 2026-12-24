@@ -13,7 +13,6 @@ import {
   requirementEvent,
   requirementLimits,
 } from "../packages/contracts/requirements";
-import { teamCommand } from "../packages/contracts/team";
 import { type WorkInput, workCommand, workEvent } from "../packages/contracts/work";
 import { applyChange, details } from "../packages/core";
 import { ownerRows } from "../packages/core/attention";
@@ -740,7 +739,7 @@ test("an agent can't write, accept, retire or verify, even with full access (B62
   }
 });
 
-test("neither a promoted plan nor a published team draft carries a requirement or a link (B62)", async () => {
+test("a promoted plan carries no requirement and no link (B62)", async () => {
   const c = await catalog();
   try {
     const ideaId = crypto.randomUUID();
@@ -777,15 +776,6 @@ test("neither a promoted plan nor a published team draft carries a requirement o
     expect(workspace(made).documents.size).toBe(3);
     expect(requirements(made).size).toBe(0);
     expect([...workspace(made).items.values()].some((i) => i.cites || i.ref)).toBe(false);
-    const id = crypto.randomUUID();
-    expect(teamCommand.safeParse({ type: "publish", id }).success).toBe(true);
-    for (const more of [{ cites }, { requirement: { title: "Mine" } }])
-      expect(teamCommand.safeParse({ type: "publish", id, ...more }).success).toBe(false);
-    const proposal = { title: "Trim the oscillator", evidence: "A photo of the scope" };
-    expect(teamCommand.safeParse({ type: "override", id, proposal }).success).toBe(true);
-    expect(
-      teamCommand.safeParse({ type: "override", id, proposal: { ...proposal, cites } }).success,
-    ).toBe(false);
   } finally {
     c.store.close();
   }
