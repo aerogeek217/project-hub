@@ -79,7 +79,7 @@ test("the big picture has a card for each epic, in its column, with what stands 
   await expect(cards(page, "Next")).toHaveText(["Follow a clock"]);
   await expect(cards(page, "Later")).toHaveText(["Print the case"]);
   const play = card(page, "Play a tune");
-  for (const words of ["1 of 2 done", "Requirement, 0 of 4 met", "1 waiting for you"])
+  for (const words of ["1 of 2 done", "0 of 4 criteria met", "1 waiting for you"])
     await expect(play).toContainText(words);
   await expect(play).toContainText("SY-1");
   await expect(play).not.toContainText("Synth");
@@ -189,7 +189,7 @@ test("a card goes to another column by its menu, at once and with Undo (W21, B13
   await expect(bar(page)).toContainText("Moved SY-1 to Later.");
   expect(d.item(play).lane).toBe("Later");
   // What stands on it goes along.
-  await expect(card(page, "Play a tune")).toContainText("Requirement, 0 of 4 met");
+  await expect(card(page, "Play a tune")).toContainText("0 of 4 criteria met");
   await button(bar(page), "Undo").click();
   await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
   await expect(bar(page)).toContainText("Moved SY-1 back to Now.");

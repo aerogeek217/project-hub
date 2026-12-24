@@ -676,7 +676,7 @@ function Asked({
       )}
       {record.criteria.length > 0 && (
         <div className="req-part">
-          <h4>How you can tell it's met</h4>
+          <h4>Acceptance criteria</h4>
           <ol className="req-criteria">
             {record.criteria.map(({ n, text }) => {
               const said = met(n);
@@ -1398,7 +1398,7 @@ export function RequirementForm({
         </label>
         {problemOn("statement")}
         <fieldset data-field="criteria" tabIndex={-1}>
-          <legend>How you can tell it's met</legend>
+          <legend>Acceptance criteria</legend>
           {draft.criteria.map((c) => {
             const place = criteria.indexOf(c);
             const number = base ? c.n : place + 1;

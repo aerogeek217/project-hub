@@ -51,7 +51,7 @@ const resultWords = {
 function failure(result: DiscoveryResult) {
   return result.kind === "error"
     ? messages[result.reason]
-    : "Hub didn't understand the answer. Try again.";
+    : "That didn't work, and Hub can't tell why. Try again.";
 }
 export function DiscoveryView({
   close,
