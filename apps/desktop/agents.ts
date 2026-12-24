@@ -50,7 +50,7 @@ import { fold } from "../../packages/core/discussions";
 import { askWho, guideWithoutLinks } from "../../packages/core/guide";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
-import { InvalidPlan } from "../../packages/core/planning";
+import { InvalidPlan, journalFor } from "../../packages/core/planning";
 import { isSpot, requestRef, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
@@ -145,6 +145,14 @@ export function definitionsReply(caller: Caller, store: Definitions, input: unkn
     if (agent !== undefined && e instanceof WorkError && e.why) return workFailure(e);
     throw Error("Invalid or protected definitions");
   }
+}
+/** The ideas and plans, by whoever calls. An agent reads nothing of a removed project there (B145). */
+export function planningReply(
+  caller: Caller,
+  store: { planning: () => PlanningEntry[]; isRemoved: (id: string) => boolean },
+) {
+  const entries = store.planning();
+  return caller.client ? journalFor(entries, store.isRemoved) : entries;
 }
 /** Where ideas and plans are kept, as far as `planReply` needs to know. */
 type Plans = {
@@ -323,7 +331,11 @@ export class Sessions {
   private paused = false;
   private lastPause?: AgentPause;
   constructor(
-    private db: Owner & Catalog,
+    private db: Owner &
+      Catalog & {
+        /** Whether the owner took a project out of Hub (B145). */
+        isRemoved?(id: string): boolean;
+      },
     private invoke: Invoke,
     private now = Date.now,
     private cleanup?: (id: string) => void,
@@ -340,7 +352,7 @@ export class Sessions {
   ) {}
   status(): AccessState {
     for (const { info } of this.active.values())
-      if (info.scope && this.now() >= info.scope.expires) this.close(info.id);
+      if (info.scope && (this.now() >= info.scope.expires || this.left(info))) this.close(info.id);
     return {
       grants: this.infos(),
       events: [...this.running.keys(), ...this.recent],
@@ -356,6 +368,19 @@ export class Sessions {
           }
         : {}),
     };
+  }
+  /** Access to one project that is out of Hub by now, also when another Hub took it out (B145). */
+  private left({ scope }: SessionInfo) {
+    return !!scope && !!this.db.isRemoved?.(scope.projectId);
+  }
+  /**
+   * The owner takes a project out of Hub (B145): access to it alone ends, and so does what agents
+   * have asked the owner about it. Putting it back gives nobody access again.
+   */
+  leave(projectId: string) {
+    for (const { info } of this.active.values())
+      if (info.scope?.projectId === projectId) this.close(info.id);
+    this.gate.leave(projectId, (client) => this.active.has(client));
   }
   /** An agent changed something, in that project as far as it names one. */
   private changed(project: unknown) {
@@ -579,6 +604,7 @@ export class Sessions {
       if (typeof id === "string") event.project = this.db.get(id)?.title;
     };
     try {
+      if (this.left(info)) this.close(info.id);
       authorize();
       if (!parsed.success) return fail("invalid");
       const { session, client: _client, ...request } = parsed.data;

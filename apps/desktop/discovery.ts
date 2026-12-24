@@ -28,6 +28,7 @@ import {
   within,
 } from "../../packages/core/boundaries";
 import { duplicate } from "../../packages/core/locations";
+import { hadFolder } from "../../packages/core/projectFolder";
 import { titled } from "../../packages/core/pulls";
 import { untouched } from "../../packages/core/untouched";
 import { readPreview } from "../../packages/platform/discovery";
@@ -43,6 +44,8 @@ type Task =
       exclusions?: string[];
       linked?: Set<string>;
       ignored?: Set<string>;
+      /** How many levels below it. Ten without this. */
+      depth?: number;
     }
   | { kind: "status"; location: Location }
   /** Docs from linked folders (B66): one project's index, within the reader's own time budget. */
@@ -388,6 +391,7 @@ export function discoverySession(
             [
               item.location.path,
               describe(cmd.selection),
+              hadFolder(store.holders(item.location)),
               cmd.selection.cover
                 ? "It gets the cover you chose. Its files stay where they are."
                 : "It gets no cover. Its files stay where they are.",
@@ -436,7 +440,15 @@ export function discoverySession(
             [
               ...rows
                 .slice(0, 12)
-                .map((r) => `${titled(r.title)}: ${describe(r, prefs)}\n${r.location.path}`),
+                .map((r) =>
+                  [
+                    `${titled(r.title)}: ${describe(r, prefs)}`,
+                    r.location.path,
+                    hadFolder(store.holders(r.location)),
+                  ]
+                    .filter(Boolean)
+                    .join("\n"),
+                ),
               ...(rows.length > 12 ? [`And ${rows.length - 12} more that you selected.`] : []),
               "They get no covers, and all files stay where they are.",
             ].join("\n\n"),

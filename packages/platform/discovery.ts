@@ -38,6 +38,8 @@ export async function scan(
   exclusions: string[] = [],
   linked = new Set<string>(),
   ignored = new Set<string>(),
+  /** How many levels below it. */
+  depth = 10,
 ): Promise<Report> {
   const base = await inspectLocation(root, "folder");
   const directories: NonNullable<Report["directories"]> = [];
@@ -104,7 +106,7 @@ export async function scan(
               result.skipped++;
               continue;
             }
-            if (folders.length < 10 && queue.length < 3000)
+            if (folders.length < depth && queue.length < 3000)
               queue.push([child, [...folders, name], folder.id]);
             else result.limited = true;
           } else if (!known && entry.isFile()) {

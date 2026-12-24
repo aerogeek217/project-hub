@@ -7,6 +7,7 @@ import type { MoveResult, Project } from "../../packages/contracts";
 import { moveCommand, notice, type Place, places } from "../../packages/contracts/moves";
 import { duplicate } from "../../packages/core/locations";
 import { isVolumeRoot, overlaps, systemRoots, within } from "../../packages/core/paths";
+import { titled } from "../../packages/core/pulls";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
 import { availableSpace, MoveFailure, moveFolder, unused } from "../../packages/platform/moves";
 import type { openCatalog } from "../../packages/sqlite";
@@ -156,6 +157,14 @@ export function moveSession(store: Awaited<ReturnType<typeof openCatalog>>, prof
               ? "Hub renames the folder and changes the project's link to it."
               : "Hub copies the folder to the other disk, checks that every file is the same, changes the project's link and then deletes the original files. Permissions and other things that a disk keeps about files may be different after that.",
             "",
+            // Only the owner reads this question, also when an agent asked for the move (B145).
+            ...store
+              .removed()
+              .filter(({ locations }) => locations.some((r) => overlap(r.path, source.path)))
+              .flatMap(({ title }) => [
+                `${titled(title)}, which you removed from Hub, has a folder there too. If you put it back, show Hub where that folder is by then.`,
+                "",
+              ]),
             "Close your editors and stop any sync first, and make a backup of your own. The project's other links and its status stay as they are.",
           ].join("\n"),
         ))
