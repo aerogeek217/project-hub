@@ -154,13 +154,12 @@ export async function discuss(request: DiscussionRequest): Promise<DiscussionRes
     if (!demo) {
       const result = discussionResult.parse(await window.portfolio?.discuss?.(request));
       // What waits on the owner may have changed with it (PH-15).
-      if (result.ok && request.type !== "read") window.dispatchEvent(new Event(discussed));
-      return result;
+      return said(request, result);
     }
     const projects = await load();
     const get = (id: string) => projects.find((p) => p.id === id);
     const rows = () => readDemo().discussions;
-    return discussionDesk({
+    const result = discussionDesk({
       get,
       discussions: (id, only) =>
         rows().flatMap((d) =>
@@ -200,12 +199,27 @@ export async function discuss(request: DiscussionRequest): Promise<DiscussionRes
         return project ? { project } : {};
       },
     })(request);
+    return said(request, result);
   } catch {
     return { ok: false, reason: "storage" };
   }
 }
-/** Said by this window when the owner wrote in a discussion, opened one, or follows or mutes it. */
+/** Said by this window when the owner wrote in a discussion, read one, or mutes it. */
 export const discussed = "portfolio:discussed";
+/** What it left: the discussions of the project it was written from, which has that one or shares it. */
+export type Discussed = {
+  projectId: string;
+  discussion: string | null;
+  result: Extract<DiscussionResult, { ok: true }>;
+};
+function said(request: DiscussionRequest, result: DiscussionResult) {
+  if (result.ok && request.type !== "read") {
+    const { projectId, discussion } = request.type === "write" ? request.command : request;
+    const detail: Discussed = { projectId, discussion, result };
+    window.dispatchEvent(new CustomEvent(discussed, { detail }));
+  }
+  return result;
+}
 /** What waits on the owner in discussions, across projects (PH-15). The demo has no agents to ask. */
 export async function loadDiscussionsWaiting(): Promise<DiscussionsWaiting> {
   const read = demo ? undefined : window.portfolio?.discussionsWaiting;

@@ -24,8 +24,7 @@ import { awayWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 
 /** A project's sub-pages, under its one-page overview (B58). */
-export type ProjectView =
-  "work" | "docs" | "discussions" | "history" | "details" | "plan" | "tools" | "release";
+export type ProjectView = "work" | "docs" | "history" | "details" | "plan" | "tools" | "release";
 
 /** Pages in the main pane (ADR 0031). Settings and confirmations stay dialogs. */
 export type Page =
@@ -55,9 +54,6 @@ export type Page =
       doc?: string;
       /** On Docs: one of Hub's own notes to select (B66). */
       note?: string;
-      /** On Discussions: the open one, and a message in it to show first (PH-12). */
-      discussion?: string;
-      message?: string;
       /** On Details: Git and GitHub open, or its private repositories and keys (B67). */
       github?: "open" | "key";
     }
@@ -81,8 +77,19 @@ export type Page =
       /** Hub opened on it by itself. */
       start?: true;
     }
-  /** Every discussion, across projects (W21). */
-  | { kind: "messages" };
+  /** What agents and the owner write to each other, across projects (W21, B135). */
+  | {
+      kind: "messages";
+      /** The topic to open, and a message in it to show first (PH-12). */
+      id?: string;
+      message?: string;
+      /** What the list shows: the topics of one agent, of one kind, or with these words. */
+      agent?: string;
+      show?: "new" | "waits" | "open" | "closed";
+      words?: string;
+      /** Set anew to open a message that was opened before. */
+      again?: number;
+    };
 /** The pages the menu has an entry for (W21). */
 export type MenuPage = "inbox" | "agents" | "issues" | "portfolio" | "messages";
 /** The menu entry a page stands under. */

@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { agents } from "./fixtures/agents";
 import { openHub } from "./fixtures/hub-page";
+import { openTopic, said, topicRow } from "./fixtures/messages";
 import {
   both,
   command,
@@ -404,23 +405,20 @@ test("a key in text opens its issue, and nothing else in the text does anything 
   await expect(second).toBeFocused();
   await page.keyboard.press("Escape");
 
-  // The same in Messages, where the row itself still opens the discussion.
-  await goTo(page, "Messages");
-  const row = view(page).getByRole("list", { name: "Messages" }).getByRole("listitem");
-  await expect(row).toContainText("RA-1 and ra-2, but not RA-99");
-  await row.getByRole("button", { name: "ra-2", exact: true }).click();
+  // The same in a topic. In its row they are text, since the row itself is the button.
+  await openTopic(page, /Which case\?/);
+  await expect(topicRow(page, /Which case\?/)).toContainText("RA-1 and ra-2, but not RA-99");
+  await expect(topicRow(page, /Which case\?/).locator("button")).toHaveCount(0);
+  const message = said(page, 1);
+  await expect(message).toContainText(plain ?? "");
+  await expect(message.locator("a, img, iframe, script")).toHaveCount(0);
+  await message.getByRole("button", { name: "ra-2", exact: true }).click();
   await expect(heading(page)).toHaveText("Case");
   await expect(view(page)).toHaveAccessibleName("Messages");
   await page.keyboard.press("Escape");
-  await expect(row.getByRole("button", { name: "ra-2", exact: true })).toBeFocused();
-  await row.getByRole("button", { name: "Which case?" }).click();
-  // And in the discussion.
-  const message = view(page).getByRole("article").first();
-  await expect(message).toContainText(plain ?? "");
-  await expect(message.locator("a, img, iframe, script")).toHaveCount(0);
+  await expect(message.getByRole("button", { name: "ra-2", exact: true })).toBeFocused();
   await message.getByRole("button", { name: "RA-1", exact: true }).first().click();
   await expect(heading(page)).toHaveText("Filter sweep");
-  await expect(view(page)).toHaveAccessibleName("Radio");
 
   // It opened no address, asked nothing and wrote nothing.
   expect(asked.filter((url) => !url.startsWith("http://127.0.0.1"))).toEqual([]);

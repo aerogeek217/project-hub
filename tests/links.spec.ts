@@ -2,16 +2,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import { openHub } from "./fixtures/hub-page";
-import {
-  goTo,
-  issue,
-  newTask,
-  openProject,
-  projectLink,
-  ready,
-  settingsButton,
-  view,
-} from "./fixtures/nav";
+import { goTo, issue, newTask, ready, settingsButton, view } from "./fixtures/nav";
 
 /* Links from a chat (B128, W24): what the page does with a key, the switch, and what Chromium sends. */
 
@@ -127,10 +118,9 @@ test("a link waits for a dialog, says so there, and opens when it closes (W24)",
 test("a link never takes what the owner is writing (W24)", async ({ page }) => {
   await openHub(page, { before: issues });
   await ready(page);
-  await openProject(page, "Radio");
-  await projectLink(page, "Discussions");
-  await view(page).getByRole("button", { name: "New discussion" }).click();
-  const subject = view(page).getByRole("textbox", { name: "Subject" });
+  await goTo(page, "Messages");
+  await view(page).getByRole("button", { name: "New topic" }).click();
+  const subject = view(page).getByRole("textbox", { name: "Title" });
   await subject.fill("Which capacitor?");
   // It opens beside what is typed on the page.
   await link(page, "RA-2");

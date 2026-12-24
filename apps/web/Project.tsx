@@ -1,6 +1,5 @@
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { AccessState } from "../../packages/contracts/clients";
 import type { PlanningEntry } from "../../packages/contracts/planning";
 import { display, historical } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
@@ -43,7 +42,6 @@ import { useAnswerDesk } from "./Answers";
 import { Artwork } from "./Artwork";
 import { demo } from "./catalog";
 import { CoverDesigner, Repository } from "./Discovery";
-import { DiscussionsPage } from "./Discussions";
 import { DocsPage, docsBridge } from "./Docs";
 import { Draft } from "./Draft";
 import { type Act, type Adding, AreaPanel, NextUp, PlanView, QuickAdd, useAct } from "./Focus";
@@ -118,7 +116,7 @@ export function ProjectPage({
   openTriage,
   openNeeds,
   openItem,
-  projects,
+  openMessages,
   sync,
   agentWork,
   showAgentWork,
@@ -130,7 +128,6 @@ export function ProjectPage({
   edit,
   report,
   update,
-  access,
 }: {
   project: Project;
   page: ProjectPageState;
@@ -154,8 +151,8 @@ export function ProjectPage({
   openNeeds: () => void;
   /** Opens work in the panel beside the page (B127). */
   openItem: (item: string) => void;
-  /** All of them, for a discussion shared between two (PH-14). */
-  projects: readonly Project[];
+  /** Messages, with only this project chosen (B135). */
+  openMessages: () => void;
   /** When Hub last answered this window, in the app (PH-5). */
   sync?: Sync | undefined;
   /** Show agent work: off by default, kept for the session. */
@@ -172,8 +169,6 @@ export function ProjectPage({
   /** Opens the form to report a bug here or add an idea (B64). */
   report: (kind: ReportKind) => void;
   update: (p: Project) => void;
-  /** Open grants, and a count of agents' writes, for what is kept outside the project (PH-13). */
-  access?: AccessState;
 }) {
   const prefs = useContext(Config);
   const view = page.view;
@@ -223,20 +218,6 @@ export function ProjectPage({
         openItem={openItem}
         create={() => nav.show({ project: project.id })}
         update={update}
-      />
-    );
-  else if (view === "discussions")
-    sub = (
-      <DiscussionsPage
-        key="discussions"
-        project={project}
-        projects={projects}
-        discussion={page.discussion}
-        message={page.message}
-        nav={nav}
-        openItem={openItem}
-        update={update}
-        access={access}
       />
     );
   else if (view === "docs")
@@ -303,7 +284,7 @@ export function ProjectPage({
         <>
           {/* Their forms are in many places, so these two hold it for as long as they are open. */}
           {(view === "details" || view === "tools") && <HoldRefresh />}
-          <ProjectLinks top current={view} counts={counts} show={show} />
+          <ProjectLinks top current={view} counts={counts} show={show} messages={openMessages} />
           <div className="project-sub">{sub}</div>
         </>
       ) : (
@@ -326,7 +307,7 @@ export function ProjectPage({
           showAgentWork={showAgentWork}
           openPicture={openPicture}
           update={update}
-          links={<ProjectLinks counts={counts} show={show} />}
+          links={<ProjectLinks counts={counts} show={show} messages={openMessages} />}
         />
       )}
     </section>
@@ -1187,11 +1168,13 @@ function ProjectLinks({
   current,
   counts,
   show,
+  messages,
 }: {
   top?: boolean;
   current?: ProjectView;
   counts: { docs: number; work: number; linked: boolean; notes: boolean };
   show: (view?: ProjectView) => void;
+  messages: () => void;
 }) {
   const link = (view: ProjectView | undefined, label: string) => (
     <li key={label}>
@@ -1218,7 +1201,12 @@ function ProjectLinks({
         {top && link(undefined, "Overview")}
         {link("docs", counts.linked ? "Docs" : `Docs (${counts.docs})`)}
         {link("work", `All work (${counts.work} open)`)}
-        {link("discussions", "Discussions")}
+        <li>
+          {/* biome-ignore lint/a11y/useSemanticElements: navigates in memory, with no URL */}
+          <button type="button" role="link" data-nav="project-link:messages" onClick={messages}>
+            Messages
+          </button>
+        </li>
         {link("history", "History")}
         {link("details", "Details and locations")}
         <li>

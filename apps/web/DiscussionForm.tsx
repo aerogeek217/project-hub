@@ -2,13 +2,24 @@ import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "
 
 /** Why a write was refused: the reason, and what to say of it. */
 export type Refused = { reason: string; why: string };
-/** What to say when a write was refused without words of its own (PH-12). */
+/** What the owner is told when a write in a topic was refused (PH-12). Agents have words of their own. */
 export const refusals: Partial<Record<string, string>> & { storage: string } = {
   conflict:
-    "The project changed, or this was already saved with other text. It has been read again: check it before you send.",
-  storage: "Could not confirm this was saved. Send it again as it is: it is saved only once.",
-  invalid: "Check the text and try again.",
+    "Something changed in the meantime, or an earlier version of this was saved already. Have a look, then send it again if you still need to.",
+  changed:
+    "Somebody wrote in this topic while you were writing, so this wasn't saved. Read what's new, then send it again.",
+  resolved:
+    "This topic was closed while you were writing, so this wasn't saved. Read the answer it has now, then send yours again.",
+  audience:
+    "This topic was shared while you were writing, so your message wasn't sent. See below who can read it now, then send it again.",
+  full: "There's no more room in this topic. Start a new one to go on.",
+  storage:
+    "Hub can't tell whether this was saved. Send it again to be sure: it won't be there twice.",
+  invalid: "Hub couldn't save this. Check the text and try again.",
 };
+/** Why this write was refused. Only text that hides something is named in the refusal itself. */
+export const refusalWords = (reason: string, why?: string) =>
+  (reason === "invalid" ? why : undefined) ?? refusals[reason] ?? refusals.storage;
 export const text = (data: FormData, name: string) => String(data.get(name) ?? "");
 
 /**

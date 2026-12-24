@@ -51,10 +51,10 @@ import {
 import { useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
 import { forget, useKept, useKeptForm } from "./DiscussionForm";
-import { ItemDiscussions } from "./Discussions";
 import { Fold } from "./Fold";
 import { SessionDetails, useSessionViews } from "./Harness";
 import { IdeaView } from "./IdeaView";
+import { ItemTopics } from "./ItemTopics";
 import { Markdown } from "./Markdown";
 import { BugPictures } from "./Pictures";
 import { StartLine } from "./Plans";
@@ -127,14 +127,14 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 export function IssueView({
   entry,
   asks,
-  openDiscussion,
+  openTopic,
   ...props
 }: Props & {
   /** Its row in triage, while it waits there. */
   entry: EntryRow | undefined;
   /** Goes to what it asks the owner in the Inbox. Undefined when it asks nothing. */
   asks: (() => void) | undefined;
-  openDiscussion: (id: string) => void;
+  openTopic: (id: string) => void;
 }) {
   const { project, item, now, send, select } = props;
   const { id } = item;
@@ -232,7 +232,7 @@ export function IssueView({
           </Fold>
         )}
         <Pulls project={project} items={[id]} now={now} fold />
-        <ItemDiscussions project={project} item={id} open={openDiscussion} />
+        <ItemTopics project={project} item={id} open={openTopic} />
         {(item.stage !== "Done" || claimed(item, now)) && (
           <Fold name="Claim and hold" at={claim}>
             <ClaimAndHold {...props} />

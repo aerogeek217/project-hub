@@ -1,4 +1,5 @@
 import type { Project } from "../../packages/contracts";
+import type { Told } from "../../packages/contracts/crew";
 import type { WorkInput } from "../../packages/contracts/work";
 import { Conflict } from "../../packages/core";
 import { dispatch } from "../../packages/core/clients";
@@ -70,7 +71,14 @@ export async function hub() {
       return requestId;
     },
     waiting: () => waitingForOwner(store, store.discussedProjects()),
-    grants: ["Systems"],
+    /** Who is connected, and to which project if not to all. */
+    grants: [{ name: "Systems" }] as { name: string; projectId?: string }[],
+    /** What agents said of themselves (B130). */
+    told: [] as Told[],
+    /** While true, nothing of the discussions can be read or written. */
+    down: false,
+    /** The next write is kept, and then the window doesn't hear of it. */
+    lose: false,
     changes: () => changes,
     agent,
     /** An idea an agent brings. Nobody has sorted it while no agent with full access is there. */

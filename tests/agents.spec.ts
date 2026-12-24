@@ -295,9 +295,10 @@ test("Answer now opens the question in the Inbox, and Back leads to the agent ag
     "You answered: “Band-pass”",
   );
   await expect(pane(page).getByRole("button", { name: "Answer now" })).toHaveCount(0);
-  // Messages are one press away.
+  // Messages are one press away, with the topics of this agent.
   await pane(page).getByRole("button", { name: "Messages" }).click();
   await expect(entry(page, "Messages")).toHaveAttribute("aria-current", "page");
+  await expect(view(page).getByRole("combobox", { name: "Agent" })).toHaveValue("Builder");
 });
 
 test("the page stays as it is while the owner is in it, and is current again once they leave (W21)", async ({

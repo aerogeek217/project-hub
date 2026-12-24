@@ -1,6 +1,6 @@
 # 0059 · Discussions in the feed
 
-Accepted for B84 (PH-15). Agents find what waits for them in `feed` and `queue`. The owner finds it on Now and on the project's Discussions page. Relates to W03, W07, W12 and A04.
+Accepted for B84 (PH-15). Agents find what waits for them in `feed` and `queue`. The owner finds it in the Inbox and in Messages. Relates to W03, W07, W12 and A04.
 
 **Problem.** An agent that asked something, or that was asked, learns of it only by reading discussions (ADR 0058). An agent whose queue is empty stops, although a question to it waits. The owner has to open each project to see what was put to them.
 
@@ -18,7 +18,7 @@ Accepted for B84 (PH-15). Agents find what waits for them in `feed` and `queue`.
 - **Hub records what it gave out.** When a message goes out to an agent, or the owner opens it, Hub keeps who and when, once. `delivery` on a message then says, for each one it is for: `acknowledged`, `delivered`, `queued` while it waits in Hub, or `unavailable` when no open grant has that name. A person outside Hub is left out, because Hub does not know.
 - **`delivered` means that Hub handed it over, and no more.** It does not say that anyone is working or has read it. So it ends nothing by itself: a reply that got lost on the way is given again. Hub starts no agent, as in ADR 0053.
 - **`queue` lists what waits on the caller by name** under `asked`, across the projects it can read. An agent that starts with `queue`, as the guide says, sees it with an empty queue too.
-- **The owner's own.** Questions and decisions put to the owner, mentions of `@Owner` and answers to the owner's questions are on Now under **Discussion**, count in the header, and are marked on the Discussions page. They are not mixed with what waits on agents. A question to the owner stays until the owner answers it or it is settled, also when it was marked as seen. An answer by someone else is one to read, and does not take it away.
+- **The owner's own.** Questions and decisions put to the owner, mentions of `@Owner` and answers to the owner's questions are in the Inbox under **Message**, count in the menu, and are marked in Messages. They are not mixed with what waits on agents. A question to the owner stays until the owner answers it or it is settled, also when it was marked as seen. An answer by someone else is one to read, and does not take it away.
 
 **What does not change.** No row is a right. Reading and acknowledging change no item, claim, stage or request. The feed still needs a grant that can write, and a grant that was revoked reads nothing.
 

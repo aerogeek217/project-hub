@@ -18,11 +18,23 @@ export async function openHub(
   before?.(hub);
   const calls = {
     hubList: () => hub.list(),
-    hubDiscuss: (input: unknown) => hub.discuss(input),
+    hubDiscuss: (input: unknown) => {
+      if (hub.down) throw Error("Down");
+      const result = hub.discuss(input);
+      if (hub.lose && (input as { type: string }).type === "write") {
+        hub.lose = false;
+        throw Error("Lost");
+      }
+      return result;
+    },
     hubWaiting: () => hub.waiting(),
     hubWork: (input: unknown) => hub.work(input),
     hubAccess: () => ({
-      grants: hub.grants.map((name) => ({ id: name, name, started: 0, heard: [] })),
+      grants: hub.grants.map(({ name, projectId }) => ({
+        ...{ id: name, name, started: 0, heard: [] },
+        ...(projectId ? { scope: { projectId, write: true, expires: Date.now() + 600_000 } } : {}),
+      })),
+      crew: hub.told,
       events: [],
       changes: hub.changes(),
     }),

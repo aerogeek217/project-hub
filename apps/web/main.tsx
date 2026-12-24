@@ -17,7 +17,7 @@ import { useDiscussionsWaiting, useInbox, useNowData, useOwnerRows } from "./inb
 import { useKeys } from "./KeyText";
 import { LooseIdea } from "./LooseIdea";
 import { Menu, type MenuNote, type MoreItem } from "./Menu";
-import { Messages, useMessages } from "./Messages";
+import { Messages } from "./Messages";
 import { MoveDialog } from "./Moves";
 import { PictureHost } from "./Pictures";
 import { Portfolio, usePortfolio } from "./Portfolio";
@@ -44,6 +44,7 @@ import { useRank } from "./Table";
 import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
 import { useCrew } from "./useCrew";
 import { useNow } from "./useNow";
+import { useTopics } from "./useTopics";
 import { Checked, Connected } from "./Waiting";
 import { Watch } from "./Watches";
 import { Workflows } from "./Workflows";
@@ -64,7 +65,6 @@ import "./project.css";
 import "./pictures.css";
 import "./pulls.css";
 import "./docs.css";
-import "./discussions.css";
 import "./requirements.css";
 import "./levels.css";
 import "./release.css";
@@ -85,7 +85,6 @@ import {
 } from "../../packages/core/choice";
 import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
 import { knownKeys } from "../../packages/core/keyText";
-import { freshMessages } from "../../packages/core/messages";
 import { amount } from "../../packages/core/now";
 import {
   type ReportKind,
@@ -96,6 +95,7 @@ import {
   undoFree,
   undoReport,
 } from "../../packages/core/report";
+import { freshTopics } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
 import { nameOf, triageId, waitsForOwner } from "../../packages/core/triagePage";
 import { demo, load, loadPlanning, storePlan } from "./catalog";
@@ -293,7 +293,7 @@ function App() {
     () => (bridge ? agentsView(crew, nowData.sessions ?? [], new Set()).all : []),
     [crew, nowData.sessions, bridge],
   );
-  const messages = useMessages(projects, changes, page.kind === "messages");
+  const topics = useTopics(projects, discussions, changes, page.kind === "messages");
   const issues = useIssues();
   const portfolio = usePortfolio({
     projects,
@@ -303,7 +303,7 @@ function App() {
     clock: harness.now,
     choice,
   });
-  // What Agents and Messages show of the chosen projects, and what that leaves out.
+  // What the pages of an agent show of the chosen projects, and what that leaves out.
   const chosen = useMemo(
     () => (projects ?? []).filter((p) => !choice.size || choice.has(p.id)),
     [projects, choice],
@@ -313,15 +313,15 @@ function App() {
     choice,
     (s) => harness.links.get(s.id)?.projectId,
   );
-  const said = chosenOnly(
-    messages.rows,
-    choice,
-    (row) => row.projects.find((id) => choice.has(id)) ?? row.project.id,
-  );
   /** A project's page. An issue opens in the panel instead, beside whatever page is open (B127). */
   function open(p: Project, view?: ProjectView, item?: string) {
     if (item) nav.show({ project: p.id, item });
     else nav.go({ kind: "project", id: p.id, view });
+  }
+  /** A topic in Messages, whatever is chosen there, at one message of it when that is named. */
+  function openTopic(project: string, id: string, message?: string) {
+    include(project);
+    nav.go({ kind: "messages", id, ...(message ? { message } : {}) });
   }
   const openProject = useCallback((p: Project) => open(p), [nav.go]);
   const openItem = useCallback((p: Project, item: string) => open(p, "work", item), [nav.go]);
@@ -545,7 +545,7 @@ function App() {
       : []),
   ];
   const waits = amount(nowData.needs);
-  const fresh = freshMessages(messages.rows);
+  const fresh = freshTopics(topics.rows);
   const agentsNote: MenuNote | undefined = !bridge
     ? undefined
     : activity.error
@@ -687,7 +687,10 @@ function App() {
                   include(current.id);
                   nav.go({ kind: "inbox" });
                 }}
-                projects={projects}
+                openMessages={() => {
+                  choose(new Set([current.id]));
+                  nav.go({ kind: "messages" });
+                }}
                 sync={
                   // Asked every four seconds, so half a minute without an answer is not chance.
                   bridge
@@ -711,7 +714,6 @@ function App() {
                 update={put}
                 edit={() => setEditing("current")}
                 report={startReport}
-                access={activity.state}
               />
             </Changes.Provider>
           ) : (
@@ -765,9 +767,7 @@ function App() {
             update={put}
             open={(p, item) => open(p, item ? "work" : undefined, item)}
             openRequirement={openRequirement}
-            openDiscussion={(id, discussion, message) =>
-              nav.go({ kind: "project", id, view: "discussions", discussion, message })
-            }
+            openDiscussion={openTopic}
             openSessions={() => openAgentView("sessions")}
             openAgents={() => openMenu("agents")}
             newProject={() => setEditing("new")}
@@ -777,21 +777,23 @@ function App() {
             again={page.again}
           />
         ) : page.kind === "messages" ? (
-          <>
-            {leftOut(said.left)}
-            <Messages
-              rows={said.rows}
-              waiting={new Set(discussions.map((d) => d.discussion))}
-              loading={messages.loading}
-              failed={messages.failed}
-              again={() => void messages.refresh()}
-              now={tick}
-              crumbs={plain("Messages")}
-              open={({ id, project }) =>
-                nav.go({ kind: "project", id: project.id, view: "discussions", discussion: id })
-              }
-            />
-          </>
+          <Messages
+            key={JSON.stringify(page)}
+            crumbs={plain("Messages")}
+            page={page}
+            projects={projects}
+            choice={choice}
+            showAll={showAll}
+            include={include}
+            topics={topics}
+            waiting={discussions}
+            crew={crew}
+            now={tick}
+            update={put}
+            openItem={openItem}
+            go={nav.go}
+            keep={nav.keep}
+          />
         ) : page.kind === "agents" && !(bridge && page.view) ? (
           <AgentsPage
             crumbs={plain("Agents")}
@@ -811,7 +813,7 @@ function App() {
             open={openItem}
             openRequest={openRequest}
             openInbox={openInbox}
-            openMessages={() => nav.go({ kind: "messages" })}
+            openMessages={(agent) => nav.go({ kind: "messages", agent })}
             openSettings={openAgentView}
             keep={(id) => nav.keep({ kind: "agents", id })}
             id={page.id}
@@ -892,6 +894,7 @@ function App() {
           needs={nowData.needs}
           openNeed={(row) => openInbox(row.id, row.projectId)}
           openProject={openProject}
+          openTopic={openTopic}
           over={page.kind === "issues" && issues.view === "picture"}
           idea={(id) =>
             entries?.some((e) => e.requestId === id && e.action.type === "idea") && (

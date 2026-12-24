@@ -90,6 +90,7 @@ type Props = {
   needs: readonly NeedRow[];
   openNeed: (row: NeedRow) => void;
   openProject: (p: Project) => void;
+  openTopic: (projectId: string, topic: string) => void;
   /** It lies over the page, which has no room to give. */
   over: boolean;
   /** An idea that belongs to no project, or undefined when the journal has no such one. */
@@ -234,6 +235,7 @@ function Content({
   needs,
   openNeed,
   openProject,
+  openTopic,
   close,
 }: Omit<Props, "projects" | "keys" | "changes" | "over" | "idea"> & {
   project: Project | undefined;
@@ -407,9 +409,7 @@ function Content({
               asks={asks}
               send={send}
               select={(id) => nav.show({ project: p.id, item: id })}
-              openDiscussion={(discussion) =>
-                nav.go({ kind: "project", id: p.id, view: "discussions", discussion })
-              }
+              openTopic={(topic) => openTopic(p.id, topic)}
             />
           </FoldsOf.Provider>
         )}

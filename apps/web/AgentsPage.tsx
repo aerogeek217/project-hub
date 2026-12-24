@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { AccessState } from "../../packages/contracts/clients";
 import type { PendingRequest } from "../../packages/contracts/inbox";
@@ -20,12 +20,12 @@ import { foldKeys, Overview } from "./AgentsOverview";
 import { useAgentWork } from "./agentWork";
 import type { AgentView } from "./ClientAccess";
 import { keptAs, useKept } from "./DiscussionForm";
+import { ListRow, usePlace, useRows } from "./ListAndPane";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { AfterLine } from "./Triage";
 import { age } from "./time";
 import { useSame } from "./useCrew";
 import { useInSight } from "./useInSight";
-import { useNarrow } from "./useNarrow";
 import { useStill } from "./useStill";
 import "./agentsPage.css";
 
@@ -57,7 +57,8 @@ export type AgentsPageProps = {
   openRequest: (p: Project, request: string) => void;
   /** The Inbox on one row, and the project that is of. */
   openInbox: (id: string, project: string | null) => void;
-  openMessages: () => void;
+  /** Messages, with the topics of this agent. */
+  openMessages: (agent: string) => void;
   /** Access, the sessions of programs and where those come from, each a page of its own. */
   openSettings: (view: AgentView) => void;
   /** The row that shows now, which Back opens again after the owner has been elsewhere. */
@@ -68,7 +69,6 @@ export type AgentsPageProps = {
 
 /** The first row, which is about all of them. */
 const overview = "overview";
-const typing = "input:not([type=checkbox],[type=radio]),textarea,select";
 const nobody: readonly never[] = [];
 const overviewShows = {
   most: (list: string) =>
@@ -78,16 +78,13 @@ const overviewShows = {
 
 export function AgentsPage(props: AgentsPageProps) {
   const { crumbs, projects, choice, showAll, access, crew, pending, sessions, now } = props;
-  const { priorities, rank, keep, id } = props;
-  const narrow = useNarrow();
+  const { priorities, rank, keep } = props;
   const [order, setOrder] = useKept<AgentOrder>("agents:order", "stuck");
-  const [here, show] = useState(id ?? overview);
-  /** In one column, whether the pane stands in the place of the list. */
-  const [up, setUp] = useState(!!id);
+  const place = usePlace(props.id, overview);
+  const { narrow, here = overview, showsPane, showsList } = place;
   const [said, say] = useState("");
   /** Whether the owner is giving out work, on the Overview. */
   const [giving, give] = useState(false);
-  const right = useRef<HTMLDivElement>(null);
   // Every app that may connect counts here, also one that Hub hasn't heard for a while.
   const grants = useSame(
     access?.state.grants.map(({ name, scope }) => ({
@@ -103,8 +100,6 @@ export function AgentsPage(props: AgentsPageProps) {
     () => projects.filter((p) => !choice.size || choice.has(p.id)),
     [projects, choice],
   );
-  const showsPane = !narrow || up;
-  const showsList = !narrow || !up;
   const paused = !!access?.state.paused;
   const latest = useMemo(
     () => agentsFrom({ view, crew, chosen, choice, order, access: grants, rank, paused, now }),
@@ -134,105 +129,14 @@ export function AgentsPage(props: AgentsPageProps) {
   if (row) last.current = row;
   const work = useAgentWork(projects, props.update, say);
 
-  useEffect(() => keep(narrow && !up ? undefined : here));
-  /** Focus goes to the title of what opens, where the list is gone or the owner asked to read it. */
-  const reading = useRef(narrow && !!id);
-  const [, setTurn] = useState(0);
-  const title = () => box.current?.querySelector<HTMLElement>(".inbox-detail h2");
-  useEffect(() => {
-    if (!reading.current || !title()) return;
-    reading.current = false;
-    title()?.focus();
-  });
-  function openRow(row: string, read = narrow) {
-    // The page of an agent that has a session by now stays the one it was opened as.
-    const next = known(row) === known(here) ? here : row;
-    if (next !== here) {
+  const { openRow, back, ...rows } = useRows({
+    ...{ place, box, known, keep, busy: work.busy },
+    line: [overview, ...groups.flatMap((group) => group.rows).map((one) => one.id)],
+    leave: () => {
       say("");
       give(false);
-    }
-    show(next);
-    setUp(true);
-    if (!read) return;
-    reading.current = true;
-    setTurn((n) => n + 1);
-  }
-  const backTo = useRef<string>(undefined);
-  function back() {
-    backTo.current = here;
-    setUp(false);
-  }
-  const line = [overview, ...groups.flatMap((group) => group.rows).map((one) => one.id)];
-  const placeOf = (one: string) => line.findIndex((id) => known(id) === known(one));
-  const rowOf = (one: string | undefined) =>
-    one === undefined
-      ? undefined
-      : box.current?.querySelector<HTMLElement>(
-          `.ip-rows [data-nav="${CSS.escape(line[placeOf(one)] ?? one)}"]`,
-        );
-  useEffect(() => {
-    if (!backTo.current || up) return;
-    const place = rowOf(backTo.current);
-    backTo.current = undefined;
-    (place ?? box.current?.querySelector<HTMLElement>("h1"))?.focus();
-  });
-  // The row that is open stays in sight, however it came to be. An agent's write moves nothing.
-  useEffect(() => {
-    const place = rowOf(here);
-    const rows = place?.closest<HTMLElement>(".ip-rows");
-    if (!place || !rows) return;
-    const [one, all] = [place.getBoundingClientRect(), rows.getBoundingClientRect()];
-    if (one.top < all.top) rows.scrollTop -= all.top - one.top + 8;
-    else if (one.bottom > all.bottom) rows.scrollTop += one.bottom - all.bottom + 8;
-  }, [here, narrow, up]);
-  /**
-   * What had the focus keeps it: a button that was off while its write was on its way, a row that is
-   * drawn anew where it is sorted to, or else what is open.
-   */
-  const focused = useRef<{ on: HTMLElement; row: string | undefined }>(undefined);
-  useEffect(() => {
-    if (!focused.current || reading.current || work.busy) return;
-    if (document.activeElement && document.activeElement !== document.body) return;
-    const { on, row } = focused.current;
-    if (on.isConnected) {
-      if (!on.matches(":disabled")) on.focus({ preventScroll: true });
-    } else (rowOf(row) ?? title())?.focus({ preventScroll: true });
-  });
-
-  function rowKeys(event: KeyboardEvent<HTMLButtonElement>, one: string) {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const by = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[event.key];
-    // Focus opens the row.
-    if (by) rowOf(line[placeOf(one) + by])?.focus();
-    else if (event.key === "Enter") openRow(one, true);
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
-  }
-  function paneKeys(event: KeyboardEvent<HTMLElement>) {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-    const { key, target } = event;
-    if (!(target instanceof HTMLElement) || !target.closest(".ip-right")) return;
-    if (key === "Escape" && narrow) back();
-    else if (target.closest(typing)) return;
-    else if (key === "j" || key === "k") {
-      const next = line[placeOf(here) + (key === "j" ? 1 : -1)];
-      if (next) openRow(next, true);
-    } else return;
-    event.preventDefault();
-  }
-
-  const rowProps = {
-    now,
-    keys: rowKeys,
-    open: (one: string) => openRow(one),
-    // On the row that shows already the focus can be Hub's, or the window's as it comes back.
-    reach: (one: string) => {
-      if (!narrow && known(one) !== known(here)) openRow(one, false);
     },
-    current: narrow ? undefined : line[placeOf(here)],
-    first: narrow || !id ? undefined : line[placeOf(here)],
-  };
+  });
   const changed = (
     <span role="status" className="agents-newer">
       {/* It has its place also while there is nothing new, so nothing moves when it comes. */}
@@ -242,7 +146,7 @@ export function AgentsPage(props: AgentsPageProps) {
         onClick={() => {
           showNewer();
           // It is gone then, and the focus stays in the page.
-          (showsPane ? title() : box.current?.querySelector<HTMLElement>("h1"))?.focus();
+          rows.rest();
         }}
       >
         Changed since. Show
@@ -269,11 +173,11 @@ export function AgentsPage(props: AgentsPageProps) {
         </div>
       </div>
       <div className="ip-rows">
-        <Row {...rowProps} id={overview}>
+        <ListRow row={rows.row(overview)}>
           <span className="ip-main">
             <b>Overview</b>
           </span>
-        </Row>
+        </ListRow>
         {groups.map((group) => (
           <div key={group.id}>
             <h2 id={`agents-${group.id}`}>
@@ -282,9 +186,9 @@ export function AgentsPage(props: AgentsPageProps) {
             <ul aria-labelledby={`agents-${group.id}`}>
               {group.rows.map((one) => (
                 <li key={one.id}>
-                  <Row {...rowProps} id={one.id} state={one.state}>
+                  <ListRow row={rows.row(one.id)} state={one.state}>
                     <Agent row={one} now={now} />
-                  </Row>
+                  </ListRow>
                 </li>
               ))}
             </ul>
@@ -311,21 +215,16 @@ export function AgentsPage(props: AgentsPageProps) {
       aria-label="Agents"
       data-pane={showsPane ? "" : undefined}
       ref={box}
-      onFocus={(e) => {
-        const row = e.target.closest<HTMLElement>(".ip-rows [data-nav]");
-        focused.current = { on: e.target, row: row?.dataset.nav };
-      }}
+      {...rows.page}
       onBlur={(e) => {
-        // The window can be left with the focus where it is, and a button goes off for its write.
-        if (document.hasFocus() && !e.target.matches(":disabled")) focused.current = undefined;
+        rows.page.onBlur(e);
         within.onBlur();
       }}
       onPointerLeave={within.onPointerLeave}
-      onKeyDown={paneKeys}
     >
       {list || <h1 className="sr-only">Agents</h1>}
       {showsPane && (
-        <div className="ip-right" tabIndex={-1} ref={right}>
+        <div className="ip-right" tabIndex={-1}>
           <Pane
             key={here}
             nav={here}
@@ -346,43 +245,6 @@ export function AgentsPage(props: AgentsPageProps) {
   );
 }
 
-function Row({
-  id,
-  state,
-  current,
-  first,
-  open,
-  reach,
-  keys,
-  children,
-}: {
-  id: string;
-  state?: AgentRow["state"];
-  /** The row that is open, and the one that takes the focus as the page opens. */
-  current: string | undefined;
-  first: string | undefined;
-  open: (id: string) => void;
-  /** The same as the focus comes to it. */
-  reach: (id: string) => void;
-  keys: (event: KeyboardEvent<HTMLButtonElement>, id: string) => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      className="inbox-row ip-row"
-      data-nav={id}
-      data-state={state}
-      data-initial-focus={first === id || undefined}
-      aria-current={current === id ? "true" : undefined}
-      onClick={() => open(id)}
-      onFocus={() => reach(id)}
-      onKeyDown={(e) => keys(e, id)}
-    >
-      {children}
-    </button>
-  );
-}
 /** A model's name with more letters is cut where there is no room for it. */
 const longModel = 12;
 /**

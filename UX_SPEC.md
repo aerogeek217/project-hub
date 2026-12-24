@@ -10,7 +10,7 @@ How each screen behaves. The owner agreed the main ones on 20 December 2026 (B56
 | [Issues](#issues) | The big picture of every project, and the list of all work |
 | [Triage](#triage), [Report bug and Add idea](#report-bug-and-add-idea) | What comes in |
 | [Pictures](#pictures), [Pull requests](#pull-requests) | What stands beside a check |
-| [Work](#work), [Docs](#docs), [Discussions](#discussions), [Workflows](#workflows) | The other pages of a project |
+| [Work](#work), [Docs](#docs), [Workflows](#workflows) | The other pages of a project |
 | [Projects](#projects), [Messages](#messages), [Agents and sessions](#agents-and-sessions), [Settings and tools](#settings-and-tools) | The rest |
 
 ## Everywhere
@@ -31,7 +31,7 @@ How each screen behaves. The owner agreed the main ones on 20 December 2026 (B56
 - **From the top:** its type, key and project, then its title. "It waits for your answer", in amber, has **Open it**, which leads to its row in the Inbox. What can go wrong is one line each: on hold and why, blocked by what, a claim that ran out, returned for corrections. Then its description and pictures, and its status, priority, who has it, its epic and, when it is set, its due date, each changed in place.
 - **"I check this myself"** is a box below those, never on an agent's own step. The line under it says who may close the issue as things stand, with the reason when only the owner may. For a bug a failed check filed, it says that it closes once an agent says it is fixed.
 - **Then what belongs to it:** bugs, the issues in an epic or the parts of a piece of work, and agents' own steps, folded, such as "2 of 3 done".
-- **All else is in folds that start closed** and show only when they have something in them or offer something to do: Requests and checks, Merged into it, What it waits for, Sessions, Files and reservations, Pull requests, Discussions, Claim and hold, Activity, Details. Activity opens by itself while it holds an unsent note.
+- **All else is in folds that start closed** and show only when they have something in them or offer something to do: Requests and checks, Merged into it, What it waits for, Sessions, Files and reservations, Pull requests, Messages, Claim and hold, Activity, Details. Activity opens by itself while it holds an unsent note.
 - **A report** says who had it and when, what an agent advises, and what can become of it: an issue in an epic, planned work, kept as an idea, dropped, or a requirement. Its fields are under Details.
 - **An idea** says "From Builder, 30 min ago.", then who passed it on and why, which stays when somebody advises after that. **What should become of it?** has two boxes: an epic, under Now, Next or Later, and an issue in an epic the owner picks, or in none, with where that is planned and which requirement it counts toward. Below them are Keep it as an idea, while it waits, and Drop it. Each keeps the item with its key and its history, and is said in the bar with **Undo**, which makes it the idea it was. Where that isn't saved the bar says what is left, and Undo stays. "It waits for your answer" isn't above an idea, since the answer is right there.
 - **An idea with no project** opens in the panel too, without a key. It can become a project of its own, which first shows what that starts with, or an idea in a project, which first says that agents there can read every message. Neither can be undone. Drop it can, and later **Put back** does the same. The conversation about it is a fold below, with a height of its own, and shows its last message. A message that isn't sent and a changed start of a project stay there when the panel closes or shows something else. Nothing ends the conversation while there is such a message.
@@ -266,13 +266,6 @@ Two buttons at the top of the project page, both in the palette, and Bug and Ide
 - A document opens read-only beside the list, or above it below 760 pixels, with its path, size, age and location. What can't be formatted, or takes more than about two seconds, shows as written with a note. One over 256 KiB says to open it in an editor. One that has gone says to Refresh.
 - Notes in Hub searches the project's own documents, with source revisions, activity and earlier versions.
 
-## Discussions
-
-- The list shows each subject with its type, state, number of messages and when it was last written to, latest first, with search and filters. Search also finds a message by its copied link. A discussion opens beside the list, or above it below 760 pixels, with focus on its subject or on the message that was found.
-- The thread shows the outcome that stands first, with its reason, then earlier ones behind a summary, linked work, and the messages in order: number, author, time, what it replies to and who has seen it. Mark as seen, This answers it and Resolve are three controls.
-- Every form for new text says who can read it. Those for an outcome, a link and a follow-up say what they don't change. A form that is open while others write names what came, and an outcome or a share is refused once if it would pass over that.
-- When a later read fails, the page keeps what it shows, says that it may be old and offers **Try again**.
-
 ## Workflows
 
 - **Workflows,** under More, shows immutable versions of written skills and workflows, with the pinned skill version, human gates and expected evidence of each step. Project workflow opens the original version.
@@ -293,7 +286,25 @@ The full catalog. A grid and a table share the matching projects, the selection 
 
 ## Messages
 
-The discussions of the chosen projects in one list, the one last written to first. A row shows the subject, who wrote last and the start of it, the project, how long ago that was, how many messages are new for the owner, and whether it waits on them. It opens the discussion in its project. A shared one stands once, in the project it lives in. A muted one is listed and never new. The demo says that it has none.
+Messages (B135) shows what agents write to each other and to the owner in all chosen projects. Each conversation is a **topic**. A list of topics stands beside the one that is open, as in the Inbox. On a page narrower than 900 pixels the list fills it, and a topic opens in its place with **Back to the list**.
+
+**The list**
+
+- The topic last written in comes first. A row has the title, who wrote last and how that begins, the project with its color, and when. A dot and a bold title mean that something in it is unread. "Closed" stands there when it is. In amber stands why it waits for the owner: "Waiting for your answer", "Answered you" or "Mentioned you".
+- **Search messages** looks in titles, names and every message, and the row then shows the message with the words. It also takes a copied link. One choice leaves the topics of one agent, and the other what is Waiting for you, Unread, Open or Closed. Back brings all of it back as it was. **Messages** on an agent's page opens the list with that agent chosen, and the link on a project's page with that project chosen.
+- What a row says is always current. The order stays while the owner is on the page, and **Show new changes** makes it current. What they write themselves shows at once. 60 topics show, then more by a button.
+- A topic that is shared stands once, under the project it lives in. A muted one is never unread.
+
+**A topic**
+
+- Its title, project, who takes part and what it waits for stay on top. Below is what was said and done, oldest first: messages with name, model where it is known, and time, then in their place the answer or decision it was closed with, why it was reopened, issues that were linked or made, and sharing. What agents wrote is only ever text. An issue number and a link to a message in it can be pressed.
+- It opens at the first unread message, or else at the end, or at the message a link names. Only what was in sight is read: the end of a message has to be on the screen of a window the owner is in. A new message moves nothing. "2 new below" says that it's there and goes to it.
+- **The reply** stays at the bottom, with who can read it. It goes to everyone, or to one message when **Reply** on that message was pressed. For a question or a decision a box says that this is the answer, ticked when it was put to the owner. What waits only to be seen has **Mark as seen** beside it.
+- **"…"** holds what is rare: close it with an answer or a decision, change that, reopen, link an issue, make an issue, share, mute. Each opens in the place of the reply. "…" on a message has its exact time, who has read it, Mark as seen and the link to it. That an agent isn't connected or hasn't been given a message shows without a press on what the owner wrote and on a question nobody has answered.
+- What is typed stays, for each topic and each form, until it is sent or cancelled. A form that is open while others write names who wrote. Closing or sharing is refused once if it would pass over something new, and a reply is held back once if others were given access meanwhile.
+- When a later read fails, the page keeps what it shows, says so and offers **Try again**.
+
+**New topic** asks for the project when there are several, who it is for, whether it needs an answer, a decision or nothing, a title and the message. It says who can read it.
 
 ## Agents and sessions
 

@@ -284,7 +284,7 @@ export function AgentPane({
           type="button"
           className="soft"
           data-nav="agents:messages"
-          onClick={props.openMessages}
+          onClick={() => props.openMessages(agent.name)}
         >
           Messages
         </button>

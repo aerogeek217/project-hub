@@ -134,5 +134,5 @@ A finished row is one line: its ID, pull request, requirements and ADR. When you
 | B132 · built | The big picture, after B127 and B129 | W21, W23, H40. Epics in Now, Next and Later with their criteria and issues, ideas below. Decide there what becomes of an idea. It replaces the window with ideas and those on the project page. |
 | B133 · proposed | List, board and backlog, after B127 | W21, H33. Filters, drag and order over one or several projects, with agents' own issues behind a switch. |
 | B134 · proposed | Projects, after B125 | W21, H23. Cards with the current epic and what waits. Details one click away. |
-| B135 · proposed | Messages, after B127 | W21. Discussions of all chosen projects in one place, to read and reply. |
+| B135 · built | Messages, after B127 | W21, PH-12 to PH-15. The topics of all chosen projects, with one beside the list to read and answer. Replaces the list of discussions and each project's Discussions page. |
 | B136 · proposed | Clear out, last | W21. No old page or unused file is left. The guide and its pictures match. |

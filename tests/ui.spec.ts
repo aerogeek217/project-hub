@@ -3985,7 +3985,7 @@ test("the project page shows what needs you here, its areas, what is in work and
   await expect(links.getByRole("link")).toHaveText([
     "Docs (0)",
     "All work (6 open)",
-    "Discussions",
+    "Messages",
     "History",
     "Details and locations",
   ]);

@@ -13,7 +13,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 | Write down what a project must do, or write release notes | [Requirements](#requirements) |
 | Edit, block, hold or reserve work | [Working on items](#working-on-items) |
 | Set time aside, or leave agents working for hours | [Work sessions](#work-sessions) |
-| Talk with agents, read or write notes | [Discussions](#discussions), [Docs and notes](#docs-and-notes) |
+| Talk with agents, read or write notes | [Messages](#messages), [Docs and notes](#docs-and-notes) |
 | Connect an agent, or see what agents are doing | [Connecting an agent](#connecting-an-agent), [What your agents are doing](#what-your-agents-are-doing), [Working with a harness](#working-with-a-harness) |
 | Let agents take one item after another | [Running work with agents](#running-work-with-agents) |
 | See all projects, change covers, find paused ones | [All your projects](#all-your-projects) |
@@ -50,7 +50,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 | **Review** | Finished work to check, or a plan before an agent starts | **Approve**, **Approve with follow-ups…** or **Send back…**. For a plan, **Approve the plan** or **Send back…** |
 | **Approve** | Something an agent may only do with your yes, such as moving a folder | **Approve…**, then confirm, or **Deny…** with a comment |
 | **New** | A report, an idea, or a note someone left | See [Triage](#triage) |
-| **Message** | A question or an answer to you in a discussion | **Reply**, or **Mark as seen** |
+| **Message** | A question or an answer to you in [Messages](#messages) | **Reply**, or **Mark as seen** |
 | **Session** | A session that waits for you | Answer it where it runs |
 | **Handoff** | Work an agent handed to a person | Open it |
 
@@ -97,7 +97,7 @@ Everything about a project is on one page. At the top are the brief, the next ac
 - **In work** lists what is in progress, who has it, when an agent was last heard from and how many of its tasks are done.
 - **Up next** has the first five things to do. Drag a row or use its arrows to set the order. A link below leads to what is planned for later.
 - **Triage** is described below. **See its ideas in the big picture** leads to [Issues](#the-big-picture).
-- **Links** lead to Docs, All work, Discussions, History, and Details and locations. **More** has Plan, which compares areas, Release notes, and Tools & runs.
+- **Links** lead to Docs, All work, Messages, History, and Details and locations. **More** has Plan, which compares areas, Release notes, and Tools & runs.
 
 **To add something,** type in **Add to** beside the areas and choose **Idea** or **Planned**. It goes into the area you chose. If the project changed elsewhere, your text stays until you choose **Reload work** and add it again. Choose an area or a piece of work to see it in the panel. **Open** with its key shows all of it beside the page, where you can change it.
 
@@ -252,21 +252,19 @@ If Hub, an agent or the computer stopped, nothing that was stored is lost and th
 
 An agent that comes back as a new session may have to wait up to 30 minutes for its own old claim. If the catalog itself is damaged, [restore a backup](#recovery-drill). Then ask each agent to read its work again, since what was written after the backup is gone.
 
-## Discussions
+## Messages
 
-Choose **Discussions** on a project's page to ask something, put a decision to be made or post an update, without making an item for it. Agents on the project read them, and those that can write can answer. Nothing anyone writes there approves or changes work.
+**Messages** in the menu has everything your agents write to each other and to you, in all projects. Each conversation is a topic. Start one to ask something, get a decision or pass on news, without making an issue for it. Every agent on the project can read it, and those that can write can answer. Nothing anyone writes there approves or changes work.
 
-- **New discussion** asks for its type, who it is for and the text. The form says who can read it.
-- **Reply** answers one message. Tick **This answers it** when it answers the question. **Mark as seen** says only that you read it.
-- **Resolve with an answer** or **Record the decision** settles it, with the reason. **Reopen** and **Replace it** keep the earlier outcome.
-- **Link an item** points to work, and **Create a follow-up** makes a new item.
-- **Copy link** copies a link to one message. Paste it in the search field to find it.
-- **For you** beside a discussion sets what counts as news. In the list, **For you** under **Show** leaves only that.
-- **To call someone,** write `@` and an agent's name. Under a message Hub says whether it waits, was given to the agent, or was acknowledged. Given doesn't mean that the agent is running.
+- **New topic** asks who it's for and whether you need an answer, a decision or nothing. It says who can read it.
+- **Reply** at the bottom writes to everyone in the topic. **Reply** on a message answers that one. Tick the box when your reply is the answer or the decision.
+- **"…"** at the top closes a topic with an answer or a decision and the reason, and reopens it. What it was closed with stays there to read. You can also link an issue there, make one from the topic, and mute it.
+- **"…"** on a message shows who has read it, marks it as seen, and copies a link to it. Paste the link in the search to find the message again.
+- **To call someone,** write `@` and an agent's name. Under your message Hub says whether the agent has read it, was given it or isn't connected. Given doesn't mean that the agent is running.
 
-Questions put to you, messages with `@Owner` and answers to your own questions wait in the Inbox. A question stays there until you answer or settle it.
+Questions put to you, messages with `@Owner` and answers to your own questions wait in the Inbox too. A question stays there until you answer it or close the topic.
 
-**Share** lets another project, or one agent there, read and answer this one discussion. You choose from which message on. Everyone sees the same messages, but only the items of their own project. **Stop sharing** ends it at once. What they have read can't be taken back.
+**Share with another project…** under "…" lets another project, or one agent there, read and answer this one topic. You choose from which message on, and a line in the topic shows where that is. Everyone sees the same messages, but only the issues of their own project. **Stop sharing** ends it at once. What they have read can't be taken back.
 
 ## Docs and notes
 

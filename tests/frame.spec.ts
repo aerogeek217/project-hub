@@ -329,52 +329,6 @@ test("a narrow window has the menu as one row, and every page fits at 360 pixels
   });
 });
 
-test("Messages lists discussions of all projects, newest first, and opens them (W21)", async ({
-  page,
-}) => {
-  const says = {
-    type: "start",
-    kind: "question",
-    body: "CAN or ARINC?",
-    to: null,
-    audience: "project",
-  };
-  let other = "";
-  const hub = await openHub(page, {
-    before: (hub) => {
-      other = hub.add("Cockpit", "CO");
-      hub.agent("App", "discuss", { action: { ...says, subject: "Which bus?" } });
-    },
-  });
-  await ready(page);
-  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 1 new");
-  await goTo(page, "Messages");
-  const rows = view(page).getByRole("list", { name: "Messages" }).getByRole("listitem");
-  await expect(rows).toHaveText([/Which bus\?.*App.*CAN or ARINC\?.*Radio.*1 new/s]);
-  // What comes while the page is open shows at once, on top.
-  await page.waitForTimeout(20);
-  hub.agent(
-    "Nav",
-    "discuss",
-    { action: { ...says, subject: "Which map?", to: { kind: "Owner" } } },
-    other,
-  );
-  await expect(rows).toHaveText([/Which map\?.*Cockpit.*Waits on you.*1 new/s, /Which bus\?/], {
-    timeout: 15_000,
-  });
-  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 2 new");
-  await choose(page, "Radio");
-  await expect(rows).toHaveText([/Which bus\?/]);
-  await expect(leftOut(page)).toContainText("1 more in another project");
-  await rows.first().getByRole("button").first().click();
-  await expect(view(page).getByRole("region", { name: "Which bus?", exact: true })).toBeVisible();
-  await expect(entry(page, "Projects")).toHaveAttribute("aria-current", "true");
-  await view(page).getByRole("button", { name: "Back" }).click();
-  await expect(rows).not.toContainText(["1 new"]);
-  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 1 new");
-  hub.close();
-});
-
 test("what an agent writes shows on Issues while it is open, and typed text there survives it (W21)", async ({
   page,
 }) => {
