@@ -218,13 +218,10 @@ function noticesIn(
 const meAs = (r: Reader): NonNullable<Discussion["to"]> =>
   r.kind === "Owner" ? { kind: r.kind } : { kind: r.kind, name: r.name };
 const dealtBy = (k: Dealt) => readerKey({ kind: "Agent", name: k.agent, project: k.project });
-/**
- * What waits on the reader, then news, then what waits on others. Oldest first in each, and at the
- * same moment in the order of the discussion, which sorting keeps.
- */
+/** What waits on the reader, then news, then what waits on others. Oldest first in each. */
 const rank = (n: Notice) => (!n.mine ? 2 : n.state === "waiting" ? 0 : 1);
 export const inOrder = (a: Notice, b: Notice) =>
-  rank(a) - rank(b) || a.at.localeCompare(b.at) || a.discussion.id.localeCompare(b.discussion.id);
+  rank(a) - rank(b) || a.at.localeCompare(b.at) || a.event.localeCompare(b.event);
 
 /**
  * What is for a reader in all of a project's discussions: first what waits on
