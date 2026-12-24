@@ -538,7 +538,7 @@ test("what an agent put in Review by hand opens its check, and what the owner pu
   await button(bar(page), "Undo").click();
   await expect(bar(page)).toContainText("Moved SY-2 back to Review.");
   await expect(cards(page, "Review")).toContainText(["Print the case"]);
-  await row(page, "Print the case").getByRole("button", { name: "Print the case" }).click();
+  await button(view(page), "Print the case").click();
   for (const to of ["To do", "Review", "Done"]) {
     await status(page).selectOption({ label: to });
     await expect(cards(page, to)).toContainText(["Print the case"]);
@@ -811,6 +811,24 @@ for (const name of ["List", "Board", "Backlog"] as const)
     const [head, box] = [await over.boundingBox(), await first.boundingBox()];
     expect(box?.y).toBeGreaterThanOrEqual((head?.y ?? 0) + (head?.height ?? 0));
   });
+
+test("on a phone the filters come out from behind the bar when they get the focus (W21, B125, B133)", async ({
+  page,
+}) => {
+  const d = await desk();
+  for (let n = 1; n < 60; n++) d.issue(`Part ${n}`);
+  await open(page, d, { width: 360, height: 740 });
+  await openIssues(page);
+  for (const one of [button(view(page), "Big picture"), words(page)]) {
+    // It stands right behind the bar.
+    await one.evaluate((el: HTMLElement) => {
+      window.scrollBy(0, el.getBoundingClientRect().top - 40);
+      el.focus();
+    });
+    const [bar, box] = [await topBar(page).boundingBox(), await one.boundingBox()];
+    expect(box?.y).toBeGreaterThanOrEqual((bar?.y ?? 0) + (bar?.height ?? 0));
+  }
+});
 
 test("a row that a move takes out of what shows stays in sight (B133)", async ({ page }) => {
   const d = await desk();

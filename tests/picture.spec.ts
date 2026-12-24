@@ -372,6 +372,36 @@ test("nothing at all moves while the owner is in the page, and it is all there o
   await expect(newer(page)).toBeHidden();
 });
 
+test("the page stays where it is when something above it gets the focus (W21, B125, B132)", async ({
+  page,
+}) => {
+  const d = await desk();
+  for (let i = 1; i <= 30; i++) epic(d, `Epic ${i}`, "Now");
+  await open(page, d);
+  await openPicture(page);
+  const from = 1200;
+  const y = () => page.evaluate(() => Math.round(window.scrollY));
+  const focus = async (what: Locator) => {
+    await page.evaluate((to) => window.scrollTo(0, to), from);
+    await what.evaluate((el: HTMLElement) => el.focus());
+    await expect(what).toBeFocused();
+    return y();
+  };
+  const above = [
+    button(view(page).locator(".issues-head"), "Big picture"),
+    topBar(page).getByRole("button", { name: "All projects" }),
+    topBar(page).getByRole("button", { name: "New issue" }),
+  ];
+  for (const one of above) expect(await focus(one)).toBe(from);
+  // What is in the page itself still comes out from below the head.
+  const card = button(view(page), "Epic 2");
+  await page.evaluate((to) => window.scrollTo(0, to), from);
+  await card.evaluate((el: HTMLElement) => el.focus());
+  const head = await view(page).locator(".issues-head").boundingBox();
+  const box = await card.boundingBox();
+  expect(box?.y).toBeGreaterThanOrEqual((head?.y ?? 0) + (head?.height ?? 0));
+});
+
 test("a small button shows what has changed, and moves nothing itself (W21, B132)", async ({
   page,
 }) => {

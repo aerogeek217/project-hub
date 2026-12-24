@@ -193,15 +193,13 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 }
 /* The heads of the list sort it where there are any. */
 @media(min-width:900px){.issues-hint .issue-filters>.issue-order{display:none}}
-/* What gets the focus isn't left below the head. The room for that belongs to the rows and the cards,
-   since the page would make it for what stands in the head as well, and move under it (B133). */
-html:has(.issues-page[data-tab]>.issues-head .issues-top){scroll-padding-top:0}
-.issues-page[data-tab]>:not(.issues-head,dialog),.issues-page[data-tab]>:not(.issues-head,dialog) :is(button,summary,input):not(thead *){scroll-margin-top:calc(var(--top) + 12px)}
-@media(min-width:900px){
-.issues-page[data-tab]>:not(.issues-head,dialog),.issues-page[data-tab]>:not(.issues-head,dialog) :is(button,summary,input):not(thead *){scroll-margin-top:calc(var(--top) + var(--issues-head,105px) + 45px)}
-}
+/* What gets the focus isn't left below the head. What stands in the head, or in those of the list,
+   needs no such room (B125, B132, B133). */
+@media(min-width:900px){html:has(.issues-head):not(:has(:is(.topbar,.issues-head,.issue-list thead) :focus)){scroll-padding-top:calc(var(--top) + var(--issues-head,105px) + 45px)}}
 @media(max-width:899px){
 .issues-head{position:static;padding:12px}
+/* It goes away with the page here, so it needs the room for the bar when it comes back. */
+.issues-head :is(button,input,select){scroll-margin-top:calc(var(--top) + 12px)}
 .issue-asked,.issue-none,.issue-loose{padding-inline:12px}
 /* Two lines for each: what it is, then how it stands. */
 .issue-list,.issue-list tbody{display:block}

@@ -295,6 +295,67 @@ test("the form adds an idea to a project or to none, and keeps the words when th
   await expect(row(page, "Plant shelf")).toHaveCount(0);
 });
 
+test("a start keeps the opening question the owner typed, and fills in any other (PH-48)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const prompt = "How much light is there?";
+  const text = "Plant shelf";
+  await d.tell({ type: "idea", title: text, category: "Home", prompt, text });
+  await open(page, d);
+  await topBar(page).getByRole("button", { name: "New issue" }).click();
+  await topBar(page).getByRole("button", { name: "Idea", exact: true }).click();
+  await form(page).getByText("Category and opening question").click();
+  const start = form(page).getByLabel("Start from");
+  const chosen = start.locator("option:checked");
+  const category = form(page).getByLabel("Category", { exact: true });
+  const question = form(page).getByLabel("Opening question");
+
+  // With nothing typed, each start brings its own question, also in place of another start's.
+  await start.selectOption("Workshop");
+  await expect(question).toHaveValue(/^What materials/);
+  await start.selectOption("Reuse · Plant shelf");
+  await expect(question).toHaveValue(prompt);
+  await start.selectOption("Freeform");
+  await expect(question).toHaveValue("");
+
+  // What the owner typed stays, whatever they choose, and the form shows what that was.
+  await question.fill("How heavy can it be?");
+  for (const [name, its] of [
+    ["Electronics", "Electronics"],
+    ["Reuse · Plant shelf", "Home"],
+    ["Freeform", "General"],
+    ["Workshop", "Workshop"],
+  ] as const) {
+    await start.selectOption(name);
+    await expect(question).toHaveValue("How heavy can it be?");
+    await expect(category).toHaveValue(its);
+    await expect(chosen).toHaveText(name);
+  }
+  await shot(page, "own-question");
+
+  // Once the box is empty the same start can be chosen again, and fills it in.
+  await question.fill("");
+  await expect(chosen).toHaveText("Freeform");
+  await start.selectOption("Workshop");
+  await expect(question).toHaveValue(/^What materials/);
+
+  // A start's question that the owner changed is theirs too, and is what is saved.
+  await question.fill("What materials do I have?");
+  await start.selectOption("Software");
+  await expect(question).toHaveValue("What materials do I have?");
+  await form(page).getByLabel("What's the idea?").fill("Desk lamp");
+  await button(form(page), "Add idea").click();
+  await expect(form(page)).toHaveCount(0);
+  expect(d.entries.at(-1)?.action).toEqual({
+    type: "idea",
+    title: "Desk lamp",
+    category: "Software",
+    prompt: "What materials do I have?",
+    text: "Desk lamp",
+  });
+});
+
 test("the backlog has what is planned for later, and the big picture says once what Hub sorted (B65, B132)", async ({
   page,
 }) => {

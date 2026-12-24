@@ -200,7 +200,7 @@ Your ideas are in the big picture, below the epics, those of every project and t
 
 It stays the same issue with the same key. **Undo** takes it back, and later **Put back as an idea** or **Put back in triage** in its panel does the same.
 
-**An idea without a project** is a conversation you can come back to, under **Conversation** when you open it. Add alternatives and compare them side by side, and note what you found with its source. When you add it with **New issue**, you can give it a category and an opening question. Hub asks fixed follow-up questions. It never opens links or uses AI for this. It can go three ways, and only you decide that:
+**An idea without a project** is a conversation you can come back to, under **Conversation** when you open it. Add alternatives and compare them side by side, and note what you found with its source. When you add it with **New issue**, you can give it a category and an opening question. **Start from** fills in both, and keeps a question you typed yourself. Hub asks fixed follow-up questions. It never opens links or uses AI for this. It can go three ways, and only you decide that:
 
 - **Make it a project…** first shows the brief, requirements, plan, notes, milestone, issues and workflow it would start with. Change what you like, then choose **Create project**. What you change is kept until you do, or until you choose **Cancel**.
 - **Put it there** makes it an idea in a project you have, with every message. Agents that work there can then read all of it.
