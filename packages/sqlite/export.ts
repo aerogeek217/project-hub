@@ -171,11 +171,16 @@ export async function exportCatalog(profile: string, destination: string) {
   if (!lstatSync(file).isFile()) throw Error("Expected an existing local catalog");
   const store = await openCatalog(file);
   try {
+    // Everything the owner has, also the projects they took out of Hub, marked as such (B145).
+    const removed = store.showRemoved();
+    const removedAt = new Map(removed.map(({ projectId, at }) => [projectId, at]));
     const data = list(store);
     const planning = store.planning();
     stage(destination, (dir) => {
       writeFileSync(join(dir, "definitions.json"), JSON.stringify(store.preferences(), null, 2));
       writeFileSync(join(dir, "projects.json"), JSON.stringify(data, null, 2));
+      // Which of them are out of Hub, and since when.
+      writeFileSync(join(dir, "removed.json"), JSON.stringify({ version: 1, removed }, null, 2));
       // Current and retired key prefixes, so earlier keys still resolve (ADR 0029).
       const prefixes = store.prefixes();
       writeFileSync(join(dir, "keys.json"), JSON.stringify({ version: 1, prefixes }, null, 2));
@@ -209,6 +214,7 @@ export async function exportCatalog(profile: string, destination: string) {
       for (const [i, p] of data.projects.entries()) {
         // Indent every user line as literal Markdown, including embedded newlines.
         lines.push(`## Project ${i + 1}`, "");
+        if (removedAt.has(p.id)) lines.push(`    removed from Hub · ${removedAt.get(p.id)}`);
         for (const [label, value] of Object.entries(p)) {
           if (label === "history") continue;
           const text =
