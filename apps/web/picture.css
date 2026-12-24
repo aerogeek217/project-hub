@@ -1,4 +1,4 @@
-/* The big picture of Issues (W21, B132). Its head is in issues.css. */
+/* The epics of Issues (W21, B132, B152). Its head is in issues.css. */
 .big-picture{padding:16px 20px 48px;font-size:14px;line-height:1.45;color:#16211d}
 .big-picture :is(h2,h3,p,ul){margin:0}
 .big-picture ul{padding:0;list-style:none}
@@ -7,15 +7,13 @@
 .big-picture .dim{display:flex;align-items:baseline;gap:7px;min-width:0;font-size:13px;color:#55625c;overflow-wrap:anywhere}
 .big-picture .project-dot{width:8px;height:8px;border-radius:2px}
 .big-picture .waits{font-size:13px;font-weight:600;color:#8a4b00}
-.big-picture .works{font-size:13px}
 .big-picture h2{font-weight:700;letter-spacing:0;outline:none}
 .big-picture h2 span{font-weight:400;color:#55625c}
 .big-picture button:focus-visible{outline:3px solid #329681;outline-offset:1px}
 /* What a row or a card opens. Its whole card is one place to press. */
 .big-picture .pick{display:block;width:100%;min-width:0;text-align:left;overflow-wrap:anywhere;text-wrap:pretty}
 
-.epic-lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:stretch}
-.epic-lanes[data-lanes="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.epic-lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:14px;align-items:stretch}
 .big-picture .epic-lane{position:relative;display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px;border-radius:10px;background:#e9eeea}
 .epic-lane h2{font-size:14px}
 .epic-none{padding:6px 0;font-size:13px;color:#55625c}
@@ -30,31 +28,25 @@
 .epic-top .pick:after,.idea-card .pick:after{content:"";position:absolute;inset:0;border-radius:8px}
 .big-picture :is(.epic-top,.idea-card) .pick:focus-visible{outline:none}
 .big-picture :is(.epic-top,.idea-card) .pick:focus-visible:after{outline:3px solid #329681;outline-offset:1px}
-/* Its parts are lines of the card, until it keeps its height and holds more than it has room for
-   (B141). Then what waits for the owner is in one line with the rest that is said of it. */
-.epic-says,.epic-stands{display:contents}
+.epic-says{display:grid;gap:8px;width:100%;font-size:13px}
 .big-picture .moved{font-size:13px;color:#55625c}
-.epic-card[data-tight]{gap:0;line-height:16px}
-.epic-card[data-tight]>.epic-top h3 bdi{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:calc((var(--kept) - 108) / 21 + .01)}
-.epic-card[data-tight] .move-menu{margin-block:-6px}
-.epic-card[data-tight] .epic-says{display:flex;flex:1;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:0;overflow:hidden}
-.epic-card[data-tight] .epic-stands{display:flex;flex:none;order:-1;gap:10px;max-width:100%}
-.epic-card[data-tight] .epic-stands .waits{order:-1;flex:none}
-.epic-card[data-tight] :is(.epic-stands p,.epic-where span){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.epic-card[data-tight] .epic-says>:not(.epic-rows){flex:none;max-width:100%}
-.epic-card[data-tight] .epic-fold{min-height:20px;margin:auto 0 0}
-.epic-card[data-tight] .epic-rows{min-height:0;overflow:auto}
-.epic-done{display:flex;align-items:center;gap:10px;width:100%;font-size:13px}
-.epic-done span{flex:none}
-.epic-bar{flex:1;height:8px;overflow:hidden;border-radius:4px;background:#dde4df}
-.epic-bar i{display:block;height:100%;border-radius:4px;background:#1b6b55}
-.epic-card .epic-fold{position:relative;z-index:1;min-height:28px;margin:-3px 0 -4px;font-size:14px;color:#14513f}
-.epic-fold:hover{text-decoration:underline}
-.epic-rows{position:relative;z-index:1;width:100%;cursor:auto}
-.epic-rows[hidden]{display:none}
-.epic-rows li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-height:38px;padding:8px 0;border-top:1px solid #eaeeeb}
-.big-picture :is(.epic-rows,.end-rows) .pick{flex:1 1 140px;width:auto}
-.epic-rows .pick:hover,.end-rows .pick:hover{text-decoration:underline}
+.epic-bar{height:6px;overflow:hidden;border-radius:3px;background:#dde4df}
+.epic-bar i{display:block;height:100%;border-radius:3px;background:#1b6b55}
+.epic-card[data-done] .epic-bar i{background:#8fb5a7}
+.epic-going .waits{font-size:inherit}
+.epic-starts{display:grid;justify-items:start;gap:8px}
+/* It lies above the place to press that the whole card is. */
+.epic-starts .soft{position:relative;z-index:1;min-height:34px;font-size:13px}
+.big-picture .epic-older{justify-self:start;align-self:flex-start;min-height:28px;font-size:13px}
+/* It keeps its height while it holds more than it has room for (B141). What it says then has the
+   place of the bar, and its title only the lines it had. */
+.epic-card[data-tight]{gap:4px}
+.epic-card[data-tight]>.epic-top h3 bdi{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:calc((var(--kept) - 72) / 21 + .01)}
+.epic-card[data-tight]:has(.epic-starts)>.epic-top h3 bdi{-webkit-line-clamp:calc((var(--kept) - 130) / 21 + .01)}
+.epic-card[data-tight] .epic-says{gap:0;min-height:0;overflow:hidden;line-height:17px}
+.epic-card[data-tight] .epic-bar{display:none}
+.big-picture .end-rows .pick{flex:1 1 140px;width:auto}
+.end-rows .pick:hover{text-decoration:underline}
 .big-picture .key{font-size:13px;color:#14513f}
 .big-picture li small{flex:none;font-size:12.5px;color:#55625c}
 /* What a drop does, said where it would land. Nothing moves for it. */
@@ -84,7 +76,7 @@
 .idea-card[data-tight]>div{gap:0;overflow:hidden;line-height:18px}
 .idea-card[data-tight]>div>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .idea-card[data-tight] .dim>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.big-picture :is(.epic-rows,.end-rows) li[data-tight]{overflow:hidden;flex-wrap:nowrap}
+.big-picture .end-rows li[data-tight]{overflow:hidden;flex-wrap:nowrap}
 .big-picture li[data-tight]>:is(.pick,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .big-picture li[data-tight]>small{flex-shrink:1}
 .big-picture [aria-disabled=true]{cursor:default}
@@ -105,7 +97,7 @@
 .big-picture{padding:12px 12px 32px}
 }
 @media(max-width:680px){
-.epic-lanes,.epic-lanes[data-lanes="4"]{grid-template-columns:minmax(0,1fr)}
+.epic-lanes{grid-template-columns:minmax(0,1fr)}
 .epic-none span{display:none}
 .big-picture .idea-add{width:100%;margin:0}
 .big-picture .idea-add input{flex:1;width:0;min-width:140px}

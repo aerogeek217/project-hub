@@ -34,6 +34,7 @@ import {
   noteOf,
   openCount,
   ownerId,
+  placeName,
   type SortBy,
   settled,
   sortOn,
@@ -125,13 +126,28 @@ test("tasks and bugs that aren't done show first, the last changed on top (W21, 
 
 test("type, status, who and words each narrow it down (B133)", () => {
   const d = new IdeaDesk(now);
-  const { filter } = some(d);
+  const { filter, sound } = some(d);
   const of = (filters: Partial<Filters>) => titles(list(d, { filters }).rows).sort();
   expect(of({ type: "Issue" })).toEqual(["Draw the panel", "Tune the filter", "Wire the jack"]);
   expect(of({ type: "bug" })).toEqual(["The cable is loose", "The knob squeaks"]);
   expect(of({ type: "Epic" })).toEqual(["Sound"]);
   expect(of({ type: "idea" })).toEqual(["Tape echo"]);
   expect(of({ type: "all" })).toHaveLength(7);
+  // An epic has no status but when it comes, or that it is done (B152).
+  const { lanes } = prefs;
+  const when = (status: string, type = "Epic") =>
+    titles(list(d, { lanes, filters: { type, status } }).rows);
+  expect([when("Now"), when("Later"), when("To do"), when("To do", "all")]).toEqual([
+    ["Sound"],
+    [],
+    [],
+    ["The knob squeaks", "Draw the panel", "Wire the jack"],
+  ]);
+  d.change(sound, { stage: "Done" });
+  expect([when("Now"), when("Done")]).toEqual([[], ["Sound"]]);
+  d.change(sound, { stage: "Doing" });
+  expect(when("Now")).toEqual(["Sound"]);
+  expect(placeName(row(d, sound), prefs)).toBe("Now");
   expect(of({ status: "Done" })).toEqual(["Order the case"]);
   expect(of({ status: "Doing" })).toEqual(["Tune the filter"]);
   expect(of({ status: "To do" })).toEqual(["Draw the panel", "The knob squeaks", "Wire the jack"]);
@@ -483,7 +499,8 @@ test("the board has a column for each status, with what agents take first on top
   });
   // One nobody has sorted yet has no column, which the board says.
   expect(board(d).fresh).toBe(1);
-  expect(cards(d, { filters: { type: "Epic" } })["To do"]).toEqual(["Sound"]);
+  // Epics have columns of their own, so asked for here they are the issues instead (B152).
+  expect(cards(d, { filters: { type: "Epic" } })).toEqual(cards(d));
   expect(cards(d, { filters: { type: "idea" } })["To do"]).toHaveLength(3);
   // A card the owner has dropped stands where it was dropped while Hub saves it.
   const doing = new Map([[row(d, filter).id, "Review"]]);

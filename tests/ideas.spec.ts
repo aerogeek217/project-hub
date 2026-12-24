@@ -15,7 +15,7 @@ import {
   view,
 } from "./fixtures/nav";
 
-/* One kind of idea in the owner's window (H38, B65): every idea in the big picture, what can become
+/* One kind of idea in the owner's window (H38, B65): every idea below the epics, what can become
    of a loose one in the panel (B132), the form with its project, and what is planned for later. A
    stubbed desktop answers by the store's rules. Everything in it is made up. */
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
@@ -54,7 +54,7 @@ const parked = (d: IdeaDesk, title: string) => {
   return id;
 };
 
-test("every idea is in the big picture once, with its project or none yet (B65, B132)", async ({
+test("every idea is below the epics once, with its project or none yet (B65, B132)", async ({
   page,
 }) => {
   const d = await desk();
@@ -361,7 +361,7 @@ test("a start keeps the opening question the owner typed, and fills in any other
   });
 });
 
-test("the backlog has what is planned for later, and the big picture says once what Hub sorted (B65, B132)", async ({
+test("the backlog has what is planned for later, and the page of the epics says once what Hub sorted (B65, B132)", async ({
   page,
 }) => {
   const d = await desk();
@@ -371,7 +371,7 @@ test("the backlog has what is planned for later, and the big picture says once w
   await open(page, d);
   await openProject(page);
   // Its Details lead to its ideas, on the page of that project. The choice at the top stays.
-  await projectLink(page, "Big picture");
+  await projectLink(page, "Epics");
   await expect(view(page).getByRole("heading", { level: 1 })).toHaveText("Synth");
   await expect(topBar(page)).toContainText("Only Synth");
   const note =

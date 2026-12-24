@@ -82,10 +82,11 @@ const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one
 
 /** The epic a card names: the first in Now that has something open, or else the first. */
 const current = (cards: readonly Card[]) =>
-  cards.find(({ done, issues }) => done < issues.length) ?? cards[0];
+  cards.find(({ done, total }) => done < total) ?? cards[0];
 /** What a project is heading for after that, in as few words as there are. */
 function aheadWords(cards: readonly Card[], ideas: number, lanes: readonly Definition[]) {
-  const parts = columnsOf(cards, lanes).flatMap(({ id, name, cards: here }) => {
+  const parts = columnsOf(cards, { lanes, stages: [] }).flatMap(({ id, is, name, cards: here }) => {
+    if (is === "done") return [];
     const n = here.length - Number(id === "Now" && here.length > 0);
     if (!n) return [];
     if (id === "Now") return [`${n} more now`];
@@ -127,7 +128,7 @@ function cardsOf(rows: readonly Project[], picture: Picture, from: ShelfFrom): P
     return {
       project,
       ...(goal ? { goal } : {}),
-      ...(now ? { now: { title: now.title, done: now.done, total: now.issues.length } } : {}),
+      ...(now ? { now: { title: now.title, done: now.done, total: now.total } } : {}),
       ahead: aheadWords(own, ideas.get(id) ?? 0, from.lanes),
       waits: waits.get(id) ?? 0,
       agents: from.agents.get(id) ?? 0,

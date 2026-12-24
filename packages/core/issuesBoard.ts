@@ -18,6 +18,7 @@ import {
   stageOf,
 } from "./issuesPage";
 import { byPriority, plannedWork, rankBy } from "./next";
+import { doneDays } from "./picture";
 import { stageFields } from "./preferences";
 import { isCheck, listed, openOn, quoted, requests } from "./requests";
 import { requirements } from "./requirements";
@@ -31,8 +32,6 @@ import { nameOf } from "./triagePage";
  * another one. That is the write the status in the panel makes, but no check is answered by it. Pure.
  */
 
-/** How long something that is done stays on the board. */
-export const doneDays = 7;
 export type BoardColumn = {
   id: string;
   name: string;
@@ -62,7 +61,7 @@ export const freshFilters = (filters: Filters): Filters => ({
   status: "triage",
 });
 export function issueBoard(input: BoardInput): Board {
-  const { projects, stages, priorities, doing, now, shown, filters } = input;
+  const { projects, stages, priorities, doing, now, shown, filters, kinds } = input;
   const { rows, ...rest } = letThrough(input, true);
   const rank = rankBy(priorities);
   // What agents take first stands first, as in the backlog.
@@ -103,7 +102,7 @@ export function issueBoard(input: BoardInput): Board {
     const cards = recent.sort(order);
     return { id, name, done, cards, count: cards.length, older: all.length - cards.length };
   });
-  const bugs = ["work", "bug"].includes(boardType(filters.type));
+  const bugs = ["work", "bug"].includes(boardType(filters.type, kinds));
   const fresh = bugs
     ? letThrough({ ...input, shown: undefined, filters: freshFilters(filters) }).rows.length
     : 0;

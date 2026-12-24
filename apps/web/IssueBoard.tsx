@@ -12,7 +12,7 @@ import { type Listed, stageOf, whoWords } from "../../packages/core/issuesPage";
 import { focusRow } from "./focusRow";
 import { IssueNotes, type Opens, PickIssue } from "./IssueList";
 import { IssueSign } from "./IssueSign";
-import { MoveMenu } from "./MoveMenu";
+import { MoreMenu } from "./MoreMenu";
 import { Config } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { useFollow } from "./useFollow";
@@ -168,15 +168,17 @@ export function IssueBoard({
                       <h3>
                         <PickIssue row={row} {...opens} />
                       </h3>
-                      <MoveMenu
-                        title={row.item.title}
-                        at={row.away ? "" : stageOf(row, stages)}
-                        places={row.gone ? [] : stages}
-                        move={(to) => {
-                          const stage = stages.find((s) => s.id === to);
-                          if (stage)
-                            void follow(row.id, [".move-menu>button"], () => move(row, stage));
-                        }}
+                      <MoreMenu
+                        label={`Move ${row.item.title}`}
+                        title="Move"
+                        choices={(row.gone ? [] : stages)
+                          .filter(({ id }) => row.away || id !== stageOf(row, stages))
+                          .map((stage) => ({
+                            id: stage.id,
+                            name: `Move to ${stage.name}`,
+                            run: () =>
+                              void follow(row.id, [".more-menu>button"], () => move(row, stage)),
+                          }))}
                       />
                     </div>
                     <div className="issue-card-says">

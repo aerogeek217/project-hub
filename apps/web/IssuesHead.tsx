@@ -1,8 +1,8 @@
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 
-/** The views of Issues (W21, B132, B133). */
+/** The views of Issues (W21, B133, B152). The first one keeps the ID that saved links have. */
 export const issueViews = {
-  picture: "Big picture",
+  picture: "Epics",
   list: "List",
   board: "Board",
   backlog: "Backlog",
@@ -11,7 +11,7 @@ export type IssuesView = keyof typeof issueViews;
 
 /**
  * What stays above every view of Issues: its name, the views, and in the second line what the open
- * one is about or what narrows it down, with how much shows.
+ * one is about or what narrows it down, with how much shows. The epics have no such line.
  */
 export function IssuesHead({
   crumbs,
@@ -19,7 +19,7 @@ export function IssuesHead({
   show,
   hint,
   filters,
-  size,
+  size = "",
   left,
   newer,
   actions,
@@ -29,7 +29,8 @@ export function IssuesHead({
   show: (view: IssuesView) => void;
   hint?: ReactNode;
   filters?: ReactNode;
-  size: string;
+  /** How much shows. */
+  size?: string;
   /** What the choice of projects leaves out. */
   left?: ReactNode;
   /** Shows what has changed since the page was drawn, while the owner is in it. */
@@ -78,14 +79,16 @@ export function IssuesHead({
         </span>
         {!filters && actions}
       </div>
-      <div className="issues-hint">
-        {filters}
-        {hint && <p>{hint}</p>}
-        <p className="issues-size">
-          <span role="status">{size}</span>
-        </p>
-        {filters && actions}
-      </div>
+      {(hint || filters || size) && (
+        <div className="issues-hint">
+          {filters}
+          {hint && <p>{hint}</p>}
+          <p className="issues-size">
+            <span role="status">{size}</span>
+          </p>
+          {filters && actions}
+        </div>
+      )}
       {left}
     </header>
   );

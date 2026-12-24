@@ -63,11 +63,16 @@ const isOneOf = (ids: readonly string[], id: string) => ids.includes(id);
 /** A saved view with what is still there, and in words what it had that is gone. */
 export function openSaved(
   { filters, ...view }: SavedIssues,
-  { kinds, stages }: Pick<Preferences, "kinds" | "stages">,
+  {
+    kinds,
+    stages,
+    lanes,
+  }: Pick<Preferences, "kinds" | "stages"> & Partial<Pick<Preferences, "lanes">>,
 ): { view: SavedIssues; gone?: string } {
   const type = isOneOf(typeIds, filters.type) || kinds.some(({ id }) => id === filters.type);
   const status =
-    isOneOf(statusIds, filters.status) || stages.some(({ id }) => id === filters.status);
+    isOneOf(statusIds, filters.status) ||
+    [...stages, ...(lanes ?? [])].some(({ id }) => id === filters.status);
   const lost = [...(type ? [] : ["type"]), ...(status ? [] : ["status"])];
   return {
     view: {

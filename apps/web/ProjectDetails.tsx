@@ -109,7 +109,7 @@ export function ProjectDetails({
   openWorkflow: (id: string) => void;
   /** Opens an issue beside the page (B127). */
   openItem: (item: string) => void;
-  /** The big picture, the list of issues and Messages, with only this project chosen. */
+  /** The epics, the list of issues and Messages, with only this project chosen. */
   openPicture: () => void;
   openIssues: () => void;
   openMessages: () => void;
@@ -225,7 +225,7 @@ export function ProjectDetails({
           {link(`Docs${counts.docs}`, () => turnTo("docs"), "docs")}
           {counts.notes && link("Release notes", () => turnTo("release"), "release")}
           {link("History", () => turnTo("history"), "history")}
-          {link("Big picture", openPicture)}
+          {link("Epics", openPicture)}
           {link(`Issues (${counts.issues} open)`, openIssues, "issues")}
           {link("Messages", openMessages)}
         </ul>

@@ -13,10 +13,10 @@ import { queueFor } from "../packages/core/control";
 import { leftWaiting } from "../packages/core/coordinatorPage";
 import type { SessionRow } from "../packages/core/harness";
 import { type InboxInput, inboxRows, type Opens } from "../packages/core/inboxPage";
-import { doneDays, issueBoard } from "../packages/core/issuesBoard";
+import { issueBoard } from "../packages/core/issuesBoard";
 import { issueList, noFilters } from "../packages/core/issuesPage";
 import { itemKeys } from "../packages/core/keys";
-import { pictureOf } from "../packages/core/picture";
+import { doneDays, pictureOf } from "../packages/core/picture";
 import { planPane, planSaved } from "../packages/core/planPage";
 import { planAsk, planChoice } from "../packages/core/plans";
 import { openPulls } from "../packages/core/pulls";
@@ -689,7 +689,7 @@ test("the other answers to a new bug leave it where they say, and nobody starts 
   });
   const park = give({ outcome: "park" });
   expect(park).toMatchObject({
-    next: "If you keep this for later, nobody works on SY-4. You'll find it under Ideas in the big picture.",
+    next: "If you keep this for later, nobody works on SY-4. You'll find it under Ideas on the Epics page.",
     item: { suggestion: "parked" },
     starts: false,
   });

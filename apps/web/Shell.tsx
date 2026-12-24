@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import {
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -19,6 +20,7 @@ import {
 import type { Project } from "../../packages/contracts";
 import type { DocHit } from "../../packages/contracts/docs";
 import type { Item } from "../../packages/contracts/work";
+import { whenName, whenOf } from "../../packages/core/picture";
 import { agentMark, stageText } from "../../packages/core/project";
 import {
   noteSearch,
@@ -30,6 +32,7 @@ import {
 import { isAgentTask } from "../../packages/core/tiers";
 import { awayWords } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
+import { Config } from "./Settings";
 import { useHeldRows } from "./useHeldRows";
 
 /** The pages that belong to a project's Details (B134). */
@@ -472,9 +475,10 @@ const detailsShown = 3;
 const itemRowsShown = 30;
 
 /** An item's stage for its palette row, in the words the issue panel uses. What isn't planned says so. */
-function paletteStage(p: Project, item: Item) {
+function paletteStage(p: Project, item: Item, places: Parameters<typeof whenName>[1]) {
   const away = awayWords(item);
   if (away) return away;
+  if (item.kind === "Epic") return `Epic, ${whenName(whenOf(item, places.lanes), places)}`;
   if (item.kind !== "Issue" && item.kind !== "Subtask") return item.kind;
   return stageText(item, workspace(p).items, undefined, isAgentTask(p, item));
 }
@@ -523,6 +527,7 @@ export function Palette({
   openRequirement?: (p: Project, requirement: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const prefs = useContext(Config);
   const id = useId();
   const [query, setQuery] = useState("");
   /**
@@ -578,7 +583,11 @@ export function Palette({
           : {
               id: `i${h.project.id}:${h.item.id}`,
               label: `${h.key} ${h.item.title}`,
-              hint: [h.project.title, agentMark(h.project, h.item), paletteStage(h.project, h.item)]
+              hint: [
+                h.project.title,
+                agentMark(h.project, h.item),
+                paletteStage(h.project, h.item, prefs),
+              ]
                 .filter(Boolean)
                 .join(", "),
               kind: "project" as const,

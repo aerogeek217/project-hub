@@ -791,7 +791,7 @@ for (const name of ["List", "Board", "Backlog"] as const)
       return y();
     };
     const above = [
-      button(view(page), "Big picture"),
+      button(view(page), "Epics"),
       topBar(page).getByRole("button", { name: "All projects" }),
       topBar(page).getByRole("button", { name: "New issue" }),
       ...(name === "Backlog" ? [] : [words(page), filter(page, "Who")]),
@@ -821,7 +821,7 @@ test("on a phone the filters come out from behind the bar when they get the focu
   for (let n = 1; n < 60; n++) d.issue(`Part ${n}`);
   await open(page, d, { width: 360, height: 740 });
   await openIssues(page);
-  for (const one of [button(view(page), "Big picture"), words(page)]) {
+  for (const one of [button(view(page), "Epics"), words(page)]) {
     // It stands right behind the bar.
     await one.evaluate((el: HTMLElement) => {
       window.scrollBy(0, el.getBoundingClientRect().top - 40);
@@ -874,7 +874,7 @@ test("what belongs to an idea kept for later says so in the backlog, and can't c
   await expect(button(view(page), "Put Pick a tape in the backlog")).toHaveCount(0);
 });
 
-test("ideas that belong to no project are counted below the list, and lead to the big picture (B65, B133)", async ({
+test("ideas that belong to no project are counted below the list, and lead to the epics (B65, B133)", async ({
   page,
 }) => {
   const d = await desk();
@@ -895,8 +895,8 @@ test("ideas that belong to no project are counted below the list, and lead to th
   await issuesView(page, "Board");
   await expect(loose).toHaveCount(0);
   await issuesView(page, "List");
-  await button(loose, "Show in the big picture").click();
-  await expect(button(view(page), "Big picture")).toHaveAttribute("aria-pressed", "true");
+  await button(loose, "Show it under Epics").click();
+  await expect(button(view(page), "Epics")).toHaveAttribute("aria-pressed", "true");
   await expect(view(page)).toContainText("A drum machine");
 });
 
@@ -1013,7 +1013,7 @@ test("the search at the top opens each view of Issues (B133)", async ({ page }) 
   const d = await desk();
   synth(d);
   await open(page, d);
-  for (const name of ["Board", "Backlog", "Big picture"] as const) {
+  for (const name of ["Board", "Backlog", "Epics"] as const) {
     await command(page, name);
     await expect(button(view(page), name)).toHaveAttribute("aria-pressed", "true");
   }

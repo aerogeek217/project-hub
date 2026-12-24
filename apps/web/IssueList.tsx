@@ -8,6 +8,7 @@ import {
   type Listed,
   noteOf,
   overdue,
+  placeName,
   type Sort,
   type SortBy,
   sortOn,
@@ -128,7 +129,7 @@ export function IssueList({
   today: string;
   asks: ReadonlyMap<string, string>;
 } & Opens) {
-  const { stages, priorities } = useContext(Config);
+  const { stages, priorities, lanes } = useContext(Config);
   /** The one that matters most is told apart. */
   const [top] = priorities;
   return (
@@ -185,8 +186,17 @@ export function IssueList({
                 </div>
               </th>
               <td>
-                <span className="issue-state" data-stage={row.away ? "away" : row.item.stage}>
-                  {row.away ?? display(stages, row.stage)}
+                <span
+                  className="issue-state"
+                  data-stage={
+                    row.away
+                      ? "away"
+                      : row.sign === "epic" && row.item.stage !== "Done"
+                        ? "when"
+                        : row.item.stage
+                  }
+                >
+                  {placeName(row, { stages, lanes })}
                 </span>
               </td>
               <td data-top={row.priority === top?.id || undefined}>

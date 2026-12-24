@@ -1,0 +1,430 @@
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import type { Project } from "../../packages/contracts";
+import type { Preferences } from "../../packages/contracts/preferences";
+import {
+  type Closed,
+  cantLeave,
+  closeEpic,
+  closingOf,
+  type LeftTo,
+  reopenEpic,
+  undoClose,
+  undoReopen,
+} from "../../packages/core/epicClose";
+import {
+  type Change,
+  type Changed,
+  changeMany,
+  itWords,
+  leftWords,
+  type Many,
+  undoMany,
+} from "../../packages/core/issueChanges";
+import { reopenAsks } from "../../packages/core/issuesBoard";
+import {
+  type Doing,
+  doneWords,
+  epicsOf,
+  type Going,
+  pictureId,
+  waitsForYou,
+  worksWords,
+} from "../../packages/core/picture";
+import { quoted } from "../../packages/core/requests";
+import { facts } from "../../packages/core/rollup";
+import type { Sends } from "../../packages/core/sends";
+import { nameOf, titleShown } from "../../packages/core/triagePage";
+import { Named } from "./Said";
+import { SureDialog } from "./SureDialog";
+import { lineOf, type SavingDesk, useSaving } from "./useSaving";
+
+/** What the owner does with an epic, and with the issues in it from its page (W21, B152). */
+export type EpicsDesk = {
+  /** What is on its way, by `pictureId`, so that the page shows it at once. */
+  doing: ReadonlyMap<string, Doing>;
+  /** Closes it, or asks first what becomes of the issues that are still open. */
+  close: (p: Project, id: string) => void;
+  /** Opens a closed one again, under a lane or else where it was. */
+  reopen: (p: Project, id: string, lane?: string) => Promise<boolean>;
+  /** What issues are being changed to, by `pictureId`. */
+  changing: ReadonlyMap<string, Change>;
+  /** One change to one issue or to several, with one Undo for all of it. */
+  change: (p: Project, ids: readonly string[], change: Change) => Promise<Many | undefined>;
+};
+const Desk = createContext<EpicsDesk | undefined>(undefined);
+export const EpicsOf = Desk.Provider;
+export function useEpicsDesk(): EpicsDesk {
+  const desk = useContext(Desk);
+  if (!desk) throw Error("No desk for epics");
+  return desk;
+}
+
+type Prefs = Pick<Preferences, "stages" | "priorities" | "lanes">;
+/** The one desk, which the frame holds, since the owner can leave the page before all is saved. */
+export function useEpics({
+  sendsFor,
+  prefs,
+  openItem,
+  ...desk
+}: SavingDesk & {
+  sendsFor: (p: Project) => Sends;
+  prefs: Prefs;
+  openItem: (p: Project, item: string) => void;
+}): EpicsDesk & { dialog: ReactNode } {
+  const { project, say, waitFor } = desk;
+  const { doing, run, undoing } = useSaving<Doing>(desk);
+  const [closing, ask] = useState<{ project: string; id: string }>();
+  const [sure, sureOf] = useState<{ text: string; answer: (yes: boolean) => void }>();
+  const [changing, setChanging] = useState<EpicsDesk["changing"]>(new Map());
+  /** The same at once, for a second press before the page is drawn again. */
+  const under = useRef(new Set<string>());
+  const today = (p: Project) => project(p.id) ?? p;
+  const context = () => ({ now: Date.now(), prefs });
+
+  async function send(was: Project, id: string, to: LeftTo | undefined, seen: readonly string[]) {
+    const p = today(was);
+    const line = lineOf(p, id);
+    const title = facts(p).items.get(id)?.title ?? "";
+    const step = (n: number) => {
+      if (seen.length > 1)
+        say({
+          ...line,
+          text: `Closing ${quoted(title, titleShown)}, ${n} of ${seen.length}…`,
+          busy: true,
+        });
+    };
+    const made = await run(pictureId(p, id), { to: "done" }, () =>
+      closeEpic(sendsFor(p), p, id, to, seen, context(), step),
+    );
+    if (!made) return;
+    const undo =
+      made.closed &&
+      undoing<Closed>(made.project, id, made.closed, (now, closed) =>
+        undoClose(sendsFor(now), now, id, closed, context()),
+      );
+    say({
+      ...lineOf(made.project, id),
+      text: made.text,
+      ...(undo ? { undo: () => void undo() } : {}),
+    });
+  }
+  async function reopen(was: Project, id: string, lane?: string): Promise<boolean> {
+    const first = reopenAsks(today(was), id);
+    const yes = (text: string) =>
+      new Promise<boolean>((resolve) => {
+        sureOf({
+          text,
+          answer(sure) {
+            sureOf(undefined);
+            resolve(sure);
+          },
+        });
+      });
+    if (first && !(await yes(first))) return false;
+    const go = (sure: string | undefined) => {
+      const p = today(was);
+      const to = lane ?? facts(p).items.get(id)?.lane ?? "Later";
+      return run(pictureId(p, id), { to: "epic", lane: to }, () =>
+        reopenEpic(sendsFor(p), p, id, lane, { prefs }, sure),
+      );
+    };
+    let made = await go(first);
+    // Something else would be lost by now.
+    while (made && !made.ok && made.asks) {
+      if (!(await yes(made.asks))) return false;
+      made = await go(made.asks);
+    }
+    if (!made) return false;
+    const undo =
+      made.was &&
+      undoing(made.project, id, made.was, (now, from) =>
+        undoReopen(sendsFor(now), now, id, lane, from, { prefs }),
+      );
+    say({
+      ...lineOf(made.project, id),
+      text: made.text,
+      ...(undo ? { undo: () => void undo() } : {}),
+    });
+    return made.ok;
+  }
+
+  async function change(was: Project, ids: readonly string[], to: Change) {
+    const p = today(was);
+    const keys = ids.map((id) => pictureId(p, id));
+    if (!ids.length || keys.some((key) => under.current.has(key))) return undefined;
+    const [only = ""] = ids;
+    const line = ids.length === 1 ? lineOf(p, only) : { id: `several:${p.id}`, projectId: p.id };
+    const marked = (on: boolean) => {
+      for (const key of keys) on ? under.current.add(key) : under.current.delete(key);
+      setChanging((had) => {
+        const next = new Map(had);
+        for (const key of keys) on ? next.set(key, to) : next.delete(key);
+        return next;
+      });
+    };
+    marked(true);
+    const step = (n: number) => {
+      if (ids.length > 1) say({ ...line, text: `${n} of ${ids.length} saved…`, busy: true });
+    };
+    const going = changeMany(sendsFor(p), p, ids, to, context(), step);
+    waitFor(going.then(({ ok }) => ok));
+    let made: Many;
+    try {
+      made = await going;
+    } finally {
+      marked(false);
+    }
+    const back = (from: Project, changed: Changed[]) => async () => {
+      const now = today(from);
+      const text = ids.length === 1 ? `Taking back ${nameOf(now, only)}…` : "Taking it back…";
+      say({ ...line, text, busy: true });
+      const undone = undoMany(sendsFor(now), now, changed, context());
+      waitFor(undone.then(({ ok }) => ok));
+      const { project: then, text: said, rest } = await undone;
+      say({ ...line, text: said, ...(rest ? { undo: () => void back(then, rest)() } : {}) });
+    };
+    const undo = made.changed.length ? back(made.project, made.changed) : undefined;
+    say({ ...line, text: made.text, ...(undo ? { undo: () => void undo() } : {}) });
+    return made;
+  }
+
+  const p = closing && project(closing.project);
+  return {
+    ...{ doing, changing, reopen, change },
+    close(was, id) {
+      const p = today(was);
+      const { open, first } = closingOf(p, id, Date.now());
+      if (open.length || first.length) ask({ project: p.id, id });
+      else void send(p, id, undefined, []);
+    },
+    dialog: (
+      <>
+        {sure && <SureDialog {...sure} yes="Open it again" no="Leave it done" key={sure.text} />}
+        {closing && p && (
+          <CloseEpic
+            key={closing.id}
+            project={p}
+            id={closing.id}
+            dismiss={() => ask(undefined)}
+            close={(to, seen) => void send(p, closing.id, to, seen)}
+            open={(item) => openItem(p, item)}
+          />
+        )}
+      </>
+    ),
+  };
+}
+
+/** What becomes of the issues that are still open in an epic, before it is closed (B152). */
+function CloseEpic({
+  project,
+  id,
+  dismiss,
+  close,
+  open: openIssue,
+}: {
+  project: Project;
+  id: string;
+  dismiss: () => void;
+  close: (to: LeftTo | undefined, seen: readonly string[]) => void;
+  open: (item: string) => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const over = useRef(false);
+  const title = useId();
+  const [to, choose] = useState<LeftTo["to"]>();
+  const [epic, setEpic] = useState("");
+  const now = Date.now();
+  const { items, keys } = facts(project);
+  const { open, first, stay, unplanned, unmet } = closingOf(project, id, now);
+  const others = epicsOf(project).filter((one) => one.id !== id && one.stage !== "Done");
+  const choice: LeftTo | undefined =
+    to === "epic" ? (epic ? { to, epic } : undefined) : to && { to };
+  const cant = choice
+    ? cantLeave(project, { open, first, stay, unplanned, unmet }, choice, now)
+    : [];
+  // An epic can go to Done elsewhere meanwhile, and then there is nothing to ask.
+  const ready = !first.length && (!open.length || (!!choice && !cant.length));
+  useEffect(() => {
+    if (ref.current?.open) return;
+    ref.current?.showModal();
+    // The issues listed above it only lead away, and the choice is what this is for.
+    ref.current?.querySelector("input")?.focus();
+  }, []);
+  /** Closed by hand, so that the browser puts the focus back before it is gone. */
+  function leave(then?: () => void) {
+    if (over.current) return;
+    over.current = true;
+    ref.current?.close();
+    dismiss();
+    then?.();
+  }
+  const name = items.get(id)?.title ?? "";
+  const way = (one: LeftTo["to"], label: ReactNode, more?: ReactNode) => (
+    <div className="close-way">
+      <label>
+        <input type="radio" name={title} checked={to === one} onChange={() => choose(one)} />
+        {label}
+      </label>
+      {more}
+    </div>
+  );
+  const row = (item: string, why?: string) => (
+    <li key={item}>
+      <button type="button" className="text-link" onClick={() => leave(() => openIssue(item))}>
+        <span className="key">{keys.get(item)}</span> <bdi>{items.get(item)?.title}</bdi>
+      </button>
+      {why && <small>{why}</small>}
+    </li>
+  );
+  return (
+    <dialog
+      ref={ref}
+      className="close-epic"
+      aria-labelledby={title}
+      onClose={() => leave()}
+      onKeyDown={(e) => {
+        // Said at once, so that the next Escape doesn't go to the page as if this was still open.
+        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        leave();
+      }}
+    >
+      <h2 id={title}>
+        Close <bdi>{quoted(name, titleShown)}</bdi>
+      </h2>
+      {first.length > 0 ? (
+        <>
+          <p>
+            {first.length === 1
+              ? "This has to be settled first."
+              : "These have to be settled first."}
+          </p>
+          <ul>
+            {first.map((one) =>
+              row(one.id, one.id === id ? `The epic itself ${one.why}.` : itWords(one.why)),
+            )}
+          </ul>
+        </>
+      ) : (
+        open.length > 0 && (
+          <>
+            <p>{open.length === 1 ? "One issue is" : `${open.length} issues are`} still open.</p>
+            <ul>{open.map((item) => row(item.id))}</ul>
+            <fieldset>
+              <legend>What should happen to {open.length === 1 ? "it" : "them"}?</legend>
+              {others.length > 0 &&
+                way(
+                  "epic",
+                  "Move to another epic",
+                  to === "epic" && (
+                    <select
+                      aria-label="The other epic"
+                      value={epic}
+                      onChange={(e) => setEpic(e.target.value)}
+                    >
+                      <option value="">Choose one</option>
+                      {others.map((one) => (
+                        <option key={one.id} value={one.id}>
+                          {one.title}
+                        </option>
+                      ))}
+                    </select>
+                  ),
+                )}
+              {way("none", "Leave without an epic")}
+              {way("drop", "Won't do")}
+            </fieldset>
+          </>
+        )
+      )}
+      <div role="status" className="close-says">
+        {cant.length > 0 && <p className="close-cant">{leftWords(project, cant)}</p>}
+        {to === "none" && stay.length > 0 && <p>{staysWords(project, stay)}</p>}
+        {!first.length && unplanned > 0 && (
+          <p>
+            {unplanned === 1
+              ? "One more in it isn't planned yet, and stays as it is."
+              : `${unplanned} more in it aren't planned yet, and stay as they are.`}
+          </p>
+        )}
+        {!first.length && unmet.length > 0 && (
+          <p>
+            {unmet.length === 1 ? `${unmet[0]} isn't` : `${unmet.length} requirements aren't`} met
+            yet. Closing the epic doesn't change that.
+          </p>
+        )}
+      </div>
+      <footer>
+        <button type="button" className="soft" onClick={() => leave()}>
+          {first.length ? "OK" : "Leave it open"}
+        </button>
+        {!first.length && (
+          <button
+            type="button"
+            className="primary"
+            aria-disabled={!ready || undefined}
+            onClick={() => {
+              if (ready)
+                leave(() =>
+                  close(
+                    open.length ? choice : undefined,
+                    open.map((item) => item.id),
+                  ),
+                );
+            }}
+          >
+            Close epic
+          </button>
+        )}
+      </footer>
+    </dialog>
+  );
+}
+const staysWords = (p: Project, stay: readonly { id: string }[]) =>
+  `${stay
+    .slice(0, 3)
+    .map(({ id }) => nameOf(p, id))
+    .join(", ")}${stay.length > 3 ? ` and ${stay.length - 3} more` : ""} ${
+    stay.length === 1 ? "counts" : "count"
+  } toward a requirement in this epic, so ${stay.length === 1 ? "it stays" : "they stay"} here.`;
+
+/** How an epic is going, in the one line its card and its page share. */
+export function EpicGoing({
+  going,
+  works = true,
+  over,
+}: {
+  going: Going;
+  works?: boolean;
+  /** It is closed. */
+  over?: boolean;
+}) {
+  const { waits, agents } = going;
+  const busy = works && worksWords(agents);
+  return (
+    <span className="epic-going">
+      {doneWords(going, over)}
+      {waits > 0 && (
+        <>
+          {", "}
+          <b className="waits">{waitsForYou(waits)}</b>
+        </>
+      )}
+      {busy && (
+        <>
+          {", "}
+          <Named text={busy} name={agents} />
+        </>
+      )}
+    </span>
+  );
+}

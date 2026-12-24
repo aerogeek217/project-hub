@@ -207,7 +207,7 @@ for (const name of ["List", "Board", "Backlog"] as const)
   });
 
 for (const place of places)
-  test(`a card of the big picture says at once how far it is, with the owner ${place} (B141, W21)`, async ({
+  test(`an epic's card says at once how far it is, with the owner ${place} (B141, W21)`, async ({
     page,
   }) => {
     const d = await desk();
@@ -223,8 +223,7 @@ for (const place of places)
     d.deliver(panel, -5);
     await open(page, d);
     await goTo(page, "Issues");
-    await issuesView(page, "Big picture");
-    await button(row(page, "Sound"), "2 issues in Sound").click();
+    await issuesView(page, "Epics");
     await view(page).getByRole("checkbox", { name: "from agents" }).check();
     await goOn(page, place, row(page, "Sound").first(), row(page, "Box"));
     const was = await boxes(page);
@@ -239,13 +238,10 @@ for (const place of places)
     await expect(card).toContainText("1 of 2 done");
     await expect(card.getByText("1 waiting for you")).toBeInViewport({ ratio: 1 });
     await expect(card).toContainText("Under Next now");
-    await expect(card.getByRole("listitem").filter({ hasText: "Draw the panel" })).toContainText(
-      "Done",
-    );
     await expect(row(page, tail)).toBeVisible();
     expect(await boxes(page)).toEqual(was);
     // Its menu goes by the lane it is in now.
-    await button(card, "Move Sound and light").click();
+    await button(card, "More for Sound and light").click();
     await expect(card.getByRole("button", { name: "Move to Now" })).toBeVisible();
     await expect(card.getByRole("button", { name: "Move to Next" })).toHaveCount(0);
     await page.keyboard.press("Escape");
@@ -404,7 +400,7 @@ test("what comes after the cards that are drawn only counts, and is no new chang
   for (let n = 1; n <= 31; n++) epic(`Part ${n}`);
   await open(page, d);
   await goTo(page, "Issues");
-  await issuesView(page, "Big picture");
+  await issuesView(page, "Epics");
   const later = view(page).getByRole("region", { name: "Later", exact: true });
   await expect(later.locator(".epic-card")).toHaveCount(30);
   await later.locator("[data-pick]").first().focus();

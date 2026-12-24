@@ -73,7 +73,7 @@ export function Main({
     </Keys.Provider>
   );
 }
-/** The pages that give the panel room beside their list. The big picture needs all of its own. */
+/** The pages that give the panel room beside their list. The epics need all of their own. */
 const hasRoom = (page: Page) => page.kind === "issues";
 
 const fields = "textarea, input:not([type=checkbox], [type=radio], [type=file])";

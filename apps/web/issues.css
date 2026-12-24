@@ -16,11 +16,11 @@ main:has(>.issues-page){max-width:none;padding:0}
 .issues-hint .issues-size{flex:none;margin-left:auto;font-variant-numeric:tabular-nums}
 .issues-top>[role=status]{margin-left:auto}
 .issues-head .left-out{margin:0}
-.move-menu{position:relative;z-index:1;flex:none;margin:-6px -8px -6px 0}
-.move-menu:has([aria-expanded=true]){z-index:3}
-.move-menu>button{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:#55625c}
-.move-menu>button:is(:hover,[aria-expanded=true]){background:#edf1ee;color:#16211d}
-.move-menu .popup{top:100%;right:0;left:auto;min-width:160px}
+.more-menu{position:relative;z-index:1;flex:none;margin:-6px -8px -6px 0}
+.more-menu:has([aria-expanded=true]){z-index:3}
+.more-menu>button{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:#55625c}
+.more-menu>button:is(:hover,[aria-expanded=true]){background:#edf1ee;color:#16211d}
+.more-menu .popup{top:100%;right:0;left:auto;min-width:160px}
 
 /* What narrows the list and the board down, in one line, and below it how much that is. What is
    chosen is never cut: what has no room goes to the next line. */
@@ -56,6 +56,25 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .sure-dialog p:has(+section){font-weight:600}
 .sure-dialog section{display:grid;gap:10px;margin-top:10px;padding:0;font-size:14px;color:#33433f}
 .sure-dialog div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px}
+/* What becomes of the open issues in an epic, before it is closed (B152). */
+dialog.close-epic{width:min(500px,94%);padding:22px;font-size:15px;line-height:1.5;color:#16211d}
+.close-epic :is(h2,p,ul,legend){margin:0;padding:0}
+.close-epic h2{font-size:18px;letter-spacing:0;overflow-wrap:anywhere}
+.close-epic p{margin-top:12px;white-space:normal}
+.close-epic ul{max-height:30vh;margin-top:6px;overflow:auto;list-style:none}
+.close-epic li{padding:4px 0}
+.close-epic li .text-link{display:inline;font-size:14px;text-align:left}
+.close-epic li small{display:block;font-size:13px;color:#55625c}
+.close-epic fieldset{display:grid;gap:2px;margin:14px 0 0;padding:0;border:0}
+.close-epic legend{margin-bottom:4px;font-weight:600}
+.close-way{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.close-way label{display:flex;color:#16211d;align-items:center;gap:10px;min-height:36px;font-size:15px}
+.close-way input{flex:none;width:17px;height:17px;margin:0;accent-color:#1b6b55}
+.close-way select{flex:1 1 200px;width:auto;min-width:0;height:36px;padding:0 10px;border:1px solid #cbd4ce;border-radius:8px;background-color:white;font-size:14px}
+.close-epic .close-says p{font-size:14px;color:#46544d}
+.close-epic .close-says .close-cant{color:#8a4b00}
+.close-epic footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px;padding:0;border:0}
+.close-epic .primary[aria-disabled=true]{opacity:.55;cursor:default}
 .issue-none{margin:0;padding:24px 20px;font-size:14px;color:#55625c}
 .issue-loose{margin:0;padding:12px 20px}
 .issue-more{margin:12px 20px}
@@ -108,6 +127,7 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-state[data-stage=Doing]{background:#dfe9f6;color:#1f4f8f}
 .issue-state[data-stage=Review]{background:#ece6f6;color:#553a85}
 .issue-state[data-stage=Done]{background:#dcebe4;color:#14513f}
+.issue-state[data-stage=when]{background:#e6efea;color:#14513f}
 .issue-state[data-stage=away]{background:#eef1ef;color:#55625c}
 
 .issue-one{display:none}
@@ -135,7 +155,7 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-card[data-tight]{display:flex;flex-direction:column;gap:0;line-height:16px}
 .issue-card[data-tight] h3{line-height:16px}
 .issue-card[data-tight] .pick bdi{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:calc((var(--kept) - 58) / 16 - .49)}
-.issue-card[data-tight] .move-menu{margin-block:-8px}
+.issue-card[data-tight] .more-menu{margin-block:-8px}
 .issue-card[data-tight] :is(.issue-card-says,p){display:flex;flex:none;flex-wrap:nowrap;gap:0 8px;height:16px;overflow:hidden;white-space:nowrap}
 .issue-card[data-tight] .issue-card-says:empty{display:none}
 .issue-card[data-tight] :is(small,bdi){min-width:0;overflow:hidden;text-overflow:ellipsis}

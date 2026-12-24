@@ -79,7 +79,7 @@ type Props = {
   crumbs: ReactNode;
 };
 /**
- * The issues of the chosen projects (W21): the big picture (B132), a list, a board by status and the
+ * The issues of the chosen projects (W21): the epics (B132, B152), a list, a board by status and the
  * backlog (B133). An issue opens in the panel (B127).
  */
 export function Issues({
@@ -96,9 +96,7 @@ export function Issues({
     <Picture
       {...picture}
       {...{ projects, choice, showAll, beside, openItem }}
-      head={(hint, size, newer) => (
-        <IssuesHead {...{ crumbs, hint, size, newer }} view={state.view} show={state.show} />
-      )}
+      head={(newer) => <IssuesHead {...{ crumbs, newer }} view={state.view} show={state.show} />}
     />
   );
 }
@@ -128,7 +126,7 @@ function Views({
   /** The ideas that belong to no project, which are kept apart from the issues. */
   entries: PictureDesk["entries"];
 }) {
-  const { stages, priorities, statuses, kinds } = useContext(Config);
+  const { stages, priorities, statuses, kinds, lanes } = useContext(Config);
   const { filters, sort, shown, reached, cards, rows } = state;
   /** The card or the row the owner drags. */
   const [grabbed, hold] = useState<Listed>();
@@ -147,7 +145,7 @@ function Views({
     const from: IssuesFrom = {
       ...{ tab, projects, choice, filters, sort, steps, shown, today, now, doing, placing, most },
       asks,
-      prefs: { stages, priorities, statuses },
+      prefs: { stages, priorities, statuses, lanes, kinds },
     };
     return { from, view: issuesView(from) };
   }, [
@@ -167,6 +165,8 @@ function Views({
     stages,
     priorities,
     statuses,
+    lanes,
+    kinds,
   ]);
   /** Only what is drawn, since nothing further down can move what the owner reads. */
   const depth = tab === "board" ? Math.max(boardStep, ...cards.values()) : rows;
@@ -219,9 +219,9 @@ function Views({
       ? projects.find((p) => p.id === state.counted)
       : undefined;
   const changed = before?.filters && !sameFilters(before.filters, filters);
-  // A project's page opens on its big picture, so that is nothing to go back to.
+  // A project's page opens on its epics, so that is nothing to go back to.
   const from = showAll && before?.view !== tab ? before?.view : undefined;
-  const type = backlog ? "work" : board ? boardType(filters.type) : filters.type;
+  const type = backlog ? "work" : board ? boardType(filters.type, kinds) : filters.type;
   const { count, steps: own } = list ?? board ?? { count: backlog?.count ?? 0, steps: 0 };
   return (
     <section className="issues-page" data-tab={tab} aria-label="Issues" {...within}>
@@ -346,7 +346,7 @@ function Views({
         <p className="issue-loose dim">
           {looseWords(loose)}{" "}
           <button type="button" className="text-link" onClick={() => state.show("picture")}>
-            Show in the big picture
+            Show {loose === 1 ? "it" : "them"} under {issueViews.picture}
           </button>
         </p>
       )}
@@ -366,7 +366,7 @@ function Views({
             showNew();
             await moves.move(latestOf(project), item.id, to, item.stageId ?? item.stage);
           }}
-          toOlder={(status) => toList({ ...filters, type: boardType(filters.type), status })}
+          toOlder={(status) => toList({ ...filters, type: boardType(filters.type, kinds), status })}
           toFresh={() => toList(freshFilters(filters))}
           today={today}
           asks={asks}

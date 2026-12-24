@@ -165,7 +165,7 @@ test("the panel stands beside a list and over other pages, and the page stays in
   await expect(heading(page)).toHaveText("Map the rotary encoder");
   expect(await box(view(page))).toEqual(before);
   await expect(issue(page)).not.toHaveCSS("box-shadow", "none");
-  // Its project's name leads to the big picture, and Back brings the panel along.
+  // Its project's name leads to the epics, and Back brings the panel along.
   await button(issue(page), "Open Macro Pad").click();
   await expect(issue(page)).toHaveCount(0);
   await expect(view(page)).toHaveAccessibleName("Issues");
@@ -582,8 +582,9 @@ test("a new task asks little, and the rest is folded and says what is set in it 
   await expect(heading(page)).toHaveText("Playback");
 
   // Edit leaves out what the panel itself changes, and a save keeps that as it is.
-  await status(page).selectOption("Doing");
-  await expect(status(page)).toHaveValue("Doing");
+  const when = pick(page, "When");
+  await when.selectOption("Later");
+  await expect(when).toHaveValue("Later");
   const priority = pick(page, "Priority").locator("option:checked");
   await pick(page, "Priority").selectOption({ label: "High" });
   await expect(priority).toHaveText("High");
@@ -593,7 +594,7 @@ test("a new task asks little, and the rest is folded and says what is set in it 
   await title.fill("Playback controls");
   await button(issue(page), "Save").click();
   await expect(heading(page)).toHaveText("Playback controls");
-  await expect(status(page)).toHaveValue("Doing");
+  await expect(when).toHaveValue("Later");
   await expect(priority).toHaveText("High");
 
   // With an epic there is one to choose. What is set in the fold stands on its line.

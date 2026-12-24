@@ -145,8 +145,10 @@ test("a card leads to the page of its project, and no way there changes what is 
 
   await button(card(page, "Synth"), "Synth").click();
   await expect(heading("Synth")).toBeVisible();
-  await expect(button(view(page), "Big picture")).toHaveAttribute("aria-pressed", "true");
-  await expect(view(page)).toContainText("What it's for: A synth that fits in a coat pocket");
+  await expect(button(view(page), "Epics")).toHaveAttribute("aria-pressed", "true");
+  await expect(view(page).getByRole("region", { name: "Now", exact: true })).toContainText(
+    "Play a tune",
+  );
   await only(page, "Synth");
   // Its Details are one press away.
   await button(view(page), "Details of Synth").click();
@@ -308,9 +310,9 @@ test("Issues comes back in the view it was left in after a count on a card (B133
   await button(card(page, "Synth"), "1 open").click();
   await pressed("List");
   await button(view(page), "Back").click();
-  // The big picture of a project is no view of theirs either.
+  // The epics of a project is no view of theirs either.
   await button(card(page, "Synth"), "Synth").click();
-  await pressed("Big picture");
+  await pressed("Epics");
   await goTo(page, "Issues");
   await pressed("Backlog");
 });
@@ -663,8 +665,10 @@ test("Details has what is known of a project and isn't work, folded, and Back le
   await expect(view(page)).toContainText("Tune the filter");
   await projectLink(page, "Details");
   await expect(about).toBeVisible();
-  await projectLink(page, "Big picture");
-  await expect(view(page)).toContainText("What it's for: A synth that fits in a coat pocket");
+  await projectLink(page, "Epics");
+  await expect(view(page).getByRole("region", { name: "Now", exact: true })).toContainText(
+    "Play a tune",
+  );
   await only(page, "Synth");
   await button(view(page), "Back").click();
   await expect(about).toBeVisible();

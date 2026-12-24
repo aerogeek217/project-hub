@@ -924,7 +924,7 @@ function ofAll(n: number, of: number) {
 }
 /** How the owner still gets to what was dropped, and to what is kept for later. */
 export const droppedAt = "You can still find it in Issues by its number.";
-export const keptAt = "You'll find it under Ideas in the big picture.";
+export const keptAt = "You'll find it under Ideas on the Epics page.";
 /** What became of one that won't be done. */
 export const droppedWords = (name: string) => `${name} won't be done. ${droppedAt}`;
 /** Whether the backlog shows some work, as it is or as an answer would leave it. */

@@ -5,6 +5,7 @@ import type { Item } from "../../packages/contracts/work";
 import {
   boardType,
   type Filters,
+  isEpicType,
   isFiltered,
   noFilters,
   ownerId,
@@ -68,21 +69,34 @@ export function IssueFilters({
     ...prefs.kinds.filter(({ id }) => id !== "Issue"),
   ];
   const change = (some: Partial<Filters>) => set({ ...filters, ...some });
+  const epics = !board && isEpicType(filters.type, prefs.kinds);
+  // Of the statuses epics have the last one, and before that the owner puts them in a lane.
+  const statuses = epics
+    ? [...prefs.lanes, ...prefs.stages.filter(({ semantic }) => semantic === "Done")]
+    : prefs.stages;
+  const toType = (type: string) => {
+    const lane = prefs.lanes.some(({ id }) => id === filters.status);
+    const stage = prefs.stages.find(({ id }) => id === filters.status);
+    const fits = isEpicType(type, prefs.kinds) ? !stage || stage.semantic === "Done" : !lane;
+    change({ type, ...(fits ? {} : { status: noFilters.status }) });
+  };
   return (
     <search className="issue-filters">
       <select
         aria-label="Type"
-        value={board ? boardType(filters.type) : filters.type}
-        onChange={(e) => change({ type: e.target.value })}
+        value={board ? boardType(filters.type, prefs.kinds) : filters.type}
+        onChange={(e) => toType(e.target.value)}
       >
         <option value="work">Tasks and bugs</option>
         {first && <option value={first.id}>{typeOption(first)}</option>}
         <option value="bug">Bugs</option>
-        {others.map((kind) => (
-          <option key={kind.id} value={kind.id}>
-            {typeOption(kind)}
-          </option>
-        ))}
+        {others
+          .filter(({ id }) => !board || !isEpicType(id, prefs.kinds))
+          .map((kind) => (
+            <option key={kind.id} value={kind.id}>
+              {typeOption(kind)}
+            </option>
+          ))}
         {!board && (
           <>
             <option value="idea">Ideas</option>
@@ -92,13 +106,13 @@ export function IssueFilters({
       </select>
       {!board && (
         <select
-          aria-label="Status"
+          aria-label={epics ? "When" : "Status"}
           value={filters.status}
           onChange={(e) => change({ status: e.target.value })}
         >
           <option value="open">Not done</option>
-          <option value="any">Every status</option>
-          {prefs.stages.map((stage) => (
+          <option value="any">{epics ? "All of them" : "Every status"}</option>
+          {statuses.map((stage) => (
             <option key={stage.id} value={stage.id}>
               {stage.name}
             </option>
@@ -154,7 +168,7 @@ export function IssueFilters({
           ))}
         </select>
       )}
-      {isFiltered(filters, board) && (
+      {isFiltered(filters, board, prefs.kinds) && (
         <button
           type="button"
           className="text-link"

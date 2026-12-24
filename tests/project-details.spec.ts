@@ -489,7 +489,7 @@ test("Details are one press away from the page of a project, from an issue and f
   await expect(about).toBeVisible();
   // Beside its name on an issue.
   await goTo(page, "Issues");
-  await issuesView(page, "Big picture");
+  await issuesView(page, "Epics");
   await button(view(page).getByRole("region", { name: /^Issues/ }), /Tune the filter$/).click();
   await button(page.locator(".issue-panel"), "Details of Synth").click();
   await expect(about).toBeVisible();

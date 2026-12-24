@@ -9,7 +9,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 | Decide how much agents may finish without me | [How much you check](#how-much-you-check) |
 | See how your projects stand, add one, or take one out of Hub | [Projects](#projects) |
 | Find an issue, or set what agents take next | [Finding an issue](#finding-an-issue) |
-| See what my projects are heading for | [The big picture](#the-big-picture) |
+| See what my projects are heading for | [Epics](#epics) |
 | Report a bug, add an idea, sort what agents report | [Bugs and ideas](#bugs-and-ideas), [New bugs and ideas](#new-bugs-and-ideas), [Ideas](#ideas) |
 | Write down what a project must do, or write release notes | [Requirements](#requirements) |
 | Change an issue, put it on hold, or say which files it changes | [Working on issues](#working-on-issues) |
@@ -27,7 +27,7 @@ Project Hub keeps your projects in one place on your own computer, on Windows or
 
 Hub opens on the **Inbox**, which lists what needs you.
 
-- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, with a count of what's new for you there, More and Settings. **Agents** shows what they are doing, who is stuck and what comes next. **Issues** has the big picture of every project, and all issues as a list, a board and a backlog. **Projects** has a card for each. **More** has Workflows and Projects to come back to.
+- **The menu** has Inbox, with a count of what needs you, Agents, Issues, Projects, Messages, with a count of what's new for you there, More and Settings. **Agents** shows what they are doing, who is stuck and what comes next. **Issues** has the epics of every project, and all issues as a list, a board and a backlog. **Projects** has a card for each. **More** has Workflows and Projects to come back to.
 - **The bar above every page** has the projects to show, the search and **New issue**. On the pages of one project it says **Only Pocket Synth** instead, and what you chose is back when you leave them.
 - **Back** or Escape takes you to where you were.
 - **Amber** always means that something waits on you. Blocked work is red-brown and says Blocked.
@@ -107,7 +107,7 @@ For one piece of work alone, choose it when you start a [work session](#work-ses
 
 **Projects** has a card for each project. It says what the project is for and what it is heading for now, with how much of that is done and what comes after. Below that are three counts: what waits for you, how many agents are at work, and how many issues are open.
 
-- **Press the name or Now** to see the [big picture](#the-big-picture) of that project alone. The projects you've chosen at the top stay as they are. **Press a count** to see only that project in the Inbox, on Agents or in Issues. **Back** brings back the projects and the filters you had.
+- **Press the name or Now** to see the [epics](#epics) of that project alone. The projects you've chosen at the top stay as they are. **Press a count** to see only that project in the Inbox, on Agents or in Issues. **Back** brings back the projects and the filters you had.
 - **You see your active projects first,** and among them those where something waits for you. Choose another status or another order at the top. A line below that says what isn't shown, and whether something there waits for you.
 - **Search** looks in everything you wrote about a project. Press **/** to start. **Filter** has your categories, tags and priorities.
 - **When Hub can't find a folder,** a line at the top says how many projects that is, and shows only those if you like.
@@ -115,7 +115,7 @@ For one piece of work alone, choose it when you start a [work session](#work-ses
 - **Several at once.** Choose **Change several projects** under **"…"**, tick them, choose a change and press **Change 3 projects**, or however many there are. Hub names any project it couldn't save.
 - **Ideas without a project** stand below the cards.
 
-**Details…** on a card has what is known about a project and isn't work. It is also beside the project's name on its own page and on an issue, and search finds it. At the top is its **status**, which you can change right there. Then come what it's for, the next action and when you want to come back to it. **Edit project** changes all of that and its cover. It saves only what you changed, and asks you if somebody has changed the same thing meanwhile. A cover is a PNG, JPEG or WebP of up to 8 MiB, 24 megapixels and 10,000 pixels a side. Hub keeps its own copy, and removing it doesn't take it out of earlier versions or backups. Links lead to Docs, to Release notes once you've written or accepted a requirement, to History, which shows earlier versions, and to the big picture, [Issues](#finding-an-issue) and Messages of this project. The rest is folded: [requirements](#requirements), [work sessions](#work-sessions), folders and repositories, program shortcuts, and [the rules for agents](#what-agents-are-told), which you can copy.
+**Details…** on a card has what is known about a project and isn't work. It is also beside the project's name on its own page and on an issue, and search finds it. At the top is its **status**, which you can change right there. Then come what it's for, the next action and when you want to come back to it. **Edit project** changes all of that and its cover. It saves only what you changed, and asks you if somebody has changed the same thing meanwhile. A cover is a PNG, JPEG or WebP of up to 8 MiB, 24 megapixels and 10,000 pixels a side. Hub keeps its own copy, and removing it doesn't take it out of earlier versions or backups. Links lead to Docs, to Release notes once you've written or accepted a requirement, to History, which shows earlier versions, and to the [epics](#epics), [Issues](#finding-an-issue) and Messages of this project. The rest is folded: [requirements](#requirements), [work sessions](#work-sessions), folders and repositories, program shortcuts, and [the rules for agents](#what-agents-are-told), which you can copy.
 
 - **Agents' own issues are hidden.** Agents split work into small steps, and Hub shows you only a count, such as "Agents' own issues: 2 of 5 done, 1 blocked". Tick **Show agents' own issues** to see them. It counts for the whole app, and is off again when Hub starts.
 - **You can use Markdown** in descriptions, notes, documents and what you write about a project. Links show their address and never open, and images show as `[image]`.
@@ -135,7 +135,7 @@ For one piece of work alone, choose it when you start a [work session](#work-ses
 Choose **New issue** at the top, then **Bug** or **Idea**, or type it in the search. The first line becomes the title, and the other fields are optional.
 
 - **A bug** needs somebody to find its place. An agent does that while one with full access is connected, and otherwise you. In Hands-on it's always you. Tick **This is a priority** to skip that: then it stands first in the [backlog](#finding-an-issue) at once.
-- **An idea** is kept under Ideas, in [the big picture](#the-big-picture). No agent works on it until you plan it. If it belongs to no project, choose **No project yet**.
+- **An idea** is kept under Ideas, below [the epics](#epics). No agent works on it until you plan it. If it belongs to no project, choose **No project yet**.
 - **Pictures.** Add up to four to a bug: paste them, drop them on the form or use **Choose a picture**. Hub takes PNG, JPEG and WebP and saves each anew, so the place and camera in a photo don't come along. What the picture shows does. It makes one smaller when it is too large. Agents on the project can open them. Hub deletes them seven days after the bug is closed, unless you open one and choose **Keep**.
 
 You can close the form at any time. What you typed is there when you open it again, until you save it, choose **Cancel** or close Hub. If Hub couldn't confirm a save, press the button again: the same bug is never saved twice. Afterwards a line says where it went, with **Undo**. Once somebody has gone on with it, it stays, and the line says why.
@@ -150,7 +150,7 @@ What waits for you is in the Inbox, as **New**. A project with more than three h
 
 - **Add to backlog** when it should be done. If an agent suggests where it belongs, the button names that issue or epic.
 - **Merge into another issue…** when another issue is about the same thing. Find that by its number or title, or under **This looks like**. The report stays with that work, for whoever does it or checks it.
-- **Keep for later** to put it under Ideas in the big picture.
+- **Keep for later** to put it under Ideas, below the epics.
 - **Won't do** when nobody should work on it. You can still find it in Issues by its number.
 - **Make it a requirement…** to open a requirement with its text filled in. It leaves this list when you save.
 
@@ -190,11 +190,11 @@ After you save, **Link an issue** finds work that's already there or adds someth
 
 ## Finding an issue
 
-**Issues** shows the issues of every project, or of those you chose at the top. It has four views: **List**, **Board**, **Backlog** and [**Big picture**](#the-big-picture).
+**Issues** shows the issues of every project, or of those you chose at the top. It has four views: [**Epics**](#epics), **List**, **Board** and **Backlog**.
 
 **List** starts with tasks and bugs that aren't done. Choose a type, a status or a person above it, or type words from the title or the description. Type a number, such as PS-12 or just 12, to see that issue. If a filter hides what you're looking for, Hub says so, and **Show it** brings it up. Click a heading to sort. **Save this view** keeps your choices under a name.
 
-**Board** has a column for each status. Drag a card to another one, or use the menu on it. Moving a card never approves an agent's work: if that waits for a check, the check opens instead, so you can answer it. If opening something again would undo a check or an approval, Hub asks first. What an agent is working on stays where it is.
+**Board** is for issues, and has a column for each status. Drag a card to another one, or use the menu on it. Moving a card never approves an agent's work: if that waits for a check, the check opens instead, so you can answer it. If opening something again would undo a check or an approval, Hub asks first. What an agent is working on stays where it is.
 
 **Backlog** has what comes next in each project. Agents start with the first one that's ready, so put what matters most at the top: drag it, or use its arrows. Each says why it can't start yet, if something is in the way. What you planned for later is folded below. Hub keeps the order you set for 50 issues in each project.
 
@@ -202,13 +202,15 @@ After you save, **Link an issue** finds work that's already there or adds someth
 
 With the keyboard, **j** and **k** go up and down in the list and the backlog, **Enter** opens an issue and **Escape** closes it.
 
-## The big picture
+## Epics
 
-**Issues → Big picture** shows what your projects are heading for. Choose one at the top to see it alone, with the first line of **What it's for** above.
+An epic is a bigger goal with its own issues. **Issues → Epics** shows what your projects are heading for. Choose a project at the top to see it alone.
 
-**Now, Next and Later** each have a card for every epic. It says how many of its issues are done, how many wait for you and who works on it. **+ 3 issues** opens them on the card. If you've written a [requirement](#requirements) for that epic, the card says how much of it is met. That changes only when you check it, also when every issue is done.
+**You decide when an epic comes:** under **Now**, **Next** or **Later**. Its card says how it's going, such as "3 of 9 done, 1 waiting for you". If agents have already started on something you planned for later, the card says so and offers **Move to Now**.
 
-**To move an epic,** drag its card to another column, or use the menu on it. **Undo** puts it back.
+**To move an epic,** drag its card to another column, or use **…** on it. **Undo** puts it back.
+
+**To close an epic,** choose **Close epic** under **…**, or drag it to **Done**. If some of its issues are still open, Hub asks what should happen to them: move them to another epic, leave them without an epic, or **Won't do**. What an agent is working on or what waits for you has to be settled first, and Hub takes you there. Done shows what you closed in the last 7 days, and a line below brings up what's older. **To open one again,** drag it out of Done, or use **…**.
 
 **Nothing moves while you are in it.** What a card or a row says is always up to date, but it stays where it is, also when its status no longer fits there. New ones wait too. Everything goes to its place once you leave the page, or after a minute in which you touch nothing. **Show new changes** at the top does it at once. The list, the board and the backlog do the same.
 
@@ -218,7 +220,7 @@ With the keyboard, **j** and **k** go from card to card and **Enter** opens one.
 
 ## Ideas
 
-Your ideas are in the big picture, below the epics, those of every project and those of none. **Add an idea** needs one line. An idea that an agent had is there once another agent has passed it on, and says that it waits for you. A line above says how many more ideas agents had that nobody has put to you yet. Tick it to see those too.
+Your ideas are below the epics, those of every project and those of none. **Add an idea** needs one line. An idea that an agent had is there once another agent has passed it on, and says that it waits for you. A line above says how many more ideas agents had that nobody has put to you yet. Tick it to see those too.
 
 **An idea in a project** asks what should become of it. Open it and choose:
 
@@ -232,7 +234,7 @@ It stays the same issue with the same number. **Undo** takes it back, and later 
 
 - **Make it a project…** first shows everything it would start with, such as its requirements, notes and issues. Change what you like, then choose **Create project**. What you change is kept until you do, or until you choose **Cancel**.
 - **Put it there** makes it an idea in a project you have, with every message. Agents that work there can then read all of it.
-- **Won't do** when nothing should come of it. **Undo** takes that back, and later you find it at the end of the big picture under **What became of…**, with **Put back**.
+- **Won't do** when nothing should come of it. **Undo** takes that back, and later you find it at the end of that page under **What became of…**, with **Put back**.
 
 The first two can't be undone, and the conversation stays here to read. A project's Details has **The idea it came from** and **Its workflow**, which open the originals.
 

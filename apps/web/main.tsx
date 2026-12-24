@@ -117,6 +117,7 @@ import {
   wholeProjects,
 } from "./catalog";
 import { Editor } from "./Editor";
+import { type EpicsDesk, EpicsOf, useEpics } from "./Epics";
 import { type PutBack, RemovedProjects, RemoveProject, useRemoved } from "./RemovedProjects";
 
 /** Catalog definitions, harness sessions, the owner's answers and the way to GitHub's settings. */
@@ -125,6 +126,7 @@ function Providers({
   harness,
   answers,
   becoming,
+  epics,
   github,
   coordinator,
   there,
@@ -135,6 +137,7 @@ function Providers({
   harness: ReturnType<typeof useHarnessSource>;
   answers: ReturnType<typeof useAnswers>;
   becoming: Becoming;
+  epics: EpicsDesk;
   github: OpenGitHub;
   coordinator: boolean | undefined;
   there: There | undefined;
@@ -150,7 +153,9 @@ function Providers({
               <Connected.Provider value={there}>
                 <Leads.Provider value={leads}>
                   <PictureHost>
-                    <BecomingOf value={becoming}>{children}</BecomingOf>
+                    <BecomingOf value={becoming}>
+                      <EpicsOf value={epics}>{children}</EpicsOf>
+                    </BecomingOf>
                   </PictureHost>
                 </Leads.Provider>
               </Connected.Provider>
@@ -164,7 +169,7 @@ function Providers({
 
 /** What else finds a view of Issues. */
 const alsoCalled = {
-  picture: "ideas epics roadmap goals plan",
+  picture: "big picture ideas roadmap goals plan now next later",
   board: "status to do doing review done",
   backlog: "up next order priority",
 };
@@ -354,7 +359,7 @@ function App() {
   const openAgentView = (view: AgentView) => nav.go({ kind: "agents", view });
   /** An idea that belongs to no project, in the panel as an issue (B132). */
   const openIdea = (idea: string) => nav.show({ project: "", idea });
-  /** The page of a project: its big picture, or the list of its open issues (B134). */
+  /** The page of a project: its epics, or the list of its open issues (B134). */
   const openIssues = ({ id }: Pick<Project, "id">, view: IssuesView, counted = false) => {
     const own = issuesOf(id);
     own.lead(view, counted ? id : undefined);
@@ -537,6 +542,14 @@ function App() {
     waitFor: answers.waitFor,
     prefs,
     openCheck,
+  });
+  const { dialog: epicDialog, ...epics } = useEpics({
+    project: (id) => latest.current.find((p) => p.id === id),
+    sendsFor,
+    say: answers.say,
+    waitFor: answers.waitFor,
+    prefs,
+    openItem,
   });
   const reportOn = projects?.find((p) => p.id === reporting?.project);
   // Docs search covers the projects indexed this session and the open one, never every project.
@@ -723,6 +736,7 @@ function App() {
       harness={harness}
       answers={answers}
       becoming={becoming}
+      epics={epics}
       github={openGitHub}
       coordinator={activity.coordinator}
       there={activity.there}
@@ -1027,7 +1041,7 @@ function App() {
           openDetails={openDetails}
           openTopic={openTopic}
           over={page.kind === "issues" && (issues.view === "picture" || issues.view === "board")}
-          covers={issues.view === "picture" ? "list" : issues.view}
+          covers={issues.view === "picture" ? "epics" : issues.view}
           idea={(id) =>
             entries?.some((e) => e.requestId === id && e.action.type === "idea") && (
               <LooseIdea
@@ -1044,6 +1058,7 @@ function App() {
           }
         />
       )}
+      {epicDialog}
       {projects && <AnswerBar projects={projects} />}
       {chatLink}
       {palette > 0 && projects && (

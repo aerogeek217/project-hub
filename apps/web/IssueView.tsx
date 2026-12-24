@@ -35,6 +35,7 @@ import { heldLine, itemLine } from "../../packages/core/levelPage";
 import { planOn, type Standard } from "../../packages/core/levels";
 import { agentWrote } from "../../packages/core/newer";
 import { stillAsked } from "../../packages/core/ownerAsks";
+import { doneHere, pictureId, whenName, whenOf } from "../../packages/core/picture";
 import { startLine } from "../../packages/core/planPage";
 import { stageFields } from "../../packages/core/preferences";
 import { agentMark, servedBy, stageText } from "../../packages/core/project";
@@ -65,8 +66,10 @@ import {
 } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { StopLine, useSeen } from "./asRead";
+import { useBecomingDesk } from "./Becoming";
 import { copyText } from "./copy";
 import { forget, useKept, useKeptForm } from "./DiscussionForm";
+import { useEpicsDesk } from "./Epics";
 import { checksFold, Fold } from "./Fold";
 import { SessionDetails, useSessionViews } from "./Harness";
 import { IdeaView } from "./IdeaView";
@@ -455,19 +458,25 @@ function Facts({
   return (
     <>
       <div className="panel-facts">
-        <label htmlFor={`${id}-status`}>Status</label>
-        <select
-          id={`${id}-status`}
-          value={item.stageId ?? item.stage}
-          onChange={(e) => {
-            const fields = stageFields(prefs, e.target.value);
-            // No status answers a check, and none ends it (B133).
-            if (fields.stage !== "Review" && waitsForCheck(project, item)) toCheck();
-            else void change(fields);
-          }}
-        >
-          <Options rows={prefs.stages} />
-        </select>
+        {item.kind === "Epic" && takenIn(item) ? (
+          <When project={project} item={item} />
+        ) : (
+          <>
+            <label htmlFor={`${id}-status`}>Status</label>
+            <select
+              id={`${id}-status`}
+              value={item.stageId ?? item.stage}
+              onChange={(e) => {
+                const fields = stageFields(prefs, e.target.value);
+                // No status answers a check, and none ends it (B133).
+                if (fields.stage !== "Review" && waitsForCheck(project, item)) toCheck();
+                else void change(fields);
+              }}
+            >
+              <Options rows={prefs.stages} />
+            </select>
+          </>
+        )}
         <label htmlFor={`${id}-priority`}>Priority</label>
         <select
           id={`${id}-priority`}
@@ -537,6 +546,37 @@ function Facts({
           <small id={`${id}-owner-check`}>{line}</small>
         </div>
       )}
+    </>
+  );
+}
+
+/**
+ * When an epic comes, which is all the status it has (B152): a lane, or Done. To put it in Done is
+ * to close it, with what that asks, and to put one that is closed in a lane opens it again.
+ */
+export function When({ project, item }: Pick<Props, "project" | "item">) {
+  const { lanes, stages } = useContext(Config);
+  const { move } = useBecomingDesk();
+  const { close, reopen, doing } = useEpicsDesk();
+  const id = `${item.id}-when`;
+  const going = doing.get(pictureId(project, item.id));
+  const when =
+    going?.to === "done" ? doneHere : going?.to === "epic" ? going.lane : whenOf(item, lanes);
+  return (
+    <>
+      <label htmlFor={id}>When</label>
+      <select
+        id={id}
+        value={when}
+        onChange={({ target: { value } }) => {
+          if (value === doneHere) close(project, item.id);
+          else if (when === doneHere) void reopen(project, item.id, value);
+          else void move(project, item.id, value);
+        }}
+      >
+        <Options rows={lanes} />
+        <option value={doneHere}>{whenName(doneHere, { lanes, stages })}</option>
+      </select>
     </>
   );
 }
@@ -998,17 +1038,19 @@ function Details({ project, item, now, send, select }: Props) {
         </p>
       ))}
       {accepted && <EntryStanding project={project} item={item} send={send} select={select} />}
-      <label className="panel-lane">
-        When
-        <select
-          value={item.lane}
-          onChange={(e) =>
-            void send({ type: "edit", id, fields: { ...fieldsOf(item), lane: e.target.value } })
-          }
-        >
-          <Options rows={prefs.lanes} />
-        </select>
-      </label>
+      {!(accepted && item.kind === "Epic") && (
+        <label className="panel-lane">
+          When
+          <select
+            value={item.lane}
+            onChange={(e) =>
+              void send({ type: "edit", id, fields: { ...fieldsOf(item), lane: e.target.value } })
+            }
+          >
+            <Options rows={prefs.lanes} />
+          </select>
+        </label>
+      )}
       <dl>
         {item.milestone && (
           <>

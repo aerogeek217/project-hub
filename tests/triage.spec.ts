@@ -202,7 +202,7 @@ test("each answer says where the report went, and Undo brings it back (B64)", as
 
   await button(pane(page), "Keep for later").click();
   await expect(after(page)).toContainText(
-    "Kept SY-2 for later. You'll find it under Ideas in the big picture.",
+    "Kept SY-2 for later. You'll find it under Ideas on the Epics page.",
   );
   await back();
 
@@ -251,7 +251,7 @@ test("what the owner dropped, kept and accepted is where Hub says it is (B139)",
     [
       "It buzzes",
       "Keep for later",
-      "Kept SY-2 for later. You'll find it under Ideas in the big picture.",
+      "Kept SY-2 for later. You'll find it under Ideas on the Epics page.",
     ],
     ["The knob sticks", "Add to backlog", "Added. SY-3 is in the backlog."],
   ] as const) {
@@ -267,7 +267,7 @@ test("what the owner dropped, kept and accepted is where Hub says it is (B139)",
   await button(asked, "Show it").click();
   await expect(issueRow(page, "Hum at 50 Hz")).toBeVisible();
   await issue(page).getByRole("button", { name: "Close", exact: true }).click();
-  await issuesView(page, "Big picture");
+  await issuesView(page, "Epics");
   await expect(view(page).getByRole("region", { name: "Ideas" })).toContainText("It buzzes");
   await issuesView(page, "Backlog");
   await expect(issueRow(page, "The knob sticks")).toBeVisible();
@@ -636,7 +636,7 @@ test("everything fits and can be pressed on a narrow page (B64)", async ({ page 
   await page.keyboard.press("Escape");
   await button(pane(page), "Keep for later").click();
   await expect(after(page)).toContainText(
-    "Kept SY-2 for later. You'll find it under Ideas in the big picture.",
+    "Kept SY-2 for later. You'll find it under Ideas on the Epics page.",
   );
   await expect(after(page)).toBeInViewport();
   await button(after(page), "Undo").click();
@@ -1517,7 +1517,7 @@ test("with nothing typed the form continues with the new text, once the owner sa
   await expect(button(form, "Save")).toBeVisible();
 });
 
-test("a parked idea opens from the big picture, and is planned there (B64, B132)", async ({
+test("a parked idea opens from below the epics, and is planned there (B64, B132)", async ({
   page,
 }) => {
   const d = await desk();
@@ -1525,7 +1525,7 @@ test("a parked idea opens from the big picture, and is planned there (B64, B132)
   d.decide(strap, { outcome: "park", note: "Next year" }, -20, "");
   await open(page, d, 360);
   await openProject(page);
-  await projectLink(page, "Big picture");
+  await projectLink(page, "Epics");
   const ideas = view(page).getByRole("region", { name: "Ideas" });
   const idea = button(ideas, "A strap");
   // The whole card can be pressed.
@@ -1535,7 +1535,7 @@ test("a parked idea opens from the big picture, and is planned there (B64, B132)
   const stands = issue(page).getByRole("region", { name: "What would you like to do with this?" });
   await expect(stands).toContainText("You kept this for later.");
   await fits(page, 360);
-  await issue(page).getByRole("button", { name: "Back to the list" }).click();
+  await issue(page).getByRole("button", { name: "Back to the epics" }).click();
   await expect(issue(page)).toHaveCount(0);
   await expect(idea).toBeFocused();
   await idea.click();
@@ -1589,7 +1589,7 @@ test("work under a report is told before an answer leaves it stuck (B64)", async
   // It is told and never refused.
   await button(pane(page), "Keep for later").click();
   await expect(after(page)).toContainText(
-    "Kept SY-1 for later. You'll find it under Ideas in the big picture. SY-2 is still under SY-1. Move it somewhere else so that agents can work on it.",
+    "Kept SY-1 for later. You'll find it under Ideas on the Epics page. SY-2 is still under SY-1. Move it somewhere else so that agents can work on it.",
   );
 });
 
