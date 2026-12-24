@@ -53,7 +53,7 @@ export function conversation(entries: PlanningEntry[], id: string) {
   return { idea, turns, promotion, ended: endOf(entries, id) };
 }
 export function definitions(entries: PlanningEntry[]) {
-  return entries.flatMap(({ requestId, action, publication }) => {
+  return entries.flatMap(({ requestId, action, publication, at, by }) => {
     if (!publication) return [];
     const content =
       action.type === "publish"
@@ -63,7 +63,7 @@ export function definitions(entries: PlanningEntry[]) {
           : null;
     if (!content) throw new InvalidPlan();
     const kind = action.type === "publish" ? action.kind : "Workflow";
-    return [{ id: requestId, kind, content, ...publication }];
+    return [{ id: requestId, kind, content, ...publication, at, ...(by ? { by } : {}) }];
   });
 }
 export type Definition = ReturnType<typeof definitions>[number];

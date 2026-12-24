@@ -29,7 +29,7 @@ import {
 } from "./requests";
 import { type RequirementView, sameText, withChange } from "./requirements";
 import { wholeOf } from "./rounds";
-import { suggestionWords } from "./rulesPage";
+import { suggestionWords, unconfirmed } from "./rulesPage";
 import { waitsInTriage } from "./tiers";
 import { type Away, awayOf, type There } from "./trail";
 import { answered, ownerTriage, type TriageCall } from "./triage";
@@ -307,7 +307,11 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
       const { one, state } = opens;
       return one
         ? told(suggestionWords(one, state).says, one.by)
-        : told("Agents get none of your rules right now.");
+        : told(
+            unconfirmed(state)
+              ? "Agents get none of your rules right now."
+              : "Hub gives you its own text to tell them for now.",
+          );
     }
     case "handoff": {
       const { requester, item } = opens.row;

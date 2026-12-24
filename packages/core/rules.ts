@@ -3,6 +3,7 @@ import {
   type RuleAnswer,
   type RuleDocument,
   type RuleEntry,
+  type RuleRole,
   type RuleSet,
   type RuleSuggestion,
   type RulesWrite,
@@ -83,10 +84,13 @@ export type Suggested = { entry: RuleSuggestion; answer?: RuleAnswer };
 export type RulesView = {
   texts: Map<string, RuleRecord>;
   suggestions: Map<string, Suggested>;
+  /** The document that is the owner's message for one of the three. */
+  roles: Map<RuleRole, string>;
 };
 export function rulesIn(entries: readonly RuleEntry[]): RulesView {
   const texts: RulesView["texts"] = new Map();
   const suggestions: RulesView["suggestions"] = new Map();
+  const roles: RulesView["roles"] = new Map();
   let documents = 0;
   for (const entry of entries) {
     if (entry.type === "version") {
@@ -107,14 +111,20 @@ export function rulesIn(entries: readonly RuleEntry[]): RulesView {
       if (!record) continue;
       if (entry.away) record.away = entry.at;
       else delete record.away;
+    } else if (entry.type === "role") {
+      if (entry.document === undefined) roles.delete(entry.role);
+      else roles.set(entry.role, entry.document);
     } else if (entry.type === "suggestion") suggestions.set(entry.id, { entry });
     else {
       const suggested = suggestions.get(entry.suggestion);
       if (suggested) suggested.answer = entry;
     }
   }
-  return { texts, suggestions };
+  return { texts, suggestions, roles };
 }
+/** Whom a document is the owner's message for. */
+export const roleOf = ({ roles }: RulesView, document: string) =>
+  [...roles].find(([, one]) => one === document)?.[0];
 export const versionOf = (view: RulesView, about: RuleAbout) =>
   view.texts.get(aboutKey(about))?.now.n ?? 0;
 /** The documents agents get, by number. */
@@ -190,6 +200,22 @@ export function applyRules(
     return kept ? { note: kept } : {};
   };
 
+  /** A document is the message for one of the three at most, and each has one document at most. */
+  const marked = (document: string, role: RuleRole | null, own: string): RuleEntry[] => {
+    const had = roleOf(view, document);
+    if ((had ?? null) === role) return [];
+    const mark = { type: "role" as const, ...stamp };
+    const off = had && { ...mark, id: role ? id() : own, role: had };
+    return [...(off ? [off] : []), ...(role ? [{ ...mark, id: own, role, document }] : [])];
+  };
+
+  if (cmd.type === "role") {
+    const { document, role, requestId } = cmd;
+    const record = view.texts.get(aboutKey({ kind: "document", document }));
+    if (!record) throw new RulesRefused("invalid");
+    if (record.away) throw new RulesRefused("changed");
+    return { added: marked(document, role, requestId), hidden: 0 };
+  }
   if (cmd.type === "shelve") {
     const record = view.texts.get(aboutKey({ kind: "document", document: cmd.document }));
     if (!record) throw new RulesRefused("invalid");
@@ -248,11 +274,19 @@ export function applyRules(
   }
   // Saving what it says already is no change, so no agent has to read it again.
   const none = !record && isSet(text) && isEmpty(text);
-  if (none || (record && same(about, record.now.text, text)))
+  const role = cmd.type === "save" ? cmd.role : undefined;
+  if (role !== undefined && about.kind !== "document") throw new RulesRefused("invalid");
+  const marks = (own: string) =>
+    role === undefined || about.kind !== "document" ? [] : marked(about.document, role, own);
+  if (none || (record && same(about, record.now.text, text))) {
+    const said = answer(
+      ...([cmd.type === "answer" ? "approved" : "kept", cmd.requestId, last || undefined] as const),
+    );
     return {
-      added: answer(cmd.type === "answer" ? "approved" : "kept", cmd.requestId, last || undefined),
+      added: [...said, ...marks(said.length ? id() : cmd.requestId)],
       hidden: clean.hidden,
     };
+  }
   if (!record && about.kind === "document") room();
   const n = last + 1;
   const approves = cmd.type === "answer";
@@ -267,6 +301,7 @@ export function applyRules(
     added: [
       version,
       ...answer(own ? "changed" : "approved", approves ? cmd.requestId : id(), n),
+      ...marks(id()),
     ].map((entry) => ruleEntry.parse(entry)),
     hidden: clean.hidden,
   };

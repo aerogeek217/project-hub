@@ -1,5 +1,6 @@
 import {
   type RuleEntry,
+  type RuleRole,
   type RuleShown,
   type RulesResult,
   type RulesState,
@@ -36,8 +37,16 @@ type Digest = (text: string) => string;
 /** What an agent would get of a text: nothing, when it is put away or has no word in it. */
 const counting = ({ now, away }: RuleRecord, digest: Digest) =>
   away || (isSet(now.text) && isEmpty(now.text)) ? null : digest(digestText(now.about, now.text));
+const roleDigest = (role: RuleRole, document: string, digest: Digest) =>
+  digest(JSON.stringify(["role", role, document]));
 const countingIn = (view: RulesView, digest: Digest) =>
-  new Map([...view.texts].map(([key, record]) => [key, counting(record, digest)]));
+  new Map([
+    ...[...view.texts].map(([key, record]) => [key, counting(record, digest)] as const),
+    // Which document is the message for whom is the owner's word as well, and approved like a text.
+    ...[...view.roles].map(
+      ([role, document]) => [`role:${role}`, roleDigest(role, document, digest)] as const,
+    ),
+  ]);
 /** What is in Hub's data and not approved, or approved and no longer there, by what it is about. */
 function odd(view: RulesView, approvals: Approvals, digest: Digest) {
   const now = countingIn(view, digest);
@@ -60,7 +69,7 @@ function among(keys: ReadonlySet<string>): Unapproved {
 }
 /** What an agent would get, from what the page has. It is worked out as it is for agents. */
 export function rulesFrom({ texts, missing }: RulesState, reader: RulesReader): RulesNow {
-  const view: RulesView = { texts: new Map(), suggestions: new Map() };
+  const view: RulesView = { texts: new Map(), suggestions: new Map(), roles: new Map() };
   const waits = new Set(missing);
   for (const { about, number, n, at, text, away, waits: waiting } of texts) {
     const now = { type: "version", id: "", by: "Owner", about, n, at, text } as const;
@@ -101,6 +110,11 @@ export function rulesState(
   });
   return {
     texts,
+    roles: [...view.roles].map(([role, document]) => ({
+      ...{ role, document },
+      ...(keys.has(`role:${role}`) ? { waits: true as const } : {}),
+      digest: roleDigest(role, document, digest),
+    })),
     suggestions: waitingSuggestions(view)
       .filter(shows)
       .map((entry) => {

@@ -328,8 +328,11 @@ test("schema 40 backs up schema 39 for rollback, and backups, restores and expor
     write(shared, dinghy, 1);
     write(forProject(first.boat), dinghy, 0);
     write(page, knots, 0);
+    const document = page.kind === "document" ? page.document : "";
+    store.saveRules({ type: "role", requestId: uuid(), document, role: "checker" });
     const entries = store.ruleEntries();
-    expect(entries).toHaveLength(4);
+    expect(entries).toHaveLength(5);
+    expect(entries.at(-1)).toMatchObject({ type: "role", role: "checker", document });
     store.close();
 
     restoreBackup(await saveBackup(path), join(dir, "restored"));

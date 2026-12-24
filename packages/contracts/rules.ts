@@ -66,6 +66,13 @@ export const ruleAbout = z.discriminatedUnion("kind", [
 export type RuleAbout = z.infer<typeof ruleAbout>;
 export const ruleText = z.union([ruleSet, ruleDocument]);
 export type RuleText = z.infer<typeof ruleText>;
+/**
+ * Whom a document can be the message for: what the owner copies from Hub into the chat of an agent
+ * that takes that part. Hub sends the mark to no agent, and none can suggest one.
+ */
+export const ruleRoles = ["coordinator", "worker", "checker"] as const;
+export type RuleRole = (typeof ruleRoles)[number];
+const role = z.enum(ruleRoles);
 const sent = z.string().max(100_000);
 /** A text as somebody sent it, with what is hidden in it. Core says what is wrong with it in words. */
 const rawText = z.union([
@@ -99,6 +106,15 @@ export const ruleEntry = z.discriminatedUnion("type", [
     by: z.literal("Owner"),
     document: id,
     away: z.boolean(),
+  }),
+  /** The owner chose the document that is their message for one of the three, or none. */
+  z.strictObject({
+    type: z.literal("role"),
+    id,
+    at,
+    by: z.literal("Owner"),
+    role,
+    document: id.optional(),
   }),
   /**
    * An agent suggests a text, whole, for the version it read, or 0 where there was none. `only` is
@@ -153,8 +169,12 @@ export const rulesRequest = z.discriminatedUnion("type", [
     from: id.optional(),
     again: versionNumber.optional(),
     note: z.string().max(ruleLimits.note).optional(),
+    /** For a document: whom it is the message for from now on, or null for nobody. */
+    role: role.nullable().optional(),
   }),
   z.strictObject({ type: z.literal("shelve"), requestId, document: id, away: z.boolean() }),
+  /** The same for a document that stays as it is. */
+  z.strictObject({ type: z.literal("role"), requestId, document: id, role: role.nullable() }),
   z.strictObject({
     type: z.literal("answer"),
     requestId,
@@ -206,9 +226,19 @@ export const ruleSuggested = z.strictObject({
 export type RuleSuggested = z.infer<typeof ruleSuggested>;
 export const rulesState = z.strictObject({
   texts: ruleShown.array(),
+  /** The document that is the owner's message for each of the three, where there is one. */
+  roles: z
+    .strictObject({
+      role,
+      document: id,
+      /** It isn't what the owner last chose on this computer. */
+      waits: z.literal(true).optional(),
+      digest,
+    })
+    .array(),
   /** Those that wait for the owner, the oldest first. */
   suggestions: ruleSuggested.array(),
-  /** What the owner approved on this computer and this data lacks: `shared`, `project:` or `document:` with an ID. */
+  /** What the owner approved on this computer and this data lacks: `shared`, or `project:`, `document:` or `role:` and which. */
   missing: z.string().array(),
 });
 export type RulesState = z.infer<typeof rulesState>;

@@ -45,7 +45,7 @@ test("the owner writes, reads and changes rules and documents that belong to no 
   const profile = temp();
   const h = await hub(profile);
   try {
-    expect(h.state()).toEqual({ texts: [], suggestions: [], missing: [] });
+    expect(h.state()).toEqual({ texts: [], roles: [], suggestions: [], missing: [] });
     expect(h.sent().state).toBe("none");
     right(h.save(shared, boatyard));
     right(h.save(forDocument(uuid()), knots));
@@ -109,6 +109,39 @@ test("rules from a restored backup wait until the owner has read them (security,
     right(again.ask({ type: "use", seen }));
     expect(again.sent(boat)).toMatchObject({ state: "there", shared: 1, project: 1 });
     expect(again.state().texts.some(({ waits }) => waits)).toBe(false);
+  } finally {
+    again.store.close();
+    for (const dir of [first, second]) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("which document is the owner's message for whom comes with a backup, and counts once they confirm it (security, B156)", async () => {
+  const [first, second] = [temp(), temp()];
+  const h = await hub(first);
+  const [knotsPage, tides] = [uuid(), uuid()];
+  right(h.save(forDocument(knotsPage), knots, { role: "checker" }));
+  right(h.save(forDocument(tides), { ...knots, title: "Tides" }));
+  const roles = () => h.state().roles.map(({ role, document, waits }) => [role, document, waits]);
+  expect(roles()).toEqual([["checker", knotsPage, undefined]]);
+  const old = await saveBackup(join(first, "catalog.sqlite"));
+  right(h.ask({ type: "role", requestId: uuid(), document: tides, role: "checker" }));
+  const approved = readFileSync(join(first, "rules-v1.json"), "utf8");
+  h.store.close();
+  const place = join(second, "restored");
+  restoreBackup(old, place);
+  // The same computer still has what the owner chose since.
+  writeFileSync(join(place, "rules-v1.json"), approved);
+  const again = await hub(place);
+  try {
+    const { texts, roles } = again.state();
+    expect(roles).toMatchObject([{ role: "checker", document: knotsPage, waits: true }]);
+    expect(texts.some(({ waits }) => waits)).toBe(false);
+    // It's only for the owner to copy, so agents still get their rules and documents.
+    expect(again.sent()).toMatchObject({ state: "there", documents: [{}, {}] });
+    const seen = texts.map(({ digest }) => digest);
+    expect(again.ask({ type: "use", seen })).toMatchObject({ reason: "changed" });
+    right(again.ask({ type: "use", seen: [...seen, ...roles.map(({ digest }) => digest)] }));
+    expect(again.state().roles[0]).not.toHaveProperty("waits");
   } finally {
     again.store.close();
     for (const dir of [first, second]) rmSync(dir, { recursive: true, force: true });

@@ -1,6 +1,6 @@
 import type { Project } from "../contracts";
 import type { RuleSuggested, RulesState } from "../contracts/rules";
-import { suggestionWords, unconfirmed } from "./rulesPage";
+import { suggestionWords, toConfirm, unconfirmed } from "./rulesPage";
 
 /**
  * What of the owner's rules for agents waits for them (B156): what an agent suggests, and rules that
@@ -24,13 +24,15 @@ export function ruleWaits(
   projects: ReadonlyMap<string, Project>,
 ): RuleWait[] {
   if (!state) return [];
-  const confirm: RuleWait[] = unconfirmed(state)
+  const confirm: RuleWait[] = toConfirm(state)
     ? [
         {
           id: restoredId,
-          title: state.texts.some(({ waits }) => waits)
-            ? "Your rules for agents came with a restored backup"
-            : "Some of your rules for agents are missing",
+          title: !unconfirmed(state)
+            ? "Your messages for agents came with a restored backup"
+            : state.texts.some(({ waits }) => waits)
+              ? "Your rules for agents came with a restored backup"
+              : "Some of your rules for agents are missing",
           ...{ project: null, who: null, since: null },
         },
       ]

@@ -1,10 +1,12 @@
 import {
   type RuleAbout,
+  type RuleRole,
   type RuleSuggested,
   type RulesResult,
   type RulesState,
   type RuleText,
   ruleLimits,
+  ruleRoles,
 } from "../contracts/rules";
 import { hiddenCount, withoutHidden } from "./hiddenText";
 import { quoted } from "./requests";
@@ -55,13 +57,14 @@ export function suggestionWords(
       next: "If you add it, agents find it in their list and can read it.",
     };
   const document = about.kind === "document";
+  const role = document && state.roles.find((one) => one.document === about.document)?.role;
   return {
     row: document
       ? `${by} suggests a change to ${quoted(what)}`
       : `${by} suggests a change to your rules`,
     says: `${by} suggests a change to ${document ? "this document" : "your rules"}.`,
     ...{ title: what, isNew: false, yes: "Approve the change", no: "Keep the old text" },
-    next: "If you approve it, agents get the new text from then on.",
+    next: `If you approve it, agents get the new text from then on.${role ? ` It's also what you tell ${roleNames[role]}.` : ""}`,
   };
 }
 /** What came of the owner's answer to one, for the line that says it. */
@@ -116,13 +119,28 @@ export function wentWrong({ reason }: Extract<RulesResult, { ok: false }>) {
   return "Hub couldn't save this. Please try again.";
 }
 
+/** The three an owner has a message for, in a sentence. */
+export const roleNames: Record<RuleRole, string> = {
+  coordinator: "a coordinator",
+  worker: "a worker",
+  checker: "a checker",
+};
+const ofRole = (key: string) => key.startsWith("role:");
 /** Whether agents get none of it until the owner has confirmed what is here. */
 export const unconfirmed = ({ texts, missing }: RulesState) =>
-  !!missing.length || texts.some(({ waits }) => waits);
+  !missing.every(ofRole) || texts.some(({ waits }) => waits);
+/** The same, or which document is the message for whom has yet to be confirmed. */
+export const toConfirm = (state: RulesState) =>
+  unconfirmed(state) || !!state.missing.length || state.roles.some(({ waits }) => waits);
 /** What there is to say about that: what came, or what is no longer there. */
 export function unconfirmedWords(state: RulesState) {
+  if (!unconfirmed(state))
+    return {
+      says: "A restored backup has other messages for a coordinator, a worker or a checker than you had chosen on this computer. Until you've confirmed them, Hub gives you its own text there.",
+      button: "Use these messages",
+    };
   const came = state.texts.some(({ waits }) => waits);
-  const less = state.missing.length
+  const less = !state.missing.every(ofRole)
     ? came
       ? " Some of the rules you had on this computer aren't among them."
       : ""
@@ -140,3 +158,35 @@ export function unconfirmedWords(state: RulesState) {
 /** Whether there is nothing at all, for the page that says what it is for. */
 export const nothingYet = ({ texts, suggestions, missing }: RulesState) =>
   !missing.length && !suggestions.length && texts.every(({ text }) => isSet(text) && isEmpty(text));
+/** Whom a document is the owner's message for, or was on this computer, as far as that has yet to be confirmed. */
+export function toConfirmRoles({ roles, texts, missing }: RulesState) {
+  const of = (document: string) =>
+    texts.find(({ about }) => about.kind === "document" && about.document === document);
+  return [
+    ...roles.flatMap(({ role, document, waits }) => {
+      const one = of(document);
+      const what = one ? quoted(titleOf(one.about, one.text)) : "A document that isn't here";
+      return waits ? [`${what} would be your message for ${roleNames[role]}.`] : [];
+    }),
+    ...ruleRoles
+      .filter((role) => missing.includes(`role:${role}`))
+      .map((role) => `Your message for ${roleNames[role]} would be Hub's own text.`),
+  ];
+}
+/** What came of a choice of whom a document is the message for. `state` is from before it. */
+export function markedWords(state: RulesState, document: string, role: RuleRole | null) {
+  const had = state.roles.find((one) => one.document === document)?.role;
+  const back = had ? `What you tell ${roleNames[had]} is Hub's own text again.` : "";
+  if (!role) return back || "Nobody gets this as a message.";
+  const last = state.roles.find((one) => one.role === role);
+  const text = last && last.document !== document ? textOf(state, last.document) : undefined;
+  return [
+    `This is your message for ${roleNames[role]} now.`,
+    ...(text ? [`${quoted(text)} isn't any more.`] : []),
+    ...(back ? [back] : []),
+  ].join(" ");
+}
+const textOf = (state: RulesState, document: string) => {
+  const about = { kind: "document", document } as const;
+  return titleOf(about, shownAs(state, about)?.text);
+};

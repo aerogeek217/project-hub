@@ -20,6 +20,7 @@ import { planWaits, type Standard } from "./levels";
 import { amount, type NeedKind, type NeedsInput, ownersOnce, sessionWork } from "./now";
 import { isPlan } from "./plans";
 import { facts } from "./rollup";
+import { unconfirmed } from "./rulesPage";
 import { ruleWaits } from "./ruleWaits";
 import { type There, waitsAbove } from "./trail";
 import {
@@ -399,7 +400,8 @@ const waits = {
         },
       );
     }),
-  // Agents go on by what counts now. With rules to confirm they ask before every change.
+  // Agents go on by what counts now. With rules to confirm they ask before every change, but not
+  // where only the choice of the owner's messages is to be confirmed.
   rules: ({ rules, byId }) =>
     ruleWaits(rules, byId).flatMap(({ id, title, project, who, since, one }) =>
       rules
@@ -409,7 +411,7 @@ const waits = {
               ...{ id, title, who, since },
               projectId: project?.id ?? null,
               project: project?.title ?? "Every project",
-              stops: !one,
+              stops: !one && unconfirmed(rules),
             },
           )
         : [],
