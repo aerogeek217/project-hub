@@ -723,7 +723,7 @@ test("a spot check is passed from Agents (B63, B131)", async ({ page }) => {
 
   // Five seconds to take it back, as with any answer.
   await button(pane(page), "Looks good").click();
-  await expect(bar(page)).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("You said SY-1 looks good. Hub saves this in 5 seconds.");
   await button(bar(page), "Undo").click();
   await expect(title(page)).toHaveText(/Trim the oscillator$/);
   await expect(button(pane(page), "Looks good")).toBeVisible();
@@ -856,7 +856,7 @@ test("a spot check that is left alone goes by itself, and can still be answered 
   await expect(looks(page)).toHaveCount(0);
   await onItem(page, "Trim the oscillator");
   await button(item, "Looks good").click();
-  await expect(bar(page)).toContainText("You approved SY-1.");
+  await expect(bar(page)).toContainText("You said SY-1 looks good.");
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("SY-1 looks good to you. It stays closed.");
   await expect(item).toContainText("you approved it");
@@ -1038,7 +1038,7 @@ test("spot checks work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await page.keyboard.press("a");
   await expect(button(pane(page), "Looks good")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(bar(page)).toContainText("You approved SY-2. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("You said SY-2 looks good. Hub saves this in 5 seconds.");
   await fits(page, 360, pane(page));
   await page.clock.runFor(5200);
   await expect(title(page)).toHaveText(/Tune the filter$/);

@@ -1717,7 +1717,7 @@ test("a suggested title leaves alone what the owner typed and ticked meanwhile (
   // With nothing typed there is nothing of theirs to send, whatever they ticked.
   await unmet(page, "A cold start settles within two minutes").check();
   await expect(pane(page).locator(".suggest [role=status]")).toHaveText(
-    "Write what it's about first. Claude suggests a title for that.",
+    "Write something first, and Claude can suggest a title for it.",
   );
   await button(pane(page), "Suggest a title").click({ force: true });
   expect(ai.asked).toEqual([]);
