@@ -120,7 +120,8 @@ function byId(text: string, { ids }: Index): SessionLink | null {
   }
   return null;
 }
-function byFolder(cwd: string, projects: Project[], platform: string): SessionLink | null {
+/** The project whose linked folder this is or lies in. The rules at connect go by it too (B156). */
+export function byFolder(cwd: string, projects: Project[], platform: string): SessionLink | null {
   let best: { projectId: string; depth: number } | null = null;
   let tie = false;
   for (const p of projects)

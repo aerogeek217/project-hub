@@ -13,6 +13,7 @@ import {
   visible,
 } from "./requests";
 import { requirementFor } from "./requirements";
+import { readRules, suggestRules } from "./rules";
 import { type Run, runReport, type WorkflowSettings, workflowChange } from "./runs";
 import { candidate, resources, triageOutcomes } from "./work";
 
@@ -395,6 +396,10 @@ export const tools = {
    * changes no project, and the reply lists the agents of the grant's own project.
    */
   me,
+  /** The owner's rules and documents, the one text here that agents follow (B156). */
+  rules: readRules,
+  /** Suggests a change to them. The owner answers it, and nothing changes before that. */
+  suggest: suggestRules,
   schema: z.strictObject({ method }),
   desktop: z.strictObject({
     method,

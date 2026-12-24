@@ -63,6 +63,7 @@ import { checkLocation, inspectLocation } from "../../packages/platform/location
 import { shortcutSession } from "../../packages/platform/shortcuts";
 import { openCatalog } from "../../packages/sqlite";
 import { dailyBackup, saveBackup } from "../../packages/sqlite/recovery";
+import { AgentRules } from "./agentRules";
 import {
   agentName,
   ask,
@@ -804,6 +805,7 @@ app
       pictures,
       workflow,
       links.opens,
+      new AgentRules(rules, store),
     );
     // Projects as a whole (B145, ADR 0072): one that starts from a folder, and one that goes out of
     // Hub or comes back. Renderer only, not a client method, so no agent can do or read any of it.

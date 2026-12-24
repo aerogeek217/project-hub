@@ -62,6 +62,7 @@ import { thereMs } from "../../packages/core/waits";
 import { whoChecks } from "../../packages/core/whoChecks";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
+import type { AgentRules } from "./agentRules";
 import { heardEvery, type WorkflowStore } from "./workflow";
 
 /**
@@ -361,6 +362,8 @@ export class Sessions {
     >,
     /** Whether a link in a chat opens here now (B128). Agents hear it with `standard`. */
     private links?: () => boolean,
+    /** Brings agents the owner's rules (B156). Without it there are none. */
+    private rules?: AgentRules,
   ) {}
   status(): AccessState {
     for (const { info } of this.active.values())
@@ -524,6 +527,7 @@ export class Sessions {
       this.active.delete(key);
       for (const holder of this.asked) if (holder.split("/")[0] === key) this.asked.delete(holder);
       channel.close();
+      this.rules?.forget(key);
       // A revoked or expired grant ends its held requests.
       this.gate.close(key);
       this.cleanup?.(key);
@@ -565,12 +569,21 @@ export class Sessions {
    * it is older than this app, or that its claim named no session (B71).
    */
   private async route(info: SessionInfo, input: unknown, authorize: () => void) {
-    const reply: Record<string, unknown> = await this.answer(info, input, authorize);
     const parsed = agentEnvelope.safeParse(input);
+    // Not a call of the agent's but of its connector, so nobody was heard from (B156).
+    if (parsed.success && parsed.data.operation === "rules" && !this.left(info)) {
+      const start = this.rules?.connect(info, parsed.data.payload);
+      if (start) {
+        authorize();
+        return start;
+      }
+    }
+    const reply: Record<string, unknown> = await this.answer(info, input, authorize);
     if (!parsed.success) return reply;
     const { client, session, operation } = parsed.data;
     return {
       ...reply,
+      ...this.rules?.with(info, parsed.data, reply),
       ...(operation === "claim" && reply.ok && !session ? { noSession: true } : {}),
       ...(!client || client.tools < toolsLevel
         ? { outdated: true, hub: release, connector: client?.version ?? null }
@@ -709,6 +722,17 @@ export class Sessions {
           you: { name: info.name, ...(session ? { session } : {}), ...words },
           ...(p ? { agents: crewIn(p, seen) } : {}),
         };
+      }
+      if (operation === "rules" || operation === "suggest") {
+        // Every access reads the owner's rules, also in a pause. Only the owner changes them (B156).
+        if (!this.rules) return fail("unavailable");
+        if (operation === "suggest" && this.paused) return fail("paused");
+        project(info.scope?.projectId ?? payload.projectId);
+        const { ok, reason, ...said } = this.rules[operation === "rules" ? "read" : "suggest"](
+          info,
+          parsed.data,
+        );
+        return ok ? { ok: true, requestId, ...said } : fail(reason, said);
       }
       if (info.scope) return fail("forbidden", { why: refusalWords.fullAccess });
       if (operation === "run") {

@@ -71,13 +71,23 @@ export function rulesHere({
     hides: store.isRemoved,
     digest: sha,
   };
+  /** What was worked out last, since every reply to an agent asks for it. */
+  let last:
+    | { entries: unknown; approved: string; view: RulesView; unapproved: Unapproved }
+    | undefined;
   return {
     /** For the owner's window alone. */
     answer: (input: unknown): RulesResult => answerRules(input, place),
     /** What there is, and what of it may not be sent, for the agents' side. It writes nothing. */
     read(): { view: RulesView; unapproved: Unapproved } {
-      const view = rulesIn(store.ruleEntries());
-      return { view, unapproved: unapprovedIn(view, approvals.read(), sha) };
+      const entries = store.ruleEntries();
+      const known = approvals.read();
+      const approved = JSON.stringify(known);
+      if (last?.entries !== entries || last.approved !== approved) {
+        const view = rulesIn(entries);
+        last = { entries, approved, view, unapproved: unapprovedIn(view, known, sha) };
+      }
+      return last;
     },
   };
 }
