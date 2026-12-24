@@ -848,7 +848,7 @@ app
       if (action.type === "revoke") {
         agents.close(action.id);
         // Revoking a remembered app forgets it: its grant file goes and it stays off.
-        remembered.forget(action.id ? [action.id] : undefined);
+        workflow.forgetHeard(remembered.forget(action.id ? [action.id] : undefined));
         return status();
       }
       if (action.type === "setup") {
@@ -1846,6 +1846,32 @@ app
               kept.stopped === "unsealed" &&
               declined.stopped === "missing" &&
               copied === madeUp);
+        // When Hub heard from a remembered access is in the profile once Hub closes (B89), here in
+        // the smoke's folder. Another start would read it there by the ID, and no name is in it.
+        const smokeApps = rememberedApps(fixture);
+        const heardApp = smokeApps.add("Smoke remembered");
+        const refuse = () => {
+          throw Error("Unavailable");
+        };
+        const none = undefined;
+        const flow = workflowStore({ profile: fixture });
+        const hears = new Sessions(store, refuse, Date.now, none, none, none, flow);
+        const before = Date.now();
+        try {
+          await hears.open({ type: "session", name: heardApp.name }, smokeApps.kept(heardApp));
+          await callOwner(heardApp.secret, {
+            schemaVersion: 1,
+            requestId: crypto.randomUUID(),
+            operation: "projects",
+            payload: {},
+          });
+        } finally {
+          hears.close();
+        }
+        const heardAt = workflowStore({ profile: fixture }).heardAt(heardApp.id);
+        const heardText = readFileSync(join(fixture, "heard-v1.json"), "utf8").trim();
+        if (!heardAt || heardAt < before || heardText !== `{"${heardApp.id}":${heardAt}}`)
+          throw Error("Heard smoke failed: the record isn't the access and its last time");
         checked =
           protectedStorage &&
           keyIsSafe &&

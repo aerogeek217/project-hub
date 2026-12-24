@@ -69,7 +69,7 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good. After your answer they are still in the issue's panel, under **Pictures**.
 
-**What doesn't wait for you.** An agent can ask another agent to check its work. That reads **In review by** that agent and isn't counted. It is folded at the end of the Inbox, under **Worth a look**, and you can answer there yourself.
+**What doesn't wait for you.** An agent can ask another agent to check its work. That reads **In review by** that agent and isn't counted. It is folded at the end of the Inbox, under **Worth a look**, and you can answer there yourself. If Hub hasn't heard from that agent for four hours, or its access has ended, the work goes to another agent that may finish it. If there is none, it comes to you, is counted, and says why: the agent isn't connected, which means that it has no access, or it hasn't been heard from since a certain time. The four hours also go on while Hub is closed.
 
 **To check something yourself,** tick **I check this myself** when you add it, or in its panel. Then no agent can close it.
 

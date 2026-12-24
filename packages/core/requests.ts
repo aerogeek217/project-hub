@@ -406,7 +406,7 @@ function askedItself(r: Request, item: Item, who: Who) {
  * Whether an agent may settle a Review: the agent it names, or any when it waits for a
  * coordinator, and never the one that raised it or did the work. The one the owner chose to
  * close the work may settle any of them there, whomever it names, and nobody else one that waits
- * for a coordinator (B138).
+ * for a coordinator (B138). In the place of one that isn't there others may too: see `standsIn`.
  */
 export function mayReview(p: Project, r: Request, item: Item, who: Who) {
   if (r.kind !== "review") return false;

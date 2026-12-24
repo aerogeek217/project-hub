@@ -331,11 +331,34 @@ export const askerOf = ({ agent, client }: Pick<Who, "agent" | "client">): Party
  * with the sessions it heard. None of those when no call named one.
  */
 export type Present = { name: string; sessions: readonly string[] };
-/** All of them. Undefined where nobody has said yet who is there. */
-export type There = readonly Present[];
-/** Who is there, by the grants that are open. A grant for one project sorts nothing. */
-export const thereIn = (grants: readonly Pick<SessionInfo, "name" | "scope" | "heard">[]): There =>
-  grants.flatMap(({ name, scope, heard }) => (heard && !scope ? [{ name, sessions: heard }] : []));
+/**
+ * Why an agent that has access isn't there: Hub hasn't heard from it for hours, since that moment
+ * in milliseconds, or what it has is for one project, which finishes and sorts nothing (B89).
+ */
+export type Away = { since: number } | { limited: true };
+/**
+ * All agents with access, those that are there and those that aren't, which only words may go by.
+ * One that isn't in it at all isn't connected. Undefined where nobody has said yet who is there.
+ */
+export type There = readonly (Present | ({ name: string } & Away))[];
+/** Those of them that are there. */
+export const presentIn = (there: There | undefined): readonly Present[] =>
+  (there ?? []).flatMap((one) => ("sessions" in one ? [one] : []));
+/** The same for each, by the grants that are open. */
+export const thereIn = (
+  grants: readonly Pick<SessionInfo, "name" | "scope" | "heard" | "last" | "started">[],
+): There =>
+  grants.map(({ name, scope, heard, last, started }) => {
+    if (scope) return { name, limited: true };
+    return heard ? { name, sessions: heard } : { name, since: last ?? started };
+  });
+/** Why an agent of this name isn't there, for the words. Undefined for one that has no access. */
+export function awayOf(there: There | undefined, name: string): Away | undefined {
+  const all = (there ?? []).filter((one) => one.name === name);
+  const times = all.flatMap((one) => ("since" in one ? [one.since] : []));
+  if (times.length) return { since: Math.max(...times) };
+  return all.some((one) => "limited" in one) ? { limited: true } : undefined;
+}
 /** The same with the agent that asks, which is there itself when it has full access. */
 export function withAsker(
   there: There | undefined,
@@ -349,7 +372,7 @@ export function withAsker(
  * or under the same one from another session. Without a known session the name decides (B129).
  */
 export const someoneSorts = (by: Party | undefined, there: There | undefined) =>
-  !!there?.some(({ name: agent, sessions }) =>
+  presentIn(there).some(({ name: agent, sessions }) =>
     sessions.length
       ? sessions.some((session) => !sameAgent(by, { agent, session }))
       : !sameAgent(by, { agent }),

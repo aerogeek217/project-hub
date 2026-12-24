@@ -18,6 +18,7 @@ import {
 } from "./requests";
 import { wholeOf } from "./rounds";
 import { agentTasks, perProject, setAside, takenIn } from "./tiers";
+import type { Away } from "./trail";
 
 /*
  * Whom finished work waits for where the owner chose who closes it, and what was theirs when a work
@@ -37,7 +38,7 @@ export type WaitsOn = {
     | "coordinator"
     /** An agent that was asked to look first. What the coordinator didn't do itself it may settle too. */
     | "reviewer"
-    /** One of those two, which Hub hasn't heard from for hours. It is the owner's until that changes. */
+    /** One of those two, which isn't there. It is the owner's until that changes. */
     | "silent"
     /** Nobody but the owner: the coordinator did it, or it is theirs to close anyway. */
     | "owner"
@@ -47,6 +48,8 @@ export type WaitsOn = {
     | "work";
   /** The agent it is about: who it waits for, or for the last three the coordinator. */
   name: string;
+  /** For `silent`, why that agent isn't there. Left out when it has no access. */
+  away?: Away;
 };
 /** Whether the owner has to act on it, so that it counts as what waits for them. */
 export const onOwner = ({ kind }: WaitsOn) =>
@@ -61,6 +64,15 @@ export const namedOnly = (p: Project, { id, stage, reviewer }: Item) =>
   stage === "Review" && reviewer?.kind === "Agent" && !openOn(p, id).some(isCheck)
     ? reviewer.name
     : undefined;
+/**
+ * The agents that finished work waits for by name: those that were asked to check it, or the one it
+ * names while nobody was (`namedOnly`). None once the owner has a check of their own on it.
+ */
+export function namesOn(p: Project, item: Item): string[] {
+  const open = openOn(p, item).filter(isCheck);
+  if (open.some(({ kind }) => kind === "verify")) return [];
+  return open.length ? reviewersIn(open) : [namedOnly(p, item) ?? []].flat();
+}
 /** Since when each piece of work is in Review: when it was last sent there, or moved by hand. */
 export const reviewSince = perProject((p): ReadonlyMap<string, string> => {
   const sent = new Map<string, string>();
@@ -132,7 +144,7 @@ export function waitsWhere(
     // What it filed and nobody has worked on it can't close either.
     const own = ledItself(p, item, name) || filedAlone(p, item, who) !== undefined;
     const [other] = names;
-    if (own && other) return { kind: "silent", name: other };
+    if (other && (own || who.level !== "delegated")) return { kind: "silent", name: other };
     // Where the owner checks more, an agent may be first with something small, and no more.
     if (own || who.level !== "delegated" || ownersToClose(p, item) || withTheOwner(p, item, who))
       return { kind: "owner", name };
@@ -206,7 +218,7 @@ const asEnded = (p: Project, session: string, { until }: End): Project => ({
 /**
  * What waited in a session's work as it ended. `p` is the project as it was, and `before` are the
  * sessions before it. Whether an agent was silent is read from what it wrote in the hours before:
- * Hub keeps nothing of when it only read something.
+ * of when it only read something Hub keeps the last time alone, which says nothing of a time before.
  */
 function atEnd(p: Project, { work, coordinator: name, at }: End, before: End[]): Then {
   const out = new Map<string, { theirs: boolean }>();

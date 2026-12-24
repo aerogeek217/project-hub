@@ -9,6 +9,8 @@ import { expectNeedYou, goTo, openPart, openProject, settingsButton, view } from
 const at = new Date(2026, 11, 22, 12);
 const only = "Only Planner may finish what other agents did. What Planner did itself comes to you.";
 const gone = "Planner isn't connected, so finished work comes to you.";
+/** With access, and silent since five hours before the page opens (B89). */
+const quiet = "Planner hasn't been heard from since 7:00 AM";
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/coordinator-${name}.png` });
 
@@ -114,6 +116,11 @@ test("the owner names who may finish work, for a project and for all of them (B1
   await meanwhile(page, () => d.who({ Scout: true }));
   await checks(page).click();
   await expect(lead).toHaveValue("Planner");
+  await expect(dialog(page)).toContainText(gone);
+  // With access that it doesn't use, it says since when.
+  await meanwhile(page, () => d.who({ Planner: false, Scout: true }));
+  await expect(dialog(page)).toContainText(`${quiet}, so finished work comes to you.`);
+  await meanwhile(page, () => d.who({ Scout: true }));
   await expect(dialog(page)).toContainText(gone);
   await page.keyboard.press("Escape");
 
@@ -271,7 +278,7 @@ test("a start with no agent to choose, or one that isn't there, says so on a nar
   await expect(start.getByRole("alert")).toHaveText(none);
   await meanwhile(page, () => d.who({ Planner: false }));
   await expect(start.getByRole("combobox", { name: "Coordinator" })).toHaveValue("Planner");
-  await expect(start).toContainText(gone);
+  await expect(start).toContainText(`${quiet}, so finished work comes to you.`);
   await shot(page, "start-narrow");
   expect(await start.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
   await start.getByRole("button", { name: "Cancel" }).click();
@@ -369,16 +376,29 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
     d.send(third, "Builder", 0);
   });
   await expectNeedYou(page, 4);
-  await expect(rows(page).filter({ hasText: "Keep the cart" })).toContainText(
-    "Planner isn't connected",
-  );
+  await expect(rows(page).filter({ hasText: "Keep the cart" })).toContainText(quiet);
   await expect(view(page).getByText(/^Worth a look/)).toHaveCount(0);
-  await expect(waits).toContainText("Planner isn't connected");
-  await expect(is(page)).toHaveText(
-    "Finished work from Builder to check. It comes to you because Planner isn't connected.",
-  );
+  await expect(waits).toContainText(quiet);
+  const comes = (why: string) =>
+    `Finished work from Builder to check. It comes to you because ${why}.`;
+  await expect(is(page)).toHaveText(comes(quiet));
   await expect(next(page)).toHaveText("If you approve, SY-2 is done.");
   await shot(page, "inbox-silent");
+  await pane(page).getByRole("button", { name: "Send back…" }).click();
+  await expect(next(page)).toHaveText(
+    "SY-2 goes back to Builder. Planner checks it next time if Hub has heard from it again by then. If not, it comes to you.",
+  );
+  await pane(page).getByRole("button", { name: "Cancel" }).click();
+  // The panel of the issue says the same.
+  await pane(page).getByRole("button", { name: "SY-2", exact: true }).click();
+  const panel = page.locator(".issue-panel .what-it-is");
+  await expect(panel).toHaveText(comes(quiet));
+  // Once the owner takes its access away, it isn't connected, there and in the list.
+  await meanwhile(page, () => d.who({ Scout: true }));
+  await expect(panel).toHaveText(comes("Planner isn't connected"));
+  await page.keyboard.press("Escape");
+  await expect(waits).toContainText("Planner isn't connected");
+  await expect(is(page)).toHaveText(comes("Planner isn't connected"));
   await pane(page).getByRole("button", { name: "Approve", exact: true }).click();
   await page.clock.runFor(10_000);
   await expectNeedYou(page, 3);
@@ -451,6 +471,56 @@ test("an epic in Review is one row, one that waits is none of yours yet, and a m
     "Finished work from Scout to check. It comes to you because Flight isn't connected.",
   );
   await shot(page, "inbox-hand");
+});
+
+test("forty reviews by an agent that left wait under Can wait, each with its reason (B89)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.who({ Scout: true });
+  const reviewer = { kind: "Agent", name: "Flight" };
+  const old = Array.from({ length: 40 }, (_, n) => {
+    const id = d.issue(`Old fix ${n + 1}`);
+    d.edit(id, { reviewer }, -280 + n);
+    d.send(id, "Builder", -240 + n);
+    return id;
+  });
+  const fresh = d.issue("Show the total sooner");
+  d.edit(d.issue("Pay with one button"), { lane: "Now", dependencies: [fresh] }, -30);
+  d.send(fresh, "Builder", -20);
+  await open(page, d);
+  await expectNeedYou(page, 41);
+  // What came today and holds up work is on top, and not under what has waited for so long.
+  await expect(rows(page).first()).toContainText("Show the total sooner");
+  const list = view(page).locator(".ip-list");
+  await expect(list.getByText("Holding up work (1)")).toBeVisible();
+  await expect(list.getByText("Can wait (40)")).toBeVisible();
+  await expect(rows(page).filter({ hasText: "Flight isn't connected" })).toHaveCount(40);
+  await expect(view(page).getByText(/^Worth a look/)).toHaveCount(0);
+  const first = rows(page).filter({ hasText: /Old fix 1(?!\d)/ });
+  await first.click();
+  await expect(is(page)).toHaveText(
+    "Finished work from Builder to check. It comes to you because Flight isn't connected.",
+  );
+  await expect(next(page)).toHaveText(/^If you approve, SY-\d+ is done\.$/);
+  await shot(page, "inbox-forty");
+  await pane(page).getByRole("button", { name: "Approve", exact: true }).click();
+  await page.clock.runFor(10_000);
+  await expectNeedYou(page, 40);
+  expect(d.stage(old[0] ?? "")).toBe("Done");
+
+  // Once Flight is back it goes on with the rest, and none of them is counted.
+  await meanwhile(page, () => d.who({ Scout: true, Flight: true }));
+  await expectNeedYou(page, 1);
+  await view(page).getByText("Worth a look (39)").click();
+  await expect(rows(page).filter({ hasText: "Flight is checking this" })).toHaveCount(39);
+  // Where agents check each other's work, another has them while Flight is away.
+  await meanwhile(page, () => {
+    d.who({ Scout: true });
+    d.act({ type: "level", level: "delegated" }, 1);
+  });
+  await expectNeedYou(page, 1);
+  await expect(rows(page).filter({ hasText: "Waiting for a coordinator" })).toHaveCount(39);
 });
 
 test("once a session ends, the Inbox leads to what was finished and what waits (B138)", async ({

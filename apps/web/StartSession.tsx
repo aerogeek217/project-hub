@@ -5,6 +5,7 @@ import { packageMost } from "../../packages/contracts/levels";
 import { type ReviewLevel, reviewLevels } from "../../packages/contracts/work";
 import { zoneName } from "../../packages/core/dates";
 import { leadChoices, leadWords, levelSays, noLeads } from "../../packages/core/levelPage";
+import { heard } from "../../packages/core/levels";
 import { span } from "../../packages/core/sessionBoard";
 import {
   beforeStart,
@@ -230,7 +231,7 @@ export function StartSession({
 const pickLead = "Choose the agent that coordinates this work.";
 /** Said of the agent only when it isn't there. That it is needs no words. */
 const gone = (lead: string | undefined, there: Parameters<typeof leadWords>[1]) =>
-  there && lead && !there.some(({ name }) => name === lead) ? leadWords(lead, there) : undefined;
+  there && lead && !heard(there, lead) ? leadWords(lead, there) : undefined;
 const holds = (level: ReviewLevel, lead: string | undefined) =>
   `Until the session ends, only ${
     level === "hands-on" ? "you" : `you and ${lead ?? "your coordinator"}`

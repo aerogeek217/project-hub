@@ -1,5 +1,6 @@
 import type { ReviewLevel } from "../../packages/contracts/work";
 import { fieldsOf } from "../../packages/core/control";
+import { thereIn } from "../../packages/core/trail";
 import { workspace } from "../../packages/core/work";
 import { LevelsDesk } from "./levels-desk";
 
@@ -7,19 +8,28 @@ import { LevelsDesk } from "./levels-desk";
 export class CoordinatorDesk extends LevelsDesk {
   /** Who has full access, and whether Hub has heard from them in the last hours. */
   private agents: Record<string, boolean> = {};
+  /** Since when the others are silent. */
+  private readonly quiet: number;
 
+  constructor(at: Date) {
+    super(at);
+    this.quiet = at.getTime() - 5 * 60 * 60_000;
+  }
+  /** Those that aren't named have no access. */
   who(agents: Record<string, boolean>) {
     this.agents = agents;
-    const heard = Object.keys(agents).filter((name) => agents[name]);
-    const there = heard.map((name) => ({ name, sessions: [] }));
-    this.judged = { ...this.judged, coordinator: Object.keys(agents).length > 0, there };
+    const there = thereIn(this.open());
+    this.judged = { ...this.judged, coordinator: there.length > 0, there };
+  }
+  private open() {
+    return Object.entries(this.agents).map(([name, heard]) => ({
+      ...{ id: name.toLowerCase(), name, started: 0 },
+      ...(heard ? { heard: [] } : { last: this.quiet }),
+    }));
   }
   override grants() {
     if (this.silent) throw Error("Nothing answers");
-    return Object.entries(this.agents).map(([name, heard]) => ({
-      ...{ id: name.toLowerCase(), name, started: 0 },
-      ...(heard ? { heard: [] } : {}),
-    }));
+    return this.open();
   }
   /** An epic with nine open issues, one the owner checks themselves, and one more in no epic. */
   checkout() {
@@ -40,6 +50,10 @@ export class CoordinatorDesk extends LevelsDesk {
     const item = workspace(this.p).items.get(id);
     if (!item) throw Error("Nothing goes by that");
     this.act({ type: "edit", id, fields: { ...fieldsOf(item), ...more } }, minutes, agent);
+  }
+  /** How far some work is. */
+  stage(id: string) {
+    return workspace(this.p).items.get(id)?.stage;
   }
   /** Planner checks what an agent sent some minutes before, and finishes it. */
   finish(id: string, agent: string, minutes: number) {

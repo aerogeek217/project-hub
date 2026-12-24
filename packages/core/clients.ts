@@ -1539,7 +1539,8 @@ export function dispatch(
       const by = (e: FeedEvent) => dealt.get(e.event) ?? [];
       const now = new Date();
       const standard = standards(now.getTime());
-      const found = feedNow(p, standard, db.there?.()).filter(
+      const reads = grant.full ? { agent: creator.name, client } : undefined;
+      const found = feedNow(p, standard, db.there?.(), reads).filter(
         (e) =>
           e.event > from &&
           (progress || e.kind !== "progress") &&

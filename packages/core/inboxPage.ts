@@ -407,11 +407,17 @@ const looks = {
       ...[...read.owners, ...read.later].map(({ item }) => item.id),
       ...of(read, "review").map(({ item }) => item?.id),
     ]);
+    const said = new Set<string>();
     return agentReviews(read.projects)
       .filter(({ item }) => !theirs.has(item.id))
-      .map((r) => {
+      .flatMap((r) => {
         const why = whys.get(r.request?.id ?? "");
-        return agentsRow(read, { ...r, reviewer: checkerOf(r, read) }, why ? { why } : {});
+        const reviewer = checkerOf(r, read);
+        // Two reviews that wait for the same one by now would be the same row twice (B89).
+        const same = `${r.item.id} ${reviewer}`;
+        if (said.has(same) && !why) return [];
+        said.add(same);
+        return [agentsRow(read, { ...r, reviewer }, why ? { why } : {})];
       });
   },
   // Not even the owner can finish these yet.

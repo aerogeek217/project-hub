@@ -16,6 +16,7 @@ import { triageSays } from "../packages/core/triageSays";
 import { savedSays } from "../packages/core/triageTools";
 import { workspace } from "../packages/core/work";
 import { callOwner } from "../packages/platform/channel";
+import { here } from "./fixtures/led";
 import { goesBy } from "./fixtures/levels";
 import { asBuilder, asCoordinator, bench, catalog, issue, refusal } from "./fixtures/requirements";
 import { descriptions } from "./fixtures/toolTexts";
@@ -30,6 +31,8 @@ type Reply = Record<string, unknown> & {
   items?: (Record<string, unknown> & { id: string; level?: ReviewLevel })[];
 };
 type Reader = Parameters<typeof dispatch>[1];
+/** The agents that are asked for a review, and that Hub hears from. */
+const reviewers = here("Third", "Auditor");
 const level = (level: ReviewLevel | null, capability?: string) =>
   ({ type: "level", level, ...(capability ? { capability } : {}) }) as WorkInput;
 const epic = (title: string) => ({ type: "create", fields: { kind: "Epic", title } }) as WorkInput;
@@ -281,7 +284,7 @@ test("once a review with a concern is sent back, the next one decides who closes
 test.each(places)(
   "what an agent is told of held work and other reviews in %s is true",
   async (_, set, told, scoped) => {
-    const c = await catalog();
+    const c = await catalog(":memory:", undefined, () => reviewers);
     const { says, scoped: narrow } = readers(c);
     try {
       set(c);
@@ -444,7 +447,7 @@ test("work somebody else has claimed is said to be, and never offered for closin
 
 test("a bug's review is said to close it only where it does", async () => {
   for (const one of ["checkpoints", "delegated"] as const) {
-    const c = await catalog();
+    const c = await catalog(":memory:", undefined, () => reviewers);
     const { says } = readers(c);
     const offer = one === "delegated" ? agentWords.delegated : agentWords.small;
     const found = () => {

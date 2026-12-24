@@ -392,9 +392,10 @@ export type AgentReviewRow = {
 };
 /**
  * The owner's work that agents are reviewing, oldest first: every open Review,
- * and older reviews whose item names an agent reviewer. It waits on nobody, so
- * nothing counts it, but a reviewer may never come, so the owner can find it and
- * see how long it has waited. Agent tasks are left out, as everywhere (B59).
+ * and older reviews whose item names an agent reviewer. Nothing counts these while
+ * Hub hears from the reviewer, and the owner can find them and see how long each has
+ * waited. Those that are the owner's by now are in `ownersNow` as well (B89). Agent
+ * tasks are left out, as everywhere (B59).
  */
 export function agentReviews(projects: Project[]): AgentReviewRow[] {
   const rows: AgentReviewRow[] = [];

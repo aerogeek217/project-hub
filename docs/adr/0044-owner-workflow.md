@@ -49,7 +49,7 @@ Agents now do most of the implementation. Work is cheap, and the owner's attenti
 
 The simpler shell, on the data that existed then. Its pages gave way to those of [ADR 0066](0066-five-pages.md). Two of its rules hold.
 
-- **Agent reviews don't wait for the owner** (owner, 21 December 2026). Work in Review with an agent as reviewer waits on nobody. It reads "In review by …" in plain text.
+- **Agent reviews don't wait for the owner** (owner, 21 December 2026). Work in Review with an agent as reviewer waits for that agent. It reads "In review by …" in plain text. Since B89 it waits for the owner, and counts, once Hub hasn't heard from that agent for four hours and no other may finish it.
 - **Amber means that something waits on a person,** and nothing else. Blocked work is red-brown, and "Agents paused" isn't amber.
 
 ## B59 notes
@@ -83,8 +83,8 @@ Typed requests. The owner decided on 21 December 2026:
 5. **No question back.** The owner dismisses a question with a note instead.
 6. **No questions about a whole project.** Each is about an item, and one from an agent's step lands on the owner's work above it.
 7. **No system notifications** for requests.
-8. **Agent reviews** have a tab of their own, for reading, that counts nowhere.
-9. **The owner or the named reviewer settles an agent's review,** never the worker.
+8. **Agent reviews** have a tab of their own, for reading, that counts nowhere while Hub hears from the reviewer (B89).
+9. **The owner or the named reviewer settles an agent's review,** never the worker. In Delegated another agent that may close the work does so in the place of a reviewer that isn't there (B89).
 
 And, from building it:
 

@@ -97,11 +97,11 @@ function rowOf(project: Project, item: Item, waits: WaitsOn): OwnersNow {
 /**
  * What waits for the agent the owner chose to close work, or for one it was to ask first, and is
  * the owner's now (B138): neither has been heard from for hours, or the coordinator may not close
- * it, as with an epic it did all of. So is work somebody moved to Review by hand for an agent that
- * isn't there, when no other can take it. Unlike `leftWaiting` it counts as what needs them, so the
- * Inbox and every count of it are given the same rows. Oldest first, without what is on hold.
- * `there` is who with full access Hub has heard from, and undefined while that isn't known, when
- * nobody is called silent.
+ * it, as with an epic it did all of. So is work that waits for an agent by name which isn't there,
+ * when no other can take it, also where they chose nobody (B89). Unlike `leftWaiting` it counts as
+ * what needs them, so the Inbox and every count of it are given the same rows. Oldest first,
+ * without what is on hold. `there` is who with full access Hub has heard from, and undefined while
+ * that isn't known, when nobody is called silent.
  */
 export function ownersNow(
   projects: Project[],
@@ -143,7 +143,8 @@ export const wholesLater = (
   });
 /**
  * Who checks work that names an agent, while it isn't the owner's: that agent, or the one the owner
- * chose where that has it by now. Where nobody asked the one it names, it can be any that coordinates.
+ * chose where that has it by now. Where Hub doesn't hear from the one it names, it can be any that
+ * coordinates.
  */
 export function checkerOf(
   { project: p, item, reviewer, request }: AgentReviewRow,
@@ -153,8 +154,7 @@ export function checkerOf(
   const { items } = workspace(p);
   const waits = waitsOn(p, item, items, standard, there);
   if (waits) return waits.name;
-  const others = !request && namedGoes(p, item, items, standard, there) === "others";
-  return others ? "a coordinator" : reviewer;
+  return namedGoes(p, item, items, standard, there) === "others" ? "a coordinator" : reviewer;
 }
 /**
  * How a check came to the owner from a coordinator, for the check itself: who left it to them,
@@ -172,7 +172,7 @@ export function handedWords(p: Project, r: Request) {
 /** Whom work comes to for its next check. */
 export type Again =
   | { by: "owner" }
-  /** The agent the owner chose. `away` is while Hub hasn't heard from it for hours. */
+  /** The agent the owner chose. `away` is while it isn't there. */
   | { by: "coordinator"; name: string; away: boolean }
   /** An agent that is asked first, and the one they chose where the work goes on to that. */
   | { by: "reviewer"; name: string; after?: string };

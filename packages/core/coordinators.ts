@@ -5,7 +5,16 @@ import { timeGate } from "./assignments";
 import { blockedBy } from "./blockers";
 import { author } from "./index";
 import { itemKeys } from "./keys";
-import { asksFirst, heard, type Judged, levelSays, levelsIn, type Standard, whoAt } from "./levels";
+import {
+  asksFirst,
+  awaySays,
+  heard,
+  type Judged,
+  levelSays,
+  levelsIn,
+  type Standard,
+  whoAt,
+} from "./levels";
 import {
   agentMayClose,
   closesHere,
@@ -14,6 +23,7 @@ import {
   deliveredNow,
   forCoordinator,
   helperNameWrong,
+  isAgent,
   isCheck,
   isSpot,
   ledItself,
@@ -24,6 +34,7 @@ import {
   ownersToClose,
   ownWork,
   problemsBefore,
+  type Request,
   reportedOn,
   requests,
   reviewerOf,
@@ -39,9 +50,17 @@ import {
 import { lastPieceIn } from "./requirements";
 import { wholeOf } from "./rounds";
 import { agentTasks, takenIn } from "./tiers";
-import { type Present, type There, withAsker } from "./trail";
+import { awayOf, type Present, presentIn, type There, withAsker } from "./trail";
 import { mergedKeys, triageFirst } from "./triageSays";
-import { keptSince, namedOnly, readyWhole, reviewSince, type WaitsOn, waitsWhere } from "./waits";
+import {
+  keptSince,
+  namedOnly,
+  namesOn,
+  readyWhole,
+  reviewSince,
+  type WaitsOn,
+  waitsWhere,
+} from "./waits";
 import { openSession, projectSessions } from "./workSession";
 
 /*
@@ -131,10 +150,29 @@ const eachOf = (
     whoAt(...where, { agent, client: session && `/${session}` }),
   );
 /**
- * Who goes on with work that names an agent to check it which nobody asked (`namedOnly`), where the
- * owner chose no one to close it: that agent, while Hub hears from it and it didn't do the work, or
- * else, where agents check each other's work, any other that may close it. Undefined where only the
- * owner is left. While nobody knows who is there, it is the one that is named.
+ * Whether an agent settles a Review in the place of the one it names, where the owner chose no one
+ * to close the work (B89): that one has no access any more or Hub hasn't heard from it for hours,
+ * and in Delegated this one may close the work and didn't ask for the Review itself. Nobody does
+ * while it isn't known who is there. `item` is the work, and `who` the agent as `whoAt` has it.
+ */
+export function standsIn(
+  p: Project,
+  r: Request,
+  item: Item,
+  who: Who,
+  there: There | undefined,
+): boolean {
+  if (!there || r.kind !== "review" || r.for?.kind !== "Agent") return false;
+  if (who.closer !== undefined || who.level !== "delegated") return false;
+  if (r.for.name === who.agent || heard(there, r.for.name)) return false;
+  if (isAgent(item, { ...r.by, grant: r.raise.grant }, who)) return false;
+  return agentMayClose(p, item, who, { claimed: false }).ok;
+}
+/**
+ * Who goes on with work that waits for an agent by name (`namesOn`), where the owner chose no one to
+ * close it: that agent, while Hub hears from it, or else, where agents check each other's work, any
+ * other that may close it. Undefined where only the owner is left. One that nobody asked, and that
+ * did the work, isn't waited for either. While nobody knows who is there, it is the one that is named.
  */
 export function namedGoes(
   p: Project,
@@ -144,11 +182,15 @@ export function namedGoes(
   there: There | undefined,
 ): "named" | "others" | undefined {
   if (!there) return "named";
+  const asked = openOn(p, item).filter(isCheck);
+  if (reviewersIn(asked).some((name) => heard(there, name))) return "named";
   const named = namedOnly(p, item);
-  const all = there.flatMap((one) => eachOf(one, p, item, items, standard));
+  const all = presentIn(there).flatMap((one) => eachOf(one, p, item, items, standard));
   if (all.some((who) => who.agent === named && !ownWork(p, item, who))) return "named";
   const may = (who: Who) =>
-    who.level === "delegated" && agentMayClose(p, item, who, { claimed: false }).ok;
+    asked.length
+      ? asked.some((r) => standsIn(p, r, item, who, there))
+      : who.level === "delegated" && agentMayClose(p, item, who, { claimed: false }).ok;
   return all.some(may) ? "others" : undefined;
 }
 /** What each row in `queue` says to do, before `saysTo` adds to it. All under 200 characters. */
@@ -184,6 +226,9 @@ export const waitsSays = {
 } as const;
 /** What the agent the owner chose reads besides, or instead (B138). */
 export const leadSays = {
+  /** For any agent that may close it, where nobody was chosen and Hub doesn't hear from those (B89). */
+  instead: (names: string[], there?: There) =>
+    `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to check this, but ${awaySays(names, there)}.`,
   /** Others were asked to look at this, and it may come before them. */
   asked: (names: string[]) =>
     `${listed(names)} ${names.length === 1 ? "was" : "were"} asked to check this too, and you needn't wait for that.`,
@@ -259,8 +304,8 @@ export function deliveredBy(p: Project, item: Item) {
  * a check that waits for any of them, also when it did the work, since then it is the one to
  * say who did or to hand it to the owner. And in Delegated a check that waits for the owner,
  * when a worker sent it and this agent may close it, but not what an agent left to them. Not on
- * hold, nor while an agent the work names comes first. Only an agent with full access can do any
- * of this. `at` is since when.
+ * hold, nor while an agent the work names comes first, unless Hub hasn't heard from that one for
+ * hours (`standsIn`). Only an agent with full access can do any of this. `at` is since when.
  *
  * Where the owner chose who coordinates, all of this is for that agent alone (B138), but for an
  * agent that was asked to look first, which has that work here as well. The one they chose also
@@ -311,7 +356,11 @@ export function waitsFor(
     const mine = open.find((r) => mayReview(p, r, item, who));
     return mine && { at: mine.at, request: mine.id, by, says: saysTo("asked", mine.id) };
   }
-  if (reviewersIn(open).length && !lead) return undefined;
+  if (names.length < reviewersIn(open).length && !lead) return undefined;
+  const known = there && withAsker(there, { agent, client, full: true });
+  const instead = !lead && names.length > 0;
+  if (instead && namedGoes(p, item, items, standard, known) !== "others") return undefined;
+  if (instead && !open.some((r) => standsIn(p, r, item, who, known))) return undefined;
   const agents = level === "delegated";
   const own = ownWork(p, item, who);
   const left = withTheOwner(p, item, who);
@@ -334,7 +383,8 @@ export function waitsFor(
         : agents
           ? "close"
           : "small";
-    const asked = names.length ? ` ${leadSays.asked(names)}` : "";
+    const others = instead ? leadSays.instead(names, known) : leadSays.asked(names);
+    const asked = names.length ? ` ${others}` : "";
     const checks = lead && !own && !owners;
     const says = withFixed(p, item, checks, `${saysTo(what, r.id, late, merged)}${asked}`);
     return { at: r.at, request: r.id, by, ...(own ? { own: true as const } : {}), says };
@@ -399,7 +449,12 @@ function withFixed(p: Project, item: Item, lead: boolean, says: string) {
  * session that has ended since is the owner's when it was so then, and else where the settings that
  * apply again leave no other agent to close it.
  */
-export function waitsOn(
+export function waitsOn(...where: Parameters<typeof waitsNow>): WaitsOn | undefined {
+  const waits = waitsNow(...where);
+  const away = waits?.kind === "silent" && awayOf(where[4], waits.name);
+  return waits && away ? { ...waits, away } : waits;
+}
+function waitsNow(
   p: Project,
   item: Item,
   items: ReadonlyMap<string, Item>,
@@ -416,13 +471,15 @@ export function waitsOn(
   if (agentTasks(p).has(item.id)) return undefined;
   const open = openOn(p, item).filter(isCheck);
   if (open.some(({ kind }) => kind === "verify")) return undefined;
-  const named = namedOnly(p, item);
+  const [named] = namesOn(p, item);
   const all = wholeOf(p, item)?.open.length === 0;
   /** Not even the owner can finish it before the work that comes first. */
   const later = all && blockedBy(item, items).length > 0;
   if (named !== undefined && !since?.theirs) {
-    if (!takenIn(item) || namedGoes(p, item, items, standard, there)) return undefined;
-    return { kind: later ? "work" : silent(named) ? "silent" : "owner", name: named };
+    if (!open.length && !takenIn(item)) return undefined;
+    const goes = namedGoes(p, item, items, standard, there);
+    if (!goes) return { kind: later ? "work" : silent(named) ? "silent" : "owner", name: named };
+    if (goes === "others" || !open.length) return undefined;
   }
   if (!since) {
     // Where they check everything by now, what still waits for the agent they had chosen is theirs.
