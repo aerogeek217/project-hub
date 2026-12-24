@@ -4,7 +4,7 @@ import type { Item } from "../contracts/work";
 import type { Made } from "./becomes";
 import { requestRowId, rowOf } from "./checks";
 import { fieldsOf, refusalText } from "./control";
-import { inAgentReview, waiting } from "./focus";
+import { inAgentReview } from "./focus";
 import { owner } from "./issuePanel";
 import {
   boardType,
@@ -117,13 +117,13 @@ export const freshWords = (n: number) =>
   `${n} new ${n === 1 ? "bug isn't" : "bugs aren't"} sorted yet`;
 
 /**
- * Whether somebody's finished work waits for a check: the owner's, a coordinator's or another
- * agent's. No move answers that, and none ends it.
+ * Whether an agent's finished work waits for a check: one it asked for, whoever that is up to, or
+ * else since an agent was the last to put it in Review. No move answers that, and none ends it.
+ * Nobody waits on what the owner put there themselves, so that moves like anything else.
  */
 export const waitsForCheck = (p: Project, item: Item) =>
   item.stage === "Review" &&
-  (openOn(p, item).some(isCheck) ||
-    ((waiting(item) || inAgentReview(item)) && !isAgentTask(p, item)));
+  (openOn(p, item).some(isCheck) || (facts(p).sent.has(item.id) && !isAgentTask(p, item)));
 /**
  * The row of the Inbox with the check that some work waits for. Undefined for what is only in the
  * owner's list, and for what isn't in the Inbox at all, as an agent's own issue or one on hold.
@@ -212,10 +212,7 @@ export async function moveIssue(
   const itemIn = (p: Project) => facts(p).items.get(id);
   const nameAt = (item: Item) =>
     prefs.stages.find((one) => one.id === statusOf(item))?.name ?? item.stage;
-  /** Something the owner put in Review themselves goes back as they say, unless somebody sent it since. */
-  const checks = (p: Project, item: Item) =>
-    to.semantic !== "Review" &&
-    (back ? item.stage === "Review" && openOn(p, item).some(isCheck) : waitsForCheck(p, item));
+  const checks = (p: Project, item: Item) => to.semantic !== "Review" && waitsForCheck(p, item);
   const asks = (p: Project) => (to.semantic === "Done" ? undefined : reopenAsks(p, id));
   const stands = (p: Project) => {
     const item = itemIn(p);

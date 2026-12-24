@@ -515,6 +515,37 @@ test("what waits for a check opens it, wherever it is dropped and whatever its p
   });
 });
 
+test("what an agent put in Review by hand opens its check, and what the owner put there moves (H33, B133)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const theirs = d.issue("Tune the filter");
+  d.claim(theirs, -30);
+  d.change(theirs, { stage: "Review" }, -20, "Builder");
+  const mine = d.issue("Print the case");
+  d.change(mine, { stage: "Review" }, -10);
+  await open(page, d, { width: 1440, height: 900 });
+  await openIssues(page, "Board");
+  const writes = d.sent.length;
+  await row(page, "Tune the filter").dragTo(column(page, "Done"));
+  await expectCheck(page, "Tune the filter");
+  expect(d.sent).toHaveLength(writes);
+
+  await openIssues(page, "Board");
+  await row(page, "Print the case").dragTo(column(page, "Done"));
+  await expect(cards(page, "Done")).toHaveText(["Print the case"]);
+  await expect(bar(page)).toContainText("Moved SY-2 to Done.");
+  await button(bar(page), "Undo").click();
+  await expect(bar(page)).toContainText("Moved SY-2 back to Review.");
+  await expect(cards(page, "Review")).toContainText(["Print the case"]);
+  await row(page, "Print the case").getByRole("button", { name: "Print the case" }).click();
+  for (const to of ["To do", "Review", "Done"]) {
+    await status(page).selectOption({ label: to });
+    await expect(cards(page, to)).toContainText(["Print the case"]);
+    await expect.poll(() => d.item(mine).stage).toBe(to);
+  }
+});
+
 test("a check under a hold opens in the panel (B70, B133)", async ({ page }) => {
   const d = await desk();
   const id = d.issue("Print the case");

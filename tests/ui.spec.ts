@@ -1012,14 +1012,11 @@ test("configure a workflow, triage shared issues and retain owner edits offline"
   await moreFields(page);
   await issue(page).getByLabel("Assignee name").fill("Sam");
   await click("Save item");
-  // It waits for the owner's check, so its status opens that, and the answer makes it done (B133).
   await status(page).selectOption("Done");
-  await expect(view(page).getByRole("heading", { name: "Align knobs" }).first()).toBeVisible();
-  await click("Mark done");
-  await openProject(page, "Pocket Synth");
+  await expect(status(page)).toHaveValue("Done");
+  await click("Open Pocket Synth");
   await projectIssues(page, true);
   await issueRow(page, "Align knobs").click();
-  await expect(status(page)).toHaveValue("Done", { timeout: 15_000 });
   await unfold(page);
   await expect(issue(page)).toContainText("Sam");
   await expect(issue(page)).toContainText("Inspection");

@@ -573,9 +573,15 @@ const sent: Record<string, (d: IdeaDesk) => string> = {
     d.deliver(id, -20);
     return id;
   },
-  "the owner, who put it there": (d) => {
+  // By hand, or from before there were requests, so nothing says who should check it.
+  "nobody by name": (d) => {
     const id = d.issue("Tune the filter");
-    d.change(id, { stage: "Review" }, -20);
+    const worker = { kind: "Agent" as const, name: "Builder" };
+    d.act({ type: "claim", id, worker }, -60, "Builder");
+    d.change(id, { stage: "Review" }, -50, "Builder");
+    // Another status that means Review leaves it an agent's.
+    d.change(id, { stage: "Review", stageId: crypto.randomUUID() }, -15);
+    d.change(id, { stage: "Review", stageId: undefined }, -10);
     return id;
   },
 };
@@ -589,9 +595,37 @@ for (const [who, send] of Object.entries(sent))
       const moved = await moveIssue(writes(d), d.p, id, stage(to), prefs, { from: "Review" });
       expect(moved, to).toMatchObject({ ok: false, check: true });
       expect(d.p.revision).toBe(revision);
-      expect(checkRow(d.p, d.item(id)) === undefined).toBe(who === "the owner, who put it there");
+      expect(checkRow(d.p, d.item(id)) === undefined).toBe(who === "nobody by name");
     }
   });
+
+test("nobody waits on what the owner put in Review, so it moves like anything else (H33, B133)", async () => {
+  const reviewers = [null, { kind: "Agent" as const, name: "Scout" }];
+  for (const reviewer of reviewers)
+    for (const to of ["Done", "Doing", "To do"]) {
+      const d = new IdeaDesk(now);
+      const id = d.issue("Tune the filter", { reviewer });
+      d.change(id, { stage: "Review" }, -20);
+      expect(waitsForCheck(d.p, d.item(id))).toBe(false);
+      const moved = await moveIssue(writes(d), d.p, id, stage(to), prefs, { from: "Review" });
+      expect(moved).toMatchObject({ ok: true, text: `Moved SY-1 to ${to}.`, undo: "Review" });
+      expect(d.item(id).stage).toBe(to);
+      const back = { from: to, back: true };
+      expect(await moveIssue(writes(d), d.p, id, stage("Review"), prefs, back)).toMatchObject({
+        ok: true,
+        text: "Moved SY-1 back to Review.",
+      });
+      expect(waitsForCheck(d.p, d.item(id))).toBe(false);
+    }
+  // An agent sent it once, and the owner has put it there again since.
+  const d = new IdeaDesk(now);
+  const id = d.issue("Tune the filter");
+  const request = d.deliver(id, -30);
+  d.act({ type: "close", id, request }, -20);
+  d.change(id, { stage: "Doing" }, -15);
+  d.change(id, { stage: "Review" }, -10);
+  expect(waitsForCheck(d.p, d.item(id))).toBe(false);
+});
 
 test("a check under a hold isn't in the Inbox, and no move ends it (B70, B133)", async () => {
   const d = new IdeaDesk(now);
