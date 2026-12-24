@@ -62,7 +62,7 @@ export function readSnapshot(
         ...(s.agent ? { agent: s.agent } : {}),
         ...(s.machine ? { machine: s.machine } : {}),
         ...(s.surface ? { surface: s.surface } : {}),
-        name: s.name || "Unnamed session",
+        ...(s.name ? { name: s.name } : { name: "Unnamed session", unnamed: true as const }),
         cwd: s.cwd,
         ...(s.git?.branch ? { branch: s.git.branch } : {}),
         status: s.status,

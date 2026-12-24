@@ -157,7 +157,7 @@ for (const size of sizes) {
     await box.click();
     await expect(box).not.toBeChecked();
     await expect(part.getByRole("status")).toHaveText(
-      "Hub has forgotten Antigravity's sessions and hears of no more.",
+      "Hub has deleted what it knew about sessions in Antigravity. It won't show new ones.",
     );
     await expect(part.locator("pre")).toHaveCount(0);
     await goTo(page, "Agents");
@@ -197,6 +197,12 @@ for (const size of sizes) {
     await expect(d).toContainText("Antigravity asks you before it uses a tool, so allow Hub's.");
     await expect(d).toContainText("Nobody has tried them in Antigravity itself yet.");
     expect(await wide(page)).toEqual([]);
+    // On a phone it has the whole width, and "Take away" is under it.
+    const [text, form] = [
+      await setup.boundingBox(),
+      await d.getByLabel("Agent name").boundingBox(),
+    ];
+    if (size.width < 600) expect(text?.width ?? 0).toBeGreaterThan((form?.width ?? 0) * 0.9);
     await shot(page, "setup");
     await d.getByRole("button", { name: "Copy setup" }).click();
     await expect(d).toContainText("The setup is copied.");

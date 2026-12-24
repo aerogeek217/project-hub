@@ -364,6 +364,21 @@ const method = z.enum([
   "backup",
 ]);
 export type Method = z.infer<typeof method>;
+/**
+ * The desktop methods that can take minutes: they wait for the owner, look through a disk, move a
+ * folder or have a text drafted. A connection to Hub stays open for as long.
+ */
+export const longMethods: ReadonlySet<unknown> = new Set<Method>([
+  "discover",
+  "destinations",
+  "manageLocation",
+  "shortcut",
+  "backup",
+  "draft",
+]);
+/** What an agent hears when too many of its requests are open for another one to be taken. */
+export const manyWait =
+  "Several requests already wait for the owner, who finds them in the Inbox. Hub didn't take this one. Send it again once the owner has answered some of them.";
 export const tools = {
   ...operations,
   projects: z.strictObject({ offset: z.int().nonnegative().optional() }),

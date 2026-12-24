@@ -90,6 +90,8 @@ test("Claude Code registry entries map to sessions (B40)", () => {
     source: "claude-code",
     surface: "vscode",
     name: "storefront",
+    // After its folder, so no agent goes by it (B147).
+    unnamed: true,
     cwd: "/work/storefront",
     status: "needs-you",
     waitingReason: "permission",
@@ -97,6 +99,10 @@ test("Claude Code registry entries map to sessions (B40)", () => {
     statusSince: now - 60_000,
     stale: false,
   });
+  expect(claudeSession({ ...entry, name: "Builder" }, true, now)).toMatchObject({
+    name: "Builder",
+  });
+  expect(claudeSession({ ...entry, name: "Builder" }, true, now)).not.toHaveProperty("unnamed");
   expect(claudeSession({ ...entry, status: "busy" }, true, now)).toMatchObject({
     status: "working",
   });

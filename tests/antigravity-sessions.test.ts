@@ -1,5 +1,6 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -24,7 +25,7 @@ import {
   antigravityEvent,
   antigravitySilentMs,
 } from "../packages/core/antigravity";
-import { antigravityHooks } from "../packages/core/connect";
+import { antigravityHooks, connectSetup } from "../packages/core/connect";
 import { linkSessions, presence, sessionRows } from "../packages/core/harness";
 import { antigravitySessions, antigravitySource } from "../packages/core/localSessions";
 import {
@@ -149,6 +150,14 @@ test("only what fits is kept of a hook's input (B147, S02)", () => {
     "C:\\work\\..\\Windows",
     "\\\\server\\share",
     "//server/share",
+    // Windows reads these as the same.
+    "/\\server\\share\\work",
+    "\\/server/share/work",
+    "/\\/server/share",
+    "/??/UNC/server/share",
+    "\\??\\UNC\\server\\share",
+    "\\\\?\\UNC\\server\\share",
+    "//./UNC/server/share",
     "relative/folder",
     "~/work",
     "/work\u0000/x",
@@ -218,18 +227,20 @@ test("a bounded number of records is kept, for a day (B147, S02)", async () => {
 
 const at = Date.now();
 const minute = 60_000;
-test("a session works after its start, is quiet after its stop, and never waits for you (B147, H29)", async () => {
+test("a session works from its first call of the model, is quiet after its stop, and never waits for you (B147, H29)", async () => {
   const seen = async (now: number) =>
     antigravitySessions(await readEvents(dir, Date.now()), now)[0];
   const source = antigravitySource(true);
+  // Its start is no work yet.
   await note("SessionStart", at);
   expect(await seen(at)).toEqual({
     id: `antigravity:${id}`,
     source: "antigravity",
     name: "pocket-synth",
+    unnamed: true,
     model: "a-model",
     cwd: "/workspace/pocket-synth",
-    status: "working",
+    status: "idle",
     startedAt: at,
     statusSince: at,
     lastWriteAt: at,
@@ -274,6 +285,61 @@ test("a session works after its start, is quiet after its stop, and never waits 
   expect(await seen(later)).toMatchObject({ status: "working", statusSince: later });
   expect(source.reportsWaits).toBe(false);
   expect(source.capabilities.needsYou.level).toBe("no");
+});
+
+test("a session whose background work or helpers go on after its turn is still at work (B147, H29)", async () => {
+  const seen = async (now: number) =>
+    antigravitySessions(await readEvents(dir, Date.now()), now)[0];
+  await note("PreInvocation", at);
+  await note("Stop", at + minute, { fullyIdle: false });
+  // It works since its turn began, and the owner sees for how long nothing was heard.
+  expect(await seen(at + 5 * minute)).toMatchObject({
+    ...{ status: "working", statusSince: at, lastWriteAt: at + minute },
+  });
+  const helper = { conversationId: "a-helper" };
+  await note("PreInvocation", at + 6 * minute, helper);
+  await note("Stop", at + 7 * minute, { ...helper, fullyIdle: true });
+  expect(await seen(at + 8 * minute)).toMatchObject({
+    ...{ status: "working", lastWriteAt: at + 6 * minute },
+  });
+  // It takes up what came of that, which is still the same work, and is done.
+  await note("PreInvocation", at + 9 * minute);
+  expect(await seen(at + 9 * minute)).toMatchObject({ status: "working", statusSince: at });
+  await note("Stop", at + 10 * minute, { fullyIdle: true });
+  expect(await seen(at + 11 * minute)).toMatchObject({
+    ...{ status: "idle", statusSince: at + 10 * minute },
+  });
+  // A helper that calls the model after that is at work too.
+  await note("PreInvocation", at + 12 * minute, helper);
+  expect(await seen(at + 12 * minute)).toMatchObject({
+    ...{ status: "working", statusSince: at + 10 * minute },
+  });
+  // Nothing says when background work ends that nobody takes up, so that lasts an hour at most.
+  await note("Stop", at + 20 * minute, { fullyIdle: false });
+  expect(await seen(at + 21 * minute)).toMatchObject({ status: "working" });
+  expect(await seen(at + 21 * minute + antigravitySilentMs)).toMatchObject({ status: "unknown" });
+  // Only a plain false says that something goes on.
+  for (const fullyIdle of [true, undefined, null, 0, "false"])
+    expect(antigravityEvent(input("Stop", { fullyIdle }))?.busy).toBeUndefined();
+});
+
+test("a session that is opened again and does nothing isn't at work (B147, H29)", async () => {
+  const seen = async (now: number) =>
+    antigravitySessions(await readEvents(dir, Date.now()), now)[0];
+  // One that Antigravity was closed on in the middle, with a helper and something in the background.
+  await note("SessionStart", at);
+  await note("PreInvocation", at + minute);
+  await note("PreInvocation", at + 2 * minute, { conversationId: "a-helper" });
+  await note("Stop", at + 3 * minute, { fullyIdle: false });
+  expect(await seen(at + 4 * minute)).toMatchObject({ status: "working" });
+  await note("SessionStart", at + 10 * minute);
+  expect(await seen(at + 11 * minute)).toMatchObject({
+    ...{ status: "idle", startedAt: at + 10 * minute, statusSince: at + 10 * minute },
+  });
+  await note("PreInvocation", at + 12 * minute);
+  expect(await seen(at + 13 * minute)).toMatchObject({
+    ...{ status: "working", statusSince: at + 12 * minute },
+  });
 });
 
 test("what somebody else wrote there is shown as text at most (B147, S02)", () => {
@@ -331,6 +397,8 @@ test("Hub hears of Antigravity only while the owner wants it, and forgets it aft
   });
   expect(linked.links).toEqual({ [`antigravity:${id}`]: { projectId: "p" } });
   source.stop();
+  const linksFile = join(profile, "harness-links-v1.json");
+  expect(readFileSync(linksFile, "utf8")).toContain(id);
   const again = make();
   await again.poll();
   expect(again.state().sessions).toHaveLength(1);
@@ -339,6 +407,10 @@ test("Hub hears of Antigravity only while the owner wants it, and forgets it aft
   const off = await again.request({ type: "antigravity", enabled: false });
   expect(off).toMatchObject({ sessions: [], sources: [], antigravity: { enabled: false } });
   expect(existsSync(own)).toBe(false);
+  // Nothing of the conversation stays on the disk, also not in the link.
+  expect(off.links).toEqual({});
+  for (const name of readdirSync(profile))
+    expect(readFileSync(join(profile, name), "utf8")).not.toContain(id);
   // The hook that is still in Antigravity's settings writes nothing any more.
   expect(await hook(["antigravity", own], JSON.stringify(input("Stop")))).toEqual(nothing);
   expect(existsSync(own)).toBe(false);
@@ -354,6 +426,10 @@ test("the lines for hooks.json run Hub's own program for three hooks (B147, H29)
   const lines = JSON.parse(antigravityHooks(o));
   expect(Object.keys(lines)).toEqual(["project-hub"]);
   expect(Object.keys(lines["project-hub"])).toEqual(["SessionStart", "PreInvocation", "Stop"]);
+  // What a stop is answered with has to be known also when its input can't be read.
+  const [starts, calls, stops] = Object.values<{ command: string }[]>(lines["project-hub"]);
+  expect(calls).toEqual(starts);
+  expect(stops?.[0]?.command).toBe(`${starts?.[0]?.command} stop`);
   const [{ type, command, timeout }] = lines["project-hub"].Stop;
   expect({ type, timeout }).toEqual({ type: "command", timeout: 5 });
   if (posix) {
@@ -365,8 +441,11 @@ test("the lines for hooks.json run Hub's own program for three hooks (B147, H29)
     });
     child.stdin.end(JSON.stringify(input("Stop")));
     expect(await new Promise((resolve) => child.on("close", resolve))).toBe(0);
-    expect(out).toBe("{}\n");
+    // Google requires a decision here, and any but "continue" lets the agent stop.
+    expect(out).toBe('{"decision":"stop"}\n');
     expect(readdirSync(o.dir)).toHaveLength(1);
+    for (const broken of ["", "{", "[]"])
+      expect((await hook(["antigravity", o.dir, "stop"], broken)).out).toBe(out);
   }
   const windows = antigravityHooks({
     runtime: "C:\\Users\\Ann Smith\\Project Hub\\Project Hub.exe",
@@ -374,21 +453,60 @@ test("the lines for hooks.json run Hub's own program for three hooks (B147, H29)
     dir: "C:\\data\\antigravity",
   });
   expect(JSON.parse(windows)["project-hub"].Stop[0].command).toBe(
-    'set "ELECTRON_RUN_AS_NODE=1" && "C:\\Users\\Ann Smith\\Project Hub\\Project Hub.exe" "C:\\hub\\hook.cjs" antigravity "C:\\data\\antigravity"',
+    'set "ELECTRON_RUN_AS_NODE=1" && "C:\\Users\\Ann Smith\\Project Hub\\Project Hub.exe" "C:\\hub\\hook.cjs" antigravity "C:\\data\\antigravity" stop',
   );
 });
 
+test.skipIf(!posix)(
+  "what the owner copies works for awkward names of folders (B147, H29, H32)",
+  () => {
+    const place = join(root, "awkward");
+    const names = [
+      "it's",
+      'say "hi"',
+      "$HOME `id` $(id)",
+      "back\\slash",
+      "Zoë 日本",
+      "a;b&c|d*?",
+      "%A%!",
+    ];
+    for (const odd of names) {
+      const own = join(place, odd, "antigravity");
+      mkdirSync(own, { recursive: true });
+      const copy = join(place, odd, "hook.cjs");
+      copyFileSync(script, copy);
+      const lines = JSON.parse(
+        antigravityHooks({ runtime: process.execPath, script: copy, dir: own }),
+      );
+      const ran = spawnSync("sh", ["-c", lines["project-hub"].Stop[0].command], {
+        input: JSON.stringify(input("Stop")),
+        encoding: "utf8",
+      });
+      expect([odd, ran.stdout, ran.stderr, ran.status]).toEqual([
+        odd,
+        '{"decision":"stop"}\n',
+        "",
+        0,
+      ]);
+      expect(readdirSync(own)).toHaveLength(1);
+      const paths = { runtime: process.execPath, script: copy, grantFile: join(own, "x.grant") };
+      const setup = JSON.parse(connectSetup("antigravity", paths));
+      expect(setup.mcpServers["project-hub"].args).toContain(paths.grantFile);
+    }
+  },
+  20_000,
+);
+
 test("on Agents a session shows its model, or is the agent whose calls named it (B147, W24)", () => {
   const now = Date.now();
-  const sessions = antigravitySessions(
-    [{ id, kind: "turn", at: now, since: now, cwd: "/w/pocket-synth", model: "a-model" }],
-    now,
-    sessionName,
-  );
-  const state = { sessions, sources: [antigravitySource(true)] };
-  const rows = sessionRows(state, linkSessions(sessions, [], {}, "linux"), now);
-  const see = (more: { told?: Told[]; grants?: { name: string }[] }) =>
-    agentsView({ projects: [], told: [], now, today: now, ...more }, rows, new Set()).all;
+  type More = { told?: Told[]; grants?: { name: string }[] };
+  const see = (more: More, cwd: string | undefined = "/w/pocket-synth") => {
+    const turn = { id, kind: "turn" as const, at: now, since: now, model: "a-model" };
+    const sessions = antigravitySessions([{ ...turn, ...(cwd && { cwd }) }], now, sessionName);
+    const state = { sessions, sources: [antigravitySource(true)] };
+    const rows = sessionRows(state, linkSessions(sessions, [], {}, "linux"), now);
+    return agentsView({ projects: [], told: [], now, today: now, ...more }, rows, new Set()).all;
+  };
   expect(see({})).toMatchObject([
     { name: "pocket-synth", state: "working", model: "a-model", about: "session in Antigravity" },
   ]);
@@ -396,6 +514,14 @@ test("on Agents a session shows its model, or is the agent whose calls named it 
   const told = [{ by: "Antigravity", session: sessionName(id), at: now, model: "Its own word" }];
   const known = see({ told, grants: [{ name: "Antigravity" }] });
   expect(known).toMatchObject([{ name: "Antigravity", state: "working", model: "Its own word" }]);
+  // An agent in another conversation isn't this one, also where Hub calls the session as the guide
+  // calls the agent: without a folder, or after a folder of that name.
   const other = [{ ...told[0], by: "Antigravity", session: "another", at: now }];
-  expect(see({ told: other, grants: [{ name: "Antigravity" }] })).toHaveLength(2);
+  for (const cwd of ["/w/pocket-synth", "", "/w/antigravity"]) {
+    const both = see({ told: other, grants: [{ name: "Antigravity" }] }, cwd);
+    expect(both.map((row) => [!!row.agent, row.state])).toEqual([
+      [true, "idle"],
+      [false, "working"],
+    ]);
+  }
 });

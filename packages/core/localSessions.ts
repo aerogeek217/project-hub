@@ -38,8 +38,10 @@ function since(statusSince: number | null, startedAt: number | null) {
     ? null
     : statusSince;
 }
+/** What a session is called: its own name, or one of Hub's, which no agent goes by. */
 function nameOf(name: unknown, cwd: string | null, id: string) {
-  return (typeof name === "string" ? inert(name, 120) : "") || inert(basename(cwd), 120) || id;
+  const own = typeof name === "string" ? inert(name, 120) : "";
+  return own ? { name: own } : { name: inert(basename(cwd), 120) || id, unnamed: true as const };
 }
 function idOf(prefix: string, value: string) {
   const id = `${prefix}:${value}`;
@@ -90,7 +92,7 @@ export function claudeSession(raw: unknown, alive: boolean, now: number): Harnes
     ...(typeof raw.entrypoint === "string"
       ? { surface: surfaces[raw.entrypoint] ?? "terminal" }
       : {}),
-    name: nameOf(raw.name, cwd, id),
+    ...nameOf(raw.name, cwd, id),
     cwd,
     status,
     startedAt,
@@ -241,7 +243,7 @@ export function codexSession(input: {
     id,
     source: codexSourceId,
     ...(surface ? { surface } : {}),
-    name: nameOf(input.name, cwd, id),
+    ...nameOf(input.name, cwd, id),
     cwd,
     status,
     startedAt,
@@ -255,8 +257,10 @@ export function codexSession(input: {
 
 /**
  * The conversations Antigravity's hooks told Hub of (ADR 0073), each named for its folder, since a
- * hook gives no title. It works from its start or a call of the model until it stops. Never "needs
- * you": no hook says that. `named` gives an ID the name its connection to Hub speaks for.
+ * hook gives no title. It works from a call of the model until it stops, and on while something runs
+ * in the background or a helper calls the model. A start alone is no work, and what was before it
+ * doesn't count, since Antigravity may have been closed meanwhile. Never "needs you": no hook says
+ * that. `named` gives an ID the name its connection to Hub speaks for.
  */
 export function antigravitySessions(
   records: readonly AntigravityRecord[],
@@ -271,10 +275,16 @@ export function antigravitySessions(
   return [...byId].flatMap(([conversation, { start, turn, stop, helper }]) => {
     const id = idOf(antigravitySourceId, named(conversation));
     const own = [start, turn, stop].flatMap((r) => r ?? []).sort((a, b) => b.at - a.at);
-    const newest = own[0];
-    if (!id || !newest) return [];
-    const last = Math.max(newest.at, helper?.at ?? 0);
-    const working = newest !== stop;
+    if (!id || !own[0]) return [];
+    const last = Math.max(own[0].at, helper?.at ?? 0);
+    const started = start?.at ?? 0;
+    const ended = stop && !stop.busy ? stop.at : 0;
+    const goesOn = (at = 0) => at >= started && at > ended;
+    const working = goesOn(Math.max(turn?.at ?? 0, stop?.busy ? stop.at : 0, helper?.at ?? 0));
+    const from =
+      working && turn && goesOn(turn.at)
+        ? (plausible(turn.since, now) ?? turn.at)
+        : Math.max(started, ended) || last;
     const silent = working && now - last > antigravitySilentMs;
     const cwd = own.find((r) => r.cwd)?.cwd ?? null;
     const model = inert(own.find((r) => r.model)?.model ?? "", 60);
@@ -282,12 +292,12 @@ export function antigravitySessions(
     return [
       {
         ...{ id, source: antigravitySourceId },
-        name: inert(basename(cwd), 120) || "Antigravity",
+        ...nameOf(undefined, cwd, "Antigravity"),
         ...(model ? { model } : {}),
         cwd,
         status: silent ? "unknown" : working ? "working" : "idle",
         startedAt,
-        statusSince: silent ? null : since(plausible(newest.since, now) ?? newest.at, startedAt),
+        statusSince: silent ? null : since(from, startedAt),
         lastWriteAt: last,
         stale: false,
       } satisfies HarnessSession,

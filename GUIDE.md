@@ -327,7 +327,7 @@ Choose **Docs** in a project's **Details**.
 
 1. In Hub, open **Settings → Agent access**, enter a name such as `Antigravity`, choose **Full access that stays connected, for desktop apps**, then **Give access…**, and confirm.
 2. Under the new name open **Set up**, choose **Antigravity** and then **Copy setup**.
-3. In Antigravity, open **Plugins → Installed → MCP Servers** and choose **Copy Config File Path**. That is the file to open, in any text editor. It's `.gemini/config/mcp_config.json` in your home folder, on a Mac and on Windows. If it isn't there, make it.
+3. In Antigravity, open **Plugins → Installed → MCP Servers** and choose **Copy Config File Path**. If you don't see MCP Servers there, Antigravity is in its **Knowledge Work** layout, which hides them. Choose **Software Engineering** under **Settings → General → Interface Layout** in Antigravity. You can change it back afterwards. The path you copied is the file to open, in any text editor. It's `.gemini/config/mcp_config.json` in your home folder, on a Mac and on Windows. If it isn't there, make it.
 4. If the file is empty, paste and save. If it already lists other servers, add only the `project-hub` part, inside `mcpServers`.
 5. Restart Antigravity. When an agent uses Hub for the first time, Antigravity asks you. Allow Hub's tools, or you will be asked each time.
 
@@ -394,7 +394,7 @@ The two settings and the list of runs belong to this computer. They aren't in ba
 2. Open the file that Hub names there, `.gemini/config/hooks.json` in your home folder. If it isn't there, make it. Paste the lines and save. If it has other hooks, keep them and add only the `project-hub` part.
 3. Restart Antigravity. Once an agent works there, Hub says **Antigravity tells Hub about its sessions**.
 
-Hub then shows each session with its folder and its model, and how long it has been quiet. It can't see a session's title in Antigravity, or when it waits for you, so look there yourself. After an hour without a sign, Hub says that it doesn't know. To stop, untick the box and delete the `project-hub` part from that file. If you move Hub to another folder, copy the lines again. Nobody has tried this in Antigravity itself yet.
+Hub then shows each session with its folder and its model, and how long it has been quiet. It can't see a session's title in Antigravity, or when it waits for you, so look there yourself. A session counts as working for as long as something it started runs in the background. After an hour without a sign, Hub says that it doesn't know. To stop, untick the box and delete the `project-hub` part from that file. Hub then deletes what it kept about those sessions, and any links you made to them. If you move Hub to another folder, copy the lines again. Nobody has tried this in Antigravity itself yet.
 
 **Answer Claude Code's permission requests from Hub.** Under **Settings → Where sessions come from**, tick **Answer Claude Code's permission requests in the Inbox** and run the two commands it shows once in a terminal. While Hub is open, each request then also waits in the Inbox, where you can **Allow** or **Deny** it. The first answer counts, here or in Claude Code, and after nine minutes Hub lets it go. To stop, untick the box and run the commands under **Remove the plugin**. Install it again if you move Hub to another folder.
 

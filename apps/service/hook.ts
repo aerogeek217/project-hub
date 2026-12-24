@@ -52,9 +52,11 @@ async function main() {
 /** How long Antigravity's hook takes at most, also when its input never ends or a disk doesn't answer. */
 const noteMs = 2000;
 /**
- * Antigravity's hooks (ADR 0073), run as `hook.cjs antigravity <folder>`. Each notes in Hub's folder
- * that a conversation started, goes on or stopped, and answers with `{}`, which its documentation
- * gives as the answer that changes nothing. It says nothing else, whatever goes wrong, and ends well.
+ * Antigravity's hooks (ADR 0073), run as `hook.cjs antigravity <folder>`, with `stop` after it at the
+ * end. Each notes in Hub's folder that a conversation started, goes on or stopped, and gives the same
+ * answer whatever goes wrong. What a hook at the start or before a call of the model can answer is all
+ * optional, so nothing is asked for. At the end Google requires a `decision`, and any other than
+ * "continue" lets the agent stop.
  */
 async function note(dir: string | undefined) {
   let input = "";
@@ -68,8 +70,9 @@ async function note(dir: string | undefined) {
   if (dir && !much) await noteEvent(input, dir);
 }
 const answered = () => {
+  const answer = process.argv[4] === "stop" ? { decision: "stop" } : {};
   process.stdout.on("error", () => process.exit(0));
-  process.stdout.write("{}\n", () => process.exit(0));
+  process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
 };
 
 if (/hook\.c?js$/.test(process.argv[1] ?? "")) {
