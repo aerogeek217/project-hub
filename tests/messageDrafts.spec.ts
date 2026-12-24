@@ -189,13 +189,16 @@ test("a topic that was started tells the owner so where they are by then (B135)"
     await newTopic(page);
     await newForm(page).getByLabel("Title").fill(title);
     await newForm(page).getByLabel("Message").fill("Hm?");
-    hub.slow.write = 900;
+    const go = hub.hold("write");
     await newForm(page).getByRole("button", { name: "Start topic" }).click();
+    return go;
   };
-  await begin("Which plug?");
+  const plug = await begin("Which plug?");
   await topicRow(page, /Which bus/).click();
   await replyText(page).focus();
-  await page.keyboard.type("I think that we should jk take CAN", { delay: 40 });
+  await page.keyboard.type("I think that we ");
+  plug();
+  await page.keyboard.type("should jk take CAN", { delay: 40 });
   await expect(after(page)).toContainText("You started “Which plug?”.");
   await expect(heading(page)).toHaveText("Which bus?");
   await expect(replyText(page)).toBeFocused();
@@ -206,8 +209,9 @@ test("a topic that was started tells the owner so where they are by then (B135)"
   await expect(after(page)).toHaveCount(0);
 
   // On another page the bar at the bottom says it.
-  await begin("Which map?");
+  const map = await begin("Which map?");
   await goTo(page, "Agents");
+  map();
   const bar = page.getByRole("status").filter({ hasText: "You started “Which map?”." });
   await expect(bar).toBeVisible(soon);
   await page.getByRole("button", { name: "Open the topic" }).click();
@@ -224,11 +228,12 @@ test("what is typed while a reply is on its way stays for the next one (PH-12)",
   await openTopic(page, /Which bus/);
   await said(page, 2).getByRole("button", { name: "Reply to Nav" }).click();
   await replyText(page).fill("CAN");
-  hub.slow.write = 900;
+  const go = hub.hold("write");
   await replyButton(page).click();
   await replyText(page).focus();
   await page.keyboard.press("End");
   await page.keyboard.type(" and one more thing", { delay: 10 });
+  go();
   await expect(said(page, 3).locator(".talk-text")).toHaveText("CAN", soon);
   await expect(replyText(page)).toHaveValue("and one more thing");
   // It is still for the same one.
@@ -247,10 +252,11 @@ test("a reply that was refused says so where the owner is by then (PH-12)", asyn
   hub.agent("App", "discuss", start("Which bus?", "Hm?"));
   hub.agent("App", "discuss", start("Which map?", "Hm?"));
   await openTopic(page, /Which bus/);
-  hub.slow.write = 700;
+  let go = hub.hold("write");
   hub.down = true;
   await send(page, "CAN");
   await topicRow(page, /Which map/).click();
+  go();
   // Hub had no answer, so it doesn't say that nothing was saved.
   await expect(after(page)).toContainText(
     "Hub can't tell whether your reply to “Which bus?” was sent.",
@@ -265,8 +271,10 @@ test("a reply that was refused says so where the owner is by then (PH-12)", asyn
   await expect(topicRow(page, /Which bus/)).not.toContainText("not sent");
 
   // On another page the bar says it, with why, and leads back to the text.
+  go = hub.hold("write");
   await send(page, "CAN \u202e it is");
   await goTo(page, "Agents");
+  go();
   const bar = page.getByRole("alert").filter({ hasText: "Your reply to “Which bus?” wasn't sent" });
   await expect(bar).toBeVisible(soon);
   await expect(bar).not.toContainText("Hub can't tell");
@@ -385,9 +393,10 @@ test("what can't be done is said in the owner's words (PH-12)", async ({ page })
   const close = topic(page).getByRole("form", { name: "Close this topic" });
   await close.getByLabel("Answer", { exact: true }).fill("Paper");
   await close.getByLabel("Why").fill("It has no battery");
-  hub.slow.write = 600;
+  const go = hub.hold("write");
   await close.getByRole("button", { name: "Close topic" }).click();
   hub.agent("Nav", "discuss", says(asked, "Wait"));
+  go();
   await expect(close.getByRole("alert")).toHaveText(
     "Somebody wrote in this topic while you were writing, so this wasn't saved. Read what's new, then send it again.",
   );
@@ -401,10 +410,11 @@ test("a button that was refused says so when the owner has gone on (PH-15)", asy
   hub.agent("App", "discuss", start("Which bus?", "@Owner, look", { kind: "update" }));
   hub.agent("App", "discuss", start("Which map?", "Hm?"));
   await openTopic(page, /Which bus/);
-  hub.slow.write = 600;
+  const go = hub.hold("write");
   hub.down = true;
   await pickFor(page, 1, "Mark as seen");
   await topicRow(page, /Which map/).click();
+  go();
   await expect(after(page)).toContainText(
     "Hub can't tell whether your change to “Which bus?” was saved.",
   );
