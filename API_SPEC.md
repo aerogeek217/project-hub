@@ -12,7 +12,7 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 
 | Call | Contract |
 |---|---|
-| `portfolio.list()` | The snapshot: projects with their fields, id, revision, locations and history. Rejects on an error |
+| `portfolio.list(had?)` | The snapshot: projects with their fields, id, revision, locations and history. With `had`, the revision a window has of each project by its ID, only those that changed come, each with only the entries after it, and `order` names all there are. A big catalog comes in several answers: `more` says to ask again. Rejects on an error. When something was saved, the app fires `portfolio:changed` on the page, which says nothing else |
 | `portfolio.save(change, jpeg?)` | One change (see below). For new artwork give `fields.cover` as a lowercase SHA-256 and the JPEG as base64 beside it. Keep the digest to keep the artwork, or leave it out to remove it. `fields.key` sets the prefix of issue keys. Returns the project, or `conflict`, `invalid`, `storage` or `taken`, when another project has or had the prefix |
 | `portfolio.cover(id, digest)` | The JPEG as base64 for the project's current digest, or null |
 | `portfolio.checkLocations(projectId)` | The state of each linked path by location ID. Takes no path |
@@ -25,7 +25,7 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 | `portfolio.work(input)` | One action on a project's work (see below) |
 | `portfolio.shortcut(input)` | On Windows and macOS: lists, adds with the native picker, removes or opens one by its stored ID. Takes no path and no arguments |
 | `portfolio.discover(command)` | See Discovery |
-| `portfolio.access(input)` | A session or scoped grant, status, revoke (one or all), pause, `setup` for the app, one folder or one run (`reach`), and `workflow`, the owner's own switches. A native prompt copies the secret, and pausing needs none. Returns grants, events, a change counter, the client's path, whether agents are paused and when they were last (ADR 0033), the runs and switches of ADR 0065, and as `crew` what agents said of themselves (B130) |
+| `portfolio.access(input)` | A session or scoped grant, status, revoke (one or all), pause, `setup` for the app, one folder or one run (`reach`), and `workflow`, the owner's own switches. A native prompt copies the secret, and pausing needs none. Returns grants, events, a counter of agents' changes, `saved`, which moves with every write to the catalog (B141), the client's path, whether agents are paused and when they were last (ADR 0033), the runs and switches of ADR 0065, and as `crew` what agents said of themselves (B130) |
 | `portfolio.backup()` | Writes a snapshot at a fixed place. Returns whether it worked. Restoring is only in the recovery CLI (README) |
 
 **Only the window.** No agent can call these.

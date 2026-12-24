@@ -69,6 +69,7 @@ export function Workspace({
           selected={selected}
           requirement={requirement}
           reloads={reload}
+          seen={() => setError("")}
         />
       </fieldset>
     </section>

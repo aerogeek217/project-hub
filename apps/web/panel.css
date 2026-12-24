@@ -15,7 +15,7 @@ body:has(.answer) .issue-panel{padding-bottom:calc(var(--answers,92px) + 28px);s
 .issue-panel>h2{padding:18px 22px;font-size:17px}
 .panel-alert{position:sticky;top:56px;z-index:1;margin:0;padding:10px 22px;background:#fff3ea}
 /* What came while the owner wrote (B141): over the end of the panel, so that nothing they read moves. */
-.panel-news{position:sticky;bottom:0;z-index:2;display:grid;gap:6px;max-height:45vh;padding:12px 22px;overflow:auto;border-top:1px solid #e2c48f;background:#fbf0dc;color:#7a4600;outline:none}
+.panel-news{position:sticky;bottom:0;z-index:2;display:grid;gap:6px;max-height:45vh;padding:12px 22px;overflow:auto;border-top:1px solid #bfd6cb;background:#eef5f1;color:#17332c;outline:none}
 .panel-news:empty{display:none}
 .panel-news:focus-visible{box-shadow:inset 0 0 0 3px #329681}
 .panel-news :is(p,ul){margin:0}

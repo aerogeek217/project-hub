@@ -32,6 +32,8 @@
 .inspector small{font-size:12px}
 .blank{background:#f6f8f5;color:#546961;padding:22px;border-radius:10px;text-align:center}
 .work .knowledge-search{max-width:360px}
+.document-news:empty{display:none}
+.document-news p{margin:0}
 .docs{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
 .docs .inspector{margin-top:0}
 .work table{border-collapse:collapse;text-align:left;width:100%;font-size:13px}

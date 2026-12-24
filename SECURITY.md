@@ -161,6 +161,7 @@ The owner can add up to four pictures when they report a bug (B64). What is said
 - Hub, and never the caller, sets who a caller is, the timestamps and when a lease ends. The name on an assignment is an untrusted label. No assignment starts a tool or a provider, and a lease is no authentication.
 - The names of evidence are only shown and never used as paths.
 - The browser demo doesn't guard against two writers at once.
+- **Telling the window that something changed** (B141). `portfolio:changed` goes from main to the window only, and says nothing: no project, name or count. The preload passes on neither the event nor an argument. Main sends it after a write was saved, whoever made it, and at most ten times a second, so an agent can't cause it with a read, a refused call or a call it repeats, and can't flood the window. The page then asks `portfolio:list` as before, from the exact bundled page. What it sends along are the revisions it has, checked strictly, and it can only get less for them than the whole catalog.
 
 ## External work clients
 

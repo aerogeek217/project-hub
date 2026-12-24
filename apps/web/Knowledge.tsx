@@ -70,6 +70,7 @@ export function Knowledge({
   selected: initial,
   requirement,
   reloads = 0,
+  seen,
 }: {
   project: Project;
   documents: ReadonlyMap<string, DocumentEntry>;
@@ -80,6 +81,8 @@ export function Knowledge({
   requirement?: (note: string, made?: string) => void;
   /** How often the owner has read the project again after a refusal. */
   reloads?: number;
+  /** They look at what was changed meanwhile, so what was refused before no longer matters. */
+  seen?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [selected, select] = useState<string | undefined>(initial);
@@ -141,26 +144,34 @@ export function Knowledge({
         }}
       >
         <h2>{before ? "Edit document" : "New document"}</h2>
-        {changed && (
-          <div role="status">
-            {editing?.seen === changed.revision ? (
-              <>
-                <p>This is what it says now. When you save, your text takes its place.</p>
+        <div role="status" className="document-news">
+          {changed && editing?.seen !== changed.revision && (
+            <p>
+              <Named text={`${by} changed this while you were writing.`} name={by} />{" "}
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => {
+                  see();
+                  seen?.();
+                }}
+              >
+                Show the change
+              </button>
+            </p>
+          )}
+          {changed && editing?.seen === changed.revision && (
+            <>
+              <p>This is what it says now. When you save, your text takes its place.</p>
+              <div className="md">
                 <blockquote>
                   <b>{changed.title}</b>
                   <Markdown text={changed.body} />
                 </blockquote>
-              </>
-            ) : (
-              <p>
-                <Named text={`${by} changed this while you were writing.`} name={by} />{" "}
-                <button type="button" className="text-link" onClick={see}>
-                  Show the change
-                </button>
-              </p>
-            )}
-          </div>
-        )}
+              </div>
+            </>
+          )}
+        </div>
         <label>
           Title
           <input name="title" required maxLength={160} defaultValue={before?.title} />

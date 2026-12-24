@@ -60,10 +60,13 @@ export async function hub() {
     /** Projects that aren't in the catalog any more. */
     gone,
     discuss: (input: unknown) => run(input),
-    /** The owner's own write, refused as the desktop refuses it. */
-    work(input: unknown) {
+    /**
+     * The owner's own write, or one by an agent with full access, refused as the desktop refuses it.
+     */
+    work(input: unknown, name?: string) {
       try {
-        return { ok: true, project: store.work(input, "desktop-owner") };
+        const client = name ? `g-${name}/s1` : "desktop-owner";
+        return { ok: true, project: store.work(input, client, name) };
       } catch (error) {
         const reason = error instanceof WorkError ? error.reason : "conflict";
         if (!(error instanceof WorkError || error instanceof Conflict)) throw error;

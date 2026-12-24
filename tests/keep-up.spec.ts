@@ -277,6 +277,47 @@ function asks(hub: Hub, projects: string[], n: number) {
   hub.agent(`Scout ${n % 7}`, "decide", { id, expectedRevision, ...question }, project);
 }
 
+test("a document that an agent changes while the owner writes in it says so in its form", async ({
+  page,
+}) => {
+  let id = "";
+  const write = (hub: Hub, body: string, name?: string) => {
+    const [project] = hub.list().projects.filter((p) => p.title === "Radio");
+    const fields = { kind: "Decision", title: "Filter", body, source: 1 };
+    const requestId = crypto.randomUUID();
+    const action = { type: "document", ...(id ? { id } : {}), fields };
+    const [projectId, expectedRevision] = [project?.id, project?.revision];
+    hub.work({ requestId, projectId, expectedRevision, action }, name);
+    id ||= requestId;
+  };
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      write(hub, "Two poles");
+    },
+  });
+  await ready(page);
+  await openProject(page, "Radio");
+  await projectLink(page, "Docs");
+  await view(page).getByRole("button", { name: "Edit", exact: true }).click();
+  const text = view(page).getByLabel("Text");
+  await text.fill("Three poles");
+  write(hub, "Four poles", "Scout");
+  const said = view(page).getByText("Scout changed this while you were writing.");
+  await expect(said).toBeVisible(soon);
+  await expect(text).toBeFocused();
+  await view(page).getByRole("button", { name: "Save" }).click();
+  await expect(view(page).getByRole("alert")).toContainText("nothing was saved");
+  await view(page).getByRole("button", { name: "Show the change" }).click();
+  await expect(view(page).getByRole("status").filter({ hasText: "Four poles" })).toBeVisible();
+  await expect(view(page).getByRole("alert")).toHaveCount(0);
+  await expect(text).toHaveValue("Three poles");
+  await view(page).getByRole("button", { name: "Save" }).click();
+  await expect(text).toHaveCount(0);
+  await expect(view(page)).toContainText("Three poles");
+  hub.close();
+});
+
 test("nothing the owner reads in the Inbox moves when rows come in above it", async ({ page }) => {
   const projects: string[] = [];
   const hub = await openHub(page, {

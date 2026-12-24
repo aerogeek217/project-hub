@@ -31,6 +31,7 @@ Hub opens on the **Inbox**, which lists what needs you.
 - **The bar above every page** has the projects to show, the search and **New issue**.
 - **Back** or Escape takes you to where you were.
 - **Amber** always means that something waits on you. Blocked work is red-brown and says Blocked.
+- **Every page keeps up by itself** while agents work, also while you write. If an agent changes the issue you're writing about, Hub says so there and shows you the change when you ask. If Hub can't read your projects for ten seconds, a box says how old what you see is, with **Try again**.
 
 **Search from anywhere** with **Ctrl+K** or **Cmd+K**. Type a project's name, an issue's number such as `PS-12`, words from a requirement, a doc or a note, or a command such as Settings.
 
