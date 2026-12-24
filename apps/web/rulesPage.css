@@ -43,6 +43,11 @@
 .rule-pick>li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:4px 0;border-bottom:1px solid #eaeeeb}
 .ip .rule-pick .text-link{display:inline-flex;align-items:center;gap:8px;min-height:36px;font-size:15px}
 
+/* What one yes confirms, each to open. */
+.rule-confirm{display:grid;margin-top:8px}
+.rule-confirm>li{display:grid;justify-items:start;gap:2px;padding:6px 0;border-bottom:1px solid #eaeeeb;overflow-wrap:anywhere}
+.ip .rule-confirm .text-link{min-height:28px;font-size:15px;text-align:left}
+
 /* Two texts beside each other. What is hidden in one stands there by its name. */
 .rule-beside{display:grid;gap:8px}
 .rule-beside>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}

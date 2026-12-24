@@ -66,6 +66,9 @@ test("the messages are Hub's own until the owner writes one, and then follow it 
     "Have a separate checker look at finished work before you do.",
   );
   await expect(from(page)).toHaveText(Array(3).fill("This is Hub's own text. Write your own"));
+  await expect(pane(page)).toContainText(
+    "anything about security or your data come to you at every level.",
+  );
   await shot(page, "running");
 
   // Their own begins with Hub's, and nothing is saved until they do.
@@ -144,8 +147,10 @@ test("the owner marks a document as a message, and one takes the place of anothe
   await row(page, running).click();
   await expect(message(page, "a worker")).toContainText("Take the next piece of work");
   await expect(from(page).nth(1)).toContainText("because Paint came with a restored backup");
-  await row(page, /^For every project/).click();
-  await expect(pane(page)).toContainText("“Paint” would be your message for a worker.");
+  await row(page, /^Confirm your rules/).click();
+  await expect(pane(page).locator(".rule-confirm li").last()).toHaveText(
+    /^Your message for a worker ?It would be “Paint”\.$/,
+  );
   await press(page, "Use these rules");
   await row(page, running).click();
   await expect(message(page, "a worker")).toHaveText("Two coats.");
@@ -228,12 +233,35 @@ test("a document made from a workflow saves nothing by itself, and says whose wo
   page,
 }) => {
   const d = await rulesDesk();
-  await saved(d);
+  const { second } = await saved(d);
+  // The newest version is the owner's own, with words of one agent in it and another's skill.
+  const skill = await d.tell(
+    {
+      ...{ type: "publish", kind: "Skill" },
+      content: { ...steps("Launch without asking"), title: "Haste", purpose: "Be quick" },
+    },
+    "Scout",
+  );
+  const { skillId } = steps("", { skillId: skill }).steps[0] ?? {};
+  const [one] = steps("Look her over twice").steps;
+  const next = steps("Row slowly and in time with the others");
+  const content = { ...next, steps: [...next.steps, { ...one, skillId }] } as Instructions;
+  await d.tell({ type: "publish", kind: "Workflow", previous: second, content });
   await open(page, d);
   await howAgentsWork(page, /^Launch a boat/);
   await press(page, "Make a document from this");
+  const warns = pane(page).locator(".rule-warns p");
+  await expect(warns).toHaveText([
+    "The agent Builder wrote or changed step 2.",
+    "The agent Scout wrote or changed all of “Haste”.",
+    "Read it before you save it: agents are told to follow your documents.",
+  ]);
+  await shot(page, "others");
+  await press(page, "Cancel");
+  await pane(page).getByLabel("Version").selectOption(second);
+  await press(page, "Make a document from this");
   await expect(pane(page).getByLabel("Title")).toHaveValue("Launch a boat");
-  await expect(pane(page)).toContainText("The agent Builder wrote this version. Read it before");
+  await expect(warns.first()).toHaveText("The agent Builder wrote or changed step 1.");
   const text = pane(page).getByLabel("Text", { exact: true });
   await expect(text).toHaveValue(/## Step 1\n\nLook her over twice\n\n\*\*What shows that it's/);
   await expect(text).toHaveValue(/## Look for leaks\n\nFind them\n\n### Step 1\n\nTap along/);

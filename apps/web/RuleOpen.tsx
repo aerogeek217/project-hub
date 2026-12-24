@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import type { Project } from "../../packages/contracts";
 import {
   type RuleAbout,
@@ -17,12 +17,10 @@ import { rulesFrom } from "../../packages/core/rulesDesk";
 import {
   letters,
   markedWords,
+  notConfirmedSaid,
   roleNames,
   titleOf,
-  toConfirm,
-  toConfirmRoles,
   unconfirmed,
-  unconfirmedWords,
   wentWrong,
 } from "../../packages/core/rulesPage";
 import { atConnect, documentRow, partNames } from "../../packages/core/rulesText";
@@ -32,9 +30,9 @@ import { useIsHere } from "./InboxPanes";
 import { Markdown } from "./Markdown";
 import { firstClick } from "./press";
 import { RoleChoice } from "./RoleMessage";
+import { NotConfirmed } from "./RuleConfirm";
 import { Fold, RuleBeside, RuleShownText } from "./RuleSaid";
 import type { Rules } from "./rulesData";
-import { whatId } from "./WhatNext";
 
 /** One text of the owner's rules, open (B156): what it says, its earlier versions and what agents get of it. */
 
@@ -53,6 +51,7 @@ export function RuleOpen({
   shown: latest,
   shared: sharedNow,
   edit,
+  confirm,
   marks,
   ...common
 }: Common & {
@@ -63,8 +62,11 @@ export function RuleOpen({
   /** The rules for every project. */
   shared: RuleShown | undefined;
   edit: () => void;
+  /** To the list of what the owner has yet to confirm. */
+  confirm: () => void;
 }) {
   const { state, project, send, wrote } = common;
+  const waits = notConfirmedSaid(state, latest);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const here = useIsHere();
@@ -194,7 +196,7 @@ export function RuleOpen({
           }
         />
         {error && <p role="alert">{error}</p>}
-        <Restored state={state} send={send} wrote={wrote} />
+        {waits && <NotConfirmed says={waits} confirm={confirm} />}
       </InBar>
     </>
   );
@@ -374,7 +376,7 @@ function WhatAgentsGet({
       {start ? (
         <>
           <p>
-            {now.state === "waits"
+            {now.state === "waits" || now.ownWaits
               ? `Until you've confirmed what is here, agents get this when they connect (${letters(start.length)}). Hub's own guide comes after it.`
               : `Every agent ${about.kind === "project" ? "in this project " : ""}gets this text when it connects (${letters(start.length)}). Hub's own guide comes after it. Some programs cut off the end, so your rules come first.`}
           </p>
@@ -384,59 +386,5 @@ function WhatAgentsGet({
         <p>Only Hub's own guide, because there are no rules yet.</p>
       )}
     </Fold>
-  );
-}
-
-/** What came with a restored backup counts once the owner has read it. */
-export function Restored({ state, send, wrote }: Pick<Common, "state" | "send" | "wrote">) {
-  const id = useId();
-  const [error, setError] = useState("");
-  if (!toConfirm(state)) return null;
-  const { says, button } = unconfirmedWords(state);
-  const waited = unconfirmed(state);
-  const use = async () => {
-    const seen = [...state.texts, ...state.roles].map(({ digest }) => digest);
-    const reply = await send({ type: "use", seen });
-    if (reply.ok)
-      wrote(waited ? "Agents get these rules from now on." : "These are your messages.");
-    else setError(wentWrong(reply));
-  };
-  return (
-    <div className="req-form rule-restored">
-      {error && <p role="alert">{error}</p>}
-      <p id={id}>{says}</p>
-      {toConfirmRoles(state).map((text) => (
-        <p key={text}>{text}</p>
-      ))}
-      <div className="actions">
-        <button
-          type="button"
-          className="primary"
-          data-answer
-          aria-describedby={id}
-          onClick={firstClick(() => void use())}
-        >
-          {button}
-        </button>
-      </div>
-    </div>
-  );
-}
-/** The same in the Inbox, which leads to the page they are on (B156). */
-export function RestoredOpen({ state, read }: { state: RulesState; read: () => void }) {
-  return (
-    <>
-      <h2 tabIndex={-1} aria-describedby={whatId}>
-        {unconfirmed(state) ? "Your rules for agents" : "Your messages for agents"}
-      </h2>
-      <p>{unconfirmedWords(state).says}</p>
-      <InBar>
-        <div className="actions">
-          <button type="button" className="primary" data-answer onClick={firstClick(read)}>
-            Open How agents work
-          </button>
-        </div>
-      </InBar>
-    </>
   );
 }

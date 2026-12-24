@@ -16,7 +16,7 @@ import type { RulesShelf } from "../../packages/sqlite/rules";
 const digests = z.string().regex(/^[a-f0-9]{64}$/);
 const approvalsFile = z.strictObject({
   version: z.literal(1),
-  approved: z.record(z.string(), digests.nullable().array().max(4)),
+  approved: z.record(z.string(), digests),
 });
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 

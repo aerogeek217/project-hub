@@ -7,11 +7,14 @@ import { definitions } from "../../packages/core/planning";
 import { startFor } from "../../packages/core/roleMessages";
 import { aboutKey, isSet } from "../../packages/core/rules";
 import {
+  confirmWords,
   leftOutSaid,
   markedWords,
   shownAs,
   suggestionWords,
   titleOf,
+  toConfirm,
+  toConfirmList,
 } from "../../packages/core/rulesPage";
 import {
   savedWith,
@@ -22,6 +25,7 @@ import {
 } from "../../packages/core/savedWorkflows";
 import { Slots } from "./AnswerForm";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
+import { ConfirmOpen, confirmRow } from "./RuleConfirm";
 import {
   type Draft,
   editSuggestion,
@@ -105,13 +109,17 @@ function Page({
   const saved = useMemo(() => savedWorkflows(entries ?? []), [entries]);
   /** Whichever version of a workflow is open, its row is one. */
   const known = (row: string) => {
+    if (row === confirmRow && !toConfirm(state)) return "shared";
     const one = row.startsWith("workflow:") && savedWith(saved, row.slice("workflow:".length));
     return one ? workflowRow(one.series) : row;
   };
   const writing = useWorkflowDrafts();
   const drafts = useDrafts();
-  const place = usePlace(id, "shared");
-  const { narrow, here = "shared", showsPane, showsList } = place;
+  /** Whether something came that the owner has yet to confirm. It is the first thing here then. */
+  const waits = toConfirm(state);
+  const place = usePlace(id, waits ? confirmRow : "shared");
+  const { narrow, here: at = "shared", showsPane, showsList } = place;
+  const here = at === confirmRow && !waits ? "shared" : at;
   const box = useRef<HTMLElement>(null);
   const [said, say] = useState("");
   /** New each time the owner saves, so that what is open is drawn from what counts then. */
@@ -121,8 +129,9 @@ function Page({
   /** The document a new one becomes, one for each that is saved. */
   const [fresh, setFresh] = useState(() => crypto.randomUUID() as string);
   const byId = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]);
+  const titleIn = (project: string) => byId.get(project)?.title;
   const nameOf = (about: RuleAbout) =>
-    about.kind === "project" ? byId.get(about.project)?.title : undefined;
+    about.kind === "project" ? titleIn(about.project) : undefined;
 
   const documents = state.texts.filter((one) => one.about.kind === "document");
   const shelf = documents.filter((one) => one.away);
@@ -152,6 +161,7 @@ function Page({
     ...begun.map(([row]) => row),
   ];
   const line = [
+    ...(waits ? [confirmRow] : []),
     ...(without ? [] : ofRules),
     ...(running ? [runningRow] : []),
     ...saved.map(({ latest }) => workflowRow(latest.id)),
@@ -181,6 +191,7 @@ function Page({
     say(text);
   };
 
+  const toConfirming = () => openRow(confirmRow, true);
   const sub = (row: string, text: ReactNode) => (drafts[row] ? "Not saved yet" : text);
   const versionOf = (about: RuleAbout) => {
     const one = shownAs(state, about);
@@ -236,6 +247,15 @@ function Page({
           </p>
         ) : (
           <>
+            {waits && (
+              <ul aria-label="To confirm">
+                {plain(
+                  confirmRow,
+                  confirmWords(state, titleIn).title,
+                  `${toConfirmList(state, titleIn).length} to look at`,
+                )}
+              </ul>
+            )}
             <h2 id="rules-yours">Your rules</h2>
             <ul aria-labelledby="rules-yours">
               {plain("shared", "For every project", sub("shared", versionOf({ kind: "shared" })))}
@@ -356,9 +376,12 @@ function Page({
         state={state}
         marks={!!running}
         more={here === newRow}
+        confirm={toConfirming}
         close={() => {
           keepDraft(here, undefined);
-          if (draft.back && line.includes(draft.back)) openRow(draft.back, true);
+          const { back = "" } = draft;
+          // Also to an earlier version of a workflow, which has no row of its own.
+          if (line.some((one) => known(one) === known(back))) openRow(back, true);
           else if (isNewRow(here)) openRow("shared", narrow);
           else openRow(here, true);
         }}
@@ -409,12 +432,19 @@ function Page({
             if (known(row) === known(here)) place.show(row);
             else openRow(row, true);
           }}
-          toDocument={(id, text, began) =>
-            begin(`${newRow}:${id}`, { text, back: here, ...(began ? { began } : {}) })
-          }
+          toDocument={(id, text, others) => begin(`${newRow}:${id}`, { text, back: here, others })}
         />
       );
     if (without) return <p>{without}</p>;
+    if (here === confirmRow)
+      return (
+        <ConfirmOpen
+          {...{ state, send }}
+          nameOf={titleIn}
+          open={(about) => openRow(rowOf(about), true)}
+          done={(text) => wrote("shared", text)}
+        />
+      );
     const draft = drafts[here];
     if (draft) return editor(draft);
     if (here === newRow) {
@@ -436,6 +466,8 @@ function Page({
             one={suggested}
             state={state}
             project={nameOf(suggested.about)}
+            only={suggested.only === undefined ? undefined : titleIn(suggested.only)}
+            confirm={toConfirming}
             send={send}
             edit={(one, read) => startSuggested(one, read)}
             done={(text) => {
@@ -464,6 +496,7 @@ function Page({
         {...{ about, shown, shared, state, send }}
         marks={!!running}
         project={about.kind === "project" ? byId.get(about.project) : undefined}
+        confirm={toConfirming}
         edit={() => start(about)}
         wrote={(text) => wrote(here, text)}
       />
@@ -478,10 +511,7 @@ function Page({
     if (row !== here) openRow(row);
   }
   /** A new document that begins as something else. What the owner typed in one before is still there. */
-  function begin(
-    row: string,
-    more: Pick<Draft, "text" | "back"> & { role?: RuleRole; began?: string },
-  ) {
+  function begin(row: string, more: Pick<Draft, "text" | "back" | "others"> & { role?: RuleRole }) {
     aim.current = true;
     const about = { kind: "document", document: crypto.randomUUID() } as const;
     if (!drafts[row]) keepDraft(row, { about, read: 0, base: emptyText(about), ...more });

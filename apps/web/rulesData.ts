@@ -19,7 +19,8 @@ import { demo } from "./catalog";
 const key = "hub.demo.rules.v1";
 const demoRules = z.object({
   entries: ruleEntry.array().default([]),
-  approved: z.record(z.string(), z.string().nullable().array()).default({}),
+  // Another shape from an earlier build counts as nothing, so the owner confirms once more.
+  approved: z.record(z.string(), z.string()).default({}).catch({}),
 });
 const readDemo = () => demoRules.parse(JSON.parse(localStorage.getItem(key) ?? "{}"));
 const writeDemo = (more: Partial<z.infer<typeof demoRules>>) =>

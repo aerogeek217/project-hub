@@ -1,4 +1,5 @@
 import type { InboxRow } from "./inboxPage";
+import { stopsAll } from "./rulesPage";
 
 /** What the pane of the Inbox says around what is open (B126, W22). Pure, and only for reading. */
 
@@ -13,7 +14,10 @@ export function stopWords({ opens, stops, who, look }: InboxRow): { text: string
     case "decide":
       return { text: `${asks} can't go on until you answer.`, wait: true };
     case "rules":
-      return { text: "Agents ask before every change until you've confirmed them.", wait: true };
+      return {
+        text: `Agents ask before every change${stopsAll(opens.state) ? "" : " there"} until you've confirmed them.`,
+        wait: true,
+      };
     // What approving it does says already who starts then (B139).
     case "plan":
       return { text: "", wait: false };

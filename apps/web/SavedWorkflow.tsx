@@ -6,6 +6,7 @@ import type { Planned } from "../../packages/core/ideaPage";
 import type { Definition } from "../../packages/core/planning";
 import {
   asDocument,
+  othersIn,
   type SavedWorkflow,
   shortVersion,
   versionBy,
@@ -55,7 +56,7 @@ export function SavedWorkflowOpen({
   show: (row: string) => void;
   plan: SavePlan;
   /** Opens the form for a new document that begins as this. It saves nothing. */
-  toDocument: (id: string, text: RuleDocument, began: string | undefined) => void;
+  toDocument: (id: string, text: RuleDocument, others: ReturnType<typeof othersIn>) => void;
   say: (text: string) => void;
 }) {
   const draft = useWorkflowDrafts()[saved.series];
@@ -92,13 +93,7 @@ export function SavedWorkflowOpen({
           <button
             type="button"
             className="soft"
-            onClick={firstClick(() =>
-              toDocument(
-                one.id,
-                asDocument(one, all),
-                one.by?.actor === "Owner" ? undefined : wrote.says,
-              ),
-            )}
+            onClick={firstClick(() => toDocument(one.id, asDocument(one, all), othersIn(one, all)))}
           >
             Make a document from this
           </button>

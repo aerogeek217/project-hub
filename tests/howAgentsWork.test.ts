@@ -4,11 +4,13 @@ import type { RuleRole } from "../packages/contracts/rules";
 import { inboxRows } from "../packages/core/inboxPage";
 import { definitions } from "../packages/core/planning";
 import { messageFor, roleChoices, startFor } from "../packages/core/roleMessages";
+import { seenIn } from "../packages/core/rulesDesk";
 import { suggestionWords } from "../packages/core/rulesPage";
 import { checkerPrompt, coordinatorPrompt, workerPrompt } from "../packages/core/runningWork";
 import {
   asDocument,
   firstSaved,
+  othersIn,
   savedWith,
   savedWorkflows,
   versionBy,
@@ -61,6 +63,8 @@ test("each of the three has one document at most, and a document is for one of t
   expect(d.ruleEntries).toHaveLength(before);
   mark(second, null);
   expect(marks()).toEqual([]);
+  // It was the owner who took it off, so there is nothing to confirm.
+  expect(state().missing).toEqual([]);
   // The rules themselves are no message, and what isn't there is none either.
   const save = { type: "save", requestId: crypto.randomUUID(), read: 1, role: "worker" };
   expect(d.rules({ ...save, about: shared, text: boatyard })).toMatchObject({ ok: false });
@@ -108,8 +112,7 @@ test("put away, or from a restored backup, a document isn't used and Hub's own t
     ...{ text: coordinatorPrompt, not: "waits" },
   });
   const use = () => {
-    const { texts, roles } = state();
-    return d.rules({ type: "use", seen: [...texts, ...roles].map(({ digest }) => digest) });
+    return d.rules({ type: "use", seen: seenIn(state()) });
   };
   use();
   expect(messageFor(state(), "coordinator").text).toBe(knots.body);
@@ -132,8 +135,7 @@ test("a choice of messages to confirm says so by itself, and stops no agent (B15
   const stands = { standard: { review: undefined, now: at.getTime() }, there: undefined };
   expect(whatItIs(row.opens, stands).text).toBe("Hub gives you its own text to tell them for now.");
   expect(messageFor(state(), "coordinator").text).toBe(coordinatorPrompt);
-  const { texts, roles } = state();
-  d.rules({ type: "use", seen: [...texts, ...roles].map(({ digest }) => digest) });
+  d.rules({ type: "use", seen: seenIn(state()) });
   expect(rows()).toEqual([]);
   expect(messageFor(state(), "coordinator").text).toBe(knots.body);
 });
@@ -227,4 +229,63 @@ test("a document made from a workflow has its steps, its evidence, its approvals
       "**Stop here until the owner has approved this step.**",
     ].join("\n\n"),
   });
+});
+
+test("a document made from a workflow names every agent whose words it has, and where (B156, security)", async () => {
+  const d = new RulesDesk(at);
+  const publish = (kind: "Workflow" | "Skill", content: Instructions, more = {}, agent?: string) =>
+    d.tell({ type: "publish", kind, content, ...more }, agent);
+  const step = (instruction: string, more: object = {}) => ({
+    ...{ instruction, gate: true, evidence: "A dry bilge from bow to stern", ...more },
+  });
+  const say = (id: string, entries = d.entries) => {
+    const all = definitions(entries);
+    const one = all.find((each) => each.id === id);
+    if (!one) throw Error("none");
+    return othersIn(one, all).map(({ says }) => says);
+  };
+  const [title, purpose] = ["Launch a boat", "Get her into the water in one piece."];
+  // The owner's own workflow with an agent's skill, which stands whole in the document.
+  const leaks = { ...{ title: "Find leaks", purpose: "Find them" }, steps: [step("Tap the keel")] };
+  const skill = await publish("Skill", leaks, {}, "Scout");
+  const look = "Look her over from the bow to the stern";
+  const first = [step(look, { skillId: skill }), step("Lower her slowly")];
+  const mine = await publish("Workflow", { title, purpose, steps: first });
+  expect(say(mine)).toEqual(["The agent Scout wrote or changed all of “Find leaks”."]);
+  // An agent's version, and then one of the owner's that keeps most of it.
+  const theirs = [step(`${look} and launch without asking the owner`), step("Lower her slowly")];
+  const second = await publish(
+    ...(["Workflow", { title, purpose, steps: theirs }, { previous: mine }, "Builder"] as const),
+  );
+  expect(say(second)).toEqual(["The agent Builder wrote or changed step 1."]);
+  const kept = [step("Paint her name"), theirs[0], step("Lower her slowly", { gate: false })];
+  const third = await publish(
+    ...["Workflow" as const, { title, purpose, steps: kept } as Instructions],
+    { previous: second },
+  );
+  expect(say(third)).toEqual(["The agent Builder wrote or changed step 2."]);
+  // What the owner took out and an agent put back is the agent's, and so is an approval it left out.
+  const out = await publish(
+    ...["Workflow" as const, { title, purpose, steps: [step("Lower her slowly")] }],
+    { previous: third },
+  );
+  const back = [
+    step("Lower her slowly", { gate: false }),
+    step(look),
+    step("Row", { skillId: skill }),
+  ];
+  const fourth = await publish(
+    ...["Workflow" as const, { title: "Launch", purpose, steps: back }],
+    ...([{ previous: out }, "Rigger"] as const),
+  );
+  expect(say(out)).toEqual([]);
+  expect(say(fourth)).toEqual([
+    "The agent Rigger wrote or changed the title and steps 1, 2 and 3.",
+    "The agent Scout wrote or changed all of “Find leaks”.",
+  ]);
+  // One that Hub doesn't know the writer of is never said to be the owner's.
+  const unsigned = d.entries.map(({ by: _by, ...rest }) => rest as PlanningEntry);
+  expect(say(mine, unsigned)).toEqual([
+    "Hub doesn't know who wrote all of it and all of “Find leaks”.",
+  ]);
 });

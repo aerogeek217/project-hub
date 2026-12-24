@@ -85,8 +85,8 @@ import { OldIdeas } from "./OldIdeas";
 import { OwnerOpened } from "./Pulls";
 import { alone, CopyText, EndedPane, KeptNote, keptOf, Section } from "./Requests";
 import { useSendAny } from "./Requirements";
+import { ConfirmInInbox, confirmRow } from "./RuleConfirm";
 import { editSuggestion, suggestionRow } from "./RuleEditor";
-import { RestoredOpen } from "./RuleOpen";
 import { SuggestionOpen } from "./RuleSuggestion";
 import type { Rules } from "./rulesData";
 import { Named, Said } from "./Said";
@@ -983,6 +983,7 @@ export function InboxPage({
 
   /** The line above the title, also of a row that ended before this page had it. */
   const about = row ?? (here ? aboutRecord(projects, here) : undefined);
+  const titleIn = (id: string) => projects.find((p) => p.id === id)?.title;
   const project = projects.find((p) => p.id === about?.projectId);
   const ended = !!here && !found && !under.has(here) && !settled;
   /** The row that ended and that the owner has asked about, so its pane says what became of it. */
@@ -1164,6 +1165,8 @@ export function InboxPage({
             one={opens.one}
             state={opens.state}
             project={row.projectId ? (row.project ?? undefined) : undefined}
+            only={opens.one.only === undefined ? undefined : titleIn(opens.one.only)}
+            confirm={() => openRules(confirmRow)}
             send={rules.send}
             edit={(one, read) => {
               editSuggestion(one, opens.state, read);
@@ -1175,7 +1178,7 @@ export function InboxPage({
             }}
           />
         ) : (
-          <RestoredOpen state={opens.state} read={() => openRules()} />
+          <ConfirmInInbox state={opens.state} nameOf={titleIn} read={() => openRules(confirmRow)} />
         );
       case "review": {
         const { project: p, item, key: name } = opens.row;

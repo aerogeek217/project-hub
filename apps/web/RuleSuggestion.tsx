@@ -3,12 +3,15 @@ import { type RuleSuggested, type RulesState, ruleLimits } from "../../packages/
 import { shownParts } from "../../packages/core/hiddenText";
 import { listed } from "../../packages/core/requests";
 import { ruleChanges } from "../../packages/core/ruleChanges";
+import { yesWaits } from "../../packages/core/rulesDesk";
 import {
   answeredWords,
+  howLong,
   shownAs,
   suggestionWords,
   wentWrong,
   wrongWith,
+  yesWaitsSaid,
 } from "../../packages/core/rulesPage";
 import { InBar } from "./AnswerForm";
 import { StopLine, useAsRead } from "./asRead";
@@ -30,17 +33,23 @@ export function SuggestionOpen({
   one: latest,
   state,
   project,
+  only,
   send,
   edit,
+  confirm,
   done,
 }: {
   one: RuleSuggested;
   state: RulesState;
   /** What the project is called that it is for. */
   project: string | undefined;
+  /** What the one project is called that it came with access to. */
+  only: string | undefined;
   send: Rules["send"];
   /** Opens the suggested text in the editor. */
   edit: (one: RuleSuggested, read: number) => void;
+  /** To the list of what the owner has yet to confirm. */
+  confirm: () => void;
   /** It was answered. Says what came of it. */
   done: (text: string) => void;
 }) {
@@ -49,9 +58,11 @@ export function SuggestionOpen({
   const asRead = useAsRead({ one: latest, state }, `${latest.id}:${n}`);
   const { one } = asRead.value;
   const now = shownAs(asRead.value.state, one.about);
-  const words = suggestionWords(one, asRead.value.state, project);
+  const words = suggestionWords(one, asRead.value.state, project, only);
   const { fields, same, hidden } = ruleChanges(now?.text, one.text);
   const nothing = !fields.length;
+  /** A yes would count for other words too, which the owner has yet to read. A no wouldn't. */
+  const waits = !nothing && yesWaits(state, one.about);
   const draft = `rule-note:${one.id}`;
   const [note, setNote] = useKept(draft, "");
   const [noting, showNote] = useKept(`${draft}:open`, false);
@@ -81,10 +92,21 @@ export function SuggestionOpen({
       <h2 tabIndex={-1} aria-describedby={whatId}>
         <bdi>{words.title}</bdi>
       </h2>
+      {waits && (
+        <p className="rule-warns">
+          {yesWaitsSaid}{" "}
+          <button type="button" className="text-link" onClick={firstClick(confirm)}>
+            See what to confirm
+          </button>
+        </p>
+      )}
       <section aria-labelledby={`${id}-why`}>
         <h3 id={`${id}-why`}>Why</h3>
         <p className="rule-why">
           <Marked parts={shownParts(one.why)} />
+        </p>
+        <p className="ip-dim">
+          <Named text={words.access} name={one.by} />
         </p>
       </section>
       {!!now && one.base !== now.n && (
@@ -124,7 +146,13 @@ export function SuggestionOpen({
                     setError("");
                   },
                 }
-              : undefined
+              : waits
+                ? {
+                    text: "Confirm your rules first.",
+                    label: "See what to confirm",
+                    show: confirm,
+                  }
+                : undefined
           }
         />
         <div className="req-form">
@@ -176,16 +204,23 @@ export function SuggestionOpen({
               className={nothing ? "primary" : "soft"}
               data-answer={nothing || undefined}
               data-refuse="focus"
+              data-free={(waits && !asRead.newer) || undefined}
               aria-disabled={busy}
               onClick={firstClick(() => void settle(false))}
             >
               {words.no}
             </button>
             {!noting && (
-              <button type="button" className="text-link" onClick={onePress(() => showNote(true))}>
+              <button
+                type="button"
+                className="text-link"
+                data-free
+                onClick={onePress(() => showNote(true))}
+              >
                 Add a note
               </button>
             )}
+            {!nothing && <span className="rule-length">{howLong(fields)}</span>}
           </div>
         </div>
       </InBar>

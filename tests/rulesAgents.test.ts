@@ -13,6 +13,7 @@ import { list } from "../packages/core";
 import { contextPages } from "../packages/core/context";
 import { agentGuide } from "../packages/core/guide";
 import { rulesIn } from "../packages/core/rules";
+import { seenIn } from "../packages/core/rulesDesk";
 import {
   atConnect,
   closedAtConnect,
@@ -520,6 +521,56 @@ test("an agent suggests, keeps to what counts, and hears what came of it (done w
   });
 });
 
+test("each access hears of its own suggestions alone, and has its own room for them (security, B156)", async () => {
+  await hub(async (h) => {
+    h.save(shared, boatyard);
+    const full = await h.sessions.open({ type: "session", name: "Builder" });
+    const grant = { type: "grant", name: "Builder", write: true } as const;
+    const one = await h.sessions.open({ ...grant, projectId: h.radio });
+    const [everywhere, scoped] = [asker(full.secret), asker(one.secret)];
+    const change = { of: "shared", version: 1, may: "- Row.", why: "Quieter" };
+    const page = (n: number) => ({ title: `Page ${n}`, when: "Now", body: "x", why: "x" });
+    expect(await everywhere("suggest", change)).toMatchObject({ ok: true });
+    // The very same from another access is no word of the first.
+    expect(await scoped("suggest", change)).toMatchObject({ ok: true });
+    expect(await scoped("suggest", change)).toMatchObject({
+      why: "The same change of yours waits for the owner already.",
+    });
+    for (let n = 1; n < 20; n++)
+      expect(await everywhere("suggest", { of: "document", version: 0, ...page(n) })).toMatchObject(
+        { ok: true },
+      );
+    expect(await everywhere("suggest", { of: "document", version: 0, ...page(20) })).toMatchObject({
+      ...{ reason: "limited", why: expect.stringContaining("You already have 20 suggestions") },
+    });
+    expect(await scoped("suggest", { of: "document", version: 0, ...page(1) })).toMatchObject({
+      ok: true,
+    });
+    expect((await scoped("rules")).suggestions).toHaveLength(2);
+    expect((await everywhere("rules")).suggestions).toHaveLength(20);
+    // The owner sees which access each came with.
+    const { state } = h.put({ type: "read" });
+    const only = state?.suggestions.map((s) => s.only ?? "full");
+    expect(only?.filter((project) => project === h.radio)).toHaveLength(2);
+    expect(only?.filter((project) => project === "full")).toHaveLength(20);
+    // Hub has room for 50 of all of them, and nobody hears of the others when that is full.
+    for (const [name, last] of [
+      ["Third", 20],
+      ["Fourth", 8],
+    ] as const) {
+      const ask = asker((await h.sessions.open({ type: "session", name })).secret);
+      for (let n = 0; n < last; n++)
+        expect(await ask("suggest", { of: "document", version: 0, ...page(n) })).toMatchObject({
+          ok: true,
+        });
+    }
+    const late = asker((await h.sessions.open({ type: "session", name: "Fifth" })).secret);
+    const refused = await late("suggest", { of: "document", version: 0, ...page(1) });
+    expect(refused).toMatchObject({ ok: false, reason: "limited" });
+    expect(refused.why).toBe("Hub can't take a suggestion right now. Try again later.");
+  });
+});
+
 test("rules the owner hasn't confirmed here are never sent, and agents are told to ask (security, B156)", async () => {
   await hub(async (h) => {
     // The data came from elsewhere, so nobody approved it on this computer.
@@ -546,8 +597,7 @@ test("rules the owner hasn't confirmed here are never sent, and agents are told 
     // It is said once in a session, and the rules follow as soon as the owner has read them.
     expect(await ask("queue")).not.toHaveProperty("rules");
     const state = h.put({ type: "read" });
-    const seen = state.ok ? state.state.texts.map(({ digest }) => digest) : [];
-    h.put({ type: "use", seen });
+    h.put({ type: "use", seen: state.ok ? seenIn(state.state) : [] });
     const now = rulesOf(await ask("queue"));
     expect(now?.says).toContain("The owner has confirmed their rules");
     expect(now?.text).toContain("Never paint over the name");

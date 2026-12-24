@@ -253,7 +253,9 @@ test("20 suggestions of one agent wait at most, and 50 in all (B156)", async () 
   expect(refused(() => many("BUILDER", 1))).toContain("already have 20");
   many("Rigger", 20);
   many("Painter", 10);
-  expect(refused(() => many("Cook", 1))).toContain("50 suggestions already wait");
+  expect(refused(() => many("Cook", 1))).toBe(
+    "Hub can't take a suggestion right now. Try again later.",
+  );
   h.store.close();
 });
 

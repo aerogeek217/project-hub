@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import { inboxCount, inboxRows, inboxView } from "../packages/core/inboxPage";
 import { stopWords } from "../packages/core/inboxPane";
 import { needsYou } from "../packages/core/now";
+import { seenIn } from "../packages/core/rulesDesk";
 import { whatItIs } from "../packages/core/whatNext";
 import { boatyard, dinghy, forDocument, forProject, knots, shared } from "./fixtures/rules";
 import { RulesDesk } from "./fixtures/rules-desk";
@@ -83,6 +84,6 @@ test("rules from a restored backup wait in the Inbox until the owner has confirm
   });
   expect(read().needs).toHaveLength(1);
   const { state } = d.rules({ type: "read" });
-  d.rules({ type: "use", seen: state?.texts.map(({ digest }) => digest) });
+  d.rules({ type: "use", seen: state && seenIn(state) });
   expect(read().rows).toEqual([]);
 });

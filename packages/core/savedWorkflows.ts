@@ -2,7 +2,7 @@ import type { PlanningEntry } from "../contracts/planning";
 import type { RuleDocument } from "../contracts/rules";
 import { withoutHidden } from "./hiddenText";
 import { type Definition, definitions, wroteWords } from "./planning";
-import { quoted } from "./requests";
+import { listed, quoted } from "./requests";
 
 /**
  * The workflows and skills that were saved, as the page "How agents work" shows them (B156, P01).
@@ -93,4 +93,68 @@ export function asDocument(one: Definition, all: readonly Definition[]): RuleDoc
     ]),
   ];
   return { title: one.content.title, when: "", body: parts.join("\n\n") };
+}
+
+type Said = { says: string; name?: string };
+type Piece = { at: number | "the title" | "the start"; texts: string[] };
+const pieces = ({ content }: Definition): Piece[] => [
+  { at: "the title", texts: [content.title] },
+  { at: "the start", texts: [content.purpose] },
+  // Whether the owner has to approve a step counts as well: without that, it says one line less.
+  ...content.steps.map(({ instruction, evidence, gate }, i) => ({
+    at: i + 1,
+    texts: [instruction, evidence, `${gate} ${instruction.split(/\s+/, 4).join(" ")}`],
+  })),
+];
+/** The text in runs of five words, so that one word that changed leaves the rest with its writer. */
+function runs(text: string) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  return Array.from({ length: Math.max(1, words.length - 4) }, (_, i) =>
+    words.slice(i, i + 5).join(" "),
+  );
+}
+/** "steps 1, 2 and 4", or that it is all of it. */
+function placed(all: Piece[], some: readonly Piece[], of: string) {
+  if (some.length === all.length) return `all of ${of || "it"}`;
+  const steps = some.flatMap(({ at }) => (typeof at === "number" ? [`${at}`] : []));
+  const where = [
+    ...some.flatMap(({ at }) => (typeof at === "number" ? [] : [at])),
+    ...(steps.length ? [`${steps.length === 1 ? "step" : "steps"} ${listed(steps)}`] : []),
+  ];
+  return `${listed(where)}${of && ` of ${of}`}`;
+}
+/**
+ * Whose words besides the owner's `asDocument` puts into the owner's form, and where each stands:
+ * every agent's, also from an earlier version or in a skill that a step uses. Words are of who
+ * wrote the version that they have been in since.
+ */
+export function othersIn(one: Definition, all: readonly Definition[]): Said[] {
+  const used = new Set(one.content.steps.flatMap(({ skillId }) => (skillId ? [skillId] : [])));
+  const found = new Map<string | undefined, string[]>();
+  for (const each of [one, ...all.filter(({ id }) => used.has(id))]) {
+    const series = all.filter((other) => other.series === each.series);
+    const before = series.slice(0, series.findIndex(({ id }) => id === each.id) + 1).reverse();
+    const had = before.map((version) => ({
+      ...{ by: version.by },
+      runs: new Set(pieces(version).flatMap(({ texts }) => texts.flatMap(runs))),
+    }));
+    const writer = (run: string) => {
+      const until = had.findIndex((version) => !version.runs.has(run));
+      const by = had.at(until < 0 ? -1 : Math.max(0, until - 1))?.by;
+      return by?.actor === "Owner" ? null : by && nameOf(by);
+    };
+    const theirs = new Map<string | undefined, Piece[]>();
+    const parts = pieces(each);
+    for (const piece of parts)
+      for (const name of new Set(piece.texts.flatMap(runs).map(writer)))
+        if (name !== null) theirs.set(name, [...(theirs.get(name) ?? []), piece]);
+    const of = each === one ? "" : quoted(withoutHidden(each.content.title));
+    for (const [name, some] of theirs)
+      found.set(name, [...(found.get(name) ?? []), placed(parts, some, of)]);
+  }
+  return [...found].map(([name, where]) =>
+    name === undefined
+      ? { says: `Hub doesn't know who wrote ${listed(where)}.` }
+      : { says: `The agent ${name} wrote or changed ${listed(where)}.`, name },
+  );
 }

@@ -1,6 +1,7 @@
 import {
   type RuleAbout,
   type RuleRole,
+  type RuleShown,
   type RuleSuggested,
   type RulesResult,
   type RulesState,
@@ -8,14 +9,19 @@ import {
   ruleLimits,
   ruleRoles,
 } from "../contracts/rules";
+import { moment } from "./dates";
 import { hiddenCount, withoutHidden } from "./hiddenText";
-import { quoted } from "./requests";
+import { listed, quoted } from "./requests";
+import type { RuleField } from "./ruleChanges";
 import { aboutKey, cleaned, isSet, lengthOf, limitOf } from "./rules";
+import { rulesFrom, seenIn } from "./rulesDesk";
 
 /** What the page of the owner's rules and the Inbox say of them (B156). Pure. */
 
 export const shownAs = (state: RulesState, about: RuleAbout) =>
   state.texts.find((one) => aboutKey(one.about) === aboutKey(about));
+const count = (n: number) => n.toLocaleString("en-US");
+export const letters = (n: number) => `${count(n)} ${n === 1 ? "character" : "characters"}`;
 /** What an agent wrote, in one of Hub's sentences. */
 const title = (text: RuleText) =>
   isSet(text) ? "" : withoutHidden(text.title).replace(/\s+/g, " ").trim();
@@ -39,22 +45,38 @@ export type SuggestionWords = {
   no: string;
   /** What a yes does. */
   next: string;
+  /** What access it came with, and that a yes reaches further than that. */
+  access: string;
 };
-/** What an agent suggests, in a sentence. A title is only there to say which document it is. */
+/** With which access a suggestion came. `only` is what the project it was for is called. */
+function accessOf({ by, about, only }: RuleSuggested, name: string | undefined) {
+  if (only === undefined) return `${by} has full access.`;
+  const one = `${by} has access to one project, ${name ? quoted(name) : "which isn't in Hub now"}.`;
+  return about.kind === "project" && about.project === only
+    ? one
+    : `${one} What it suggests would count in every project.`;
+}
+/**
+ * What an agent suggests, in a sentence. A title is only there to say which document it is.
+ * `project` is what the project is called that it is for, and `only` the one it has access to.
+ */
 export function suggestionWords(
   one: RuleSuggested,
   state: RulesState,
   project?: string,
+  only?: string,
 ): SuggestionWords {
   const { about, by, text } = one;
   const now = shownAs(state, about);
   const what = titleOf(about, now?.text ?? text, project);
+  const access = accessOf(one, only);
   if (about.kind === "document" && !now)
     return {
       row: `${by} suggests a new document, ${quoted(what)}`,
       says: `${by} suggests a new document.`,
       ...{ title: what, isNew: true, yes: "Add the document", no: "Drop" },
       next: "If you add it, agents find it in their list and can read it.",
+      access,
     };
   const document = about.kind === "document";
   const role = document && state.roles.find((one) => one.document === about.document)?.role;
@@ -65,7 +87,16 @@ export function suggestionWords(
     says: `${by} suggests a change to ${document ? "this document" : "your rules"}.`,
     ...{ title: what, isNew: false, yes: "Approve the change", no: "Keep the old text" },
     next: `If you approve it, agents get the new text from then on.${role ? ` It's also what you tell ${roleNames[role]}.` : ""}`,
+    access,
   };
+}
+/** How much there is to read of a suggestion, since a long one goes on below what is in sight. */
+export function howLong(fields: readonly RuleField[]) {
+  const lines = fields.flatMap(({ is }) => is);
+  const long = lines
+    .flatMap(({ parts }) => parts)
+    .reduce((sum, part) => sum + ("text" in part ? part.text.length : 1), 0);
+  return `${letters(long)} in ${count(lines.length)} ${lines.length === 1 ? "line" : "lines"}`;
 }
 /** What came of the owner's answer to one, for the line that says it. */
 export function answeredWords(approve: boolean, { isNew }: SuggestionWords, hidden = 0) {
@@ -75,8 +106,6 @@ export function answeredWords(approve: boolean, { isNew }: SuggestionWords, hidd
     : "Changed. Agents get it from now on.";
   return hidden ? `${said} ${leftOutSaid(hidden)}` : said;
 }
-const count = (n: number) => n.toLocaleString("en-US");
-export const letters = (n: number) => `${count(n)} ${n === 1 ? "character" : "characters"}`;
 /** How long a text is, of what there is room for. */
 export function lengthSaid(about: RuleAbout, text: RuleText) {
   const [has, most] = isSet(text)
@@ -114,6 +143,7 @@ export function wentWrong({ reason }: Extract<RulesResult, { ok: false }>) {
   if (reason === "answered") return "You've answered this already.";
   if (reason === "limited")
     return "Agents can have 50 documents at most. Put one away first, and then try again.";
+  if (reason === "unconfirmed") return yesWaitsSaid;
   if (reason === "invalid")
     return "This is too long or something is missing, so Hub can't save it as it is.";
   return "Hub couldn't save this. Please try again.";
@@ -126,50 +156,135 @@ export const roleNames: Record<RuleRole, string> = {
   checker: "a checker",
 };
 const ofRole = (key: string) => key.startsWith("role:");
-/** Whether agents get none of it until the owner has confirmed what is here. */
+/** Whether agents miss some of the rules or documents until the owner has confirmed what is here. */
 export const unconfirmed = ({ texts, missing }: RulesState) =>
   !missing.every(ofRole) || texts.some(({ waits }) => waits);
 /** The same, or which document is the message for whom has yet to be confirmed. */
-export const toConfirm = (state: RulesState) =>
-  unconfirmed(state) || !!state.missing.length || state.roles.some(({ waits }) => waits);
-/** What there is to say about that: what came, or what is no longer there. */
-export function unconfirmedWords(state: RulesState) {
+export const toConfirm = (state: RulesState) => !!seenIn(state).length;
+/** Whether agents get nothing at all until then, and not only nothing for one project. */
+export const stopsAll = (state: RulesState) => rulesFrom(state, {}).state === "waits";
+
+/** One text or mark that has yet to be confirmed, for a list in which each can be opened. */
+export type ToConfirm = {
+  key: string;
+  /** What the owner's yes counts for, or null for one that isn't here any more. */
+  digest: string | null;
+  title: string;
+  /** Who wrote it last and from when it is, or what is no longer there. */
+  says: string;
+  /** The agent named in that. */
+  name?: string;
+  /** What to open to read it whole. */
+  opens?: RuleAbout;
+};
+function writtenBy({ n, at, suggested }: RuleShown): Pick<ToConfirm, "says" | "name"> {
+  const from = `Version ${n} from ${moment(at)}`;
+  if (!suggested) return { says: `${from}, written by you.` };
+  const name = withoutHidden(suggested.by);
+  const how = suggested.edited
+    ? `written by you on what ${name} suggested`
+    : `suggested by ${name} and approved by you`;
+  return { says: `${from}, ${how}.`, name };
+}
+/** All that one yes counts for, by name. `nameOf` gives what a project is called. */
+export function toConfirmList(
+  state: RulesState,
+  nameOf: (project: string) => string | undefined,
+): ToConfirm[] {
+  return seenIn(state).map(({ key, digest }) => {
+    if (ofRole(key)) return { key, digest, ...roleToConfirm(state, key, digest) };
+    const shown = state.texts.find((one) => aboutKey(one.about) === key);
+    const about = shown?.about ?? aboutOf(key);
+    const project = about.kind === "project" ? nameOf(about.project) : undefined;
+    const title =
+      about.kind === "project" && !project
+        ? "Rules for a project that isn't in Hub"
+        : about.kind === "document" && !shown
+          ? "A document"
+          : titleOf(about, shown?.text, project);
+    const more = { key, digest, title, ...(shown ? { opens: about } : {}) };
+    if (shown && digest) return { ...more, ...writtenBy(shown) };
+    return {
+      ...more,
+      says: shown?.away
+        ? "It's put away here, so agents won't get it."
+        : shown
+          ? "They're taken back here, so there are none."
+          : "You had this on this computer, and it isn't in Hub any more.",
+    };
+  });
+}
+function aboutOf(key: string): RuleAbout {
+  const [kind = "", id = ""] = key.split(/:(.*)/s);
+  if (kind === "project") return { kind, project: id };
+  return kind === "document" ? { kind, document: id } : { kind: "shared" };
+}
+function roleToConfirm(state: RulesState, key: string, digest: string | null) {
+  const role = ruleRoles.find((one) => key === `role:${one}`) ?? "worker";
+  const title = `Your message for ${roleNames[role]}`;
+  const mark = digest ? state.roles.find((one) => one.role === role) : undefined;
+  if (!mark) return { title, says: "It would be Hub's own text." };
+  const about = { kind: "document", document: mark.document } as const;
+  const shown = shownAs(state, about);
+  return shown
+    ? { title, says: `It would be ${quoted(titleOf(about, shown.text))}.`, opens: about }
+    : { title, says: "It would be a document that isn't here, so you'd get Hub's own text." };
+}
+/** What there is to say about that: why it waits, what agents do until then, and the button. */
+export function confirmWords(state: RulesState, nameOf: (project: string) => string | undefined) {
   if (!unconfirmed(state))
     return {
+      title: "Confirm your messages",
       says: "A restored backup has other messages for a coordinator, a worker or a checker than you had chosen on this computer. Until you've confirmed them, Hub gives you its own text there.",
-      button: "Use these messages",
+      ...{ button: "Use these messages", done: "These are your messages." },
     };
   const came = state.texts.some(({ waits }) => waits);
-  const less = !state.missing.every(ofRole)
-    ? came
-      ? " Some of the rules you had on this computer aren't among them."
-      : ""
-    : "";
-  return came
-    ? {
-        says: `These rules came with a restored backup.${less} Read them, then choose Use these rules. Until then agents get none.`,
-        button: "Use these rules",
-      }
-    : {
-        says: "Some of the rules you had on this computer aren't in Hub any more, probably because a backup was restored. Until you've seen this, agents get no rules at all.",
-        button: "Go on without them",
-      };
+  const some = seenIn(state).flatMap(({ key }) => {
+    const about = aboutOf(key);
+    if (about.kind !== "project") return [];
+    const name = nameOf(about.project);
+    return [`the rules for ${name ? quoted(name) : "a project that isn't in Hub"}`];
+  });
+  const until = stopsAll(state)
+    ? "agents get none of your rules, and they ask before every change"
+    : `agents don't get ${listed(some)}, and they ask before every change there`;
+  return {
+    title: came ? "Confirm your rules" : "Some of your rules are missing",
+    says: `${came ? "What's in Hub now isn't what you last approved on this computer" : "You had rules or documents on this computer that aren't in Hub any more"}, probably because a backup was restored. Until you've confirmed what's here, ${until}.`,
+    ...(came
+      ? { button: "Use these rules", done: "Agents get these rules from now on." }
+      : { button: "Go on without them", done: "Agents go by what's here now." }),
+  };
 }
-/** Whom a document is the owner's message for, or was on this computer, as far as that has yet to be confirmed. */
-export function toConfirmRoles({ roles, texts, missing }: RulesState) {
-  const of = (document: string) =>
-    texts.find(({ about }) => about.kind === "document" && about.document === document);
-  return [
-    ...roles.flatMap(({ role, document, waits }) => {
-      const one = of(document);
-      const what = one ? quoted(titleOf(one.about, one.text)) : "A document that isn't here";
-      return waits ? [`${what} would be your message for ${roleNames[role]}.`] : [];
-    }),
-    ...ruleRoles
-      .filter((role) => missing.includes(`role:${role}`))
-      .map((role) => `Your message for ${roleNames[role]} would be Hub's own text.`),
-  ];
+/** What the one yes counts for, beside its button. */
+export function confirmHow(list: readonly ToConfirm[]) {
+  const [texts, gone] = [true, false].map((is) => list.filter(({ digest }) => !!digest === is));
+  const n = texts?.length ?? 0;
+  if (!n) return "Your yes means that you know. Agents then go by what's here.";
+  const all = n === 1 ? "it" : "each of them";
+  const what = n === 1 ? "exactly this one" : `exactly these ${n}`;
+  return `Open ${all} and read ${n === 1 ? "it" : "them"} first. Your yes counts for ${what}, word for word as ${n === 1 ? "it is" : "they are"} now${gone?.length ? ", and for going on without the rest" : ""}.`;
 }
+/** Beside a text that is open: that agents don't get it, or get none, until the owner confirms. */
+export function notConfirmedSaid(state: RulesState, shown: RuleShown | undefined) {
+  if (shown?.away) return undefined;
+  if (shown?.waits)
+    return "You haven't confirmed this since a backup was restored, so agents don't get it.";
+  return stopsAll(state)
+    ? "Agents get none of your rules until you've confirmed what is here since a backup was restored."
+    : undefined;
+}
+/** The same in one line, where a list says what each row is. */
+export const confirmSays = (state: RulesState) =>
+  !unconfirmed(state)
+    ? "Hub gives you its own text to tell them for now."
+    : stopsAll(state)
+      ? "Agents get none of your rules right now."
+      : "Agents don't get all of your rules right now.";
+/** Why a yes to a suggestion has to wait, before the owner reads on. */
+export const yesWaitsSaid =
+  "Some of your rules aren't confirmed yet since a backup was restored. A yes here would count for them too, so confirm those first.";
+
 /** What came of a choice of whom a document is the message for. `state` is from before it. */
 export function markedWords(state: RulesState, document: string, role: RuleRole | null) {
   const had = state.roles.find((one) => one.document === document)?.role;

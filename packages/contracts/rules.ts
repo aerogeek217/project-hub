@@ -183,8 +183,18 @@ export const rulesRequest = z.discriminatedUnion("type", [
     read,
     note: z.string().max(ruleLimits.note).optional(),
   }),
-  /** The owner has read what came with a restored backup. `seen` names each text by its digest. */
-  z.strictObject({ type: z.literal("use"), seen: digest.array().max(5000) }),
+  /**
+   * The owner has read what came with a restored backup. `seen` is what the page showed them, whole:
+   * each text or mark with its digest, or null for one that isn't there any more. It counts for
+   * exactly that, or for nothing.
+   */
+  z.strictObject({
+    type: z.literal("use"),
+    seen: z
+      .strictObject({ key: z.string().max(200), digest: digest.nullable() })
+      .array()
+      .max(5000),
+  }),
 ]);
 export type RulesRequest = z.infer<typeof rulesRequest>;
 export type RulesWrite = Extract<RulesRequest, { requestId: string }>;
@@ -209,6 +219,8 @@ export const ruleShown = z.strictObject({
   away: at.optional(),
   /** Hub doesn't send it: it isn't the text the owner last approved on this computer. */
   waits: z.literal(true).optional(),
+  /** The agent whose suggestion this text was, and whether the owner had edited it. */
+  suggested: z.strictObject({ by: z.string(), edited: z.literal(true).optional() }).optional(),
   digest,
 });
 export type RuleShown = z.infer<typeof ruleShown>;
@@ -216,6 +228,8 @@ export const ruleSuggested = z.strictObject({
   id,
   at,
   by: z.string(),
+  /** The one project its access was for. Without it, it came with full access. */
+  only: z.string().optional(),
   about: ruleAbout,
   /** The version it was written for. */
   base: z.int().nonnegative(),
@@ -242,7 +256,15 @@ export const rulesState = z.strictObject({
   missing: z.string().array(),
 });
 export type RulesState = z.infer<typeof rulesState>;
-export const rulesReasons = ["invalid", "changed", "answered", "limited", "storage"] as const;
+/** `unconfirmed`: a yes to a suggestion would also count for text the owner has yet to confirm. */
+export const rulesReasons = [
+  "invalid",
+  "changed",
+  "answered",
+  "limited",
+  "unconfirmed",
+  "storage",
+] as const;
 export const rulesResult = z.discriminatedUnion("ok", [
   z.strictObject({
     ok: z.literal(true),

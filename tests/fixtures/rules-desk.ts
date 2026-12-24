@@ -47,11 +47,18 @@ export class RulesDesk extends IdeaDesk {
     const done = this.rules({ type: "save", requestId: crypto.randomUUID(), about, text, read });
     if (!done.ok) throw Error(done.reason);
   }
-  suggests(input: SuggestRules, name = "Builder") {
+  /** `only` is the project its access is for, when it is for one. */
+  suggests(input: SuggestRules, name = "Builder", only?: string) {
     const { projectId, ...rest } = input;
     const requestId = crypto.randomUUID();
     const { now } = this.clock();
-    const entry = suggestRule(this.ruleEntries, { ...rest, requestId }, projectId, { name }, now);
+    const entry = suggestRule(
+      this.ruleEntries,
+      { ...rest, requestId },
+      projectId,
+      { name, only },
+      now,
+    );
     this.ruleEntries = [...this.ruleEntries, entry];
     return entry.id;
   }

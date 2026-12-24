@@ -31,7 +31,7 @@ import {
 } from "./requests";
 import { type RequirementView, sameText, withChange } from "./requirements";
 import { wholeOf } from "./rounds";
-import { suggestionWords, unconfirmed } from "./rulesPage";
+import { confirmSays, suggestionWords } from "./rulesPage";
 import { waitsInTriage } from "./tiers";
 import { type Away, awayOf, type There } from "./trail";
 import { answered, ownerTriage, type TriageCall } from "./triage";
@@ -309,13 +309,7 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
       return told("A note someone left for you. Hub doesn't know who wrote it.");
     case "rules": {
       const { one, state } = opens;
-      return one
-        ? told(suggestionWords(one, state).says, one.by)
-        : told(
-            unconfirmed(state)
-              ? "Agents get none of your rules right now."
-              : "Hub gives you its own text to tell them for now.",
-          );
+      return one ? told(suggestionWords(one, state).says, one.by) : told(confirmSays(state));
     }
     case "handoff": {
       const { requester, item } = opens.row;

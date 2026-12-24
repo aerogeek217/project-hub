@@ -417,11 +417,11 @@ A program's session that Hub can't match to an agent has a row of its own. You a
 
 **Every version stays.** Choose **Earlier versions** to read one, see what differs and use it again. An agent that read an older one is told that it has changed. If Hub was closed in between, it gets the list with the version of each, and is told to read again what differs.
 
-**An agent can suggest a change.** You find it in the Inbox and on the page, with the old text and the new one side by side. Nothing changes before you approve it. You can also edit it first, or keep the old text and say why.
+**An agent can suggest a change.** You find it in the Inbox and on the page, with the old text and the new one side by side. Nothing changes before you approve it. You can also edit it first, or keep the old text and say why. How long it is stands beside the buttons, so scroll to the end of a long one.
 
-**After you restore a backup** agents get none of the rules until you've read them and chosen **Use these rules**. Until then they are told to ask you before they change anything.
+**After you restore a backup** agents get none of the rules until you've confirmed them. Until then they are told to ask you before they change anything. **Confirm your rules** lists each text that came, with who wrote it last and from when. Open and read them, then choose **Use these rules**. That counts for the ones in the list, word for word. You can say no to an agent's suggestion before that, but not yes. If only the rules of one project are new, agents still get the others.
 
-**Workflows you saved** are there with every version, and with who wrote each. That can be an agent, so agents don't get them as your rules. **New version** keeps the old ones. **Make a document from this** starts a document with its steps, which you can change before you save it. Hub doesn't run a workflow.
+**Workflows you saved** are there with every version, and with who wrote each. That can be an agent, so agents don't get them as your rules. **New version** keeps the old ones. **Make a document from this** starts a document with its steps, which you can change before you save it. It says which steps an agent wrote. Hub doesn't run a workflow.
 
 ## Running work with agents
 

@@ -132,8 +132,8 @@ export function RunningWork({
         <p>
           On <b>Delegated</b> the coordinator then closes it. On <b>Checkpoints</b> it closes only
           small things that nobody sees, and the rest comes to you. On <b>Hands-on</b> you check
-          everything. Questions, concerns and the last issue of a requirement come to you at every
-          level.
+          everything. Questions, concerns, the last issue of a requirement and anything about
+          security or your data come to you at every level.
         </p>
         <Now seen={seen.levels} />
         <p>

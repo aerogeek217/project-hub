@@ -12,6 +12,7 @@ import {
 import { roleIn } from "../../packages/core/roleMessages";
 import { fieldsOf, ruleChanges } from "../../packages/core/ruleChanges";
 import { cleaned, isSet, noRules, onNow } from "../../packages/core/rules";
+import { yesWaits } from "../../packages/core/rulesDesk";
 import {
   hiddenIn,
   lengthSaid,
@@ -47,8 +48,8 @@ export type Draft = {
   role?: RuleRole | null;
   /** The row Cancel goes back to, for a document that began somewhere else on the page. */
   back?: string;
-  /** Who wrote what it began as, where that wasn't the owner. */
-  began?: string;
+  /** Whose words besides the owner's it began with, and where. */
+  others?: { says: string; name?: string }[];
 };
 /** By the row of the page it was opened from, so the owner's own text and a suggested one don't meet. */
 type Drafts = Record<string, Draft>;
@@ -99,6 +100,7 @@ export function RuleEditor({
   more,
   send,
   close,
+  confirm,
   saved,
 }: {
   draft: Draft;
@@ -115,6 +117,8 @@ export function RuleEditor({
   project: string | undefined;
   send: Rules["send"];
   close: () => void;
+  /** To the list of what the owner has yet to confirm. */
+  confirm: () => void;
   /** `another` is that the owner goes on with the next document. */
   saved: (reply: Extract<RulesResult, { ok: true }>, draft: Draft, another: boolean) => void;
 }) {
@@ -214,10 +218,15 @@ export function RuleEditor({
         <RuleShownText text={text} />
       ) : (
         <div className="rule-fields">
-          {draft.began && (
-            <p className="rule-warns">
-              {draft.began}. Read it before you save it: agents are told to follow your documents.
-            </p>
+          {!!draft.others?.length && (
+            <div className="rule-warns">
+              {draft.others.map(({ says, name }) => (
+                <p key={says}>
+                  <Named text={says} name={name} />
+                </p>
+              ))}
+              <p>Read it before you save it: agents are told to follow your documents.</p>
+            </div>
           )}
           {fieldsOf(text).map(({ name, label, text }) => field(name, label, text))}
           <p className="hint">Headings (#), lists (-) and tables (|) work here.</p>
@@ -272,7 +281,13 @@ export function RuleEditor({
                     });
                   },
                 }
-              : undefined
+              : from && yesWaits(state, about)
+                ? {
+                    text: "Confirm your rules first. What you typed stays here.",
+                    label: "See what to confirm",
+                    show: confirm,
+                  }
+                : undefined
           }
         />
         <div className="req-form">

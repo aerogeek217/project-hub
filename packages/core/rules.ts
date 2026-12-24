@@ -28,7 +28,7 @@ import { hiddenCount, withoutHidden } from "./hiddenText";
 /** Why a write was refused: a word for the page, and `why` in a sentence for an agent. */
 export class RulesRefused extends Error {
   constructor(
-    readonly reason: "invalid" | "changed" | "answered" | "limited",
+    readonly reason: "invalid" | "changed" | "answered" | "limited" | "unconfirmed",
     readonly why?: string,
   ) {
     super(why ?? reason);
@@ -309,6 +309,9 @@ export function applyRules(
 
 /** Who suggests: the name of its access, its session, and the one project that is for, if it is. */
 export type Suggester = { name: string; session?: string | undefined; only?: string | undefined };
+/** Whether a suggestion is of this access: the same name, for the same project or for all of them. */
+const sameAccess = (one: Pick<RuleSuggestion, "by" | "only">, who: Suggester) =>
+  fold(one.by) === fold(who.name) && one.only === who.only;
 /** A document an agent names, by number or title, among those it can read. */
 export function findDocument(view: RulesView, name: number | string) {
   const all = documentsIn(view);
@@ -378,14 +381,13 @@ export function suggestRule(
       `Say in why, in up to ${ruleLimits.why} characters, what the change is good for. The owner reads it first.`,
     );
   const waiting = waitingIn(view);
-  if (waiting.some((one) => same(about, cleaned(one.text).text, clean) && one.base === base))
-    throw wrong("The same change waits for the owner already.");
+  // Nothing here says a word of what others have suggested.
+  const own = waiting.filter((one) => sameAccess(one, who));
+  if (own.some((one) => same(about, cleaned(one.text).text, clean) && one.base === base))
+    throw wrong("The same change of yours waits for the owner already.");
   if (waiting.length >= ruleLimits.waiting)
-    throw new RulesRefused(
-      "limited",
-      `${ruleLimits.waiting} suggestions already wait for the owner.`,
-    );
-  if (waiting.filter(({ by }) => fold(by) === fold(who.name)).length >= ruleLimits.waitingPerAgent)
+    throw new RulesRefused("limited", "Hub can't take a suggestion right now. Try again later.");
+  if (own.length >= ruleLimits.waitingPerAgent)
     throw new RulesRefused(
       "limited",
       `You already have ${ruleLimits.waitingPerAgent} suggestions waiting for the owner.`,
@@ -400,35 +402,31 @@ export function suggestRule(
   return parsed.data;
 }
 
-/** What became of the suggestions of one name, the newest first, as far as that access may know. */
+/** What became of the suggestions of one access, the newest first. */
 export function suggestionsOf(
   view: RulesView,
-  { name, only }: Pick<Suggester, "name" | "only">,
+  who: Suggester,
   hides: (project: string) => boolean,
 ) {
-  return (
-    [...view.suggestions.values()]
-      .filter(({ entry }) => fold(entry.by) === fold(name))
-      // Another access of the same name may have been for another project.
-      .filter(({ entry }) => only === undefined || entry.only === only)
-      .filter(({ entry: { about } }) => about.kind !== "project" || !hides(about.project))
-      .slice(-20)
-      .reverse()
-      .map(({ entry, answer }) => {
-        const { about, text } = entry;
-        const record = view.texts.get(aboutKey(about));
-        return {
-          id: entry.id,
-          of: about.kind,
-          ...(about.kind === "project" ? { projectId: about.project } : {}),
-          ...(record?.number === undefined ? {} : { document: record.number }),
-          ...(isSet(text) ? {} : { title: withoutHidden(text.title) }),
-          state: answer?.outcome ?? ("waiting" as const),
-          ...(answer?.n === undefined ? {} : { version: answer.n }),
-          ...(answer?.note === undefined ? {} : { note: answer.note }),
-          at: answer?.at ?? entry.at,
-        };
-      })
-  );
+  return [...view.suggestions.values()]
+    .filter(({ entry }) => sameAccess(entry, who))
+    .filter(({ entry: { about } }) => about.kind !== "project" || !hides(about.project))
+    .slice(-20)
+    .reverse()
+    .map(({ entry, answer }) => {
+      const { about, text } = entry;
+      const record = view.texts.get(aboutKey(about));
+      return {
+        id: entry.id,
+        of: about.kind,
+        ...(about.kind === "project" ? { projectId: about.project } : {}),
+        ...(record?.number === undefined ? {} : { document: record.number }),
+        ...(isSet(text) ? {} : { title: withoutHidden(text.title) }),
+        state: answer?.outcome ?? ("waiting" as const),
+        ...(answer?.n === undefined ? {} : { version: answer.n }),
+        ...(answer?.note === undefined ? {} : { note: answer.note }),
+        at: answer?.at ?? entry.at,
+      };
+    });
 }
 export type { RuleDocument };
