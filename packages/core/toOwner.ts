@@ -27,18 +27,16 @@ const stranger = /^\s*@([\p{L}\p{N}][\p{L}\p{N}_-]*)(?![\p{L}\p{N}_/-])(?=\s*[,:
 const sentencesOf = (text: string) => text.split(/(?<=[.!?？。…]["')\]]*)\s+|\n+/u).filter(Boolean);
 const asks = (sentence: string) => /[?？]["')\]]*$/.test(sentence.trimEnd());
 /** Whether a text asks something. "Why?" on the way to its own answer doesn't, nor does "a ? b : c". */
-const asksOut = (text: string) => {
-  const all = sentencesOf(text);
-  return all.some(
+const asksOut = (all: readonly string[]) =>
+  all.some(
     (one, i) =>
       asks(one) && (i === all.length - 1 || (/\S[?？]/.test(one) && /\S+\s+\S+\s+\S/.test(one))),
   );
-};
 type Calls = { begins: RegExp; ends: RegExp };
 const callsBy = new Map<string, Calls>();
 /** How a sentence calls one of these names: at its start, or after a comma at its end. */
-function callsOf(names: Iterable<string>) {
-  const known = [...new Set([...names].map(fold))].sort((a, b) => b.length - a.length);
+function callsOf(names: readonly string[]) {
+  const known = [...new Set(names.map(fold))].sort((a, b) => b.length - a.length);
   const key = known.join("\n");
   const had = callsBy.get(key);
   if (had) return had;
@@ -52,43 +50,75 @@ function callsOf(names: Iterable<string>) {
   callsBy.set(key, made);
   return made;
 }
+/** Whom a text calls, with the names folded, as it stands without code and quoted lines. */
+interface Heard {
+  /** It is put to the owner, or mentions them anywhere. */
+  owner: boolean;
+  /** Whom of the agents it is put to. What asks the owner about an agent asks only the owner. */
+  agents: ReadonlySet<string>;
+  /** An agent that Hub doesn't know here and that it is put to. */
+  stranger?: string;
+  /** It begins with an agent's name. */
+  begins: boolean;
+  asks: boolean;
+}
+const nobody: Heard = { owner: false, agents: new Set(), begins: false, asks: false };
+/** What was heard last, by the names known then. A topic is read anew each time somebody writes. */
+const heardBy = new Map<string, Map<string, Heard>>();
+let kept = 0;
 /**
- * Whom a text is put to, among `names`, as they are folded: a sentence begins with the name or ends
- * with it after a comma. Without the `@` that counts in a question only. With `inQuestions` so does
- * a name with an `@` anywhere in one. "As @Nav measured" puts nothing to Nav.
+ * A sentence is put to whom it begins with, or ends with after a comma. Without the `@` that counts
+ * in a question only, in which a name with an `@` counts anywhere. "As @Nav measured" calls nobody.
  */
-function putTo(text: string, names: Iterable<string>, inQuestions: boolean) {
-  const all = [...names];
-  const found = new Set<string>();
-  const { begins, ends } = callsOf(all);
-  for (const sentence of sentencesOf(fold(ownWords(text)))) {
-    const asked = asks(sentence);
+function hear(text: string, here: ReadonlySet<string>): Heard {
+  if (!/[@?？]/.test(text)) return nobody;
+  const names = [...here];
+  const key = names.join("\n");
+  const had = heardBy.get(key)?.get(text);
+  if (had) return had;
+  const own = ownWords(text);
+  const sentences = sentencesOf(own);
+  const { begins, ends } = callsOf(names);
+  const [put, asked] = [new Set<string>(), new Set<string>()];
+  let first = false;
+  sentences.forEach((one, i) => {
+    const sentence = fold(one);
+    const question = asks(sentence);
     let rest = sentence;
     for (let at = begins.exec(rest); at?.[2]; at = begins.exec(rest)) {
-      if (!at[1] && !(asked && (found.size || /[,:]/.test(at[3] ?? "")))) break;
-      found.add(at[2]);
+      if (!at[1] && !(question && (put.size || /[,:]/.test(at[3] ?? "")))) break;
+      put.add(at[2]);
       rest = rest.slice(at[0].length);
     }
     const last = ends.exec(sentence);
-    if (last?.[2] && (last[1] || asked)) found.add(last[2]);
-    if (asked && inQuestions) for (const name of mentions(sentence, all)) found.add(name);
+    if (last?.[2] && (last[1] || question)) put.add(last[2]);
+    if (question) for (const name of mentions(sentence, names)) asked.add(name);
+    if (!i) first = [...put, ...asked].some((name) => name !== calledOwner);
+  });
+  const owner = put.has(calledOwner) || mentions(own, names).has(calledOwner);
+  const agents = new Set(owner ? put : [...put, ...asked]);
+  agents.delete(calledOwner);
+  const name = stranger.exec(own)?.[1];
+  const called = name && fold(name);
+  const strange =
+    called &&
+    called !== calledOwner &&
+    !everyone.has(called) &&
+    !names.some((one) => fold(one).startsWith(called));
+  const heard = {
+    owner,
+    agents,
+    begins: first || !!strange,
+    asks: asksOut(sentences),
+    ...(strange ? { stranger: name } : {}),
+  };
+  if (++kept > 5_000) {
+    heardBy.clear();
+    kept = 0;
   }
-  return found;
-}
-/** Whether a text is put to the owner, or mentions them anywhere. */
-const callsOwner = (text: string, here: Iterable<string>) =>
-  mentions(text, here).has(calledOwner) || putTo(text, here, true).has(calledOwner);
-/** Whom of the agents a text is put to. What asks the owner about an agent asks only the owner. */
-function agentsCalled(text: string, here: Iterable<string>) {
-  const found = putTo(text, here, !callsOwner(text, here));
-  found.delete(calledOwner);
-  return found;
-}
-/** The name of an agent Hub doesn't know here that a text is put to. */
-function strangerIn(text: string, here: Iterable<string>) {
-  const name = stranger.exec(ownWords(text))?.[1];
-  if (!name || everyone.has(fold(name)) || fold(name) === calledOwner) return undefined;
-  return [...here].some((one) => fold(one).startsWith(fold(name))) ? undefined : name;
+  const texts = heardBy.get(key) ?? new Map<string, Heard>();
+  heardBy.set(key, texts.set(text, heard));
+  return heard;
 }
 type Words = { id: string; revision: number; by: Voice; text: string; message?: Message };
 /** Everything with words in it, in the order it was written. */
@@ -99,21 +129,19 @@ const wordsIn = (d: Discussion): Words[] =>
     ...reopeningsIn(d).map((r) => ({ ...r, text: r.reason })),
   ].sort((a, b) => a.revision - b.revision);
 /** A question that calls nobody and answers no other message. */
-function asksAll(d: Discussion, { body, to, answer }: Message, here: Iterable<string>) {
-  if (answer || (to && to !== d.id) || !asksOut(ownWords(body))) return false;
-  return !callsOwner(body, here) && !agentsCalled(body, here).size && !strangerIn(body, here);
+function asksAll(d: Discussion, { body, to, answer }: Message, here: ReadonlySet<string>) {
+  if (answer || (to && to !== d.id)) return false;
+  const heard = hear(body, here);
+  return heard.asks && !heard.owner && !heard.agents.size && !heard.stranger;
 }
 /** Whether a message puts something to an agent, by its name or as an answer to what it wrote. */
-function asksAgent(d: Discussion, { body, to }: Message, name: string, here: Iterable<string>) {
-  if (agentsCalled(body, here).has(fold(name))) return true;
-  const by = d.messages.find((m) => m.id === to && m.id !== d.id)?.by;
-  return by?.kind === "Agent" && fold(by.name) === fold(name) && asksOut(ownWords(body));
+function asksAgent(d: Discussion, { body, to }: Message, name: string, here: ReadonlySet<string>) {
+  const heard = hear(body, here);
+  if (heard.agents.has(fold(name))) return true;
+  if (!heard.asks || !to || to === d.id) return false;
+  const by = d.messages.find((m) => m.id === to)?.by;
+  return by?.kind === "Agent" && fold(by.name) === fold(name);
 }
-/** Whether a text begins with the name of an agent, which it is written to. */
-const beginsWithAgent = (text: string, here: Iterable<string>) => {
-  const [first = ""] = sentencesOf(ownWords(text));
-  return agentsCalled(first, here).size > 0 || strangerIn(text, here) !== undefined;
-};
 const known = new WeakMap<Discussion, ReadonlySet<string>>();
 /**
  * What agents wrote that is for the owner:
@@ -150,16 +178,12 @@ export function toOwner(d: Discussion): ReadonlySet<string> {
       continue;
     }
     here.add(by.name);
-    const called = callsOwner(text, here);
+    const { owner: called, begins } = hear(text, here);
     const asked =
       before &&
       (asksAgent(d, before, by.name, here) || (!found.has(before.id) && asksAll(d, before, here)));
     const answers =
-      since &&
-      !since.has(readerKey(by)) &&
-      (!m?.to || m.to === d.id) &&
-      !beginsWithAgent(text, here) &&
-      !asked;
+      since && !since.has(readerKey(by)) && (!m?.to || m.to === d.id) && !begins && !asked;
     const theirs = m
       ? called ||
         (id === d.id && isOwner(d.to)) ||
@@ -194,10 +218,8 @@ export function toAgents(d: Discussion): ReadonlyMap<string, readonly string[]> 
     if (!m || isOwner(by)) continue;
     const opens = m.id === d.id;
     if (!(part || opens)) continue;
-    const called = agentsCalled(m.body, here);
+    const { agents: called, stranger: first } = hear(m.body, here);
     const named = [...here].filter((name) => called.has(fold(name)));
-    // One who has written nothing here yet is only known by how the message begins.
-    const first = strangerIn(m.body, here);
     if (first) named.unshift(first);
     if (opens && d.to?.kind === "Agent" && !called.has(fold(d.to.name))) named.unshift(d.to.name);
     const all = opens ? d.kind !== "update" && !d.to : asksAll(d, m, here);
