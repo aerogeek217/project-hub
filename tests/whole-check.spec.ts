@@ -503,8 +503,10 @@ test("a new round while the owner is on the last one is said, and only their not
   await pane(page).getByLabel(what).fill("Dead in three days");
   await meanwhile(page, () => d.send(sleep, "Builder", 1, { changed: "It sleeps deeper." }));
   await expect(pane(page)).toContainText("Builder finished SY-2 again. Your note is kept.");
-  await expect(title(page)).toBeFocused();
-  await press(pane(page), "Open the new check");
+  // What they were writing stays under their hands, and answers nothing any more (B141).
+  await expect(pane(page).getByLabel(what)).toBeFocused();
+  await expect(button(pane(page), "Send back")).toHaveAttribute("aria-disabled", "true");
+  await press(pane(page), "Show it");
   await expect(pane(page)).toContainText("It sleeps deeper.");
   // The tick was about the round before. What they wrote waits in the form.
   await expect(changed(page)).toContainText(
