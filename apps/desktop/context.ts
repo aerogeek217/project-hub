@@ -170,7 +170,7 @@ export function contextFolder(o: ContextOptions) {
       await moveToDone(drop.path, id.slice(0, 8));
     } catch {
       // Recorded but not moved: it stays out of the inbox until its file changes.
-      problem = "A handled note could not be moved to done/. Move it by hand.";
+      problem = "Hub couldn't move a note you've answered to done/. Move it there yourself.";
     }
     return accept ? "accepted" : "dismissed";
   }
@@ -196,7 +196,7 @@ export function contextFolder(o: ContextOptions) {
       last = mark;
     } catch {
       problem =
-        "Hub could not write the context folder. Check that it exists and is a plain folder.";
+        "Hub couldn't write the context folder. Check that it's still there and is an ordinary folder.";
     }
   }
   /** Writes run one after another, each reading the catalog when it starts. */

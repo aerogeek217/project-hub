@@ -199,7 +199,7 @@ test("allow only through the confirmation, deny with a comment (B41)", async () 
   const held = gate.list()[0];
   if (!held) throw Error("Not held");
   expect(held).toMatchObject({
-    agent: "Claude Code · storefront",
+    agent: "Claude Code (storefront)",
     action: "Bash",
     message: "Bash: npm test",
     projectId: "p1",
