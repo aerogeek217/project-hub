@@ -140,7 +140,12 @@ test("the start says what still comes to the owner, and what it changes for work
   const asks = "Questions from agents, and anything that needs your permission";
   const rest = "Work with a problem somebody reported, new ideas and new requirements";
   expect(says("delegated", "Planner")).toEqual({
-    yours: [asks, "What Planner did itself or leaves to you", rest],
+    yours: [
+      asks,
+      "What Planner did itself or leaves to you",
+      "Finished work, if Hub hasn't heard from Planner for 4 hours",
+      rest,
+    ],
   });
   expect(says("delegated").yours).toContain("What your coordinator did itself or leaves to you");
   expect(says("checkpoints", "Planner").yours[0]).toBe(

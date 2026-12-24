@@ -166,7 +166,12 @@ export function beforeStart(
     yours: [
       ...(level === "checkpoints" ? [`Finished work, except small things ${who} may finish`] : []),
       asks,
-      ...(level === "delegated" ? [`What ${who} did itself or leaves to you`] : []),
+      ...(level === "delegated"
+        ? [
+            `What ${who} did itself or leaves to you`,
+            `Finished work, if Hub hasn't heard from ${who} for 4 hours`,
+          ]
+        : []),
       "Work with a problem somebody reported, new ideas and new requirements",
       ...(marked.length ? [`${keysOf(marked)}, marked “I check this myself”`] : []),
       ...(last.length ? [`${keysOf(last)}, which may be the last for a requirement`] : []),

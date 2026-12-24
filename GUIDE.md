@@ -256,7 +256,7 @@ A work session is time you set aside for a project, for one agent or several. Op
 
 **To leave some work to an agent and walk away,** type part of the name or the number of an epic, or of up to 20 issues, under **Work in this session**. Choose the agent that coordinates it and how much you check. Your settings for the rest of the project stay as they are.
 
-- Before you start, the window lists what will still come to you, such as an issue you marked **I check this myself**. It says so when you check everything in that epic now and the session changes that.
+- Before you start, the window lists what will still come to you, such as an issue you marked **I check this myself**, or finished work when Hub hasn't heard from the agent for four hours. It says so when you check everything in that epic now and the session changes that.
 - Until the session ends, only you and that agent can finish this work. You can't change the work while it runs. Finish the session and start another.
 - Agents have to say what they checked whenever they finish something in this project meanwhile, and Hub picks some of it for you to look at.
 - When it ends, your project's settings hold again. What already waited for you stays with you until you answer it.
