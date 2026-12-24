@@ -319,7 +319,7 @@ Projects (B134) shows where each project is heading and what waits there. It has
 - When a project in Hub has the folder, the form says which, with **Open “Synth”**, which asks first if something is typed. Nothing is filled in, and Create project works without the folder.
 - When a project the owner removed has it, the form says so and offers **Put “Synth” back**, then **Start a new project with it**. Until they choose, Create project leads to the first of these.
 - A folder that can't be used says why in the words of linked folders. When it is gone or changed at the moment of saving, nothing is saved and what was typed stays.
-- The search for projects shows a removed project's folder as one that isn't in Hub. The window that confirms the import says who had it and where to put that one back.
+- The search for projects, watched folders included, shows a removed project's folder as one that isn't in Hub. The window that confirms the import says who had it and where to put that one back.
 
 **Out of Hub, and back**
 

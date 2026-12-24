@@ -1878,6 +1878,8 @@ app
           readdirSync(garden).join() !== "light.ino"
         )
           throw Error(`Projects smoke failed: ${wholeId}, ${wholeBack}`);
+        // Out again, so what comes after this has the one project it is about.
+        store.remove(wholeId);
         // Windows always has a vault; macOS has one unless the Keychain is unavailable.
         const roundTrip = async () =>
           !!vault &&

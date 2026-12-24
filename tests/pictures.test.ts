@@ -1269,6 +1269,7 @@ test("the export names a request's images and what was kept, and holds no pictur
     "planning.json",
     "projects.json",
     "projects.md",
+    "removed.json",
   ]);
 });
 

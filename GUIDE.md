@@ -124,7 +124,7 @@ For one piece of work alone, choose it when you start a [work session](#work-ses
 
 - **Your files stay where they are,** and Hub erases nothing. The project stays in Hub's own file and in your backups, so removing one isn't a way to get rid of something private.
 - **To put it back,** press **Undo** in the bar right after, or later open **Projects**, press **"…"** and choose **Removed projects**. Everything is as you left it, but agents need new access to it.
-- **If you choose its folder for a new project,** Hub asks whether you'd rather have the old one back.
+- **If you choose its folder for a new project,** Hub asks whether you'd rather have the old one back. In a [watched folder](#find-projects-on-this-computer) Hub counts it among what it found there. To stop that, choose **Leave this out** and then **Remember this**.
 
 **Projects to come back to,** under More, lists projects by when you should look at them again: overdue, due today, quiet for 30 days, then later dates. **Ask me again in 7 days** moves the date on.
 
