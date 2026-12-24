@@ -602,7 +602,7 @@ test("the list works by keyboard, and a key alone answers nothing (B64)", async 
   await page.keyboard.press("d");
   await page.keyboard.press("Enter");
   await expect(inbox(page)).toContainText("You've answered everything");
-  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
 });
 
 test("everything fits and can be pressed on a narrow page (B64)", async ({ page }) => {
@@ -909,7 +909,7 @@ test("a few can be ticked by key, and what was advised is done for each (B64)", 
     "Both are kept for later. SY-5 waits for SY-3, and can't go on now.",
   );
   await expect(rows(page)).toHaveText(each([]));
-  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   await button(after(page), "Undo all 2").click();
   await expect(after(page).getByRole("status")).toHaveText("Both are waiting for you again.");
   await expect(rows(page)).toHaveText(each([/Hiss at night/, /Pop at night/]));

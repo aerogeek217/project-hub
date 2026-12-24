@@ -609,7 +609,14 @@ test("when Hub can't read for ten seconds, a line says that this may be old, wit
   // What was there stays there.
   await expect(view(page)).toHaveAccessibleName(/Inbox/);
   await expect(page.getByText("Hub couldn't open your projects")).toHaveCount(0);
-  down = false;
+  // Hub also tries by itself all the time, so it comes back only with the press.
+  await page.exposeFunction("isBack", () => {
+    down = false;
+  });
+  await page.evaluate(() => {
+    const { isBack } = window as unknown as { isBack: () => void };
+    window.addEventListener("click", () => isBack(), { capture: true, once: true });
+  });
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(entry(page, "Inbox")).toHaveAccessibleName(needYou(1), soon);
   await expect(line).toHaveCount(0);

@@ -308,8 +308,13 @@ test("a form opens with the focus in it, and gives it back (W21)", async ({ page
     await topic(page).getByRole("button", { name: "Cancel" }).click();
     await expect(more).toBeFocused();
   }
-  // The same for a reply that is for everyone after all.
+  // The same for a reply that is for everyone after all. The next key can come before the window
+  // is drawn again, so nothing may take the focus as late as that.
+  await page.evaluate(() => {
+    window.requestAnimationFrame = () => 0;
+  });
   await said(page, 3).getByRole("button", { name: "Reply to Nav" }).click();
+  await expect(replyText(page)).toBeFocused();
   await topic(page).getByRole("button", { name: "Reply to everyone instead" }).press("Enter");
   await expect(replyText(page)).toBeFocused();
   await expect(replyText(page)).toHaveAccessibleName("Your reply");

@@ -1299,7 +1299,7 @@ test("requirements work by keyboard at 360 pixels (B62)", async ({ page }) => {
   await button(pane(page), "Accept change").focus();
   await page.keyboard.press("Enter");
   await expect(after(page)).toContainText("The change to SY-R1 is accepted.");
-  expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   await fits(page, 360);
 });
 

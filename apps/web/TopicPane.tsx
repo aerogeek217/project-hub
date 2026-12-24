@@ -241,6 +241,17 @@ export function TopicPane({
     into.current = false;
     pane.current?.querySelector<HTMLElement>(`.talk-form :is(${fields})`)?.focus();
   });
+  /**
+   * So does the reply the owner begins, which can take the place of such a form. It has the focus
+   * before the next key, or that would go to what they had pressed.
+   */
+  const toReply = useRef(false);
+  const [, again] = useState(0);
+  useLayoutEffect(() => {
+    if (!toReply.current) return;
+    toReply.current = false;
+    document.getElementById(`${base}-reply`)?.focus();
+  });
   const openPanel = (next: Panel) => {
     into.current = true;
     setPanel(next);
@@ -431,7 +442,8 @@ export function TopicPane({
     reply: (m) => {
       setPanel(undefined);
       setToId(m.id === d.id ? null : m.id);
-      requestAnimationFrame(() => document.getElementById(`${base}-reply`)?.focus());
+      toReply.current = true;
+      again((n) => n + 1);
     },
     copy: (m) => {
       const link = messageLink(d.id, m.id);

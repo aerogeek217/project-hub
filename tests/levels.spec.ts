@@ -1050,7 +1050,7 @@ test("spot checks work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await expect(bar(page)).toContainText("You sent back SY-3.");
   await page.clock.runFor(5200);
   await expect(inbox(page)).toContainText("You've answered everything");
-  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   await expect(looks(page)).toHaveCount(0);
 });
 
@@ -1199,7 +1199,7 @@ test("a long plan is turned down by keyboard at 360 pixels, with the note beside
   await expect(bar(page)).toContainText(
     "You sent back the plan for SY-1. Hub saves this in 5 seconds.",
   );
-  expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+  await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("Builder gets your note.");
   expect(d.sent).toEqual([
@@ -2102,6 +2102,6 @@ for (const width of [1280, 360])
     ]);
     // Nothing waits now, and focus still has a place.
     await expect(rows(page)).toHaveCount(0);
-    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
     await expect(looks(page)).toHaveCount(0);
   });
