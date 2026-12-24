@@ -173,10 +173,10 @@ test("the map shows what is left of each area and folds the finished ones (B62)"
   await press(panel(page, "SY-R2"), "Close");
   await expect(chip(page, "SY-R2")).toBeFocused();
 
-  // Work that serves no requirement is with its epic, which opens beside the page.
+  // Work that serves no requirement is with its epic, which is a page.
   await press(map(page), "1 open issue without a requirement");
-  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Sound");
-  await expect(issue(page)).toContainText("Paint the case");
+  await expect(view(page).getByRole("heading", { level: 1 })).toHaveText("Sound");
+  await expect(view(page)).toContainText("Paint the case");
   await page.keyboard.press("Escape");
   await expect(button(map(page), "1 open issue without a requirement")).toBeFocused();
   // What waits is what the card counts: the check, and not the work that was finished without one.

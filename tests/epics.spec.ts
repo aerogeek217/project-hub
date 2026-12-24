@@ -248,20 +248,20 @@ test("everywhere else an epic says when it comes, and it has no place on the boa
   await open(page, d);
   await openPicture(page);
   await choose(page, "Synth");
-  // In the panel its lane stands where an issue has its status.
+  // On its page its lane stands where an issue has its status.
   await button(card(page, "Play a tune"), "Play a tune").click();
-  const when = issue(page).getByRole("combobox", { name: "When", exact: true });
+  const when = view(page).getByRole("combobox", { name: "When", exact: true });
   await expect(when).toHaveValue("Now");
   await expect(when.locator("option")).toHaveText(["Now", "Next", "Later", "Done"]);
-  await expect(issue(page).getByRole("combobox", { name: "Status" })).toHaveCount(0);
+  await expect(view(page).getByRole("combobox", { name: "Status" })).toHaveCount(0);
   await when.selectOption("Next");
-  await expect(cards(page, "Next")).toHaveText(["Play a tune", "Follow a clock"]);
   await expect(bar(page)).toContainText("Moved SY-1 to Next.");
   await when.selectOption("Done");
   await expect(closing(page, "Play a tune")).toBeVisible();
   await button(closing(page, "Play a tune"), "Leave it open").click();
   await expect(when).toHaveValue("Next");
-  await page.keyboard.press("Escape");
+  await button(view(page), "Back").click();
+  await expect(cards(page, "Next")).toHaveText(["Play a tune", "Follow a clock"]);
 
   // In the list its column says so, and the filter offers the same.
   await issuesView(page, "List");

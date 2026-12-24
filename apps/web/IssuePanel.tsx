@@ -1,44 +1,27 @@
 import { ArrowLeft, Bug, Lightbulb, X } from "lucide-react";
-import {
-  type ReactNode,
-  useContext,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useContext, useEffect, useReducer, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import { requestRowId } from "../../packages/core/checks";
 import { fieldsOf } from "../../packages/core/control";
-import { leftWaiting, ownersNow } from "../../packages/core/coordinatorPage";
-import { inboxRows } from "../../packages/core/inboxPage";
+import { hasPage } from "../../packages/core/epicPage";
 import { isBug, typeName } from "../../packages/core/issuePanel";
 import { itemKeys } from "../../packages/core/keys";
-import { heldLine } from "../../packages/core/levelPage";
 import type { NeedRow } from "../../packages/core/now";
 import { drawnAsIdea } from "../../packages/core/picture";
-import { startLine } from "../../packages/core/planPage";
 import { agentMark } from "../../packages/core/project";
-import { quoted } from "../../packages/core/requests";
-import { waitsInTriage } from "../../packages/core/tiers";
-import { triageRows } from "../../packages/core/triagePage";
-import { type Told, waitsOn } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
+import { AsksLine, useAsks } from "./Asks";
 import { forget } from "./DiscussionForm";
 import { FoldsOf } from "./Fold";
-import { type Asks, IssueView } from "./IssueView";
+import { IssueView } from "./IssueView";
 import { type KeyPlace, Keys } from "./KeyText";
-import { Said } from "./Said";
 import { Changes } from "./SessionBoard";
 import { Config, Mark } from "./Settings";
-import type { Navigation, Page, Shown } from "./Shell";
+import { epicPage, type Navigation, type Page, type Shown } from "./Shell";
 import { ProjectDot } from "./TopBar";
 import { useKeepsPlace } from "./useKeepsPlace";
-import { useNow, useStandard } from "./useNow";
+import { useNow } from "./useNow";
 import type { Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
-import { Checked, Connected } from "./Waiting";
 import { WhatItIs } from "./WhatNext";
 import { useNews, WhileWriting } from "./WhileWriting";
 import { type Clash, type Send, WorkForm } from "./WorkForm";
@@ -74,7 +57,7 @@ export function Main({
   );
 }
 /** The pages that give the panel room beside their list. The epics need all of their own. */
-const hasRoom = (page: Page) => page.kind === "issues";
+const hasRoom = (page: Page) => page.kind === "issues" || page.kind === "epic";
 
 const fields = "textarea, input:not([type=checkbox], [type=radio], [type=file])";
 /** Whether something in the panel is typed and not saved. */
@@ -112,6 +95,8 @@ type Props = {
   /** What is known about it that isn't work (B134). */
   openDetails: (p: Project) => void;
   openTopic: (projectId: string, topic: string) => void;
+  /** Opens other work: an issue here, and an epic as a page. */
+  openItem: (p: Project, item: string) => void;
   /** What was said in every project, for the topics the issue is linked to. */
   topics: Topics;
   /** It lies over the page, which has no room to give. */
@@ -176,7 +161,7 @@ export function IssuePanel({ nav, keys, changes, projects, over, covers, idea, .
   }, [open]);
   if (!shown) return null;
   // On this page an issue takes the place of the list where there is no room for both (W21).
-  const back = nav.page.kind === "issues" && (
+  const back = hasRoom(nav.page) && (
     <button type="button" className="soft panel-list" onClick={close}>
       <ArrowLeft size={16} aria-hidden="true" /> Back to the {covers}
     </button>
@@ -223,18 +208,6 @@ const StepBack = ({ nav }: { nav: Navigation }) =>
       <ArrowLeft size={17} />
     </button>
   );
-/** What waits is a session of a program or a note, which no project has. */
-const asksElse = ({ kind }: NeedRow): Told => ({
-  text:
-    kind === "note"
-      ? "A note someone left for you."
-      : "A session that works on this is waiting for you.",
-  names: [],
-});
-/** What the way to where the owner answers is called. */
-const goWords: Partial<Record<NeedRow["kind"], string>> = {
-  ...{ decide: "Answer", verify: "Check", review: "Check", plan: "Read the plan" },
-};
 /** What stands above an idea, in place of its kind. */
 const IdeaMark = () => (
   <span className="idea-mark">
@@ -282,6 +255,7 @@ function Content({
   openProject,
   openDetails,
   openTopic,
+  openItem,
   topics,
   close,
 }: Omit<Props, "projects" | "keys" | "changes" | "over" | "covers" | "idea"> & {
@@ -292,8 +266,6 @@ function Content({
   close: () => void;
 }) {
   const prefs = useContext(Config);
-  const there = useContext(Connected);
-  const coordinator = useContext(Checked);
   const now = useNow();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -306,35 +278,7 @@ function Content({
   const write = useWrite(project ? [project] : [], put);
   const item =
     project && shown.item !== undefined ? workspace(project).items.get(shown.item) : undefined;
-  const standard = useStandard(project ? [project] : [], prefs.review, now);
-  const entry = useMemo(
-    () =>
-      project && item && waitsInTriage(item)
-        ? triageRows([project], { standard, there })
-            .flatMap((row) => (row.kind === "entry" ? [row] : []))
-            .find((row) => row.item.id === item.id)
-        : undefined,
-    [project, item, standard, there],
-  );
-  // What a new bug or an idea asks is what the panel itself asks below, so nothing leads away from there.
-  const own = needs.filter(
-    (row) => row.projectId === project?.id && row.itemId === shown.item && row.kind !== "triage",
-  );
-  const need = own.find(({ kind }) => goWords[kind]) ?? own[0];
-  // What waits on it, in the words of the Inbox (B139).
-  const { is, asked } = useMemo(() => {
-    if (!project || !item) return {};
-    const projects = [project];
-    const review = prefs.review;
-    const left = leftWaiting(projects, { standard: review, coordinator, now });
-    const owners = ownersNow(projects, { standard: review, there, now });
-    const triage = entry ? [entry] : [];
-    const rows = inboxRows({ projects, triage, left, owners, standard: review, there, now });
-    // The one the button leads to, before any other.
-    const first = rows.filter(({ id }) => id === need?.id);
-    const is = waitsOn([...first, ...rows], item.id, { standard, there });
-    return { is, asked: first.length ? is : undefined };
-  }, [project, item, entry, prefs.review, standard, there, coordinator, now, need?.id]);
+  const { entry, is, asks } = useAsks({ project, item, needs, openNeed, now });
   // A field that saves is off for a moment, and a button can be gone after it: the focus stays here.
   useEffect(() => {
     const from = had.current;
@@ -381,31 +325,20 @@ function Content({
     setError("");
     news.close();
     const made = action.type === "create" ? sent.requestId : shown.editing && shown.item;
-    if (made) nav.turn({ project: p.id, item: made }, shown);
+    if (made && hasPage(workspace(sent.project).items.get(made))) toPage(made);
+    else if (made) nav.turn({ project: p.id, item: made }, shown);
     return true;
   };
+  /** An epic has a page (B152), which is under the form for it where that was opened from there. */
+  function toPage(id: string) {
+    if (nav.page.kind === "epic" && nav.page.id === id) close();
+    else nav.goOn(epicPage(p.id, id, nav.page), shown);
+  }
+  const epic = hasPage(item);
   const { items } = workspace(p);
   const form = !item || shown.editing;
   const mark = item && agentMark(p, item);
   const idea = !!item && drawnAsIdea(item);
-  const holds = !!item?.heldFor && need?.id === requestRowId(p, item.heldFor);
-  const asks: Asks | undefined = item &&
-    need && {
-      id: need.id,
-      ...{ holds, plan: need.kind === "plan" },
-      is: asked ?? asksElse(need),
-      // What stops until they answer, or else the question itself.
-      more:
-        need.kind === "plan"
-          ? startLine(p, item, workspace(p).items, standard)?.text
-          : holds
-            ? heldLine(p, item)
-            : need.kind === "decide"
-              ? quoted(need.title)
-              : undefined,
-      go: goWords[need.kind] ?? "Open in the Inbox",
-      open: () => openNeed(need),
-    };
   return (
     <>
       <header className="panel-head" data-frame>
@@ -476,7 +409,7 @@ function Content({
             items={[...items.values()]}
             send={send}
             refused={refused}
-            cancel={() => (item ? nav.turn(at, shown) : close())}
+            cancel={() => (item && !epic ? nav.turn(at, shown) : close())}
           />
         ) : (
           <FoldsOf.Provider value={`issue:${p.id}:${item.id}`}>
@@ -485,7 +418,14 @@ function Content({
               <bdi>{item.title}</bdi>
             </h2>
             {/* Drawn above the title, where the focus starts, so Tab goes from there to the answer. */}
-            {asks && <AsksLine asks={asks} item={item.id} />}
+            {asks && <AsksLine asks={asks} item={item.id} id={panelId} />}
+            {epic && (
+              <p>
+                <button type="button" className="soft" onClick={() => toPage(item.id)}>
+                  Open this epic
+                </button>
+              </p>
+            )}
             <IssueView
               project={p}
               item={item}
@@ -493,7 +433,7 @@ function Content({
               entry={entry}
               asks={asks}
               send={send}
-              select={(id) => nav.show({ project: p.id, item: id })}
+              select={(id) => openItem(p, id)}
               openTopic={(topic) => openTopic(p.id, topic)}
               topics={topics}
             />
@@ -505,22 +445,6 @@ function Content({
   );
 }
 
-/** That the issue waits for the owner, said once: what it is, and the way to where they answer it. */
-const AsksLine = ({ asks: { is, more, go, open }, item }: { asks: Asks; item: string }) => (
-  <div className="panel-asks" data-tone="wait">
-    <div>
-      <WhatItIs is={is} id={panelId} />
-      {more && (
-        <p>
-          <Said text={more} />
-        </p>
-      )}
-    </div>
-    <button type="button" className="primary" data-nav={`asks:${item}`} onClick={open}>
-      {go}
-    </button>
-  </div>
-);
 function CloseButton({ close }: { close: () => void }) {
   return (
     <button

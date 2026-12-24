@@ -10,6 +10,8 @@ Accepted for B152, with W21.
 - **Done is Hub's own column,** with an ID no lane can have. The owner may call a lane Done or Ideas. It stays a lane, and dropping an epic there closes nothing.
 - **Only closing puts an epic into Done,** and an epic that is closed is there whatever is still open in it. Closing asks once what becomes of the open issues, and changes them before the epic itself. So a close that stops halfway leaves an epic that is still open, and says what was moved.
 - **What an agent holds or the owner still has to answer comes first.** Closing over it would take work away from an agent, or answer something by the way.
+- **An epic opens as a page from everywhere,** and an issue in it as the panel beside that page. Two ways to show the same epic would have to be learned and kept alike. The page groups issues by what they need and not by status, since the first question is what waits for the owner. One function counts for the card and the page.
+- **The page reads, and leads to where something is answered.** A question, a check and a plan each have a button to the Inbox, where the owner sees all they need to decide.
 
 **Rejected.** A status for epics that Hub works out from their issues: the owner's plan and the state of the work are two things, and only one of them can be dragged. Closing an epic by itself once its issues are done: agents add issues as they go, and whether the goal is reached is for the owner to say.
 

@@ -218,6 +218,16 @@ An epic is a bigger goal with its own issues. **Issues → Epics** shows what yo
 
 With the keyboard, **j** and **k** go from card to card and **Enter** opens one.
 
+### An epic's page
+
+Click an epic to open its page. You see its issues by what they need: what waits for you, what is in progress, what comes next in the order of your backlog, what isn't planned yet, and, folded, what is done. **Answer**, **Check** or **Read the plan** in a row takes you to where you do that. Click an issue to open it beside the page.
+
+**To add issues,** choose **Add an issue**, type a title and press Enter. The line stays open for the next one. If the issue is there already, type its number instead, such as SY-30, to move it here. Words from its title find it too: choose it with the arrow keys.
+
+**About this epic** at the end has its description, what must be true for it, what happened and all its details. **Edit** is under **…** at the top.
+
+Agents leave the issues of an epic alone while it is under **Later**.
+
 ## Ideas
 
 Your ideas are below the epics, those of every project and those of none. **Add an idea** needs one line. An idea that an agent had is there once another agent has passed it on, and says that it waits for you. A line above says how many more ideas agents had that nobody has put to you yet. Tick it to see those too.

@@ -69,6 +69,14 @@ export type Page =
       /** The project whose page it is (B134). None is Issues in the menu, of those that are chosen. */
       of?: string;
     }
+  /** One epic, with its issues (B152). */
+  | {
+      kind: "epic";
+      id: string;
+      project: string;
+      /** Set when the page or the Details of its project led here, which it then belongs to. */
+      of?: string;
+    }
   | {
       kind: "agents";
       /** The row to open, by its ID. */
@@ -114,12 +122,19 @@ export type Page =
 /** The pages the menu has an entry for (W21). */
 export type MenuPage = "inbox" | "agents" | "issues" | "portfolio" | "messages";
 /** The project a page is about, whatever is chosen in the top bar. */
-export const projectOf = (page: Page) => ("of" in page ? page.of : undefined);
+export const projectOf = (page: Page) =>
+  page.kind === "epic" ? page.project : "of" in page ? page.of : undefined;
 /** The one project a page belongs to or is about, which the top bar names in place of the choice. */
 export const onlyOn = (page: Page) =>
   page.kind === "project" ? page.id : page.kind === "agents" ? page.projectId : projectOf(page);
+/** The page of an epic, which stands under Projects where the owner was there with its project. */
+export const epicPage = (project: string, id: string, from: Page): Page => ({
+  ...{ kind: "epic", project, id },
+  ...(menuOf(from) === "portfolio" && onlyOn(from) === project ? { of: project } : {}),
+});
 /** The menu entry a page stands under. */
 export function menuOf(page: Page): MenuPage {
+  if (page.kind === "epic") return page.of ? "portfolio" : "issues";
   return page.kind === "project" || onlyOn(page) ? "portfolio" : page.kind;
 }
 /** Whether it is that entry's own page, and not one that belongs to it. */
@@ -225,6 +240,10 @@ export function useNavigation() {
     const before = beside.at(-2);
     if (before) setBeside([...beside.slice(0, -2), { ...before, turn: ++turns.current }]);
   }
+  /** Opens a page in place of what the panel has, such as the form that made it, so Back skips that. */
+  function goOn(next: Page, was: Shown) {
+    go(next, null, undefined, undefined, was);
+  }
   /** Closes the panel and gives the page back. */
   function hide() {
     closing.current = true;
@@ -261,8 +280,10 @@ export function useNavigation() {
     by?: Element | null,
     here: Page = kept.current ?? page,
     undo?: () => void,
+    over?: Shown,
   ) {
     const opener = by ?? document.activeElement;
+    const left = over ? beside.filter(({ turn }) => turn !== over.turn) : beside;
     if (same(next, page)) {
       // It is under the panel already.
       if (!panelOf(opener)) return;
@@ -274,8 +295,8 @@ export function useNavigation() {
       page: here,
       ...openedBy(opener),
       scroll: window.scrollY,
-      beside,
-      within: !!panelOf(opener),
+      beside: left,
+      within: left.length > 0 && !!panelOf(opener),
       undo,
       ...(from.current ? { from: from.current } : {}),
     });
@@ -380,6 +401,7 @@ export function useNavigation() {
     show,
     turn,
     stepBack,
+    goOn,
     hide,
   };
 }

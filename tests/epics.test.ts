@@ -1,5 +1,4 @@
 import { expect, test } from "vitest";
-import type { WorkResult } from "../packages/contracts";
 import { defaults } from "../packages/contracts/preferences";
 import type { Participant } from "../packages/contracts/work";
 import {
@@ -20,8 +19,8 @@ import {
   whyNot,
 } from "../packages/core/issueChanges";
 import { issuesOf, whenOf } from "../packages/core/picture";
-import { Sends } from "../packages/core/sends";
 import { IdeaDesk } from "./fixtures/idea-desk";
+import { ownerWrites as writes } from "./fixtures/owner-writes";
 
 /* What the owner does with an epic and with the issues in it (W21, B152). */
 
@@ -30,23 +29,6 @@ const prefs = defaults();
 const context = { now: now.getTime(), prefs };
 const builder: Participant = { kind: "Agent", name: "Builder" };
 
-/** The owner's writes, by the rules every write to the store follows. */
-function writes(d: IdeaDesk, saved: () => void = () => {}) {
-  const words = ({ reason }: Extract<WorkResult, { ok: false }>) => `Refused: ${reason}`;
-  return new Sends(d.p, {
-    submit: async (p, action, requestId) => {
-      const result = d.work({
-        ...{ projectId: p.id, requestId, action },
-        expectedRevision: p.revision,
-      });
-      if (result.ok) saved();
-      return result;
-    },
-    read: async () => d.p,
-    show: () => {},
-    words,
-  });
-}
 const epic = (d: IdeaDesk, title: string, more: object = {}) =>
   d.issue(title, { kind: "Epic", ...more });
 const titles = (d: IdeaDesk, id: string) => issuesOf(d.p, id).map(({ title }) => title);

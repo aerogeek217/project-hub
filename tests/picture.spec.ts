@@ -122,7 +122,6 @@ for (const [width, height] of [
 
     const back = button(issue(page), "Back to the epics");
     for (const [name, open] of [
-      ["epic", () => button(card(page, "Play a tune"), "Play a tune").click()],
       ["idea", () => button(ideas(page), "A second voice").click()],
       ["loose", () => button(ideas(page), "Plant shelf").click()],
     ] as const) {
@@ -214,12 +213,13 @@ test("the panel lies over the epics alone, and beside every list (W21, B132)", a
   synth(d);
   await open(page, d);
   await openPicture(page);
-  await button(card(page, "Follow a clock"), "Follow a clock").click();
+  await button(ideas(page), "Tape echo").click();
+  await expect(issue(page).getByRole("heading", { name: "Tape echo" })).toBeFocused();
   await expect(issue(page)).not.toHaveAttribute("data-beside", "true");
   // The project's own list has room for it, also after the epics were looked at.
   await openProject(page);
   await projectIssues(page, true);
-  await issueRow(page, "Follow a clock").click();
+  await issueRow(page, "Tape echo").click();
   await expect(issue(page)).toHaveAttribute("data-beside", "true");
 });
 
@@ -347,8 +347,8 @@ test("nothing moves while the owner is in the page, and what it says is so now (
   await open(page, d);
   await openPicture(page);
   await view(page).locator("summary", { hasText: "belong to an epic" }).click();
-  await button(card(page, "Follow a clock"), "Follow a clock").click();
-  await expect(issue(page).getByRole("heading", { name: "Follow a clock" })).toBeFocused();
+  await button(ideas(page), "Tape echo").click();
+  await expect(issue(page).getByRole("heading", { name: "Tape echo" })).toBeFocused();
   // Back in the page, with the panel open.
   await card(page, "Play a tune").hover();
   await expect(newer(page)).toBeHidden();
@@ -365,9 +365,6 @@ test("nothing moves while the owner is in the page, and what it says is so now (
   await expect(column(page, "Now").getByRole("heading", { level: 2 })).toHaveText("Now 3");
   await expect(card(page, "Louder")).toHaveCount(0);
   await expect(card(page, "Follow a clock or a phone")).toBeVisible();
-  await expect(
-    issue(page).getByRole("heading", { name: "Follow a clock or a phone" }),
-  ).toBeVisible();
   await leave(page);
   await expect(cards(page, "Now")).toHaveText(["Play a tune", "Print the case", "Louder"]);
   await expect(card(page, "Follow a clock or a phone")).toBeVisible();
@@ -752,7 +749,7 @@ test("the choice of projects filters it, and says what it leaves out (W21, B132)
   await expect(ideas(page).locator(".idea-card")).toHaveCount(3);
 });
 
-test("j and k go through cards and ideas, and Enter opens the panel (W23, B132)", async ({
+test("j and k go through cards and ideas, and Enter opens what they are on (W23, B132)", async ({
   page,
 }) => {
   const d = await desk();
@@ -775,14 +772,21 @@ test("j and k go through cards and ideas, and Enter opens the panel (W23, B132)"
   await page.keyboard.press("k");
   await page.keyboard.press("k");
   await focused("Follow a clock");
+  // An epic is a page, and an idea opens in the panel. Escape goes back to the card.
   await page.keyboard.press("Enter");
-  await expect(issue(page).getByRole("heading", { name: "Follow a clock" })).toBeFocused();
-  // Neither key leaves the panel, and Escape goes back to the card.
+  await expect(view(page).getByRole("heading", { level: 1 })).toHaveText("Follow a clock");
+  await page.keyboard.press("Escape");
+  await focused("Follow a clock");
   await page.keyboard.press("j");
-  await expect(issue(page).getByRole("heading", { name: "Follow a clock" })).toBeFocused();
+  await page.keyboard.press("j");
+  await page.keyboard.press("Enter");
+  await expect(issue(page).getByRole("heading", { name: "Tape echo" })).toBeFocused();
+  // Neither key leaves the panel.
+  await page.keyboard.press("j");
+  await expect(issue(page).getByRole("heading", { name: "Tape echo" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(issue(page)).toHaveCount(0);
-  await focused("Follow a clock");
+  await focused("Tape echo");
   // In a field they are letters.
   await ideas(page).getByLabel("Add an idea").pressSequentially("jk");
   await expect(ideas(page).getByLabel("Add an idea")).toHaveValue("jk");

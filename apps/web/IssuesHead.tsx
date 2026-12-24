@@ -9,6 +9,23 @@ export const issueViews = {
 } as const;
 export type IssuesView = keyof typeof issueViews;
 
+/** For what stays above a page. What sticks below it, and what scrolls there, knows how high it is. */
+export function useHeadHeight() {
+  const head = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const { style } = document.documentElement;
+    const watch = new ResizeObserver(() => {
+      style.setProperty("--issues-head", `${head.current?.offsetHeight ?? 0}px`);
+    });
+    if (head.current) watch.observe(head.current);
+    return () => {
+      watch.disconnect();
+      style.removeProperty("--issues-head");
+    };
+  }, []);
+  return head;
+}
+
 /**
  * What stays above every view of Issues: its name, the views, and in the second line what the open
  * one is about or what narrows it down, with how much shows. The epics have no such line.
@@ -41,19 +58,7 @@ export function IssuesHead({
   actions?: ReactNode;
 }) {
   const views = useRef<HTMLElement>(null);
-  const head = useRef<HTMLElement>(null);
-  // What sticks below it, and what scrolls there, needs to know how high it is.
-  useLayoutEffect(() => {
-    const { style } = document.documentElement;
-    const watch = new ResizeObserver(() => {
-      style.setProperty("--issues-head", `${head.current?.offsetHeight ?? 0}px`);
-    });
-    if (head.current) watch.observe(head.current);
-    return () => {
-      watch.disconnect();
-      style.removeProperty("--issues-head");
-    };
-  }, []);
+  const head = useHeadHeight();
   return (
     <header className="issues-head" ref={head}>
       <div className="issues-top">

@@ -131,7 +131,7 @@ export function RequirementsPart({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [chosen]);
-  /** An epic opens beside the page like any issue. What belongs to none is below the epics. */
+  /** An epic has its own page. What belongs to none is below the epics. */
   function openArea(id: string) {
     const epic = data.areas.find((a) => a.id === id)?.epic;
     if (epic) openItem(epic.id);

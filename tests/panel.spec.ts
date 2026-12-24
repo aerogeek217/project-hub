@@ -189,21 +189,27 @@ test("an issue opened from inside the panel takes its place, with a way back (B1
     await expect(heading(page)).toHaveText(title);
     await expect(heading(page)).toBeFocused();
   };
-  await add("Filter", () => pick(page, "Type").selectOption("Epic"));
-  await add("Cutoff knob", () => pick(page, "Epic").selectOption({ label: "Filter" }));
+  await add("Filter");
+  await add("Cutoff knob", async () => {
+    await moreFields(page);
+    const waits = issue(page).getByRole("group", { name: "Waits for" });
+    await waits.getByRole("checkbox", { name: "Filter" }).check();
+  });
   await expect(back(page)).toHaveCount(0);
-  await button(issue(page), "Open PS-1").click();
+  const first = button(issue(page), "PS-1 Filter").first();
+  await first.click();
   await expect(heading(page)).toHaveText("Filter");
   await expect(heading(page)).toBeFocused();
-  const issues = issue(page).getByRole("region", { name: "Issues (1)" });
-  await button(issues, "PS-2 Cutoff knob").click();
+  await fold(page, "Issues waiting for this");
+  const next = button(issue(page), "PS-2 Cutoff knob");
+  await next.click();
   await expect(heading(page)).toHaveText("Cutoff knob");
   await expect(view(page).locator(".pick[aria-current=true]")).toHaveText(/Cutoff knob/);
   // Each step back lands on what led on from there.
   await back(page).click();
-  await expect(button(issues, "PS-2 Cutoff knob")).toBeFocused();
+  await expect(next).toBeFocused();
   await back(page).click();
-  await expect(button(issue(page), "Open PS-1")).toBeFocused();
+  await expect(first).toBeFocused();
   await expect(back(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(issue(page)).toHaveCount(0);
@@ -217,7 +223,9 @@ test("status, priority, who has it and its epic change in place (B127)", async (
   await field(page, "Title").fill("Filter");
   await pick(page, "Type").selectOption("Epic");
   await button(issue(page), "Save").click();
-  await expect(heading(page)).toHaveText("Filter");
+  // An epic is a page, which the form for it gives way to.
+  await expect(view(page).getByRole("heading", { level: 1 })).toHaveText("Filter");
+  await expect(issue(page)).toHaveCount(0);
   await newTask(page);
   await field(page, "Title").fill("Cutoff knob");
   await moreFields(page);
@@ -579,21 +587,25 @@ test("a new task asks little, and the rest is folded and says what is set in it 
   await title.fill("Playback");
   await pick(page, "Type").selectOption("Epic");
   await button(issue(page), "Save").click();
-  await expect(heading(page)).toHaveText("Playback");
+  const epic = view(page).getByRole("heading", { level: 1 });
+  await expect(epic).toHaveText("Playback");
 
-  // Edit leaves out what the panel itself changes, and a save keeps that as it is.
-  const when = pick(page, "When");
+  // Edit leaves out what the page itself changes, and a save keeps that as it is.
+  const choice = (name: string) => view(page).getByRole("combobox", { name, exact: true });
+  const when = choice("When");
   await when.selectOption("Later");
   await expect(when).toHaveValue("Later");
-  const priority = pick(page, "Priority").locator("option:checked");
-  await pick(page, "Priority").selectOption({ label: "High" });
+  await view(page).locator("summary", { hasText: "About this epic" }).click();
+  const priority = choice("Priority").locator("option:checked");
+  await choice("Priority").selectOption({ label: "High" });
   await expect(priority).toHaveText("High");
-  await button(issue(page), "Edit").click();
+  await button(view(page), "More for this epic").click();
+  await button(view(page), "Edit").click();
   await expect(title).toBeFocused();
   await expect(seen).toHaveText([/^Title/, /^Description/]);
   await title.fill("Playback controls");
   await button(issue(page), "Save").click();
-  await expect(heading(page)).toHaveText("Playback controls");
+  await expect(epic).toHaveText("Playback controls");
   await expect(when).toHaveValue("Later");
   await expect(priority).toHaveText("High");
 

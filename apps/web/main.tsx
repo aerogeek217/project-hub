@@ -37,6 +37,7 @@ import { Config, Settings, settings } from "./Settings";
 import {
   type Crumb,
   Crumbs,
+  epicPage,
   type MenuPage,
   onlyOn,
   type Page,
@@ -82,6 +83,7 @@ import { agentsByProject, agentsView, menuWords } from "../../packages/core/agen
 import { freshest } from "../../packages/core/answers";
 import { rowOf } from "../../packages/core/checks";
 import { chosenOnly, type LeftOut, leftOutWords, nothingMore } from "../../packages/core/choice";
+import { hasPage } from "../../packages/core/epicPage";
 import { longest, PlanIds, sendPlan } from "../../packages/core/ideaPage";
 import { checkRow } from "../../packages/core/issuesBoard";
 import { knownKeys } from "../../packages/core/keyText";
@@ -117,6 +119,7 @@ import {
   wholeProjects,
 } from "./catalog";
 import { Editor } from "./Editor";
+import { EpicPage } from "./EpicPage";
 import { type EpicsDesk, EpicsOf, useEpics } from "./Epics";
 import { type PutBack, RemovedProjects, RemoveProject, useRemoved } from "./RemovedProjects";
 
@@ -324,9 +327,13 @@ function App() {
     (p: Project, view?: ProjectView) => nav.go({ kind: "project", id: p.id, view }),
     [nav.go],
   );
-  /** An issue opens in the panel, beside whatever page is open (B127). */
+  /** An issue opens in the panel, beside whatever page is open (B127), and an epic as a page (B152). */
   const openItem = useCallback(
-    (p: Project, item: string) => nav.show({ project: p.id, item }),
+    (p: Project, item: string) => {
+      const now = latest.current.find(({ id }) => id === p.id) ?? p;
+      if (hasPage(workspace(now).items.get(item))) nav.go(epicPage(p.id, item, nav.page));
+      else nav.show({ project: p.id, item });
+    },
     [nav.go],
   );
   /** A topic in Messages, whatever is chosen there, at one message of it when that is named. */
@@ -366,6 +373,14 @@ function App() {
     nav.go({ kind: "issues", of: id }, null, undefined, own.back);
   };
   const openProject = (p: Pick<Project, "id">) => openIssues(p, "picture");
+  /** The epics that one is among, as the owner left them. */
+  const openEpics = (of: string | undefined) => {
+    issuesOf(of).show("picture");
+    const before = nav.previous();
+    if (before?.kind === "issues" && before.of === of) nav.back();
+    else if (of) nav.go({ kind: "issues", of });
+    else nav.open("issues");
+  };
   /** What a card counts, with its project chosen alone. Back brings back what was there before. */
   const openCount = (p: Project, to: "inbox" | "agents" | "issues") => {
     const chosenBefore = only(p.id);
@@ -880,6 +895,41 @@ function App() {
               )
             }
           />
+        ) : page.kind === "epic" ? (
+          about ? (
+            <EpicPage
+              key={page.id}
+              project={about}
+              id={page.id}
+              needs={nowData.needs}
+              triage={nowData.triage}
+              working={nowData.moves}
+              changes={changes}
+              topics={topics}
+              now={tick}
+              beside={nav.beside.at(-1)}
+              path={{
+                label: page.of ? about.title : issueViews.picture,
+                onClick: () => openEpics(page.of),
+              }}
+              back={nav.canGoBack ? nav.back : undefined}
+              openItem={openItem}
+              openNeed={openInbox}
+              openTopic={openTopic}
+              openRequirement={openRequirement}
+              edit={() => nav.show({ project: about.id, item: page.id, editing: true })}
+              agentWork={agentWork}
+              showAgentWork={showAgentWork}
+              moves={moves}
+              sendsFor={sendsFor}
+              update={put}
+            />
+          ) : (
+            <section className="page" aria-label="Project not found">
+              <Crumbs path={projectPath} current="Project not found" back={nav.back} />
+              <p>This project isn't in Hub any more.</p>
+            </section>
+          )
         ) : page.kind === "inbox" ? (
           <InboxPage
             crumbs={plain("Inbox")}
@@ -1040,8 +1090,9 @@ function App() {
           openProject={openProject}
           openDetails={openDetails}
           openTopic={openTopic}
+          openItem={openItem}
           over={page.kind === "issues" && (issues.view === "picture" || issues.view === "board")}
-          covers={issues.view === "picture" ? "epics" : issues.view}
+          covers={page.kind === "epic" ? "epic" : issues.view === "picture" ? "epics" : issues.view}
           idea={(id) =>
             entries?.some((e) => e.requestId === id && e.action.type === "idea") && (
               <LooseIdea

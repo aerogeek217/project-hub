@@ -156,11 +156,16 @@ function waitsWords(p: Project, item: Item) {
 
 /**
  * Why one of them can't be taken yet, in a few words, or undefined when it can. When it waits for
- * the owner nothing else is said, since nobody goes on before they answered.
+ * the owner nothing else is said, since nobody goes on before they answered. Without `who` nothing is
+ * said of whose it is, where the row has a place for that.
  */
 export function barWords(
   row: IssueRow,
-  { standard, now }: { standard: ReviewSetting | undefined; now: number },
+  {
+    standard,
+    now,
+    who = true,
+  }: { standard: ReviewSetting | undefined; now: number; who?: boolean },
 ): { text: string; wait?: true } | undefined {
   const { project: p, item } = row;
   const { items } = facts(p);
@@ -189,7 +194,9 @@ export function barWords(
       }
     }
   };
-  const bars = barsOn(p, item, { now, ...(standard ? { standard } : {}) }).map(say);
+  const bars = barsOn(p, item, { now, ...(standard ? { standard } : {}) })
+    .filter(({ reason }) => who || (reason !== "claimed" && reason !== "assigned"))
+    .map(say);
   const [first, ...more] = bars;
   if (!first) return undefined;
   const asks = bars.find(({ wait }) => wait);

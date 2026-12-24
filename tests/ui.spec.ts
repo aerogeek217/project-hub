@@ -505,12 +505,13 @@ test("work views share selection and claims, notes and sources survive reload", 
   await d.getByLabel("Due date").fill("2027-02-03");
   await press("Save");
   await unfold(page);
-  await d.getByLabel("When").selectOption("Next");
-  await expect(d.getByLabel("When")).toHaveValue("Next");
-  await d.getByLabel("When").selectOption("Later");
+  await issue(page).getByLabel("When").selectOption("Next");
+  await expect(issue(page).getByLabel("When")).toHaveValue("Next");
+  await issue(page).getByLabel("When").selectOption("Later");
   await press("Start working on this");
   await expect(status(page)).toHaveValue("Doing");
   // The list, the board and the backlog mark the issue that is open in the panel.
+  await openProject(page, "Pocket Synth");
   await projectIssues(page);
   await issueRow(page, "Assemble kit").click();
   const marked = view(page).locator("[data-row][data-current]");
@@ -542,7 +543,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   await issueRow(page, "Assemble kit").click();
   await fold(page, "Details");
   await expect(issue(page)).toContainText("Worked on byNobody");
-  await expect(d.getByLabel("When")).toHaveValue("Later");
+  await expect(issue(page).getByLabel("When")).toHaveValue("Later");
   await openProject(page, "Pocket Synth");
   await projectLink(page, "Docs");
   await d.getByLabel("Search docs").fill("depth");
@@ -1671,6 +1672,11 @@ test("Details leads to the issues of a project and to its epics, and closes back
     await issue(page).getByRole("button", { name: "Save", exact: true }).click();
   };
   await add("Filter");
+  // An epic is a page, and Back from there leads past the form to where that was opened.
+  await expect(d.getByRole("heading", { level: 1 })).toHaveText("Filter");
+  await d.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(d).toHaveAccessibleName("Pocket Synth");
+  await expect(issue(page)).toHaveCount(0);
   await add("Cutoff knob", "Filter");
   await fold(page, "Who's working on this");
   await issue(page).getByRole("button", { name: "Start working on this", exact: true }).click();
@@ -1718,7 +1724,10 @@ test("what is added to a project is in its list and its backlog, and opens besid
     if (more.type)
       await form.getByRole("combobox", { name: "Type", exact: true }).selectOption(more.type);
     await form.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(form.getByRole("heading", { level: 2 })).toHaveText(title);
+    if (more.type !== "Epic")
+      return expect(form.getByRole("heading", { level: 2 })).toHaveText(title);
+    await expect(d.getByRole("heading", { level: 1 })).toHaveText(title);
+    await d.getByRole("button", { name: "Back", exact: true }).click();
   };
   await add("Filter", { type: "Epic" });
   await add("Cutoff knob", { epic: "Filter" });

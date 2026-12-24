@@ -185,8 +185,14 @@ export function IssueView({
   asks,
   openTopic,
   topics,
+  page,
   ...props
 }: Props & {
+  /**
+   * What the page of an epic has in place of its issues, when, and what goes wrong with it, which
+   * stand above on that page (B152).
+   */
+  page?: ReactNode;
   /** Its row in triage, while it waits there. */
   entry: EntryRow | undefined;
   /** What it asks the owner, which stands above the title. Undefined when it asks nothing. */
@@ -218,29 +224,31 @@ export function IssueView({
     claim.current.querySelector("summary")?.focus();
   }
   const toCheck = () => answers.open(project.id, { check: id, label: "Open" });
-  const facts = <Facts {...props} openClaim={openClaim} toCheck={toCheck} />;
+  const onPage = page !== undefined;
+  const facts = <Facts {...props} openClaim={openClaim} toCheck={toCheck} when={!onPage} />;
   const files = item.resources || item.candidate;
   return (
     <>
-      <Troubles {...props} asks={asks} />
+      {!onPage && <Troubles {...props} asks={asks} />}
       {item.suggestion === "dismissed" && (
         <EntryStanding project={project} item={item} send={send} select={select} />
       )}
       {item.description && <Markdown className="panel-text" text={item.description} />}
       <BugPictures project={project} item={id} />
+      {page}
       {idea ? <IdeaView project={project} item={item} row={entry} now={now} send={send} /> : facts}
-      {bugs.length > 0 && (
+      {!onPage && bugs.length > 0 && (
         <Part title={`Bugs (${bugs.length})`}>
           <Rows project={project} rows={bugs} select={select} />
         </Part>
       )}
-      {issues.length > 0 && (
+      {!onPage && issues.length > 0 && (
         <Part title={`${item.kind === "Epic" ? "Issues" : "Issues under this"} (${issues.length})`}>
           <Rows project={project} rows={issues} select={select} />
         </Part>
       )}
       <div className="folds">
-        {steps.length > 0 && (
+        {!onPage && steps.length > 0 && (
           <Fold name="Agents' own issues" note={`${done} of ${steps.length} done`}>
             <Rows project={project} rows={steps} select={select} />
           </Fold>
@@ -321,7 +329,14 @@ export function IssueView({
 const planWaits = (p: Project, item: Item, standard: Standard) =>
   !item.hold && planOn(p, item, workspace(p).items, standard)?.state === "waiting";
 /** What can go wrong with it, one line each, but for what it asks the owner. Nothing when all is well. */
-function Troubles({ project, item, now, send, select, asks }: Props & { asks: Asks | undefined }) {
+export function Troubles({
+  project,
+  item,
+  now,
+  send,
+  select,
+  asks,
+}: Props & { asks: Asks | undefined }) {
   const prefs = useContext(Config);
   const { id } = item;
   const { items } = workspace(project);
@@ -440,7 +455,13 @@ function Facts({
   select,
   openClaim,
   toCheck,
-}: Props & { openClaim: () => void; toCheck: () => void }) {
+  when,
+}: Props & {
+  openClaim: () => void;
+  toCheck: () => void;
+  /** Whether it says when an epic comes, which its page has at the top. */
+  when: boolean;
+}) {
   const prefs = useContext(Config);
   const { id } = item;
   const { items } = workspace(project);
@@ -459,7 +480,7 @@ function Facts({
     <>
       <div className="panel-facts">
         {item.kind === "Epic" && takenIn(item) ? (
-          <When project={project} item={item} />
+          when && <When project={project} item={item} />
         ) : (
           <>
             <label htmlFor={`${id}-status`}>Status</label>
