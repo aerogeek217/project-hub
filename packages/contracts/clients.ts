@@ -511,6 +511,8 @@ export type AccessState = {
   talks?: Record<string, number>;
   /** Moves with every write to the catalog that was saved, whoever made it (B141). */
   saved?: number;
+  /** Moves with everything that is added to the owner's rules, suggestions too (B156). */
+  rules?: number;
   script?: string;
   /** Hub's own executable, which runs the client with ELECTRON_RUN_AS_NODE=1 (ADR 0038). */
   runtime?: string;

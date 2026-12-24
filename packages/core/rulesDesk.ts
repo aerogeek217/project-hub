@@ -1,0 +1,193 @@
+import {
+  type RuleEntry,
+  type RuleShown,
+  type RulesResult,
+  type RulesState,
+  type RulesWrite,
+  rulesRequest,
+} from "../contracts/rules";
+import {
+  aboutKey,
+  digestText,
+  isEmpty,
+  isSet,
+  type RuleRecord,
+  RulesRefused,
+  type RulesView,
+  rulesIn,
+  waitingSuggestions,
+} from "./rules";
+import type { Unapproved } from "./rulesText";
+
+/**
+ * What the owner's window reads and does with the rules for agents, and which of them the owner has
+ * approved on this computer (B156, PH-67, ADR 0080). Hub sends agents nothing else. Pure: the files
+ * and the digest come from outside.
+ */
+
+/**
+ * The digests of what counts, by what it is about, or null where nothing does. There are two of a
+ * kind only while one is being replaced, so that a stop in between leaves the owner's rules in force.
+ */
+export type Approvals = Record<string, (string | null)[]>;
+type Digest = (text: string) => string;
+
+/** What an agent would get of a text: nothing, when it is put away or has no word in it. */
+const counting = ({ now, away }: RuleRecord, digest: Digest) =>
+  away || (isSet(now.text) && isEmpty(now.text)) ? null : digest(digestText(now.about, now.text));
+const countingIn = (view: RulesView, digest: Digest) =>
+  new Map([...view.texts].map(([key, record]) => [key, counting(record, digest)]));
+/** What is in Hub's data and not approved, or approved and no longer there, by what it is about. */
+function odd(view: RulesView, approvals: Approvals, digest: Digest) {
+  const now = countingIn(view, digest);
+  const keys = new Set([...now.keys(), ...Object.keys(approvals)]);
+  return new Map(
+    [...keys].flatMap((key) => {
+      const has = now.get(key) ?? null;
+      const known = Object.hasOwn(approvals, key) ? approvals[key] : undefined;
+      return (known ?? [null]).includes(has) ? [] : [[key, has] as const];
+    }),
+  );
+}
+/** Whether a text may not be sent. `document` alone asks after any of the documents. */
+export function unapprovedIn(view: RulesView, approvals: Approvals, digest: Digest): Unapproved {
+  const keys = odd(view, approvals, digest);
+  const documents = [...keys.keys()].some((key) => key.startsWith("document:"));
+  return (key) => (key === "document" ? documents : keys.has(key));
+}
+
+export function rulesState(
+  view: RulesView,
+  approvals: Approvals,
+  digest: Digest,
+  /** A project that is out of Hub: the page shows nothing of it until it is back. */
+  hides: (project: string) => boolean,
+): RulesState {
+  const keys = odd(view, approvals, digest);
+  const shows = ({ about }: Pick<RuleRecord, "about">) =>
+    about.kind !== "project" || !hides(about.project);
+  const texts = [...view.texts.values()].filter(shows).map((record): RuleShown => {
+    const { about, number, now, versions, away } = record;
+    return {
+      about,
+      ...(number === undefined ? {} : { number }),
+      ...{ n: now.n, at: now.at, text: now.text },
+      versions: versions
+        .map(({ n, at, from, again }) => ({
+          ...{ n, at },
+          ...(from ? { from } : {}),
+          ...(again === undefined ? {} : { again }),
+        }))
+        .reverse(),
+      ...(away ? { away } : {}),
+      ...(keys.get(aboutKey(about)) ? { waits: true as const } : {}),
+      digest: digest(digestText(about, now.text)),
+    };
+  });
+  return {
+    texts,
+    suggestions: waitingSuggestions(view)
+      .filter(shows)
+      .map(({ id, at, by, about, base, text, why }) => ({ id, at, by, about, base, text, why })),
+    missing: [...keys].some(([key, has]) => {
+      const project = key.startsWith("project:") ? key.slice("project:".length) : undefined;
+      return has === null && (project === undefined || !hides(project));
+    }),
+  };
+}
+
+export type RulesPlace = {
+  entries: () => readonly RuleEntry[];
+  /** Saves a write. `before` hears of the journal with it in, before it is kept, and may fail. */
+  save: (cmd: RulesWrite, before: (after: readonly RuleEntry[]) => void) => { hidden: number };
+  approvals: { read: () => Approvals; write: (next: Approvals) => void };
+  hides: (project: string) => boolean;
+  digest: Digest;
+};
+export function answerRules(input: unknown, place: RulesPlace): RulesResult {
+  const { digest, approvals } = place;
+  const view = () => rulesIn(place.entries());
+  const state = () => rulesState(view(), approvals.read(), digest, place.hides);
+  const parsed = rulesRequest.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: "invalid" };
+  const cmd = parsed.data;
+  if (cmd.type === "read") return { ok: true, state: state() };
+  if (cmd.type === "version") {
+    const found = view()
+      .texts.get(aboutKey(cmd.about))
+      ?.versions.find(({ n }) => n === cmd.n);
+    if (!found) return { ok: false, reason: "invalid", state: state() };
+    const { about, n, at, text } = found;
+    return { ok: true, state: state(), version: { about, n, at, text } };
+  }
+  try {
+    if (cmd.type === "use") {
+      use(view(), cmd.seen, place);
+      return { ok: true, state: state() };
+    }
+    return { ok: true, ...saved(cmd, place), state: state() };
+  } catch (error) {
+    const reason = error instanceof RulesRefused ? error.reason : "storage";
+    return { ok: false, reason, state: state() };
+  }
+}
+
+/** The owner confirms what came from elsewhere, as far as they were shown it. */
+function use(view: RulesView, seen: readonly string[], { digest, approvals, hides }: RulesPlace) {
+  const had = approvals.read();
+  const next = { ...had };
+  for (const [key, has] of odd(view, had, digest)) {
+    const about = view.texts.get(key)?.about;
+    if (about?.kind === "project" && hides(about.project)) continue;
+    if (has === null) delete next[key];
+    else if (seen.includes(has)) next[key] = [has];
+    else throw new RulesRefused("changed");
+  }
+  approvals.write(next);
+}
+/**
+ * Saves a write of the owner's, and with it what they approved. The digest is written first and next
+ * to the old one. So whatever stops Hub in between, what the owner last saved is sent, and nothing
+ * else is.
+ */
+function saved(cmd: RulesWrite, { entries, save, approvals, digest }: RulesPlace) {
+  const had = approvals.read();
+  const was = countingIn(rulesIn(entries()), digest);
+  const changed = new Map<string, string | null>();
+  let written = false;
+  try {
+    const { hidden } = save(cmd, (after) => {
+      for (const [key, has] of countingIn(rulesIn(after), digest))
+        if (has !== (was.get(key) ?? null)) changed.set(key, has);
+      if (!changed.size) return;
+      const next = { ...had };
+      for (const [key, has] of changed) next[key] = [...(had[key] ?? [null]), has].slice(-4);
+      approvals.write(next);
+      written = true;
+    });
+    if (written) settle(had, changed, approvals);
+    return { hidden };
+  } catch (error) {
+    if (written) quietly(() => approvals.write(had));
+    throw error;
+  }
+}
+function settle(
+  had: Approvals,
+  changed: ReadonlyMap<string, string | null>,
+  approvals: RulesPlace["approvals"],
+) {
+  const next = { ...had };
+  for (const [key, has] of changed)
+    if (has === null) delete next[key];
+    else next[key] = [has];
+  // The write is kept by now. With both digests in the file it counts just the same.
+  quietly(() => approvals.write(next));
+}
+function quietly(run: () => void) {
+  try {
+    run();
+  } catch {
+    // Said above, where it is called.
+  }
+}

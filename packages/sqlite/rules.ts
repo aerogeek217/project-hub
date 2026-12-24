@@ -4,7 +4,6 @@ import {
   type RuleEntry,
   type RuleSuggestion,
   type RulesWrite,
-  type RuleVersion,
   ruleEntry,
   rulesRequest,
   type SuggestRules,
@@ -56,15 +55,19 @@ export function rulesShelf(
   }
   const store = (entry: RuleEntry, id: string, command: string) =>
     add.run(entry.id, JSON.stringify(entry), entry.id === id ? command : null);
+  const count = db.prepare("SELECT max(position) AS last FROM rules");
   return {
     /** The whole journal, the oldest first. */
     ruleEntries: entries,
+    /** Moves with everything that is added, whoever adds it. */
+    rulesAt: () => Number(count.get()?.last ?? 0),
     /**
      * A write of the owner's. It takes nobody's name, so an agent's call has nothing to pass: only
-     * the channel of Hub's window leads here. `approve` hears of a new version before it is kept,
-     * and when it fails nothing is saved. Gives how many hidden characters were left out.
+     * the channel of Hub's window leads here. `before` hears of the journal with the write in it,
+     * before that is kept, and when it fails nothing is. Gives how many hidden characters were left
+     * out.
      */
-    saveRules(input: RulesWrite, approve?: (version: RuleVersion) => void) {
+    saveRules(input: RulesWrite, before?: (after: readonly RuleEntry[]) => void) {
       const cmd = rulesRequest.parse(input);
       if (!("requestId" in cmd)) throw new RulesRefused("invalid");
       const command = JSON.stringify(["owner", cmd]);
@@ -74,7 +77,7 @@ export function rulesShelf(
           throw new RulesRefused("invalid");
         const { added, hidden } = applyRules(entries(), cmd, { now: new Date(), id: randomUUID });
         for (const entry of added) store(entry, cmd.requestId, command);
-        for (const entry of added) if (entry.type === "version") approve?.(entry);
+        before?.(entries());
         return { hidden };
       });
     },
