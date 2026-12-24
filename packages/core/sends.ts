@@ -21,12 +21,18 @@ export type Sent =
   | { ok: true; project: Project; requestId: string }
   /**
    * With the project as far as the page knows it. `unsure` is there when nobody knows whether
-   * it was saved: the ID it went by.
+   * it was saved: the ID it went by. `reason` is why the store refused it.
    */
-  | { ok: false; project: Project; text: string; unsure?: string };
+  | {
+      ok: false;
+      project: Project;
+      text: string;
+      unsure?: string;
+      reason?: Extract<WorkResult, { ok: false }>["reason"];
+    };
 
 /**
- * The owner's writes from one project's page (B62), each sent once the one before it is
+ * The owner's writes from one project's Details (B62), each sent once the one before it is
  * answered, so a second quick answer is never lost. Agents write while the owner reads:
  * when the project has moved on, a write goes again on the newer one if `still` says it
  * means the same there. A refusal shows what is there now. When an answer gets lost, the
@@ -102,6 +108,7 @@ export class Sends {
       ok: false as const,
       project: this.latest,
       text: this.desk.words(result),
+      reason: result.reason,
     });
     // The write before it may have changed what this one was pressed on.
     if (this.latest.revision !== read.revision && !still(this.latest))

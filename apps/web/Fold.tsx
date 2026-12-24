@@ -4,6 +4,9 @@ import { useKept } from "./DiscussionForm";
 /** What the folds around are of, so that each is as the owner left it when they step back to it. */
 export const FoldsOf = createContext("");
 
+/** Where an issue has what was asked about it, and the checks it waits for. */
+export const checksFold = "Questions and checks";
+
 /** A part of the issue panel that stays closed until it is wanted (B127). It loads on first opening. */
 export function Fold({
   name,
@@ -14,7 +17,7 @@ export function Fold({
 }: {
   name: string;
   /** What it says while closed, such as "2 of 3 done". */
-  note?: string | undefined;
+  note?: ReactNode;
   start?: boolean;
   at?: Ref<HTMLDetailsElement>;
   children: ReactNode;
@@ -25,6 +28,7 @@ export function Fold({
   return (
     <details
       className="fold"
+      data-fold={name}
       ref={at}
       open={open}
       onToggle={(e) => {

@@ -23,12 +23,16 @@ import {
 import {
   agentsPage,
   both,
+  choose,
   command,
   entry,
+  everyIssue,
   expectNeedYou,
+  findProjects,
   fold,
   goTo,
   issue,
+  issueRow,
   issuesView,
   menu,
   more,
@@ -36,7 +40,10 @@ import {
   moreFields,
   needYou,
   newTask,
+  openPart,
   openProject,
+  projectCard,
+  projectIssues,
   projectLink,
   projectLinks,
   projects,
@@ -51,27 +58,31 @@ import {
 test("demo works offline after loading", async ({ page, context }) => {
   await page.goto("/");
   await goTo(page, "Projects");
-  await expect(page.locator(".grid .card")).toHaveCount(6);
+  const cards = projects(page).locator(".project-card");
+  await expect(cards).toHaveCount(3);
+  await expect(projects(page)).toContainText("Not shown: 2 Planned and 1 Paused.");
+  await page.screenshot({ path: "test-results/portfolio.png", fullPage: true });
+  // Its cover is a file of its own, which is read the first time it shows.
+  await openProject(page, "Pocket Synth");
   await expect
     .poll(() =>
-      page
+      view(page)
         .locator(".art img")
-        .evaluateAll((images) => images.every((i) => (i as HTMLImageElement).naturalWidth > 0)),
+        .evaluate((image) => (image as HTMLImageElement).naturalWidth),
     )
-    .toBe(true);
-  await page.screenshot({ path: "test-results/portfolio.png", fullPage: true });
+    .toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("combobox", { name: "Status" }).selectOption("Active");
   await context.setOffline(true);
-  await page.getByRole("button", { name: "Table view" }).click();
-  await page.getByRole("button", { name: /Active 3/ }).click();
-  await expect(page.locator("main .row-open")).toHaveCount(3);
   await page.getByRole("searchbox").fill("filter");
-  await page.getByRole("button", { name: /Pocket Synth/ }).click();
+  await expect(cards).toHaveCount(1);
+  await page.getByRole("button", { name: "Details of Pocket Synth" }).click();
   await expect(view(page)).toContainText("oscillator");
   await page.keyboard.press("Escape");
   await expect(view(page)).toHaveCount(0);
   await page.getByRole("searchbox").fill("nonsense");
-  await page.getByText("Clear filters").click();
-  await expect(page.locator("main .row-open")).toHaveCount(6);
+  await page.getByText("Clear the search and filters").click();
+  await expect(cards).toHaveCount(3);
 });
 test("narrow screens fit the menu, the top bar, the Inbox and Projects (B58, W21)", async ({
   page,
@@ -91,7 +102,7 @@ test("narrow screens fit the menu, the top bar, the Inbox and Projects (B58, W21
     expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(40);
   }
   await goTo(page, "Projects");
-  await expect(page.locator(".card")).toHaveCount(6);
+  await expect(projects(page).locator(".project-card")).toHaveCount(3);
   expect(await width()).toBe(360);
 });
 test("invalid bridge output fails closed", async ({ page }) => {
@@ -102,7 +113,7 @@ test("invalid bridge output fails closed", async ({ page }) => {
   // Hub opens on the Inbox: it says the catalog did not open and lists nothing.
   await expect(page.getByRole("alert")).toContainText("Hub couldn't open your projects.");
   await expect(page.getByRole("region", { name: "Inbox" })).toHaveCount(0);
-  await expect(page.locator(".card")).toHaveCount(0);
+  await expect(page.locator(".project-card")).toHaveCount(0);
 });
 
 test("create with just a title, edit resume fields, inspect history and reload", async ({
@@ -115,8 +126,7 @@ test("create with just a title, edit resume fields, inspect history and reload",
   await expect(page.getByRole("button", { name: "Create project" })).toBeDisabled();
   await page.getByLabel("Title").fill("Studio clock");
   await page.getByRole("button", { name: "Create project" }).click();
-  await page.getByRole("button", { name: /Studio clock/ }).click();
-  await projectLink(page, "Details and locations");
+  await openProject(page, "Studio clock");
   await page.getByRole("button", { name: "Edit project" }).click();
   await page.getByLabel("Title").fill("Workshop clock");
   await page.getByLabel("Categories", { exact: true }).fill("Electronics, Art");
@@ -129,41 +139,48 @@ test("create with just a title, edit resume fields, inspect history and reload",
   await expect(view(page)).toHaveAccessibleName("Workshop clock");
   await page.reload();
   await goTo(page, "Projects");
-  await page.getByRole("button", { name: /Workshop clock/ }).click();
+  await openProject(page, "Workshop clock");
   await expect(view(page)).toContainText("Buy parts");
   await projectLink(page, "History");
   await expect(view(page)).toContainText("Studio clock");
 });
 
-test("keyboard search and facets preserve matching selection across views", async ({ page }) => {
+test("keyboard search and labels find a project, and its card has the focus again after it", async ({
+  page,
+}) => {
   await page.goto("/");
   await goTo(page, "Projects");
-  await expect(page.locator(".card")).toHaveCount(6);
+  const cards = projects(page).locator(".project-card");
+  await expect(cards).toHaveCount(3);
   await page.keyboard.press("/");
   const search = page.getByRole("searchbox");
   await expect(search).toBeFocused();
   await page.keyboard.type("pocket filter");
+  await page.getByRole("button", { name: "Sort and filter" }).press("Enter");
   await page.getByRole("combobox", { name: "Category" }).selectOption("Electronics");
   await page.getByRole("combobox", { name: "Tag" }).selectOption("Audio");
   await page.getByRole("combobox", { name: "Priority" }).selectOption("Normal");
-  await page.getByRole("button", { name: "Active 1" }).press("Enter");
-  await page.getByRole("button", { name: "Table view" }).press("Enter");
-  const card = page.locator("main .row-open");
-  await expect(card).toHaveCount(1);
-  await card.press("Enter");
+  await expect(page.getByRole("button", { name: "Sort and filter (3)" })).toBeVisible();
+  await expect(cards).toHaveCount(1);
+  const details = page.getByRole("button", { name: "Details of Pocket Synth" });
+  await details.press("Enter");
   await expect(view(page)).toHaveAccessibleName("Pocket Synth");
   await page.keyboard.press("Escape");
-  await expect(card).toBeFocused();
+  await expect(details).toBeFocused();
   await page.getByRole("combobox", { name: "Tag" }).selectOption("Studio");
-  await expect(page.getByText(/No matching projects/)).toBeVisible();
-  await page.getByText("Clear filters").press("Enter");
+  await expect(page.getByText("No project matches what you're looking for.")).toBeVisible();
+  await page.getByText("Clear the search and filters").press("Enter");
   await expect(search).toBeFocused();
-  await expect(page.locator("main .row-open")).toHaveCount(6);
+  await expect(cards).toHaveCount(3);
 });
 test("reject non-images and preview, persist, replace and remove a cover", async ({ page }) => {
   await page.goto("/");
+  // Pictures to upload: how the covers of two samples look.
+  await openProject(page, "Oak Workbench");
+  const replacement = await view(page).locator(".art").screenshot();
+  await openProject(page, "Pocket Synth");
+  const image = await view(page).locator(".art").screenshot();
   await goTo(page, "Projects");
-  const image = await page.locator(".art").first().screenshot();
   await page.getByText("New project").click();
   await page.getByLabel("Title").fill("My radio");
   const file = page.locator('input[type="file"]');
@@ -176,36 +193,31 @@ test("reject non-images and preview, persist, replace and remove a cover", async
   await file.setInputFiles({ name: "cover.png", mimeType: "image/png", buffer: image });
   await expect(page.getByText("Remove cover")).toBeVisible();
   await page.getByText("Create project").click();
-  const card = page.getByRole("button", { name: /My radio/ });
-  await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 960);
+  const cover = view(page).locator(".project-about img");
+  await openProject(page, "My radio");
+  await expect(cover).toHaveJSProperty("naturalWidth", 960);
   await page.reload();
-  await goTo(page, "Projects");
-  await expect(card.locator("img")).toHaveJSProperty("naturalHeight", 480);
-  const original = await card.locator("img").getAttribute("src");
-  const replacement = await page.locator(".art").last().screenshot();
-  await card.click();
-  await projectLink(page, "Details and locations");
-  await expect(view(page).locator("img")).toHaveAttribute("src", original ?? "");
-  await page.getByText("Edit project").click();
+  await openProject(page, "My radio");
+  await expect(cover).toHaveJSProperty("naturalHeight", 480);
+  const original = await cover.getAttribute("src");
+  await page.getByRole("button", { name: "Edit project", exact: true }).click();
   await file.setInputFiles({ name: "new.png", mimeType: "image/png", buffer: replacement });
   await page.getByText("Save changes").click();
-  await expect(view(page).locator("img")).not.toHaveAttribute("src", original ?? "");
-  await page.getByText("Edit project").click();
+  await expect(cover).not.toHaveAttribute("src", original ?? "");
+  await page.getByRole("button", { name: "Edit project", exact: true }).click();
   await page.getByText("Remove cover").click();
   await page.getByText("Save changes").click();
-  await page.getByRole("button", { name: "Back" }).click();
-  await page.getByRole("button", { name: "Back" }).click();
-  await expect(card.locator(".monogram")).toHaveText("MR");
+  await expect(cover).toHaveCount(0);
   await page.reload();
-  await goTo(page, "Projects");
-  await expect(card.locator(".monogram")).toHaveText("MR");
+  await openProject(page, "My radio");
+  await expect(cover).toHaveCount(0);
 });
 
-test("large result sets search beyond the first page and fall back on missing artwork", async ({
+test("many projects are searched beyond the first cards, and a missing cover shows letters", async ({
   page,
 }) => {
   await page.addInitScript(() => {
-    const projects = Array.from({ length: 30 }, (_, i) => ({
+    const projects = Array.from({ length: 60 }, (_, i) => ({
       id: String(i),
       title: `Radio ${i}`,
       revision: 1,
@@ -216,14 +228,15 @@ test("large result sets search beyond the first page and fall back on missing ar
   });
   await page.goto("/");
   await goTo(page, "Projects");
-  await expect(page.locator(".card")).toHaveCount(24);
-  await page.getByRole("button", { name: /Show more/ }).click();
-  await expect(page.locator(".card")).toHaveCount(30);
-  await page.getByRole("searchbox").fill("radio 29");
-  await expect(page.locator(".card")).toHaveCount(1);
-  await expect(page.locator(".card .monogram")).toHaveText("R2");
-  await page.locator(".card").click();
-  await expect(view(page)).toHaveAccessibleName("Radio 29");
+  const cards = projects(page).locator(".project-card");
+  await expect(cards).toHaveCount(48);
+  await page.getByRole("button", { name: "Show 12 more" }).click();
+  await expect(cards).toHaveCount(60);
+  await page.getByRole("searchbox").fill("radio 59");
+  await expect(cards).toHaveCount(1);
+  await page.getByRole("button", { name: "Details of Radio 59" }).click();
+  await expect(view(page)).toHaveAccessibleName("Radio 59");
+  await expect(view(page).locator(".monogram")).toHaveText("R5");
 });
 
 test("demo manages two folders and Git roots, offline relinking, cancellation and removal", async ({
@@ -232,7 +245,7 @@ test("demo manages two folders and Git roots, offline relinking, cancellation an
   await page.goto("/");
   await openProject(page, "Pocket Synth");
   const dialog = view(page);
-  await projectLink(page, "Details and locations");
+  await openPart(page, "Folders and repositories");
   for (const [button, option] of [
     ["Add folder", "Design"],
     ["Add folder", "Photos"],
@@ -246,7 +259,7 @@ test("demo manages two folders and Git roots, offline relinking, cancellation an
   await expect(dialog.locator(".location-row")).toHaveCount(4);
   await page.reload();
   await openProject(page, "Pocket Synth");
-  await projectLink(page, "Details and locations");
+  await openPart(page, "Folders and repositories");
   await dialog.getByLabel("Demo drive E: connected").uncheck();
   const row = dialog.locator(".location-row").filter({ hasText: "Firmware" });
   await expect(row).toContainText("drive isn't connected");
@@ -263,12 +276,10 @@ test("demo manages two folders and Git roots, offline relinking, cancellation an
   await row.getByText("Remove link").click();
   await dialog.locator(".sample-picker").getByText("Remove link", { exact: true }).click();
   await expect(dialog.locator(".location-row")).toHaveCount(3);
-  // Details is one step past the overview, so Escape twice returns to Projects.
-  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(projects(page)).toBeVisible();
   await page.getByRole("searchbox").fill("Controller");
-  await expect(page.locator(".card")).toHaveCount(1);
+  await expect(projects(page).locator(".project-card")).toHaveCount(1);
 });
 
 test("a hold removes Claim and refuses Done until the owner lifts it (B70)", async ({ page }) => {
@@ -277,8 +288,7 @@ test("a hold removes Claim and refuses Done until the owner lifts it (B70)", asy
   const d = both(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
   const claim = d.getByRole("button", { name: "Start working on this", exact: true });
-  await projectLink(page, "All work");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Wire the jack");
   await press("Save");
   await unfold(page);
@@ -309,7 +319,7 @@ test("an issue keeps the files it changes until they are free again (B72)", asyn
   const claim = d.getByRole("button", { name: "Start working on this", exact: true });
   const inspector = issue(page);
   const add = async (title: string, writes?: string) => {
-    await press("New item");
+    await newTask(page);
     await d.getByLabel("Title", { exact: true }).fill(title);
     if (writes) {
       await moreFields(page);
@@ -318,7 +328,7 @@ test("an issue keeps the files it changes until they are free again (B72)", asyn
     await press("Save");
     await unfold(page);
   };
-  await projectLink(page, "All work");
+  await projectIssues(page);
   await add("Rework the filter", "./firmware/filter/");
   await expect(inspector).toContainText("firmware/filter");
   await press("Start working on this");
@@ -346,13 +356,14 @@ test("an issue keeps the files it changes until they are free again (B72)", asyn
   await press("Let others change them");
   await expect(inspector).toContainText("firmware/filter");
   await expect(inspector).not.toContainText(kept);
-  await d.locator(".ticket").filter({ hasText: "Tune the cutoff" }).click();
+  await issueRow(page, "Tune the cutoff").click();
   await unfold(page);
   await press("Start working on this");
   await expect(status(page)).toHaveValue("Doing");
 
   // With the project rule on, work says what it writes before it starts.
-  await d.getByLabel("Require Writes").check();
+  await issuesView(page, "Backlog");
+  await d.getByLabel("Ask which files an issue changes").check();
   await add("Check the manual");
   await press("Start working on this");
   await expect(
@@ -375,8 +386,7 @@ test("a review is returned for corrections or accepted in one step (B73)", async
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
   const inspector = issue(page);
   const stage = status(page);
-  await projectLink(page, "All work");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Wire the jack");
   await moreFields(page);
   await d.getByLabel("Files it changes", { exact: true }).fill("board/jack");
@@ -417,12 +427,11 @@ test("a retest is tied to the candidate its prerequisite's review delivered (B74
   const d = both(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
   const inspector = issue(page);
-  const ticket = (title: string) => d.locator(".ticket").filter({ hasText: title });
-  await projectLink(page, "All work");
-  await press("New item");
+  const ticket = (title: string) => issueRow(page, title);
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Shared core");
   await press("Save");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Retest the pads");
   await moreFields(page);
   await d.getByRole("checkbox", { name: "Shared core" }).check();
@@ -440,7 +449,7 @@ test("a retest is tied to the candidate its prerequisite's review delivered (B74
   });
   await page.reload();
   await openProject(page, "Pocket Synth");
-  await projectLink(page, "All work");
+  await projectIssues(page);
 
   // The provider's review says what it delivers.
   await ticket("Shared core").click();
@@ -481,12 +490,11 @@ test("work views share selection and claims, notes and sources survive reload", 
   await openProject(page, "Pocket Synth");
   const d = both(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
-  await projectLink(page, "All work");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Prototype");
   await d.getByRole("combobox", { name: "Type", exact: true }).selectOption("Epic");
   await press("Save");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Assemble kit");
   await d.getByRole("combobox", { name: "Epic", exact: true }).selectOption({ label: "Prototype" });
   await moreFields(page);
@@ -502,9 +510,16 @@ test("work views share selection and claims, notes and sources survive reload", 
   await d.getByLabel("When").selectOption("Later");
   await press("Start working on this");
   await expect(status(page)).toHaveValue("Doing");
-  await press("Table");
-  await expect(d.getByRole("row").filter({ hasText: "Assemble kit" })).toContainText("Later");
-  await press("Hierarchy");
+  // The list, the board and the backlog mark the issue that is open in the panel.
+  await projectIssues(page);
+  await issueRow(page, "Assemble kit").click();
+  const marked = view(page).locator("[data-row][data-current]");
+  await expect(marked).toHaveText(/Assemble kit.*Doing.*Builder/s);
+  await issuesView(page, "Board");
+  await expect(
+    view(page).getByRole("region", { name: "Doing" }).locator("[data-current]"),
+  ).toHaveCount(1);
+  await expect(marked).toContainText("Assemble kit");
   await expect(
     issue(page).getByRole("combobox", { name: "Epic" }).locator("option:checked"),
   ).toHaveText("Prototype");
@@ -512,6 +527,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   await press("Report progress");
   await expect(issue(page)).toContainText("Tested on fixture");
   await press("Take it from Builder");
+  await openProject(page, "Pocket Synth");
   await projectLink(page, "Docs");
   await press("New document");
   await d.getByLabel("Title").fill("Test plan");
@@ -522,11 +538,12 @@ test("work views share selection and claims, notes and sources survive reload", 
   await press("Save");
   await page.reload();
   await openProject(page, "Pocket Synth");
-  await projectLink(page, "All work");
-  await d.getByText("Assemble kit", { exact: true }).first().click();
+  await projectIssues(page);
+  await issueRow(page, "Assemble kit").click();
   await fold(page, "Details");
   await expect(issue(page)).toContainText("Worked on byBuilder");
   await expect(d.getByLabel("When")).toHaveValue("Later");
+  await openProject(page, "Pocket Synth");
   await projectLink(page, "Docs");
   await d.getByLabel("Search docs").fill("depth");
   await d.getByText("Test plan", { exact: true }).first().click();
@@ -540,19 +557,18 @@ test("dependency controls, inert attachments and a narrow revisit queue", async 
   await openProject(page, "Pocket Synth");
   const d = both(page);
   const press = async (name: string) => d.getByRole("button", { name, exact: true }).click();
-  await projectLink(page, "All work");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("First release");
   await d.getByRole("combobox", { name: "Type", exact: true }).selectOption("Milestone");
   await press("Save");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Measure");
   await moreFields(page);
   await d
     .getByRole("combobox", { name: "Milestone", exact: true })
     .selectOption({ label: "First release" });
   await press("Save");
-  await press("New item");
+  await newTask(page);
   await d.getByLabel("Title", { exact: true }).fill("Verify");
   await d.getByRole("combobox", { name: "Type", exact: true }).selectOption("Subtask");
   await d
@@ -578,7 +594,8 @@ test("dependency controls, inert attachments and a narrow revisit queue", async 
   await press("Save");
   await status(page).selectOption("Done");
   await expect(status(page)).toHaveValue("Done");
-  await d.locator(".ticket").filter({ hasText: "Verify" }).click();
+  await projectIssues(page);
+  await issueRow(page, "Verify").click();
   await unfold(page);
   await press("Start working on this");
   await d.getByLabel("Note").fill("Needs a second pass");
@@ -595,17 +612,21 @@ test("dependency controls, inert attachments and a narrow revisit queue", async 
   await expect(d.getByText("<img src=x>")).toBeVisible();
   await page.screenshot({ path: "test-results/work.png" });
   await press("Give to somebody else");
-  await d.getByLabel("Name").fill("Mika");
+  await d.getByLabel("Name", { exact: true }).fill("Mika");
   await d.getByLabel("What they need to know").fill("Ready");
   await press("Give it to them");
   await expect(d.getByRole("button", { name: "Start working on this", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 360, height: 720 });
   for (const part of [view(page), issue(page)])
     await expect.poll(() => part.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
-  // The panel first. All work is one step past the overview, and Projects is the page before it.
+  // The panel first. Issues is one step past the project, which comes back with its panel as it was
+  // left, and Projects is the page before it.
   await page.keyboard.press("Escape");
   await expect(issue(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(view(page)).toHaveAccessibleName("Pocket Synth");
+  await page.keyboard.press("Escape");
+  await expect(issue(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(projects(page)).toBeVisible();
   await more(page, "Projects to come back to");
@@ -633,8 +654,8 @@ test("offline context is opt-in and rejecting a cited draft preserves the brief"
   await dialog.getByLabel("Title").fill("Private decision");
   await dialog.getByLabel("Text").fill("Do not share this");
   await click("Save");
-  await projectLink(page, "Details and locations");
-  await dialog.getByText("Draft where the project stands or what's next").click();
+  await projectLink(page, "Details");
+  await openPart(page, "Draft where the project stands or what's next");
   const help = dialog.getByRole("button", { name: "How drafting works" });
   await help.focus();
   await expect(dialog.getByRole("tooltip")).toContainText("Hub only uses the notes you tick");
@@ -725,25 +746,31 @@ test("independent conversation, editable promotion and linked project survive re
   await page.getByLabel("Project title").fill("Window garden");
   await click("Create project");
   const project = view(page);
-  await expect(project).toHaveAccessibleName("Window garden");
-  await projectLink(page, "All work");
-  await expect(project.locator(".ticket")).toHaveCount(4);
+  // It opens as the big picture of the new project, which is chosen alone.
+  await expect(project.getByRole("heading", { level: 1 })).toHaveText("Issues");
+  await expect(topBar(page).locator(".choice")).toContainText("Window garden");
+  await openProject(page, "Window garden");
+  await projectIssues(page, true);
+  await expect(issueRow(page, /./)).toHaveCount(4);
+  await openProject(page, "Window garden");
   await projectLink(page, "Docs");
   await expect(project).toContainText("Check moisture");
-  await projectLink(page, "Details and locations");
-  await click("Source idea");
+  await projectLink(page, "Details");
+  await click("The idea it came from");
   await expect(panel).toContainText("Field notes");
   await expect(panel.getByRole("button", { name: /^Make it a project/ })).toHaveCount(0);
   await click("Open project");
   await expect(panel).toHaveCount(0);
-  await projectLink(page, "Details and locations");
-  await click("Project workflow");
+  await expect(project.getByRole("heading", { level: 1 })).toHaveText("Issues");
+  await openProject(page, "Window garden");
+  await click("Its workflow");
   await expect(page.getByRole("dialog", { name: "Workflows" })).toContainText(
     "Approved acceptance criteria",
   );
   await page.reload();
   await goTo(page, "Projects");
-  await expect(page.locator("main").getByText("Window garden")).toHaveCount(1);
+  await page.getByRole("combobox", { name: "Status" }).selectOption("All");
+  await expect(projects(page).getByRole("heading", { name: "Window garden" })).toHaveCount(1);
   await picture();
   // It isn't an idea any more, so it is with what became of the others (B65).
   await view(page).getByText("Earlier ideas without a project (1)").click();
@@ -798,15 +825,17 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
   await context.setOffline(true);
   const click = async (name: string) => page.getByRole("button", { name, exact: true }).click();
   const d = page.getByRole("dialog");
-  const replacement = await page.locator(".art").last().screenshot();
-  await click("Discover");
+  await openProject(page, "Pocket Synth");
+  const replacement = await view(page).locator(".art").screenshot();
+  await goTo(page, "Projects");
+  await findProjects(page);
   await click("Look through sample folders");
   await d.getByRole("button", { name: "Desk Lamp", exact: true }).click();
   await click("Show the rendering render.png");
   await expect(d.locator("img")).toHaveJSProperty("naturalWidth", 960);
   await click("Close");
   expect(await page.evaluate(() => localStorage.getItem("hub.demo.v2"))).toBeNull();
-  await click("Discover");
+  await findProjects(page);
   await click("Look through sample folders");
   await d.getByRole("button", { name: "Orbit Planner", exact: true }).click();
   await click("Suggest a category");
@@ -821,13 +850,12 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
   await click("Add this project");
   await expect(d).toContainText("Orbit Planner is in Hub now.");
   await click("Close");
-  const card = page.getByRole("button", { name: /Orbit Planner/ });
-  await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 960);
-  const original = await card.locator("img").getAttribute("src");
-  await card.click();
   const project = view(page);
-  await projectLink(page, "Details and locations");
-  await project.getByText("Git and GitHub").click();
+  const cover = project.locator(".project-about img");
+  await openProject(page, "Orbit Planner");
+  await expect(cover).toHaveJSProperty("naturalWidth", 960);
+  const original = await cover.getAttribute("src");
+  await openPart(page, "Git and GitHub");
   await click("Check for changes");
   await expect(project).toContainText("main, with changes that aren't committed");
   await project.getByLabel("Public GitHub repository").fill("demo/sample");
@@ -838,10 +866,9 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
     .locator('input[type="file"]')
     .setInputFiles({ name: "manual.png", mimeType: "image/png", buffer: replacement });
   await click("Save changes");
-  await click("Back");
-  await click("Back");
-  await expect(card.locator("img")).not.toHaveAttribute("src", original ?? "");
-  await click("Discover");
+  await expect(cover).not.toHaveAttribute("src", original ?? "");
+  await goTo(page, "Projects");
+  await findProjects(page);
   await click("Look through sample folders");
   await expect(d.getByText("Desk Lamp")).toBeVisible();
   await expect(d.getByRole("checkbox", { name: "Select Orbit Planner" })).toHaveCount(0);
@@ -849,12 +876,12 @@ test("offline discovery reviews one match, preserves a manual cover and dates Gi
   await context.setOffline(false);
   await page.reload();
   await goTo(page, "Projects");
-  await expect(card.locator("img")).toHaveJSProperty("naturalWidth", 960);
-  await expect(card.locator("img")).not.toHaveAttribute("src", original ?? "");
+  await page.getByRole("combobox", { name: "Status" }).selectOption("All");
   await expect(page.getByText("Desk Lamp", { exact: true })).toHaveCount(0);
-  await card.click();
-  await projectLink(page, "Details and locations");
-  await project.getByText("Git and GitHub").click();
+  await openProject(page, "Orbit Planner");
+  await expect(cover).toHaveJSProperty("naturalWidth", 960);
+  await expect(cover).not.toHaveAttribute("src", original ?? "");
+  await openPart(page, "Git and GitHub");
   await expect(project.getByText(/Hub read this from GitHub/)).toBeVisible();
   await click("Remove this link");
   await expect(project.getByText(/Hub read this from GitHub/)).toHaveCount(0);
@@ -894,22 +921,27 @@ test("what Tools & runs and named launches left stays, and nothing leads to them
     "Removed the file check “Guide”",
   ])
     await expect(said.getByText(words, { exact: true })).toHaveCount(1);
-  await projectLink(page, "Plan");
-  await expect(
-    projectLinks(page).locator("details.project-more").getByRole("link"),
-  ).toHaveAccessibleName("Plan");
-  await projectLink(page, "Details and locations");
-  await expect(view(page).getByRole("heading", { name: "Folders and repositories" })).toBeVisible();
+  await expect(projectLinks(page).getByRole("link")).toHaveText([
+    "Details",
+    "Docs (0)",
+    "History",
+    "Big picture",
+    "Issues (0 open)",
+    "Messages",
+  ]);
+  await projectLink(page, "Details");
+  await openPart(page, "Folders and repositories");
+  await expect(view(page).getByRole("button", { name: "Add folder" })).toBeVisible();
   await expect(view(page)).not.toContainText(/launches|file check/i);
   await page.keyboard.press("Control+k");
   const palette = page.getByRole("dialog", { name: "Search", exact: true });
   await palette.getByRole("combobox").fill("Tools");
   await expect(palette.getByRole("option", { name: /Tools|launch/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await projectLink(page, "Overview");
-  await view(page).getByLabel("Add to project").fill("Sand the boards");
-  await view(page).getByLabel("Add to project").press("Enter");
-  await expect(view(page).getByText("Sand the boards").first()).toBeVisible();
+  await newTask(page);
+  await issue(page).getByLabel("Title", { exact: true }).fill("Sand the boards");
+  await issue(page).getByRole("button", { name: "Save", exact: true }).click();
+  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Sand the boards");
   const after = await page.evaluate(() => JSON.parse(localStorage.getItem("hub.demo.v2") ?? "{}"));
   expect(after.operations).toEqual(operations);
   expect(after.projects[0].revision).toBe(history.length + 1);
@@ -933,7 +965,7 @@ test("review offline categories and import a selection once", async ({ page }) =
   await click("Close");
   await page.reload();
   await goTo(page, "Projects");
-  await expect(page.locator("main").getByText("Orbit Planner")).toBeVisible();
+  await expect(await projectCard(page, "Orbit Planner")).toBeVisible();
 });
 
 test("configure a workflow, triage shared issues and retain owner edits offline", async ({
@@ -991,33 +1023,41 @@ test("configure a workflow, triage shared issues and retain owner edits offline"
     await expect(form.getByRole("heading", { level: 2 })).toHaveText(title);
   }
   await page.screenshot({ path: "test-results/issues.png" });
-  await click("Blocked");
-  await expect(issues.locator("tbody tr")).toHaveCount(1);
-  await click("Blocked");
-  await click("Awaiting review");
-  // Two of these, and the demo's sample check on Macro Pad.
-  await expect(issues.locator("tbody tr")).toHaveCount(3);
-  await click("Overdue");
-  await expect(issues.locator("tbody tr")).toHaveCount(1);
-  await click("Align knobs");
+  // A status and a type the owner made are among the filters.
+  const only = (filter: string, label: string) =>
+    issues.getByRole("combobox", { name: filter, exact: true }).selectOption({ label });
+  await only("Status", "Waiting for another issue");
+  await expect(issueRow(page, /./)).toHaveText([/Order capacitors/]);
+  await only("Status", "Inspection");
+  await expect(issueRow(page, /./)).toHaveCount(2);
+  await only("Type", "Repair");
+  await expect(issueRow(page, /./)).toHaveCount(2);
+  await only("Status", "Past the due date");
+  await expect(issueRow(page, /./)).toHaveCount(1);
+  await issueRow(page, "Align knobs").click();
   await click("Edit");
   await moreFields(page);
   await issue(page).getByLabel("Given to (name)").fill("Sam");
   await click("Save");
   await status(page).selectOption("Done");
   await expect(status(page)).toHaveValue("Done");
+  // A project's name leads to its big picture.
   await click("Open Pocket Synth");
-  await projectLink(page, "All work");
-  await issues.getByRole("button", { name: /Align knobs/ }).click();
+  await expect(issues).toHaveAccessibleName("Issues");
+  await expect(topBar(page).locator(".choice")).toContainText("Pocket Synth");
+  await openProject(page, "Pocket Synth");
+  await projectIssues(page, true);
+  await issueRow(page, "Align knobs").click();
   await unfold(page);
   await expect(issue(page)).toContainText("Sam");
   await expect(issue(page)).toContainText("Inspection");
   await context.setOffline(false);
   await page.reload();
   await goTo(page, "Issues");
-  await issues.getByRole("combobox", { name: "Assignee", exact: true }).selectOption("Sam · Human");
-  await expect(issues.locator("tbody tr")).toHaveCount(1);
-  await expect(issues.locator("tbody")).toContainText("Done");
+  await everyIssue(page);
+  await only("Who", "Sam");
+  await expect(issueRow(page, /./)).toHaveCount(1);
+  await expect(issueRow(page, "Align knobs")).toContainText("Done");
 });
 
 test("folder selection preserves broader assignments through overrides and atomic review", async ({
@@ -1064,13 +1104,20 @@ test("folder selection preserves broader assignments through overrides and atomi
   await click("Close");
   await page.reload();
   await goTo(page, "Projects");
-  await click("Completed 2");
+  const cards = projects(page).locator(".project-card");
+  await page.getByRole("combobox", { name: "Status" }).selectOption("Completed");
+  await expect(cards).toHaveCount(2);
+  await click("Sort and filter");
   await page.getByRole("combobox", { name: "Tag", exact: true }).selectOption("Archive");
   await page.getByRole("combobox", { name: "Priority", exact: true }).selectOption("High");
-  await expect(page.locator(".card")).toHaveCount(1);
-  await expect(page.locator(".card")).toContainText("Electronics");
-  await expect(page.locator(".card")).toContainText("Desk Lamp");
-  await click("Discover");
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText("Desk Lamp");
+  await click("Details of Desk Lamp");
+  await expect(view(page).getByRole("region", { name: "About this project" })).toContainText(
+    "Electronics",
+  );
+  await click("Back");
+  await findProjects(page);
   await click("Look through sample folders");
   await expect(d).toContainText("No remaining matches");
 });
@@ -1182,7 +1229,7 @@ test("single cover review keeps tree edits and renamed classification colors", a
   await expect(d.getByRole("button", { name: "Remove Audio" })).toBeDisabled();
   await click("Save settings");
   await goTo(page, "Projects");
-  await click("Discover");
+  await findProjects(page);
   await click("Look through sample folders");
   await d.getByRole("checkbox", { name: "Select folder Completed" }).check();
   await d.locator(".plan-step").getByLabel("Status").selectOption("Completed");
@@ -1195,17 +1242,16 @@ test("single cover review keeps tree edits and renamed classification colors", a
   await click("Add this project");
   await expect(d).toContainText("Orbit Planner is in Hub now.");
   await click("Close");
-  await click("Completed 1");
+  await page.getByRole("combobox", { name: "Status" }).selectOption({ label: "Completed" });
+  await click("Sort and filter");
   await page
     .getByRole("combobox", { name: "Category", exact: true })
     .selectOption({ label: "Programs" });
-  await page.getByRole("button", { name: /Orbit Planner/ }).click();
-  await projectLink(page, "Details and locations");
-  await expect(view(page)).toContainText("#Imported");
-  await expect(view(page).locator(".classification .dot").first()).toHaveCSS(
-    "background-color",
-    "rgb(137, 52, 171)",
-  );
+  await click("Details of Orbit Planner");
+  const about = view(page).getByRole("region", { name: "About this project" });
+  await expect(about).toContainText("Imported");
+  const programs = about.locator("li", { hasText: "Programs" });
+  await expect(programs.locator(".dot")).toHaveCSS("background-color", "rgb(137, 52, 171)");
 });
 
 test("replace defaults, toggle completion and choose multiple colored labels by keyboard", async ({
@@ -1238,8 +1284,8 @@ test("replace defaults, toggle completion and choose multiple colored labels by 
   await click("Remove Software");
   await d.getByLabel("Title").fill("A new thing");
   await click("Create project");
-  await goTo(page, "Projects");
-  await expect(page.locator(".card").filter({ hasText: "A new thing" })).toContainText(
+  await openProject(page, "A new thing");
+  await expect(view(page).getByRole("region", { name: "About this project" })).toContainText(
     "Mechanical",
   );
 });
@@ -1250,7 +1296,7 @@ test("folder corrections never add unchecked projects to the import", async ({ p
   await goTo(page, "Projects");
   const d = page.getByRole("dialog");
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  await click("Discover");
+  await findProjects(page);
   await click("Look through sample folders");
   await expect(d.getByText("Review folder roles")).toHaveCount(0);
   await expect(d.getByRole("button", { name: /^Only / })).toHaveCount(0);
@@ -1281,7 +1327,7 @@ test("folder corrections never add unchecked projects to the import", async ({ p
   await click("Leave these out");
   await expect(d).toContainText("1 detected");
   await click("Close");
-  await click("Discover");
+  await findProjects(page);
   await click("Look through sample folders");
   await expect(d).toContainText("2 detected");
   await d.getByLabel("How much to unfold").selectOption("0");
@@ -1312,8 +1358,9 @@ test("folder corrections never add unchecked projects to the import", async ({ p
   await expect(d).toContainText("Imported 1 project.");
   await expect(d.getByLabel("Select Orbit Planner")).not.toBeChecked();
   await click("Close");
-  await click("Completed 1");
-  await expect(page.locator(".card")).toContainText("Workbench");
+  await page.getByRole("combobox", { name: "Status" }).selectOption("Completed");
+  await expect(projects(page).locator(".project-card")).toHaveCount(1);
+  await expect(projects(page).locator(".project-card")).toContainText("Workbench");
 });
 
 test("folder corrections retain checked rows and keep new matches out of partial groups", async ({
@@ -1324,7 +1371,7 @@ test("folder corrections retain checked rows and keep new matches out of partial
   const d = page.getByRole("dialog");
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
   const check = (name: string) => d.getByLabel(`Select ${name}`, { exact: true });
-  await click("Discover");
+  await findProjects(page);
   await click("Look through sample folders");
   await check("folder Completed").check();
   await check("folder Workbench").check();
@@ -1402,7 +1449,7 @@ test("review exactly the checked projects across filtered pages", async ({ page 
   await goTo(page, "Projects");
   const d = page.getByRole("dialog");
   const click = (name: string) => d.getByRole("button", { name, exact: true }).click();
-  await page.getByRole("button", { name: "Discover", exact: true }).click();
+  await findProjects(page);
   await click("Choose a folder");
   await d.getByLabel("Select folder Models", { exact: true }).check();
   await expect(d.getByText("Apply to 400 selected")).toBeVisible();
@@ -1530,9 +1577,7 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await expect(page.getByText("F:\\Completed", { exact: true })).toBeVisible();
   await page.getByRole("dialog").screenshot({ path: "test-results/places.png" });
   await click("Close settings");
-  await goTo(page, "Projects");
-  await page.locator(".card").click();
-  await projectLink(page, "Details and locations");
+  await openProject(page, "Desk Lamp");
   await click("Edit project");
   await page.locator('select[name="status"]').selectOption("Completed");
   await click("Save changes");
@@ -1542,10 +1587,9 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await click("Keep here");
   await expect(view(page)).toHaveAccessibleName("Desk Lamp");
   await click("Back");
-  await click("Back");
-  await expect(page.locator(".card")).toContainText("Completed");
-  await page.locator(".card").click();
-  await projectLink(page, "Details and locations");
+  await expect(await projectCard(page, "Desk Lamp")).toContainText("Completed");
+  await openProject(page, "Desk Lamp");
+  await openPart(page, "Folders and repositories");
   await expect(page.locator(".location-row")).toContainText("D:\\Work\\Desk Lamp");
   await click("Move");
   await d.getByLabel("Destination").selectOption({ index: 1 });
@@ -1566,8 +1610,7 @@ test("briefs, next actions and descriptions render Markdown as inert elements (B
   await page.getByRole("button", { name: "New project" }).click();
   await page.getByLabel("Title").fill("Markdown clock");
   await page.getByRole("button", { name: "Create project" }).click();
-  await page.getByRole("button", { name: /Markdown clock/ }).click();
-  await projectLink(page, "Details and locations");
+  await openProject(page, "Markdown clock");
   await page.getByRole("button", { name: "Edit project" }).click();
   const dialog = page.getByRole("dialog");
   await dialog
@@ -1589,8 +1632,7 @@ test("briefs, next actions and descriptions render Markdown as inert elements (B
   await dialog.getByLabel("Next action").fill("Order the **escapement**");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(dialog).toHaveCount(0);
-  await projectLink(page, "Overview");
-  const brief = view(page).locator(".project-summary .md.brief");
+  const brief = view(page).locator(".project-about .md.brief");
   await expect(brief.getByRole("heading", { name: "Markdown clock" })).toBeVisible();
   await expect(brief.locator("b", { hasText: "brass" })).toBeVisible();
   await expect(brief.locator("code")).toHaveText("pnpm check");
@@ -1602,24 +1644,19 @@ test("briefs, next actions and descriptions render Markdown as inert elements (B
   await expect(brief).toContainText("[image: pixel]");
   await brief.getByText("the notes").click();
   expect(await page.evaluate(() => (window as { hacked?: number }).hacked)).toBeUndefined();
-  await expect(view(page).locator(".project-summary b", { hasText: "escapement" })).toBeVisible();
+  await expect(view(page).locator(".project-about b", { hasText: "escapement" })).toBeVisible();
 });
 
-test("the project page maps areas and next up, leads to its ideas, and closes back to Projects (B58)", async ({
+test("Details leads to the issues of a project and to its big picture, and closes back to its card (B58, B134)", async ({
   page,
 }) => {
   await page.goto("/");
-  await goTo(page, "Projects");
-  const card = projects(page).getByRole("button", { name: "Pocket Synth", exact: true });
-  await card.click();
+  await openProject(page, "Pocket Synth");
   const d = view(page);
-  const press = async (name: string) =>
-    both(page).getByRole("button", { name, exact: true }).click();
-  await expect(d.getByRole("heading", { level: 2, name: "Areas" })).toBeVisible();
-  await expect(d.locator(".map-empty")).toContainText("No work yet");
-  await projectLink(page, "All work");
+  const link = (name: string) => projectLinks(page).getByRole("link", { name, exact: true });
+  await expect(link("Issues (0 open)")).toBeVisible();
   const add = async (title: string, parent?: string) => {
-    await press("New item");
+    await newTask(page);
     await issue(page).getByLabel("Title", { exact: true }).fill(title);
     if (parent)
       await issue(page)
@@ -1627,116 +1664,78 @@ test("the project page maps areas and next up, leads to its ideas, and closes ba
         .selectOption({ label: parent });
     else
       await issue(page).getByRole("combobox", { name: "Type", exact: true }).selectOption("Epic");
-    await press("Save");
+    await issue(page).getByRole("button", { name: "Save", exact: true }).click();
   };
   await add("Filter");
   await add("Cutoff knob", "Filter");
   await fold(page, "Who's working on this");
-  await press("Start working on this");
+  await issue(page).getByRole("button", { name: "Start working on this", exact: true }).click();
   await add("Resonance", "Filter");
-  await projectLink(page, "Overview");
-  await d.getByLabel("Add to project").fill("Case sketch");
-  await d.getByLabel("Add to project").press("Enter");
-  const filter = d.locator(".map-row").filter({ hasText: "Filter" });
-  await expect(filter.locator(".chip")).toHaveText([
-    /PS-2.*Cutoff knob.*Being worked on/,
-    /PS-3.*Resonance.*To do/,
-  ]);
-  await expect(filter).toContainText("0 done");
-  await expect(d.locator(".map-row")).toHaveCount(1);
-  await expect(d.locator(".project-map .section-head")).toContainText("0 of 2 done");
-  // Owner-held work is in work too; an idea is not a chip.
-  await expect(d.getByRole("region", { name: "In work" })).toContainText("Cutoff knob");
-  await expect(d.locator(".next-up")).toContainText("Resonance");
-  await expect(d.locator(".next-up")).not.toContainText("Case sketch");
-  await expect(d.getByRole("link", { name: "All work (2 open)" })).toBeVisible();
+  // Its issues say who has what, and the backlog what comes next.
+  await link("Issues (2 open)").click();
+  await expect(topBar(page).locator(".choice")).toContainText("Pocket Synth");
+  await expect(issueRow(page, "Cutoff knob")).toContainText(/Doing.*You/s);
+  await issuesView(page, "Backlog");
+  await expect(issueRow(page, /./)).toHaveText([/Resonance/]);
+  await d.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(d).toHaveAccessibleName("Pocket Synth");
+  // The issue that was open beside Details is there again.
+  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Resonance");
+  await issue(page).getByRole("button", { name: "Close" }).click();
   await page.setViewportSize({ width: 360, height: 740 });
   const overflow = await d.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-  // Its ideas are in the big picture (B132), and Back leads here again.
-  await press("See its ideas in the big picture");
-  await expect(d.locator(".idea-card")).toContainText("Case sketch");
+  await projectLink(page, "Big picture");
+  const epic = d.locator(".epic-card", { hasText: "Filter" });
+  await expect(epic).toContainText("0 of 2 done");
   await page.keyboard.press("Escape");
-  // Escape in a field with the cursor in it leaves the page open.
-  await d.getByLabel("Add to project").blur();
+  await expect(d).toHaveAccessibleName("Pocket Synth");
   await page.keyboard.press("Escape");
   await expect(projects(page)).toBeVisible();
-  await expect(card).toBeFocused();
-  await card.click();
-  await expect(d.locator(".map-row")).toHaveCount(1);
+  await expect(
+    projects(page).getByRole("button", { name: "Details of Pocket Synth" }),
+  ).toBeFocused();
 });
 
-test("areas open beside the map, quick add survives a conflict and Plan opens items", async ({
+test("what is added to a project is in its list and its backlog, and opens beside them (B58, B133)", async ({
   page,
-  context,
 }) => {
   await page.goto("/");
   await openProject(page, "Pocket Synth");
   const d = view(page);
-  const press = async (name: string) =>
-    both(page).getByRole("button", { name, exact: true }).click();
-  await projectLink(page, "All work");
-  await press("New item");
-  await issue(page).getByLabel("Title", { exact: true }).fill("Filter");
-  await issue(page).getByRole("combobox", { name: "Type", exact: true }).selectOption("Epic");
-  await press("Save");
-  await press("New item");
-  await issue(page).getByLabel("Title", { exact: true }).fill("Cutoff knob");
-  await issue(page)
-    .getByRole("combobox", { name: "Epic", exact: true })
-    .selectOption({ label: "Filter" });
-  await press("Save");
-  await projectLink(page, "Overview");
-  const area = d.getByRole("button", { name: "Filter", exact: true });
-  await area.click();
-  await expect(area).toHaveAttribute("aria-pressed", "true");
-  await expect(d.getByRole("heading", { name: "Filter" })).toBeFocused();
-  await expect(d.getByRole("region", { name: "Filter, Planned" })).toContainText("Cutoff knob");
-  await d.getByLabel("Add to Filter").fill("Notch mode");
-  await d.getByLabel("Add to Filter").press("Enter");
-  await expect(d.getByRole("region", { name: "Filter, Ideas" })).toContainText("Notch mode");
-  await expect(d.getByLabel("Add to Filter")).toHaveValue("");
-  await d.getByRole("radio", { name: "Planned" }).check();
-  await d.getByLabel("Add to Filter").fill("Wire jack");
-  await press("Add");
-  await expect(d.getByRole("region", { name: "Filter, Planned" })).toContainText("Wire jack");
-  await expect(d.locator(".next-up")).toContainText("Wire jack");
-  // Escape clears the area and returns to it; the next Escape goes Back.
-  await d.getByRole("button", { name: "Close", exact: true }).focus();
-  await page.keyboard.press("Escape");
-  await expect(d).toBeVisible();
-  await expect(area).toBeFocused();
-  await expect(area).toHaveAttribute("aria-pressed", "false");
-  const other = await context.newPage();
-  await other.goto("/");
-  await openProject(other, "Pocket Synth");
-  await other.getByLabel("Add to project").fill("From elsewhere");
-  await other.getByLabel("Add to project").press("Enter");
-  await expect(view(other).getByText("Added From elsewhere to Ideas.")).toBeVisible();
-  await other.close();
-  await d.getByLabel("Add to project").fill("Write manual");
-  await press("Add");
-  await expect(d.getByRole("alert")).toContainText(
-    "Somebody changed this project just now, so nothing was saved.",
-  );
-  await expect(d.getByLabel("Add to project")).toHaveValue("Write manual");
-  await press("Reload");
-  await expect(d.getByRole("alert")).toBeHidden();
-  await press("Add");
-  await expect(d.locator(".next-up")).toContainText("Write manual");
-  await projectLink(page, "Plan");
-  const row = d.getByRole("row").filter({ hasText: "Filter" });
-  await expect(row.getByRole("cell").nth(0)).toContainText("Notch mode");
-  await expect(row.getByRole("cell").nth(1)).toContainText("Wire jack");
-  await expect(d.getByRole("row").filter({ hasText: "Other" })).toContainText("Write manual");
-  await expect(d.getByRole("row").filter({ hasText: "Other" })).toContainText("From elsewhere");
-  await row.getByRole("button", { name: "Wire jack" }).click();
-  await expect(d.getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
+  const add = async (title: string, more: { type?: string; epic?: string } = {}) => {
+    await newTask(page);
+    const form = issue(page);
+    await form.getByLabel("Title", { exact: true }).fill(title);
+    if (more.epic)
+      await form
+        .getByRole("combobox", { name: "Epic", exact: true })
+        .selectOption({ label: more.epic });
+    if (more.type)
+      await form.getByRole("combobox", { name: "Type", exact: true }).selectOption(more.type);
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(form.getByRole("heading", { level: 2 })).toHaveText(title);
+  };
+  await add("Filter", { type: "Epic" });
+  await add("Cutoff knob", { epic: "Filter" });
+  await add("Wire jack", { epic: "Filter" });
+  await add("Write manual");
+  await topBar(page).getByRole("button", { name: "New issue" }).click();
+  await topBar(page).getByRole("button", { name: "Idea", exact: true }).click();
+  const idea = page.getByRole("dialog", { name: "Add an idea" });
+  await idea.getByLabel("What's the idea?").fill("Notch mode");
+  await idea.getByRole("button", { name: "Add idea" }).click();
+  // What was planned is in the backlog, and what was an idea is under Ideas.
+  await projectIssues(page);
+  await d.getByRole("combobox", { name: "Type", exact: true }).selectOption({ label: "Ideas" });
+  await expect(issueRow(page, /./)).toHaveText([/Notch mode/]);
+  await issuesView(page, "Backlog");
+  await expect(issueRow(page, /./)).toHaveText([/Cutoff knob/, /Wire jack/, /Write manual/]);
+  const pick = d.getByRole("button", { name: "Wire jack", exact: true });
+  await pick.click();
   await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Wire jack");
   await issue(page).getByRole("button", { name: "Close" }).click();
-  await expect(row.getByRole("button", { name: "Wire jack" })).toBeFocused();
-  await row.getByRole("button", { name: "Filter" }).click();
-  await expect(d.getByRole("heading", { name: "Filter" })).toBeFocused();
+  await expect(pick).toBeFocused();
   await page.setViewportSize({ width: 360, height: 740 });
   expect(await d.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
@@ -1752,37 +1751,41 @@ test("issue keys show on work, copy as a branch, search and survive a prefix cha
   await click("New project");
   await page.getByLabel("Title").fill("Studio clock");
   await click("Create project");
-  await page.getByRole("button", { name: /Studio clock/ }).click();
+  await openProject(page, "Studio clock");
   const d = view(page);
   await expect(d.locator(".project-bar .prefix")).toHaveText("SC");
-  await projectLink(page, "All work");
-  await click("New item");
+  await projectIssues(page);
+  await newTask(page);
   await issue(page).getByLabel("Title", { exact: true }).fill("Gear train");
   await click("Save");
   await fold(page, "Details");
-  await expect(d.locator(".ticket").first()).toContainText("SC-1");
+  await expect(issueRow(page, "Gear train")).toContainText("SC-1");
   await expect(issue(page).locator(".panel-head .key")).toHaveText("SC-1");
   await click("Copy branch name");
   await expect(issue(page)).toContainText("Copied sc-1-gear-train");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("sc-1-gear-train");
-  await projectLink(page, "Details and locations");
+  await openProject(page, "Studio clock");
   await click("Edit project");
   await page.getByLabel("Letters in front of the number").fill("clk");
   await click("Save changes");
   await expect(d.locator(".project-bar .prefix")).toHaveText("CLK");
   await projectLink(page, "History");
-  await expect(d).toContainText("Key prefix · SC → CLK");
-  await projectLink(page, "All work");
-  await expect(d.locator(".ticket").first()).toContainText("CLK-1");
-  // Sub-pages replace each other, so Escape returns to the overview, then Projects.
+  await expect(d).toContainText("Letters in front of the number: CLK (SC before)");
+  await projectIssues(page);
+  await expect(issueRow(page, "Gear train")).toContainText("CLK-1");
+  await openProject(page, "Studio clock");
+  await projectLink(page, "Docs");
+  await projectLink(page, "History");
+  // The pages of Details replace each other, so Escape returns to Details, then Projects.
   await page.keyboard.press("Escape");
   await expect(d.getByRole("heading", { level: 1, name: "Studio clock" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(projects(page)).toBeVisible();
+  const cards = projects(page).locator(".project-card");
   await page.getByRole("searchbox").fill("sc-1");
-  await expect(page.locator(".card")).toHaveCount(1);
+  await expect(cards).toHaveCount(1);
   await page.getByRole("searchbox").fill("CLK-1");
-  await expect(page.locator(".card")).toContainText("Studio clock");
+  await expect(cards).toContainText("Studio clock");
   await page.getByRole("searchbox").fill("");
   await click("New project");
   await page.getByLabel("Title").fill("Spare clock");
@@ -1793,11 +1796,11 @@ test("issue keys show on work, copy as a branch, search and survive a prefix cha
   );
   await page.getByLabel("Letters in front of the number").fill("");
   await click("Create project");
-  await page.getByRole("button", { name: /Spare clock/ }).click();
+  await openProject(page, "Spare clock");
   await expect(d.locator(".project-bar .prefix")).toHaveText("SCP");
 });
 
-test("owner accepts or drops what agents report and reorders Next up without changing priority", async ({
+test("owner accepts or drops what agents report and reorders the backlog without changing priority", async ({
   page,
 }) => {
   await page.goto("/");
@@ -1805,16 +1808,28 @@ test("owner accepts or drops what agents report and reorders Next up without cha
   const d = view(page);
   const press = async (name: string) =>
     both(page).getByRole("button", { name, exact: true }).click();
-  const add = async (title: string) => {
-    await d.getByLabel("Add to project").fill(title);
-    await press("Add");
-    await expect(d.getByLabel("Add to project")).toHaveValue("");
+  for (const title of ["Cut panel", "Drill jacks", "Paint case", "Notch mode", "Wavefolder"]) {
+    if (title === "Notch mode" || title === "Wavefolder") {
+      await topBar(page).getByRole("button", { name: "New issue" }).click();
+      await topBar(page).getByRole("button", { name: "Idea", exact: true }).click();
+      const idea = page.getByRole("dialog", { name: "Add an idea" });
+      await idea.getByLabel("What's the idea?").fill(title);
+      await idea.getByRole("button", { name: "Add idea" }).click();
+      await expect(idea).toHaveCount(0);
+      continue;
+    }
+    await newTask(page);
+    await issue(page).getByLabel("Title", { exact: true }).fill(title);
+    await press("Save");
+    await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText(title);
+  }
+  const backlog = async () => {
+    await openProject(page, "Pocket Synth");
+    await projectIssues(page);
+    await issuesView(page, "Backlog");
   };
-  await d.getByRole("radio", { name: "Planned" }).check();
-  for (const title of ["Cut panel", "Drill jacks", "Paint case"]) await add(title);
-  await d.getByRole("radio", { name: "Idea" }).check();
-  for (const title of ["Notch mode", "Wavefolder"]) await add(title);
-  const rows = d.locator(".next-up li .next-main > span:first-child");
+  const rows = d.locator("[data-row] .pick");
+  await backlog();
   await expect(rows).toHaveText(["Cut panel", "Drill jacks", "Paint case"]);
   await d.getByRole("button", { name: "Move Paint case up" }).focus();
   await page.keyboard.press("Enter");
@@ -1833,31 +1848,31 @@ test("owner accepts or drops what agents report and reorders Next up without cha
     localStorage.setItem("hub.demo.v2", JSON.stringify(data));
   });
   await page.reload();
-  await openProject(page, "Pocket Synth");
+  await backlog();
   await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks"]);
-  await expect(d.locator(".review-count")).toHaveText("2 to decide");
-  await expect(d.locator(".suggestions li").first()).toContainText("reported by Builder");
-  await press("Accept Notch mode");
+  // They wait in the Inbox, where the owner answers.
+  await goTo(page, "Inbox");
+  await openRow(page, "Notch mode");
+  await expect(pane(page)).toContainText("Builder");
+  await pane(page).getByRole("button", { name: "Accept", exact: true }).click();
+  await openRow(page, "Wavefolder");
+  await pane(page).getByRole("button", { name: "Drop", exact: true }).click();
+  await backlog();
   await expect(rows).toHaveText(["Cut panel", "Paint case", "Drill jacks", "Notch mode"]);
-  await press("Drop Wavefolder");
-  await expect(d.locator(".suggestions")).toHaveCount(0);
-  await expect(d.locator(".project-triage").getByRole("status")).toHaveText(
-    /^Dropped PS-\d+\. You'll find it in All work\.$/,
-  );
-  await projectLink(page, "All work");
-  const ticket = d.locator(".ticket").filter({ hasText: "Wavefolder" });
+  await issuesView(page, "List");
+  await everyIssue(page);
+  const ticket = issueRow(page, "Wavefolder");
   await expect(ticket).toContainText("Dropped");
   await ticket.click();
   await expect(issue(page).locator(".suggestion-row")).toContainText("You dropped this.");
   await press("Put back");
-  await expect(ticket).toContainText("New");
+  await expect(ticket).toContainText("Not sorted yet");
   await press("Plan it");
-  await expect(ticket).not.toContainText("New");
-  await d.locator(".ticket").filter({ hasText: "Drill jacks" }).click();
+  await expect(ticket).not.toContainText("Not sorted yet");
+  await issueRow(page, "Drill jacks").click();
   await expect(issue(page)).toContainText("Normal");
-  await projectLink(page, "Overview");
+  await backlog();
   await expect(rows.last()).toHaveText("Wavefolder");
-  await expect(d.locator(".suggestions")).toHaveCount(0);
 });
 
 test("project Back stays in reach while scrolling and returns to the card (B30)", async ({
@@ -1865,10 +1880,9 @@ test("project Back stays in reach while scrolling and returns to the card (B30)"
 }) => {
   await page.setViewportSize({ width: 990, height: 540 });
   await page.goto("/");
-  await goTo(page, "Projects");
+  await openProject(page, "Pocket Synth");
   const d = view(page);
-  const card = page.locator("main .card-open").filter({ hasText: "Pocket Synth" });
-  await card.click();
+  const card = projects(page).getByRole("button", { name: "Details of Pocket Synth" });
   const back = d.getByRole("button", { name: "Back", exact: true });
   await expect(d.getByRole("heading", { level: 1, name: "Pocket Synth" })).toBeFocused();
   await page.screenshot({ path: "test-results/overview.png" });
@@ -1876,12 +1890,13 @@ test("project Back stays in reach while scrolling and returns to the card (B30)"
   await expect(d).toHaveCount(0);
   await expect(card).toBeFocused();
   await card.click();
-  await projectLink(page, "Details and locations");
+  await openPart(page, "For agents");
   await page.mouse.wheel(0, 4000);
   await expect(back).toBeInViewport();
-  // Details is a step past the overview: Escape returns to its link, then to the card.
+  // History is a step past Details: Escape returns to its link, then to the card.
+  await projectLink(page, "History");
   await page.keyboard.press("Escape");
-  await expect(d.getByRole("link", { name: "Details and locations" })).toBeFocused();
+  await expect(d.getByRole("link", { name: "History" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(d).toHaveCount(0);
   await expect(card).toBeFocused();
@@ -1892,7 +1907,7 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
   const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
   const inbox = entry(page, "Inbox");
   const list = projects(page);
-  const synth = list.getByRole("button", { name: "Pocket Synth", exact: true });
+  const synth = list.getByRole("button", { name: "Details of Pocket Synth" });
   // Hub opens on the Inbox and leaves focus alone. The demo's sample question and check are counted in amber.
   await expect(view(page)).toHaveAccessibleName("Inbox");
   await expect(inbox).toHaveAttribute("aria-current", "page");
@@ -1913,9 +1928,11 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
   const input = palette.getByRole("combobox");
   await input.fill("oak");
   await input.press("Enter");
-  await expect(view(page)).toHaveAccessibleName("Oak Workbench");
+  // A project's name leads to its big picture, with it chosen alone.
+  await expect(view(page)).toHaveAccessibleName("Issues");
+  await expect(topBar(page).locator(".choice")).toContainText("Oak Workbench");
   await page.screenshot({ path: "test-results/shell.png" });
-  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(view(page)).toHaveAccessibleName("Pocket Synth");
   await page.keyboard.press("Escape");
   await expect(list).toBeVisible();
@@ -1923,12 +1940,11 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
 
   // Items are found by key, and the palette offers no destructive command.
   await synth.click();
-  await projectLink(page, "All work");
-  await view(page).getByRole("button", { name: "New item" }).click();
+  await newTask(page);
   await issue(page).getByLabel("Title", { exact: true }).fill("Gear train");
   await issue(page).getByRole("button", { name: "Save" }).click();
-  await expect(view(page).locator(".ticket").first()).toContainText("PS-1");
-  await projectLink(page, "Details and locations");
+  await expect(issue(page).locator(".panel-head .key")).toHaveText("PS-1");
+  await projectLink(page, "Details");
   await page.keyboard.press("Control+k");
   await expect(input).toBeFocused();
   for (const command of ["Inbox", "Projects", "Issues", "Agents", "Messages", "Settings"])
@@ -1942,7 +1958,7 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
   await page.screenshot({ path: "test-results/palette.png" });
   await input.press("Enter");
   await expect(palette).toHaveCount(0);
-  await expect(view(page).getByRole("link", { name: "Details and locations" })).toHaveAttribute(
+  await expect(projectLinks(page).getByRole("link", { name: "Details" })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -1958,7 +1974,7 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
   await expect(view(page)).toHaveAccessibleName("Issues");
   await expect(view(page).getByRole("heading", { level: 1, name: "Issues" })).toBeFocused();
   await expect(crumbs).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Back\b/ })).toHaveCount(0);
   await goTo(page, "Projects");
   await synth.click();
   await expect(view(page)).toHaveAccessibleName("Pocket Synth");
@@ -2024,7 +2040,7 @@ test("menu, breadcrumb, palette and Back move between pages (B30, B58, W21)", as
   // Narrow windows keep one column, under the menu and the top bar.
   await page.setViewportSize({ width: 360, height: 740 });
   await goTo(page, "Projects");
-  await list.getByRole("button", { name: "Macro Pad", exact: true }).click();
+  await list.getByRole("button", { name: "Details of Macro Pad" }).click();
   await expect(view(page)).toHaveAccessibleName("Macro Pad");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await page.screenshot({ path: "test-results/shell-narrow.png" });
@@ -2126,7 +2142,7 @@ test("Agents shows live session requests and supports individual and total revoc
   await expect(d).toHaveCount(0);
 });
 
-test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, and shown on the project page (B31)", async ({
+test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, and shown on their work (B31)", async ({
   page,
 }) => {
   const { defaults } = await import("../packages/contracts/preferences");
@@ -2442,30 +2458,18 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
 
   await openProject(page, "Pocket Synth");
   const p = page.getByRole("region", { name: "Pocket Synth" });
-  // The session that needs you is in the strip, and its work's chip and In work row agree, both amber.
-  await expect(p.getByRole("region", { name: "1 needs you here" })).toContainText(
-    "Session PS-2 Sweep agent",
-  );
-  const sweep = p.locator(".map-row", { hasText: "Audio" }).locator(".chip");
-  await expect(sweep).toHaveText([/PS-2.*Filter sweep.*Waiting for your permission/]);
-  await expect(sweep).toHaveAttribute("data-state", "waiting");
-  await expect(sweep.locator("[data-tone=wait]")).toHaveText("Waiting for your permission");
-  const held = p.locator(".inwork-row", { hasText: "Filter sweep" });
-  await expect(held).toContainText("Audio");
-  await expect(held).toContainText("Sweep agent (agent)");
-  await expect(held.locator("[data-tone=wait]")).toHaveText("Waiting for your permission");
-  // A linked session is shown on its work, not again as a loose session.
+  // A linked session is shown on its work, not again among those without any.
+  await openPart(page, "Work sessions");
   await expect(p.getByRole("region", { name: "Sessions" })).toHaveCount(0);
   await page.screenshot({ path: "test-results/harness-project.png" });
-  await held.getByRole("button", { name: /Filter sweep/ }).click();
-  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Filter sweep");
-  await projectLink(page, "All work");
-  // B29: the linked session shows on its card and, read-only, in the inspector.
-  const card = p.locator(".ticket", { hasText: "Filter sweep" });
-  await expect(card.locator(".session-chip.wait")).toHaveText(
-    "Claude Code · Waiting for your permission",
-  );
+  await projectIssues(page);
+  // B29: what the linked session asks shows in the list and on its card and, read-only, in the inspector.
+  const card = issueRow(page, "Filter sweep");
+  await expect(card.locator("[data-tone=wait]")).toHaveText("Waiting for your permission");
+  await issuesView(page, "Board");
+  await expect(card.locator("[data-tone=wait]")).toHaveText("Waiting for your permission");
   await card.click();
+  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Filter sweep");
   const inspector = await fold(page, "Sessions");
   await expect(inspector).toContainText("ps-2-filter-sweep");
   await expect(inspector).toContainText(
@@ -2474,14 +2478,10 @@ test("harness sessions are opt-in, read-only, surveyed on Sessions and Sources, 
   await expect(inspector).toContainText("Run: npm test");
   await expect(inspector).toContainText("Answer it in VS Code.");
   await expect(inspector.getByRole("link")).toHaveCount(0);
-  await p.getByRole("combobox", { name: "Rows" }).selectOption("holder");
-  await expect(
-    p.locator(".swimlane", { hasText: "Claude Code and Codex" }).locator(".ticket"),
-  ).toHaveText([/Filter sweep/]);
   await page.screenshot({ path: "test-results/harness-work.png" });
 });
 
-test("portfolio table names attention, checks visible locations and keeps views on this device (B32)", async ({
+test("the folders of the cards on screen are checked, each once a minute, and one that is gone is said (B31, B134)", async ({
   page,
 }) => {
   const { defaults } = await import("../packages/contracts/preferences");
@@ -2508,68 +2508,23 @@ test("portfolio table names attention, checks visible locations and keeps views 
     return {
       ...fields,
       id: crypto.randomUUID(),
-      key: title.slice(0, 2).toUpperCase(),
+      key: title === "Synth" || title === "Lamp" ? title.slice(0, 2) : `F${title.slice(-2)}`,
       revision: 1,
       locations: [],
       history: [{ before: null, after: fields, revision: 1, actor: "Owner", at: at.toISOString() }],
     } as Raw;
   };
-  // A work item as the catalog records it (ADR 0026).
-  const create = (p: Raw, title: string, id: string, dependencies: string[] = []): Raw => {
-    const revision = p.revision + 1;
-    const item = {
-      kind: "Issue",
-      title,
-      description: "",
-      parent: null,
-      milestone: null,
-      dependencies,
-      lane: "Next",
-      stage: "To do",
-      start: null,
-      due: null,
-      assignee: null,
-      worker: null,
-      reviewer: null,
-      id,
-      revision,
-      lease: null,
-    };
-    const last = p.history.at(-1)?.after;
-    const entry = {
-      revision,
-      at: at.toISOString(),
-      work: { type: "create", item },
-      actor: "Owner",
-      before: last,
-      after: last,
-    };
-    return { ...p, revision, history: [...p.history, entry] };
-  };
   const lampFolder = loc("D:\\Work\\Lamp");
-  const synth = { ...make("Synth", { nextAction: "Buy knobs" }), locations: [loc("D:\\Synth")] };
+  const synth = { ...make("Synth"), locations: [loc("D:\\Synth")] };
   const lamp = { ...make("Lamp"), locations: [lampFolder] };
-  const gate = crypto.randomUUID();
-  let bench = make("Bench", { nextAction: "Sand top" });
-  bench = create(bench, "Order parts", gate);
-  bench = create(bench, "Assemble", crypto.randomUUID(), [gate]);
-  const shelf = make("Shelf", { status: "Paused", nextAction: "Wait" });
-  const filler = Array.from({ length: 30 }, (_, i) => ({
-    ...make(`Filler ${String(i + 1).padStart(2, "0")}`, { nextAction: "Tidy" }),
+  const filler = Array.from({ length: 60 }, (_, i) => ({
+    ...make(`Filler ${String(i + 1).padStart(2, "0")}`),
     locations: [loc(`D:\\Filler ${i + 1}`)],
   }));
-  const projects = [synth, lamp, bench, shelf, ...filler];
-  const shelved = crypto.randomUUID();
-  const prefs = {
-    ...defaults(),
-    retired: [{ group: "statuses", id: shelved, name: "Shelved", replacement: "Paused" }],
-  };
-  const views = [{ name: "Shelved work", view: "attention", query: "", status: shelved }];
+  const projects = [synth, lamp, ...filler];
   await page.clock.install({ time: at });
   await page.addInitScript(
-    ({ projects, prefs, views, missing }) => {
-      if (!localStorage.getItem("hub.views.v1"))
-        localStorage.setItem("hub.views.v1", JSON.stringify(views));
+    ({ projects, prefs, missing }) => {
       const calls: string[] = [];
       Object.assign(window, {
         calls,
@@ -2593,108 +2548,29 @@ test("portfolio table names attention, checks visible locations and keeps views 
         },
       });
     },
-    { projects, prefs, views, missing: lampFolder.id },
+    { projects, prefs: defaults(), missing: lampFolder.id },
   );
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
   await goTo(page, "Projects");
-  await page.getByRole("button", { name: "Table view" }).click();
-  const rows = page.locator("main .portfolio-table tbody tr:not(.group)");
-  await expect(rows).toHaveCount(24);
-  const row = (title: string) => rows.filter({ has: page.getByRole("button", { name: title }) });
-
-  // Next action falls back from Next up by key, to the project text, to none.
-  await expect(row("Bench").locator(".next")).toHaveText(/BE-1\s+Order parts/);
-  await expect(row("Synth").locator(".next")).toHaveText("Buy knobs");
-  await expect(row("Lamp").locator(".next")).toContainText("No next action");
-  // Each reason is named in the row.
-  await expect(row("Lamp").getByRole("list", { name: "Needs attention" })).toHaveText(
-    /Folder missing.*Nothing planned next/s,
-  );
-  await expect(row("Bench").getByRole("list", { name: "Needs attention" })).toHaveText(
-    "Blocked work",
-  );
-  await expect(row("Synth").getByRole("list", { name: "Needs attention" })).toHaveCount(0);
-  await expect(row("Lamp")).toContainText("1 missing");
-  await expect(row("Synth")).toContainText("OK");
-  await expect(row("Bench")).toContainText("1 blocked");
-
-  // Only rows on screen are checked, each once, until a minute passes.
+  const cards = page.locator(".project-card");
+  await expect(cards).toHaveCount(48);
+  // Only those on the page are checked, each once, until a minute passes.
   const calls = () => page.evaluate(() => (window as unknown as { calls: string[] }).calls);
-  const shownIds = projects
-    .slice(0, 24)
-    .filter((p) => p.locations.length)
-    .map((p) => p.id);
-  await expect.poll(async () => (await calls()).length).toBe(shownIds.length);
-  expect(new Set(await calls())).toEqual(new Set(shownIds));
-  // Rows not on screen are not checked, so the count says it may grow.
-  await expect(
-    page.getByRole("navigation", { name: "Project views" }).getByRole("button", {
-      name: "Folder missing 1+",
-    }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: /Show more/ }).click();
-  await expect(rows).toHaveCount(34);
-  await expect.poll(async () => (await calls()).length).toBe(shownIds.length + 10);
+  await expect.poll(async () => (await calls()).length).toBe(48);
+  expect(new Set(await calls()).size).toBe(48);
+  await page.getByRole("button", { name: "Show 14 more" }).click();
+  await expect(cards).toHaveCount(62);
+  await expect.poll(async () => (await calls()).length).toBe(62);
+  await expect(cards.filter({ hasText: "Its folder can't be reached." })).toHaveCount(1);
+  await expect(cards.filter({ hasText: "Its folder can't be reached." })).toContainText("Lamp");
   await page.clock.runFor(30_000);
-  expect((await calls()).length).toBe(shownIds.length + 10);
+  expect((await calls()).length).toBe(62);
   await page.clock.runFor(31_000);
-  await expect.poll(async () => (await calls()).length).toBe(2 * (shownIds.length + 10));
-
-  // Built-in views count and keep their rows.
-  const views_ = page.getByRole("navigation", { name: "Project views" });
-  await expect(views_.getByRole("button", { name: "Needs attention 2" })).toBeVisible();
-  await views_.getByRole("button", { name: "Folder missing 1" }).click();
-  await expect(rows).toHaveCount(1);
-  await views_.getByRole("button", { name: /^All/ }).click();
-
-  // Space peeks, Escape closes the peek without leaving, Enter opens.
-  await row("Lamp").getByRole("button", { name: "Lamp" }).focus();
-  await page.keyboard.press("Space");
-  const peek = page.getByRole("complementary", { name: "Peek · Lamp" });
-  await expect(peek).toContainText("Folder missing");
-  await expect(peek).toContainText("No next action");
-  await page.keyboard.press("Escape");
-  await expect(peek).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Projects", level: 1 })).toBeVisible();
-  await expect(row("Lamp").getByRole("button", { name: "Lamp" })).toBeFocused();
-  await row("Bench").getByRole("button", { name: "Bench" }).focus();
-  await page.keyboard.press("Space");
-  await expect(page.getByRole("complementary", { name: "Peek · Bench" })).toContainText(
-    "BE-2 · Assemble",
-  );
-  await page.keyboard.press("Enter");
-  await expect(view(page)).toHaveAccessibleName("Bench");
-  await page.keyboard.press("Escape");
-
-  // A saved view naming a retired status drops that filter and says so.
-  const saved = page.getByRole("combobox", { name: "Saved views" });
-  await saved.selectOption("Shelved work");
-  await expect(page.getByRole("status").filter({ hasText: "Shelved" })).toContainText(
-    "dropped the status “Shelved” filter",
-  );
-  await expect(views_.getByRole("button", { name: /Needs attention/ })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(rows).toHaveCount(2);
-  // A new view stays in this browser across reloads.
-  await page.getByRole("searchbox").fill("filler");
-  await page.getByRole("button", { name: "Save view" }).click();
-  await page.getByLabel("View name").fill("Fillers");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await page.reload();
-  await goTo(page, "Projects");
-  await page.getByRole("button", { name: "Table view" }).click();
-  await page.getByRole("combobox", { name: "Saved views" }).selectOption("Fillers");
-  await expect(page.getByRole("searchbox")).toHaveValue("filler");
-  await expect(
-    page.evaluate(() => JSON.parse(localStorage.getItem("hub.views.v1") ?? "[]").length),
-  ).resolves.toBe(2);
-  await page.screenshot({ path: "test-results/portfolio-table.png" });
+  await expect.poll(async () => (await calls()).length).toBe(124);
 });
 
-test("card densities, status board and bulk changes save each project with a revision check (B33)", async ({
+test("one change to several projects saves each with a revision check, and moves no folder (B33)", async ({
   page,
 }) => {
   const { defaults } = await import("../packages/contracts/preferences");
@@ -2810,102 +2686,43 @@ test("card densities, status board and bulk changes save each project with a rev
         (window as unknown as { saves: { title: string; status: string; priority?: string }[] })
           .saves,
     );
-  const card = (title: string) =>
-    page.locator("main .card-open").and(page.getByRole("button", { name: title, exact: true }));
-
-  // Three densities; the choice stays in this browser.
-  await expect(page.locator("main .card[data-density=L]")).toHaveCount(4);
-  await expect(page.locator("main .card .art")).toHaveCount(4);
-  await page.getByRole("button", { name: "Small cards" }).click();
-  await expect(page.locator("main .card .art")).toHaveCount(0);
-  await page.reload();
-  await goTo(page, "Projects");
-  await expect(page.getByRole("button", { name: "Small cards" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(card("Clock")).toContainText("Nothing planned next");
-  await expect(card("Clock")).toContainText("0 open");
-
-  // Arrow keys move by position; Space peeks and Escape returns to the card.
-  await card("Lamp").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(card("Clock")).toBeFocused();
-  await page.keyboard.press("ArrowLeft");
-  await expect(card("Lamp")).toBeFocused();
-  await page.keyboard.press("Space");
-  const peek = page.getByRole("complementary", { name: "Peek · Lamp" });
-  await expect(peek).toContainText("D:\\Work\\Lamp");
-  await page.keyboard.press("Escape");
-  await expect(peek).toHaveCount(0);
-  await expect(card("Lamp")).toBeFocused();
-
-  // Dragging to another status saves one project at the revision shown.
-  await page.getByRole("button", { name: "Board view" }).click();
-  const column = (name: string) => page.getByRole("region", { name, exact: true });
-  await card("Clock").dragTo(column("Paused"));
-  await expect(page.getByRole("status").filter({ hasText: "Moved Clock" })).toHaveText(
-    "Moved Clock to Paused.",
-  );
-  await expect(column("Paused").locator(".card")).toContainText(["Clock"]);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  // The keyboard menu does the same, and offers the editor's folder move.
-  await page.getByRole("combobox", { name: "Status of Lamp" }).selectOption("Completed");
-  const move = page.getByRole("dialog", { name: "Move project folder" });
-  await expect(move).toBeVisible();
-  await move.getByRole("button", { name: "Keep here" }).click();
-  await expect(column("Completed").locator(".card")).toContainText(["Lamp"]);
-  // A project saved elsewhere since it loaded conflicts and stays put.
-  await page.getByRole("combobox", { name: "Status of Radio" }).selectOption("Active");
-  await expect(page.getByRole("alert")).toHaveText(
-    "Radio changed elsewhere. Reload, then move it again.",
-  );
-  await expect(column("Planned").locator(".card")).toContainText(["Radio"]);
-  expect(await saves()).toEqual([
-    { title: "Clock", expected: 1, status: "Paused", priority: "Normal" },
-    { title: "Lamp", expected: 1, status: "Completed", priority: "Normal" },
-    { title: "Radio", expected: 1, status: "Active", priority: "Normal" },
-  ]);
-
-  // X and Shift-click select; bulk saves each project and names each one not saved.
-  await card("Desk").focus();
-  await page.keyboard.press("x");
-  await card("Lamp").click({ modifiers: ["Shift"] });
-  await card("Radio").click({ modifiers: ["Shift"] });
-  await expect(page.getByRole("region", { name: "Change several projects" })).toContainText(
-    "3 selected",
-  );
-  await expect(page.locator("main > .page")).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Status" }).selectOption("All");
+  await page.getByRole("button", { name: "More for projects" }).click();
+  await page.getByRole("button", { name: "Change several projects" }).click();
+  for (const title of ["Desk", "Lamp", "Radio"])
+    await page.getByRole("checkbox", { name: `Change ${title}` }).check();
   const bulk = page.getByRole("region", { name: "Change several projects" });
-  await bulk.getByRole("combobox", { name: "Change" }).selectOption("Set priority");
-  await bulk.getByRole("combobox", { name: "Value" }).selectOption("High");
+  await expect(bulk).toContainText("3 projects ticked");
+  await bulk.getByRole("combobox", { name: "What to change" }).selectOption("priority");
+  await bulk.getByRole("combobox", { name: "New value" }).selectOption("High");
   await bulk.getByRole("button", { name: "Change 3 projects" }).click();
   await expect(bulk.getByRole("status")).toHaveText(
     "Saved 2 of 3. Somebody changed 1 in the meantime.",
   );
   await expect(bulk.getByRole("list", { name: "Not saved" })).toHaveText(
-    "Radio: somebody changed it in the meantime. Reload, then try again.",
+    "Radio: somebody else changed it. Try again.",
   );
   // A bulk status change never offers a folder move, even for a linked folder.
-  await bulk.getByRole("combobox", { name: "Change" }).selectOption("Set status");
-  await bulk.getByRole("combobox", { name: "Value" }).selectOption("Paused");
+  await bulk.getByRole("combobox", { name: "What to change" }).selectOption("status");
+  await bulk.getByRole("combobox", { name: "New value" }).selectOption("Paused");
   await bulk.getByRole("button", { name: "Change 3 projects" }).click();
   await expect(bulk.getByRole("status")).toHaveText(
     "Saved 2 of 3. Somebody changed 1 in the meantime.",
   );
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(column("Paused").locator(".card")).toContainText(["Lamp", "Clock", "Desk"]);
-  const later = (await saves()).slice(3);
+  const paused = page.locator(".project-card", { hasText: "Paused" });
+  await expect(paused).toHaveText([/^Desk/, /^Lamp/]);
+  const later = await saves();
   expect(later.map((s) => [s.title, s.status, s.priority])).toEqual([
-    ["Lamp", "Completed", "High"],
+    ["Lamp", "Active", "High"],
     ["Radio", "Planned", "High"],
     ["Desk", "Active", "High"],
     ["Lamp", "Paused", "High"],
     ["Radio", "Paused", "Normal"],
     ["Desk", "Paused", "High"],
   ]);
-  await page.screenshot({ path: "test-results/board.png" });
-  await bulk.getByRole("button", { name: "Clear selection" }).click();
+  await page.screenshot({ path: "test-results/several.png" });
+  await bulk.getByRole("button", { name: "Done" }).click();
   await expect(bulk).toHaveCount(0);
 });
 
@@ -3750,15 +3567,17 @@ test("the Inbox shows what needs you, and Agents who works on what and who is st
     );
   expect(await strays(view(page), onAgents)).toEqual([]);
 
-  // Projects counts the same, on its cards and in its table (B88).
+  // Projects counts the same, on its cards and for those it doesn't show (B88).
   await goTo(page, "Projects");
-  const card = (title: string) => page.locator(".card", { hasText: title }).locator(".card-meta");
-  await expect(card("Lamp")).toContainText("3 waiting for you");
-  await expect(card("Synth")).toContainText("2 waiting for you");
-  await expect(card("Synth").getByText("2 waiting for you")).toHaveCSS("color", amber);
+  await expect(projects(page)).toContainText(
+    "Not shown: 1 Paused. 3 things there are waiting for you.",
+  );
+  await projects(page).getByRole("button", { name: "Show all of them" }).click();
+  const card = (title: string) => page.locator(".project-card", { hasText: title });
+  await expect(card("Lamp").getByRole("button", { name: "3 waiting for you" })).toBeVisible();
+  const two = card("Synth").getByRole("button", { name: "2 waiting for you" });
+  await expect(two.locator("b")).toHaveCSS("color", amber);
   await page.screenshot({ path: "test-results/portfolio-needs.png", fullPage: true });
-  await page.getByRole("button", { name: "Table view" }).click();
-  await expect(page.getByRole("row", { name: /Lamp/ })).toContainText("3 waiting for you");
 
   // Pausing is not amber; nothing is amber except what waits on you, on a page or in the menu.
   await command(page, "Pause all agents");
@@ -3859,7 +3678,7 @@ function projectSynth(at: Date) {
   return { synth, pending, make };
 }
 
-test("the project page shows what needs you here, its areas, what is in work and more (B58)", async ({
+test("Details leads to the rest of a project, its card counts what waits, and its issues say who has what (B58, B133, B134)", async ({
   page,
 }) => {
   const at = new Date(2026, 2, 14, 12);
@@ -3873,109 +3692,24 @@ test("the project page shows what needs you here, its areas, what is in work and
   await expect(d.locator(".project-bar")).toContainText("SY");
   await expect(d.locator(".project-bar")).toContainText("Active");
 
-  // What needs you here, by the same rule and count as the Inbox.
-  const strip = d.getByRole("region", { name: "3 need you here" });
-  await expect(strip.getByRole("listitem")).toHaveText([
-    "Approve Run the tuner?",
-    "Review SY-2 Filter sweep",
-    "Triage SY-11 Ladder variant",
+  const links = projectLinks(page);
+  await expect(links.getByRole("link")).toHaveText([
+    "Details",
+    "Docs (0)",
+    "History",
+    "Big picture",
+    "Issues (7 open)",
+    "Messages",
   ]);
-  // The kind sits outside the link, so the underline starts at the key or title.
-  expect(
-    await strip.getByRole("button").evaluateAll((links) => links.map((l) => l.textContent)),
-  ).toEqual(["Run the tuner?", "SY-2 Filter sweep", "SY-11 Ladder variant"]);
-  await strip.getByRole("button", { name: /Ladder variant/ }).click();
-  // On its title, so that a second Enter reads it and never accepts it.
-  await expect(d.getByRole("button", { name: "Ladder variant", exact: true })).toBeFocused();
-  await strip.getByRole("button", { name: /Filter sweep/ }).click();
-  await expect(title(page)).toHaveText("Filter sweep");
-  await expect(row(page, "Filter sweep")).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(strip.getByRole("button", { name: /Filter sweep/ })).toBeFocused();
-
-  // Areas: open top-level work as chips, waiting first, with the stage in words.
-  const map = d.getByRole("region", { name: "Areas" });
-  await expect(map.locator(".section-head")).toContainText("1 of 6 done");
-  await expect(map.locator(".map-row")).toHaveText([
-    /Sound.*1 done.*SY-2.*Filter sweep.*Waiting for you.*SY-3.*Tune resonance.*Working.*SY-5.*Wire jack.*Blocked/s,
-    /Other.*0 done.*SY-7.*Paint case.*Being worked on.*SY-6.*Pick knobs.*To do/s,
-  ]);
-  // Choosing a chip shows its detail beside the map; agent text is inert Markdown.
-  const chip = map.getByRole("button", { name: /Filter sweep/ });
-  await chip.click();
-  await expect(chip).toHaveAttribute("aria-pressed", "true");
-  const detail = map.getByRole("region", { name: "SY-2 Filter sweep" });
-  await expect(detail.getByRole("heading", { name: "SY-2 Filter sweep" })).toBeFocused();
-  await expect(detail.locator(".work-stage")).toHaveText(
-    "Waiting for you · Sound · Builder (agent)",
-  );
-  await expect(detail.locator(".description b")).toHaveText("cutoff");
-  await expect(detail.getByRole("listitem")).toHaveText(["Slow", "Fast"]);
-  await expect(detail).toContainText("No tasks.");
-  await map.getByRole("button", { name: /Wire jack/ }).click();
-  await expect(map.getByRole("region", { name: "SY-5 Wire jack" })).toContainText(
-    /Blocked by.*SY-3.*Tune resonance.*Working/s,
-  );
-  await map.getByRole("button", { name: /Filter sweep/ }).click();
-  // More hears Escape before the page: it closes and takes focus back, and the chip stays chosen.
+  // More hears Escape before the page: it closes and takes focus back.
   const more = moreButton(page);
   await more.click();
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   await expect(more).toHaveAttribute("aria-expanded", "false");
   await expect(more).toBeFocused();
-  await expect(chip).toHaveAttribute("aria-pressed", "true");
-  await expect(detail).toBeVisible();
-  // Its panel, then Escape returns to the chosen chip's detail.
-  await detail.getByRole("button", { name: "Open SY-2" }).click();
   await expect(d.getByRole("heading", { level: 1, name: "Synth" })).toBeVisible();
-  await expect(issue(page).getByRole("heading", { level: 2 })).toHaveText("Filter sweep");
-  await page.keyboard.press("Escape");
-  await expect(detail.getByRole("button", { name: "Open SY-2" })).toBeFocused();
-  // Escape clears the chip and returns to it; the next Escape goes Back.
-  await page.keyboard.press("Escape");
-  await expect(chip).toBeFocused();
-  await expect(chip).toHaveAttribute("aria-pressed", "false");
-  await expect(detail).toHaveCount(0);
-  await expect(map.getByLabel("Add to project")).toBeVisible();
 
-  // In work: agent and owner work with who holds it, tasks, last heard and state.
-  const work = d.getByRole("region", { name: "In work" });
-  await expect(work.locator(".inwork-row")).toHaveText([
-    /SY-2 Filter sweep.*Sound.*Builder \(agent\).*session s1.*No agent tasks.*Heard 10 min ago.*Waiting for you/s,
-    /SY-3 Tune resonance.*Sound.*Builder \(agent\).*session s1.*Agents' own issues: 0 of 1 done.*Heard 3 min ago.*Working/s,
-    /SY-7 Paint case.*Other.*Sam.*No agent tasks.*Being worked on/s,
-  ]);
-  // Show agents' own issues is off by default and stays as set for the session.
-  const toggle = work.getByRole("checkbox", { name: "Show agents' own issues" });
-  await expect(toggle).not.toBeChecked();
-  await expect(work.locator(".agent-tasks")).toHaveCount(0);
-  await toggle.check();
-  await expect(
-    work.getByRole("list", { name: "Tasks under Tune resonance" }).locator("li"),
-  ).toHaveText([/SY-10.*Measure.*Builder's own issue.*Being worked on/]);
-  // Log readings is the owner's own subtask, not an agent task (B59).
-  await expect(work).not.toContainText("Log readings");
-  await d.getByRole("button", { name: "Back", exact: true }).click();
-  await openProject(page, "Synth");
-  await expect(work.getByRole("checkbox", { name: "Show agents' own issues" })).toBeChecked();
-
-  // Up next, Triage and the way to its ideas; then links to the rest of the project.
-  await expect(d.getByRole("region", { name: "Up next" })).toContainText("Pick knobs");
-  await expect(d.getByRole("region", { name: "New bugs and ideas" })).toContainText(
-    "Ladder variant",
-  );
-  const ideas = d.getByRole("button", { name: "See its ideas in the big picture" });
-  await expect(ideas).toBeVisible();
-  const links = d.getByRole("navigation", { name: "More about this project" });
-  await expect(links.getByRole("link")).toHaveText([
-    "Docs (0)",
-    "All work (6 open)",
-    "Discussions",
-    "History",
-    "Details and locations",
-  ]);
-  await expect(links.locator(".project-more summary")).toHaveText("More");
   await page.screenshot({ path: "test-results/project.png", fullPage: true });
 
   // Amber only marks what waits on you.
@@ -3991,33 +3725,40 @@ test("the project page shows what needs you here, its areas, what is in work and
       .map((e) => e.outerHTML.slice(0, 80)),
   );
   expect(strays).toEqual([]);
-  await expect(chip.locator("[data-tone=wait]")).toHaveText("Waiting for you");
-  await expect(
-    map.getByRole("button", { name: /Wire jack/ }).locator("[data-tone=wait]"),
-  ).toHaveCount(0);
 
-  // The overview, the menu and the Inbox agree on what needs you.
+  // The card, the menu and the Inbox agree on what needs you.
   const home = entry(page, "Inbox");
   await expect(home).toHaveAccessibleName(needYou(3));
-  await home.click();
+  const card = await projectCard(page, "Synth");
+  await card.getByRole("button", { name: "3 waiting for you" }).click();
   await expect(waits(page)).toHaveText("3 waiting for you");
-  await goTo(page, "Projects");
-  await expect(projects(page).locator(".card", { hasText: "Synth" })).toContainText(
-    "3 waiting for you",
-  );
   await openProject(page, "Synth");
 
   // One column at 360 pixels.
   await page.setViewportSize({ width: 360, height: 740 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
-  const rows = await map.locator(".map-rows").boundingBox();
-  const side = await map.locator(".map-detail").boundingBox();
-  expect(side?.x).toBe(rows?.x);
-  const next = await d.getByRole("region", { name: "Up next" }).boundingBox();
-  expect((await ideas.boundingBox())?.x).toBeLessThan((next?.x ?? 0) + 20);
   await page.screenshot({ path: "test-results/project-narrow.png", fullPage: true });
   await page.keyboard.press("Escape");
   await expect(projects(page)).toBeVisible();
+
+  // Its issues say who has what, and the agent's own task shows with its switch (B59, B133).
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openProject(page, "Synth");
+  await projectIssues(page);
+  await expect(issueRow(page, "Filter sweep")).toHaveText(/Waiting for you.*Review.*Builder/s);
+  await expect(issueRow(page, "Tune resonance")).toHaveText(/To do.*Builder/s);
+  await expect(issueRow(page, "Paint case")).toHaveText(/Doing.*Sam/s);
+  const toggle = view(page).getByRole("checkbox", { name: "Show agents' own issues" });
+  await expect(toggle).not.toBeChecked();
+  await expect(issueRow(page, "Measure")).toHaveCount(0);
+  await toggle.check();
+  await expect(issueRow(page, "Measure")).toHaveText(/SY-10.*Doing.*Builder/s);
+  // It stays as set, on the way to other pages and back.
+  await openProject(page, "Synth");
+  await goTo(page, "Issues");
+  await expect(toggle).toBeChecked();
+  await issuesView(page, "Backlog");
+  await expect(issueRow(page, "Pick knobs")).toBeVisible();
 });
 
 test("Show agents' own issues reveals agent tasks in every view and changes no count (B59)", async ({
@@ -4031,8 +3772,8 @@ test("Show agents' own issues reveals agent tasks in every view and changes no c
   await page.goto("/");
   const home = entry(page, "Inbox");
   await expect(home).toHaveAccessibleName(needYou(3));
-  const synthCard = projects(page).locator(".card", { hasText: "Synth" }).locator(".card-meta");
-  await goTo(page, "Projects");
+  const synthCard = projects(page).locator(".project-card", { hasText: "Synth" });
+  await projectCard(page, "Synth");
   const before = await synthCard.textContent();
   // An agent's task is no work of its own on Agents: the owner's issue counts it.
   await goTo(page, "Agents");
@@ -4043,35 +3784,26 @@ test("Show agents' own issues reveals agent tasks in every view and changes no c
     /SY-3 Tune resonance.*Agents' own issues: 0 of 1 done/s,
   ]);
 
-  // Off at launch. The project page lists the owner's work, with Builder's task as a count.
+  // Off at launch, and the project's page counts what the owner sees.
   await openProject(page, "Synth");
   const d = view(page);
-  const map = d.getByRole("region", { name: "Areas" });
-  await map.getByRole("button", { name: /Tune resonance/ }).click();
-  const detail = map.getByRole("region", { name: "SY-3 Tune resonance" });
-  const detailTasks = detail.getByRole("list", { name: "Tasks under Tune resonance" });
-  await expect(detail.locator(".work-rollup")).toHaveText("Agents' own issues: 0 of 1 done");
-  await expect(detailTasks.getByRole("listitem")).toHaveText([/SY-4.*Log readings.*To do/s]);
-  const work = d.getByRole("region", { name: "In work" });
-  await expect(work.getByRole("checkbox", { name: "Show agents' own issues" })).not.toBeChecked();
-  await expect(work.locator(".agent-tasks")).toHaveCount(0);
-  await expect(work).toContainText("Agents' own issues: 0 of 1 done");
-  const upNext = await d.getByRole("region", { name: "Up next" }).textContent();
-  const areas = await map.locator(".section-head").textContent();
+  const issuesLink = projectLinks(page).getByRole("link", { name: "Issues (7 open)" });
+  await expect(issuesLink).toBeVisible();
 
-  // All work on the project: the issue carries the roll-up and its owner subtask shows; the task does not.
-  await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (6 open)" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await expect(d.getByRole("checkbox", { name: "Show agents' own issues" })).not.toBeChecked();
-  const tickets = d.locator(".ticket");
-  await expect(tickets.filter({ hasText: "SY-3 ·" })).toContainText(
-    "Agents' own issues: 0 of 1 done",
-  );
-  await expect(tickets.filter({ hasText: "SY-4 ·" })).toContainText("Log readings");
-  await expect(tickets.filter({ hasText: "Measure" })).toHaveCount(0);
+  // Its issues: the owner's subtask shows, and the agent's task doesn't, in no view.
+  await projectIssues(page);
+  await expect(issueRow(page, /./)).toHaveCount(7);
+  const all = page.getByRole("region", { name: "Issues" });
+  const own = all.getByRole("checkbox", { name: "Show agents' own issues" });
+  await expect(own).not.toBeChecked();
+  await expect(issueRow(page, "SY-4")).toContainText("Log readings");
+  await expect(issueRow(page, "Measure")).toHaveCount(0);
+  await issuesView(page, "Backlog");
+  const next = await issueRow(page, /./).allTextContents();
+  await issuesView(page, "Board");
+  await expect(issueRow(page, "Tune resonance")).toHaveCount(1);
+  await expect(issueRow(page, "Measure")).toHaveCount(0);
+  await issuesView(page, "List");
 
   // The palette finds a hidden task by its exact key only, and opens it marked as Builder's.
   await page.keyboard.press("Control+k");
@@ -4086,17 +3818,19 @@ test("Show agents' own issues reveals agent tasks in every view and changes no c
   await input.press("Enter");
   await expect(issue(page).locator(".panel-head .key")).toHaveText("SY-10");
   await expect(issue(page).locator(".panel-head")).toContainText("Builder's own issue");
-  await expect(tickets.filter({ hasText: "Measure" })).toHaveCount(0);
+  await expect(issueRow(page, "Measure")).toHaveCount(0);
 
   // The cross-project list: the same.
   await page.keyboard.press("Control+k");
   await input.fill("all work");
   await input.press("Enter");
-  const all = page.getByRole("region", { name: "Issues" });
-  const rows = all.locator("tbody tr");
-  await expect(all.locator("th").first()).toHaveText("Work item · 10");
-  await expect(rows.filter({ hasText: "SY-3 ·" })).toContainText("Agents' own issues: 0 of 1 done");
-  await expect(rows.filter({ hasText: "Measure" })).toHaveCount(0);
+  // Of every project again: the link on the project's page had chosen it.
+  await choose(page, "Synth");
+  await everyIssue(page);
+  const many = await issueRow(page, /./).count();
+  const size = all.locator(".issues-size");
+  await expect(size).toHaveText(`${many} issues`);
+  await expect(issueRow(page, "Measure")).toHaveCount(0);
 
   // On Builder's page the task stays under the issue.
   await goTo(page, "Agents");
@@ -4134,31 +3868,21 @@ test("Show agents' own issues reveals agent tasks in every view and changes no c
   await expect(toggle).toBeChecked();
 
   // It stays on from page to page; the menu and the project counts do not move.
-  await goTo(page, "Projects");
+  await projectCard(page, "Synth");
   await expect(home).toHaveAccessibleName(needYou(3));
   expect(await synthCard.textContent()).toBe(before);
   await openProject(page, "Synth");
-  await expect(work.getByRole("checkbox", { name: "Show agents' own issues" })).toBeChecked();
-  await expect(
-    work.getByRole("list", { name: "Tasks under Tune resonance" }).getByRole("listitem"),
-  ).toHaveText([/SY-10.*Measure.*Builder's own issue.*Being worked on/s]);
-  await map.getByRole("button", { name: /Tune resonance/ }).click();
-  await expect(detail.locator(".work-rollup")).toHaveText("Agents' own issues: 0 of 1 done");
-  await expect(detailTasks.getByRole("listitem")).toHaveText([
-    /SY-4.*Log readings.*To do/s,
-    /SY-10.*Measure.*Builder's own issue.*Being worked on/s,
-  ]);
-  expect(await d.getByRole("region", { name: "Up next" }).textContent()).toBe(upNext);
-  expect(await map.locator(".section-head").textContent()).toBe(areas);
-  await projectLink(page, "All work");
-  await expect(d.getByRole("link", { name: "All work (6 open)" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-  await expect(d.getByRole("checkbox", { name: "Show agents' own issues" })).toBeChecked();
-  await expect(tickets.filter({ hasText: "Measure" })).toContainText("Builder's own issue");
-  await d.getByRole("button", { name: "Hierarchy", exact: true }).click();
-  await expect(tickets.filter({ hasText: "Measure" })).toHaveCount(1);
+  await expect(issuesLink).toBeVisible();
+  // In the list it stands right under the issue it belongs to, and the count says that it is there.
+  await projectIssues(page, true);
+  await expect(own).toBeChecked();
+  await expect(size).toHaveText(`${many + 1} issues, 1 of them agents' own`);
+  const keys = await issueRow(page, /./).locator(".key").allTextContents();
+  expect(keys[keys.indexOf("SY-10") - 1]).toBe("SY-3");
+  await issuesView(page, "Backlog");
+  expect(await issueRow(page, /./).allTextContents()).toEqual(next);
+  await issuesView(page, "Board");
+  await expect(issueRow(page, "Measure")).toHaveCount(1);
   await page.keyboard.press("Control+k");
   await input.fill("measure");
   await expect(palette.getByRole("option", { name: /SY-10 Measure/ })).toHaveCount(1);
@@ -4179,7 +3903,7 @@ test("Show agents' own issues reveals agent tasks in every view and changes no c
   });
   await input.press("Escape");
   await expect(palette).toHaveCount(0);
-  await expect(d.getByRole("button", { name: "Hierarchy", exact: true })).toBeFocused();
+  await expect(d.getByRole("button", { name: "Board", exact: true })).toBeFocused();
   await page.keyboard.press("Control+k");
   await expect(input).toBeFocused();
   await page.evaluate(() => {
@@ -4191,17 +3915,19 @@ test("Show agents' own issues reveals agent tasks in every view and changes no c
   await expect(input).toBeFocused();
   await input.fill("all work");
   await input.press("Enter");
-  await expect(all.locator("th").first()).toHaveText("Work item · 11");
-  await expect(rows.filter({ hasText: "Measure" })).toContainText(
-    "SY-10 · Subtask · Builder's own issue",
-  );
+  await issuesView(page, "List");
+  await expect(size).toHaveText(`${many + 1} issues, 1 of them agents' own`);
+  await expect(issueRow(page, "Measure")).toHaveText(/SY-10.*Doing.*Builder/s);
   await page.screenshot({ path: "test-results/agent-work.png", fullPage: true });
 
   // One column at 360 pixels, with the tasks shown.
   await page.setViewportSize({ width: 360, height: 740 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
-  await openProject(page, "Synth");
-  await expect(work.locator(".agent-tasks")).toBeVisible();
+  await issuesView(page, "Board");
+  await view(page)
+    .getByRole("button", { name: /^Doing/ })
+    .click();
+  await expect(issueRow(page, "Measure")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await page.screenshot({ path: "test-results/agent-work-narrow.png", fullPage: true });
 });
@@ -4243,22 +3969,12 @@ test("an agent task in review waits on nobody, and a long roll-up wraps at 360 p
   await expect(home).toHaveAccessibleName(needYou(3));
   await openProject(page, "Synth");
   const d = view(page);
-  const work = d.getByRole("region", { name: "In work" });
-  await expect(work).toContainText("Agents' own issues: 2 of 12 done, 3 blocked");
-  await work.getByRole("checkbox", { name: "Show agents' own issues" }).check();
-  const tasks = work.getByRole("list", { name: "Tasks under Tune resonance" });
-  await expect(tasks.getByRole("listitem").filter({ hasText: "Calibrate" })).toContainText(
-    "In review",
-  );
-  await expect(tasks.locator("[data-tone=wait]")).toHaveCount(0);
-  const map = d.getByRole("region", { name: "Areas" });
-  await map.getByRole("button", { name: /Tune resonance/ }).click();
-  const detail = map.getByRole("region", { name: "SY-3 Tune resonance" });
-  await expect(
-    detail.getByRole("listitem").filter({ hasText: "Calibrate" }).locator(".tile-status"),
-  ).toHaveText("In review");
-  await expect(detail.locator("ul [data-tone=wait]")).toHaveCount(0);
-  await work.getByRole("checkbox", { name: "Show agents' own issues" }).uncheck();
+  await projectIssues(page);
+  const own = d.getByRole("checkbox", { name: "Show agents' own issues" });
+  await own.check();
+  await expect(issueRow(page, "Calibrate")).toHaveText(/Review/);
+  await expect(issueRow(page, "Calibrate").locator("[data-tone=wait]")).toHaveCount(0);
+  await own.uncheck();
 
   // Builder's page at 360 pixels: the roll-up under the issue wraps inside the page.
   await goTo(page, "Agents");
@@ -4274,7 +3990,7 @@ test("an agent task in review waits on nobody, and a long roll-up wraps at 360 p
   await page.screenshot({ path: "test-results/agent-narrow.png", fullPage: true });
 });
 
-test("an agent's review isn't counted for the owner and shows quietly on Agents and in In work (B58)", async ({
+test("an agent's review isn't counted for the owner and shows quietly on Agents and in Issues (B58)", async ({
   page,
 }) => {
   const at = new Date(2026, 2, 14, 12);
@@ -4344,28 +4060,22 @@ test("an agent's review isn't counted for the owner and shows quietly on Agents 
   await expect(review).not.toHaveAttribute("data-tone", "wait");
   await expect(review).not.toHaveCSS("color", amber);
 
-  // The project page: not in the strip, and In work says who reviews it, without amber.
+  // Its card counts it for nobody.
+  await expect(
+    (await projectCard(page, "Synth")).getByRole("button", { name: "3 waiting for you" }),
+  ).toBeVisible();
   await openProject(page, "Synth");
   const d = view(page);
-  const strip = d.getByRole("region", { name: "3 need you here" });
-  await expect(strip).not.toContainText("Pick knobs");
-  const work = d.getByRole("region", { name: "In work" });
-  const held = work.locator(".inwork-row", { hasText: "Pick knobs" });
-  await expect(held).toHaveText(/SY-6 Pick knobs.*Builder \(agent\).*In review by Coordinator/s);
-  await expect(held.locator("[data-tone=wait]")).toHaveCount(0);
-  const map = d.getByRole("region", { name: "Areas" });
-  const chip = map.getByRole("button", { name: /Pick knobs/ });
-  await expect(chip).toContainText("In review by Coordinator");
-  await expect(chip.locator("[data-tone=wait]")).toHaveCount(0);
 
-  // Builder's own task under review stays hidden until Show agents' own issues is on.
-  await expect(work).not.toContainText("Calibrate");
-  await work.getByRole("checkbox", { name: "Show agents' own issues" }).check();
-  const tasks = work.getByRole("list", { name: "Tasks under Tune resonance" });
-  await expect(tasks.getByRole("listitem").filter({ hasText: "Calibrate" })).toContainText(
-    "In review by Coordinator",
-  );
-  await expect(tasks.locator("[data-tone=wait]")).toHaveCount(0);
+  // In the list it is in review, and Builder's own task only shows with its switch.
+  await projectIssues(page);
+  await expect(issueRow(page, "Pick knobs")).toHaveText(/Review.*Builder/s);
+  await expect(issueRow(page, "Pick knobs").locator("[data-tone=wait]")).toHaveCount(0);
+  await expect(issueRow(page, "Calibrate")).toHaveCount(0);
+  const own = d.getByRole("checkbox", { name: "Show agents' own issues" });
+  await own.check();
+  await expect(issueRow(page, "Calibrate")).toHaveText(/Review/);
+  await expect(issueRow(page, "Calibrate").locator("[data-tone=wait]")).toHaveCount(0);
   await expect(home).toHaveAccessibleName(needYou(3));
 
   // Amber marks only what waits on a person.
@@ -4383,7 +4093,7 @@ test("an agent's review isn't counted for the owner and shows quietly on Agents 
   expect(strays).toEqual([]);
 
   // A long review line wraps on Agents at 360 pixels.
-  await work.getByRole("checkbox", { name: "Show agents' own issues" }).uncheck();
+  await own.uncheck();
   await page.setViewportSize({ width: 360, height: 740 });
   await goTo(page, "Agents");
   await expect(opened(page)).toHaveText("Builder");

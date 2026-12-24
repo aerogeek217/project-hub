@@ -1,6 +1,6 @@
 # 0031 · Workspace shell and portfolio views
 
-Accepted for B30, B32 and B33, and partly superseded by ADR 0044 in B58. Covers H23–H25, C04, W05, S01. Revisits the project dialog from ADRs 0005 and 0027.
+Accepted for B30, B32 and B33, partly superseded by ADR 0044 in B58, and replaced by ADR 0066 in B134 but for the change to several projects. Covers H23–H25, C04, W05, S01. Revisits the project dialog from ADRs 0005 and 0027.
 
 The portfolio is one grid, and every project, issue list and agent panel opens over it as a modal dialog. The owner loses their place moving between projects, cannot compare projects on next action or health, and has to open each project to see what needs attention. Keep the data and commands as they are. Change navigation and add projections.
 

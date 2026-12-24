@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { type Project, project } from "../packages/contracts";
 import { defaults } from "../packages/contracts/preferences";
 import { type WorkInput, workCommand } from "../packages/contracts/work";
@@ -204,4 +204,27 @@ test("dates read as they are said, with the year only when it is another one", (
   expect(lately(at, utc)).toBe("December 21 at 8:51 AM");
   expect(dayOf("2026-12-31T23:30:00Z", { now, timeZone: "Europe/Berlin" })).toBe("January 1, 2027");
   expect([zoneOf("Europe/Berlin"), zoneOf("Mars/Olympus")]).toEqual(["Europe/Berlin", "UTC"]);
+});
+
+test("a date is said in the time zone the computer is in now, also after it has changed", () => {
+  const now = "2026-12-24T10:00:00Z";
+  const at = "2026-12-21T23:30:00Z";
+  try {
+    for (const [zone, said] of [
+      ["Europe/Berlin", "December 22 at 12:30 AM"],
+      ["America/New_York", "December 21 at 6:30 PM"],
+      ["Europe/Berlin", "December 22 at 12:30 AM"],
+    ]) {
+      vi.stubEnv("TZ", zone);
+      expect(moment(at, { now })).toBe(said);
+      // Summer time counts for the day that is said, not for today.
+      expect(moment("2026-07-01T12:00:00Z", { now })).toBe(
+        zone === "Europe/Berlin" ? "July 1 at 2:00 PM" : "July 1 at 8:00 AM",
+      );
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  // What isn't a date is said to be none, and doesn't take the page with it.
+  expect(moment("soon", { now })).toBe("Invalid Date");
 });

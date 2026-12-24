@@ -60,6 +60,8 @@ type Notice = {
   item?: string;
   /** Whether the item is an entry in triage, which opens there (B64). */
   entry?: true;
+  /** Whether it is a topic in Messages (B135). */
+  topic?: true;
 };
 /**
  * What the bar says of something else that was saved, a bug the owner reported or an idea they
@@ -429,7 +431,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       {refused.length + notices.length > 0 && (
         <div role="alert">
           {refused.map(line)}
-          {notices.map(({ id, about, text, projectId, item, entry }) => (
+          {notices.map(({ id, about, text, projectId, item, entry, topic }) => (
             <div className="answer" data-state="refused" key={id}>
               <span>
                 <b>
@@ -442,7 +444,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
                   type="button"
                   onClick={() =>
                     answers.open(projectId, {
-                      ...(entry ? { entry: item } : { item }),
+                      ...(entry ? { entry: item } : topic ? { topic: item } : { item }),
                       label: "Open",
                     })
                   }

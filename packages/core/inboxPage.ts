@@ -399,7 +399,7 @@ const waits = {
 
 /** What nothing counts today: it waits for somebody else or for nobody, and the owner can answer it. */
 const looks = {
-  // Those nobody has come for say so, and have one line on their project's page as well.
+  // Those nobody has come for say so.
   agents: (read) => {
     const whys = new Map(read.left.map(({ request, why }) => [request.id, why]));
     const theirs = new Set(read.owners.map(({ item }) => item.id));

@@ -9,7 +9,7 @@ import { settledWords } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
 import { contextPages } from "../packages/core/context";
 import { dispatchAction, queueFor, queueLimit } from "../packages/core/control";
-import { handedWords, leftButton, leftWaiting, leftWords } from "../packages/core/coordinatorPage";
+import { handedWords, leftWaiting, leftWords } from "../packages/core/coordinatorPage";
 import { agentSays, helperWords, saysTo, waitsFor, waitsSays } from "../packages/core/coordinators";
 import { focus, inAgentReview, reviewText, waiting } from "../packages/core/focus";
 import { itemKeys } from "../packages/core/keys";
@@ -1605,7 +1605,6 @@ test("the owner reads of finished work nobody came for, and why, in one quiet ro
     undefined,
     "1 finished issue has been waiting for a coordinator for over a day.",
   ]);
-  expect(leftButton(left(b, false))).toBe("Look at it");
   const second = send();
   expect(words(true, 2)).toBe(
     "2 finished issues have been waiting for a coordinator for over a day.",
@@ -1613,7 +1612,6 @@ test("the owner reads of finished work nobody came for, and why, in one quiet ro
   expect(words(false)).toBe(
     "2 finished issues are waiting for a coordinator, but none is connected.",
   );
-  expect(leftButton(left(b, false))).toBe("Look at them");
   // What became theirs is, whoever is connected.
   b.act({ type: "ownerCheck", id: second, on: true });
   expect(words(true)).toBe(

@@ -463,8 +463,9 @@ test("reading and posting are separate rights, within one project (PH-13)", asyn
   const info = { id: uuid(), name: "Gate", started: 0, scope };
   const before = sessions.status().changes;
   expect(await call(info, "discuss", { discussion: id, action: said })).toMatchObject({ ok: true });
-  // The app reads again when an agent has written.
+  // The app reads again when an agent has written, and only where it did (B135).
   expect(sessions.status().changes).toBe(before + 1);
+  expect(sessions.status().changedIn).toEqual({ [p]: before + 1 });
   expect(await call(info, "discussions", { projectId: other })).toMatchObject({
     reason: "forbidden",
   });

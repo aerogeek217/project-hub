@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { runnerImport } from "vite";
 import type { WorkInput } from "../packages/contracts/work";
 import { lineOf, openAgent, overview } from "./fixtures/agents";
+import { grow } from "./fixtures/grow";
 import { bar as foot, moreAbout, openRow, pane, row, rows, title, waits } from "./fixtures/inbox";
 import {
   expectNeedYou,
@@ -11,6 +12,7 @@ import {
   issue,
   moreFields,
   newTask,
+  openPart,
   openProject,
   ready,
   view,
@@ -20,7 +22,6 @@ import type { WholeCheckDesk } from "./fixtures/whole-check-desk";
 /* Checking a whole requirement, and requirements on the Inbox and elsewhere (B62). A stubbed desktop
    answers by the rules every write follows, on a synthetic project. */
 const at = new Date(2026, 11, 22, 12);
-const region = (page: Page, name: string) => view(page).getByRole("region", { name });
 const inbox = (page: Page) => page.getByRole("region", { name: "Inbox", exact: true });
 const bar = (page: Page) => page.getByRole("complementary", { name: "Your answers" });
 const button = (scope: Locator, name: string) => scope.getByRole("button", { name, exact: true });
@@ -192,7 +193,7 @@ test("the owner passes a requirement made of three pieces with one answer (B62)"
   // The desktop wrote it a minute later than it is here, so let that pass.
   await page.clock.runFor(90_000);
   await openProject(page);
-  await expect(region(page, "Requirements")).toContainText("1 of 1 met");
+  await expect(await openPart(page, "Requirements")).toContainText("1 of 1 met");
   // They checked all of it, so Agents has nothing to look at.
   await overview(page);
   await expect(lineOf(page, "Closed without your check")).toHaveCount(0);
@@ -1310,6 +1311,21 @@ test("the answer moves the pane only when it hides what has the focus (B62)", as
   expect(await kept()).toBe("");
 });
 
+test("a scroll in the moment the answer grows isn't taken back (B62, W21)", async ({ page }) => {
+  const d = await desk();
+  d.three();
+  await open(page, d, 1280, 740);
+  await openRow(page, "Stay in tune for an hour");
+  await unmet(page, "Battery and mains sound the same").check();
+  await pane(page).getByLabel(what).focus();
+  await clear(page);
+  await page.clock.runFor(500);
+  const left = await grow(page, ".ip-scroll", false);
+  expect(left.asked).toBe(1);
+  expect(left.is).toBeGreaterThan(left.was);
+  expect(await grow(page, ".ip-scroll", true)).toMatchObject({ asked: 1, is: 0 });
+});
+
 for (const [width, height] of [
   [1280, 740],
   [360, 640],
@@ -1455,8 +1471,9 @@ test("the Inbox shows checks and proposals, and Agents what came of them (B62)",
   await expect(button(pane(page), "Accept")).toBeVisible();
 
   await openProject(page);
-  await button(region(page, "Requirements"), "Show 1 finished, dropped or kept for later").click();
-  await expect(region(page, "Requirements")).toContainText(/SY-R2.*Quiet when idle.*Met/s);
+  const wants = await openPart(page, "Requirements");
+  await button(wants, "Show 1 finished, dropped or kept for later").click();
+  await expect(wants).toContainText(/SY-R2.*Quiet when idle.*Met/s);
   await goTo(page, "Agents");
   await openAgent(page, "Builder");
   expect(await strays(view(page))).toEqual([]);

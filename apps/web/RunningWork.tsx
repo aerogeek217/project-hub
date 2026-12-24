@@ -105,14 +105,15 @@ export function RunningWork({
 
       <Step n={3} title="Set the order">
         <p>
-          Agents take the first issue in <b>Up next</b> that's ready. You set that order on each
-          project's page, and the priority of a project says which one comes first. Agents leave
-          alone what's on hold, waits for something else, is given to somebody or comes later.
+          Agents take the first issue in the <b>Backlog</b> that's ready. You set the order there,
+          under Issues, for each project, and the priority of a project says which one comes first.
+          Agents leave alone what's on hold, waits for something else, is given to somebody or comes
+          later.
         </p>
         <p>
-          A coordinator may move issues in Up next. It may also change when an issue comes, its
+          A coordinator may move issues in the backlog. It may also change when an issue comes, its
           priority, its due date, what it belongs to and what it waits for. It gives a reason for
-          each change. You find the changes under Up next, where <b>Put back</b> undoes one. If
+          each change. You find the changes in the backlog, where <b>Put back</b> undoes one. If
           you'd rather keep the order to yourself, tell the coordinator to leave it.
         </p>
       </Step>
@@ -163,9 +164,9 @@ export function RunningWork({
       <Step n={6} title="When something is stuck">
         <ul>
           <li>
-            <b>Nothing starts.</b> Look at the start of Up next. The runner's dry run says why each
-            issue isn't started. Often it's on hold, it waits for another issue, or its plan is
-            waiting for you.
+            <b>Nothing starts.</b> Look at the top of the backlog. It says why an issue can't start,
+            and so does the runner's dry run. Often it's on hold, it waits for another issue, or its
+            plan is waiting for you.
           </li>
           <li>
             <b>Everything is waiting for you.</b> Look at the Inbox, and at step 4.

@@ -142,7 +142,7 @@ export function lostWords(p: Project, was: Chosen, next: Chosen) {
     : `${listed(titles)} aren't epics of this project any more, so they can't have their own settings.`;
 }
 
-/** The button on the project's page: "You check finished work, except in 2 epics". */
+/** The button in a project's Details: "You check finished work, except in 2 epics". */
 export function checksLabel(p: Project, standard: ReviewSetting | undefined) {
   const chosen = chosenIn(p);
   const level = applying(chosen, standard);

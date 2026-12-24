@@ -21,9 +21,9 @@ import { Parts, Said } from "./Said";
 import { useSession } from "./Session";
 import { atClock, clock, dayOf, ExtendForm, FinishForm } from "./SessionBoard";
 import { Config } from "./Settings";
-import { touchedLabel } from "./Table";
 import { ProjectDot } from "./TopBar";
 import { DecidedFold, takeBack, unsaved } from "./Triage";
+import { touchedLabel } from "./time";
 
 /** Where each line that opens in place keeps whether it is open. */
 export const foldKeys = {
@@ -323,7 +323,7 @@ function ComesNext({
   const { access, open, openSettings } = props;
   const connected = !access || access.state.grants.length > 0;
   const free = access ? ready() : [];
-  let why: ReactNode = "Nothing yet. Agents take the first issue in Up next that's ready.";
+  let why: ReactNode = "Nothing yet. Agents take the first issue in the backlog that's ready.";
   if (none && !connected)
     why = (
       <>

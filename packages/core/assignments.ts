@@ -230,6 +230,8 @@ function lastHold(p: Project, { id }: Item) {
   if (!holds.has(id)) holds.set(id, stints(p, id, inTheEnd).at(-1));
   return holds.get(id);
 }
+/** Who had some work in hand last, also once they have sent it off. */
+export const workedLast = (p: Project, item: Item) => lastHold(p, item)?.worker ?? undefined;
 const theirs = (hold: Stint, { worker }: Item) =>
   hold.worker?.kind === worker?.kind && hold.worker?.name === worker?.name;
 /**

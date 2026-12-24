@@ -127,10 +127,6 @@ export function leftWords(rows: LeftWaiting[]) {
     late: `${issues} ${one ? "has" : "have"} been waiting for a coordinator for over a day.`,
   }[first.why];
 }
-/** What its button says. It opens the list of work that is with agents. */
-export const leftButton = (rows: LeftWaiting[]) =>
-  rows.length === 1 ? "Look at it" : "Look at them";
-
 /**
  * How a check came to the owner from a coordinator, for the check itself: who left it to them,
  * and whether that agent did the work. Undefined for any other check.

@@ -82,9 +82,9 @@ export class TriageDesk extends LevelsDesk {
     this.act({ type: "edit", id, fields: { ...fieldsOf(item), description } }, minutes, agent);
   }
   /** The owner changes some work by hand. */
-  change(id: string, fields: Partial<Item>, minutes = -8) {
+  change(id: string, fields: Partial<Item>, minutes = -8, agent?: string) {
     const action = { type: "edit", id, fields: { ...fieldsOf(this.item(id)), ...fields } };
-    this.act(action as WorkInput, minutes);
+    this.act(action as WorkInput, minutes, agent);
   }
   item(id: string) {
     const item = workspace(this.p).items.get(id);

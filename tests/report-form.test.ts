@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { reviewLevels } from "../packages/contracts/work";
-import { bucket, focus, quickAdd } from "../packages/core/focus";
+import { bucket, focus, ideaAction } from "../packages/core/focus";
 import {
   type Anew,
   bugAction,
@@ -236,23 +236,24 @@ test("a priority is planned at once and first in Up next, and an idea is parked 
   bug.d.issue("Quiet the supply");
   const places = { standard: goesBy(), there: another };
   bug.form.write({ what: "The lamp hums", first: true });
-  expect(goesTo(bug.d.p, "bug", true, places)).toBe("It goes to the top of Up next right away.");
+  expect(goesTo(bug.d.p, "bug", true, places)).toBe(
+    "It goes to the top of the backlog right away.",
+  );
   const first = await bug.save();
   if (!first) throw Error("Not saved");
   const next = focus(first.project, () => 0, at).nextUp.map((i) => i.title);
   expect(next).toEqual(["The lamp hums", "Quiet the supply"]);
   expect(triageRows([first.project], places)).toEqual([]);
-  expect(savedAs(first.project, first.id, "bug")).toBe("Added SY-2 to Up next.");
+  expect(savedAs(first.project, first.id, "bug")).toBe("Added SY-2 to the backlog.");
 
   const idea = page("idea", bug.d);
   idea.form.write({ what: "Dark colours", more: "For the night." });
   const kept = await idea.save();
   if (!kept) throw Error("Not saved");
   expect(savedAs(kept.project, kept.id, "idea")).toBe("Added SY-3 to Ideas.");
-  // The add box on the page does the same, under the area that is open.
+  // One written under an epic waits there.
   const sound = bug.d.issue("Sound", { kind: "Epic" });
-  const area = focus(bug.d.p, () => 0, at).areas.find((a) => a.epic?.id === sound) ?? null;
-  bug.d.act(quickAdd(" Fold flat ", "idea", area), 3);
+  bug.d.act(ideaAction({ title: "Fold flat", parent: sound }), 3);
   const parked = items(bug.d).filter((i) => i.suggestion === "parked");
   expect(parked.map((i) => [i.title, i.origin, i.parent, bucket(i)])).toEqual([
     ["Dark colours", "idea", null, "ideas"],
@@ -284,13 +285,13 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
   const bug = add("Hum");
   expect(savedAs(d.p, bug, "bug")).toBe("Reported as SY-1.");
   const urgent = add("Smoke", true);
-  const idea = d.act(quickAdd("Dark colours", "idea", null), 1);
+  const idea = d.act(ideaAction({ title: "Dark colours" }), 1);
   for (const [id, name] of [
     [bug, "SY-1"],
     [urgent, "SY-2"],
     [idea, "SY-3"],
   ] as const) {
-    const dropped = { text: `Dropped ${name}. You'll find it in All work.` };
+    const dropped = { text: `Dropped ${name}. You can still find it in Issues by its number.` };
     expect(await undo(id)).toEqual(dropped);
     expect(d.item(id).suggestion).toBe("dismissed");
     // Dropped already, which is all the owner wanted.
@@ -306,7 +307,9 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
   d.down = 0;
   // Saved, though nobody says so: what is there now does.
   d.lost = 2;
-  expect((await undo(quiet)).text).toBe("Dropped SY-4. You'll find it in All work.");
+  expect((await undo(quiet)).text).toBe(
+    "Dropped SY-4. You can still find it in Issues by its number.",
+  );
   // A refusal that says why is no answer that got lost.
   const other = add("Buzz");
   const { desk } = sends as unknown as { desk: { submit: () => Promise<unknown> } };

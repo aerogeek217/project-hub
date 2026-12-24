@@ -6,9 +6,10 @@ import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
 import type { WorkInput } from "../packages/contracts/work";
 import { Conflict } from "../packages/core";
+import { placed } from "../packages/core/backlog";
 import { dispatch } from "../packages/core/clients";
 import { readyToDispatch } from "../packages/core/control";
-import { bucket, focus, nextUpOrder, reorder } from "../packages/core/focus";
+import { bucket, focus, nextUpOrder } from "../packages/core/focus";
 import { gist, needsYou } from "../packages/core/now";
 import { triageRows } from "../packages/core/triagePage";
 import { WorkError, workspace } from "../packages/core/work";
@@ -223,7 +224,7 @@ test("Next up order is explicit, keeps priority, replays and rejects a stale sec
       "Low one",
     ]);
     const low = item("Low one").id;
-    const order = reorder(ids, low, -2);
+    const order = placed(ids, low, ids[0]);
     const requestId = crypto.randomUUID();
     const stale = current().revision;
     const first = owner({ type: "order", ids: order }, "owner", requestId);
@@ -263,7 +264,8 @@ test("Next up order is explicit, keeps priority, replays and rejects a stale sec
       "Normal one",
       "Urgent",
     ]);
-    expect(reorder(order, low, -1)).toBe(order);
+    // The first has no way up.
+    expect(placed(order, low, order[1])).toEqual(order);
   });
 });
 

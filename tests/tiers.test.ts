@@ -11,6 +11,7 @@ import { ownerRows } from "../packages/core/attention";
 import { contextPages } from "../packages/core/context";
 import { fieldsOf, readyToDispatch } from "../packages/core/control";
 import { focus } from "../packages/core/focus";
+import { openCount } from "../packages/core/issuesPage";
 import { agentCounts, landed, moving, needsYou, projectLines } from "../packages/core/now";
 import {
   agentMark,
@@ -21,7 +22,7 @@ import {
   stageText,
 } from "../packages/core/project";
 import { facts, isTop, rollupOf, rollupWords, shownUnder, tasksOf } from "../packages/core/rollup";
-import { openWork, paletteSearch } from "../packages/core/shell";
+import { paletteSearch } from "../packages/core/shell";
 import { portfolioRow } from "../packages/core/table";
 import { agentTasks, isAgentTask } from "../packages/core/tiers";
 import { applyWork, blockedBy, workspace } from "../packages/core/work";
@@ -304,7 +305,7 @@ test("the owner's views count and list the owner's work and roll agent tasks up 
   expect([row.open, row.waiting, row.agents]).toEqual([4, 0, 1]);
   expect(row.blocked.map((x) => x.title)).toEqual(["Pick knobs"]);
   expect(row.next).toMatchObject({ text: "Log readings" });
-  expect(openWork(p)).toBe(4);
+  expect(openCount(p)).toBe(4);
 });
 
 test("an agent's review closes only the tasks an agent made (B59)", () => {

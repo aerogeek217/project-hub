@@ -1,6 +1,6 @@
-/* Requirements on the project page (B62, ADR 0044). Amber only on [data-tone=wait], as in project.css. */
+/* Requirements in the Details of a project (B62, B134). Amber only on [data-tone=wait], as in project.css. */
 .map-main{min-width:0;display:flex;flex-direction:column;gap:8px}
-.map-add{margin-left:auto}
+.req-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 12px}
 .map-reqs{min-width:0;display:grid;gap:8px}
 .map-more{margin:0;display:flex;flex-wrap:wrap;gap:4px 16px}
 .map-more .text-link{padding:2px 0;font-size:12.5px;font-weight:550}
@@ -16,10 +16,10 @@ span.map-name:hover{text-decoration:none}
 /* It stays beside a long map, and scrolls by itself when it is longer than the window. */
 @media(min-width:1101px){.map-detail:has(.req-panel):not(:has(.req-checking)){max-height:calc(100dvh - var(--top) - 80px);overflow-y:auto}}
 .req-panel{gap:12px}
-.req-panel .actions,.req-edit .actions,.proposals .actions{gap:8px;margin:0}
-:is(.req-panel,.req-edit,.proposals) .actions>button{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 13px;font-weight:600}
-:is(.req-panel,.req-edit,.proposals) .actions>.primary{background:#155747;color:white}
-:is(.req-panel,.req-edit,.proposals) .actions>.primary:not(:disabled):hover{background:#0e4538}
+.req-panel .actions,.req-edit .actions{gap:8px;margin:0}
+:is(.req-panel,.req-edit) .actions>button{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 13px;font-weight:600}
+:is(.req-panel,.req-edit) .actions>.primary{background:#155747;color:white}
+:is(.req-panel,.req-edit) .actions>.primary:not(:disabled):hover{background:#0e4538}
 .req-line,.req-facts{margin:0;font-size:13.5px;line-height:1.5;color:#22332f;white-space:normal;overflow-wrap:anywhere}
 .req-line .text-link{font-size:13.5px}
 .req-part{display:grid;gap:4px;min-width:0}
@@ -59,8 +59,8 @@ form.req-edit{padding:0;gap:14px;min-width:0}
 .req-box .text-link{justify-self:start;padding:2px 0;font-size:12.5px;font-weight:550}
 .req-edit .req-kind-choice{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;font-size:13.5px;font-weight:400}
 .req-kind-choice b{font-weight:650}
-.req-edit :is(input[type=radio],input[type=checkbox]),.proposals input[type=checkbox]{width:auto;margin:3px 0 0;padding:0;border:0;accent-color:#155747}
-.req-edit label.check,.proposals label.check{width:auto;padding:0;border:0;background:none;color:#22332f;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;font-size:13px;font-weight:500}
+.req-edit :is(input[type=radio],input[type=checkbox]){width:auto;margin:3px 0 0;padding:0;border:0;accent-color:#155747}
+.req-edit label.check{width:auto;padding:0;border:0;background:none;color:#22332f;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start;font-size:13px;font-weight:500}
 .req-edit details{margin:0}
 .req-edit summary{font-size:13px}
 .req-edit details label{margin-top:8px}
@@ -75,13 +75,6 @@ form.req-edit{padding:0;gap:14px;min-width:0}
 .req-moved>p{margin:0;font-weight:600;white-space:normal}
 .req-moved>button{justify-self:start;min-height:36px;padding:0 13px;border-radius:8px;font-size:13px;font-weight:600;background:#155747;color:white}
 
-/* What agents propose, in Triage. It is read whole, so it gets the width of the page. */
-.project-triage[data-wide]{grid-column:1/-1}
-.proposals{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:12px}
-.proposals>li{display:grid;gap:10px;min-width:0;padding:12px 14px;border:1px dashed #9db8e3;border-radius:10px}
-.proposal-head{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:start}
-.proposal-head h3{margin:0;font-size:14.5px;color:#17221f;overflow-wrap:anywhere}
-.proposal-head small{font-size:12.5px}
 .req-changes{display:grid;gap:12px}
 .req-change{display:grid;gap:4px;min-width:0}
 .req-change h4 small{font-size:12px;font-weight:650;color:#22332f}
@@ -90,8 +83,6 @@ form.req-edit{padding:0;gap:14px;min-width:0}
 .req-sides small{font-size:12px}
 .req-sides p{margin:2px 0;font-size:13.5px;font-weight:600}
 .req-sides .req-text{font-size:13.5px}
-.proposals p[role=alert]{margin:0;font-size:13px}
 .note-requirements{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:10px 0}
 
 @media(max-width:1100px){.map:has(.req-edit,.req-checking){grid-template-columns:minmax(0,1fr)}}
-@media(max-width:650px){.map-add{margin-left:0}.proposals>li{padding:12px}}

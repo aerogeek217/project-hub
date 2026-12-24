@@ -583,12 +583,16 @@ export type Target = { label: string } & (
   | { doc: string }
   | { item: string }
   | { request: string }
+  /** The check that some work in Review waits for, by the work (B133). */
+  | { check: string }
   | { requirement: string }
   | { entry: string }
   /** The form for a requirement that is made from something in triage (B64). */
   | { requirementFrom: string }
   /** An idea that belongs to no project (B65). */
   | { idea: string }
+  /** A topic in Messages, or its form for a new one (B135). */
+  | { topic: string }
 );
 export type Words = { text: string; open?: Target; retry: boolean };
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

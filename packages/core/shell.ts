@@ -9,27 +9,8 @@ import {
   requirementKey,
   requirements,
 } from "./requirements";
-import { agentTasks, takenIn } from "./tiers";
+import { agentTasks } from "./tiers";
 import { workspace } from "./work";
-
-/**
- * The owner's issues and subtasks that are not Done: the All work count (B58).
- * What waits in triage, is parked or was put away is not open work (B64), and
- * agent tasks never count, whatever Show agent work says (B59).
- */
-export function openWork(p: Project) {
-  const agent = agentTasks(p);
-  let n = 0;
-  for (const item of workspace(p).items.values())
-    if (
-      (item.kind === "Issue" || item.kind === "Subtask") &&
-      takenIn(item) &&
-      item.stage !== "Done" &&
-      !agent.has(item.id)
-    )
-      n++;
-  return n;
-}
 
 export type PaletteHit =
   | { kind: "project"; project: Project }

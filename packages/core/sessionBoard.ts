@@ -214,7 +214,7 @@ type Names = {
   /** An item by its key. */
   key: (id: string) => string;
 };
-const planLines: Record<Exclude<PlanState, "approved">, string> = {
+export const planLines: Record<Exclude<PlanState, "approved">, string> = {
   needed: "Needs a plan that you've approved",
   waiting: "Its plan is waiting for your answer",
   "turned-down": "Needs a new plan, because you sent the last one back",

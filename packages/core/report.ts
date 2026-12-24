@@ -12,7 +12,7 @@ import { listed, quoted } from "./requests";
 import type { Sends } from "./sends";
 import { byAgent, mergedInto, type There, trailOf } from "./trail";
 import { decides, stranded } from "./triage";
-import { nameOf, type Places, titleShown } from "./triagePage";
+import { droppedWords, nameOf, type Places, titleShown } from "./triagePage";
 import { workspace } from "./work";
 
 /*
@@ -190,7 +190,7 @@ export function goesTo(
 ) {
   if (!p) return "It's kept under Ideas. You can put it in a project later, or make it one.";
   if (kind === "idea") return "It's kept under Ideas. No agent works on it until you accept it.";
-  if (first) return "It goes to the top of Up next right away.";
+  if (first) return "It goes to the top of the backlog right away.";
   const { items } = workspace(p);
   const who = (one: There) => decides(p, asked, items, standard, one);
   // Until Hub has said who is there, only what holds either way is said.
@@ -205,7 +205,7 @@ export function savedAs(p: Project, id: string, kind: ReportKind) {
   const name = nameOf(p, id);
   if (kind === "idea") return `Added ${name} to Ideas.`;
   const planned = !workspace(p).items.get(id)?.suggestion;
-  return planned ? `Added ${name} to Up next.` : `Reported as ${name}.`;
+  return planned ? `Added ${name} to the backlog.` : `Reported as ${name}.`;
 }
 /** The same for an idea that belongs to no project (B65). */
 export const savedFree = (title: string) => `Added ${quoted(title, titleShown)} to Ideas.`;
@@ -267,7 +267,7 @@ export async function undoReport(sends: Sends, id: string): Promise<Undone> {
   const name = nameOf(project, id);
   const text = stays(project, id);
   if (text) return { text };
-  if (gone(project)) return { text: `Dropped ${name}. You'll find it in All work.` };
+  if (gone(project)) return { text: droppedWords(name) };
   if (sent.ok || !sent.unsure)
     return { text: `${name} wasn't dropped.${sent.ok ? "" : ` ${sent.text}`}`, again: true };
   return { text: `Hub couldn't confirm that ${name} was dropped. Try again.`, again: true };
