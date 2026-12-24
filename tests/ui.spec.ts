@@ -506,7 +506,7 @@ test("work views share selection and claims, notes and sources survive reload", 
   await press("Save");
   await unfold(page);
   // Only an epic says when its turn is (B153).
-  await expect(d.getByLabel("When")).toHaveCount(0);
+  await expect(issue(page).getByLabel("When")).toHaveCount(0);
   await press("Start working on this");
   await expect(status(page)).toHaveValue("Doing");
   // The list, the board and the backlog mark the issue that is open in the panel.

@@ -73,6 +73,8 @@ for (const width of [1280, 390])
 
     if (width < 900) await button(pane(page), "Back to the list").click();
     await openPicture(page);
+    // On a phone the ideas are one line above the epics.
+    if (width < 900) await button(view(page), /^Show the ideas/).click();
     await button(view(page), "A second voice").click();
     await expect(ideaIn(page)).toContainText(
       "Builder's idea, 9 days ago. Coordinator left it to you.",
