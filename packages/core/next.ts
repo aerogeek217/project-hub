@@ -13,7 +13,7 @@ import { blockedBy, gateOf, reservedBy, scopeRequired, sharing, workspace } from
  * backlog, and what keeps each item from starting. The backlog, the board, Ready to dispatch and
  * the `next` tool all ask here, so they can't disagree. Pure, and it writes nothing.
  */
-type Rank = (priority: string) => number;
+export type Rank = (priority: string) => number;
 
 /** The order of priorities as the owner keeps them in Settings, highest first. */
 export function rankBy(priorities: readonly { id: string }[]): Rank {
@@ -55,6 +55,26 @@ export function nextWork(p: Project, rank: Rank, now = Date.now()) {
       return epic ? [{ item, epic }] : [];
     }),
   };
+}
+/**
+ * Where some work would stand in the backlog once an answer has left it as `then`, counted from 1,
+ * so that the owner reads it before they answer (W21). Undefined for what wouldn't be there.
+ */
+export function placeThen(p: Project, then: Item, rank: Rank, now = Date.now()) {
+  const { items } = workspace(p);
+  const after = new Map(items).set(then.id, then);
+  if (then.stage !== "To do" || !counted(then) || agentTasks(p).has(then.id)) return undefined;
+  if (!takenIn(then) || waitsAbove(p, then, after)) return undefined;
+  if (heldByEpic(p, then, after, { now })) return undefined;
+  const { order } = unbegun(p);
+  let at = -1;
+  for (const { id } of items.values()) {
+    if (id === then.id) break;
+    at = order.get(id) ?? at;
+  }
+  const compare = nextUpCompare(p, rank, new Map(order).set(then.id, at + 0.5));
+  const before = plannedWork(p, rank, now).filter((i) => i.id !== then.id && compare(i, then) < 0);
+  return before.length + 1;
 }
 /** What agents take next, the first first. */
 export const plannedWork = (p: Project, rank: Rank, now = Date.now()): Item[] =>

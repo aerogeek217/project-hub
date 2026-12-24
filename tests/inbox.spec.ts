@@ -21,6 +21,7 @@ import {
   expectNeedYou,
   fold,
   goTo,
+  ideaIn,
   issue,
   openPart,
   openProject,
@@ -261,7 +262,7 @@ const told: [string, string, string, string | RegExp][] = [
     "Volume jumps",
     "New",
     "A new bug from Builder, not planned yet.",
-    /^If you add this, MP-2 goes to the backlog\. An agent has to send you a plan/,
+    /^It'll be .* in the backlog\. An agent has to send you a plan first\./,
   ],
   [
     "The top shelf wobbles",
@@ -331,11 +332,7 @@ const aside: [string, string, string | RegExp][] = [
     "Finished work from Builder. You can look, but you don't have to.",
     "If you approve, PS-4 is done.",
   ],
-  [
-    "A second filter",
-    "An idea from Builder, not planned yet.",
-    /^If you add this, PS-2 goes to the backlog\. /,
-  ],
+  ["A second filter", "An idea from Builder, not planned yet.", /^It'll be .* in the backlog\. /],
 ];
 
 for (const size of [
@@ -391,11 +388,13 @@ test("the issue's panel, a project's Details and Agents say it in the same words
     ["Plan:", "MP-1", "A plan from Builder to approve. Nothing is built yet."],
     ["Which filter", "PS-1", "A question from Builder."],
     ["Round the knob", "OS-9", "Finished work from Builder to check, with 2 pictures."],
-    ["The top shelf wobbles", "MS-2", "A new bug from Builder, not planned yet."],
+    // A new one says whose it is below its text, in the same step as in the Inbox (B153).
+    ["The top shelf wobbles", "MS-2", /^Reported by Builder, .+ ago\./],
   ] as const) {
     await openRow(page, part);
     await pane(page).getByRole("button", { name: key, exact: true }).click();
-    await expect(issue(page).locator(".what-it-is")).toHaveText(is);
+    if (typeof is === "string") await expect(issue(page).locator(".what-it-is")).toHaveText(is);
+    else await expect(ideaIn(page)).toContainText("Work on this?");
     await expect(issue(page).locator("h2").first()).toHaveAccessibleDescription(is);
     await shot(page, `panel-${key}`);
     await issue(page).getByRole("button", { name: "Close", exact: true }).click();

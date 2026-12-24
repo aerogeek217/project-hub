@@ -148,11 +148,16 @@ What agents report or suggest waits here, and nobody works on it until it's plan
 
 What waits for you is in the Inbox, as **New**. A project with more than three has one row, which unfolds, and each of them counts. Read one, then choose:
 
-- **Add to backlog** when it should be done. If an agent suggests where it belongs, the button names that issue or epic.
-- **Merge into another issue…** when another issue is about the same thing. Find that by its number or title, or under **This looks like**. The report stays with that work, for whoever does it or checks it.
+- **Add to backlog** when it should be done. Choose its **Priority** first, and an **Epic** if it belongs to one. The line above the buttons says where it'll stand and when agents can start.
 - **Keep for later** to put it under Ideas in the big picture.
 - **Won't do** when nobody should work on it. You can still find it in Issues by its number.
+
+The **…** beside them has the rest:
+
+- **Make it an epic…** for a bigger goal, under Now, Next or Later. Nobody works on it until it has issues. Only an idea can become one.
+- **Merge into another issue…** when another issue is about the same thing. Find that by its number or title, or under **This looks like**. The report stays with that work, for whoever does it or checks it.
 - **Make it a requirement…** to open a requirement with its text filled in. It leaves this list when you save.
+- **Ask something first…** to start a topic about it. It stays as it is until you decide.
 
 You can add a reason, which the agent that reported it reads. **Undo** takes an answer back, and later the button in the issue's panel does the same.
 
@@ -224,13 +229,9 @@ With the keyboard, **j** and **k** go from card to card and **Enter** opens one.
 
 Your ideas are in the big picture, below the epics, those of every project and those of none. **Add an idea** needs one line. An idea that an agent had is there once another agent has passed it on, and says that it waits for you. A line above says how many more ideas agents had that nobody has put to you yet. Tick it to see those too.
 
-**An idea in a project** asks what should become of it. Open it and choose:
+**An idea in a project** asks **Work on this?** when you open it, with the answers from [New bugs and ideas](#new-bugs-and-ideas). You can also drag it: to a column to make it an epic there, or on a card to make it an issue in that epic.
 
-- **An epic,** under Now, Next or Later, for a bigger goal with its own issues. You can also drag the idea to a column.
-- **An issue in an epic,** for one piece of work. Pick the epic or **No epic**, or drag the idea on a card.
-- **Keep it as an idea** or **Won't do.**
-
-It stays the same issue with the same number. **Undo** takes it back, and later the button in its panel does the same.
+It stays the same issue with the same number. **Undo** takes it back, and later **Put back** under **…** does the same.
 
 **An idea without a project** is a conversation you can come back to, under **Conversation** when you open it. Add alternatives and compare them side by side, and note what you found with its source. When you add it with **New issue**, you can give it a category and an opening question. **Start from** fills in both, and keeps a question you typed yourself. Hub asks fixed follow-up questions. It never opens links or uses AI for this. It can go three ways, and only you decide that:
 

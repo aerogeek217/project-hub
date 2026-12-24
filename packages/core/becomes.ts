@@ -1,5 +1,5 @@
 import type { Project } from "../contracts";
-import type { Item, WorkInput } from "../contracts/work";
+import type { WorkInput } from "../contracts/work";
 import { fieldsOf } from "./control";
 import { isIdea, type LaneHere, linksTo } from "./picture";
 import { quoted } from "./requests";
@@ -7,12 +7,13 @@ import { requirementKey, requirements } from "./requirements";
 import type { Sends } from "./sends";
 import { takenIn, waitsInTriage } from "./tiers";
 import { trailOf } from "./trail";
-import { answered, ownerTriage, type TriageCall } from "./triage";
+import { ownerTriage, type TriageCall } from "./triage";
 import {
   answerEntry,
   backEntry,
   changedWords,
   droppedWords,
+  inBacklog,
   nameOf,
   newerWords,
   readOfEntry,
@@ -26,10 +27,14 @@ import { workspace } from "./work";
  * and its history. Each of these is a write the owner could already make somewhere else.
  */
 
-/** What can become of an idea in a project. */
+/**
+ * What can become of an idea in a project, or of a report that waits. `epic` can be another issue
+ * where an agent suggested one, and `priority` is there when it isn't the one it has.
+ */
 export type Becomes =
   | { to: "epic"; lane: LaneHere }
-  | { to: "issue"; epic: string | null }
+  | { to: "issue"; epic: string | null; priority?: string }
+  | { to: "merge"; into: string }
   | { to: "idea" }
   | { to: "drop" };
 /** What was there before, for taking back this answer and no later one. */
@@ -47,36 +52,71 @@ export type Made =
 
 const itemsOf = (p: Project) => workspace(p).items;
 const itemOf = (p: Project, id: string) => itemsOf(p).get(id);
-const callOf = (to: Becomes): TriageCall => {
+/** The answer that makes that of an entry, the same from the panel, the Inbox and the board (B153). */
+export function callOf(p: Project, id: string, to: Becomes): TriageCall {
   if (to.to === "epic") return { outcome: "accept", kind: "Epic", lane: to.lane };
+  if (to.to === "merge") return { outcome: "merge", into: to.into };
+  if (to.to !== "issue") return { outcome: to.to === "idea" ? "park" : "drop" };
+  const item = itemOf(p, id);
+  const priority = to.priority === undefined ? {} : { priority: to.priority };
+  const small = item?.kind === "Issue" || item?.kind === "Subtask";
+  if (small && item.parent === to.epic) return { outcome: "accept", ...priority };
   // Named as an issue it is one, also when it was a part of another, and it leaves what it was under.
-  if (to.to === "issue")
-    return { outcome: "accept", kind: "Issue", ...(to.epic ? { under: to.epic } : {}) };
-  return { outcome: to.to === "idea" ? "park" : "drop" };
-};
+  const part = small && !!to.epic && itemOf(p, to.epic)?.kind !== "Epic";
+  return {
+    outcome: "accept",
+    ...(part ? {} : { kind: "Issue" as const }),
+    ...(to.epic ? { under: to.epic } : {}),
+    ...priority,
+  };
+}
 /** Why an idea can't become that, or undefined. Asked before it is dropped on something. */
 export function becomesWrong(p: Project, id: string, to: Becomes, now: Date) {
   const { items } = workspace(p);
   const item = items.get(id);
   if (!item || !isIdea(item)) return changedWords;
-  return ownerTriage(p, item, callOf(to), items, now)?.why;
+  return ownerTriage(p, item, callOf(p, id, to), items, now)?.why;
 }
-/** The lane an idea is planned in as an issue, which can be the one it had before. */
-export const planned = (p: Project, item: Item) => answered(p, item, { outcome: "accept" }).lane;
 function madeText(p: Project, id: string, to: Becomes, laneName: (lane: string) => string) {
   const name = nameOf(p, id);
   if (to.to === "epic") return `${name} is now an epic under ${laneName(to.lane)}.`;
-  if (to.to === "idea") return `Kept ${name} as an idea.`;
+  if (to.to === "idea") return `Kept ${name} for later.`;
+  if (to.to === "merge") return `Merged ${name} into ${nameOf(p, to.into)}.`;
   if (to.to === "drop") return droppedWords(name);
   const epic = to.epic && itemOf(p, to.epic);
-  return epic
-    ? `${name} is now an issue in ${quoted(epic.title, titleShown)}.`
-    : `${name} is now an issue.`;
+  if (epic) return `${name} is now an issue in ${quoted(epic.title, titleShown)}.`;
+  const item = itemOf(p, id);
+  return item && inBacklog(p, item) ? `${name} is in the backlog now.` : `${name} is planned now.`;
+}
+/**
+ * An issue in an epic with exactly one requirement is linked to that as well (picture.ts, rule 4),
+ * in a write of its own after the answer that put it there. `text` goes behind what is said of that.
+ */
+export async function countToward(
+  sends: Sends,
+  project: Project,
+  id: string,
+): Promise<{ project: Project; text?: string; linked?: string }> {
+  const { parent, cites } = itemOf(project, id) ?? {};
+  const epic = parent && itemOf(project, parent)?.kind === "Epic";
+  const view = epic ? linksTo(project, parent) : undefined;
+  const ask = view?.record.id;
+  if (!view || !ask || cites?.includes(ask)) return { project };
+  const key = requirementKey(project, view);
+  const sent = await sends.send(
+    (p) =>
+      itemOf(p, id)?.cites?.includes(ask)
+        ? undefined
+        : { action: { type: "cite", id, add: [ask] } },
+    (p) => itemOf(p, id)?.parent === parent,
+  );
+  return sent.ok
+    ? { project: sent.project, text: `It counts toward ${key}.`, linked: ask }
+    : { project: sent.project, text: `It isn't linked to ${key} yet: ${sent.text}` };
 }
 /**
  * Says what becomes of an idea, for the one the owner read: `seen` has it as that was, where the page
- * is from before an agent's last write. An issue in an epic with exactly one requirement is linked
- * to that as well (picture.ts, rule 4), in a write of its own.
+ * is from before an agent's last write.
  */
 export async function become(
   sends: Sends,
@@ -93,38 +133,26 @@ export async function become(
     sends,
     project,
     id,
-    callOf(to),
+    callOf(project, id, to),
     (p) => readOfEntry(p, id) === read,
   );
   if (!sent.ok) return { ok: false, project: sent.project, text: sent.text };
   const before: Before = { id, answer: sent.answer };
-  const said = [madeText(sent.project, id, to, laneName), sent.stuck].filter(Boolean).join(" ");
-  const view = to.to === "issue" && to.epic ? linksTo(sent.project, to.epic) : undefined;
-  const ask = view?.record.id;
-  if (!view || !ask || itemOf(sent.project, id)?.cites?.includes(ask))
-    return { ok: true, project: sent.project, text: said, before };
-  const key = requirementKey(sent.project, view);
-  const parent = itemOf(sent.project, id)?.parent;
-  const linked = await sends.send(
-    (p) =>
-      itemOf(p, id)?.cites?.includes(ask)
-        ? undefined
-        : { action: { type: "cite", id, add: [ask] } },
-    (p) => itemOf(p, id)?.parent === parent,
-  );
-  return linked.ok
-    ? {
-        ok: true,
-        project: linked.project,
-        text: `${said} It counts toward ${key}.`,
-        before: { ...before, linked: ask },
-      }
-    : {
-        ok: true,
-        project: linked.project,
-        text: `${said} It isn't linked to ${key} yet: ${linked.text}`,
-        before,
-      };
+  const counts: Awaited<ReturnType<typeof countToward>> =
+    to.to === "issue" ? await countToward(sends, sent.project, id) : { project: sent.project };
+  const { linked } = counts;
+  const said = [
+    madeText(sent.project, id, to, laneName),
+    sent.stuck,
+    sent.link?.words,
+    counts.text,
+  ];
+  return {
+    ok: true,
+    project: counts.project,
+    text: said.filter(Boolean).join(" "),
+    before: { ...before, ...(linked ? { linked } : {}) },
+  };
 }
 /**
  * Takes back what became of an idea, in one write, so that it is what it was where it was. The link

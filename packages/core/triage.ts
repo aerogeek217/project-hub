@@ -146,9 +146,9 @@ export const triageWords = {
   elsewhere: "That issue isn't in this project.",
   intoOnly: "into goes with merge and with nothing else.",
   underOnly: "under goes with accept and with nothing else.",
-  asOnly: "What it becomes and which lane it goes to go with accept and with nothing else.",
+  asOnly: "What it becomes, its lane and its priority go with accept and with nothing else.",
   ownersKind:
-    "Only the owner says what an idea becomes and which lane it goes to, so leave out kind and lane.",
+    "Only the owner says what an idea becomes, its lane and its priority, so leave out kind, lane and priority. If you'd give it another priority, say so in note.",
   epicIdea: "Only an idea can become an epic, and this is a bug.",
   epicStarted: "Somebody has started this, so it can't become an epic.",
   epicLinked: "This is linked to a requirement, and an epic can't be. Take that link away first.",
@@ -315,13 +315,13 @@ export function within(item: Item, above: string, items: Items) {
   return false;
 }
 /** What of a call doesn't go together, whoever sends it, or undefined. */
-function callWrong({ outcome, into, under, leave, kind, lane }: TriageCall) {
+function callWrong({ outcome, into, under, leave, kind, lane, priority }: TriageCall) {
   if (!outcome && !leave) return triageWords.outcome;
   if (outcome === "back" && leave) return triageWords.leaveBack;
   if (outcome === "merge" && into === undefined) return triageWords.into;
   if (outcome !== "merge" && into !== undefined) return triageWords.intoOnly;
   if (outcome !== "accept" && under !== undefined) return triageWords.underOnly;
-  if (outcome !== "accept" && (kind ?? lane) !== undefined) return triageWords.asOnly;
+  if (outcome !== "accept" && (kind ?? lane ?? priority) !== undefined) return triageWords.asOnly;
   return undefined;
 }
 /** What an answer did, as a word an agent reads. */
@@ -393,7 +393,8 @@ export function agentTriage(
   items: Items,
   standard: Standard,
 ): Verdict {
-  if ((call.kind ?? call.lane) !== undefined) return forbidden(triageWords.ownersKind);
+  if ((call.kind ?? call.lane ?? call.priority) !== undefined)
+    return forbidden(triageWords.ownersKind);
   const wrong = callWrong(call);
   if (wrong) return invalid(wrong);
   if (call.note === undefined) return invalid(triageWords.note);
@@ -609,7 +610,7 @@ export function ownerTriage(
 export function answered(
   p: Project,
   item: Item,
-  { outcome, into, under, kind, lane: chosen }: TriageCall,
+  { outcome, into, under, kind, lane: chosen, priority }: TriageCall,
 ): Item {
   const { into: _was, ...had } = item;
   // Where the owner says what it becomes it stands at the top, or under what they name (B132).
@@ -626,6 +627,7 @@ export function answered(
       ...rest,
       suggestion: "accepted",
       ...(item.stage === "To do" ? { lane: chosen ?? lane } : {}),
+      ...(priority === undefined ? {} : { priority }),
       ...(under === undefined ? {} : { parent: under }),
     };
   }

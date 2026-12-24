@@ -485,7 +485,12 @@ test("only an idea nobody has begun on becomes an epic, and only the owner makes
   expect(no(idea, epic)).toBe(triageWords.epicHolds);
   // No agent says what it becomes or where it goes, whatever its access.
   const other = h.file("Tape echo", "idea");
-  for (const more of [{ kind: "Epic" }, { kind: "Issue" }, { lane: "Now" }] as const)
+  for (const more of [
+    { kind: "Epic" },
+    { kind: "Issue" },
+    { lane: "Now" },
+    { priority: "High" },
+  ] as const)
     for (const as of [asCoordinator, asBuilder])
       expect(h.refused(other, { outcome: "accept", ...more }, as)).toBe(triageWords.ownersKind);
   // Nor is another kind of work ever sent.

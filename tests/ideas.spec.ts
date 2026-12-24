@@ -5,6 +5,7 @@ import {
   choose,
   everyIssue,
   fold,
+  ideaIn,
   issue,
   issueRow,
   issuesView,
@@ -25,8 +26,7 @@ const button = (scope: Locator, name: string | RegExp) =>
 const ideas = (page: Page) => part(page, "Ideas");
 const listed = (page: Page) => ideas(page).locator(".idea-card");
 const row = (page: Page, title: string) => listed(page).filter({ hasText: title });
-const what = (page: Page) =>
-  issue(page).getByRole("region", { name: "What would you like to do with this?" });
+const what = ideaIn;
 const form = (page: Page) => page.getByRole("dialog", { name: "Add an idea" });
 const shot = (page: Page, name: string) =>
   page.screenshot({ path: `test-results/ideas-${name}.png` });

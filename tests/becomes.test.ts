@@ -1,14 +1,7 @@
 import { expect, test } from "vitest";
 import type { Project, WorkResult } from "../packages/contracts";
 import type { Item, WorkInput } from "../packages/contracts/work";
-import {
-  become,
-  becomesWrong,
-  linkWords,
-  moveTo,
-  planned,
-  unbecome,
-} from "../packages/core/becomes";
+import { become, becomesWrong, linkWords, moveTo, unbecome } from "../packages/core/becomes";
 import { Sends } from "../packages/core/sends";
 import { trailOf } from "../packages/core/trail";
 import { ownerTriage, triageWords } from "../packages/core/triage";
@@ -109,7 +102,7 @@ for (const [name, make] of Object.entries(kinds)) {
         {
           epic: `${named} is now an epic under Later.`,
           issue: `${named} is now an issue in “Sound”.`,
-          alone: `${named} is now an issue.`,
+          alone: `${named} is in the backlog now.`,
           drop: `${named} won't be done. You can still find it in Issues by its number.`,
         }[to],
       );
@@ -265,11 +258,11 @@ test("what Hub took for an idea is planned for Later again, also after Undo (B65
   const d = new IdeaDesk(now);
   const id = d.issue("Glow in the dark", { lane: "Later" });
   d.sort();
-  expect(planned(d.p, d.item(id))).toBe("Later");
+  expect(d.item(id).lane).toBe("Later");
   const made = await become(writer(d), d.p, id, { to: "issue", epic: null }, lane);
   if (!made.ok || !made.before) throw Error("Not made");
   await unbecome(writer(d), d.p, made.before);
-  expect(planned(d.p, d.item(id))).toBe("Later");
+  expect(d.item(id).lane).toBe("Later");
 });
 
 test("a kept idea the owner merged or accepted goes back to being one, long after as well (H38, B132)", async () => {
@@ -309,7 +302,7 @@ test("an idea that waits is kept, and Undo lets it wait for an answer again (B13
   const id = d.idea("Glow in the dark");
   const sends = writer(d);
   const made = await become(sends, d.p, id, { to: "idea" }, lane);
-  expect(made).toMatchObject({ ok: true, text: "Kept SY-1 as an idea." });
+  expect(made).toMatchObject({ ok: true, text: "Kept SY-1 for later." });
   expect(d.item(id).suggestion).toBe("parked");
   if (!made.ok || !made.before) throw Error("Not kept");
   await unbecome(sends, d.p, made.before);

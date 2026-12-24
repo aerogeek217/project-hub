@@ -22,7 +22,7 @@ import { useKeepUp } from "./keepUp";
 import { LooseIdea } from "./LooseIdea";
 import { MayBeOld } from "./MayBeOld";
 import { Menu, type MenuNote, type MoreItem } from "./Menu";
-import { Messages } from "./Messages";
+import { Messages, newTopic } from "./Messages";
 import { MoveDialog } from "./Moves";
 import { PictureHost } from "./Pictures";
 import { ProjectDetails, unfoldSessions } from "./ProjectDetails";
@@ -416,6 +416,8 @@ function App() {
       else if ("check" in target) openCheck(p, target.check);
       else if ("requirementFrom" in target)
         nav.go({ kind: "project", id: p.id, write: { entry: target.requirementFrom } });
+      else if ("askAbout" in target)
+        nav.go({ kind: "messages", id: newTopic, about: { project: p.id, item: target.askAbout } });
       else openRequest(p, target.request);
     },
     restart: start,

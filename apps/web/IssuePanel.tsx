@@ -27,6 +27,7 @@ import { type Told, waitsOn } from "../../packages/core/whatNext";
 import { workspace } from "../../packages/core/work";
 import { forget } from "./DiscussionForm";
 import { FoldsOf } from "./Fold";
+import { whoseId } from "./IdeaView";
 import { type Asks, IssueView } from "./IssueView";
 import { type KeyPlace, Keys } from "./KeyText";
 import { Said } from "./Said";
@@ -480,8 +481,9 @@ function Content({
           />
         ) : (
           <FoldsOf.Provider value={`issue:${p.id}:${item.id}`}>
-            {!asks && is && <WhatItIs is={is} id={panelId} />}
-            <h2 tabIndex={-1} aria-describedby={asks || is ? panelId : undefined}>
+            {/* A new bug or an idea says below its text whose it is (B153). */}
+            {!asks && !entry && is && <WhatItIs is={is} id={panelId} />}
+            <h2 tabIndex={-1} aria-describedby={entry ? whoseId : asks || is ? panelId : undefined}>
               <bdi>{item.title}</bdi>
             </h2>
             {/* Drawn above the title, where the focus starts, so Tab goes from there to the answer. */}

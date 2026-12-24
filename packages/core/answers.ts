@@ -622,6 +622,8 @@ export type Target = { label: string } & (
   | { entry: string }
   /** The form for a requirement that is made from something in triage (B64). */
   | { requirementFrom: string }
+  /** The form for a new topic about something in triage or an idea, by the item (B153). */
+  | { askAbout: string }
   /** An idea that belongs to no project (B65). */
   | { idea: string }
   /** A topic in Messages, or its form for a new one (B135). */

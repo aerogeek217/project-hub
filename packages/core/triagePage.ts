@@ -257,6 +257,11 @@ export function fromWords({
   if (mine) return origin === "idea" ? "Your idea" : "Reported by you";
   return `${origin === "idea" ? "Idea from" : "Reported by"} ${agentName(who)}`;
 }
+/** Whose it is, where it is read by itself and not in a list with its kind (B153). */
+export const whoseWords = (from: Pick<EntryRow, "mine" | "origin" | "who">) =>
+  from.origin === "idea" && !from.mine
+    ? `${from.who ? agentName(from.who) : "An agent"}'s idea`
+    : fromWords(from);
 /**
  * Whom it waits for and why, where the owner may wonder. `by` is the agent that is named in it.
  * Undefined when it is simply theirs. Whether a coordinator comes for it, and what it can decide
@@ -302,11 +307,14 @@ const doing = (p: Project, item: Item, { outcome, into, under }: Advice, what: s
     drop: `not doing ${what}`,
     back: "",
   })[outcome ?? "back"];
+/** What a yes says, on every page (B153). */
+export const addIt = "Add to backlog";
 /** What the button for an answer says, wherever the answer is given or suggested (B139, B149). */
 export const callWords = (p: Project, item: Item, call: TriageCall) => {
-  const { outcome, into, under } = call;
+  const { outcome, into } = call;
   return {
-    accept: `Add to ${placeFor(p, item, under).replace("the backlog", "backlog")}`,
+    // What is begun or done stays that, so it goes to no backlog. The epic is chosen beside it.
+    accept: answered(p, item, { outcome: "accept" }).stage === "To do" ? addIt : "Add to the plan",
     merge: into ? `Merge into ${nameOf(p, into)}` : "Merge",
     park: "Keep for later",
     drop: wontDo,
@@ -772,7 +780,11 @@ function ideaAgain(p: Project, { id, suggestion }: Item) {
   return suggestion === "parked" && answers.at(-1)?.outcome === "back";
 }
 /** Whether the owner's own answer like this stands already, as after a reply that got lost. */
-function stands(p: Project, id: string, { outcome, into, under, kind, lane }: TriageCall) {
+function stands(
+  p: Project,
+  id: string,
+  { outcome, into, under, kind, lane, priority }: TriageCall,
+) {
   const item = workspace(p).items.get(id);
   if (outcome === "back") return !!item && (waitsInTriage(item) || ideaAgain(p, item));
   const answer = trailOf(p, id)?.answer;
@@ -783,7 +795,8 @@ function stands(p: Project, id: string, { outcome, into, under, kind, lane }: Tr
     answer.into?.id === into &&
     answer.under === under &&
     (kind === undefined || item?.kind === kind) &&
-    (lane === undefined || item?.lane === lane)
+    (lane === undefined || item?.lane === lane) &&
+    (priority === undefined || item?.priority === priority)
   );
 }
 export const changedWords = "This has changed since you read it, so nothing was saved.";

@@ -397,8 +397,8 @@ const action = z.discriminatedUnion("type", [
    * an agent sends the same at every level, and Hub keeps it as advice where it can't decide.
    * With `leave` it leaves the entry to the owner, with what it would do or that it can't tell.
    * `doneBy` names the helper of its own that reported it, as in `close`. With accept the owner
-   * may say which lane it goes to, and whether it is an epic or an issue: it is under nothing then
-   * that `under` doesn't name (B132). Neither is for an agent (B129).
+   * may say whether it is an epic or an issue, which is under nothing then that `under` doesn't
+   * name, which lane an epic goes to, and its priority (B132, B153). None of these is for an agent.
    */
   z.strictObject({
     type: z.literal("triage"),
@@ -417,6 +417,9 @@ const action = z.discriminatedUnion("type", [
       .enum(lanes)
       .optional()
       .describe("Not for agents: only the owner chooses the lane, in Hub's window."),
+    priority: workFields.shape.priority.describe(
+      "Not for agents: only the owner gives a priority with this, in Hub's window.",
+    ),
   }),
   z.strictObject({ type: z.literal("comment"), id, note: text }),
   z.strictObject({ type: z.literal("hold"), id, reason: hold }),

@@ -212,7 +212,7 @@ Actions of `work` that only full access can send. They take IDs, not keys.
 | `{type: "writes", id, resources, note}` | Sets what an item writes: `[]` for nothing, `null` for unknown. `reserved` or `unscoped` as for a claim |
 | `assign` | Gives timed work (see Work sessions and time) |
 | `{type: "cite", id, add}` | Links open work to requirements |
-| `{type: "triage", id, outcome, into, under, note, leave, doneBy}` | The same as the `triage` tool. `kind` and `lane` are the owner's, and `forbidden` |
+| `{type: "triage", id, outcome, into, under, note, leave, doneBy}` | The same as the `triage` tool. `kind`, `lane` and `priority` are the owner's, and `forbidden` |
 
 ## Reading work
 

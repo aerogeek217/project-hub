@@ -505,6 +505,7 @@ type Made = { id: string; subject: string; project: string };
 export function NewTopic({
   draft,
   projects,
+  about,
   start,
   agents,
   reaches,
@@ -516,6 +517,8 @@ export function NewTopic({
 }: {
   draft: string;
   projects: readonly Project[];
+  /** The issue or idea it is about, which it is linked to, with whom it is for (B153). */
+  about?: { item: string; subject: string; to: string | undefined } | undefined;
   /** The project it is for, until the owner chooses another or begins to write. */
   start: string | undefined;
   /** The agents Hub knows in a project. */
@@ -539,7 +542,7 @@ export function NewTopic({
   const gone = goneProject(of.gone);
   const project = of.id;
   /** Nobody, somebody who is named below, or `@` with an agent of the project. */
-  const [to, setTo] = useKept(`${draft}:to`, "");
+  const [to, setTo] = useKept(`${draft}:to`, about?.to ? `@${about.to}` : "");
   const known = project ? agents(project) : [];
   // Who was chosen stays, whoever has access by now.
   const chosen = to.startsWith("@") ? to.slice(1) : undefined;
@@ -577,6 +580,13 @@ export function NewTopic({
           };
           const refused = await write(project, { requestId, discussion: null, action });
           if (refused) return refused;
+          // It is there already by now, so a link that isn't saved is no reason to send it again.
+          if (about && project === start)
+            await write(project, {
+              requestId: crypto.randomUUID(),
+              discussion: requestId,
+              action: { type: "link", item: about.item },
+            });
           const made = { id: requestId, subject: subject.current, project };
           (here.current ? opened : started)(made);
           return undefined;
@@ -623,7 +633,12 @@ export function NewTopic({
         )}
         <label>
           Title
-          <input name="subject" required maxLength={discussionLimits.subject} />
+          <input
+            name="subject"
+            required
+            defaultValue={about?.subject.slice(0, discussionLimits.subject)}
+            maxLength={discussionLimits.subject}
+          />
         </label>
         <label>
           Message

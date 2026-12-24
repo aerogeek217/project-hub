@@ -94,6 +94,8 @@ export type Page =
       of?: string;
       /** The topic to open, and a message in it to show first (PH-12). */
       id?: string;
+      /** The idea that a new topic is about (B153). */
+      about?: { project: string; item: string };
       message?: string;
       /** The projects that were chosen as the owner left it, for a topic that was open then. */
       chosen?: string;

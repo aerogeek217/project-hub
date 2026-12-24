@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
 import { openRow, pane, rows } from "./fixtures/inbox";
 import { openTopic, replyText, says, start, topic as topicPane } from "./fixtures/messages";
-import { fold, goTo, issue, issueRow, ready, status } from "./fixtures/nav";
+import { fold, goTo, ideaIn, issue, issueRow, ready, status } from "./fixtures/nav";
 
 /* The owner never answers something they haven't seen (B141, W21). */
 
@@ -110,7 +110,7 @@ test("an idea in the panel that an agent writes about is read before it is answe
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog").getByRole("combobox").fill("ra-2");
   await page.keyboard.press("Enter");
-  const idea = issue(page).getByRole("region", { name: "What would you like to do with this?" });
+  const idea = ideaIn(page);
   const drop = idea.getByRole("button", { name: "Won't do" });
   await expect(drop).toBeVisible();
   const before = await restOn(drop);
