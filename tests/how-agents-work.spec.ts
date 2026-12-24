@@ -257,6 +257,10 @@ test("a document made from a workflow saves nothing by itself, and says whose wo
     "Read it before you save it: agents are told to follow your documents.",
   ]);
   await shot(page, "others");
+  await page.setViewportSize(phone);
+  expect(await sideways(page)).toBe(0);
+  await shot(page, "390-others");
+  await page.setViewportSize({ width: 1280, height: 900 });
   await press(page, "Cancel");
   await pane(page).getByLabel("Version").selectOption(second);
   await press(page, "Make a document from this");

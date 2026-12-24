@@ -42,7 +42,7 @@ Accepted for B156 (PH-67), with P01 and A04. Extends ADR 0043 and 0065.
 - *Only a pointer to the rules:* an agent that doesn't follow it works without them.
 - *Turning saved workflows into documents:* agents may have written some, and nobody approved those as rules.
 - *A question at every restore whether to take the rules:* the owner would say yes before reading them.
-- *A yes for each text that came:* a restore can bring 50 of them, and the owner would press on. The names, dates and writers show at once what doesn't belong.
+- *A yes for each text that came:* a restore can bring 50 of them, and the owner would press on. The names, dates and writers help them see what to open.
 
 **Later.** Agents that work in the cloud will get the same documents. Hub has to show what goes there before anything is sent (ADR 0064 says what leaves this computer).
 

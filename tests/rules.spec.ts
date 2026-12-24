@@ -280,6 +280,7 @@ test("a suggestion is answered in the Inbox, and Edit leads to the editor of the
   await hears(page);
   await inbox.getByRole("button", { name: /Your rules for agents came with/ }).click();
   await expect(detail).toContainText("agents get none of your rules, and they ask before every");
+  await shot(page, "inbox-restored");
   await detail.getByRole("button", { name: "See what to confirm" }).click();
   await expect(title(page)).toHaveText("Confirm your rules");
   await expect(pane(page).getByRole("button", { name: "Use these rules" })).toBeVisible();
