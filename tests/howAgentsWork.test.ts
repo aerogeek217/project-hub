@@ -150,11 +150,13 @@ test("the owner is told when what an agent suggests is also what they tell one (
   expect(says[1]).not.toContain("tell");
 });
 
-test("Hub's own three messages have a separate checker look first, then the coordinator merges and closes (B156, PH-65)", () => {
+test("Hub's own three messages have a separate checker look first, then the coordinator merges, runs the checks and closes (B156, PH-65)", () => {
   expect(coordinatorPrompt).toContain(
     "Have a separate checker look at finished work before you do.",
   );
-  expect(coordinatorPrompt).toContain("Once the checker has passed the work on to you, merge it");
+  expect(coordinatorPrompt).toContain(
+    "Once the checker has passed the work on to you, merge it, run the checks and close it",
+  );
   expect(workerPrompt).toContain(
     "A separate checker looks at it next, so don't merge it yourself.",
   );

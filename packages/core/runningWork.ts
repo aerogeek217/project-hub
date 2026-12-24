@@ -12,7 +12,8 @@ import { levelsIn } from "./levels";
 
 /*
  * Hub's own text for each of the three, until the owner has a document for it (`roleMessages.ts`,
- * B156). A separate checker looks at finished work first. Then the coordinator merges and closes it.
+ * B156). A separate checker tries to break finished work first. Then the coordinator merges what
+ * passed, runs the checks and closes it.
  */
 /** What the owner tells an agent in a chat that is to coordinate. */
 export const coordinatorPrompt = `You coordinate my work in Project Hub. Read its guide first, with standard, and then its page for coordinators, with standard and the topic coordinating.
@@ -23,7 +24,7 @@ Then keep my backlog in order:
 - Make each change with groom, one at a time, and say why in a sentence.
 - Decide on what waits for you in triage.
 
-Have a separate checker look at finished work before you do. Name it as the reviewer with groom before anybody takes the issue. Once the checker has passed the work on to you, merge it and close it with a note, or return it with what to correct. Leave to me what the guide says I check myself.
+Have a separate checker look at finished work before you do. Name it as the reviewer with groom before anybody takes the issue. Once the checker has passed the work on to you, merge it, run the checks and close it with a note. If something fails, return it with what to correct. Leave to me what the guide says I check myself.
 
 Leave my goals as they are. When a choice is mine, ask me with decide. Don't do the work itself.`;
 /** One that is to take the next item, for an owner who starts each session by hand. */

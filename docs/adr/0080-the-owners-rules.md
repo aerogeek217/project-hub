@@ -9,7 +9,7 @@ Accepted for B156 (PH-67), with P01 and A04. Extends ADR 0043 and 0065.
 - The rules are kept in Hub, and in no repository of their own.
 - A project or an issue can change what agents may do and what they must ask for. Only the owner makes it looser. What agents may never do can't be changed by a project or an issue.
 - Everything about working with agents is on one page on Agents: the rules, the documents, "Running work with agents" and the saved workflows. The last two have no entry of their own under More.
-- What the owner tells a coordinator, a worker and a checker comes from their documents. A separate checker looks at finished work first, and the coordinator then merges and closes it.
+- What the owner tells a coordinator, a worker and a checker comes from their documents. A separate checker looks at finished work first, and passes it on or sends it back. The coordinator then merges what passed, runs the checks and closes it.
 
 **Decision.**
 

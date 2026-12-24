@@ -80,9 +80,10 @@ export function RunningWork({
 
       <Step n={1} title="Start with a coordinator in a chat">
         <p>
-          A coordinator keeps your backlog in order. When work is finished, a separate checker looks
-          at it first. Then the coordinator merges and closes it, or sends it back. Give an agent
-          full access under {access}, name it Coordinator, connect it, and tell it this:
+          A coordinator keeps your backlog in order. When work is finished, a separate checker tries
+          to break it, and passes it on or sends it back. Then the coordinator merges what passed,
+          runs the checks and closes it. Give an agent full access under {access}, name it
+          Coordinator, connect it, and tell it this:
         </p>
         {message("coordinator")}
         <Now seen={seen.coordinator} />
@@ -110,14 +111,14 @@ export function RunningWork({
         <p>
           Agents take the first issue in the <b>Backlog</b> that's ready. You set the order there,
           under Issues, for each project, and the priority of a project says which one comes first.
-          Agents leave alone what's on hold, waits for something else, is given to somebody or comes
-          later.
+          Agents leave alone what's on hold, waits for something else, is given to somebody or
+          belongs to an epic that comes later.
         </p>
         <p>
-          A coordinator may move issues in the backlog. It may also change when an issue comes, its
-          priority, its due date, what it belongs to and what it waits for. It gives a reason for
-          each change. You find the changes in the backlog, where <b>Put back</b> undoes one. If
-          you'd rather keep the order to yourself, tell the coordinator to leave it.
+          A coordinator may move issues in the backlog. It may also change an issue's priority, its
+          due date, what it belongs to and what it waits for, and when an epic comes. It gives a
+          reason for each change. You find the changes in the backlog, where <b>Put back</b> undoes
+          one. If you'd rather keep the order to yourself, tell the coordinator to leave it.
         </p>
       </Step>
 
