@@ -736,3 +736,83 @@ test("on a phone the bar has Status and More, and covers nothing (B152)", async 
   await page.screenshot({ path: "test-results/epic-ticked-end-390.png" });
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
+
+for (const width of [1280, 390])
+  test(`an epic is closed and opened again from its page, in a window ${width} wide (W21, B152)`, async ({
+    page,
+  }) => {
+    const d = await desk();
+    const { tune, box, trim, filter, knob, jack, pots, paint, squeak } = synth(d);
+    await open(page, d, { width, height: 900 });
+    await openTune(page);
+    const ask = page.getByRole("dialog", { name: "Close “Play a tune”" });
+    // What an agent holds and what waits for a check comes first, each with the way there.
+    await button(view(page), "Close epic").click();
+    await expect(ask).toContainText("These have to be settled first.");
+    await expect(ask.getByRole("listitem")).toHaveText([
+      /SY-3 Trim the oscillator.*It waits for your check\./,
+      /SY-4 Tune the filter.*It's with Builder\./,
+    ]);
+    await page.screenshot({ path: `test-results/epic-page-close-first-${width}.png` });
+    await button(ask, /Tune the filter/).click();
+    await expect(issue(page).getByRole("heading", { name: "Tune the filter" })).toBeFocused();
+    await expect(heading(page)).toHaveText("Play a tune");
+    await page.keyboard.press("Escape");
+    d.act({ type: "release", id: filter }, 1);
+    d.change(trim, { parent: null }, 1);
+    await hears(page);
+
+    // One choice for all that is open. What nobody has planned stays.
+    await button(view(page), "Close epic").click();
+    await expect(ask).toContainText("5 issues are still open.");
+    await ask.getByRole("radio", { name: "Move to another epic" }).check();
+    await ask.getByRole("combobox", { name: "The other epic" }).selectOption("Print the case");
+    await page.screenshot({ path: `test-results/epic-page-close-${width}.png` });
+    await button(ask, "Close epic").click();
+    await expect(bar(page)).toContainText(
+      "Closed “Play a tune”. The 5 open issues are in “Print the case” now.",
+    );
+    const again = button(view(page), "Open again");
+    await expect(again).toBeFocused();
+    await expect(button(view(page), "Add an issue")).toHaveCount(0);
+    await expect(titles(page, "next")).toHaveCount(0);
+    await expect(titles(page, "needs")).toHaveText(["The knob squeaks when it's cold"]);
+    expect(d.item(tune).stage).toBe("Done");
+    for (const id of [filter, knob, jack, pots, paint]) expect(d.item(id).parent).toBe(box);
+    expect(d.item(squeak).parent).toBe(tune);
+    await page.screenshot({ path: `test-results/epic-page-closed-${width}.png` });
+
+    // Opened again it is where it was, and Undo brings back what went elsewhere.
+    await again.click();
+    await expect(bar(page)).toContainText("SY-1 is open again, under Now.");
+    await expect(button(view(page), "Close epic")).toBeFocused();
+    expect(d.item(tune)).toMatchObject({ stage: "To do", lane: "Now" });
+    await button(bar(page), "Undo").last().click();
+    await expect(again).toBeVisible();
+    expect(await sideways(page)).toBe(0);
+  });
+
+test("an epic with everything done closes with one click, and Undo opens it again (B152)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const { tune, trim, filter, knob, jack, pots, paint } = synth(d);
+  d.act({ type: "release", id: filter }, 1);
+  for (const id of [trim, filter, knob, jack, pots, paint]) d.change(id, { parent: null }, 1);
+  await open(page, d);
+  await openTune(page);
+  // A double click doesn't open it again.
+  await button(view(page), "Close epic").dblclick();
+  await expect(bar(page)).toContainText("Closed “Play a tune”.");
+  await expect(button(view(page), "Open again")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(d.item(tune).stage).toBe("Done");
+  await button(bar(page), "Undo").last().click();
+  await expect(button(view(page), "Close epic")).toBeVisible();
+  expect(d.item(tune)).toMatchObject({ stage: "To do", lane: "Now" });
+  // Its choice of when closes it as well.
+  await choice(page, "When").selectOption("Done");
+  await expect(button(view(page), "Open again")).toBeVisible();
+  await choice(page, "When").selectOption("Next");
+  await expect(bar(page)).toContainText("SY-1 is open again, under Next.");
+});

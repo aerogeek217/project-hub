@@ -147,7 +147,7 @@ function Epic({
   const { lanes, stages, priorities, review } = useContext(Config);
   const desk = useEpicsDesk();
   const asksId = useId();
-  const { close, change } = desk;
+  const { close, reopen, change } = desk;
   const placing = moves.placing.get(p.id);
   const latest = useMemo(
     () => ({
@@ -358,11 +358,18 @@ function Epic({
                 Add an issue
               </button>
             )}
-            {!over && (
-              <button type="button" className="soft" onClick={() => close(p, id)}>
-                Close epic
-              </button>
-            )}
+            {/* One button for both, so that the focus stays on it. A double click does only the first. */}
+            <button
+              type="button"
+              className="soft"
+              onClick={({ detail }) => {
+                if (detail > 1) return;
+                if (over) void reopen(p, id);
+                else close(p, id);
+              }}
+            >
+              {over ? "Open again" : "Close epic"}
+            </button>
             <MoreMenu
               label="More for this epic"
               choices={[

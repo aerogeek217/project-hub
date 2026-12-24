@@ -230,6 +230,8 @@ Click an epic to open its page. You see its issues by what they need: what waits
 
 **To change what comes next,** drag an issue in **Up next**, or press Alt with the up or down arrow on it. That changes the order of the backlog too.
 
+**Close epic** at the top works as on the card. **Open again** then puts the epic back where it was, and **Undo** brings back its issues too.
+
 **About this epic** at the end has its description, what must be true for it, what happened and all its details. **Edit** is under **…** at the top.
 
 Agents leave the issues of an epic alone while it is under **Later**.
