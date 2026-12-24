@@ -368,12 +368,12 @@ test("how work stands reads the same wherever it shows, waiting before blocked (
     ["Spare jack", "todo", "To do"],
   ]);
   // An epic counts what is open at the top: subtasks stay under their issue, and ideas are none
-  // of it. What is in no epic is under Other, which shows only with work in it.
+  // of it. What is in none has a row of its own, which shows only with work in it.
   const areas = () =>
     requirementRows(b.p, focus(b.p, () => 0).areas).map((row) => [row.title, row.loose]);
   expect(areas()).toEqual([
     ["Sound", 6],
-    ["Other", 1],
+    ["No epic", 1],
   ]);
   b.edit(loose, { lane: "Later" });
   expect(areas()).toHaveLength(2);

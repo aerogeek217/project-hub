@@ -508,10 +508,11 @@ export function TopicPane({
                 , shared with <bdi>{names(shares.map((s) => readerWords(s, title)))}</bdi>
               </>
             )}
+            {stands && "."}
           </span>
           {stands && (
             <>
-              {". "}
+              {" "}
               <span
                 data-tone={
                   d.to?.kind === "Owner" && d.state === "open" && !d.answered ? "wait" : undefined

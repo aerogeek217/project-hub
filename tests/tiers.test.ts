@@ -238,7 +238,7 @@ test("the owner's views count and list the owner's work and roll agent tasks up 
   const data = focus(p, rank);
   expect(requirementRows(p, data.areas).map((r) => [r.title, r.loose])).toEqual([
     ["Sound", 2],
-    ["Other", 1],
+    ["No epic", 1],
   ]);
   expect(data.nextUp.map(title)).toEqual(["Log readings", "Pick knobs", "Write docs"]);
   // An agent task is never top-level work, even where its parent is not counted work.
