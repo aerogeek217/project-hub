@@ -880,7 +880,7 @@ export function answerAbout(e: Entry, p: Project | undefined): { key?: string; s
     answered:
       r && isPlan(r) && a.type === "answer"
         ? `${a.choice === planChoice.go ? "Approve the plan" : "Send back the plan"}${to}`
-        : `${quoted(answer ?? "", 40)}${to && ` to${to}`}`,
+        : `${answer ? quoted(answer, 40) : "Your answer"}${to && ` to${to}`}`,
     dismissed: `Dismiss${to}`,
     passed: ups ? `Approve with ${count(ups, "follow-up", "follow-ups")}` : "Approve",
     failed: onlyBug(a) ? "Not met" : "Send back",

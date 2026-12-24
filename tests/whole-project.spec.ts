@@ -315,21 +315,44 @@ test("a window that is on something in a project that goes says so, and loses no
   const { hub, end } = await desktop(page, (hub) => {
     hub.grants = [];
     hub.add("Air data", "AD");
-    hub.issue("Filter sweep");
+    const id = hub.issue("Filter sweep");
+    hub.agent("Scout", "decide", {
+      ...{ id, expectedRevision: hub.store.get(hub.id)?.revision, question: "Which knob?" },
+      ...{ options: [{ title: "Big" }, { title: "Small" }], default: "The big one" },
+    });
   });
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  // Another window takes the project out before the five seconds are over. The bar says that the
+  // answer isn't saved, and the question is open again once the project is back.
+  await page.locator(".inbox-row", { hasText: "Which knob?" }).click();
+  await page.getByRole("radio", { name: /Small/ }).check();
+  await page.locator(".ip-foot button[type=submit]").click();
+  await expect(bar(page)).toContainText("You chose “Small”.");
+  hub.store.remove(hub.id);
+  await expect(bar(page).getByRole("alert")).toHaveText(
+    "Your answer What you answered isn't in Hub any more, so your answer wasn't saved.",
+    { timeout: 10_000 },
+  );
+  await shot(page, "answer-lost");
+  hub.store.putBack(hub.id);
+  await bar(page).getByRole("button", { name: "Close this message" }).click();
+
   // An issue is open beside the page, with something typed in it.
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
   await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeVisible();
+  const note = issue(page).getByRole("textbox", { name: "Note" });
+  await issue(page).locator("summary", { hasText: "Activity" }).click();
+  await note.fill("Sweeps too fast");
   hub.store.remove(hub.id);
   await expect(issue(page)).toContainText("This issue isn't in Hub any more.");
   await leave(page);
   await expect(issueRow(page, "Filter sweep")).toHaveCount(0);
   hub.store.putBack(hub.id);
   await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(note).toHaveValue("Sweeps too fast");
+  await issue(page).getByRole("button", { name: "Close" }).click();
 
   // The form for its fields is open, which must not make a second project of it.
   await openProject(page, "Radio");
