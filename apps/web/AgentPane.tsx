@@ -27,6 +27,7 @@ import type { SessionRow } from "../../packages/core/harness";
 import { agentName } from "../../packages/core/requests";
 import { rollupOf, rollupWords, tasksOf } from "../../packages/core/rollup";
 import { nameOf, sortedByAgents } from "../../packages/core/triagePage";
+import type { Told } from "../../packages/core/whatNext";
 import type { AgentsPageProps } from "./AgentsPage";
 import type { AgentWork } from "./agentWork";
 import { useKept } from "./DiscussionForm";
@@ -35,6 +36,7 @@ import { Named, Parts, Said } from "./Said";
 import { AgentWorkSwitch } from "./Shell";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { age, lasted } from "./time";
+import { Line } from "./WhatNext";
 
 /** What every pane of the page is given. */
 export type PaneProps = AgentsPageProps & {
@@ -191,14 +193,15 @@ function AnswerNow({ answer, openInbox }: Pick<PaneProps, "openInbox"> & { answe
         type="button"
         className="primary"
         data-nav="agents:answer"
-        onClick={() => openInbox(answer.id, answer.project)}
+        onClick={() => openInbox(answer.id)}
       >
         Answer now
       </button>
     )
   );
 }
-type Answer = { id: string; project: string | null } | undefined;
+/** Where the owner answers what an agent waits for, and what that is, as the Inbox says it. */
+type Answer = { id: string; project: string | null; is: Told | undefined } | undefined;
 
 const asked = { permission: "Your permission", question: "Your answer", other: undefined };
 /** What a session of a program waits for, and what it asks as it stands in the session. */
@@ -321,7 +324,9 @@ export function AgentPane({
           ],
           projectFact(row.project),
           !!row.mark && ["Session", row.mark, "Another agent has the same name"],
-          row.asks && asksFact(row.asks),
+          row.asks
+            ? asksFact(row.asks)
+            : answer?.is && ["Waiting for", <Line key="is" is={answer.is} />],
         ]}
       />
       {shows && <Works {...props} {...{ who, works, stopped, noAccess }} mine={row.project?.id} />}

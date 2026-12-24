@@ -1,4 +1,5 @@
 import type { Project } from "../contracts";
+import { type Definition, display } from "../contracts/preferences";
 import type { Item, Participant } from "../contracts/work";
 import { requests } from "./requests";
 import { facts, tasksOf } from "./rollup";
@@ -9,6 +10,9 @@ import { workspace } from "./work";
 
 /** A bug somebody reported or a check found, in triage as well. */
 export const isBug = (item: Item) => item.origin === "report" || item.found !== undefined;
+/** What an issue's type is called. A bug is one whatever type it is stored as. */
+export const typeName = (item: Item, kinds: Definition[]) =>
+  isBug(item) ? "Bug" : display(kinds, item.kindId ?? item.kind);
 
 /** Bugs by the work a check found them in, wherever they were moved to since. */
 const foundIn = perProject((p) => {

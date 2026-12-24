@@ -4,7 +4,7 @@ import type { Item } from "../contracts/work";
 import { timeGate } from "./assignments";
 import { author } from "./index";
 import { itemKeys } from "./keys";
-import { heard, type Judged, levelSays, levelsIn, type Standard, whoAt } from "./levels";
+import { asksFirst, heard, type Judged, levelSays, levelsIn, type Standard, whoAt } from "./levels";
 import {
   agentMayClose,
   closesHere,
@@ -25,7 +25,9 @@ import {
   problemsBefore,
   reportedOn,
   requests,
+  reviewerOf,
   reviewersIn,
+  reviewsItself,
   sentIt,
   sessionsCount,
   stillTheirs,
@@ -95,6 +97,30 @@ export function goesToCoordinator(
   return !lastPieceIn(next, item.id).length;
 }
 
+/**
+ * Whom an agent's review asks for a check: the agent the work names, unless that one did it (B60),
+ * else a coordinator where `goesToCoordinator` says so, and undefined for the owner. A reviewer named
+ * in a way no agent can be named goes to the owner. Where they chose who closes the work, one that
+ * nobody hears from isn't waited for (B138). `was` is the work before the review, and `is` as that
+ * leaves it.
+ */
+export function asksFor(
+  p: Project,
+  { was, is }: Record<"was" | "is", Item>,
+  who: Who,
+  rest: Parameters<typeof goesToCoordinator>[3],
+) {
+  const known = reviewerOf(was);
+  const did =
+    known !== undefined &&
+    (known === who.agent || known === was.worker?.name || reviewsItself(p, was, known, who));
+  if (known !== undefined && !did && asksFirst(p, is, who, { name: known, there: rest.there }))
+    return { kind: "Agent" as const, name: known };
+  const nobody = !was.reviewer || known !== undefined;
+  return nobody && goesToCoordinator(p, is, who, rest)
+    ? { kind: "Coordinator" as const }
+    : undefined;
+}
 /** What each row in `queue` says to do, before `saysTo` adds to it. All under 200 characters. */
 export const waitsSays = {
   close:

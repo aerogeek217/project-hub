@@ -1,4 +1,4 @@
-import { type FormEvent, useContext, useMemo, useRef, useState } from "react";
+import { type FormEvent, useContext, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Item } from "../../packages/contracts/work";
@@ -12,15 +12,18 @@ import {
   advised,
   backLeaves,
   backWords,
+  callWords,
   canGoBack,
   decidedWords,
   type EntryRow,
   fromWords,
   nameOf,
   ownWords,
+  readOfEntry,
   stuckWords,
   waitsWords,
 } from "../../packages/core/triagePage";
+import { entryNext, entryStarts, otherAnswer } from "../../packages/core/whatNext";
 import { useAnswerDesk } from "./Answers";
 import { useBecomingDesk } from "./Becoming";
 import { firstClick } from "./press";
@@ -28,6 +31,7 @@ import { OwnText, PlainText } from "./Requests";
 import { Named, Said } from "./Said";
 import { Config } from "./Settings";
 import { agoFrom } from "./time";
+import { Line, NextStep } from "./WhatNext";
 import type { Send } from "./WorkForm";
 
 type Props = {
@@ -44,7 +48,11 @@ type Props = {
  */
 export function IdeaView(props: Props) {
   const { project, item, row, now, send } = props;
+  const id = useId();
   const answers = useAnswerDesk();
+  const { become } = useBecomingDesk();
+  const box = useRef<HTMLElement>(null);
+  const { review } = useContext(Config);
   const trail = trailOf(project, item.id);
   const from = {
     mine: !trail?.by,
@@ -63,21 +71,47 @@ export function IdeaView(props: Props) {
   const back = !row && canGoBack(project, item, new Date(now));
   const triage = (call: TriageCall) =>
     firstClick(() => void send({ type: "triage", id: item.id, ...call }));
+  async function go(to: Becomes) {
+    const panel = box.current?.closest("aside");
+    await become(project, item.id, to);
+    // The button that was pressed is gone, and the focus stays in the panel.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body)
+        panel?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+    });
+  }
+  /** What an agent suggests, given as the same answer below would be, with its Undo in the bar. */
+  const follow = (call: TriageCall) =>
+    idea && call.outcome === "park"
+      ? firstClick(() => void go({ to: "idea" }))
+      : idea && call.outcome === "drop"
+        ? firstClick(() => void go({ to: "drop" }))
+        : triage(call);
   const lines = [
     ownWords(project, item),
     ...stuckWords(project, item),
     back ? backLeaves(project, item) : undefined,
   ].filter((line) => line !== undefined);
-  const had = from.origin === "idea" && from.who ? `From ${from.who}` : fromWords(from);
+  // While it waits, the line above the title says who it is from (B139).
+  const added = from.origin === "idea" ? "Added" : "Reported";
+  const had = row
+    ? added
+    : from.origin === "idea" && from.who
+      ? `From ${from.who}`
+      : fromWords(from);
   // What it was passed on with says already that it was, and why.
   const told = passed && advice?.by === passed.by && advice.note === passed.why;
   const words = told ? advice.would : advice?.words;
+  const call = advice?.call;
+  const no = otherAnswer(advice?.by ?? "", from.who, false);
+  /** The answer that is suggested stands above, so it isn't there again. */
+  const less = call?.under ? undefined : call?.outcome;
   return (
-    <section className="idea-view" aria-label="What would you like to do with this?">
+    <section className="idea-view" ref={box} aria-label="What would you like to do with this?">
       <p className="dim">
         <Named
-          text={`${had}${since ? `, ${agoFrom(Date.parse(since), now)}` : ""}.`}
-          name={from.who}
+          text={`${had}${since ? `${row ? " " : ", "}${agoFrom(Date.parse(since), now)}` : ""}.`}
+          name={row ? undefined : from.who}
         />{" "}
         {waits && <Named text={waits.words} name={waits.by} />}
         {said && <Named text={said.words} name={said.by} />}
@@ -90,14 +124,35 @@ export function IdeaView(props: Props) {
       {said?.note && (said.by ? <PlainText text={said.note} /> : <OwnText text={said.note} />)}
       {advice && words && (
         <div className="idea-advice">
-          <p>
-            <Named text={words} name={advice.by} />
-          </p>
+          {/* The button says so too, so where who left it is told already, that's enough. */}
+          {!(told && call) && (
+            <p>
+              <Named text={words} name={advice.by} />
+            </p>
+          )}
           {advice.note && !told && <PlainText text={advice.note} />}
-          {advice.call && (
-            <button type="button" className="soft" onClick={triage(advice.call)}>
-              Yes, do that
-            </button>
+          {call && (
+            <>
+              <NextStep next={entryNext(project, item, call, review, new Date(now))} id={id} />
+              <span className="entry-suggested">
+                {/* Another one when any of what was read changes, so no press goes from one to the next. */}
+                <button
+                  key={readOfEntry(project, item.id, true)}
+                  type="button"
+                  className="primary"
+                  aria-describedby={`${id}-by ${id}`}
+                  onClick={follow(call)}
+                >
+                  <Said text={callWords(project, call)} />
+                </button>
+                <em id={`${id}-by`}>
+                  <bdi>{advice.by}</bdi> suggests this
+                </em>
+              </span>
+              <p className="hint">
+                <Line is={no} />
+              </p>
+            </>
           )}
         </div>
       )}
@@ -108,7 +163,7 @@ export function IdeaView(props: Props) {
         </p>
       ))}
       {idea ? (
-        <IdeaChoices {...props}>
+        <IdeaChoices {...props} go={go} less={less}>
           {back && (
             <button type="button" className="text-link" onClick={triage({ outcome: "back" })}>
               {backWords(project, item)}
@@ -116,7 +171,7 @@ export function IdeaView(props: Props) {
           )}
         </IdeaChoices>
       ) : (
-        <ReportChoices {...props} triage={triage} />
+        <ReportChoices {...props} triage={triage} less={less} next={!call} />
       )}
       <div className="idea-more">
         <button
@@ -146,13 +201,17 @@ function IdeaChoices({
   project,
   item,
   row,
+  now,
+  go,
+  less,
   children,
 }: Props & {
+  go: (to: Becomes) => Promise<void>;
+  less: TriageCall["outcome"];
   children: React.ReactNode;
 }) {
-  const { lanes } = useContext(Config);
-  const { doing, become } = useBecomingDesk();
-  const box = useRef<HTMLDivElement>(null);
+  const { lanes, review } = useContext(Config);
+  const { doing } = useBecomingDesk();
   const epics = useMemo(() => epicsFor(project, item), [project, item]);
   // Where it is already is the likeliest place, and of one epic there is nothing to choose.
   const at = epics.find(({ id }) => id === item.parent)?.id;
@@ -163,22 +222,15 @@ function IdeaChoices({
   const busy = doing.has(pictureId(project, item.id));
   const lane = planned(project, item);
   const noEpic = becomesWrong(project, item.id, { to: "epic", lane: "Next" }, new Date());
-  const counts = epic && epic !== alone ? linkWords(project, epic) : undefined;
-  async function go(to: Becomes) {
-    const panel = box.current?.closest("aside");
-    await become(project, item.id, to);
-    // The button that was pressed is gone, and the focus stays in the panel.
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body)
-        panel?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
-    });
-  }
+  const under = epic && epic !== alone ? epic : undefined;
+  const counts = under && linkWords(project, under);
+  const starts = entryStarts(project, item, under, review, new Date(now));
   function add(e: FormEvent) {
     e.preventDefault();
     if (epic) void go({ to: "issue", epic: epic === alone ? null : epic });
   }
   return (
-    <div className="idea-choices" ref={box} aria-busy={busy}>
+    <div className="idea-choices" aria-busy={busy}>
       <div className="idea-choice">
         <b>An epic</b>
         {noEpic ? (
@@ -204,7 +256,10 @@ function IdeaChoices({
       </div>
       <form className="idea-choice" onSubmit={add}>
         <b>{epics.length ? "An issue in an epic" : "An issue"}</b>
-        <p>One piece of work. It's planned under {display(lanes, lane)} then.</p>
+        <p>
+          One piece of work, planned under {display(lanes, lane)}.{" "}
+          {starts && <Said text={starts} />}
+        </p>
         <div className="idea-into">
           {epics.length > 0 && (
             <select
@@ -229,7 +284,7 @@ function IdeaChoices({
         {counts && <p>{counts}</p>}
       </form>
       <div className="idea-more">
-        {row && (
+        {row && less !== "park" && (
           <button
             type="button"
             className="text-link"
@@ -239,13 +294,15 @@ function IdeaChoices({
           </button>
         )}
         {children}
-        <button
-          type="button"
-          className="text-link"
-          onClick={firstClick(() => void go({ to: "drop" }))}
-        >
-          Drop it
-        </button>
+        {less !== "drop" && (
+          <button
+            type="button"
+            className="text-link"
+            onClick={firstClick(() => void go({ to: "drop" }))}
+          >
+            Drop it
+          </button>
+        )}
       </div>
     </div>
   );
@@ -256,8 +313,18 @@ function ReportChoices({
   project,
   item,
   send,
+  now,
   triage,
-}: Props & { triage: (call: TriageCall) => ReturnType<typeof firstClick> }) {
+  less,
+  next,
+}: Props & {
+  triage: (call: TriageCall) => ReturnType<typeof firstClick>;
+  less: TriageCall["outcome"];
+  /** Whether what accepting does has to be said here, since no answer is suggested above. */
+  next: boolean;
+}) {
+  const id = useId();
+  const { review } = useContext(Config);
   const [epic, setEpic] = useState("");
   const epics = useMemo(() => epicsFor(project, item), [project, item]);
   return (
@@ -291,16 +358,32 @@ function ReportChoices({
           </div>
         </form>
       )}
+      {next && (
+        <NextStep
+          next={entryNext(project, item, { outcome: "accept" }, review, new Date(now))}
+          id={id}
+        />
+      )}
       <div className="actions">
-        <button type="button" onClick={triage({ outcome: "accept" })}>
-          Plan it
-        </button>
-        <button type="button" onClick={triage({ outcome: "park" })}>
-          Keep it for later
-        </button>
-        <button type="button" onClick={triage({ outcome: "drop" })}>
-          Drop it
-        </button>
+        {less !== "accept" && (
+          <button
+            type="button"
+            aria-describedby={next ? id : undefined}
+            onClick={triage({ outcome: "accept" })}
+          >
+            Accept
+          </button>
+        )}
+        {less !== "park" && (
+          <button type="button" onClick={triage({ outcome: "park" })}>
+            Keep for later
+          </button>
+        )}
+        {less !== "drop" && (
+          <button type="button" onClick={triage({ outcome: "drop" })}>
+            Drop
+          </button>
+        )}
       </div>
     </>
   );

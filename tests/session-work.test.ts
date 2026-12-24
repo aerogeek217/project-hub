@@ -2,8 +2,10 @@ import { expect, test } from "vitest";
 import type { WorkInput } from "../packages/contracts/work";
 import { type AnswerInput, acceptAction } from "../packages/core/answers";
 import { ownersNow } from "../packages/core/coordinatorPage";
+import { type DetailsFrom, detailsSeen } from "../packages/core/detailsPage";
+import { focus } from "../packages/core/focus";
 import { inboxRows } from "../packages/core/inboxPage";
-import { cameWords, ownersWords } from "../packages/core/levelPage";
+import { checksLabel } from "../packages/core/levelPage";
 import { needsYou } from "../packages/core/now";
 import { openOn } from "../packages/core/requests";
 import {
@@ -13,6 +15,7 @@ import {
   sessionResult,
   stillWords,
 } from "../packages/core/sessionWork";
+import { cameWhy, ownersWhy } from "../packages/core/whatNext";
 import {
   type Bench,
   close,
@@ -35,7 +38,10 @@ import { asBuilder, bench, issue, owner } from "./fixtures/requirements";
 const at = ({ state: { standard, there, now } }: Bench) => ({ standard, there, now: +now });
 const owners = (b: Bench) => ownersNow([b.state.p], at(b));
 const says = (b: Bench) =>
-  owners(b).map((r) => ownersWords(r, { review: b.state.standard, now: +b.state.now }));
+  owners(b).map((r) => {
+    const { note, says: line } = ownersWhy(r, { review: b.state.standard, now: +b.state.now });
+    return { note, says: line.text };
+  });
 const needs = (b: Bench) =>
   needsYou({ projects: [b.state.p], owners: owners(b), now: +b.state.now });
 const result = (b: Bench) => sessionResult(b.state.p, needs(b), b.state.now);
@@ -59,7 +65,7 @@ test("the Inbox says why work that was an agent's to check is the owner's by now
   expect(says(b)).toEqual([
     {
       note: "Scout isn't connected",
-      says: "Scout isn't connected, so this is yours to check. Approve it or send it back.",
+      says: "It comes to you because Scout isn't connected.",
     },
   ]);
   // Nothing is said of who is there while Hub doesn't know.
@@ -72,7 +78,7 @@ test("the Inbox says why work that was an agent's to check is the owner's by now
   expect(says(b)).toEqual([
     {
       note: "Yours to check",
-      says: "Only you can finish issues here. Approve it or send it back.",
+      says: "Only you can finish issues here.",
     },
   ]);
   b.act({ type: "level", level: "delegated" });
@@ -94,7 +100,9 @@ test("a check that was the owner's from the start says so where they chose who f
   const came = (id: string) => {
     const { p, standard, now, there } = b.state;
     const [r] = openOn(p, id);
-    return r && cameWords(p, b.item(id), r, { review: standard, now: +now }, there);
+    const why =
+      r && cameWhy(p, b.item(id), r, { standard: { review: standard, now: +now }, there });
+    return why && { note: why.note, says: why.says.text };
   };
   const ids = Array.from({ length: 4 }, (_, i) => b.act(issue(`Piece ${i}`)));
   const [own = "", away = "", bad = "", mine = ""] = ids;
@@ -106,11 +114,11 @@ test("a check that was the owner's from the start says so where they chose who f
   send(b, mine);
   const did = {
     note: "Planner did this itself",
-    says: "Planner did this, so only you can finish it.",
+    says: "It comes to you because Planner did it itself.",
   };
   const gone = {
     note: "Planner isn't connected",
-    says: "Planner isn't connected, so this came to you.",
+    says: "It comes to you because Planner isn't connected.",
   };
   // The last two come to them whoever is there.
   expect(ids.map(came)).toEqual([did, gone, undefined, undefined]);
@@ -136,7 +144,7 @@ test("an epic with everything done says so, and whose it is", () => {
   expect(says(b)).toEqual([
     {
       note: "Planner did this itself",
-      says: "Everything in this epic is done. Planner did the work itself, so only you can finish it. Open it, and set it to done if it's right.",
+      says: "It comes to you because Planner did the work in it itself.",
     },
   ]);
   const other = b.act(epic("Search"));
@@ -147,7 +155,7 @@ test("an epic with everything done says so, and whose it is", () => {
   b.state.there = here("Third");
   expect(says(b).at(-1)).toEqual({
     note: "Planner isn't connected",
-    says: "Everything in this epic is done. Planner isn't connected, so this is yours to check. Open it, and set it to done if it's right.",
+    says: "It comes to you because Planner isn't connected.",
   });
   // It is one row in the Inbox, and counts.
   const rows = inboxRows({ projects: [b.state.p], now: +b.state.now, owners: owners(b) });
@@ -193,7 +201,7 @@ test("once a session ends, one place says what the coordinator finished and what
   expect(says(b)).toEqual([
     {
       note: "The work session ended",
-      says: "The work session with Planner has ended, so this is yours to check. Approve it or send it back.",
+      says: "It comes to you because the work session with Planner has ended.",
     },
   ]);
 
@@ -216,6 +224,36 @@ test("once a session ends, one place says what the coordinator finished and what
   expect([lately(5), lately(4 + 7 * 24 - 1), lately(4 + 7 * 24 + 1)]).toEqual([1, 1, 0]);
   start();
   expect(result(b)).toBeUndefined();
+});
+
+test("the Details move only for what shows of it, and say what the session has of its own", () => {
+  const { b, ids, start } = away();
+  const label = () => checksLabel(b.state.p, b.state.standard, +b.state.now);
+  const seen = (more: Partial<DetailsFrom> = {}, sessions = true) =>
+    detailsSeen(
+      {
+        ...{ project: b.state.p, data: focus(b.state.p, () => 0, b.state.now, []), waits: 0 },
+        ...{ needs: needs(b), ...more },
+      },
+      { view: undefined, requirements: false, sessions },
+      b.state.now,
+      b.state.standard,
+    );
+  expect(label()).toBe("You check finished work");
+  start();
+  expect(label()).toBe("You check finished work, except in the work session");
+  b.act({ type: "level", level: "hands-on", capability: b.act(epic("Search")) });
+  expect(label()).toBe("You check finished work, except in 1 epic and in the work session");
+  // It is no exception where the project says the same.
+  b.act({ type: "level", level: "delegated" });
+  expect(label()).toBe("Your coordinator checks finished work, except in 1 epic");
+  b.act({ type: "level", level: null });
+  send(b, ids[0] ?? "");
+  b.state.now = later(5);
+  expect(label()).toBe("You check finished work, except in 1 epic");
+  // What waits is part of what the open fold shows, and of nothing while it is folded.
+  expect(seen()).not.toBe(seen({ needs: [] }));
+  expect(seen({}, false)).toBe(seen({ needs: [] }, false));
 });
 
 test("a session the owner finished early, or with nothing done, says that", () => {

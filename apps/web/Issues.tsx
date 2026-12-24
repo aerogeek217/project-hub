@@ -18,12 +18,10 @@ import {
   boardType,
   countWords,
   type Filters,
-  firstSort,
   type IssueRow,
   looseWords,
-  noFilters,
   noneWords,
-  type Sort,
+  openCount,
 } from "../../packages/core/issuesPage";
 import {
   asksOf,
@@ -34,69 +32,36 @@ import {
   issuesAtOnce,
   issuesView,
   leftOf,
+  sameFilters,
   seenOfIssues,
 } from "../../packages/core/issuesView";
 import { localDay } from "../../packages/core/work";
-import { load } from "./catalog";
 import { focusRow } from "./focusRow";
 import { IssueBacklog, nothingNext } from "./IssueBacklog";
 import { boardStep, IssueBoard } from "./IssueBoard";
 import { IssueFilters } from "./IssueFilters";
-import { IssueList, listStep } from "./IssueList";
+import { IssueList } from "./IssueList";
 import type { IssueMoves } from "./IssueMoves";
-import { IssuesHead, type IssuesView } from "./IssuesHead";
+import { IssuesHead, type IssuesView, issueViews } from "./IssuesHead";
 import { Picture, type PictureDesk } from "./Picture";
-import { messages } from "./refusals";
 import { Config } from "./Settings";
 import { AgentWorkSwitch, type Beside } from "./Shell";
 import { SureDialog } from "./SureDialog";
 import { LeftOutLine } from "./TopBar";
+import type { IssuesState } from "./useIssues";
 import { useRows } from "./useRows";
 import { useStill } from "./useStill";
 import "./issues.css";
 
-const nothing: ReadonlyMap<string, number> = new Map();
 /** How many of each project the backlog shows at first, among several projects and on its own. */
 const backlogFew = 5;
 const backlogMost = 50;
 
-/** What the owner set on Issues. The app keeps it, so the page comes back as they left it. */
-export function useIssues() {
-  const [view, show] = useState<IssuesView>("list");
-  const [filters, setFilters] = useState(noFilters);
-  const [sort, setSort] = useState(firstSort);
-  /** The one that shows although the filters hide it, until they are changed. */
-  const [shown, reveal] = useState<string>();
-  const [rows, setRows] = useState(listStep);
-  const [cards, setCards] = useState(nothing);
-  /** How many rows of a project the backlog shows at least, by its ID. */
-  const [reached, setReached] = useState(nothing);
-  /** The status the board shows where there is only room for one. */
-  const [column, setColumn] = useState<string>();
-  return {
-    ...{ view, show, filters, sort, shown, reveal, rows, cards, reached, column, setColumn },
-    filter(next: Filters) {
-      setFilters(next);
-      reveal(undefined);
-      setRows(listStep);
-      setCards(nothing);
-    },
-    setSort(next: Sort) {
-      setSort(next);
-      setRows(listStep);
-    },
-    moreRows: () => setRows((n) => n + listStep),
-    moreCards: (of: string) =>
-      setCards((had) => new Map(had).set(of, (had.get(of) ?? boardStep) + boardStep)),
-    reach: (project: string, rows: number) =>
-      setReached((had) => new Map(had).set(project, Math.max(rows, had.get(project) ?? 0))),
-  };
-}
 type Props = {
-  state: ReturnType<typeof useIssues>;
-  /** The projects to show, and the way back to all of them. */
+  state: IssuesState;
+  /** The projects to show, and the way to all of them. The page of a project is about that alone. */
   choice: Choice;
-  showAll: () => void;
+  showAll: (() => void) | undefined;
   projects: Project[];
   /** What the panel shows, which is marked here. */
   beside: Beside | undefined;
@@ -116,25 +81,20 @@ type Props = {
  * backlog (B133). An issue opens in the panel (B127).
  */
 export function Issues({
-  refresh,
+  failed: unread,
   picture,
   ...props
-}: Props & { refresh: (ps: Project[]) => void; picture: PictureDesk }) {
+}: Props & {
+  /** The last try to read the projects failed. */
+  failed: boolean;
+  picture: PictureDesk;
+}) {
   const { state } = props;
-  const [error, say] = useState("");
-  const latest = useRef(refresh);
-  latest.current = refresh;
-  useEffect(() => {
-    let live = true;
-    load().then(
-      (rows) => live && latest.current(rows),
-      () => live && say(messages.storage),
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-  const failed = error && <p role="alert">{error}</p>;
+  const failed = unread && (
+    <p role="alert">
+      Hub couldn't read your projects just now, so what you see may be out of date.
+    </p>
+  );
   if (state.view !== "picture")
     return <Views {...props} tab={state.view} failed={failed} entries={picture.entries} />;
   const { projects, choice, showAll, beside, openItem, crumbs } = props;
@@ -261,6 +221,15 @@ function Views({
       state.filter(narrow);
       state.show("list");
     });
+  const { before } = state;
+  // The project whose open issues were counted, while the list shows just those.
+  const counted =
+    list && showAll && choice.size === 1 && choice.has(state.counted ?? "")
+      ? projects.find((p) => p.id === state.counted)
+      : undefined;
+  const changed = before?.filters && !sameFilters(before.filters, filters);
+  // A project's page opens on its big picture, so that is nothing to go back to.
+  const from = showAll && before?.view !== tab ? before?.view : undefined;
   const type = backlog ? "work" : board ? boardType(filters.type) : filters.type;
   const { count, steps: own } = list ?? board ?? { count: backlog?.count ?? 0, steps: 0 };
   return (
@@ -294,6 +263,7 @@ function Views({
         }
         size={countWords(count, own, type, kinds)}
         left={
+          showAll &&
           choice.size > 0 && (
             <LeftOutLine words={leftOutWords(leftOf(view)) || nothingMore} all={showAll} />
           )
@@ -308,6 +278,22 @@ function Views({
         actions={!backlog && <AgentWorkSwitch shown={steps} show={showAgentWork} />}
       />
       {failed}
+      {!backlog && (counted || changed || from) && (
+        <p className="issue-asked">
+          {counted && (
+            <span role="status">
+              <bdi>{counted.title}</bdi>, {openCount(counted)} open{" "}
+              {openCount(counted) === 1 ? "issue" : "issues"}
+            </span>
+          )}{" "}
+          {(changed || from) && (
+            <button type="button" className="text-link" onClick={() => focusRow(box, state.back)}>
+              Go back to{" "}
+              {changed || !from ? "your filters" : `the ${issueViews[from].toLowerCase()}`}
+            </button>
+          )}
+        </p>
+      )}
       {asked && (
         <p className="issue-asked">
           <span role="status">{asked.text}</span>{" "}

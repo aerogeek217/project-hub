@@ -277,6 +277,9 @@ test("a start with no agent to choose, or one that isn't there, says so on a nar
 
 const rows = (page: Page) => view(page).locator(".ip-list .inbox-row");
 const pane = (page: Page) => view(page).locator(".inbox-detail");
+/** What is open and why it is there, and what the answer does that stands ready. */
+const is = (page: Page) => pane(page).locator(".what-it-is");
+const next = (page: Page) => pane(page).locator(".next-step");
 
 test("the Inbox says whom finished work waits for, and counts it once it's yours (B138)", async ({
   page,
@@ -297,18 +300,23 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   await expectNeedYou(page, 1);
   await expect(rows(page).first()).toContainText("Search");
   await expect(rows(page).first()).toContainText("Planner did this itself");
-  await expect(pane(page)).toContainText(
-    "Everything in this epic is done. Planner did the work itself, so only you can finish it. Open it, and set it to done if it's right.",
+  await expect(is(page)).toHaveText(
+    "Everything in this epic is done. It comes to you because Planner did the work in it itself.",
   );
+  await expect(next(page)).toHaveText("Open SY-11, and set it to done if it's right.");
   await expect(pane(page).getByRole("button", { name: "Open SY-11" })).toBeVisible();
 
   await view(page).getByText("Worth a look (1)").click();
   const waits = rows(page).filter({ hasText: "Shorten the address form" });
   await expect(waits).toContainText("Waiting for Planner");
   await waits.click();
-  await expect(pane(page)).toContainText(
-    "Planner will check this. You can also approve it or send it back yourself.",
+  await expect(is(page)).toHaveText("Finished work from Builder. Planner will check it.");
+  await expect(next(page)).toHaveText(
+    "If you approve, SY-2 is done, and Planner doesn't have to check it.",
   );
+  await pane(page).getByRole("button", { name: "Send back…" }).click();
+  await expect(next(page)).toHaveText("SY-2 goes back to Builder. Planner checks it next time.");
+  await pane(page).getByRole("button", { name: "Cancel" }).click();
   await shot(page, "inbox");
 
   // Nobody has heard from Planner for hours: it is the owner's, counted, and says why.
@@ -324,9 +332,10 @@ test("the Inbox says whom finished work waits for, and counts it once it's yours
   );
   await expect(view(page).getByText(/^Worth a look/)).toHaveCount(0);
   await expect(waits).toContainText("Planner isn't connected");
-  await expect(pane(page)).toContainText(
-    "Planner isn't connected, so this is yours to check. Approve it or send it back.",
+  await expect(is(page)).toHaveText(
+    "Finished work from Builder to check. It comes to you because Planner isn't connected.",
   );
+  await expect(next(page)).toHaveText("If you approve, SY-2 is done.");
   await shot(page, "inbox-silent");
   await pane(page).getByRole("button", { name: "Approve", exact: true }).click();
   await page.clock.runFor(10_000);
@@ -371,7 +380,11 @@ test("once a session ends, the Inbox leads to what was finished and what waits (
     .getByRole("button", { name: "SY-9 Offer a receipt by email" })
     .click();
   await expect(pane(page)).toContainText("Offer a receipt by email");
-  await expect(pane(page)).toContainText("Planner did this, so only you can finish it.");
+  const why = "Finished work from Planner to check. It comes to you because Planner did it itself.";
+  await expect(is(page)).toHaveText(why);
+  await pane(page).getByRole("button", { name: "Send back…" }).click();
+  await expect(next(page)).toHaveText("SY-9 goes back to Planner, and Hub adds a bug for it.");
+  await pane(page).getByRole("button", { name: "Cancel" }).click();
   await expect(rows(page).first()).toContainText("Planner did this itself");
   await line.getByRole("button", { name: "Hide this" }).click();
   await expect(line).toHaveCount(0);

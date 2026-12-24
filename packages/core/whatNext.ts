@@ -1,0 +1,564 @@
+import type { Project } from "../contracts";
+import type { DroppedNote } from "../contracts/context";
+import type { DiscussionsWaiting } from "../contracts/discussions";
+import { surfaceLabel } from "../contracts/harness";
+import type { Item, ReviewSetting } from "../contracts/work";
+import { workerName } from "./agentsPage";
+import { type Check, deliveryOf, nameOf, needName, picturesIn, sentBy } from "./checks";
+import { checksAgain, handedWords, type OwnersNow } from "./coordinatorPage";
+import { passesOn, waitsOn as waitsNow } from "./coordinators";
+import { dayOf } from "./dates";
+import type { SessionRow } from "./harness";
+import type { InboxRow, Opens } from "./inboxPage";
+import { yoursWords } from "./levelPage";
+import { claimWaits, heard, levelFor, noAgent, type Standard, whoAt } from "./levels";
+import { writesTo } from "./planPage";
+import { isPlan, takesPlans } from "./plans";
+import {
+  agentMayClose,
+  agentName,
+  isSpot,
+  ledItself,
+  listed,
+  othersPart,
+  type Request,
+} from "./requests";
+import { type RequirementView, sameText, withChange } from "./requirements";
+import { wholeOf } from "./rounds";
+import { waitsInTriage } from "./tiers";
+import type { There } from "./trail";
+import { answered, ownerTriage, type TriageCall } from "./triage";
+import { droppedAt, entriesWords, inBacklog, keptAt } from "./triagePage";
+import { keptSince } from "./waits";
+import { checksLeft, staysWords } from "./wholeCheck";
+import { blockedBy, reservedBy, sharing, workspace } from "./work";
+
+/**
+ * What the owner is looking at, in one line above its title, and what their answer does, in one
+ * sentence beside it (B139, W26). Every place that shows either takes it from here. Who may start
+ * or close what is decided elsewhere, and is asked there. A plan's sentence is in planPage.ts,
+ * with the rest of what is said of plans.
+ */
+
+/** A line of Hub's, with the names in it that somebody else gave, in their order. */
+export type Told = { text: string; names: string[] };
+const told = (text: string, ...names: (string | undefined)[]): Told => ({
+  text,
+  names: names.flatMap((name) => name || []),
+});
+/** Two of them, one after the other. */
+const both = (one: Told, two: Told | undefined): Told =>
+  two ? { text: `${one.text} ${two.text}`, names: [...one.names, ...two.names] } : one;
+/**
+ * What finished work goes by besides the project, so that whoever asks says all of it (B138): how
+ * much the owner checks at this moment, and who with full access Hub has heard from. `there` is
+ * undefined while that isn't known.
+ */
+export type Now = { standard: Standard; there: There | undefined };
+const from = (who: string | undefined) => (who ? ` from ${who}` : "");
+/** Several names, or how many there are. Undefined when Hub knows none. */
+function several(names: readonly (string | undefined)[]) {
+  const all = [...new Set(names.flatMap((name) => name ?? []))];
+  return all.length > 2 ? `${all.length} agents` : listed(all) || undefined;
+}
+/** Who sent some work, as the owner reads it. Undefined for what they did themselves. */
+function senderOf(p: Project, r: Request) {
+  const agent = deliveryOf(p, r)?.by.agent;
+  if (agent) return agentName(agent);
+  const { worker } = workspace(p).items.get(r.on) ?? {};
+  if (worker?.kind !== "Human") return sentBy(p, r) ? agentName(sentBy(p, r) ?? "") : undefined;
+  return workerName(worker) === "you" ? undefined : worker.name;
+}
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** Whether anybody ever began on some of this work, or on anything under it. */
+function begunOn(p: Project, ids: readonly string[]) {
+  const { items } = workspace(p);
+  const begun = new Set<string>();
+  for (const { is } of writesTo(p)) if (is.stage !== "To do") begun.add(is.id);
+  const seen = new Set<string>();
+  return [...begun].some((id) => {
+    seen.clear();
+    for (let at: string | null = id; at && !seen.has(at); at = items.get(at)?.parent ?? null) {
+      if (ids.includes(at)) return true;
+      seen.add(at);
+    }
+    return false;
+  });
+}
+const lookOnly = "You can look, but you don't have to.";
+/** Finished work, with who sent it and the pictures that came with it. */
+function finishedWork(r: Request | undefined, who: string | undefined, end: string) {
+  const pictures = r && picturesIn([r]);
+  return told(`Finished work${from(who)}${end}${pictures ? `, with ${pictures}` : ""}.`, who);
+}
+/** Why something is the owner's to check: in a few words for its row, and as the line says it. */
+export type Comes = { note: string; says: Told };
+const comes = (note: string, why: string, name: string): Comes => ({
+  note,
+  says: told(`It comes to you because ${why}.`, name),
+});
+const away = (name: string) => comes(`${name} isn't connected`, `${name} isn't connected`, name);
+const didIt = (name: string) => comes(`${name} did this itself`, `${name} did it itself`, name);
+/** The same for work that was an agent's to check and is the owner's by now, as `ownersNow` gives it (B138). */
+export function ownersWhy(
+  { project: p, item, request, waits: { kind, name } }: OwnersNow,
+  standard: Standard,
+): Comes {
+  if (kind === "silent") return away(name);
+  if (kind === "ended")
+    return comes("The work session ended", `the work session with ${name} has ended`, name);
+  if (request) {
+    if (ledItself(p, item, name)) return didIt(name);
+  } else if (
+    wholeOf(p, item)?.done.some(({ by }) => by?.agent === name) &&
+    !othersPart(p, item, { agent: name, client: "" })
+  )
+    return comes(`${name} did this itself`, `${name} did the work in it itself`, name);
+  return { note: "Yours to check", says: told(yoursWords(p, item, standard)) };
+}
+/**
+ * The same for a check that was the owner's from the start, where they chose who finishes work: that
+ * agent did it, left it to them, or isn't there to look at it. Undefined for one that comes to them
+ * either way.
+ */
+export function cameWhy(p: Project, item: Item, r: Request, { standard, there }: Now) {
+  const who = whoAt(p, item, workspace(p).items, standard, noAgent);
+  const { level } = who;
+  // What waited for them when a work session ended stays theirs because of who coordinated that.
+  const since = keptSince(p, item, standard.now);
+  const name = since?.theirs ? since.coordinator : who.closer;
+  if (name === undefined || r.kind !== "verify" || r.resolution || isSpot(r)) return undefined;
+  // One that was asked to check it and left it to them says so with the check itself.
+  if (handedWords(p, r)) return undefined;
+  // An epic with everything done, which that agent sent on to them.
+  if (r.raise.handed === "left" && r.by.agent === name)
+    return { note: `${name} left this to you`, says: told(`${name} left it to you.`, name) };
+  if (ledItself(p, item, name)) return didIt(name);
+  const might = level === "delegated" && there !== undefined && !heard(there, name);
+  return might && agentMayClose(p, item, { ...who, agent: name }, { claimed: false }).ok
+    ? away(name)
+    : undefined;
+}
+/** Which agent looks at some work by now, and what comes after that. Undefined where that is the owner. */
+function checkerNow(p: Project, item: Item, { standard, there }: Now) {
+  const waits = waitsNow(p, item, workspace(p).items, standard, there);
+  if (waits?.kind !== "coordinator" && waits?.kind !== "reviewer") return undefined;
+  const { kind, name } = waits;
+  if (kind === "coordinator") return { name };
+  const who = whoAt(p, item, workspace(p).items, standard, { agent: name, client: "" });
+  // Whether it goes on from there isn't known while Hub doesn't know who is there.
+  if (there === undefined || who.closer === undefined) return { name };
+  return { name, after: passesOn(p, item, who, there) ? who.closer : null };
+}
+/** The line for one request, wherever that shows: a plan, a question, or finished work. */
+export function requestIs(p: Project, r: Request, now: Now): Told {
+  const who = r.by.agent ? agentName(r.by.agent) : undefined;
+  if (isPlan(r)) {
+    const built = begunOn(p, [r.on]) ? "" : " Nothing is built yet.";
+    return told(`A plan${from(who)} to approve.${built}`, who);
+  }
+  if (r.kind === "decide") return told(`A question from ${who ?? "an agent"}.`, who);
+  if (isSpot(r)) return told(`Already closed by ${who ?? "an agent"}. ${lookOnly}`, who);
+  const item = workspace(p).items.get(r.on);
+  return both(finishedWork(r, senderOf(p, r), " to check"), item && cameWhy(p, item, r, now)?.says);
+}
+/** The line for whole requirements that are ready to check. */
+export function checkIs(p: Project, { requests, requirements: { length: needs } }: Check): Told {
+  const what = needs === 1 ? "A finished requirement" : `${needs} finished requirements`;
+  const names = requests.map((one) => senderOf(p, one));
+  const pictures = picturesIn(requests);
+  const pieces = `${count(requests.length, "issue")}${from(several(names))}`;
+  return told(
+    `${what} to check, with ${pieces}${pictures ? ` and ${pictures}` : ""}.`,
+    ...(new Set(names).size > 2 ? [] : new Set(names)),
+  );
+}
+/** The line for a requirement an agent suggests, or for a change to one. */
+export function proposalIs(p: Project, view: RequirementView, who: string): Told {
+  const by = agentName(who);
+  if (view.record.state !== "proposed") return told(`A change to a requirement, from ${by}.`, by);
+  const now = begunOn(p, view.work) ? "" : " Nobody works on it yet.";
+  return told(`The wording of a new requirement, from ${by}.${now}`, by);
+}
+/** Who checks finished work, and who after that where the owner chose that agent. */
+function checksIt({ name, after }: { name: string; after?: string | null }) {
+  if (after === undefined) return told(`${name} will check it.`, name);
+  if (after === null) return told(`${name} will check it, and then it comes to you.`, name);
+  return told(`${name} will check it, and ${after} after that.`, name, after);
+}
+/**
+ * What it is that waits, whoever it is from: a plan, finished work, the wording of a requirement.
+ * `shown` is the check as the owner has it open, when that isn't the one there is by now.
+ */
+export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
+  switch (opens.pane) {
+    case "approve": {
+      const who = agentName(opens.request.agent);
+      return told(`${who} wants to do something that needs your permission.`, who);
+    }
+    case "session": {
+      const { harness } = opens.row;
+      return told(`A session in ${harness} is waiting for you.`, harness);
+    }
+    case "plan":
+    case "decide":
+    case "spot": {
+      const { request, project: p } = opens.row;
+      return request ? requestIs(p, request, now) : told("A question from an agent.");
+    }
+    case "discuss": {
+      const { event, who } = opens.waiting;
+      return told(
+        asksIn(event) ? `A question from ${who} in Messages.` : `A message from ${who}.`,
+        who,
+      );
+    }
+    case "verify": {
+      const { project: p, request } = opens.row;
+      const check = shown ?? opens.row.check;
+      const [r] = check?.requests ?? (request ? [request] : []);
+      if (check?.requirements.length) return checkIs(p, check);
+      return r ? requestIs(p, r, now) : finishedWork(r, undefined, " to check");
+    }
+    // From before there were requests, so all Hub has is who worked on it.
+    case "review": {
+      const { requester } = opens.row;
+      const who = requester && requester !== "Owner" ? agentName(requester) : undefined;
+      return finishedWork(undefined, who, " to check");
+    }
+    // Another agent has it, unless nobody comes for it or it is the owner's to check by now.
+    case "agents": {
+      const { row, why, waits } = opens;
+      const { project: p, item, request: r, requester } = row;
+      const who = r ? senderOf(p, r) : requester ? agentName(requester) : undefined;
+      if (waits) {
+        const { says } = ownersWhy({ ...row, waits }, now.standard);
+        const whole = !r && wholeOf(p, item);
+        return both(
+          whole
+            ? told(`Everything in this ${item.kind.toLowerCase()} is done.`)
+            : finishedWork(r, who, " to check"),
+          says,
+        );
+      }
+      const next = checkerNow(p, item, now);
+      if (why === "held" || (next && item.hold)) return finishedWork(r, who, ", on hold");
+      if (why && !next) return finishedWork(r, who, " to check");
+      return both(
+        finishedWork(r, who, ""),
+        !next
+          ? told(lookOnly)
+          : why === "late"
+            ? told(`${next.name} hasn't checked it for over a day.`, next.name)
+            : checksIt(next),
+      );
+    }
+    case "entry": {
+      const { item, mine, origin, who } = opens.row;
+      const by = who ? agentName(who) : "an agent";
+      const how =
+        item.stage === "To do"
+          ? ", not planned yet"
+          : item.stage === "Done"
+            ? ", done already"
+            : "";
+      if (mine) return told(`${origin === "idea" ? "Your idea" : "A new bug you reported"}${how}.`);
+      return told(`${origin === "idea" ? "An idea" : "A new bug"} from ${by}${how}.`, by);
+    }
+    case "group":
+      return told(`${entriesWords(opens.row.entries)} to look at, not planned yet.`);
+    case "proposal": {
+      const { view, project: p, who } = opens.row;
+      return proposalIs(p, view, who);
+    }
+    case "note":
+      return told("A note someone left for you. Hub doesn't know who wrote it.");
+    case "handoff": {
+      const { requester, item } = opens.row;
+      const by = requester ? agentName(requester) : undefined;
+      const to = item?.worker ? workerName(item.worker) : "you";
+      return told(`Work ${by ?? "somebody"} handed to ${to}.`, by, to === "you" ? undefined : to);
+    }
+    case "revisit": {
+      const { revisitDate } = opens.row.project;
+      // At noon, so no time zone moves it to another day.
+      const day = revisitDate && dayOf(`${revisitDate}T12:00:00`);
+      return told(`A reminder you set${day ? ` for ${day}` : ""}.`);
+    }
+  }
+}
+/**
+ * The same above the title of one issue in its panel, from the rows of its project. Undefined when
+ * nothing about it waits. A piece of a whole requirement is finished work by itself there.
+ */
+export function waitsOn(
+  rows: readonly Pick<InboxRow, "opens" | "itemId">[],
+  item: string,
+  now: Now,
+) {
+  for (const { opens, itemId } of rows) {
+    if (opens.pane === "group") {
+      const row = opens.row.entries.find((one) => one.item.id === item);
+      if (row) return whatItIs({ pane: "entry", row }, now);
+    }
+    const piece =
+      opens.pane === "verify" && opens.row.check?.requests.find((one) => one.on === item);
+    if (piece) return requestIs(opens.row.project, piece, now);
+    // Where a session or an approval belongs to an issue, that is no answer about the issue.
+    if (itemId === item && opens.pane !== "session" && opens.pane !== "approve")
+      return whatItIs(opens, now);
+  }
+  return undefined;
+}
+/** Whether what waits in Messages is a question, by the event that put it there. */
+export const asksIn = (event: string) => /^(?:question|decision)@/.test(event);
+
+/** ", and so is the bug SY-9" or ", and so are 4 bugs": what one answer closes besides the work. */
+function andBugs(p: Project, bugs: readonly Item[]) {
+  if (!bugs.length) return "";
+  if (bugs.length > 3) return `, and so are ${bugs.length} bugs`;
+  const names = listed(bugs.map(({ id }) => nameOf(p, id)));
+  return bugs.length === 1 ? `, and so is the bug ${names}` : `, and so are the bugs ${names}`;
+}
+/** What approving leaves as it is: Hub never merges a pull request. `n` is how many are open. */
+const stayOpen = (n: number, whose: string) =>
+  !n
+    ? ""
+    : n === 1
+      ? ` ${whose} pull request stays open until someone merges it.`
+      : ` ${whose} ${n} pull requests stay open until someone merges them.`;
+/**
+ * Approving finished work by itself, also in a coordinator's place. `bugs` are those that are
+ * ticked to close with it, and `pulls` how many of its pull requests are open. It is no check of a
+ * requirement it finishes, so that one still asks. With `now` it says which agent needn't look any
+ * more, where the owner chose who checks it (B138).
+ */
+export function checkNext(
+  p: Project,
+  on: string,
+  bugs: readonly Item[] = [],
+  pulls = 0,
+  now?: Now,
+): Told {
+  const item = workspace(p).items.get(on);
+  const { name } = (now && item && checkerNow(p, item, now)) ?? {};
+  const free = name ? `, and ${name} doesn't have to check it` : "";
+  const views = checksLeft(p, on);
+  const needs = `${listed(views.map((view) => needName(p, view)))} still ${views.length === 1 ? "needs" : "need"}`;
+  return told(
+    `If you approve, ${nameOf(p, on)} is done${andBugs(p, bugs)}${free}.${stayOpen(pulls, "Its")}${views.length ? ` ${needs} your check after that.` : ""}`,
+    name,
+  );
+}
+/** The same for work an agent closed. Whatever the owner does but send it back, it stays closed. */
+export const spotNext = (p: Project, on: string, bugs: readonly Item[] = []): Told =>
+  told(
+    `${nameOf(p, on)} stays closed, whether you approve it or do nothing.${
+      bugs.length
+        ? ` If you approve, ${bugs.length === 1 ? `the bug ${nameOf(p, bugs[0]?.id ?? "")} is` : `${bugs.length} bugs are`} done too.`
+        : ""
+    }`,
+  );
+/**
+ * Sending work back. `bug` is whether that files one. With `now` it says who checks it the next time,
+ * where the owner chose that (B138).
+ */
+export function backNext(p: Project, item: Item, bug: boolean, now?: Now): Told {
+  const to = item.worker ? workerName(item.worker) : undefined;
+  const rest = bug ? ", and Hub adds a bug for it" : "";
+  return both(
+    told(`${nameOf(p, item.id)} goes back${to ? ` to ${to}` : ""}${rest}.`, to),
+    now && againSays(checksAgain(p, item, now.standard, now.there)),
+  );
+}
+function againSays(again: ReturnType<typeof checksAgain>) {
+  if (!again) return undefined;
+  if (again.by === "owner") return told("You check it again when it's done.");
+  const { name } = again;
+  if (again.by === "reviewer")
+    return again.after
+      ? told(`${name} checks it next time, and ${again.after} after that.`, name, again.after)
+      : told(`${name} checks it next time, and then it comes to you.`, name);
+  return again.away
+    ? told(`${name} checks it next time if it's connected by then. If not, it comes to you.`, name)
+    : told(`${name} checks it next time.`, name);
+}
+/** Approving whole requirements, with every piece of the check and the bugs that close with it. */
+export function wholeNext(p: Project, check: Check, bugs: readonly Item[], pulls = 0): Told {
+  const { requests, requirements } = check;
+  const over = new Set([...requests.map(({ on }) => on), ...bugs.map(({ id }) => id)]);
+  const ids = requirements.map((view) => view.record.id);
+  const isMet = (id: string) => !staysWords(p, [id], over).length;
+  const met = requirements.filter((view) => isMet(view.record.id));
+  const [first, ...more] = requests;
+  const pieces = more.length ? `these ${requests.length} issues` : first && nameOf(p, first.on);
+  const does = [
+    met.length &&
+      `${listed(met.map((view) => needName(p, view)))} ${met.length === 1 ? "is" : "are"} met`,
+    pieces && `${pieces} ${more.length ? "are" : "is"} done${andBugs(p, bugs)}`,
+  ].filter(Boolean);
+  const left = staysWords(p, ids, over);
+  const stay = stayOpen(pulls, more.length ? "Their" : "Its");
+  return told([`If you approve, ${does.join(" and ")}.${stay}`, ...left].join(" "));
+}
+
+/** Answering a question, or dismissing it. */
+export function decideNext(r: Request, dismiss = false): Told {
+  const who = r.by.agent ? agentName(r.by.agent) : "The agent";
+  return told(
+    dismiss
+      ? `${who} sees that you dismissed this, with your note if you add one.`
+      : `${who} gets your answer, and Hub keeps it in Docs.`,
+    who,
+  );
+}
+/** What allowing does, which is never the last word, and what denying does. */
+export function allowNext(agent: string, deny = false): Told {
+  const who = agentName(agent);
+  return deny
+    ? told(`If you deny it, nothing runs. ${who} is told, with your comment if you add one.`, who)
+    : told("If you allow it, Hub asks you again in a separate window. Nothing runs before that.");
+}
+/** Hub can't answer in a session, so this says where to. */
+export function sessionNext({ session: s, harness }: SessionRow): Told {
+  const place = [s.surface && `in ${surfaceLabel[s.surface]}`, s.machine && `on ${s.machine}`];
+  const where = [harness, place.filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  return told(`Answer in ${where}. Once it continues, you won't see it here any more.`, where);
+}
+/** A reply in Messages. It is never an approval, whatever it says. */
+export const replyNext = ({ who }: Pick<DiscussionsWaiting[number], "who">): Told =>
+  told(`${who} gets your reply. A reply doesn't approve any work.`, who);
+export const noteNext = ({ key }: Pick<DroppedNote, "key">): Told =>
+  told(
+    key
+      ? `If you accept it, the note becomes a comment on ${key}.`
+      : "If you accept it, Hub makes a new issue from this note.",
+  );
+/** Work that was handed to a person. There is nothing to answer. */
+export const handoffNext = (p: Project, on: string): Told =>
+  told(`${nameOf(p, on)} leaves the Inbox once somebody works on it or changes it.`);
+export const revisitNext = ({ title }: Pick<Project, "title">): Told =>
+  told(`${title} stays in the Inbox until you set another date.`, title);
+/** Work that waits for one agent's check. Who comes after that is in the line above its title. */
+export const reviewerNext = (p: Project, on: string, reviewer: string): Told =>
+  told(
+    `${reviewer} is checking this. If that takes too long, open ${nameOf(p, on)} and approve it or send it back yourself.`,
+    reviewer,
+  );
+/**
+ * Work that is the owner's and has no check to answer (B138): an epic or a milestone with everything
+ * done, which is finished where it stands.
+ */
+export const wholeSelf = (p: Project, on: string): Told =>
+  told(`Open ${nameOf(p, on)}, and set it to done if it's right.`);
+
+/**
+ * Accepting a new requirement or a change to one. `same` is whether the owner says that only the
+ * wording changes, so that their check still counts, and `nothing` that it says all of it already.
+ */
+export function proposalNext(
+  p: Project,
+  view: RequirementView,
+  { same = false, nothing = false } = {},
+): Told {
+  const { record, work } = view;
+  const key = needName(p, view);
+  if (record.state === "proposed") {
+    const there =
+      work.length === 1
+        ? `${nameOf(p, work[0] ?? "")} is for it already.`
+        : work.length
+          ? `${work.length} issues are for it already.`
+          : "Nobody starts before there's an issue for it.";
+    return told(`If you accept it, ${key} counts as agreed. ${there}`);
+  }
+  if (nothing) return told(`If you keep it as it is, nothing about ${key} changes.`);
+  const again = !!view.checked && !same && !sameText(record, withChange(view));
+  return told(
+    `If you accept it, ${key} changes as shown.${again ? " You have to check it again then." : ""}`,
+  );
+}
+
+/** Who can start on some work once an answer has left it like this. Undefined when Hub can't tell. */
+function whoStarts(p: Project, then: Item, review: ReviewSetting | undefined, now: Date) {
+  const standard = { review, now: now.getTime() };
+  const items = new Map(workspace(p).items).set(then.id, then);
+  if (!takesPlans(then) || then.stage !== "To do") return undefined;
+  if (then.hold) return "Nobody starts on it while it's on hold.";
+  const first = blockedBy(then, items);
+  if (first.length)
+    return `Nobody starts on it until ${
+      first.length > 3
+        ? `the ${first.length} issues it waits for are`
+        : `${listed(first.map((id) => nameOf(p, id)))} ${first.length === 1 ? "is" : "are"}`
+    } done.`;
+  if (reservedBy(then, items, sharing(p, now.getTime())).length) return undefined;
+  return claimWaits(p, then, items, standard)
+    ? "An agent has to send you a plan before it starts."
+    : levelFor(p, then, items, standard) && "Agents can start on it then.";
+}
+/** What an answer to a new bug or an idea does with it, by the answer that stands ready. */
+export function entryNext(
+  p: Project,
+  item: Item,
+  call: Pick<TriageCall, "outcome" | "into" | "under">,
+  standard: ReviewSetting | undefined,
+  now: Date,
+): Told {
+  const { items } = workspace(p);
+  const name = nameOf(p, item.id);
+  const open = call.outcome === "merge" && call.into === undefined;
+  const why = open ? undefined : ownerTriage(p, item, call, items, now)?.why;
+  if (why) return told(why);
+  switch (call.outcome) {
+    case "accept": {
+      const then = answered(p, item, call);
+      if (then.stage !== "To do")
+        return told(`If you accept this, ${name} is part of the plan, just as it is.`);
+      const place = call.under
+        ? `goes under ${nameOf(p, call.under)}`
+        : inBacklog(p, then)
+          ? "goes to the backlog"
+          : "is planned";
+      const who = whoStarts(p, then, standard, now);
+      return told(`If you accept this, ${name} ${place}.${who ? ` ${who}` : ""}`);
+    }
+    case "merge": {
+      const into = call.into === undefined ? undefined : items.get(call.into);
+      if (!into)
+        return told(`If you merge this, ${name} becomes part of the issue you choose here.`);
+      const other = nameOf(p, into.id);
+      return told(
+        `If you merge this, ${name} becomes part of ${other}. ${
+          waitsInTriage(into)
+            ? `${other} is still waiting for an answer itself.`
+            : `Whoever works on ${other} sees it too.`
+        }`,
+      );
+    }
+    case "park":
+      return told(`If you keep this for later, nobody works on ${name}. ${keptAt}`);
+    default:
+      return told(`If you drop this, nobody works on ${name}. ${droppedAt}`);
+  }
+}
+/** Who can start on a new bug or an idea once it is accepted, where the rest is said already. */
+export const entryStarts = (
+  p: Project,
+  item: Item,
+  under: string | undefined,
+  standard: ReviewSetting | undefined,
+  now: Date,
+) => whoStarts(p, answered(p, item, { outcome: "accept", under }), standard, now);
+/**
+ * How the owner says no to what an agent suggests, and who can see that. `reasons` is whether they
+ * can say why right there.
+ */
+export function otherAnswer(by: string, reporter: string | undefined, reasons = true): Told {
+  const names = [...new Set([by, ...(reporter ? [reporter] : [])])].map(agentName);
+  return told(
+    `Not what you want? Choose another answer. ${listed(names)} can see what you chose${reasons ? ", and why if you add a reason" : ""}.`,
+    ...names,
+  );
+}

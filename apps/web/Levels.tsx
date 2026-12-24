@@ -145,11 +145,14 @@ export function Coordinator({
 export function ChecksButton({
   project,
   standard,
+  now,
   update,
 }: {
   project: Project;
   /** The default for every project without its own. */
   standard: ReviewSetting | undefined;
+  /** The clock the pages share: a work session can have a choice of its own until it ends (B138). */
+  now: number;
   update: (p: Project) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -161,7 +164,7 @@ export function ChecksButton({
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
-        {checksLabel(project, standard)}
+        {checksLabel(project, standard, now)}
       </button>
       {open && (
         <LevelsDialog

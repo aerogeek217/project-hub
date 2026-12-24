@@ -604,6 +604,9 @@ test("a coordinator's review is only worth a look, and isn't counted (B60)", asy
   }
   for (const name of ["Send back…", "Approve with follow-ups…"])
     await expect(issue(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+  await expect(
+    issue(page).getByRole("button", { name: "Approve", exact: true }),
+  ).toHaveAccessibleDescription("If you approve, SY-1 is done.");
   // Open leads back to it.
   await onItem(page).getByRole("button", { name: "Open the check by an agent" }).click();
   await expect(details(page)).toContainText("Coordinator is checking this.");
@@ -987,10 +990,13 @@ test("a form opened before an answer was saved can't undo it, and keeps what was
   await page.clock.runFor(5000);
   expect(await verdicts(page, "passed")).toBe(1);
   await editor.getByRole("button", { name: "Save changes" }).click();
-  await expect(editor.getByRole("alert")).toContainText(
-    "This project has changed since you opened it, so nothing was saved.",
-  );
-  await expect(editor.getByLabel("Next action")).toHaveValue("Order the vinyl");
+  // It saves on top of what is true now, so the answer stays as it was given.
+  await expect(editor).toHaveCount(0);
+  await expect(view(page)).toContainText("Order the vinyl");
+  expect(await verdicts(page, "passed")).toBe(1);
+  await projectIssues(page, true);
+  await issueRow(page, "Label the function row").click();
+  await expect(status(page)).toHaveValue("Done");
 });
 
 test("a document's form keeps its document when an answer adds another (B60)", async ({ page }) => {

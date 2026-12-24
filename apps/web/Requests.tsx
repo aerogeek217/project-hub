@@ -5,6 +5,7 @@ import {
   type RefObject,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -59,10 +60,10 @@ import {
 } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import { type AlsoRow, alsoOpen } from "../../packages/core/triagePage";
+import { backNext, checkNext, spotNext } from "../../packages/core/whatNext";
 import {
   type Criterion,
   endedCheck,
-  lastPieceWords,
   partsOf,
   reportedIn,
   shares,
@@ -73,8 +74,11 @@ import { aboutOf, useAnswerDesk } from "./Answers";
 import { copyText } from "./copy";
 import { KeyText } from "./KeyText";
 import { BugPictures, FoldedPictures } from "./Pictures";
+import { useOpenPulls } from "./Pulls";
 import { Named, Parts, Said } from "./Said";
 import { age, ago } from "./time";
+import { useStands } from "./useNow";
+import { NextStep } from "./WhatNext";
 import { WhereToGet } from "./WhereToGet";
 
 /**
@@ -754,7 +758,7 @@ export function VerifyAnswer({
 }: Asked & {
   /** What an agent reported since they read it, which they have to see before a Pass. */
   news: News | undefined;
-  /** Another button is the main one here, so Approve is an ordinary one. */
+  /** Another button is the main one here, or there is only something to look at, so Approve is an ordinary one. */
   aside?: boolean;
 }) {
   const id = useId();
@@ -772,7 +776,18 @@ export function VerifyAnswer({
   const left = new Set(draft.leave);
   const { titles, unfit } = followUpsIn(draft);
   const bug = cleaned(draft.bug ?? "") || bugTitle(draft.wrong ?? "");
-  const worker = item.worker?.name;
+  const closes = bugs.open.filter((b) => !left.has(b.id));
+  const pulls = useOpenPulls(project, [item.id]);
+  const stands = useStands(project);
+  const returned = useMemo(
+    () => failing && backNext(project, item, true, stands),
+    [failing, project, item, stands],
+  );
+  const next = isSpot(r)
+    ? spotNext(project, item.id, closes)
+    : checkNext(project, item.id, closes, pulls, stands);
+  // On hold, or with news to read first, they can't approve it, so what that would do waits too.
+  const says = !item.hold && !news && `${id}-next`;
   const cancel = (
     <button type="button" onClick={onePress(() => update({ form: undefined }))}>
       Cancel
@@ -784,7 +799,7 @@ export function VerifyAnswer({
       passAction(
         r,
         followUps.map((title) => ({ id: crypto.randomUUID(), title })),
-        bugs.open.filter((b) => !left.has(b.id)).map((b) => b.id),
+        closes.map((b) => b.id),
       ),
     );
   return (
@@ -825,21 +840,13 @@ export function VerifyAnswer({
               onChange={(e) => update({ bug: e.target.value })}
             />
           </label>
-          <p className="hint">
-            {key} goes back
-            {worker && (
-              <>
-                {" "}
-                to <bdi>{worker}</bdi>
-              </>
-            )}
-            , and Hub adds a bug for it.
-          </p>
+          {returned && <NextStep next={returned} id={`${id}-back`} />}
           <div className="actions">
             <button
               type="submit"
               className="danger"
               disabled={!cleaned(draft.wrong ?? "")}
+              aria-describedby={`${id}-back`}
               onClick={once}
             >
               Send back
@@ -850,12 +857,14 @@ export function VerifyAnswer({
       ) : adding ? (
         <>
           <FollowUps draft={draft} update={update} field={ups.field} />
+          {says && <NextStep next={next} id={says} />}
           <div className="actions">
             <button
               type="submit"
               className={aside ? "soft" : "primary"}
               disabled={!titles.length || !!unfit || !!item.hold}
-              {...wait}
+              aria-disabled={!!news}
+              aria-describedby={(news && id) || says || undefined}
               onClick={once}
             >
               Approve and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
@@ -864,39 +873,43 @@ export function VerifyAnswer({
           </div>
         </>
       ) : (
-        <div className="actions">
-          <button
-            type="submit"
-            className={aside ? "soft" : "primary"}
-            data-answer
-            disabled={!!item.hold}
-            {...wait}
-            onClick={once}
-          >
-            Approve
-          </button>
-          <button
-            type="button"
-            className="soft"
-            disabled={!!item.hold}
-            {...wait}
-            ref={ups.opener}
-            onClick={onePress(() => {
-              if (!news) update({ form: "followUps" });
-            })}
-          >
-            Approve with follow-ups…
-          </button>
-          <button
-            type="button"
-            className="soft"
-            data-refuse
-            ref={wrong.opener}
-            onClick={onePress(() => update({ form: "fail" }))}
-          >
-            Send back…
-          </button>
-        </div>
+        <>
+          {says && <NextStep next={next} id={says} />}
+          <div className="actions">
+            <button
+              type="submit"
+              className={aside ? "soft" : "primary"}
+              data-answer
+              disabled={!!item.hold}
+              aria-disabled={!!news}
+              aria-describedby={(news && id) || says || undefined}
+              onClick={once}
+            >
+              Approve
+            </button>
+            <button
+              type="button"
+              className="soft"
+              disabled={!!item.hold}
+              {...wait}
+              ref={ups.opener}
+              onClick={onePress(() => {
+                if (!news) update({ form: "followUps" });
+              })}
+            >
+              Approve with follow-ups…
+            </button>
+            <button
+              type="button"
+              className="soft"
+              data-refuse
+              ref={wrong.opener}
+              onClick={onePress(() => update({ form: "fail" }))}
+            >
+              Send back…
+            </button>
+          </div>
+        </>
       )}
       {alert}
     </AnswerForm>
@@ -922,10 +935,15 @@ export function WaitAnswer({
   const back = draft.form === "fail";
   const wrong = useOpened(back);
   const key = itemKeys(project).get(item.id) ?? "this issue";
-  const worker = item.worker?.name;
   const note = cleaned(draft.wrong ?? "");
-  // On hold it can't be approved, so what that would leave waits as well.
-  const last = item.hold ? undefined : lastPieceWords(project, item.id);
+  const pulls = useOpenPulls(project, [item.id]);
+  const stands = useStands(project);
+  const returned = useMemo(
+    () => back && backNext(project, item, false, stands),
+    [back, project, item, stands],
+  );
+  // As in the owner's own check.
+  const says = !item.hold && !news && `${id}-next`;
   if (under) return <InBar>{saving}</InBar>;
   return (
     <AnswerForm
@@ -952,10 +970,8 @@ export function WaitAnswer({
         </p>
       )}
       <NewsLine news={news} id={id} />
-      {last && !back && (
-        <p className="req-spot" id={`${id}-last`}>
-          <Said text={last} />
-        </p>
+      {says && !back && (
+        <NextStep next={checkNext(project, item.id, [], pulls, stands)} id={says} />
       )}
       {back ? (
         <>
@@ -969,18 +985,15 @@ export function WaitAnswer({
               onChange={(e) => update({ wrong: e.target.value })}
             />
           </label>
-          <p className="hint">
-            {key} goes back
-            {worker && (
-              <>
-                {" "}
-                to <bdi>{worker}</bdi>
-              </>
-            )}
-            .
-          </p>
+          {returned && <NextStep next={returned} id={`${id}-back`} />}
           <div className="actions">
-            <button type="submit" className="primary" disabled={!note} onClick={once}>
+            <button
+              type="submit"
+              className="primary"
+              disabled={!note}
+              aria-describedby={`${id}-back`}
+              onClick={once}
+            >
               Send back
             </button>
             <button type="button" onClick={onePress(() => update({ form: undefined }))}>
@@ -996,9 +1009,7 @@ export function WaitAnswer({
             data-answer
             disabled={!!item.hold}
             aria-disabled={!!news}
-            aria-describedby={
-              [news && id, last && `${id}-last`].filter(Boolean).join(" ") || undefined
-            }
+            aria-describedby={(news && id) || says || undefined}
             onClick={once}
           >
             Approve
@@ -1169,7 +1180,7 @@ function ItemCheck({ project, request: r, item }: Asked) {
         request={r}
         item={item}
         news={news}
-        aside={!spot && !!wholeWith(project, alone(r))}
+        aside={spot || !!wholeWith(project, alone(r))}
       />
     </>
   );

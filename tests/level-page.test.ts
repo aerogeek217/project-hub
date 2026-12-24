@@ -57,7 +57,7 @@ const day = 24 * 60 * 60_000;
 test("the button says the level that holds, and how many areas differ from it (B63)", () => {
   const b = bench();
   const [audio, power, case_] = ["Audio", "Power", "Case"].map((title) => b.act(epic(title)));
-  const label = (s?: ReviewLevel) => checksLabel(b.state.p, s && standard(s));
+  const label = (s?: ReviewLevel) => checksLabel(b.state.p, s && standard(s), +b.state.now);
   expect(label()).toBe("You check finished work");
   expect(label("delegated")).toBe("Your coordinator checks finished work");
   level(b, "hands-on");

@@ -25,6 +25,7 @@ export async function hub() {
   const others: string[] = [];
   let changes = 0;
   /** What `changes` was at an agent's last write in each project, as the desktop counts it. */
+  const held: Partial<Record<string, Promise<void>>> = {};
   const changedIn: Record<string, number> = {};
   const gone = new Set<string>();
   const run = discussionDesk(store);
@@ -86,8 +87,19 @@ export async function hub() {
     down: false,
     /** The next write is kept, and then the window doesn't hear of it. */
     lose: false,
-    /** How long each kind of request takes, in milliseconds. */
-    slow: {} as Partial<Record<string, number>>,
+    /** What each kind of request waits for, by `hold`. */
+    held,
+    /** Keeps every request of this kind waiting until what it returns is called. */
+    hold: (type: string) => {
+      let go = () => {};
+      held[type] = new Promise<void>((done) => {
+        go = done;
+      });
+      return () => {
+        delete held[type];
+        go();
+      };
+    },
     /** The projects whose discussions the window has read, in order. */
     reads: [] as string[],
     changes: () => ({ changes, changedIn: { ...changedIn } }),

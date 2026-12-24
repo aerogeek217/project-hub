@@ -25,9 +25,10 @@ import type { TriageRow } from "./triagePage";
 
 /** All of them, in place of one status. No status can have this name. */
 export const everyStatus = "All";
+/** What the cards can be sorted by. The first is what the owner starts with. */
 export const orders = {
-  name: "By name",
   waits: "Waiting for you first",
+  name: "By name",
   changed: "Last changed first",
 } as const;
 export type Order = keyof typeof orders;
@@ -38,9 +39,10 @@ export type ProjectCard = {
   goal?: string;
   /** The epic in Now, and how many of its issues are done. */
   now?: { title: string; done: number; total: number };
-  /** What else is planned: "2 next, 1 later, 3 ideas". */
+  /** What else is planned: "2 next, 1 later, 3 ideas". Empty when nothing is. */
   ahead: string;
   waits: number;
+  /** Those at work in it. */
   agents: number;
   open: number;
 };
@@ -49,6 +51,8 @@ export type ShelfFrom = {
   choice: Choice;
   /** Those with the words and the labels the owner looks for. Undefined when they look for none. */
   found?: ReadonlySet<string> | undefined;
+  /** One the owner has just made, which shows also when it isn't chosen. */
+  made?: string | undefined;
   /** The status the owner wants to see. Undefined until they say. */
   status?: string | undefined;
   order: Order;
@@ -57,7 +61,7 @@ export type ShelfFrom = {
   entries: PlanningEntry[] | undefined;
   needs: readonly NeedRow[];
   triage: readonly TriageRow[];
-  /** How many agents have to do with each project, by `agentsByProject`. */
+  /** How many agents are at work in each project, by `agentsByProject`. */
   agents: ReadonlyMap<string, number>;
 };
 export type Shelf = {
@@ -156,7 +160,8 @@ const thereWaits = (n: number) =>
   `${many(n, "thing")} there ${n === 1 ? "is" : "are"} waiting for you.`;
 
 export function shelfOf(from: ShelfFrom): Shelf {
-  const { choice, found, needs, triage, lanes } = from;
+  const { found, needs, triage, lanes, made } = from;
+  const choice = made && from.choice.size ? new Set([...from.choice, made]) : from.choice;
   const wanted = from.projects.filter(({ id }) => !found || found.has(id));
   const { rows } = chosenOnly(wanted, choice, ({ id }) => id);
   const status = shownStatus(rows, from);
@@ -190,7 +195,7 @@ function hiddenOf(rows: readonly Project[], shown: string, statuses: readonly De
     .map(([id, count]) => ({ name: display([...statuses], id), count }));
 }
 
-/** What stands below the cards when some have another status: "Not shown: 2 Paused and 1 Planned." */
+/** What stands above the cards when some have another status: "Not shown: 2 Paused and 1 Planned." */
 export const hiddenWords = ({ hidden, hiddenWaits }: Pick<Shelf, "hidden" | "hiddenWaits">) =>
   hidden.length
     ? [
@@ -199,7 +204,7 @@ export const hiddenWords = ({ hidden, hiddenWaits }: Pick<Shelf, "hidden" | "hid
       ].join(" ")
     : undefined;
 
-/** Says when a project's folders can't be reached, once Hub has looked at all of them. */
+/** Says when Hub can't find a project's folders, once it has looked at all of them. */
 export function placesWords(
   { locations }: Pick<Project, "locations">,
   health: Readonly<Record<string, Availability>>,
@@ -207,11 +212,24 @@ export function placesWords(
   if (!locations.length || !locations.every(({ id }) => health[id])) return undefined;
   const gone = locations.filter(({ id }) => health[id] !== "available").length;
   if (!gone) return undefined;
-  if (locations.length === 1) return "Its folder can't be reached.";
-  if (gone === locations.length) return "None of its folders can be reached.";
-  return `${gone} of its ${locations.length} folders can't be reached.`;
+  if (locations.length === 1) return "Hub can't find its folder.";
+  if (gone === locations.length) return "Hub can't find any of its folders.";
+  return `Hub can't find ${gone} of its ${locations.length} folders.`;
 }
+/** The same for all of them: "2 projects have a folder that Hub can't find." */
+export const lostWords = (n: number) =>
+  `${n === 1 ? "1 project has" : `${n} projects have`} a folder that Hub can't find.`;
 
-/** What moves when it changes: which cards there are, and in which order. */
-export const placesOf = ({ cards, ideas, theirs }: Shelf) =>
-  [cards.map(({ project }) => project.id), [...ideas, ...theirs].map(({ id }) => id)].join("|");
+/** The lines a card has. One with nothing planned, or with nothing to count, is shorter. */
+export const shapeOf = ({ project, goal, now, ahead, waits, agents, open }: ProjectCard) =>
+  JSON.stringify([
+    ...[project.locations.length > 0, goal, !!now, !!now?.total, !!ahead],
+    waits + agents + open > 0,
+  ]);
+/** What moves something when it changes: which cards there are, in which order, and their lines. */
+export const placesOf = (shelf: Shelf) =>
+  JSON.stringify([
+    shelf.cards.map((card) => [card.project.id, shapeOf(card)]),
+    [...shelf.ideas, ...shelf.theirs].map(({ id }) => id),
+    [shelf.left, hiddenWords(shelf)],
+  ]);

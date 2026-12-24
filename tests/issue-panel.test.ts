@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import type { Item } from "../packages/contracts/work";
+import { defaults } from "../packages/contracts/preferences";
+import type { Item, WorkInput } from "../packages/contracts/work";
 import {
   claimed,
   epicsFor,
@@ -9,7 +10,9 @@ import {
   partsOf,
   people,
   personId,
+  typeName,
 } from "../packages/core/issuePanel";
+import { withLabels } from "../packages/core/preferences";
 import { TriageDesk } from "./fixtures/triage-desk";
 
 /* What the issue panel shows beside an item's own fields (B127). Synthetic projects in memory only. */
@@ -40,6 +43,22 @@ test("bugs, issues and agents' own steps are told apart, with what is open first
   const parts = partsOf(d.p, d.item(knob));
   expect(titles(parts.steps)).toEqual(["Measure"]);
   expect([parts.done, parts.issues, parts.bugs]).toEqual([0, [], []]);
+});
+
+test("a bug is called one, whoever found it and wherever it stands (B139)", () => {
+  const d = new TriageDesk(at);
+  const { kinds } = withLabels(defaults(), []);
+  const task = d.issue("Cut the board");
+  const epic = d.issue("Filter", { kind: "Epic" });
+  const reported = d.bug("Hum", "");
+  const request = d.send(task, "Builder", -30);
+  const found = crypto.randomUUID();
+  const back = { type: "return", id: task, request, note: "It pops" };
+  d.act({ ...back, bug: { id: found, title: "It pops" } } as WorkInput, -20);
+  const names = () => [task, epic, reported, found].map((id) => typeName(d.item(id), kinds));
+  expect(names()).toEqual(["Task", "Epic", "Bug", "Bug"]);
+  d.decide(reported, { outcome: "accept", under: epic }, 1, "");
+  expect(names()).toEqual(["Task", "Epic", "Bug", "Bug"]);
 });
 
 test("a bug that a check found stays with that work, wherever it was moved to", () => {

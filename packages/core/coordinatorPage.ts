@@ -2,10 +2,11 @@ import type { Project } from "../contracts";
 import type { Item, ReviewSetting } from "../contracts/work";
 import type { AgentReviewRow } from "./checks";
 import { requestRowId, sentBy } from "./checks";
-import { waitsOn } from "./coordinators";
+import { asksFor, goesToCoordinator, waitsOn } from "./coordinators";
 import { itemKeys } from "./keys";
-import { noAgent, whoAt } from "./levels";
+import { closesItself, heard, noAgent, type Standard, whoAt } from "./levels";
 import {
+  agentMayClose,
   forCoordinator,
   isCheck,
   isSpot,
@@ -15,6 +16,7 @@ import {
   type Request,
   withTheOwner,
 } from "./requests";
+import { returnsToTell } from "./returns";
 import { wholeOf } from "./rounds";
 import { agentTasks } from "./tiers";
 import type { There } from "./trail";
@@ -144,4 +146,63 @@ export function handedWords(p: Project, r: Request) {
   return was.resolution?.outcome === "approved"
     ? `${by} looked at this and left it to you.`
     : `${by} did this and left the check to you. No other agent has looked at it.`;
+}
+/** Whom work comes to for its next check. */
+export type Again =
+  | { by: "owner" }
+  /** The agent the owner chose. `away` is while Hub hasn't heard from it for hours. */
+  | { by: "coordinator"; name: string; away: boolean }
+  /** An agent that is asked first, and the one they chose where the work goes on to that. */
+  | { by: "reviewer"; name: string; after?: string };
+/**
+ * Who checks some work next, once the owner has sent it back and an agent sends it again, as things
+ * stand, where they chose who closes it (B138). Undefined where they chose nobody, and for a bug
+ * that needs no check of its own then. It asks what `review` itself goes by.
+ */
+export function checksAgain(
+  p: Project,
+  item: Item,
+  standard: Standard,
+  there: There | undefined,
+): Again | undefined {
+  const last = p.history.at(-1);
+  if (!last) return undefined;
+  const revision = p.revision + 1;
+  const { check: _check, stageId: _stage, ...rest } = item;
+  const back: Item = { ...rest, revision, stage: "Doing", lease: null };
+  const { agent: _agent, session: _session, ...entry } = last;
+  const resolve = openOn(p, item)
+    .filter(isCheck)
+    .map(({ id }) => ({ id, outcome: "changes" as const }));
+  const work = { type: "return" as const, item: back, resolve };
+  // As their answer leaves it, under an ID of its own, by which what is worked out for it is kept.
+  const next: Project = {
+    ...p,
+    id: `${p.id}/back/${item.id}`,
+    revision,
+    history: [...p.history, { ...entry, actor: "Owner", revision, work }],
+  };
+  const { items } = workspace(next);
+  const who = whoAt(next, back, items, standard, { agent: back.worker?.name ?? "", client: "" });
+  const { closer } = who;
+  if (closer === undefined || closesItself(next, back, items, standard)) return undefined;
+  const silent = (name: string) => there !== undefined && !heard(there, name);
+  const lead: Again = { by: "coordinator", name: closer, away: silent(closer) };
+  // It waits for that agent again once everything in it is done, and nobody has to send it.
+  if (wholeOf(next, back)) {
+    const { hold: _hold, ...free } = back;
+    const may = agentMayClose(next, free, { ...who, agent: closer }, { claimed: false });
+    return may.ok ? lead : { by: "owner" };
+  }
+  // A person asks no agent, and agents have sent it back as often as the owner allows (B117).
+  if (back.worker?.kind === "Human" || returnsToTell(next, back.id).length) return { by: "owner" };
+  const is: Item = { ...back, revision: revision + 1, stage: "Review" };
+  // As if the one they chose were there. `away` says when it isn't.
+  const known = [...(there ?? []), { name: closer, sessions: [] }];
+  const heardOf = { concerns: undefined, connected: undefined, there: known };
+  const goes = goesToCoordinator(next, is, who, heardOf);
+  const asks = asksFor(next, { was: back, is }, who, heardOf);
+  if (asks?.kind === "Agent" && !silent(asks.name))
+    return { by: "reviewer", name: asks.name, ...(goes && !lead.away ? { after: closer } : {}) };
+  return asks && goes ? lead : { by: "owner" };
 }

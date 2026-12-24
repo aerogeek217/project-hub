@@ -35,13 +35,12 @@ import {
   unstarted,
 } from "./assignments";
 import { blockedBy, landed } from "./blockers";
-import { goesToCoordinator, helperWords, helperWrong, lateWords, passesOn } from "./coordinators";
+import { asksFor, helperWords, helperWrong, lateWords, passesOn } from "./coordinators";
 import { type Groomed, GroomRefused, groomed } from "./groom";
 import { imageFolders, imageKeys, imagesWrong, keptOf, namedByHub, picturesOn } from "./images";
 import { author, by, Conflict, clip, details, holderSession } from "./index";
 import { itemKeys } from "./keys";
 import {
-  asksFirst,
   byHandWords,
   closesItself as closesByReview,
   fixCloses,
@@ -92,9 +91,7 @@ import {
   type Request,
   reportedOn,
   requests,
-  reviewerOf,
   reviewersIn,
-  reviewsItself,
   reviewsOpenWords,
   spotOn,
   theirReviewWords,
@@ -2285,7 +2282,7 @@ function update(
       // the named agent reviewer's Review, unless that is the worker, else in Delegated a
       // Review by any coordinator (B63), else the owner's Verify. It replaces any check
       // open on the item (B60).
-      if (a.type === "review" && agent !== undefined) {
+      if (a.type === "review" && me) {
         fresh(requestId);
         // The note says what changed, so it is the check's text too.
         const { criteria: reports, ...texts } = a.verify ?? {};
@@ -2295,39 +2292,25 @@ function update(
         for (const r of checks) resolve.push({ id: r.id, outcome: "ended", why: "superseded" });
         const grant = grantOf(client);
         const verify = { ...a.verify, ...(a.candidate ? { candidate: a.candidate } : {}) };
-        // A reviewer named in a way no agent can be named goes to the owner instead.
-        const known = reviewerOf(current);
-        const did =
-          known === agent ||
-          known === current.worker?.name ||
-          (known !== undefined &&
-            reviewsItself(p, current, known, { shared, closer: here.coordinator }));
         // Sent back and forth as often as the owner allows, it is theirs from now on, whoever it
         // names and whatever the level: the mark is the one thing no agent can take away (B117).
         const tooOften = backTooOften(p, current.id, judged?.returns);
         if (tooOften) item.ownerCheck = true;
-        // Where they chose who closes it, one that nobody hears from isn't waited for (B138).
-        const there = judged?.there;
-        const first =
-          known !== undefined && (!me || asksFirst(p, item, me, { name: known, there }));
-        const reviewer = did || tooOften || !first ? undefined : known;
-        const nobody = !current.reviewer || (known !== undefined && !reviewer);
-        const connected = judged?.coordinator;
-        const { concerns } = a;
-        if (
-          reviewer ||
-          (me && nobody && goesToCoordinator(p, item, me, { concerns, connected, there }))
-        ) {
+        const heard = { connected: judged?.coordinator, there: judged?.there };
+        const asks = tooOften
+          ? undefined
+          : asksFor(p, { was: current, is: item }, me, { concerns: a.concerns, ...heard });
+        if (asks) {
           raise = {
             id: requestId,
             kind: "review",
-            for: reviewer ? { kind: "Agent", name: reviewer } : { kind: "Coordinator" },
+            for: asks,
             grant,
             review: a.candidate ? { candidate: a.candidate } : {},
             ...(a.verify ? { verify: a.verify } : {}),
             ...images,
           };
-          item.check = { kind: "review", for: reviewer ? [reviewer] : [] };
+          item.check = { kind: "review", for: asks.kind === "Agent" ? [asks.name] : [] };
         } else {
           // An epic that agent has seen the end of it leaves to the owner by sending it (B138).
           const handed = leads && inside ? { handed: "left" as const } : {};

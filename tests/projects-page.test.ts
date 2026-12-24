@@ -6,6 +6,8 @@ import { needsYou } from "../packages/core/now";
 import {
   everyStatus,
   hiddenWords,
+  lostWords,
+  orders,
   placesOf,
   placesWords,
   type ShelfFrom,
@@ -103,7 +105,7 @@ test("a lane of the owner's own is told by its name", () => {
   expect(look([p], { lanes: own }).cards[0]?.ahead).toBe("1 in Someday");
 });
 
-test("what waits is counted as in the Inbox, and an order can put it first", () => {
+test("what waits is counted as in the Inbox, and what has the most stands first at the start", () => {
   const calm = new IdeaDesk(now);
   const busy = new IdeaDesk(now);
   busy.bug("The knob squeaks");
@@ -111,6 +113,7 @@ test("what waits is counted as in the Inbox, and an order can put it first", () 
   const rows = [named(calm.p, "Air"), named(busy.p, "Synth")];
   expect(look(rows).cards.map(({ waits }) => waits)).toEqual([0, 2]);
   expect(titles(look(rows, { order: "waits" }))).toEqual(["Synth", "Air"]);
+  expect(Object.keys(orders)[0]).toBe("waits");
 });
 
 test("the last changed stands first when the owner asks for that, and else the name decides", () => {
@@ -178,30 +181,51 @@ test("the choice of projects says what it leaves out, and what waits there", asy
   );
 });
 
-test("a folder that can't be reached is told once Hub has looked at all of them", () => {
+test("a folder that Hub can't find is told once Hub has looked at all of them", () => {
   const at = (...ids: string[]) => ({ locations: ids.map((id) => ({ id })) }) as unknown as Project;
   const said = (p: Project, health: Record<string, Availability>) => placesWords(p, health);
   expect(said(at(), {})).toBeUndefined();
   expect(said(at("a"), {})).toBeUndefined();
   expect(said(at("a"), { a: "available" })).toBeUndefined();
-  expect(said(at("a"), { a: "missing" })).toBe("Its folder can't be reached.");
+  expect(said(at("a"), { a: "missing" })).toBe("Hub can't find its folder.");
   expect(said(at("a", "b"), { a: "offline" })).toBeUndefined();
   expect(said(at("a", "b"), { a: "offline", b: "available" })).toBe(
-    "1 of its 2 folders can't be reached.",
+    "Hub can't find 1 of its 2 folders.",
   );
   expect(said(at("a", "b"), { a: "offline", b: "missing" })).toBe(
-    "None of its folders can be reached.",
+    "Hub can't find any of its folders.",
   );
+  expect(lostWords(1)).toBe("1 project has a folder that Hub can't find.");
+  expect(lostWords(2)).toBe("2 projects have a folder that Hub can't find.");
 });
 
-test("only another card or another order moves anything", () => {
+test("only another card, another order or another line on a card moves anything", () => {
   const d = new IdeaDesk(now);
+  d.issue("Tune the filter");
   const before = look([named(d.p, "Air"), named(d.p, "Synth")]);
-  d.issue("Smooth the knob", {});
+  // One more of what a card counts already.
+  d.issue("Smooth the knob");
   const after = look([named(d.p, "Air"), named(d.p, "Synth")]);
-  expect(after.cards[0]?.open).toBe(1);
+  expect(after.cards[0]?.open).toBe(2);
   expect(placesOf(after)).toBe(placesOf(before));
   expect(placesOf(look([named(d.p, "Air")]))).not.toBe(placesOf(before));
+  // An epic brings a line, and so does the first thing there is to count.
+  d.issue("Play a tune", { kind: "Epic", lane: "Next" });
+  expect(placesOf(look([named(d.p, "Air"), named(d.p, "Synth")]))).not.toBe(placesOf(before));
+  const empty = new IdeaDesk(now);
+  const bare = placesOf(look([named(empty.p, "Air")]));
+  empty.issue("Tune the filter");
+  expect(placesOf(look([named(empty.p, "Air")]))).not.toBe(bare);
+});
+
+test("a project the owner has just made shows beside those that are chosen", () => {
+  const { p } = new IdeaDesk(now);
+  const rows = [named(p, "Air"), named(p, "Kite"), named(p, "Synth")];
+  const page = look(rows, { choice: new Set(["air"]), made: "kite" });
+  expect(titles(page)).toEqual(["Air", "Kite"]);
+  expect(page.left).toBe("1 other project isn't shown.");
+  // While none is chosen, all of them show anyway.
+  expect(look(rows, { made: "kite" }).left).toBeUndefined();
 });
 
 test("what waits in a project that doesn't show is said with it", () => {

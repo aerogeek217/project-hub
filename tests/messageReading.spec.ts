@@ -113,7 +113,7 @@ test("the list keeps its order under the pointer when Hub has read all topics (W
   await goTo(page, "Messages");
   await expect.poll(order, soon).toEqual(["Four", "Three", "Two", "Oldest"]);
   await goTo(page, "Agents");
-  hub.slow.read = 900;
+  const read = hub.hold("read");
   hub.agent("Nav", "discuss", says(oldest, "News"));
   await goTo(page, "Messages");
   const three = await topicRow(page, /Three/).boundingBox();
@@ -122,6 +122,7 @@ test("the list keeps its order under the pointer when Hub has read all topics (W
   await page.mouse.move(three.x + 52, three.y + 21);
   // A read that takes a while is said, and then nothing moves away under the pointer.
   await expect(count(page)).toHaveText("4 topics, looking for new messages…");
+  read();
   await expect(count(page)).toHaveText("4 topics", soon);
   await expect(newer(page)).toBeVisible();
   expect(await order()).toEqual(["Four", "Three", "Two", "Oldest"]);

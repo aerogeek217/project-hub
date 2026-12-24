@@ -350,12 +350,15 @@ function LinkedDocs({ project, open, nav }: { project: Project; open?: string; n
  */
 export function DocsPage({
   project,
+  drawn,
   doc,
   note,
   nav,
   update,
 }: {
   project: Project;
+  /** The project as the page draws it, while the owner reads there. */
+  drawn: Project;
   /** The linked-folder document open in the reader, by its opaque ID. */
   doc?: string;
   /** Hub's own note to select. */
@@ -367,6 +370,7 @@ export function DocsPage({
     <Workspace
       key={`notes:${note ?? ""}`}
       project={project}
+      drawn={drawn}
       initial="Knowledge"
       selected={note}
       update={update}

@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { ReviewSetting } from "../../packages/contracts/work";
 import type { Standard } from "../../packages/core/levels";
+import type { Now } from "../../packages/core/whatNext";
 import { openPackage } from "../../packages/core/workSession";
+import { Config } from "./Settings";
+import { Connected } from "./Waiting";
 
 const tickMs = 15_000;
 
@@ -31,4 +34,11 @@ export function useStandard(
   if (kept.current.open !== open || kept.current.standard.review !== review)
     kept.current = { open, standard: { review, now } };
   return kept.current.standard;
+}
+/** What it takes to say of some finished work who checks it, and what an answer does (B138, B139). */
+export function useStands(project: Project): Now {
+  const { review } = useContext(Config);
+  const there = useContext(Connected);
+  const standard = useStandard([project], review, useNow());
+  return useMemo(() => ({ standard, there }), [standard, there]);
 }

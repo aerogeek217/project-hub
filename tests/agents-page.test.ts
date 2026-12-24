@@ -544,13 +544,20 @@ test("an agent's words and names never pass for Hub's or the owner's (B130, H27)
   expect(handed[0]).toBe("You (agent) gave it to Tester");
 });
 
-test("a project counts the agents its page of agents would list (B134)", () => {
+test("a card counts the agents that are at work in its project, as the page of agents does (B134)", () => {
   const hub = agentsHub(at);
   const rows = see(hub).all;
   const counts = agentsByProject(rows);
+  let seen = 0;
   for (const { id } of projectsOf(hub)) {
-    const listed = see(hub, { chosen: [id] }).groups.flatMap((group) => group.rows);
-    expect(counts.get(id) ?? 0, id).toBe(listed.length);
+    const { groups } = see(hub, { chosen: [id] });
+    const working = groups.find((group) => group.id === "working")?.rows ?? [];
+    // One that works in another project now is on the page of this one only as such.
+    const here = working.filter((row) => !row.away);
+    expect(counts.get(id) ?? 0, id).toBe(here.length);
+    seen += here.length;
   }
-  expect(counts.size).toBeGreaterThan(1);
+  expect(seen).toBeGreaterThan(0);
+  // One that is stuck isn't at work.
+  expect(seen).toBeLessThan(rows.filter(({ state }) => state !== "idle").length);
 });

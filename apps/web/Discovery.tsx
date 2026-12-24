@@ -19,6 +19,8 @@ import { repositoryNamed } from "../../packages/core/pulls";
 import { Artwork, type DraftCover, prepareCover } from "./Artwork";
 import { type Assignment, Attributes, Collection, metadata } from "./Collection";
 import { demo, discover, submit } from "./catalog";
+import { useKept } from "./DiscussionForm";
+import { useFold } from "./Fold";
 import { PullSettings, useGitHub } from "./PullSettings";
 import { Config } from "./Settings";
 
@@ -357,8 +359,12 @@ export function Repository({
   update: (p: Project) => void;
 }) {
   const saved = cached(project);
-  /** What the owner has typed since the last answer. */
-  const [typed, setTyped] = useState<string>();
+  /** What the owner has typed since the last answer. It is still there after another page. */
+  const [typed, setTyped] = useKept<string | undefined>(`repository:${project.id}`, undefined);
+  const [fold, unfold] = useFold("Git and GitHub", opened !== undefined);
+  useEffect(() => {
+    if (opened) unfold(true);
+  }, [opened]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [states, setStates] = useState<Record<string, Status>>({});
@@ -401,7 +407,7 @@ export function Repository({
     </button>
   );
   return (
-    <details className="locations launches" open={opened !== undefined}>
+    <details className="locations launches" {...fold}>
       <summary data-initial-focus={opened === "open" || undefined}>Git and GitHub</summary>
       <fieldset disabled={busy} className="workspace-body">
         {demo && <p>These results are simulated. Nothing goes over the network.</p>}

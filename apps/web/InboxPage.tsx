@@ -32,7 +32,7 @@ import {
 } from "../../packages/core/inboxPage";
 import { nearIn, stopWords } from "../../packages/core/inboxPane";
 import { itemKeys } from "../../packages/core/keys";
-import { cameWords, ownersWords, waitLine } from "../../packages/core/levelPage";
+import { waitLine } from "../../packages/core/levelPage";
 import { amount, type NeedRow } from "../../packages/core/now";
 import { forCoordinator, quoted, type Request, requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
@@ -50,6 +50,7 @@ import {
   triageId,
   undoneWords,
 } from "../../packages/core/triagePage";
+import { cameWhy, ownersWhy, whatItIs } from "../../packages/core/whatNext";
 import { type Read, readOf, sameRead, shares } from "../../packages/core/wholeCheck";
 import { localDay, workspace } from "../../packages/core/work";
 import { Slots } from "./AnswerForm";
@@ -98,6 +99,7 @@ import { useInSight } from "./useInSight";
 import { useNarrow } from "./useNarrow";
 import { useNow } from "./useNow";
 import { Connected } from "./Waiting";
+import { WhatItIs, whatId } from "./WhatNext";
 import { WholeCheck } from "./WholeCheck";
 
 /**
@@ -640,7 +642,7 @@ export function InboxPage({
     return sent;
   }
   /**
-   * Answers all that is ticked. What was refused, and what Do what's advised skips, stays ticked,
+   * Answers all that is ticked. What was refused, and what Do what's suggested skips, stays ticked,
    * but for what has changed: that is read again before it is ticked again.
    */
   async function answerAll(ticked: EntryRow[], what: Many) {
@@ -717,6 +719,7 @@ export function InboxPage({
   }
 
   const asked = useAsked(every, discussions);
+  const stands = { standard: { review: standard, now }, there };
   const notes = (one: string) => {
     if (under.has(one)) return "Saving…";
     const own = every.find((r) => r.id === one);
@@ -726,15 +729,14 @@ export function InboxPage({
       const { project, item, check } = own.opens.row;
       const [request, ...more] = check?.requests ?? [];
       if (!item || !request || more.length || check?.requirements.length) return undefined;
-      return cameWords(project, item, request, { review: standard, now }, there)?.note;
+      return cameWhy(project, item, request, stands)?.note;
     }
     if (own?.opens.pane === "agents") {
       const { project, item, request, reviewer } = own.opens.row;
       const { why, waits } = own.opens;
-      const goesBy = { review: standard, now };
-      if (waits) return ownersWords({ ...own.opens.row, waits }, goesBy).note;
+      if (waits) return ownersWhy({ ...own.opens.row, waits }, stands.standard).note;
       if (!request || !forCoordinator(request)) return `${reviewer} is checking this`;
-      return waitLine(project, item, why, goesBy);
+      return waitLine(project, item, why, stands.standard);
     }
     const entry =
       own?.opens.pane === "entry"
@@ -1130,6 +1132,7 @@ export function InboxPage({
     }
   }
   const stops = row && !ended ? stopWords(row) : undefined;
+  const is = row && !ended ? whatItIs(row.opens, stands, pane?.check) : undefined;
   const empty = (
     <Empty
       outside={outside}
@@ -1182,6 +1185,7 @@ export function InboxPage({
                   />
                 }
               >
+                {is && <WhatItIs is={is} id={whatId} />}
                 {body()}
               </Pane>
             </OwnerOpened.Provider>
@@ -1346,7 +1350,7 @@ function Head({
   next: (() => void) | undefined;
   open: (p: Project, target: Target) => void;
 }) {
-  const { opens, itemId, key, who } = row ?? {};
+  const { opens, itemId, key } = row ?? {};
   const links: { label: string; to: Target }[] = [];
   if (project && opens?.pane === "verify" && opens.row.check?.requirements.length)
     for (const view of opens.row.check.requirements)
@@ -1354,8 +1358,6 @@ function Head({
   else if (project && opens?.pane === "proposal")
     links.push({ label: key ?? "Open", to: { requirement: opens.row.view.record.id } });
   else if (itemId) links.push({ label: key ?? "Open", to: { item: itemId } });
-  // On a group's entry the author is known, and an unverified one is no name.
-  const from = who && (opens?.pane === "note" ? who : `from ${who === "You" ? "you" : who}`);
   return (
     <div className="ip-head">
       {back && (
@@ -1372,12 +1374,6 @@ function Head({
           ))}
         <span>
           <bdi>{row?.project ?? "No project"}</bdi>
-          {from && (
-            <>
-              {", "}
-              <bdi>{from}</bdi>
-            </>
-          )}
           {row?.since != null && <span className="ip-when">, {ago(age(row.since, now))}</span>}
         </span>
       </p>

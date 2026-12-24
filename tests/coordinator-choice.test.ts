@@ -23,7 +23,6 @@ import {
   setIn,
   waitingLine,
   waitLine,
-  waitWords,
 } from "../packages/core/levelPage";
 import { levelOf, levelsIn } from "../packages/core/levels";
 import { Sends } from "../packages/core/sends";
@@ -238,12 +237,6 @@ test("an issue, its row and its page name the agent that checks it", () => {
   b.deliver(id, asBuilder);
   const { p } = b.state;
   expect(waitLine(p, b.item(id), undefined, goesBy())).toBe("Waiting for Planner");
-  expect(waitWords(p, b.item(id), goesBy(), undefined, true)).toBe(
-    "Planner will check this. You can also approve it or send it back yourself.",
-  );
-  expect(waitWords(p, b.item(id), goesBy(), undefined)).toBe(
-    "This is waiting for Planner to check it. You can also approve it or send it back yourself.",
-  );
 });
 
 test("the default names one for every project, and another window's is shown first", async () => {

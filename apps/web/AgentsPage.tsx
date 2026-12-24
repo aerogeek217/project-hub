@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { AccessState } from "../../packages/contracts/clients";
 import type { PendingRequest } from "../../packages/contracts/inbox";
@@ -15,18 +15,22 @@ import { agentsFrom, rowsShown, seenOf, showsAtOnce } from "../../packages/core/
 import type { Choice } from "../../packages/core/choice";
 import type { CrewInput } from "../../packages/core/crew";
 import type { SessionRow } from "../../packages/core/harness";
+import { inboxRows } from "../../packages/core/inboxPage";
+import { whatItIs } from "../../packages/core/whatNext";
 import { AgentPane, GonePane, SessionPane } from "./AgentPane";
 import { foldKeys, Overview } from "./AgentsOverview";
 import { useAgentWork } from "./agentWork";
 import type { AgentView } from "./ClientAccess";
 import { keptAs, useKept } from "./DiscussionForm";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
+import { Config } from "./Settings";
 import { LeftOutLine, ProjectDot } from "./TopBar";
 import { AfterLine } from "./Triage";
 import { age } from "./time";
 import { useSame } from "./useCrew";
 import { useInSight } from "./useInSight";
 import { useStill } from "./useStill";
+import { Connected } from "./Waiting";
 import "./agentsPage.css";
 
 /**
@@ -56,7 +60,7 @@ export type AgentsPageProps = {
   open: (p: Project, item: string) => void;
   openRequest: (p: Project, request: string) => void;
   /** The Inbox on one row, and the project that is of. */
-  openInbox: (id: string, project: string | null) => void;
+  openInbox: (id: string) => void;
   /** Messages, with the topics of this agent. */
   openMessages: (agent: string) => void;
   /** Access, the sessions of programs and where those come from, each a page of its own. */
@@ -79,6 +83,8 @@ const overviewShows = {
 export function AgentsPage(props: AgentsPageProps) {
   const { crumbs, projects, choice, showAll, access, crew, pending, sessions, now } = props;
   const { priorities, rank, keep } = props;
+  const { review } = useContext(Config);
+  const there = useContext(Connected);
   const [order, setOrder] = useKept<AgentOrder>("agents:order", "stuck");
   const place = usePlace(props.id, overview);
   const { narrow, here = overview, showsPane, showsList } = place;
@@ -203,7 +209,18 @@ export function AgentsPage(props: AgentsPageProps) {
     const common = { ...props, chosen, today: crew.today, say, work, openRow };
     if (here === overview) return <Overview {...common} from={value} giving={giving} give={give} />;
     if (!row) return <GonePane {...common} id={here} was={last.current} />;
-    const answer = answerPlace(row, { projects, pending, sessions: sessions ?? nobody });
+    const place = answerPlace(row, { projects, pending, sessions: sessions ?? nobody });
+    const within = {
+      projects: projects.filter((p) => p.id === place?.project),
+      pending: [...pending],
+      sessions: [...(sessions ?? [])],
+    };
+    // The Inbox has it under the same ID, and says there what it is in the same words (B139).
+    const waits = place && inboxRows({ ...within, now }).find(({ id }) => id === place.id);
+    const answer = place && {
+      ...place,
+      is: waits && whatItIs(waits.opens, { standard: { review, now }, there }),
+    };
     if (row.session)
       return <SessionPane {...common} row={row} session={row.session} answer={answer} />;
     if (!row.agent) return null;

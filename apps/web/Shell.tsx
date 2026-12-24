@@ -52,7 +52,11 @@ export type Page =
       /** Git and GitHub open there, or its private repositories and keys (B67). */
       github?: "open" | "key";
     }
-  | { kind: "issues" }
+  | {
+      kind: "issues";
+      /** The project whose page it is (B134). None is Issues in the menu, of those that are chosen. */
+      of?: string;
+    }
   | {
       kind: "agents";
       /** The row to open, by its ID. */
@@ -65,6 +69,8 @@ export type Page =
   /** Everything that waits for the owner (W22). */
   | {
       kind: "inbox";
+      /** The project whose Details led here, which it is about alone. */
+      of?: string;
       /** The row to open, by its ID. */
       id?: string;
       /** Set anew to open a row on the page that is open already, as the answer bar does (B60). */
@@ -75,9 +81,13 @@ export type Page =
   /** What agents and the owner write to each other, across projects (W21, B135). */
   | {
       kind: "messages";
+      /** The project whose Details led here, which it is about alone. */
+      of?: string;
       /** The topic to open, and a message in it to show first (PH-12). */
       id?: string;
       message?: string;
+      /** The projects that were chosen as the owner left it, for a topic that was open then. */
+      chosen?: string;
       /** What the list shows: the topics of one agent, of one kind, or with these words. */
       agent?: string;
       show?: "new" | "waits" | "open" | "closed";
@@ -87,14 +97,16 @@ export type Page =
     };
 /** The pages the menu has an entry for (W21). */
 export type MenuPage = "inbox" | "agents" | "issues" | "portfolio" | "messages";
+/** The project a page is about, whatever is chosen in the top bar. */
+export const projectOf = (page: Page) => ("of" in page ? page.of : undefined);
 /** The menu entry a page stands under. */
 export function menuOf(page: Page): MenuPage {
   if (page.kind === "project" || (page.kind === "agents" && page.projectId)) return "portfolio";
-  return page.kind;
+  return page.kind === "issues" && page.of ? "portfolio" : page.kind;
 }
 /** Whether it is that entry's own page, and not one that belongs to it. */
 export const isMenuPage = (page: Page) =>
-  page.kind === menuOf(page) && !(page.kind === "agents" && page.view);
+  page.kind === menuOf(page) && !projectOf(page) && !(page.kind === "agents" && page.view);
 
 /** What the panel beside the page shows: an issue, or without `item` the form for a new one (B127). */
 export type Beside = {
@@ -121,7 +133,7 @@ type Entry = Opener & {
   beside?: readonly Shown[];
   from?: Opener;
   within?: boolean;
-  /** What else the way back takes back, such as a choice of projects (B134). */
+  /** What else the way back takes back, such as a choice of projects (B134). The menu doesn't. */
   undo?: (() => void) | undefined;
 };
 const none: readonly Shown[] = [];
@@ -147,7 +159,10 @@ const same = (a: Page, b: Page) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The page without what is chosen on it. */
 const placeOf = (page: Page) =>
-  JSON.stringify([page.kind, "id" in page && page.id, "view" in page && page.view]);
+  JSON.stringify([
+    ...[page.kind, projectOf(page)],
+    ...["id" in page && page.id, "view" in page && page.view],
+  ]);
 
 /** Where the focus goes in a row that can't take it: what it is read from, else its first button. */
 export const startOf = (row: Element) => row.querySelector("button");
@@ -292,7 +307,6 @@ export function useNavigation() {
     setDepth(0);
     setBeside(none);
     setPage(typeof next === "string" ? (entry?.page ?? { kind: next }) : next);
-    entry?.undo?.();
   }
   // Before the page is drawn, so that nobody sees it jump. Hub itself opens at the top.
   useLayoutEffect(() => {
@@ -371,7 +385,7 @@ export function Crumbs({
 }) {
   const heading = (
     <h1 tabIndex={-1} data-page-focus>
-      {current}
+      <bdi>{current}</bdi>
     </h1>
   );
   const leave = back && (
@@ -437,6 +451,8 @@ export function AgentWorkSwitch({
 export type PaletteCommand = { label: string; hint?: string; also?: string; run: () => void };
 /** Doc and note rows the palette shows after projects and items (B66). */
 const docRowsShown = 4;
+/** Projects at most whose Details it offers for a few letters. */
+const detailsShown = 3;
 /** Projects and items listed at most; the list scrolls, so a bare prefix such as "AI-" shows plenty. */
 const itemRowsShown = 30;
 
@@ -462,6 +478,7 @@ export function Palette({
   agentWork,
   close,
   openProject,
+  openDetails,
   openItem,
   searchDocs,
   openDoc,
@@ -476,6 +493,8 @@ export function Palette({
   agentWork: boolean;
   close: () => void;
   openProject: (p: Project) => void;
+  /** What is known about a project, found by its name as well (B134). */
+  openDetails?: (p: Project) => void;
   openItem: (p: Project, item: string) => void;
   /**
    * Docs from linked folders, desktop only: searches projects indexed this session
@@ -556,6 +575,20 @@ export function Palette({
       kind: "requirement",
       run: () => openRequirement?.(h.project, h.id),
     });
+    // "Details of Pocket Synth", by its name, by the word, or by both.
+    const isWord = (w: string) => w.length > 3 && "details".startsWith(w);
+    const names = words.filter((w) => w !== "of" && !isWord(w));
+    const wanted = !!openDetails && (names.length > 0 || words.some(isWord));
+    const about: Row[] = (wanted ? projects : [])
+      .filter((p) => names.every((w) => `${p.title} ${p.key ?? ""}`.toLowerCase().includes(w)))
+      .slice(0, detailsShown)
+      .map((p) => ({
+        id: `a${p.id}`,
+        label: `Details of ${p.title}`,
+        hint: "Project",
+        kind: "project",
+        run: () => openDetails?.(p),
+      }));
     const byId = new Map(projects.map((p) => [p.id, p]));
     const docs: Row[] = (openDoc && found?.query === query.trim() ? found.hits : []).flatMap(
       (h, i) => {
@@ -597,6 +630,7 @@ export function Palette({
     return [
       ...needs.filter((h) => h.exact).map(needRow),
       ...hits,
+      ...about,
       ...needs.filter((h) => !h.exact).map(needRow),
       ...[...docs, ...notes].slice(0, docRowsShown),
       ...matching,
@@ -607,6 +641,7 @@ export function Palette({
     agentWork,
     query,
     openProject,
+    openDetails,
     openItem,
     found,
     openDoc,

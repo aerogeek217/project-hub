@@ -2,7 +2,7 @@ import type { Project, WorkResult } from "../contracts";
 import type { Preferences } from "../contracts/preferences";
 import { type Item, type ReviewLevel, type ReviewSetting, reviewLevels } from "../contracts/work";
 import { ownerRows } from "./attention";
-import type { LeftWhy, OwnersNow } from "./coordinatorPage";
+import type { LeftWhy } from "./coordinatorPage";
 import { coordinatorWait, holdWords } from "./focus";
 import { itemKeys } from "./keys";
 import {
@@ -20,27 +20,22 @@ import {
 } from "./levels";
 import { isPlan, takesPlans } from "./plans";
 import {
-  agentMayClose,
   forCoordinator,
   heldQuestion,
-  isSpot,
   ledItself,
   listed,
   openOn,
-  othersPart,
   ownersToClose,
   quoted,
-  type Request,
   requests,
   withTheOwner,
 } from "./requests";
 import { lastPieceOf, requirementKey, requirements } from "./requirements";
-import { wholeOf } from "./rounds";
 import type { Sends } from "./sends";
 import { agentTasks, takenIn } from "./tiers";
 import type { There } from "./trail";
-import { keptSince } from "./waits";
 import { workspace } from "./work";
+import { openPackage } from "./workSession";
 
 /**
  * What the screens say about how much the owner checks, and how a choice is saved
@@ -192,12 +187,20 @@ export function lostWords(p: Project, was: Chosen, next: Chosen) {
     : `${listed(titles)} aren't epics of this project any more, so they can't have their own settings.`;
 }
 
-/** The button in a project's Details: "You check finished work, except in 2 epics". */
-export function checksLabel(p: Project, standard: ReviewSetting | undefined) {
+/**
+ * The button in a project's Details: "You check finished work, except in 2 epics". Or in the work
+ * session, for as long as one runs that has another choice for its own work (B138).
+ */
+export function checksLabel(p: Project, standard: ReviewSetting | undefined, now: number) {
   const chosen = chosenIn(p);
   const level = applying(chosen, standard);
   const n = Object.values(chosen.areas).filter((own) => own !== level).length;
-  return `${levelSays[level]}${n ? `, except in ${n} ${n === 1 ? "epic" : "epics"}` : ""}`;
+  const own = openPackage(p, now)?.level;
+  const except = [
+    n && `in ${n === 1 ? "1 epic" : `${n} epics`}`,
+    own && own !== level && "in the work session",
+  ].filter((one) => !!one);
+  return `${levelSays[level]}${except.length ? `, except ${except.join(" and ")}` : ""}`;
 }
 /** The line under an area on the map, when it has a level of its own. */
 export function areaLine(p: Project, area: string) {
@@ -531,7 +534,8 @@ export function waitLine(
  * Who checks work that waits for a coordinator, and what the owner can do, on its own page. `why`
  * is what `leftWaiting` says of it: undefined while there is nothing for the owner to do. `there`
  * is whether an agent that could check it is connected, undefined while that isn't known. What
- * holds it stands above this, in `heldLine`.
+ * holds it stands above this, in `heldLine`. Where the owner chose who that is, `whatItIs` and
+ * `checkNext` say all of this but for work on hold (B138).
  */
 export function waitWords(
   p: Project,
@@ -550,79 +554,13 @@ export function waitWords(
   if (why === "nobody")
     return `No coordinator is connected, so this is yours to check for now. ${answer}`;
   if (why === "yours") return `${yoursWords(p, item, standard)} ${answer}`;
-  const { coordinator } = levelOf(p, item, workspace(p).items, standard);
   const who = there
-    ? `${coordinator ?? "Your coordinator"} will check this.`
-    : `This is waiting for ${coordinator ?? "a coordinator"} to check it.`;
+    ? "Your coordinator will check this."
+    : "This is waiting for a coordinator to check it.";
   return `${who} You can also approve it or send it back yourself.`;
 }
-/**
- * Why work that was an agent's to check is the owner's by now (B138): a few words for its row in
- * the Inbox, and whole sentences for what opens. `ownersNow` gives such work.
- */
-export function ownersWords(
-  { project: p, item, request, waits: { kind, name } }: OwnersNow,
-  standard: Standard,
-) {
-  const whole = request ? undefined : wholeOf(p, item);
-  const did = whole?.done.some(({ by }) => by?.agent === name);
-  const own = whole
-    ? did && !othersPart(p, item, { agent: name, client: "" })
-    : ledItself(p, item, name);
-  const done = whole ? `Everything in this ${item.kind.toLowerCase()} is done. ` : "";
-  const does = whole ? "Open it, and set it to done if it's right." : "Approve it or send it back.";
-  if (kind === "silent")
-    return {
-      note: `${name} isn't connected`,
-      says: `${done}${name} isn't connected, so this is yours to check. ${does}`,
-    };
-  if (kind === "ended")
-    return {
-      note: "The work session ended",
-      says: `${done}The work session with ${name} has ended, so this is yours to check. ${does}`,
-    };
-  const why = !whole
-    ? yoursWords(p, item, standard)
-    : own
-      ? `${name} did the work itself, so only you can finish it.`
-      : "Only you can finish it.";
-  return {
-    note: own ? `${name} did this itself` : "Yours to check",
-    says: `${done}${why} ${does}`,
-  };
-}
-/**
- * The same for a check that was the owner's from the start, where they chose who finishes work: that
- * agent did it, or isn't there to look at it. Undefined for one that comes to them either way.
- */
-export function cameWords(
-  p: Project,
-  item: Item,
-  r: Request,
-  standard: Standard,
-  there: There | undefined,
-) {
-  const who = whoAt(p, item, workspace(p).items, standard, noAgent);
-  const { level } = who;
-  // What waited for them when a work session ended stays theirs because of who coordinated that.
-  const since = keptSince(p, item, standard.now);
-  const name = since?.theirs ? since.coordinator : who.closer;
-  if (name === undefined || r.kind !== "verify" || r.resolution || isSpot(r)) return undefined;
-  if (ledItself(p, item, name))
-    return {
-      note: `${name} did this itself`,
-      says: `${name} did this, so only you can finish it.`,
-    };
-  const might = level === "delegated" && there !== undefined && !heard(there, name);
-  if (!might || !agentMayClose(p, item, { ...who, agent: name }, { claimed: false }).ok)
-    return undefined;
-  return {
-    note: `${name} isn't connected`,
-    says: `${name} isn't connected, so this came to you.`,
-  };
-}
 /** Why it is the owner's to check by now. */
-function yoursWords(p: Project, item: Item, standard: Standard) {
+export function yoursWords(p: Project, item: Item, standard: Standard) {
   if (item.ownerCheck) return "You said you'd check this yourself.";
   // An idea that was put away can wait here too, and is as much theirs as the rest.
   const { hold: _hold, suggestion: _idea, ...plain } = item;

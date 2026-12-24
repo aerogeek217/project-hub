@@ -11,7 +11,9 @@ const choices = [
   ["tag:add", "Add the tag"],
   ["tag:remove", "Take out the tag"],
 ] as const;
-type Choice = (typeof choices)[number][0];
+/** What is to change, and to what. */
+export type Change = { what: (typeof choices)[number][0]; value: string };
+export const noChange: Change = { what: "status", value: "" };
 const why: Record<Outcome["result"], string> = {
   saved: "saved",
   unchanged: "nothing to change",
@@ -27,21 +29,24 @@ const why: Record<Outcome["result"], string> = {
 export function ChangeSeveral({
   projects,
   away,
+  change: { what, value },
+  set,
   apply,
   close,
 }: {
   projects: Project[];
   /** How many of them have no card on the page, because of a filter. */
   away: number;
+  /** What the owner chose so far. The page keeps it with the ticks. */
+  change: Change;
+  set: (change: Change) => void;
   apply: (patch: Patch) => Promise<Outcome[]>;
   close: () => void;
 }) {
   const prefs = useContext(Config);
-  const [choice, choose] = useState<Choice>("status");
-  const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [outcomes, setOutcomes] = useState<Outcome[]>();
-  const [field, op] = choice.split(":") as ["status" | "priority" | "category" | "tag", string?];
+  const [field, op] = what.split(":") as ["status" | "priority" | "category" | "tag", string?];
   const group = (
     { status: "statuses", priority: "priorities", category: "categories", tag: "tags" } as const
   )[field];
@@ -73,11 +78,8 @@ export function ChangeSeveral({
       <select
         ref={first}
         aria-label="What to change"
-        value={choice}
-        onChange={(event) => {
-          choose(event.target.value as Choice);
-          setValue("");
-        }}
+        value={what}
+        onChange={(e) => set({ what: e.target.value as Change["what"], value: "" })}
       >
         {choices.map(([id, label]) => (
           <option key={id} value={id}>
@@ -85,7 +87,11 @@ export function ChangeSeveral({
           </option>
         ))}
       </select>
-      <select aria-label="New value" value={value} onChange={(e) => setValue(e.target.value)}>
+      <select
+        aria-label="New value"
+        value={value}
+        onChange={(e) => set({ what, value: e.target.value })}
+      >
         <option value="">Choose…</option>
         <Options rows={prefs[group]} />
       </select>
