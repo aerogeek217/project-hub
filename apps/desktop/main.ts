@@ -35,6 +35,7 @@ import {
   type WorkResult,
 } from "../../packages/contracts";
 import { access, type Method } from "../../packages/contracts/clients";
+import { foldersFacts } from "../../packages/contracts/commits";
 import { report } from "../../packages/contracts/discovery";
 import { docsIndex } from "../../packages/contracts/docs";
 import { inboxRequest } from "../../packages/contracts/inbox";
@@ -77,6 +78,7 @@ import {
 } from "./agents";
 import { approvalDesk } from "./approvals";
 import { background, trayPixels } from "./background";
+import { commitsSource } from "./commits";
 import { contextFolder } from "./context";
 import { discoverySession, inspectTask } from "./discovery";
 import { docsSource, readerBudgetMs } from "./docs";
@@ -502,6 +504,21 @@ app
     pulls.tidy();
     win.once("closed", () => pulls.stop());
     win.webContents.on("render-process-gone", () => pulls.cancel());
+    // Whether finished work is in the main branch (ADR 0081, B164). A worker reads the linked Git
+    // folders, without Git and without the network, when the page or an agent asks.
+    const commits = commitsSource({
+      project: store.get,
+      told: pulls.told,
+      read: (task) => inspectTask({ kind: "commits", task }),
+    });
+    win.once("closed", () => commits.clear());
+    ipcMain.handle("portfolio:commits", async (event, ...args) => {
+      authorize(event);
+      if (args.length !== 1) throw Error("Invalid request");
+      const result = await commits.request(args[0]);
+      authorize(event);
+      return result;
+    });
     for (const [channel, run] of [
       ["pulls", pulls.request],
       ["githubKeys", pulls.keys],
@@ -810,6 +827,7 @@ app
       workflow,
       links.opens,
       new AgentRules(rules, store),
+      commits,
     );
     // Projects as a whole (B145, ADR 0072): one that starts from a folder, and one that goes out of
     // Hub or comes back. Renderer only, not a client method, so no agent can do or read any of it.
@@ -1867,6 +1885,22 @@ app
             milliseconds: readerBudgetMs,
           }),
         );
+        // And what a repository says of a commit (B164): this folder is none, and the page can't
+        // name a folder.
+        const [standing] = foldersFacts.parse(
+          await inspectTask({
+            kind: "commits",
+            task: {
+              folders: [{ ...location, kind: "git" }],
+              linked: [location],
+              names: ["1234567"],
+              milliseconds: 5000,
+            },
+          }),
+        );
+        const refused = await win.webContents.executeJavaScript(
+          `Promise.all([undefined,{},{projectId:"x",path:"/"},{projectId:"x"}].map((input)=>window.portfolio.commits(input).then(()=>false,()=>true)))`,
+        );
         // Projects as a whole (B145), over their own channel: one starts from a folder, which nothing
         // changes, goes out of Hub and comes back whole. Meanwhile no agent finds it, and none can
         // ask for the channel.
@@ -1998,6 +2032,8 @@ app
           protectedStorage &&
           keyIsSafe &&
           indexed.docs.map((d) => d.path).join() === "README.md" &&
+          !!standing?.why &&
+          refused.join() === "true,true,true,true" &&
           found.items.length === 1;
       } finally {
         rmSync(fixture, { recursive: true, force: true });

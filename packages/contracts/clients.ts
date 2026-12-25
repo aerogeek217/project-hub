@@ -69,7 +69,11 @@ const images = z
   .max(requestLimits.images)
   .optional();
 export const operations = {
-  list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
+  list: z.strictObject({
+    offset: z.number().int().nonnegative().optional(),
+    /** Only finished issues whose commit isn't merged, pushed or all committed (B164). */
+    unmerged: z.boolean().optional(),
+  }),
   /** Without a topic it is the whole guide. A topic is one page of its own (B155). */
   standard: z.strictObject({ topic: z.enum(["coordinating"]).optional() }),
   /**
@@ -432,7 +436,7 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 29;
+export const toolsLevel = 30;
 const runnerMark = "+runner";
 /**
  * What the runner says it is. It looks at an issue under the session of the agent that it starts,

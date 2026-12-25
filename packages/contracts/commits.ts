@@ -36,6 +36,8 @@ export const unsure = z.enum([
   "several",
   /** The folder has no main branch that Hub can make out. */
   "nameless",
+  /** There is a remote, but nothing here says how its main branch stands. */
+  "unfetched",
 ]);
 export type Unsure = z.infer<typeof unsure>;
 
