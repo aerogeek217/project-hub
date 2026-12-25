@@ -56,6 +56,7 @@ import {
 import { askedNow } from "./catalog";
 import { Named } from "./Said";
 import { SureDialog } from "./SureDialog";
+import { showDialog } from "./showDialog";
 import { lineOf, type SavingDesk, useSaving } from "./useSaving";
 import { InMessages } from "./Waiting";
 
@@ -314,10 +315,16 @@ function CloseEpic({
   const ready = !first.length && (!open.length || (!!choice && !cant.length));
   useEffect(() => {
     if (ref.current?.open) return;
-    ref.current?.showModal();
+    showDialog(ref.current);
     // The issues listed above it only lead away, and the choice is what this is for.
     ref.current?.querySelector("input")?.focus();
   }, []);
+  const [asks, ask] = useState(false);
+  /** By Escape or a click outside, which ask before a choice is lost (B168). */
+  function away() {
+    if (to && !first.length) ask(true);
+    else leave();
+  }
   /** Closed by hand, so that the browser puts the focus back before it is gone. */
   function leave(then?: () => void) {
     if (over.current) return;
@@ -356,12 +363,17 @@ function CloseEpic({
       ref={ref}
       className="close-epic"
       aria-labelledby={title}
-      onClose={() => leave()}
+      onClose={(e) => e.target === e.currentTarget && leave()}
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        away();
+      }}
       onKeyDown={(e) => {
         // Said at once, so that the next Escape doesn't go to the page as if this was still open.
-        if (e.key !== "Escape" || e.nativeEvent.isComposing) return;
+        if (e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing || asks) return;
         e.preventDefault();
-        leave();
+        away();
       }}
     >
       <h2 id={title}>
@@ -452,6 +464,17 @@ function CloseEpic({
           </button>
         )}
       </footer>
+      {asks && (
+        <SureDialog
+          text="Leave the epic open, and forget what you chose?"
+          yes="Leave it open"
+          no="Go back"
+          answer={(sure) => {
+            ask(false);
+            if (sure) leave();
+          }}
+        />
+      )}
     </dialog>
   );
 }

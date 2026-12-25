@@ -10,6 +10,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { nameList } from "../../packages/core/runningWork";
+import { enterSends } from "./enterSends";
 
 /** Why a write was refused: the reason, and what to say of it. */
 export type Refused = { reason: string; why: string };
@@ -267,6 +268,7 @@ export function WriteForm({
       ref={form}
       className="work-form discussion-form"
       aria-label={label}
+      onKeyDown={(e) => (e.target as HTMLTextAreaElement).name === "body" && enterSends(e)}
       onInput={() => {
         // Nor is it about what is typed now.
         if (error) set({ error: "" });

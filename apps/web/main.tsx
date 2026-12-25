@@ -9,6 +9,7 @@ import { type Becoming, BecomingOf, useBecoming } from "./Becoming";
 import { useChatLinks } from "./ChatLinks";
 import { type AgentView, agentViews, ClientAccess, useActivity } from "./ClientAccess";
 import { DiscoveryView } from "./Discovery";
+import { showWidths } from "./Divider";
 import { docsBridge, searchDocs } from "./Docs";
 import { checksFold, talkFold } from "./Fold";
 import { Harness, useHarnessSource, useHoldsByProject } from "./Harness";
@@ -1353,6 +1354,7 @@ function start() {
   // Hub opens at the top, and puts the owner back where they were itself (W21).
   history.scrollRestoration = "manual";
   root?.unmount();
+  showWidths();
   root = createRoot(box);
   root.render(<App />);
 }

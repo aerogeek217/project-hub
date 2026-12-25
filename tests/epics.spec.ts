@@ -184,6 +184,19 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   ]);
   await expect(close).toHaveAttribute("aria-disabled", "true");
   await other.selectOption("Print the case");
+  // With the list open, Escape and a click outside close only the list. Then they ask first (B168).
+  const forget = page.getByRole("alertdialog");
+  for (const leave of [() => page.keyboard.press("Escape"), () => page.mouse.click(6, 500)]) {
+    await other.click();
+    await expect(page.locator("select:open")).toHaveCount(1);
+    await leave();
+    await expect(forget).toHaveCount(0);
+    await expect(ask).toBeVisible();
+    await leave();
+    await expect(forget).toContainText("Leave the epic open, and forget what you chose?");
+    await button(forget, "Go back").click();
+    await expect(other).toHaveValue(box);
+  }
   await page.screenshot({ path: "test-results/epic-close-1280.png" });
   await close.click();
   await expect(cards(page, done)).toHaveText(["Play a tune", "Etch the board"]);

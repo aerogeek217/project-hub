@@ -7,6 +7,7 @@ import { hadWords, type Leaves, removalWords } from "../../packages/core/project
 import { askProjects, wholeProjects } from "./catalog";
 import { Named, Said } from "./Said";
 import { SureDialog } from "./SureDialog";
+import { showDialog } from "./showDialog";
 
 /** What came of putting a project back, in the owner's words. */
 export type PutBack = { ok: boolean; text: string };
@@ -83,7 +84,7 @@ export function RemovedProjects({
   const [back, setBack] = useState("");
   /** Where the one stood whose button was pressed, which goes with it. */
   const pressed = useRef<number>(undefined);
-  useEffect(() => box.current?.showModal(), []);
+  useEffect(() => showDialog(box.current), []);
   const ids = rows.map(({ id }) => id).join();
   useEffect(() => {
     if (busy || pressed.current === undefined) return;

@@ -12,6 +12,7 @@ import { agentMark } from "../../packages/core/project";
 import { workspace } from "../../packages/core/work";
 import { AsksLine, useAsks } from "./Asks";
 import { forget } from "./DiscussionForm";
+import { Divider } from "./Divider";
 import { FoldsOf } from "./Fold";
 import { type CameBy, whoseId } from "./IdeaView";
 import { IssueView } from "./IssueView";
@@ -199,33 +200,36 @@ export function IssuePanel({
     </button>
   );
   return (
-    <aside
-      className="issue-panel"
-      aria-label={shown.idea ? "Idea" : shown.item ? "Issue" : "New issue"}
-      data-beside={(hasRoom(nav.page) && !over) || undefined}
-      ref={panel}
-    >
-      <Keys.Provider value={keys}>
-        <Changes.Provider value={changes}>
-          {shown.idea === undefined ? (
-            <Content
-              key={`${shown.project}:${shown.item}`}
-              {...props}
-              nav={nav}
-              shown={shown}
-              project={project}
-              back={back}
-              close={close}
-              done={done}
-            />
-          ) : (
-            <Loose key={shown.idea} nav={nav} back={back} close={close}>
-              {idea(shown.idea, { left: rest.length, done })}
-            </Loose>
-          )}
-        </Changes.Provider>
-      </Keys.Provider>
-    </aside>
+    <>
+      <Divider side="panel" label="Width of the panel" />
+      <aside
+        className="issue-panel"
+        aria-label={shown.idea ? "Idea" : shown.item ? "Issue" : "New issue"}
+        data-beside={(hasRoom(nav.page) && !over) || undefined}
+        ref={panel}
+      >
+        <Keys.Provider value={keys}>
+          <Changes.Provider value={changes}>
+            {shown.idea === undefined ? (
+              <Content
+                key={`${shown.project}:${shown.item}`}
+                {...props}
+                nav={nav}
+                shown={shown}
+                project={project}
+                back={back}
+                close={close}
+                done={done}
+              />
+            ) : (
+              <Loose key={shown.idea} nav={nav} back={back} close={close}>
+                {idea(shown.idea, { left: rest.length, done })}
+              </Loose>
+            )}
+          </Changes.Provider>
+        </Keys.Provider>
+      </aside>
+    </>
   );
 }
 

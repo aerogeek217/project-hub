@@ -149,7 +149,7 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   await expect(panel).toHaveCount(0);
   await button(ideas(page), "Desk lamp").click();
   await expect(message).toHaveValue("In brass");
-  await button(panel, "Send message").click();
+  await message.press("Enter");
   await expect(message).toHaveValue("");
   await expect(message).toBeFocused();
 

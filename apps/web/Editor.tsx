@@ -22,6 +22,7 @@ import { Config, Options } from "./Settings";
 import { type DetailName, SuggestDetails } from "./SuggestDetails";
 import { SureDialog } from "./SureDialog";
 import { saveFields } from "./saveFields";
+import { showDialog } from "./showDialog";
 
 const errors = {
   conflict: "This project keeps changing, so nothing was saved. Try again.",
@@ -140,7 +141,7 @@ export function Editor({
     };
   }
   useEffect(() => {
-    ref.current?.showModal();
+    showDialog(ref.current);
     ref.current?.querySelector<HTMLInputElement>("input[required]")?.focus();
     first.current = typed();
   }, []);

@@ -2,7 +2,7 @@
    with the answer in a bar that stays. Only this page fills the window, so nothing moves under it. */
 main:has(>.ip){display:flex;flex-direction:column;max-width:none;height:calc(100dvh - var(--top));min-height:0;padding:0;background:white}
 body:has(.answer) main:has(>.ip){padding-bottom:0}
-.ip{display:grid;grid-template-columns:380px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;flex:1;min-width:0;min-height:0;padding:0;font-size:14px;line-height:1.45;color:#16211d;background:white}
+.ip{display:grid;grid-template-columns:var(--list-now) minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;flex:1;min-width:0;min-height:0;padding:0;font-size:14px;line-height:1.45;color:#16211d;background:white}
 .ip :is(h1,h2,h3,h4,p,ul,ol,dl,dd,figure,fieldset){margin:0}
 .ip :is(ul,ol,fieldset){padding:0;border:0;min-width:0}
 .ip ul{list-style:none}
@@ -227,7 +227,7 @@ html:has(.answer) .ip-body{padding-bottom:calc(var(--answers,92px) + 32px)}
 .ip-after .triage-after:not(:has(:not(:empty))){padding:0;border:0}
 .ip-after .inbox-message{min-height:0;font-size:14px;color:#14513f}
 /* The bar of saved answers stands over the one with the answer. */
-html:has(.ip) .answers{left:calc(50% + (var(--menu) + 380px)/2);bottom:calc(var(--inbox-foot,0px) + 12px);width:min(560px,calc(100vw - var(--menu) - 380px - 24px))}
+html:has(.ip) .answers{left:calc(50% + (var(--menu) + var(--list-now))/2);bottom:calc(var(--inbox-foot,0px) + 12px);width:min(560px,calc(100vw - var(--menu) - var(--list-now) - 24px))}
 
 /* Nothing waits. */
 .ip-empty{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:40px;text-align:center;background:#f3f6f4}
@@ -238,12 +238,10 @@ html:has(.ip) .answers{left:calc(50% + (var(--menu) + 380px)/2);bottom:calc(var(
 .ip .ip-empty .primary{min-height:40px;padding:0 18px}
 
 @media(max-width:1100px){
-.ip{grid-template-columns:320px minmax(0,1fr)}
 .ip .ip-filters select{padding:0 8px;font-size:13px}
 .ip .ip-filters select+select{flex-grow:1.5}
 .ip-body{padding:18px 22px 28px}
 .ip-foot{padding:8px 18px}
-html:has(.ip) .answers{left:calc(50% + (var(--menu) + 320px)/2);width:min(560px,calc(100vw - var(--menu) - 320px - 24px))}
 }
 /* One at a time: the list, or what is open in its place. */
 @media(max-width:899px){

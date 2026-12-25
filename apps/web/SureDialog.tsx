@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
+import { showDialog } from "./showDialog";
 
 /**
  * Asks the owner before Hub writes something that can't be put back as it was (B133). The focus is
@@ -22,7 +23,7 @@ export function SureDialog({
   const answered = useRef(false);
   const id = useId();
   useEffect(() => {
-    if (!ref.current?.open) ref.current?.showModal();
+    if (!ref.current?.open) showDialog(ref.current);
   }, []);
   function say(sure: boolean) {
     if (answered.current) return;

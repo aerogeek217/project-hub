@@ -64,6 +64,7 @@ import { askedWords, useAsked } from "./AskFirst";
 import { NewLine, openedAsNew, type Stop, StopLine } from "./asRead";
 import { load } from "./catalog";
 import { forget, typedText, useKept } from "./DiscussionForm";
+import { Divider } from "./Divider";
 import { HoldsUp } from "./HoldsUp";
 import { InboxList } from "./InboxList";
 import {
@@ -1253,6 +1254,7 @@ export function InboxPage({
       onKeyDown={paneKeys}
     >
       {list || <h1 className="sr-only">Inbox</h1>}
+      {list && !narrow && <Divider side="list" label="Width of the list" />}
       {(!narrow || showsPane) && (
         <div className="ip-right" tabIndex={-1} ref={right}>
           {showsPane ? (

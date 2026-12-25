@@ -102,6 +102,7 @@ export function WatchSettings({ review }: { review: (id: string) => void }) {
         return (
           <article key={JSON.stringify(r)}>
             <form
+              data-fields
               onSubmit={(e) => {
                 e.preventDefault();
                 const data = new FormData(e.currentTarget);

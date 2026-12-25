@@ -1202,6 +1202,12 @@ test("desktop settings manage watch scope and provider permissions with a synthe
   await page.getByLabel("Look through it by itself").uncheck();
   await page.getByLabel("Every how many minutes").fill("10");
   await page.getByLabel("Folders to skip wherever they are").fill("Generated");
+  // None of it is lost by a stray click or Escape (B168).
+  await page.mouse.click(6, 500);
+  await click("Keep editing");
+  await page.keyboard.press("Escape");
+  await click("Keep editing");
+  await expect(page.getByLabel("Every how many minutes")).toHaveValue("10");
   await click("Save");
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await click("AI providers");
@@ -1256,6 +1262,8 @@ test("single cover review keeps tree edits and renamed classification colors", a
   await click("Add this project");
   await expect(d).toContainText("Orbit Planner is in Hub now.");
   await click("Close");
+  // Desk Lamp is still ticked, which closing would lose (B168).
+  await click("Close without adding");
   await page.getByRole("combobox", { name: "Status" }).selectOption({ label: "Completed" });
   await click("Filter");
   await page
@@ -1611,6 +1619,7 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
             });
           if (cmd.action === "move") {
             const target = places.find((p) => p.location.id === cmd.id);
+            await new Promise((done) => setTimeout(done, 1500));
             if (
               !target ||
               cmd.expectedRevision !== 2 ||
@@ -1634,6 +1643,8 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await click("Project locations");
   await click("Add location");
   await page.getByLabel("Location name").fill("Archive");
+  await page.mouse.click(6, 500);
+  await click("Keep editing");
   await page.getByRole("checkbox", { name: "Completed", exact: true }).check();
   await click("Choose folder");
   await expect(page.getByText("F:\\Completed", { exact: true })).toBeVisible();
@@ -1658,6 +1669,9 @@ test("desktop destinations suggest status moves and allow manual balancing", asy
   await expect(d).toContainText("E:\\Projects\\Desk Lamp");
   await d.screenshot({ path: "test-results/move.png" });
   await click("Review move");
+  // The browser would let a third Escape close it, however often it's told to stay (B168).
+  for (let n = 0; n < 4; n++) await page.keyboard.press("Escape");
+  await page.mouse.click(6, 500);
   await expect(d).toContainText("Project folder moved");
   await click("Done");
   await expect(page.locator(".location-row")).toContainText("E:\\Projects\\Desk Lamp");
