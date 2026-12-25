@@ -540,9 +540,9 @@ Hub asks before each request, and never fetches, pushes or changes a repository.
 
 ### See whether finished work is merged
 
-When an agent finishes an issue and names its commit, Hub looks for that commit in the Git folder you linked. The issue then has a line that says whether the commit is in the main branch and on a remote such as GitHub, and whether files beside it still aren't committed. Press it to see what to do. **Finished work in Git,** in the project's Details, lists every issue with something missing, and agents can read that list too.
+When an agent finishes an issue and names its commit, Hub looks for that commit in the Git folder you linked. The issue then has a line that says whether the commit is in the main branch and on a remote such as GitHub, and whether files beside it still aren't committed. If the agent didn't name one commit clearly, the line says that. Press it to see what to do. **Finished work in Git,** in the project's Details, lists every issue with something missing, and agents can read that list too.
 
-This works offline and changes nothing. What Hub knows of GitHub is as old as your last fetch or push, and it says when that was. A branch you deleted on GitHub still counts until you fetch with `git fetch --prune`. After a squash merge Hub goes by the files the work changed. If others changed the same files, it may not be able to tell, and says so. "Nothing is missing" is about where the commit is, not about whether anybody checked the work.
+This works offline and changes nothing. What Hub knows of GitHub is as old as your last fetch or push, and it says when that was. A branch you deleted on GitHub still counts until you fetch with `git fetch --prune`. After a squash merge Hub goes by the files the work changed, and says on which day they went in. It can't always tell whether somebody took them out again later. If others changed the same files at once, it says that it can't tell. While an issue is in Review, wait with the merge until you have said yes. "Nothing is missing" is about where the commit is, not about whether anybody checked the work.
 
 ### See pull requests and their checks
 

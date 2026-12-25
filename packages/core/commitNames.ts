@@ -6,91 +6,133 @@ import { workspace } from "./work";
 
 /**
  * Which commit a finished issue was handed in with (B164, ADR 0081). An agent has a field for it,
- * and otherwise it has to stand in the hand-in as what was delivered. Naming none is better than
- * naming another one, since Hub then says that this issue names no commit.
+ * and otherwise a line of the hand-in has to say it in one of a few fixed ways. Hub reads nothing
+ * out of a sentence. Naming none is better than naming another one, since Hub then says so.
  */
 export type Named = {
   item: string;
   /** As much of the ID as was written. */
   commit: string;
+  /** The issue is in Review, so nobody should merge it yet. */
+  waits?: true;
 };
-/** IDs and digests of other things that hold what looks like a commit. */
-const others =
-  /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\b(?:sha-?(?:224|256|384|512)|md5|blake\w*)\b[\s:=-]*[0-9a-f]+/giu;
-const token = /(?<=^|[^\p{L}\p{N}_]|-\d{1,6}-g)[0-9a-f]{7,40}(?![\p{L}\p{N}_])/giu;
-/**
- * What may stand around one for it to be a word of its own. A part of a branch's or an image's
- * name isn't, and `x@1a2b3c4`, what `git describe` writes and a link to a commit are.
- */
-const startsWell =
-  /(?:^|[\s([{<>|*"'`“‘,;=@+]|-\d{1,6}-g|\/(?:commits?|tree)\/|\b(?:commit|sha1?|hash|id|head|rev|revision|git):)$/iu;
-const endsWell = /^(?:$|[\s)\]}<>|*"'`”’,;:!?#]|\.(?!\w)|-dirty\b|\/(?:checks|files)\b)/iu;
-/** A range, or a commit counted from this one. */
-const inRange = (before: string, after: string) =>
-  /[\p{L}\p{N}]\.{2,3}$/u.test(before) || /^(?:\.{2,3}[\p{L}\p{N}]|[~^])/u.test(after);
 
-/** What stands right before one that is said to be a commit, also in bold, in code or in a link. */
-const saysSo =
-  /(?<![\p{L}\p{N}_])commit(?:s|ted\s+as)?(?:\s+(?:hash|id|sha-?1?))?(?:\s+(?:is|was))?[\s:=*_`'"“‘([<|>/–-]*$/iu;
-/** Words before that, for what an agent did. "By commit X" or "since commit X" is about another. */
-const leads =
-  /(?:^|[,(:–-]|(?<![\p{L}\p{N}])(?:as|in|is|at|with|on|under|and|pushed|delivered|done))\s*(?:(?:the|this|one|a|single|my|its|final|new|last|latest|git)\s+)*$/iu;
-/** Words in the same sentence that tell of another commit than the one that was handed in. */
-const another =
-  /(?<![\p{L}\p{N}])(?:revert|undo(?:es|ne|ing)|undid|regress|rebas|cherry|compared|parent|base[ds]?\b|previous|earlier|upstream|instead|another|other\b|versus|vs\b|merg|(?:main|master)\s+(?:is|was)\b|(?:introduced|brought|came|caused|broken?|broke)(?:\s+in)?\s+(?:in|by|with|as|at|on)\s*(?:the\s*)?$)/iu;
-/** And in the same part of it. */
-const about =
-  /(?<![\p{L}\p{N}])(?:since|before|after|until|till|like|unlike|than|not|never|no|still|without|bugs?|errors?|faults?|found|reported|see|fixes|fixing|old|original|same|replac\w+|follow\w*|back)(?![\p{L}\p{N}])|n['’]t\b/iu;
-const aboutNext = /(?:^|\s)(?:from|since|before|after|until|till|onto|of|by|than|to)\s*$/iu;
-const thenSays =
-  /^[\s)*"'`”’,]*(?:(?:which|that|it|and)\s+)*(?:broke|breaks|introduced|caused|brought|reverted|reverts|(?:is|was)\s+(?:the\s+)?(?:base|parent|old|previous|reverted|broken|wrong|gone))\b/iu;
-const lastOf = (text: string, breaks: RegExp) => text.split(breaks).at(-1) ?? "";
-/** The text before one without what marks a list, a quote or a table, and without a link's start. */
-const bare = (text: string) =>
-  text.replace(/https?:\/\/\S*$/iu, "").replace(/^[\s>#|*•-]+|(?<=\s|^)[*_`|[<]+$/gu, "");
+const id = "([0-9a-f]{7,40})";
+/** A branch: one with a slash or a number as in "ph-12", or said to be one. */
+const own = String.raw`(?:(?:the\s+)?(?:local\s+)?branch\s+[\w./+-]*[\w+-]|(?:[\w.+-]+\/)+[\w.+-]*[\w+-]|[a-z][\w.]*-\d(?:[\w.-]*[\w-])?)`;
+const branch = `(?:${own}|main|master|develop|trunk)`;
+const at = String.raw`(?:\s+on\s+${branch}|\s*,\s*${branch}|\s*\(${branch}\))?`;
+const word = String.raw`commit\s*:?\s*`;
+/** Where only a version is asked for: one commit, and at most the branch it is on. */
+const alone = [
+  String.raw`^(?:${word})?${id}${at}\.?$`,
+  String.raw`^${branch}(?:\s*[@:,]\s*|\s+at\s+|\s+)(?:${word})?${id}\.?$`,
+  String.raw`^${branch}\s*\((?:${word})?${id}\)\.?$`,
+].map((form) => new RegExp(form, "iu"));
+/** The end of the line or of the sentence. */
+const end = String.raw`(?:[.;](?=\s|$)|$)`;
+/** Where the branch is, as agents add it. */
+const where = String.raw`(?:\s+(?:in|of)\s+(?:the\s+)?(?:repo|repository|folder|project)(?:\s+at\s+\S+?)?)?`;
+/** What may stand at the start of a line in a longer text. */
+const said = [
+  String.raw`^commit\s*:\s*${id}${at}${end}`,
+  String.raw`^commit\s+${id}\.?$`,
+  // Only on a branch of the work's own: "commit X on main" may be what it started from.
+  String.raw`^commit\s+${id}\s+on\s+${own}${where}${end}`,
+  String.raw`^(?:committed|delivered)\s+(?:as|in)\s+(?:commit\s+)?${id}${at}${where}${end}`,
+  String.raw`^pull\s+request\s+\S+\s*[,(]?\s*(?:at\s+)?commit\s*:?\s*${id}\)?${end}`,
+].map((form) => new RegExp(form, "iu"));
 
-type Mention = { commit: string; said: boolean; elsewhere: boolean };
-function mentionsIn(text: string, loose: boolean): Mention[] | undefined {
-  const plain = text.replace(others, " ");
-  const found: Mention[] = [];
-  for (const { 0: written, index } of plain.matchAll(token)) {
-    const commit = written.toLowerCase();
-    const before = plain.slice(Math.max(0, index - 300), index);
-    const after = plain.slice(index + written.length, index + written.length + 80);
-    if (inRange(before, after)) return undefined;
-    if (!startsWell.test(before) || !endsWell.test(after)) continue;
-    const label = saysSo.exec(before);
-    const said = !!label;
-    const whole = commit.length === 40 || said || text.trim() === written;
-    // Seven letters may be a word, and in a longer text seven digits are a number of something.
-    if (!whole && !(/[0-9]/.test(commit) && (loose || /[a-f]/.test(commit)))) continue;
-    const sentence = bare(lastOf(before.slice(0, label?.index), /[\n\r;!?]|\.\s/u));
-    const part = lastOf(sentence, /[,(:–]|\s-\s/u);
-    const elsewhere =
-      another.test(sentence) ||
-      about.test(part) ||
-      aboutNext.test(sentence) ||
-      thenSays.test(after) ||
-      (!loose && said && !leads.test(sentence));
-    found.push({ commit, said, elsewhere });
+/** A link to a commit, on its own or behind the commit's own ID. */
+const link = String.raw`https?:\/\/[^\s)\]>]+\/commits?\/([0-9a-f]{40})(?:\/(?:checks|files))?\/?(?:[?#][^\s)\]>]*)?`;
+const links = new RegExp(`\\[[\`*]*([0-9a-f]{7,40})[\`*]*\\]\\(${link}\\)|${link}`, "giu");
+/** A line without its list mark, bold, code and quotes, and with links as the commits they lead to. */
+const plain = (line: string) =>
+  line
+    .replace(links, (all, short: string | undefined, long: string, other: string) =>
+      other || long.toLowerCase().startsWith((short ?? "").toLowerCase()) ? other || long : all,
+    )
+    .replace(/^\s*(?:[-+•*]|\d{1,3}[.)])\s+/u, "")
+    .replace(/[*_`"“”]+(?=[^\w]|$)|(?<=[^\w]|^)[*_`"“”]+/gu, "")
+    .trim();
+
+/** Words that say that all is committed, and then those that say that something isn't. */
+const but = String.raw`(?![^.;\n]{0,200}\b(?:except|apart|aside|besides|but|other)\b)`;
+const clean = new RegExp(
+  [
+    String.raw`\b(?:no|without(?:\s+any)?|nothing|zero|0)\s+(?:(?:is|was|left|other|more)\s+)?(?:uncommitted|unstaged|local|dirty)(?:\s+(?:changes|edits|files|work))?\b`,
+    String.raw`\bworking\s+(?:tree|copy)\s*:?\s*(?:(?:is|was|stays)\s+)?(?:now\s+)?clean\b`,
+    String.raw`\bclean\s+working\s+(?:tree|copy)\b`,
+  ]
+    .map((form) => form + but)
+    .join("|"),
+  "giu",
+);
+const uncommitted =
+  /\b(?:un-?committed|unstaged|stash(?:ed)?|dirty|working\s+(?:tree|copy)|local\s+(?:changes|edits))\b|\b(?:not|nothing|never)\s+(?:(?:yet|been|all|is|was|fully)\s+){0,3}committed\b|n['’]t\s+(?:(?:yet|been|all|fully)\s+){0,3}committed\b/iu;
+const says = (text: string) => uncommitted.test(text.replace(clean, " "));
+const reverted = /\b(?:revert|roll(?:ed|s|ing)?\s+back|back(?:ed|s|ing)?\s+out)/iu;
+
+/** Where a commit belongs, one ID in thirty has digits alone. Letters alone may be a word. */
+const isCommit = (one: string) =>
+  one.length === 40 || (/\d/.test(one) && !/^(?:19|20)\d{6,}$/.test(one));
+/** Anywhere in a text, digits alone are more likely the number of something. */
+const looksLike = (one: string) => isCommit(one) && /[a-f]/i.test(one);
+/** The longest of several that are the same commit. */
+function oneOf(all: readonly string[]) {
+  const [longest, ...rest] = [...new Set(all)].sort((a, b) => b.length - a.length);
+  return longest && rest.every((one) => longest.startsWith(one)) ? longest : undefined;
+}
+function found(line: string, forms: readonly RegExp[]) {
+  for (const form of forms) {
+    const commit = form.exec(line)?.[1]?.toLowerCase();
+    if (commit && isCommit(commit)) return [commit];
   }
-  return found;
+  return [];
+}
+const longest = 1000;
+function namesIn(text: string) {
+  const lines = text.split(/\r?\n/u);
+  let code = false;
+  return lines.flatMap((line, i) => {
+    if (/^\s*(?:```|~~~)/u.test(line)) code = !code;
+    // What a program printed names commits of all kinds, as Git's own list does.
+    if (code || line.length > longest || /^\s*(?:Author|Merge|Date):/u.test(lines[i + 1] ?? ""))
+      return [];
+    return found(plain(line), said);
+  });
 }
 
 /**
- * The one commit a text names. With `loose` the ID may stand by itself, as where only a version is
- * asked for. Two of them, a range, or words that speak of another commit name none.
+ * The one commit a text names. With `loose` it is the field for that, where the ID may stand by
+ * itself. Two of them name none, nor does a text that says that something isn't committed or was
+ * taken back.
  */
 export function commitIn(text: string, loose: boolean): string | undefined {
-  const found = mentionsIn(text, loose);
-  if (!found?.length || found.some(({ elsewhere }) => elsewhere)) return undefined;
-  const [longest = ""] = found.map(({ commit }) => commit).sort((a, b) => b.length - a.length);
-  if (found.some(({ commit }) => !longest.startsWith(commit))) return undefined;
-  if (loose) return longest;
-  if (!found.some(({ said }) => said)) return undefined;
-  return /[0-9]/.test(longest) && (/[a-f]/.test(longest) || longest.length === 40)
-    ? longest
-    : undefined;
+  if (says(text)) return undefined;
+  if (loose) return text.length > longest ? undefined : found(plain(text.trim()), alone)[0];
+  return reverted.test(text) ? undefined : oneOf(namesIn(text));
+}
+
+type HandedIn = { candidate?: string | undefined; text?: string | undefined };
+/** Which commit a hand-in delivered, or why Hub doesn't know when it seems to name some. */
+function delivered({ candidate = "", text = "" }: HandedIn): {
+  commit?: string;
+  unclear?: "open" | "loose";
+} {
+  const all = `${candidate}\n${text}`;
+  const field = commitIn(candidate, true);
+  const lines = namesIn(text);
+  const some = [...all.matchAll(/(?<![\w])[0-9a-f]{7,40}(?![\w])/giu)];
+  if (!field && !lines.length && !some.some(([one]) => looksLike(one))) return {};
+  if (says(all)) return { unclear: "open" };
+  const start = field?.slice(0, 7) ?? "";
+  // It may have been taken back in the same breath.
+  const back = text.split("\n").some((line) => {
+    return reverted.test(line) && line.toLowerCase().includes(start);
+  });
+  const commit = oneOf([...(field && !back ? [field] : []), ...(reverted.test(text) ? [] : lines)]);
+  return commit && !(field && back) ? { commit } : { unclear: "loose" };
 }
 
 /** A project's issues in Review and Done. An agent's own tasks aren't the owner's work. */
@@ -102,8 +144,8 @@ export const finishedIssues = (p: Project): Item[] =>
       !isAgentTask(p, item),
   );
 
-/** The commit each finished issue was handed in with last, the newest hand-in first. */
-export function namedCommits(p: Project, only?: string): Named[] {
+/** What the last hand-in of each finished issue says of its commit, the newest first. */
+function handedIn(p: Project, only?: string) {
   const one = only === undefined ? undefined : workspace(p).items.get(only);
   const finished =
     only === undefined
@@ -117,11 +159,16 @@ export function namedCommits(p: Project, only?: string): Named[] {
       const last = said.get(item.id);
       // Sent back, it isn't what the owner has, even if the issue is called done since.
       if (last && !last.stands) return [];
-      const candidate = last ? last.candidate : item.candidate;
-      const commit =
-        (candidate && commitIn(candidate, true)) || (last && commitIn(last.text, false));
-      return commit ? [{ named: { item: item.id, commit }, at: last?.at ?? 0 }] : [];
+      return [{ item, at: last?.at ?? 0, ...delivered(last ?? { candidate: item.candidate }) }];
     })
-    .sort((a, b) => b.at - a.at)
-    .map(({ named }) => named);
+    .sort((a, b) => b.at - a.at);
 }
+/** The commit each finished issue was handed in with last, the newest hand-in first. */
+export const namedCommits = (p: Project, only?: string): Named[] =>
+  handedIn(p, only).flatMap(({ item, commit }) =>
+    commit
+      ? [{ item: item.id, commit, ...(item.stage === "Review" ? { waits: true as const } : {}) }]
+      : [],
+  );
+/** Why Hub takes no commit from an issue's hand-in that seems to name one. */
+export const unclearCommit = (p: Project, item: string) => handedIn(p, item)[0]?.unclear;

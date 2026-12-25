@@ -13,7 +13,7 @@ const day = 24 * 60 * minute;
 const commit = "1a2b3c4";
 
 /** A project linked to a Git folder, with issues handed in and one that is still being worked on. */
-async function bench(titles: string[], git = true) {
+async function bench(titles: string[], git = true, folders = ["/work/presets"]) {
   const { module } = await runnerImport<typeof import("./fixtures/pulls")>(
     fileURLToPath(new URL("./fixtures/pulls.ts", import.meta.url)),
     { configFile: false, logLevel: "error" },
@@ -29,12 +29,10 @@ async function bench(titles: string[], git = true) {
   if (git)
     b.state.p = {
       ...b.state.p,
-      locations: [
-        {
-          ...{ id: crypto.randomUUID(), kind: "git", path: "/work/presets", platform: "linux" },
-          ...{ rootDevice: "1", device: "1", fileId: "2" },
-        },
-      ],
+      locations: folders.map((path, i) => ({
+        ...{ id: crypto.randomUUID(), kind: "git" as const, path, platform: "linux" as const },
+        ...{ rootDevice: "1", device: "1", fileId: `${i + 2}` },
+      })),
     };
   return { b, ids };
 }
@@ -101,7 +99,7 @@ test("an issue in review says in one line what Git has of it, with more behind a
 }) => {
   const { b, ids } = await bench(["Find items"]);
   const [id = ""] = ids;
-  await open(page, b.state.p, list([row(id, { away: "remote", files: "changed" })]));
+  await open(page, b.state.p, list([row(id, { away: "remote", files: "changed", waits: true })]));
   await openProject(page, "Presets");
   await projectIssues(page, true);
   await settle(page);
@@ -123,7 +121,7 @@ test("an issue in review says in one line what Git has of it, with more behind a
   await page.screenshot({ path: "test-results/commits-issue.png" });
   await top.click();
   await expect(line(page).locator("p")).toHaveText(
-    `Commit ${commit} isn't in “main” yet, and no branch on GitHub has it. Push it and merge it. That's as of the last fetch or push, 3 days ago. The folder where the commit is checked out has changes that aren't committed. They may belong to this issue, so commit those that do. Refresh`,
+    `Commit ${commit} isn't in “main” yet, and no branch on GitHub has it. Once it's approved, push it and merge it. That's as of the last fetch or push, 3 days ago. The folder where the commit is checked out has changes that aren't committed. They may belong to this issue, so commit those that do. Refresh`,
   );
   await page.screenshot({ path: "test-results/commits-issue-open.png" });
 
@@ -148,10 +146,17 @@ test("an issue in review says in one line what Git has of it, with more behind a
   await expect(top).toHaveText(`Commit ${commit}Not merged or pushed, as of 3 days ago`);
   // It has room for all of it.
   expect(await top.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
-  await say(page, list([row(id, { main: "same" })]));
+  await say(page, list([row(id, { main: "same", came: noon - 30 * day })]));
+  await press(line(page), "Refresh");
+  await expect(top).toHaveText(`Commit ${commit}Its files went in on Nov 21, 2026`);
+  await expect(line(page)).toContainText(
+    "went into “main” on GitHub on Nov 21, 2026 just as it had them",
+  );
+  await expect(line(page)).not.toContainText("othing is left");
+  await say(page, list([row(id, { main: "in", waits: true })]));
   await press(line(page), "Refresh");
   await expect(top).toHaveText(`Commit ${commit}Nothing is missing`);
-  await expect(line(page)).toContainText("Nothing is left to do.");
+  await expect(line(page)).toContainText("Nothing is left to push or merge.");
   await expect(line(page)).not.toContainText("couldn't");
   await expect(line(page).getByRole("button", { name: "Refresh" })).toBeFocused();
   expect((await asked(page)).at(-1)).toEqual({ projectId: "presets", item: id, again: true });
@@ -184,41 +189,110 @@ test("an issue says that Hub can't tell, and when it couldn't look at all (B164)
   await expect(top).toHaveText(`Commit ${commit}Hub can't tell if it's merged`);
   // A name that runs the other way leaves the words around it where they are.
   await expect(line(page).locator("bdi")).toHaveText(`“${name}”`);
-  await expect(line(page)).toContainText("has other versions of the files that commit");
+  await expect(line(page)).toContainText("has the files of commit");
+  // The longest that it says fits.
+  await say(page, list([row(id, { main: "part", files: "new" })]));
+  await press(line(page), "Refresh");
+  await expect(top).toContainText("Not fully merged, and files aren't committed");
+  expect(await top.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
+  expect((await top.boundingBox())?.height).toBeLessThan(34);
+});
+
+test("an issue says when its hand-in doesn't name one commit, and how an agent does (B164)", async ({
+  page,
+}) => {
+  const { b, ids } = await bench(["Find items"]);
+  const [id = ""] = ids;
+  b.act({ type: "return", id, note: "Commit all of it" });
+  b.deliver(id, "It works, but the tests aren't committed", { candidate: commit });
+  await open(page, b.state.p, list([row(id)]));
+  await openProject(page, "Presets");
+  await projectIssues(page, true);
+  await issueRow(page, "Find items").getByRole("button").first().click();
+  const top = line(page).locator("summary");
+  await expect(top).toHaveText("Commit: the hand-in doesn't name one clearly");
+  await expect(line(page).locator("p")).toBeHidden();
+  await top.click();
+  await expect(line(page).locator("p")).toHaveText(
+    "The hand-in speaks of something that isn't committed, so Hub can't tell which commit has all of the work. An agent names it by its ID alone as the candidate, or as “Commit: ID” on a line of its own.",
+  );
+  await page.screenshot({ path: "test-results/commits-unclear.png" });
+  await settle(page);
+  expect(await asked(page)).toEqual([]);
+});
+
+test("a project with two remotes says which folder's main branch lacks it (B164)", async ({
+  page,
+}) => {
+  const folders = ["/work/app", "/work/copy/app"];
+  const { b, ids } = await bench(["Find items", "Name a preset"], true, folders);
+  const [one = "", two = ""] = ids;
+  const [folder = "", other = ""] = b.state.p.locations.map(({ id }) => id);
+  const rows = [
+    row(one, { main: "in", folder, other: { folder: other, branch: "main", main: "no" } }),
+    row(two, { main: "in", folder, other: { folder: other, branch: "main", main: "unsure" } }),
+  ];
+  await open(page, b.state.p, list(rows));
+  await openProject(page, "Presets");
+  const part = await openPart(page, "Finished work in Git");
+  await settle(page);
+  const missing = part.getByRole("region", { name: "Something is missing (1)" });
+  await expect(missing.getByRole("listitem")).toHaveText([
+    `PS-1 Find itemsReview. For the folder “work/app”, commit ${commit} is in “main” on GitHub. For “copy/app”, which has a different remote, it isn't in “main”, or not all of it. Merge it there too, if this project's work belongs there.`,
+  ]);
+  const unsure = part.locator("details.fold");
+  await unsure.locator("summary").click();
+  await expect(unsure).toContainText("These are in the main branch of one remote");
+  await expect(unsure.getByRole("listitem")).toContainText([
+    "which has a different remote, Hub can't tell.",
+  ]);
+  await page.screenshot({ path: "test-results/commits-two.png", fullPage: true });
+  await missing.getByRole("button").click();
+  await settle(page);
+  await expect(line(page)).toContainText("In one main branch, but not in another");
 });
 
 test("a project lists its finished issues with something missing (B164)", async ({ page }) => {
-  const { b, ids } = await bench(["Find items", "Name a preset", "Undo a rename", "Sort by age"]);
-  const [one = "", two = "", three = "", four = ""] = ids;
+  const { b, ids } = await bench([
+    ...["Find items", "Name a preset", "Undo a rename", "Sort by age", "Count items"],
+  ]);
+  const [one = "", two = "", three = "", four = "", five = ""] = ids;
   b.pass(two);
+  b.pass(five);
   const rows = [
-    row(one),
-    row(three, { main: "here", away: "remote" }),
+    row(one, { waits: true }),
+    row(three, { main: "here", away: "remote", waits: true }),
+    row(five, { main: "unsure", why: "unseen" }),
     row(two, { main: "unsure", why: "changed", away: "remote" }),
-    row(four, { main: "unsure", why: "changed" }),
+    row(four, { main: "unsure", why: "changed", waits: true }),
   ];
-  await open(page, b.state.p, list(rows, { looked: 4, finished: 41 }));
+  await open(page, b.state.p, list(rows, { looked: 5, finished: 41 }));
   await openProject(page, "Presets");
   await settle(page);
   expect(await asked(page)).toEqual([]);
   const part = await openPart(page, "Finished work in Git");
   await settle(page);
   await expect(part.getByRole("status")).toHaveText(
-    "Hub looked at 4 of 41 finished issues, 2 minutes ago. The other 37 name no commit. What it knows of GitHub is from the last fetch or push, 3 days ago.",
+    "Hub looked at 5 of 41 finished issues, 2 minutes ago. The other 36 don't name one commit clearly. What it knows of GitHub is from the last fetch or push, 3 days ago.",
   );
   const missing = part.getByRole("region", { name: "Something is missing (2)" });
   await expect(missing.getByRole("listitem")).toHaveText([
-    `PS-1 Find itemsReview. Commit ${commit} isn't in “main” yet. Merge it.`,
-    `PS-3 Undo a renameReview. Commit ${commit} is in “main” on this computer, but not on GitHub yet. Push “main”.`,
+    `PS-1 Find itemsReview. Commit ${commit} isn't in “main” yet. Once it's approved, merge it.`,
+    `PS-3 Undo a renameReview. Commit ${commit} is in “main” on this computer, but not on GitHub yet. Once it's approved, push “main”.`,
   ]);
   // What Hub can't tell is one closed line, and its reason stands once.
   const unsure = part.locator("details.fold");
-  await expect(unsure.locator("summary")).toHaveText("Hub can't tell (2)");
+  await expect(unsure.locator("summary")).toHaveText("Hub can't tell (3)");
   await expect(unsure.getByRole("listitem")).toHaveCount(0);
   await page.screenshot({ path: "test-results/commits-list.png", fullPage: true });
   await unsure.locator("summary").click();
-  await expect(unsure.getByText("other versions of the files")).toHaveCount(1);
+  await expect(unsure.getByText("in another form")).toHaveCount(1);
+  // The likeliest to be missing come first, under a line of their own.
+  await expect(unsure.locator("section > p").first()).toContainText(
+    "nothing of these commits was ever in “main” on GitHub the way it was delivered",
+  );
   await expect(unsure.getByRole("listitem")).toHaveText([
+    `PS-5 Count itemsDone. Commit ${commit}.`,
     `PS-2 Name a presetDone. Commit ${commit}. No branch on GitHub has the commit itself.`,
     `PS-4 Sort by ageReview. Commit ${commit}.`,
   ]);

@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { Budget } from "../packages/platform/gitFiles";
 import { ignoredBy, ignoreLines } from "../packages/platform/gitIgnore";
+import { project } from "./fixtures/edits";
 import {
   clearRooms,
   type Dice,
@@ -72,92 +73,9 @@ function above(commits: Made[], from: number[]) {
   }
   return all;
 }
-/**
- * What Hub should say of a commit and a branch, worked out from the whole list and every file of
- * each commit (ADR 0081).
- */
-function stands(commits: Made[], tip: number, i: number) {
-  const branch = above(commits, [tip]);
-  const mine = above(commits, [i]);
-  if (branch.has(i)) return "in";
-  if (mine.has(tip)) return "no";
-  const shared = [...mine].filter((n) => branch.has(n));
-  const places = shared.filter(
-    (n) => !shared.some((other) => other !== n && above(commits, [other]).has(n)),
-  );
-  const [place = 0] = places;
-  if (places.length !== 1) return "crossed";
-  const at = (n: number, name: string) => commits[n]?.files[name] ?? "";
-  const names = [...new Set(commits.flatMap(({ files }) => Object.keys(files)))];
-  const work = names.filter((name) => at(place, name) !== at(i, name));
-  if (!work.length) return "empty";
-  const after = [...branch].filter((n) => n !== place && above(commits, [n]).has(place));
-  const gone = (name: string) => at(i, name) === "";
-  /** The files whose going looks like a move, by commit. */
-  const moved = new Map<number, Set<string>>();
-  const then = new Map<number, string>();
-  const touched = new Set<string>();
-  const elsewhere = new Set<string>();
-  // Each one comes after those it is made from.
-  for (const n of after.sort((a, b) => a - b)) {
-    const parents = commits[n]?.parents ?? [];
-    const from = parents.find((one) => one === place || after.includes(one)) as number;
-    const fresh = names.filter(
-      (name) =>
-        !at(from, name) && at(n, name) && !(work.includes(name) && at(i, name) === at(n, name)),
-    );
-    const mark = new Set<string>();
-    for (const name of work) {
-      if (at(n, name) !== at(place, name)) touched.add(name);
-      if (gone(name) && !at(n, name)) {
-        if (!at(from, name)) {
-          if (moved.get(from)?.has(name)) mark.add(name);
-        } else if (fresh.some((one) => work.every(gone) || at(n, one) === at(from, name)))
-          mark.add(name);
-      }
-      if (
-        !at(place, name) &&
-        names.some(
-          (one) => one !== name && at(n, one) !== at(from, one) && at(n, one) === at(i, name),
-        )
-      )
-        elsewhere.add(name);
-    }
-    moved.set(n, mark);
-    const before = new Set(parents.flatMap((one) => then.get(one) ?? []));
-    before.delete("none");
-    const back = work.every((name) => at(n, name) === at(place, name));
-    then.set(
-      n,
-      work.every((name) => at(n, name) === at(i, name) && !mark.has(name))
-        ? "same"
-        : !before.size
-          ? "none"
-          : back
-            ? "undone"
-            : before.has("undone") || before.has("changed")
-              ? "changed"
-              : "same",
-    );
-  }
-  const end = then.get(tip) ?? "none";
-  if (end !== "none") return end;
-  const folder = (n: number, name: string) =>
-    names.some((one) => at(n, one) && one.startsWith(name.slice(0, name.lastIndexOf("/") + 1)));
-  const lacks = work.filter(
-    (name) =>
-      !touched.has(name) &&
-      (at(place, name) ||
-        (!elsewhere.has(name) &&
-          !(name.includes("/") && folder(place, name) && !folder(tip, name)))),
-  );
-  return lacks.length === work.length ? "no" : lacks.length ? "part" : "changed";
-}
-
 test(
   "finds what Git finds in made-up histories, loose and packed",
   async () => {
-    const seen: Record<string, number> = {};
     // Wrong times: a branch had what the commit went back to.
     for (const round of each(rounds, 346)) {
       const d = dice(round + 1);
@@ -190,10 +108,12 @@ test(
         if (said?.why === "gone" && !yes(git, `cat-file -e ${ids[i]}`)) return;
         expect(said?.id, `round ${round}, commit ${i}, ${said?.why}`).toBe(ids[i]);
         expect(said?.pushed, `round ${round}, commit ${i}`).toBe(pushed.has(i));
-        for (const side of ["here", "there"] as const) {
-          const is = stands(commits, side === "here" ? here : there, i);
-          seen[is] = (seen[is] ?? 0) + 1;
-          expect(said?.[side], `round ${round}, commit ${i}, ${side}`).toBe(is);
+        for (const [side, tip] of [
+          ["here", here],
+          ["there", there],
+        ] as const) {
+          const is = above(commits, [tip]).has(i);
+          expect(said?.[side] === "in", `round ${round}, commit ${i}, ${side}`).toBe(is);
         }
       });
       // A few of them the slow way, as the owner would ask Git.
@@ -206,7 +126,44 @@ test(
         expect(is.pushed).toBe(git(`branch -r --contains ${ids[i]}`) !== "");
       }
     }
-    for (const kind of ["in", "same", "undone", "no", "part", "changed", "crossed", "empty"])
+  },
+  slow,
+);
+
+test(
+  "never says that work went in when it didn't, nor that it is missing when all of it is there",
+  async () => {
+    const seen: Record<string, number> = {};
+    for (const round of each(rounds * 10)) {
+      const { commits, main, works } = project(dice(round + 1));
+      if (!works.length) continue;
+      const path = room();
+      const git = gitIn(path);
+      git("init -q -b main");
+      const refs = Object.fromEntries(works.map(({ at }, i) => [`refs/heads/work/${i}`, at]));
+      const ids = grow(git, path, commits, { ...refs, "refs/heads/main": main });
+      const facts = await reads(
+        path,
+        works.map(({ at }) => ids[at] as string),
+      );
+      expect(facts.why).toBeUndefined();
+      works.forEach(({ at, ever, now, back }, i) => {
+        const is = facts.commits[i]?.here ?? "";
+        const about = `round ${round}, work at ${at}: ${is}, ever ${ever}, now ${now}, ${back}`;
+        seen[is] = (seen[is] ?? 0) + 1;
+        if (is === "in" || is === "same") {
+          expect(ever, about).toBe(true);
+          // Taken out after somebody changed the same files is all that files can't show.
+          expect(back, about).toBe(false);
+        }
+        if (is === "no" || is === "part" || is === "undone") expect(now, about).not.toBe("all");
+        if (is === "undone") expect(ever, about).toBe(true);
+        if (is === "no") expect(ever, about).toBe(false);
+      });
+      clearRooms();
+    }
+    if (process.env.HUB_ROUNDS) console.info(seen);
+    for (const kind of ["same", "undone", "no", "part", "changed", "unseen", "empty"])
       expect(seen[kind], kind).toBeGreaterThan(0);
   },
   slow,
