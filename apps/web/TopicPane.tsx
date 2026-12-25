@@ -49,6 +49,7 @@ import { discuss, load } from "./catalog";
 import { copyText } from "./copy";
 import {
   isKept,
+  isUnsure,
   moreWords,
   type Refused,
   refusals,
@@ -377,7 +378,7 @@ export function TopicPane({
   const missed = (what: TopicNote["what"]) => (refused: Refused) =>
     tell({
       ...{ id: d.id, subject: d.subject, project: home.id, what, why: refused.why },
-      unsure: refused.reason === "storage",
+      unsure: isUnsure(refused),
     });
   /** Sends what a form says, going by what the owner had read. */
   const submit = async (
@@ -407,7 +408,7 @@ export function TopicPane({
       ...(item ? { item } : {}),
     });
     // Without an answer it may have been saved, so it stays as it was sent.
-    if (refused?.reason === "storage") return refused;
+    if (refused && isUnsure(refused)) return refused;
     sent.current = null;
     if (refused) setCaughtUp((n) => n + 1);
     return refused;

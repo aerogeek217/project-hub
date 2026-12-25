@@ -2,9 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { planReply, workReply } from "../apps/desktop/agents";
 import { samples } from "../apps/web/fixtures";
 import { indexPortfolio, list } from "../packages/core";
+import { dispatch } from "../packages/core/clients";
+import { discussionDesk } from "../packages/core/discussionDesk";
 import { openCatalog } from "../packages/sqlite";
 
 test("catalog rejects unexpected fields including local paths", () => {
@@ -620,6 +623,86 @@ test("schema 13 status aliases upgrade with a reversible snapshot and completion
     expect(restored.preferences().statuses.at(-1)?.completed).toBe(true);
     restored.close();
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a full disk is named as the reason, and nothing of the write is there (B91)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hub-full-"));
+  let db: DatabaseSync | undefined;
+  const exec = DatabaseSync.prototype.exec;
+  // The limit counts for one connection only, so it has to be set on the catalog's own.
+  const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (
+    this: DatabaseSync,
+    sql,
+  ) {
+    db ??= this;
+    exec.call(this, sql);
+  });
+  const store = await openCatalog(join(dir, "test.sqlite"));
+  spy.mockRestore();
+  try {
+    const { id } = store.save({
+      ...{ version: 2, requestId: crypto.randomUUID(), expectedRevision: 0 },
+      fields: { title: "Radio", key: "RA" },
+    });
+    const text = "x".repeat(3_900);
+    const caller = { authorize: () => {} };
+    const fields = { kind: "Issue" as const, title: "Order the case", description: text };
+    const requestId = crypto.randomUUID();
+    const work = { requestId, projectId: id, expectedRevision: 1 };
+    const tries = {
+      work: () => workReply(store, caller, { ...work, action: { type: "create", fields } }),
+      plan: () =>
+        planReply(caller, store, {
+          ...{ requestId, expected: 0 },
+          action: { type: "idea", title: "Lamp", category: "Home", prompt: "", text },
+        }),
+      discuss: () =>
+        discussionDesk(store)({
+          type: "write",
+          command: {
+            ...{ requestId, projectId: id, discussion: null },
+            action: {
+              ...{ type: "start", kind: "question", subject: "Case", body: text },
+              ...{ to: { kind: "Agent", name: "Scout" }, audience: "project" },
+            },
+          },
+        }),
+      agent: () =>
+        dispatch(
+          store,
+          { projectId: id, write: true, client: "g", name: "Scout" },
+          {
+            ...{ schemaVersion: 1, requestId, operation: "issue" },
+            payload: {
+              ...{
+                expectedRevision: 1,
+                title: "Hum",
+                scope: text.slice(0, 1900),
+                acceptance: "Quiet",
+              },
+              dependencies: [],
+            },
+          },
+        ),
+    };
+    const full = "The disk is full, so nothing was saved. Try again once there's more room on it.";
+    const limit = (pages: number) => db?.exec(`PRAGMA max_page_count=${pages}`);
+    const before = JSON.stringify([store.all(), store.planning()]);
+    for (const [what, write] of Object.entries(tries)) {
+      limit(1);
+      const said = (await write()) as { ok: boolean; reason?: string; why?: string };
+      expect(said, what).toMatchObject({ ok: false, why: expect.stringContaining(full) });
+      expect(said.reason, what).toBe(what === "agent" ? "internal" : "storage");
+      expect(JSON.stringify([store.all(), store.planning()]), what).toBe(before);
+    }
+    // No agent makes the room itself.
+    expect(tries.agent()).toMatchObject({ why: expect.stringMatching(/don't delete anything/) });
+    limit(1_000_000);
+    expect(tries.work()).toMatchObject({ ok: true });
+  } finally {
+    store.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

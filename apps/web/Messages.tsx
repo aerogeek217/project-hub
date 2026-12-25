@@ -24,7 +24,7 @@ import { nameOf } from "../../packages/core/triagePage";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { demo, discuss } from "./catalog";
-import { refusalWords } from "./DiscussionForm";
+import { isUnsure, refusalWords } from "./DiscussionForm";
 import { ListRow, usePlace, useRows } from "./ListAndPane";
 import { useHere } from "./Requirements";
 import { Said } from "./Said";
@@ -590,10 +590,10 @@ export function Messages(props: MessagesProps) {
                 }}
                 // They have gone on to something else, so it doesn't take them away from that.
                 started={(made) => tell({ ...made, what: "started" })}
-                missed={({ reason, why }, subject, project) =>
+                missed={(refused, subject, project) =>
                   tell({
-                    ...{ id: newTopic, subject, project, what: "start", why },
-                    unsure: reason === "storage",
+                    ...{ id: newTopic, subject, project, what: "start", why: refused.why },
+                    unsure: isUnsure(refused),
                   })
                 }
                 cancel={() => {

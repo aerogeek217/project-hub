@@ -29,7 +29,11 @@ export const refusals: Partial<Record<string, string>> & { storage: string } = {
 };
 /** Why this write was refused, in the owner's words. Hub names only what is wrong in their own text. */
 export const refusalWords = (reason: string, why?: string) =>
-  (reason === "invalid" ? why : undefined) ?? refusals[reason] ?? refusals.storage;
+  (reason === "invalid" || reason === "storage" ? why : undefined) ??
+  refusals[reason] ??
+  refusals.storage;
+/** Whether nobody knows if it was saved. */
+export const isUnsure = ({ why }: Refused) => why === refusals.storage;
 /** What came while the owner was writing a reply, which waits until they have read it (B141). */
 export const moreWords = (names: string[]) =>
   names.length
@@ -53,7 +57,8 @@ const sends = new Map<string, Sending>();
 /** The forms that are on the page. */
 const shown = new Set<string>();
 const hearers = new Set<() => void>();
-const hear = (tell: () => void) => {
+/** Tells when any of it has changed. */
+export const hear = (tell: () => void) => {
   hearers.add(tell);
   return () => void hearers.delete(tell);
 };

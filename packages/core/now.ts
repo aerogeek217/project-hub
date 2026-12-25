@@ -20,6 +20,7 @@ import {
 import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
 import { holderSession } from "./index";
 import { isPlan } from "./plans";
+import { quoted } from "./requests";
 import { facts, type Heard, shownUnder } from "./rollup";
 import { ruleWaits } from "./ruleWaits";
 import { ownerOf } from "./tiers";
@@ -140,7 +141,7 @@ export function ownersOnce(
       item,
       kind: "review",
       title: item.title,
-      line: `Review ${item.title}`,
+      line: `Review ${quoted(item.title)}`,
     }),
   );
   return { owner: [...owner, ...more], owners: all.filter((r) => !inReview(r)), later };

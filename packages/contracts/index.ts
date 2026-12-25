@@ -171,7 +171,10 @@ export const workResult = z.discriminatedUnion("ok", [
       "forbidden",
       "limited",
     ]),
-    /** Why, in plain words, for `forbidden`, `limited`, a work session and its time (B60, PH-2, PH-4). */
+    /**
+     * Why, in plain words, for `forbidden`, `limited`, a work session and its time (B60, PH-2, PH-4).
+     * With `storage` it says that nothing was saved, and without it nobody knows.
+     */
     why: z.string().min(1).max(500).optional(),
   }),
 ]);

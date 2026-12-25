@@ -30,7 +30,7 @@ import {
 import { type Preferences, preferences } from "../../packages/contracts/preferences";
 import { shortcut } from "../../packages/contracts/shortcuts";
 import { workCommand } from "../../packages/contracts/work";
-import { type Catalog, Conflict, holderSession, list } from "../../packages/core";
+import { type Catalog, Conflict, holderSession, list, storageWhy } from "../../packages/core";
 import {
   claimLost,
   dispatch,
@@ -127,8 +127,8 @@ export function agentName(caller: Caller) {
  * `desktop` as they reach it through the issue tools (B60).
  */
 export function workFailure(e: unknown): WorkResult {
-  if (!(e instanceof WorkError))
-    return { ok: false, reason: e instanceof Conflict ? "conflict" : "storage" };
+  if (e instanceof Conflict) return { ok: false, reason: "conflict" };
+  if (!(e instanceof WorkError)) return { ok: false, reason: "storage", ...storageWhy(e) };
   const why = whyNot(e.reason, e.why);
   return { ok: false, reason: e.reason, ...(why ? { why } : {}) };
 }
@@ -187,9 +187,9 @@ export async function planReply(
   } catch (e) {
     if (e instanceof WorkError && e.reason === "forbidden" && e.why)
       return { ok: false, reason: "forbidden", why: e.why };
-    const reason =
-      e instanceof Conflict ? "conflict" : e instanceof InvalidPlan ? "invalid" : "storage";
-    return { ok: false, reason };
+    if (e instanceof Conflict) return { ok: false, reason: "conflict" };
+    if (e instanceof InvalidPlan) return { ok: false, reason: "invalid" };
+    return { ok: false, reason: "storage", ...storageWhy(e) };
   }
 }
 /**

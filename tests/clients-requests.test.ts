@@ -514,6 +514,22 @@ test("list and inspect show open requests, verdicts and the owner's mark, cut pa
       status: "failed",
       settled: { outcome: "failed", note: "The tick is missing", bug: found },
     });
+
+    // Once the owner has put the bug away, or parked it, nothing calls it open (B91).
+    const returned = () => [row(), look(), c.send(builder, "list").items?.[0] as Row];
+    for (const away of [
+      { type: "dismiss", id: bug },
+      { type: "triage", id: bug, outcome: "park" },
+    ] as const) {
+      c.owner(away);
+      for (const back of returned()) {
+        expect(back, away.type).toHaveProperty("returned");
+        expect(back.returned, away.type).not.toHaveProperty("bug");
+      }
+      expect(look(), away.type).not.toHaveProperty("bugs");
+      c.owner({ type: "accept", id: bug });
+      for (const back of returned()) expect(back.returned, away.type).toMatchObject({ bug: found });
+    }
   } finally {
     c.store.close();
   }

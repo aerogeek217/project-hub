@@ -35,7 +35,7 @@ import { cursorAt, type FeedEvent, feedEvents, feedNow, type ItemEvent, placeOf 
 import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
-import { author, brief, Conflict, list } from "./index";
+import { author, brief, Conflict, DiskFull, list } from "./index";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
 import { heldByEpic } from "./later";
 import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
@@ -2163,6 +2163,12 @@ export function dispatch(
         ...(error.why ? { cause: error.why } : {}),
         ...(db.get(projectId) ? { revision: db.get(projectId)?.revision } : {}),
       };
+    // An agent may not make room itself, since what is on the disk is the owner's (B91).
+    if (error instanceof DiskFull)
+      return fail(
+        "internal",
+        `${error.message} Tell the owner, and don't delete anything yourself.`,
+      );
     if (!(error instanceof WorkError)) return fail("internal");
     // Say which prerequisites are open, why the item is held (B70), or who holds
     // what it writes (B72).

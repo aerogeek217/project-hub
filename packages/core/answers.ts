@@ -604,7 +604,7 @@ export class Outbox {
       }
       if (reason === "storage") {
         // Not there, so not written. Sending it again is the owner's choice.
-        if (!settled()) this.set(id, "refused", { reason });
+        if (!settled()) this.set(id, "refused", { reason, ...(why ? { why } : {}) });
         return;
       }
     }
@@ -887,7 +887,9 @@ function refusedWords(
     };
   if (reason === "storage")
     return {
-      text: "Hub can't tell whether your answer was saved. It's still here, so try again.",
+      text: why
+        ? `${why} Your answer is still here.`
+        : "Hub can't tell whether your answer was saved. It's still here, so try again.",
       ...again,
     };
   if (reason === "limited")
