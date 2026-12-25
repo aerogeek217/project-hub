@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { checkSettings } from "../../apps/runner/settings";
+import { descriptions } from "../../apps/service/descriptions";
 import type { WorkInput } from "../../packages/contracts/work";
 import { agentGuide } from "../../packages/core/guide";
 import {
@@ -104,8 +105,9 @@ test("what the owner is told to say names tools that the guide explains (B115, B
     expect(`${coordinatorPrompt}\n${workerPrompt}`).toContain(tool);
   for (const tool of ["standard", "queue", "inspect", "requests", "return", "answer"])
     expect(checkerPrompt).toContain(tool);
-  for (const tool of ["next", "groom", "run"])
-    expect(agentGuide).toContain(`- \`${tool}\``.slice(2));
+  for (const tool of ["next", "groom"]) expect(agentGuide).toContain(`\`${tool}\``);
+  // Nobody is told to say this one. It is for programs, which read it where the tool is (B161).
+  expect(descriptions.run).toContain("if you are a program that starts agents");
   expect(agentGuide).toContain("## Keeping the backlog in order");
   expect(agentGuide).toContain(
     "If nobody asked you to, leave the order and the plans as they are.",

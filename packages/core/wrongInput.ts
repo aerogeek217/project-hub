@@ -15,6 +15,7 @@ type Issue = {
   format?: unknown;
   keys?: string[];
   values?: unknown[];
+  options?: unknown[];
 };
 export type Wrong = { issues: Issue[] };
 
@@ -49,6 +50,10 @@ const inside = (value: unknown, path: PropertyKey[]) =>
   );
 /** So many of one call's mistakes are named. */
 const namedMost = 5;
+/** So many of what a field can be are named. Where there are more, `schema` has them. */
+const optionsMost = 12;
+/** Zod's own words, for a rule that has none of Hub's. */
+const unsaid = /^Invalid /;
 
 /** What can be seen of why a text or a list was refused by a rule that has no words of its own. */
 function odd(value: unknown): string {
@@ -64,6 +69,11 @@ function odd(value: unknown): string {
 /** What is wrong with one field, in one sentence. */
 function says(issue: Issue, value: unknown): string {
   const where = at(issue.path) || "This";
+  // One that was left out, or that Hub doesn't know, of what decides which other fields there are.
+  if (issue.options?.length)
+    return issue.options.length > optionsMost
+      ? `Hub doesn't know this ${where}.`
+      : `${where} has to be ${listed(issue.options.map(String), "or")}.`;
   const size = typeof value === "string" || Array.isArray(value) ? value.length : undefined;
   const of = (n: unknown) =>
     issue.origin === "array" ? `${count(n)} entries` : `${count(n)} characters`;
@@ -81,10 +91,11 @@ function says(issue: Issue, value: unknown): string {
     case "invalid_value":
       return `${where} has to be ${listed((issue.values ?? []).map(String), "or")}.`;
     case "invalid_format":
-      return issue.format === "uuid" ? `${where} has to be a UUID.` : `${where} ${odd(value)}.`;
+    case "invalid_union":
     case "custom":
+      if (issue.format === "uuid") return `${where} has to be a UUID.`;
       // These are Hub's own, but for the few that have none.
-      return issue.message === "Invalid input"
+      return unsaid.test(issue.message)
         ? `${where} ${odd(value)}.`
         : /[.!?]$/.test(issue.message)
           ? issue.message
@@ -104,6 +115,7 @@ export function wrongInput({ issues }: Wrong, input: unknown, takes?: readonly s
   if (missing.length) {
     const names = missing.slice(0, namedMost).map(({ path }) => at(path));
     said.push(`${listed(names)} ${names.length > 1 ? "are" : "is"} missing.`);
+    for (const one of missing) if (one.options?.length) said.push(says(one, undefined));
   }
   const extra = issues.find(({ code }) => code === "unrecognized_keys");
   if (extra) {

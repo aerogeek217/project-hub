@@ -70,10 +70,27 @@ test("a call in another form than Hub takes is refused with what is wrong (B161)
   );
   expect(await why("list", { ready: "yes" })).toBe("ready has to be true or false.");
   expect(await why("list", { offset: -1 })).toBe("offset has to be 0 or more.");
-  const twice = ["src/synth", "src/synth"];
+  // What has a form of its own says which.
+  const twice = ["src/synth", "src/Synth"];
   expect(await why("claim", { ...base, id: "PS-1", resources: twice })).toBe(
-    "resources has something in it twice.",
+    "The list of what the work writes has something in it twice. Upper and lower case count as the same.",
   );
+  for (const odd of ["src/*.ts", "../src"])
+    expect(await why("claim", { ...base, id: "PS-1", resources: [odd] })).toMatch(
+      /^What work writes is a path in the repository or a name such as branch:ps-12, without/,
+    );
+  expect(await why("inspect", { id: "Tune the filter" })).toBe(
+    "An item is named by its key, such as PS-12, or by its ID.",
+  );
+  const types =
+    /start, reply, acknowledge, resolve, reopen, share, unshare, link, move or watch\.$/;
+  expect(await why("discuss", { action: { type: "answer", body: "Yes" } })).toMatch(
+    /^action\.type has to be /,
+  );
+  expect(await why("discuss", { action: { type: "answer", body: "Yes" } })).toMatch(types);
+  const none = await why("discuss", { action: { body: "Yes" } });
+  expect(none).toMatch(/^action\.type is missing\. action\.type has to be /);
+  expect(none).toMatch(types);
   // The limits that the list of tools leaves out, with how long this one was.
   expect(await why("progress", { ...base, id: "PS-1", note: "a".repeat(9_000) })).toMatch(
     /^note has at most [\d,]+ characters, and yours has 9,000\.$/,
@@ -95,6 +112,15 @@ test("a desktop method says what is wrong and where all of its input is (B161)",
   const why = await refused("desktop", { method: "work", input: { projectId } }, "full");
   expect(why).toMatch(/ (?:is|are) missing\. schema gives all that this method takes\.$/);
   expect(await refused("schema", { method: "wrok" }, "full")).toMatch(/^method has to be /);
+  // There are too many of these to name, and schema has them.
+  const input = { projectId, requestId: crypto.randomUUID(), expectedRevision: 1 };
+  expect(
+    await refused(
+      "desktop",
+      { method: "work", input: { ...input, action: { type: "x" } } },
+      "full",
+    ),
+  ).toBe("Hub doesn't know this action.type. schema gives all that this method takes.");
 });
 
 test("each tool lists every field it needs, and what kind each field is (B161)", () => {

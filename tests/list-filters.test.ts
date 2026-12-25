@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { Sessions } from "../apps/desktop/agents";
 import { type Project, project } from "../packages/contracts";
 import { release, toolsLevel } from "../packages/contracts/clients";
@@ -244,6 +244,198 @@ test("the owner's own names for a stage work as well as Hub's", async () => {
     );
   } finally {
     c.store.close();
+  }
+});
+
+test("where the owner's own stages are alike, no work in them is left out unseen", async () => {
+  const c = await catalog(":memory:", () => true);
+  try {
+    const { stages, ...rest } = defaults();
+    const [like, twice, once, small] = Array.from({ length: 4 }, () => crypto.randomUUID());
+    const own = [
+      ...stages,
+      { id: like, name: "Triage", semantic: "To do" as const },
+      { id: twice, name: "In review", semantic: "Review" as const },
+      { id: once, name: "In-review", semantic: "Doing" as const },
+      { id: small, name: "in review", semantic: "Doing" as const },
+    ];
+    const db: Owner = Object.create(c.store, {
+      preferences: { value: () => ({ ...rest, stages: own }) },
+    });
+    c.act(issue("A report", {}), { client: "owner" });
+    const [plain] = c.get().history.flatMap(({ work }) => (work?.type === "create" ? [work] : []));
+    // At a stage of the owner's own, as they would put it there.
+    const at = (title: string, stage: string, stageId: string) => ({
+      ...(plain?.item as Item),
+      ...{ id: crypto.randomUUID(), title, stage, stageId },
+    });
+    const p = c.get();
+    const last = p.history.at(-1) as Project["history"][number];
+    const more = [
+      at("Placed under Triage", "To do", like ?? ""),
+      at("Looked at", "Review", twice ?? ""),
+      at("With a hyphen", "Doing", once ?? ""),
+      at("In small letters", "Doing", small ?? ""),
+    ].map((item, i) => ({ ...last, revision: p.revision + i + 1, work: { ...plain, item } }));
+    const suggested = at("It hums", "To do", like ?? "");
+    const waits = { ...suggested, stageId: undefined, suggestion: "open" };
+    more.push({ ...last, revision: p.revision + 5, work: { ...plain, item: waits } as never });
+    const whole = project.parse({
+      ...p,
+      revision: p.revision + 5,
+      history: [...p.history, ...more],
+    });
+    const ask = asks(Object.create(db, { get: { value: () => whole } }), c.id);
+    // Hub's own Triage and the owner's are both called that.
+    expect(titles(ask({ stage: "Triage" }))).toEqual(["Placed under Triage", "It hums"]);
+    // As it is written, where one is written like that.
+    expect(titles(ask({ stage: "In review" }))).toEqual(["Looked at"]);
+    expect(titles(ask({ stage: "In-review" }))).toEqual(["With a hyphen"]);
+    // Otherwise every one that it can mean.
+    expect(titles(ask({ stage: "IN REVIEW" }))).toEqual([
+      ...["Looked at", "With a hyphen", "In small letters"],
+    ]);
+    // An own stage works like one of Hub's, and is part of that.
+    expect(titles(ask({ stage: "doing" }))).toEqual(["With a hyphen", "In small letters"]);
+    // Triage is named once, though the owner has one as well.
+    expect(ask({ stage: "Nope" }).why).toBe(
+      "There is no stage “Nope”. The stages are To do, Doing, Review, Done, In review, In-review and in review, and Triage is for what isn't planned.",
+    );
+  } finally {
+    c.store.close();
+  }
+});
+
+test("a short row says when nobody has the work any more, and nobody finds it", async () => {
+  const c = await catalog(":memory:", () => true);
+  const builder = { client: "Builder/one", agent: "Builder" };
+  const claim = (id: string) => c.act({ type: "claim", id, worker: agent("Builder") }, builder);
+  try {
+    const add = (title: string, more: object = {}) => {
+      const id = c.act(issue(title, more));
+      claim(id);
+      return id;
+    };
+    const released = add("Released");
+    c.act({ type: "release", id: released, note: "Halfway" }, builder);
+    const lapsed = add("Ran out");
+    const passed = add("Passed on");
+    c.act({ type: "handoff", id: passed, worker: agent("Scout"), note: "Yours" }, builder);
+    // What the owner gave somebody is theirs, claimed or not.
+    const given = add("Given", { assignee: agent("Builder") });
+    c.act({ type: "release", id: given, note: "Later" }, builder);
+    const sent = add("Sent in");
+    c.act({ type: "review", id: sent, note: "Done", release: true }, builder);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 31 * 60_000 });
+    const held = add("Held");
+    const step = c.act(
+      {
+        type: "create",
+        fields: { kind: "Subtask", title: "A step", parent: held },
+      } as WorkInput,
+      builder,
+    );
+    claim(step);
+    c.act({ type: "release", id: step, note: "Halfway" }, builder);
+    c.act(issue("New"));
+    const ask = asks(c.store, c.id, { as: "Scout" });
+    const rows = ask({ short: true }).items;
+    expect(rows.filter((row) => row.free).map(({ title, who }) => [title, who])).toEqual([
+      ["Released", "Builder"],
+      ["Ran out", "Builder"],
+    ]);
+    // Only where it is so, since a row has to stay short.
+    expect(rows.filter((row) => "free" in row)).toHaveLength(2);
+    expect(titles(ask({ who: "nobody" }))).toEqual(["Released", "Ran out", "New"]);
+    // It is found by whoever had it as well.
+    expect(titles(ask({ who: "Builder" }))).toContain("Ran out");
+    expect(titles(ask({ who: "me" }))).toEqual(["Passed on"]);
+    // Whoever takes it up has it.
+    const write = asks(c.store, c.id, { as: "Scout", write: true });
+    expect(write({ id: lapsed, expectedRevision: c.get().revision }, "claim").ok).toBe(true);
+    const now = ask({ short: true }).items.find((row) => row.title === "Ran out");
+    expect(now).toEqual({ key: "PS-2", title: "Ran out", stage: "Doing", who: "Scout" });
+  } finally {
+    vi.useRealTimers();
+    c.store.close();
+  }
+});
+
+test("whatever has happened in a project, no filter loses an item or offers one that next doesn't", async () => {
+  for (let run = 0; run < 6; run++) {
+    let seed = run * 7919 + 3;
+    const chance = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const any = <T>(all: readonly T[]) => all[Math.floor(chance() * all.length)] as T;
+    const c = await catalog(":memory:", () => true);
+    try {
+      const [epics, all]: [string[], string[]] = [[], []];
+      /** Does it if Hub lets it, and keeps the ID of what it made. */
+      const attempt = (action: object, as?: As, made?: string[][]) => {
+        try {
+          const id = c.act(action as WorkInput, as);
+          for (const list of made ?? []) list.push(id);
+        } catch {}
+      };
+      attempt({ type: "level", level: any(["hands-on", "checkpoints", "delegated"]) });
+      for (let i = 0; i < 70; i++) {
+        const [id, epic, as] = [any(all), any(epics), any([asBuilder, asCoordinator])];
+        const [kind, title] = [chance(), `Item ${i}`];
+        const parent = epic && chance() < 0.6 ? { parent: epic } : {};
+        if (kind < 0.12) {
+          const lane = any(["Now", "Next", "Later"]);
+          const fields = { kind: "Epic", title, lane, ...parent };
+          attempt({ type: "create", fields }, undefined, [epics, all]);
+        } else if (kind < 0.42 || !id) {
+          const waits = id && chance() < 0.2 ? { dependencies: [id] } : {};
+          const given = chance() < 0.2 ? { assignee: agent(any(["Builder", "Scout"])) } : {};
+          attempt(issue(title, { ...parent, ...waits, ...given }), undefined, [all]);
+        } else if (kind < 0.5) {
+          const fields = { kind: "Issue", title };
+          attempt({ type: "create", fields, suggest: true }, as, [all]);
+          const outcome = any(["accept", "park", "drop"]);
+          attempt({ type: "triage", id: all.at(-1), note: "Looked at it", outcome });
+        } else if (kind < 0.7) attempt({ type: "claim", id, worker: agent(as.agent ?? "") }, as);
+        else if (kind < 0.76) {
+          const fields = { kind: "Subtask", title, parent: id };
+          attempt({ type: "create", fields }, as, [all]);
+        } else if (kind < 0.84) attempt({ type: "review", id, note: "Done", release: true }, as);
+        else if (kind < 0.88) attempt({ type: "hold", id, reason: "Not yet" });
+        else if (kind < 0.94) attempt({ type: "release", id, note: "Halfway" }, as);
+        else
+          try {
+            c.move(id, { stage: "Done" });
+          } catch {}
+      }
+      const ask = asks(c.store, c.id);
+      const keys = (payload: object, operation?: string) => {
+        const found: string[] = [];
+        for (let offset: number | null = 0; offset !== null; ) {
+          const page = ask({ ...payload, offset }, operation);
+          expect(page.ok).toBe(true);
+          found.push(...page.items.filter((r) => !operation || r.ready).map((r) => r.key));
+          offset = page.next;
+        }
+        return found;
+      };
+      const each = all.map((_, i) => `PS-${i + 1}`);
+      const order = (list: string[]) => [...list].sort();
+      // Each item is at one stage or in triage, and what isn't finished is there without asking.
+      const stages = ["To do", "Doing", "Review", "Triage"].flatMap((stage) => keys({ stage }));
+      const done = keys({ stage: "Done" });
+      expect(order([...stages, ...done])).toEqual(order(each));
+      expect(order(keys({}))).toEqual(order(stages));
+      expect(keys({ short: true })).toEqual(keys({}));
+      expect(ask().finished ?? 0).toBe(done.length);
+      expect(order(keys({ ready: true }))).toEqual(order(keys({}, "next")));
+      // What has a name is found by that, and all else as nobody's.
+      const named = ["Builder", "Coordinator", "Scout"].flatMap((who) => keys({ who }));
+      expect(new Set([...named, ...keys({ who: "nobody" })])).toEqual(new Set(stages));
+    } finally {
+      c.store.close();
+    }
   }
 });
 

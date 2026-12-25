@@ -100,7 +100,7 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 | `busy` | Too many calls that can take minutes are open for this access |
 | `storage` | Nobody knows whether it was saved, unless `why` says that it wasn't, as on a full disk |
 
-`forbidden` and `limited` carry `why` in plain words, and the others where the reason alone doesn't say what to do. To an agent `invalid` also says which field is wrong and how (B161). It repeats nothing of what the agent sent but the names of fields, and those only if they read like names.
+`forbidden` and `limited` carry `why` in plain words, and the others where the reason alone doesn't say what to do. To an agent `claimed`, `expired`, `paused` and `unavailable` always have it as well, and `invalid` says which field is wrong and how (B161). The connector adds it itself when the app doesn't answer, and when an older app refuses what `list` takes now. It repeats nothing of what the agent sent but the names of fields, and those only if they read like names.
 
 ## The protocol for agents
 

@@ -1,5 +1,6 @@
 import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
+import { letGo } from "./assignments";
 import { fold } from "./discussions";
 import { holderOf } from "./issuePanel";
 import { formatKey, itemKeys, itemNumbers, parseKey } from "./keys";
@@ -7,7 +8,7 @@ import { namesOf } from "./names";
 import { isInEpic } from "./picture";
 import { quoted } from "./requests";
 import { agentTasks, takenIn } from "./tiers";
-import { workspace } from "./work";
+import { claimsAbove, workspace } from "./work";
 
 /*
  * Which of a project's items an agent asks `list` for, and what a short row says (B161, ADR 0083).
@@ -35,6 +36,7 @@ type Here = {
   ready: () => ReadonlySet<string>;
   /** Whether finished work is in it too, for a connector that knows no `stage` to ask for it by. */
   whole?: boolean | undefined;
+  now: Date;
 };
 
 const stages = ["To do", "Doing", "Review", "Done"] as const;
@@ -45,22 +47,32 @@ const plain = (text: string) => fold(text).replace(/[\s_-]+/g, "");
 export type Refusal = { reason: "invalid" | "unavailable"; why: string };
 type Test = (item: Item) => boolean;
 
-/** The test for one stage, by Hub's name or the owner's own. */
+/**
+ * The test for a stage, by Hub's name or the owner's own. The owner can call one like another, but
+ * for a capital or a hyphen, or like one of Hub's. The name as it is written comes first, and where
+ * several fit all of them count, so that no work is left out unseen.
+ */
 function ofStage(asked: string, own: readonly Stage[] = []): Test | Refusal {
-  const like = plain(asked);
-  if (like === plain(triage)) return (item) => !takenIn(item);
-  const stage =
-    stages.find((id) => plain(id) === like) ??
-    own.find(({ id, name }) => plain(name) === like || plain(id) === like)?.id;
-  if (stage) return (item) => takenIn(item) && (item.stage === stage || item.stageId === stage);
+  const all = [
+    ...[...stages, triage].map((id) => ({ id, name: id })),
+    ...own.map(({ id, name }) => ({ id, name })),
+  ];
+  const those = (fits: (text: string) => boolean) =>
+    all.filter(({ id, name }) => fits(name) || fits(id)).map(({ id }) => id);
+  const exact = those((text) => text === asked);
+  const found = new Set(exact.length ? exact : those((text) => plain(text) === plain(asked)));
+  if (found.size)
+    return (item) =>
+      takenIn(item) ? found.has(item.stage) || found.has(item.stageId ?? "") : found.has(triage);
   const names = namesOf({ stages: own });
-  const said = [
+  const said = new Set([
     ...stages.map((id) => (names[id] === id ? id : `${names[id]} (${id})`)),
     ...own.filter(({ id }) => !stages.some((one) => one === id)).map(({ name }) => name),
-  ];
+  ]);
+  said.delete(triage);
   return {
     reason: "invalid",
-    why: `There is no stage ${quoted(asked, 60)}. The stages are ${listed(said)}, and ${triage} is for what isn't planned.`,
+    why: `There is no stage ${quoted(asked, 60)}. The stages are ${listed([...said])}, and ${triage} is for what isn't planned.`,
   };
 }
 const listed = (all: readonly string[]) =>
@@ -100,10 +112,14 @@ function inside(p: Project, item: Item, epic: string) {
   return false;
 }
 
+/** Nobody works on it any more. A step stays with whoever has the work above it. */
+const isFree = (p: Project, item: Item, now: Date) =>
+  letGo(p, item, now.getTime()) &&
+  !(agentTasks(p).has(item.id) && claimsAbove(item, workspace(p).items, now).length);
 const isMe = (who: Item["assignee"], me: string) => who?.kind === "Agent" && who.name === me;
-function ofWho(asked: string, me: string): Test {
+function ofWho(p: Project, asked: string, { me, now }: Here): Test {
   const like = fold(asked);
-  if (like === "nobody") return (item) => !holderOf(item);
+  if (like === "nobody") return (item) => !holderOf(item) || isFree(p, item, now);
   if (like === "me") return (item) => isMe(holderOf(item), me);
   return (item) => fold(holderOf(item)?.name ?? "") === like;
 }
@@ -167,7 +183,7 @@ export function narrowed(p: Project, asked: Wanted, here: Here): Narrowed | Refu
     tests.push((item) => inside(p, item, found.id));
   }
   const who = asked.who?.trim();
-  if (who) tests.push(ofWho(who, here.me));
+  if (who) tests.push(ofWho(p, who, here));
   if (asked.ready) {
     const ready = here.ready();
     tests.push((item) => ready.has(item.id));
@@ -232,7 +248,7 @@ export function onePage<T>(
  * What it is, where it stands and who has it. What isn't an issue says so, and so does what isn't
  * planned. Everything else about it is in `inspect`.
  */
-export function shortRow(p: Project, item: Item) {
+export function shortRow(p: Project, item: Item, now: Date) {
   const numbers = itemNumbers(p);
   const key = (id: string) => formatKey(p.key, numbers.get(id), id);
   const task = agentTasks(p).has(item.id) && item.parent;
@@ -243,6 +259,8 @@ export function shortRow(p: Project, item: Item) {
     title: item.title,
     stage: item.stage,
     who: holderOf(item)?.name ?? null,
+    // It still says who had it, but others can take it up.
+    ...(isFree(p, item, now) ? { free: true } : {}),
     ...(task ? { taskOf: key(task) } : item.kind === "Issue" ? {} : { kind: item.kind }),
     ...(item.kind === "Epic" ? { lane: item.lane } : {}),
   };

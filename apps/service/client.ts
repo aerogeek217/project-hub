@@ -11,7 +11,7 @@ import {
   toolsLevel,
 } from "../../packages/contracts/clients";
 import { agentGuide } from "../../packages/core/guide";
-import { callOwner } from "../../packages/platform/channel";
+import { callOwner, unreached } from "../../packages/platform/channel";
 import { sessionName } from "../../packages/platform/sessionName";
 import { connectWithin, startText } from "./connecting";
 import { descriptions } from "./descriptions";
@@ -92,11 +92,22 @@ const tools = Object.entries(available).map(([name, schema]) => ({
   ),
 }));
 type Reply = { ok: boolean; reason?: string; why?: string };
+/** What an app from before tools level 32 doesn't take in `list`, and refuses without a word (B161). */
+const narrows = ["stage", "epic", "who", "ready", "short"];
+/** What only this side knows of a refusal: that Hub never answered, or that it is older than this. */
+function whyHere(reply: Reply, operation: string, payload: Record<string, unknown>) {
+  if (reply === unreached)
+    return "Hub didn't answer. It may be closed, or your access may have ended. What you sent may have gone through all the same.";
+  if (operation === "list" && reply.reason === "invalid" && !reply.why)
+    if (narrows.some((one) => Object.hasOwn(payload, one)))
+      return `This Hub is older. Ask without ${narrows.slice(0, -1).join(", ")} and ${narrows.at(-1)}.`;
+  return undefined;
+}
 async function invoke(operation: string, args: unknown, session = sessionId): Promise<Reply> {
   const input = z.record(z.string(), z.unknown()).safeParse(args);
   if (!input.success) return { ok: false, reason: "invalid" };
   const { requestId, ...payload } = input.data;
-  return (await callOwner(grant(), {
+  const reply = (await callOwner(grant(), {
     schemaVersion: 1,
     requestId: requestId === undefined && automaticIds.has(operation) ? randomUUID() : requestId,
     operation,
@@ -104,6 +115,8 @@ async function invoke(operation: string, args: unknown, session = sessionId): Pr
     ...(session ? { session } : {}),
     client: { version: release, tools: toolsLevel },
   })) as Reply;
+  const why = whyHere(reply, operation, payload);
+  return why ? { ...reply, why } : reply;
 }
 /** What `done` comes to, or "late" after a while. */
 function soon<T>(done: Promise<T>, ms: number) {
