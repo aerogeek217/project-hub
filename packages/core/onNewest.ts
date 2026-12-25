@@ -1,6 +1,13 @@
 import type { Project, WorkResult } from "../contracts";
 import { display, historical, type Preferences } from "../contracts/preferences";
-import { folded, type Item, type Participant, type WorkInput } from "../contracts/work";
+import {
+  folded,
+  type Item,
+  type Participant,
+  resources,
+  type WorkInput,
+  workFields,
+} from "../contracts/work";
 import { type ItemEntry, whoDid } from "./activity";
 import { workerName } from "./agentsPage";
 import { fieldsOf } from "./control";
@@ -125,39 +132,92 @@ function added(opened: readonly string[], typed: readonly string[], now: readonl
     ...typed.filter((one) => !had?.has(folded(one)) && !is?.has(folded(one))),
   ];
 }
+/** What the contract takes. */
+const lists = { dependencies: workFields.shape.dependencies, resources };
 /**
- * A list that agents changed while the owner did: what both of them put on it (B142). When one of
- * them left it empty, that says there is nothing, so Hub asks which it is.
+ * A list that agents changed while the owner did: what both of them put on it (B142). `seen` is
+ * what the page had. Hub asks which list it is when one of them left it empty, which says there is
+ * nothing, unless the owner saw what comes of it. It also asks when it would be empty and neither
+ * wanted that, when it would be too long, and when a version the owner chose would be lost.
  */
-function together(opened: IssueFields, typed: IssueFields, now: IssueFields, name: IssueField) {
+function together(
+  opened: IssueFields,
+  typed: IssueFields,
+  now: IssueFields,
+  seen: IssueFields,
+  name: IssueField,
+) {
   if (name !== "dependencies" && name !== "resources") return undefined;
-  const [mine, theirs] = [typed[name], now[name]];
-  if (!mine?.length || !theirs?.length) return undefined;
-  const list = added(opened[name] ?? [], mine, theirs);
+  const [had, mine, theirs] = [opened[name] ?? [], typed[name] ?? [], now[name] ?? []];
+  const list = added(had, mine, theirs);
+  if (!lists[name].safeParse(list).success) return undefined;
+  if (!mine.length || !theirs.length) {
+    // The boxes of a list keep up with what agents write, and a text the owner typed doesn't.
+    const shown = name === "dependencies" && added(had, mine, seen.dependencies ?? []);
+    if (!shown || shown.length !== list.length || shown.some((one) => !list.includes(one)))
+      return undefined;
+  } else if (!list.length) return undefined;
   if (name === "resources") return { resources: list };
+  const version = (f: IssueFields, id: string) =>
+    f.retests?.find(({ dependency }) => dependency === id)?.candidate;
+  const lost = typed.retests?.some(
+    ({ dependency: id, candidate }) => candidate !== version(opened, id) && !list.includes(id),
+  );
+  if (lost) return undefined;
   const retests: NonNullable<IssueFields["retests"]> = [];
   for (const id of list) {
-    const [had, has, is] = [opened, typed, now].map((f) =>
-      f.retests?.find(({ dependency }) => dependency === id),
-    );
+    const [had, has, is] = [opened, typed, now].map((f) => version(f, id));
     // Which version is tested again is one thing, and not a list.
-    if (has?.candidate !== had?.candidate && is?.candidate !== had?.candidate) return undefined;
-    const one = has?.candidate === had?.candidate ? is : has;
-    if (one) retests.push(one);
+    if (has !== had && is !== had && has !== is) return undefined;
+    const candidate = has === had ? is : has;
+    if (candidate) retests.push({ dependency: id, candidate });
   }
   return { dependencies: list, retests };
+}
+/** What the owner pressed or typed in the boxes of a form, by issue. */
+export type Pressed = {
+  boxes: Record<string, boolean>;
+  versions: Record<string, { was: string; is: string }>;
+};
+/**
+ * What an issue waits for as it was before the owner pressed anything, and after it. Each box they
+ * pressed showed the opposite at that moment, and the others say what the list says. `list` is as
+ * the page had it when they last pressed one (B142).
+ */
+export function waitsPressed(list: IssueFields, { boxes, versions }: Pressed) {
+  const had = list.dependencies ?? [];
+  // Whoever types a version for one waits for it.
+  const known = new Set([...had, ...Object.keys(versions), ...Object.keys(boxes)]);
+  const on = (id: string) => had.includes(id) || id in versions;
+  const has = (id: string, after: boolean) => (id in boxes ? boxes[id] === after : on(id));
+  const as = (after: boolean) => {
+    const dependencies = [...known].filter((id) => has(id, after));
+    const tested = new Set([...(list.retests ?? []).map((one) => one.dependency), ...known]);
+    const retests = [...tested].flatMap((dependency) => {
+      const typed = versions[dependency]?.[after ? "is" : "was"];
+      const is = list.retests?.find((one) => one.dependency === dependency)?.candidate;
+      const candidate = (typed ?? is ?? "").trim();
+      // Before it, one that isn't on the list says which version it is all the same.
+      return candidate && (!after || dependencies.includes(dependency))
+        ? [{ dependency, candidate }]
+        : [];
+    });
+    return { dependencies, retests };
+  };
+  return { opened: as(false), typed: as(true) };
 }
 
 const edited = (
   opened: IssueFields,
   typed: IssueFields,
   now: IssueFields,
+  seen: IssueFields,
 ): OnNewest | IssueFields => {
   const mine = names.filter((name) => reads(opened, name) !== reads(typed, name));
   const both = mine.filter(
     (name) => reads(now, name) !== reads(opened, name) && reads(now, name) !== reads(typed, name),
   );
-  const lists = both.map((name) => together(opened, typed, now, name));
+  const lists = both.map((name) => together(opened, typed, now, seen, name));
   const clash = both.filter((_, i) => !lists[i]);
   if (clash.length) return { clash };
   const wanted: IssueFields = Object.assign({ ...typed }, ...lists);
@@ -210,7 +270,8 @@ export function onNewest(
     case "edit": {
       const [had, is] = [as(read, action.id), as(now, action.id)];
       if (!had || !is) return { moved: true };
-      const next = edited((opened as IssueFields) ?? fieldsOf(had), action.fields, fieldsOf(is));
+      const seen = fieldsOf(had);
+      const next = edited((opened as IssueFields) ?? seen, action.fields, fieldsOf(is), seen);
       if ("clash" in next || "action" in next || "moved" in next) return next as OnNewest;
       // No status answers what waits for the owner or for a check, and none ends it (B133).
       const fields = next as IssueFields;

@@ -10,6 +10,7 @@ import {
   goTo,
   issue,
   issueRow,
+  moreFields,
   needYou,
   openPart,
   openProject,
@@ -391,6 +392,106 @@ test("the form for an issue saves what the owner changed on what agents wrote, a
   await issue(page).getByRole("button", { name: "Save mine" }).click();
   await expect(heading).toHaveText("Filter sweep, half as fast");
   await expect(issue(page)).toContainText("From high to low");
+  hub.close();
+});
+
+test("what the owner presses in a list goes on the newest one, box by box (B142)", async ({
+  page,
+}) => {
+  let [id, knob, jack, lid] = ["", "", "", ""];
+  const hub = await openHub(page, {
+    before: (hub) => {
+      hub.grants = [];
+      id = hub.issue("Filter sweep");
+      [knob, jack, lid] = [hub.issue("Knob"), hub.issue("Jack"), hub.issue("Lid")];
+      changes(hub, id, { dependencies: [knob], resources: ["src/knob"] });
+    },
+  });
+  /** What Scout makes of both lists. */
+  const lists = (dependencies: string[], resources: string[] | null) =>
+    changes(hub, id, { dependencies, resources });
+  const saved = () => {
+    const work = hub
+      .list()
+      .projects[0]?.history.map((e) => e.work)
+      .filter((w) => w && "item" in w && w.item.id === id)
+      .at(-1);
+    if (!work || !("item" in work)) throw Error("No such issue");
+    return [work.item.dependencies, work.item.resources];
+  };
+  await ready(page);
+  await goTo(page, "Issues");
+  await issueRow(page, "Filter sweep").click();
+  const edit = issue(page).getByRole("button", { name: "Edit" });
+  const save = issue(page).getByRole("button", { name: "Save", exact: true });
+  const waits = issue(page).getByRole("group", { name: "Waits for" });
+  const box = (name: string) => waits.getByRole("checkbox", { name });
+  const files = issue(page).getByRole("textbox", { name: "Files it changes" });
+  const none = issue(page).getByRole("checkbox", { name: "Changes no files" });
+  const asks = issue(page).getByRole("alert");
+  const open = async () => {
+    await edit.click();
+    await moreFields(page);
+  };
+
+  // Scout added one after the owner's first press, and the owner takes it out.
+  await open();
+  await box("Lid").check();
+  await none.check();
+  await none.uncheck();
+  lists([knob, jack], ["src/knob", "src/jack"]);
+  await expect(box("Jack")).toBeChecked(soon);
+  await expect(files).toHaveValue("src/knob\nsrc/jack");
+  await box("Jack").uncheck();
+  await files.fill("src/knob");
+  await save.click();
+  await expect(edit).toBeVisible();
+  expect(saved()).toEqual([[knob, lid], ["src/knob"]]);
+
+  // Scout took one out after the owner's first press, and the owner puts it back.
+  await open();
+  await box("Jack").check();
+  await none.check();
+  await none.uncheck();
+  lists([lid], ["src/lid"]);
+  await expect(box("Knob")).not.toBeChecked(soon);
+  await expect(files).toHaveValue("src/lid");
+  await box("Knob").check();
+  await files.fill("src/lid\nsrc/knob");
+  await save.click();
+  await expect(edit).toBeVisible();
+  expect(saved()).toEqual([
+    [lid, jack, knob],
+    ["src/lid", "src/knob"],
+  ]);
+
+  // A box that is back as it was isn't theirs any more, so what Scout does with it stays.
+  await open();
+  await box("Jack").uncheck();
+  await box("Jack").check();
+  lists([lid, knob], ["src/lid", "src/knob"]);
+  await expect(box("Jack")).not.toBeChecked(soon);
+  await save.click();
+  await expect(edit).toBeVisible();
+  expect(saved()[0]).toEqual([lid, knob]);
+
+  // Each takes out what the other left. Hub asks, and the form says the list of the owner.
+  await open();
+  await box("Lid").uncheck();
+  await files.fill("src/lid\nsrc/knob\nsrc/jack");
+  lists([lid], []);
+  await expect(box("Knob")).not.toBeChecked(soon);
+  await expect(none).not.toBeChecked();
+  await save.click();
+  await expect(asks).toContainText("These have changed while you were editing");
+  await expect(asks).toContainText("Now: RA-4");
+  await expect(asks).toContainText("Now: no files");
+  await expect(box("Knob")).toBeChecked();
+  await expect(box("Lid")).not.toBeChecked();
+  expect(saved()).toEqual([[lid], []]);
+  await issue(page).getByRole("button", { name: "Save mine" }).click();
+  await expect(edit).toBeVisible();
+  expect(saved()).toEqual([[knob], ["src/lid", "src/knob", "src/jack"]]);
   hub.close();
 });
 
