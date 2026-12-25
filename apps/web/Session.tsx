@@ -22,7 +22,7 @@ import { localTime } from "../../packages/core/workSession";
 import { load, submitWork } from "./catalog";
 import { type Refused, useKept } from "./DiscussionForm";
 import { Said } from "./Said";
-import { atClock, type Control, clock, OpenSession, type Sync } from "./SessionBoard";
+import { atClock, type Control, clock, OpenSession, onClock, type Sync } from "./SessionBoard";
 import { SessionCame } from "./SessionResult";
 import { Config } from "./Settings";
 import { StartSession } from "./StartSession";
@@ -193,7 +193,8 @@ export function SessionPanel({
           Last work session
         </h2>
         <small>
-          Ended {clock(ended, session.timeZone)}.{" "}
+          Ended {clock(ended, session.timeZone)}
+          {onClock(ended, session.timeZone)}.{" "}
           {!result && `${parts.length ? parts.join(", ") : "Nobody worked on an issue"}.`}
           {owed > 0 && ` ${owed} ${owed === 1 ? "report" : "reports"} never came.`}
         </small>

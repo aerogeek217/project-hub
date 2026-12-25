@@ -12,7 +12,7 @@ import {
 } from "../../packages/core/sessionWork";
 import { useKept } from "./DiscussionForm";
 import { Said } from "./Said";
-import { atClock, dayOf } from "./SessionBoard";
+import { atClock, dayOf, onClock } from "./SessionBoard";
 
 /*
  * What came of the work the owner left to one agent for a session, once that is over (B138): in the
@@ -62,7 +62,8 @@ export function EndedSessions({
         <section key={session} className="ip-ended" aria-label={`Work session in ${project.title}`}>
           <p>
             The work session in <bdi>{project.title}</bdi> ended{" "}
-            {atClock(ended, timeZone, dayOf(now, timeZone))}. <Said text={resultWords(result)} />{" "}
+            {atClock(ended, timeZone, dayOf(now, timeZone))}
+            {onClock(ended, timeZone)}. <Said text={resultWords(result)} />{" "}
             <button
               type="button"
               className="text-link"

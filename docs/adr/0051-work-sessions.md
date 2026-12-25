@@ -8,7 +8,7 @@ Accepted for B76 (PH-2). Sessions are stored, and agents can read them. ADR 0061
 
 - **A work session belongs to a project.** It holds its objectives, an optional coordinator, a start, a deadline, the owner's time zone and a state. A project has at most one open session. In code it is a `WorkSession`, because a history entry's `session` already names the agent session that wrote it (ADR 0043).
 - **The owner gives a duration or a finish time.** There is no default, and a start without one is refused. A session starts when the owner starts it, never on a schedule. The longest is seven days, to catch a slip in a date.
-- **The deadline is an instant.** It is worked out once, at the start, and stored in UTC. Midnight, a clock change or a computer in another zone does not move it. The zone is only for showing times as the owner reads them.
+- **The deadline is an instant.** It is worked out once, at the start, and stored in UTC. Midnight, a clock change or a computer in another zone does not move it. The zone is only for showing times as the owner reads them. Where a page shows such a time without its zone and the computer's own clock shows another, as on a trip, it names the zone.
 - **Time is wall time.** Three workers in one hour use one hour. The rules take no worker, so nothing can count it three times.
 - **A pause does not move the deadline.** It says work should stop for now. The time goes on.
 - **An extension names both deadlines.** `extension` gives the effect to show before the owner confirms: the old and new deadline, the time added, and what is left before and after. The write carries the deadline the owner saw as `was`. If it has changed since, the write is refused as `mismatch`. An extension only adds time.

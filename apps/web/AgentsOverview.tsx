@@ -31,7 +31,7 @@ import { useHere, useSendAny } from "./Requirements";
 import { Runs, runWords } from "./Runs";
 import { Named, Parts, Said } from "./Said";
 import { useSession } from "./Session";
-import { atClock, clock, dayOf, ExtendForm, FinishForm } from "./SessionBoard";
+import { atClock, clock, dayOf, ExtendForm, FinishForm, onClock } from "./SessionBoard";
 import { Config } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { DecidedFold, takeBack, unsaved } from "./Triage";
@@ -396,6 +396,7 @@ function OpenSession({
           <p id={id} data-session tabIndex={-1}>
             <b>
               Work session until {time(session.end)}
+              {onClock(session.end, zone)}
               {phase === "paused" && ", paused"}.
             </b>{" "}
             {projects.length > 1 && (

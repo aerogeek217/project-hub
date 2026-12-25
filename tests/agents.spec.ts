@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { atTime, zoneName } from "../packages/core/dates";
 import {
   agent,
   agents,
@@ -26,6 +27,7 @@ import {
   topBar,
   view,
 } from "./fixtures/nav";
+import { awayZone, ownZone } from "./fixtures/zones";
 
 /* Agents (B131, W19, W21, W24, H27): who works on what and who is stuck, beside the page of one of
    them. Made-up agents, answered by the rules every write follows. */
@@ -338,7 +340,7 @@ test("the owner reads of stopped work only when no agent hears of it (B163)", as
             objectives: ["The box holds"],
             coordinator: { kind: "Agent", name: "Scribe" },
             package: { items: [box], level: "checkpoints" },
-            timeZone: "UTC",
+            timeZone: ownZone,
             length: { type: "minutes", minutes: 600 },
           },
         },
@@ -1250,7 +1252,9 @@ test("the open work session is extended, paused and finished from the Overview (
     before: ({ synth, ids }) => synth.session(-10, 60, [[ids.noise, "Tester"]]),
   });
   const line = pane(page).locator(".agents-session");
-  await expect(line).toContainText(/Work session until 1:50 PM\. Pocket Synth: 0 of 2 issues done/);
+  await expect(line).toContainText(
+    /Work session until 12:50 PM\. Pocket Synth: 0 of 2 issues done/,
+  );
   await line.getByRole("button", { name: "Pause the work session" }).click();
   await expect(line).toContainText("paused");
   await expect(did(page)).toContainText("The work session is paused, but the clock keeps running.");
@@ -1266,6 +1270,18 @@ test("the open work session is extended, paused and finished from the Overview (
   await expect(line.locator("form")).toBeVisible();
   expect(await fits(page)).toEqual([]);
   expect(hub.synth.sent.map((one) => one.type)).toEqual(["session", "session"]);
+});
+
+test("a work session on another clock than this computer's says whose clock that is (H27, B138)", async ({
+  page,
+}) => {
+  await openAgents(page, {
+    before: ({ synth, ids }) => synth.session(-10, 60, [[ids.noise, "Tester"]], awayZone),
+  });
+  const ends = atTime(at.getTime() + 50 * 60_000, { now: at.getTime(), timeZone: awayZone });
+  await expect(pane(page).locator(".agents-session")).toContainText(
+    `Work session until ${ends.replace(/^(at|on) /, "")}, ${zoneName(awayZone)}. `,
+  );
 });
 
 test("Pause all agents holds every agent, and says so while it does (B35, H27)", async ({
