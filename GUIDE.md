@@ -72,13 +72,22 @@ The **Inbox** lists everything that waits for you. What stops an agent comes fir
 
 **An approval** waits for ten minutes. If you cancel the last prompt, it keeps waiting. If nobody decides, the agent hears that it expired.
 
-**You have five seconds to undo** an answer to a question, a check or a plan, on any page. Nothing is saved before that, and closing Hub saves it first. An answer to a report or an idea is saved at once, and **Undo** takes it back. Everything else is saved at once and has no Undo. If an answer can't be saved, Hub says why and keeps it for **Try again**.
-
 **Pictures.** An agent can show you a change, with **Before** beside **After**. Choose one to see it large, and flip between the two with the arrow keys. **Full width** makes it larger. Hub deletes pictures seven days after you answer. To have one for longer, open it and choose **Keep**. It is then in the project and in every backup for good. After your answer they are still in the issue's panel, under **Pictures**.
 
 **What doesn't wait for you.** An agent can ask another agent to check its work. That reads **In review by** that agent and isn't counted. It is folded at the end of the Inbox, under **Worth a look**, and you can answer there yourself. If Hub hasn't heard from that agent for four hours, or its access has ended, the work goes to another agent that may finish it. If there is none, it comes to you, is counted, and says why: the agent isn't connected, which means that it has no access, or it hasn't been heard from since a certain time. The four hours also go on while Hub is closed.
 
 **To check something yourself,** tick **I check this myself** when you add it, or in its panel. Then no agent can close it.
+
+### Undo
+
+**You can undo every decision** for as long as no agent has acted on it: an approval, a plan, an answer, a requirement, a report, an idea, Done, Won't do or a closed epic. **Undo** is in the bar at the bottom, on every page, until your next decision or until you close the line. It is also on the issue itself, even after you've closed Hub: "You approved this at 11:20 AM." with **Undo** beside it.
+
+- **Everything goes back,** also what the answer made, such as a bug or follow-ups. The request waits in the Inbox again, with what you had typed.
+- **Agents that could have read your answer are told** that you took it back, and what holds now.
+- **Once an agent has acted on it,** Hub says so, as in "Builder has already started on this." Beside it is what you can still do: **Take the work back**, **Send back to fix…** or **Open the issue again**. Something you've changed yourself since ends it too.
+- **Allow and Deny can't be undone,** because the agent goes on at once. Hub says so before you press one. A message you've sent can't be taken back either.
+
+An answer to a question, a check or a plan is saved five seconds after you give it. If you undo it before that, no agent ever sees it. Closing Hub saves it first. If an answer can't be saved, Hub says why and keeps it for **Try again**.
 
 ## How much you check
 
@@ -162,7 +171,7 @@ The **…** beside them has the rest:
 - **Make it a requirement…** to open a requirement with its text filled in. It leaves this list when you save.
 - **Ask something first…** to ask the agent that had it, right there under **Messages**. It stays as it is until you decide.
 
-You can add a reason, which the agent that reported it reads. **Undo** takes an answer back, and later the button in the issue's panel does the same.
+You can add a reason, which the agent that reported it reads. [**Undo**](#undo) takes an answer back. Later you can still use **Put back** in the issue's panel.
 
 **When an agent suggests an answer,** that one comes first and says "Scout suggests this", with the reason above. If you don't want it, choose any of the others, and say why if you like. The agent can see both. The issue's panel has the same answers.
 
@@ -236,9 +245,9 @@ Click an epic to open its page. You see its issues by what they need: what waits
 
 **To add issues,** choose **Add an issue**, type a title and press Enter. The line stays open for the next one. If the issue is there already, type its number instead, such as SY-30, to move it here. Words from its title find it too: choose it with the arrow keys.
 
-**To change an issue,** choose its status, its priority or who has it right in the row. **…** has the rest: move it to another epic, take it out of this one, put it on hold, keep it for later, or decide you won't do it. If something isn't possible, the menu says why. You can undo a change in the line at the bottom. Only a plan you've approved is over once its work is done or put away, and Hub says so there.
+**To change an issue,** choose its status, its priority or who has it right in the row. **…** has the rest: move it to another epic, take it out of this one, put it on hold, keep it for later, or decide you won't do it. If something isn't possible, the menu says why. You can undo a change in the line at the bottom.
 
-**To change several at once,** tick them, or press **X** on each. With Shift you take all from the last one to this. The bar at the bottom then changes the status, the priority, who has them or their epic, and **More** has the rest. "Won't do 3 of 4" means that it's possible for three of them. The fourth stays ticked, and Hub says why. One **Undo** takes it all back, apart from such a plan. What waits for your check or your answer you always decide one by one.
+**To change several at once,** tick them, or press **X** on each. With Shift you take all from the last one to this. The bar at the bottom then changes the status, the priority, who has them or their epic, and **More** has the rest. "Won't do 3 of 4" means that it's possible for three of them. The fourth stays ticked, and Hub says why. **Undo** takes it all back, and Hub names what can't go back any more. What waits for your check or your answer you always decide one by one.
 
 **To change what comes next,** drag an issue in **Up next**, or press Alt with the up or down arrow on it. That changes the order of the backlog too.
 

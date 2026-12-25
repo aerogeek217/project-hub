@@ -146,6 +146,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | 28 | Who checks finished work: `whoChecks` in the replies, `groom` sets the `reviewer`, and `standard` takes `topic: "coordinating"` (ADR 0068). An epic under Later: nobody is offered its issues or may start on them, and `later` in `next`, `queue`, `list` and `inspect` says so. `next` goes by priority, and only an epic has a `lane` (ADR 0077). `rules` gives the owner's rules and documents, `suggest` suggests a change to them, and a reply has `rules` when there is something new to read there (ADR 0080) |
 | 29 | Talk about an issue is on the issue (ADR 0079): `item` in a start, `move`, `on` in rows, `talk` in `inspect`, `said` in the replies to `claim`, `progress` and `review`, and `openQuestions` when you finish or close it. An older connector gets all of these in its replies, but can't start on an issue or move a topic |
 | 30 | The alert `stopped`, which an older connector gets too and can acknowledge, and `unmerged` in `list` (ADR 0081) |
+| 31 | The owner can take an answer back (ADR 0082): `takenBack` in any reply, the event `undo`, and `undoneBy` and `undid` in a project's history. An older connector gets all of these too |
 
 ## Tools
 
@@ -188,7 +189,7 @@ Some hosts stop an agent from writing outside the project. Allow only `_hub`, th
 | Tool | Arguments | Result |
 |---|---|---|
 | `projects` | offset | Up to 50 summaries and the next offset |
-| `project` | projectId, since | The project, linked locations, notes and history. With `since`, a revision, only what came after: one line for each change with time, author, `session`, type, key and note, 50 at a time with `next` |
+| `project` | projectId, since | The project, linked locations, notes and history. With `since`, a revision, only what came after: one line for each change with time, author, `session`, type, key and note, 50 at a time with `next`. One the owner took back has `undoneBy`, the revision that did it, and that one has `undid` and `says` |
 | `schema` | method | The JSON schema of the method's input, or null for none |
 | `desktop` | method, input, jpeg for `save` | The result of a desktop command. One that changed a project gives only its ID, title, key and revision, and a `work` result the item as well |
 
@@ -587,6 +588,8 @@ The owner sees each change with its reason in the project's backlog, under Issue
 | `stopped` | You coordinate an epic that was begun, some of it is open, and nobody has worked on it for 30 minutes. `open` counts its issues, `waits` groups them by what they wait for, and `says` is the rest. For issues picked for the work session `id` is the session, and `key` and `title` are `null` | `stopped@` and the revision with which work last went on |
 
 Each has `id`, `key`, `title`, `at` and `to`, all but `stopped` have `stage`, and the first two `last`, the last report. The name stays the same at every read, so announce it once. New time, a new report, a new blocker or work that goes on and stops again makes a new alert. Work that was ready when it was filed gives none, nor does a yes to its own plan, which is in the events. What waits for an epic under Later gives none either, nor does work in a project that agents leave alone, unless the owner gave it to an agent by name.
+
+**An answer the owner took back** (ADR 0082). The owner can undo what they answered or decided, for as long as nobody has built on it. Then it counts as never given everywhere: the status, the request, the plan and what the answer had made are as before. If you could have read it, the reply to what you ask or write next has `takenBack` once, a few sentences such as "The owner took back that they approved MP-4, so it waits for their check again." The feed has an event of type `undo` for it, with the event it took back as `undid` and the same sentence as `says`. Wait for the next answer if you need one. An agent can't take back an answer of the owner. What it has begun because of one stays.
 
 **Discussions** come with every reply too, up to 25 with `moreDiscussions` (see Discussions).
 

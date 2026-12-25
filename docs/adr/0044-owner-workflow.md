@@ -79,7 +79,7 @@ Typed requests. The owner decided on 21 December 2026:
 1. **A failed check files a bug** under the work, for the agent that did it. The agent closes it with `review`, since the owner's next check lists what was fixed.
 2. **An agent may close the owner's work on its own judgment, and the owner can override that.** The owner files small bugs that need no approval of theirs, and large features that do. The first plan allowed every such close and flagged it. Now Hub refuses it when the owner marked the work, when the agent did or filed it, when a concern was reported or when a Review is open. The mark is the owner's own guarantee, since concerns are the agent's word. The rule is one function, `agentMayClose`. The guide tells agents to close small, low-risk fixes and to send features, visible changes and anything touching security or the owner's data to the owner.
 3. **A question doesn't block by default.** The agent has to ask for that and hold the work.
-4. **Undo is a delayed send,** for questions and checks only. Nothing is written for five seconds. Older kinds of review act at once.
+4. **An answer is written after five seconds,** for questions and checks only. Undo before that leaves no trace. Since B166 Undo works after that too, for every decision ([ADR 0082](0082-undo-after-every-decision.md)).
 5. **No question back.** The owner dismisses a question with a note instead.
 6. **No questions about a whole project.** Each is about an item, and one from an agent's step lands on the owner's work above it.
 7. **No system notifications** for requests.

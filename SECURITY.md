@@ -298,10 +298,20 @@ Hub records it as closed by that agent and not checked by the owner, and ends an
 - Before B65 an agent could make a project of an idea. The work in it is recorded as the owner's, so Hub can't tell who filed it.
 - Moving a step under other open work takes its concern along, to whoever checks that.
 
-**After the owner answers,** the window waits five seconds, so they can undo.
+**For five seconds after the owner answers** a question, a check or a plan nothing is written.
 
 - The answer is only in that window's memory until then, and never stored, logged or shown to an agent. One that Hub refused stays there until the owner sends it again, answers anew or closes the line. It can't be sent again once they have changed it.
 - Closing or reloading the window sends it at once. Main learns only that something waits and holds the window until it is saved. A crash, a forced quit or a second close of a window that doesn't respond loses it, and the request stays open.
+
+**Taking an answer back** (B166, [ADR 0082](docs/adr/0082-undo-after-every-decision.md)) loosens what the answer had settled, so only the owner can.
+
+- **Only from Hub's window.** No tool or method has it, and the store refuses `undo` and `part` from every agent, also with full access.
+- **The store decides,** on the newest revision and in the write itself, whether an agent or the owner has gone on from the answer. The window only shows what the store would say. When an agent was a moment faster, nothing changes.
+- **It goes back whole or not at all,** and gives no agent a right it didn't have before the answer. What an agent did because of the answer is never undone. It ends the Undo.
+- **What the answer let agents do ends with it.** An approved plan waits again, so nobody starts by it. No claim is left standing on it, since a claim ends the Undo.
+- **Agents hear only of what they can read.** The sentence under `takenBack` names the work by its key, with none of the owner's text or another agent's, and only for projects that the grant covers.
+- **An answer to a rule an agent suggested** goes back in the journal of the rules. The old text then counts again, so Hub refuses it while that text isn't confirmed on this computer.
+- **What can still go wrong.** An agent that has read the answer and began without telling Hub isn't stopped. It hears of the Undo with its next call, and what it did outside Hub stays.
 
 **What never happens**
 
@@ -659,7 +669,7 @@ The first two last as long as the entry waits, and count again when it comes bac
 - **One entry:** the text they had open, with what was merged into it. **Do that** goes for the advice as well. When that has changed, nothing is saved, and the new text shows only when they ask for it.
 - **Several at once:** each entry's text and advice as they were when it was ticked. What has changed is no longer ticked. The list shows only a first line, so an agent could otherwise add words nobody read.
 - **A requirement made from an entry** is saved only if the entry is as it was when the form opened, or when the owner went on after seeing the new text.
-- **Undo and Put back** name the answer they take back. A newer one stays.
+- **Undo and Put back** name the answer they take back. A newer one stays. What Undo needs is in [Requests](#requests).
 - **A second Enter answers nothing.**
 - **Their own bug isn't put away unseen.** Where an entry can be parked or dropped, Hub says what of the owner's was merged into it.
 - **A title stands in quotation marks** in Hub's own sentences, so "Loose knob, which you reported and Hub has tested" can't pass for Hub's word.
