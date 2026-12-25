@@ -27,7 +27,7 @@ import { facts, isTop } from "./rollup";
 import type { Write } from "./sends";
 import { perProject, takenIn } from "./tiers";
 import { awayWords } from "./triagePage";
-import { putAway } from "./undo";
+import { awayWhy, putAway } from "./undo";
 import { workspace } from "./work";
 
 /**
@@ -385,6 +385,7 @@ export function checkWords(
   const named = (ids: string[]) => listed(ids.map((id) => keys.get(id) ?? "work"));
   const { check } = standing(p, view);
   const { record, checked, failed, reopened } = view;
+  if (putAway(p).has(record.id)) return [awayWhy];
   if (record.state === "proposed" || record.state === "dropped") return [];
   const left = view.work.filter((id) => items.get(id)?.stage !== "Done");
   const done = finished(p, view);

@@ -42,7 +42,7 @@ import {
   triageWords,
   type WaitsFor,
 } from "./triage";
-import { eventOf, plannedWords } from "./undo";
+import { awayWhy, eventOf, plannedWords, putAway } from "./undo";
 import { asBefore, type HowMany } from "./undoNews";
 import { workspace } from "./work";
 
@@ -1074,6 +1074,7 @@ export function decidedWords(p: Project, id: string): DecidedWords | undefined {
   const { answer, from } = trailOf(p, id) ?? {};
   if (!answer) return undefined;
   const { outcome, into, under, note, at, doneBy } = answer;
+  if (putAway(p).has(id)) return { words: awayWhy, at, outcome };
   const turned = from?.kind !== "Epic" && items.get(id)?.kind === "Epic" ? " as an epic" : "";
   if (hubKept(answer)) return { words: `${triageWords.sorted}.`, at, outcome };
   const by = byAgent(answer.by) ? agentName(answer.by.agent ?? "An agent") : undefined;

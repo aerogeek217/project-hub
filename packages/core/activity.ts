@@ -8,7 +8,7 @@ import { dayOf, moment, zoneOf } from "./dates";
 import { quoted, whoDid } from "./requests";
 import { requirements } from "./requirements";
 import { sortedByHub } from "./tiers";
-import { tookBack } from "./undo";
+import { putAwayBy, putsAway, tookBack } from "./undo";
 
 /**
  * What the owner reads of the history of some work or of a project: a sentence for each entry that
@@ -24,13 +24,14 @@ export const asWritten = (entry: Entry): Entry =>
   entry.undone ? { ...entry, work: entry.undone.work } : entry;
 /**
  * What was done on some work, oldest first, also what the owner took back since, and that they did.
- * `back` is an entry that says that.
+ * `back` is an entry that says that, also of the answer that the work came from.
  */
 export const entriesOn = (p: Project, id: string): (ItemEntry | { back: Entry })[] =>
   p.history.flatMap((one): (ItemEntry | { back: Entry })[] => {
     const entry = asWritten(one);
-    if (ofItem(entry)) return entry.work.item.id === id ? [entry] : [];
-    return tookBack(p, entry)?.ids.includes(id) ? [{ back: entry }] : [];
+    if (ofItem(entry)) return entry.work.item.id === id && !putsAway(p, one) ? [entry] : [];
+    const back = tookBack(p, entry);
+    return back && (back.ids.includes(id) || putAwayBy(p, entry, id)) ? [{ back: entry }] : [];
   });
 
 /** What became of a report or an idea, or what an agent suggests for it (B64). */
@@ -232,6 +233,10 @@ export function workSaid(one: Entry, items: ReadonlyMap<string, Item>, p?: Proje
     const one = items.get(id);
     return one ? quoted(one.title) : none;
   };
+  if (p && putsAway(p, one)) {
+    const named = ofItem(entry) ? entry.work.item : work.type === "requirement" && work.requirement;
+    return `${who} put ${named ? quoted(named.title) : "something"} away with the answer it came from`;
+  }
   if (ofItem(entry)) {
     const { item, type } = entry.work;
     const { text } = entrySaid(entry, title, quoted(item.title));

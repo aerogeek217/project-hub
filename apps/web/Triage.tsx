@@ -49,7 +49,7 @@ import {
   waitsForWords,
   waitsWords,
 } from "../../packages/core/triagePage";
-import { putAway } from "../../packages/core/undo";
+import { awayWhy, putAway } from "../../packages/core/undo";
 import { givenBy } from "../../packages/core/undoDesk";
 import { workspace } from "../../packages/core/work";
 import { InBar, More } from "./AnswerForm";
@@ -722,10 +722,10 @@ export function EntryStanding({
       <div className="suggestion-row">
         <p>
           {!undoes &&
-            (ownersAway(project, item.id)
-              ? "You decided not to do this."
-              : putAway(project).has(item.id)
-                ? "This came from an answer that you took back."
+            (putAway(project).has(item.id)
+              ? awayWhy
+              : ownersAway(project, item.id)
+                ? "You decided not to do this."
                 : "This won't be done.")}{" "}
           No agent works on it any more.
         </p>

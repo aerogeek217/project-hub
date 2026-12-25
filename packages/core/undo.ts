@@ -136,20 +136,36 @@ const trails = perProject((p) => {
     const settled = new Set(work.resolve?.map(({ id }) => raised.get(id)));
     for (const id of settled) if (id !== undefined && id !== thing.id) add(on, id, e);
   }
-  /** What an answer that was taken back had made, and the entries that made it and put it away. */
+  /** What an answer that was taken back had made, by the entry that put it away, and all those entries. */
   const gone = new Set<number>();
-  const away = new Set<string>();
+  const put = new Map<string, Entry>();
   for (const { work, part } of undos) {
     if (work?.type !== "undo") continue;
     for (const e of [...together(p, parts, work.answer), ...(parts.get(part ?? "") ?? [])])
       gone.add(e.revision);
     for (const e of parts.get(part ?? "") ?? []) {
       const thing = e.work && thingOf(e.work);
-      if (thing && on.get(thing.id)?.at(-1) === e) away.add(thing.id);
+      if (thing) put.set(thing.id, e);
     }
   }
-  return { on, parts, taken, serves, gone, away };
+  const away = new Set([...put].flatMap(([id, by]) => (stays(on.get(id), id, by) ? [id] : [])));
+  return { on, parts, taken, serves, gone, put, away };
 });
+/** Whether nothing that stood at that time had brought a thing back since `by` put it away. */
+const stays = (
+  all: readonly Entry[] = [],
+  id: string,
+  { revision: from }: Entry,
+  until = Number.POSITIVE_INFINITY,
+) =>
+  !all.some(({ revision, work, undone }) => {
+    if (revision <= from || revision > until) return false;
+    const stood = undone && undone.by > until ? undone.work : work;
+    if (!stood || thingOf(stood)?.id !== id) return false;
+    return stood.type === "requirement"
+      ? stood.requirement.state !== "dropped"
+      : onItem(stood) && stood.item.suggestion !== "dismissed";
+  });
 const entryAt = (p: Project, revision: number) => {
   const e = p.history[revision - 1];
   return e?.revision === revision ? e : p.history.find((one) => one.revision === revision);
@@ -167,10 +183,25 @@ function together(p: Project, parts: ReadonlyMap<string, Entry[]>, event: number
   return p.history.slice(from, to + 1);
 }
 /**
- * What answers that were taken back had made, for as long as it's put away. It keeps its number and
+ * What answers that were taken back had made, until somebody brings it back. It keeps its number and
  * its page, but nobody decided against it, so no list and no count has it among what won't be done.
+ * A comment on it, or a hold, doesn't change that, and nor does bringing it back when that was
+ * taken back too.
  */
 export const putAway = (p: Project): ReadonlySet<string> => trails(p).away;
+/** Whether something was put away like that when the log had come to this revision. */
+export function awayAt(p: Project, id: string, revision: number) {
+  const { put, on } = trails(p);
+  const by = put.get(id);
+  return !!by && by.revision <= revision && stays(on.get(id), id, by, revision);
+}
+/** Whether an entry did that: it put something away since the answer that had made it was taken back. */
+export function putsAway(p: Project, { work, revision }: Entry) {
+  const thing = work && thingOf(work);
+  return !!thing && trails(p).put.get(thing.id)?.revision === revision;
+}
+/** What the page of such a thing says of itself. */
+export const awayWhy = "This came from an answer that you took back.";
 
 /** What ends the time in which an answer can be taken back: the entry, and what it says. */
 export type Ended = {
@@ -660,7 +691,8 @@ export function tookBack(p: Project, { work: by, revision: at }: Entry): TookBac
   }
   return {
     ids: [...new Set([main.id, ...things.map(({ id }) => id)])],
-    words: (it) => answered(p, main.work, main.had, it, true) ?? `changed ${it}`,
+    words: (it) =>
+      answered(p, main.work, main.had, it, true) ?? `${main.had ? "changed" : "added"} ${it}`,
     ...(main.work.type === "comment" ? { wrote: true } : {}),
   };
 }

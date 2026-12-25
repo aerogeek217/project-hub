@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { rememberedApps } from "../apps/desktop/remembered";
 import { workflowStore } from "../apps/desktop/workflow";
+import { entriesOn, entrySaid, workSaid } from "../packages/core/activity";
 import { failAction } from "../packages/core/answers";
 import { foundBugs } from "../packages/core/checks";
 import { finishedIssues, namedCommits } from "../packages/core/commitNames";
@@ -13,10 +14,13 @@ import { agentsWrote } from "../packages/core/issueTalk";
 import { narrowed } from "../packages/core/listing";
 import { unmerged } from "../packages/core/merged";
 import { openOn, type Request } from "../packages/core/requests";
-import { requirementRows } from "../packages/core/requirementPage";
+import { checkWords, requirementRows } from "../packages/core/requirementPage";
+import { requirements } from "../packages/core/requirements";
 import { requirementList } from "../packages/core/requirementTools";
+import { decidedWords } from "../packages/core/triagePage";
 import { undoWords } from "../packages/core/undo";
 import { wayBack } from "../packages/core/undoDesk";
+import { workspace } from "../packages/core/work";
 import { bench as needs } from "./fixtures/requirements";
 import { at, bench, iso, type Reply, refusal, setClock, uuid } from "./timed";
 
@@ -178,6 +182,82 @@ test.each(["close", "return"] as const)(
     expect(said()).toEqual(before);
   },
 );
+
+test.each([
+  ["Bring back that is taken back too", { type: "accept" }, true],
+  ["a comment", { type: "comment", note: "Hm" }, false],
+  ["a hold", { type: "hold", reason: "Not now" }, false],
+  ["the owner's own check", { type: "ownerCheck", on: true }, false],
+])("%s makes nothing decided of what an undone answer had made", async (_name, action, undone) => {
+  const b = await finished();
+  const [check] = openOn(b.get(b.p), b.id) as [Request];
+  const bug = uuid();
+  const text = "It gurgles at night";
+  const event = () => b.get(b.p).revision;
+  b.write(b.p, failAction(check, text, { id: bug, title: "Pump burps" }));
+  b.write(b.p, { type: "undo", event: event() });
+  const find = () => b.ask(b.p, "Lead/one", "search", { words: "burps" }).count;
+  const seen = () => {
+    const p = b.get(b.p);
+    const keys = b.ask(b.p, "Lead/one", "list").items.map(({ key }: Reply) => key);
+    const { open, stays } = foundBugs(p, openOn(p, b.id)[0] as Request);
+    return { found: find(), keys, bugs: [open.length, stays.length] };
+  };
+  const before = seen();
+  expect(before).toMatchObject({ found: 0, bugs: [0, 0] });
+  b.write(b.p, { ...action, id: bug });
+  if (undone) {
+    // While it is back, it is there like anything else.
+    expect(seen()).toMatchObject({ found: 1, bugs: [1, 0] });
+    b.write(b.p, { type: "undo", event: event() });
+    expect(b.ask(b.p, "Lead/one", "feed", { after: event() - 1 }).events).toMatchObject([
+      { says: expect.stringMatching(/so it's put away again\.$/) },
+    ]);
+  }
+  expect(seen()).toEqual(before);
+});
+
+test("a requirement that was brought back stays put away when that is taken back", () => {
+  const b = needs();
+  const need = b.act({ type: "requirement", fields: { title: "It shimmers" } } as never);
+  const count = () => requirementList(b.state.p, 0).total;
+  const undoLast = () => b.act({ type: "undo", event: b.state.p.revision } as never);
+  undoLast();
+  b.act({ type: "requirement", id: need, state: "accepted" } as never);
+  expect(count()).toBe(1);
+  undoLast();
+  expect(count()).toBe(0);
+  expect(noneWanted(b.state.p)).toBe("none yet");
+});
+
+test("what went with its answer says so, and not that the owner decided against it", async () => {
+  const b = await bench();
+  const undoLast = () => b.write(b.p, { type: "undo", event: b.get(b.p).revision });
+  const make = (title: string, more: object = {}) => {
+    const id = b.write(b.p, { type: "create", fields: { kind: "Issue", title }, ...more });
+    undoLast();
+    return id;
+  };
+  const [idea, issue] = [make("Glow", { suggest: "park", origin: "idea" }), make("Paint it")];
+  const need = b.write(b.p, { type: "requirement", fields: { title: "It shimmers" } });
+  undoLast();
+  const p = b.get(b.p);
+  const why = "This came from an answer that you took back.";
+  expect(decidedWords(p, idea)?.words).toBe(why);
+  const view = requirements(p).get(need);
+  expect(view && checkWords(p, view, () => "")).toEqual([why]);
+  // Activity says what happened, and once.
+  const said = (id: string) =>
+    entriesOn(p, id).map((one) => ("back" in one ? "back" : entrySaid(one, () => "").text));
+  expect(said(idea)).toEqual(["You suggested this", "back"]);
+  expect(said(issue)).toEqual(["You added this", "back"]);
+  const { items } = workspace(p);
+  expect(p.history.slice(-3).map((one) => workSaid(one, items, p))).toEqual([
+    "You wrote the requirement “It shimmers”",
+    "You put “It shimmers” away with the answer it came from",
+    "You took back that you added “It shimmers”",
+  ]);
+});
 
 test("a requirement that went with its answer is in no list and no count", () => {
   const b = needs();

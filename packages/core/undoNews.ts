@@ -11,8 +11,10 @@ import {
   answerWords,
   askedWords,
   asOf,
+  awayAt,
   entriesSince,
   lastAnswerOn,
+  putAway,
   putAwayBy,
   tookBack,
 } from "./undo";
@@ -72,6 +74,7 @@ function standsNow(p: Project, id: string, { whose, status, sorts }: Reader): St
     const { pending, state } = need.record;
     if (pending) return { ...answer, the: "the change to" };
     if (state === "proposed") return answer;
+    if (putAway(p).has(id)) return both("is put away again", "are put away again");
     if (state === "dropped") return both("is dropped again");
     if (state === "deferred") return both("is kept for later again");
     const [check] = need.work.flatMap((on) => checks(on) ?? []);
@@ -99,6 +102,7 @@ function standsNow(p: Project, id: string, { whose, status, sorts }: Reader): St
   }
   if (item.suggestion === "parked")
     return owner ? both("is an idea again", "are ideas again") : both("is kept for later again");
+  if (putAway(p).has(id)) return both("is put away again", "are put away again");
   if (item.suggestion === "dismissed") return both("is marked as won't do again");
   if (item.hold) return both("is on hold again");
   if (item.kind === "Epic" && item.stage !== "Done") return both("is open again");
@@ -141,7 +145,9 @@ export function undoSays(p: Project, entry: Entry) {
   if (id === undefined) return `${start}, so it's ${offUntil(entry.after)} again.`;
   const left = putAwayBy(p, entry, id)
     ? "it's put away"
-    : holds(asOf(p, entry.revision, id), id, "it", agents);
+    : awayAt(p, id, entry.revision)
+      ? "it's put away again"
+      : holds(asOf(p, entry.revision, id), id, "it", agents);
   return `${start}, so ${left}.${end}`;
 }
 /** How something is now, for whoever reads of an answer that isn't the last thing that happened to it. */
@@ -151,7 +157,8 @@ function isNow(p: Project, id: string) {
   const { suggestion, hold, stage } = item;
   if (suggestion === "open") return "It has changed since, and is in triage now.";
   if (suggestion === "parked") return "It has changed since, and is kept for later now.";
-  if (suggestion === "dismissed") return "It has changed since, and is marked as won't do now.";
+  if (suggestion === "dismissed")
+    return `It has changed since, and is ${putAway(p).has(id) ? "put away" : "marked as won't do"} now.`;
   return `It has changed since, and is ${hold ? "on hold" : `in ${stage}`} now.`;
 }
 /**

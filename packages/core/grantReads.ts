@@ -168,8 +168,8 @@ function requirement(
 /**
  * Everything in a project that a grant may read, each thing with its texts, as a search looks
  * through them. What was written on an issue is with the issue it shows on now, as in `inspect`.
- * An answer that the owner took back isn't here, and nor is what it had made, until somebody goes on
- * with that (B166). `talkFailed` says that Hub couldn't read some of the discussions, so none of
+ * An answer that the owner took back isn't here, and nor is what it had made, until somebody brings
+ * that back (B166). `talkFailed` says that Hub couldn't read some of the discussions, so none of
  * those is here.
  */
 export function findable(

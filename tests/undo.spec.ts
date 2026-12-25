@@ -391,6 +391,41 @@ test("only the last answer is in the bar, and the one before is saved at once (B
   await expect.poll(() => types(hub.synth), { timeout: 2000 }).toEqual(["answer"]);
 });
 
+test("the page of what went with its answer says so (B166)", async ({ page }) => {
+  const hub = await openInbox(page, {
+    before: ({ orbit }) => {
+      const fields = { kind: "Issue", title: "Glow in the dark" };
+      orbit.act({ type: "create", fields, suggest: "park", origin: "idea" } as never, 0);
+      orbit.act({ type: "undo", event: orbit.p.revision }, 0);
+    },
+  });
+  await openRow(page, "Speed control");
+  await press(page, "Approve, close and add follow-ups…");
+  await pane(page).getByLabel("Follow-ups, one per line").fill("Slow it down more");
+  await press(page, "Approve, close and add follow-up");
+  await expect.poll(() => types(hub.orbit), soon).toEqual(["close"]);
+  await undo(page).click();
+  await expect(answers(page)).toContainText("Undone. OS-5 waits for your check again.");
+  const why = "This came from an answer that you took back.";
+  await openIssue(page, "OS-7");
+  await expect(issue(page)).toContainText("Slow it down more");
+  await expect(issue(page)).toContainText(`${why} No agent works on it any more.`);
+  await expect(issue(page)).not.toContainText("You decided not to do this.");
+  await fold(page, "Activity");
+  await expect(issue(page)).toContainText("You took that back");
+  await expect(issue(page)).not.toContainText("won't do");
+  // It stays like that when it was brought back and that is undone.
+  await issue(page).getByRole("button", { name: "Bring back" }).click();
+  await expect(issue(page)).not.toContainText(why);
+  await last(page).getByRole("button", { name: "Undo" }).click();
+  await expect(last(page)).toContainText("Undone. OS-7 is put away again.");
+  await expect(issue(page)).toContainText(why);
+  await openIssue(page, "OS-6");
+  await expect(issue(page)).toContainText("Glow in the dark");
+  await expect(issue(page)).toContainText(why);
+  await expect(issue(page)).not.toContainText("You decided not to do this.");
+});
+
 test("on another page the bar goes by the buttons of that one (B166)", async ({ page }) => {
   await openInbox(page, { size: { width: 390, height: 844 } });
   await openRow(page, "Speed control");

@@ -568,6 +568,19 @@ test("notes dropped in handoffs folders wait in the inbox until accepted or dism
       "left",
     );
     expect(existsSync(join(box, "PS-1 sweep done.md"))).toBe(false);
+    // Another note with its name lies there by the time the answer is taken back.
+    const title = "PS-1 sweep done.md";
+    writeFileSync(join(box, title), "PS-1: one more sweep");
+    await folder.scan();
+    state = folder.state();
+    const taken = await folder.request({ type: "accept", id: id(title) });
+    writeFileSync(join(box, title), "PS-1: it failed");
+    await folder.scan();
+    act(get(synth.id), { type: "undo", event: taken.event });
+    expect(await folder.undone(synth.id, taken.event ?? 0)).toBe("left");
+    expect(readFileSync(join(box, title), "utf8")).toBe("PS-1: it failed");
+    rmSync(join(box, title));
+    await folder.scan();
     // Never over another file.
     await folder.request({ type: "dismiss", id: dismissed });
     writeFileSync(join(box, "dismiss-me.md"), "A newer one");
@@ -592,7 +605,7 @@ test("notes dropped in handoffs folders wait in the inbox until accepted or dism
     expect(folder.state().drops.map((d) => d.file)).not.toContain("lamp.md");
     await folder.request({ type: "configure", enabled: false, folder: target });
     expect(folder.state().drops).toEqual([]);
-    expect(recorded).toHaveLength(4);
+    expect(recorded).toHaveLength(5);
     folder.stop();
   } finally {
     db.close();

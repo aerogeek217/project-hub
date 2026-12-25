@@ -315,13 +315,15 @@ export function contextFolder(o: ContextOptions) {
     async undone(projectId: string, event: number): Promise<"back" | "left" | undefined> {
       const p = o.projects().find((one) => one.id === projectId);
       const entry = p?.history.find(({ revision }) => revision === event);
-      const file = entry && noteIn(entry);
-      if (!file) return undefined;
+      const isIt = entry && noteIn(entry);
+      if (!isIt) return undefined;
       for (const [id, one] of answered)
         if (one.projectId === projectId && one.event === event && one.at === entry.at)
           await back(id);
-      const waits = [...drops.values()].some((d) => d.projectId === projectId && d.file === file);
-      return waits ? "back" : "left";
+      // Another note can have its name by now, and then the file stays in done/.
+      return [...drops.values()].some((d) => d.projectId === projectId && isIt(d))
+        ? "back"
+        : "left";
     },
     async request(input: unknown): Promise<ContextResult> {
       const parsed = contextRequest.safeParse(input);
