@@ -764,29 +764,34 @@ const openLine = (p: Project, t: Thread, reader: Reader, place: Place, max: numb
 };
 /**
  * What `inspect` says of the talk on an issue: the open questions, and the last that was written,
- * also how a topic ended. `shown` is what it gave whole.
+ * also how a topic ended. `shown` is what it gave whole. `stored` puts entries in the order in which
+ * Hub stored them, since a clock can be set.
  */
-export function talkOn(p: Project, threads: readonly Thread[], reader: Reader, place: Place) {
+export function talkOn(
+  p: Project,
+  threads: readonly Thread[],
+  reader: Reader,
+  place: Place,
+  stored?: (entries: string[]) => string[],
+) {
   const open = openIn(p, threads);
   const first = open.slice(0, talkOpen);
   const asked = new Set(first.map(({ d }) => d.id));
   type Line = Written & { revision: number; answer?: boolean; outcome?: true };
-  const latest = threads
+  const lasts = threads
     .flatMap((t) => {
       const r = t.d.resolution;
       const ended = r ? [{ ...r, body: r.text, answer: false, outcome: true as const }] : [];
-      // In one topic a later message is never the older one, also when the clock was set back.
-      let at = "";
       return [...t.d.messages, ...ended]
+        .filter((m) => !asked.has(m.id))
         .sort((a: Line, b: Line) => a.revision - b.revision)
-        .map((m: Line) => {
-          if (m.at > at) at = m.at;
-          return { t, m, at };
-        });
+        .slice(-talkLatest)
+        .map((m: Line) => ({ t, m }));
     })
-    .filter(({ m }) => !asked.has(m.id))
-    .sort((a, b) => a.at.localeCompare(b.at) || a.m.revision - b.m.revision)
-    .slice(-talkLatest);
+    .sort((a, b) => a.m.at.localeCompare(b.m.at) || a.m.revision - b.m.revision);
+  const order = stored?.(lasts.map(({ m }) => m.id));
+  if (order) lasts.sort((a, b) => order.indexOf(a.m.id) - order.indexOf(b.m.id));
+  const latest = lasts.slice(-talkLatest);
   const shown = [
     ...first.flatMap((t) => t.d.messages.slice(0, 1).map((m: Line) => ({ t, m }))),
     ...latest,

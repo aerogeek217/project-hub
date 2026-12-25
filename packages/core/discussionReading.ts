@@ -66,6 +66,8 @@ export interface DiscussionShelf {
     limit: number,
     only?: string,
   ): { discussion: string; entry: DiscussionEntry }[] | undefined;
+  /** Entries in the order in which Hub stored them, in any project (B171). */
+  stored?(entries: readonly string[]): string[];
   /** What Hub gave out of a project's own, and to whom (PH-15). */
   receipts?(projectId: string, only?: string): Receipt[];
   receive?(projectId: string, reader: string, given: Given[]): void;
@@ -110,6 +112,7 @@ export function readable(
 /** The same without those of other projects, so that nothing wrong with one of them is in the way. */
 export const ownOnly = (db: DiscussionShelf): DiscussionShelf => ({
   discussions: (projectId, only) => db.discussions?.(projectId, only) ?? [],
+  ...(db.stored ? { stored: db.stored } : {}),
 });
 /** What was dealt with in discussions, with the other project of whoever did it there. */
 export function dealtWith(
@@ -590,7 +593,7 @@ export function talk(
     talk(id: string) {
       const here = onIssueOf(p, own, id);
       if (!here.length) return {};
-      const { talk, shown } = talkOn(p, here, reader, place);
+      const { talk, shown } = talkOn(p, here, reader, place, db.stored);
       const given = shown.map(({ t, m }) => ({
         ...{ discussion: t.d.id, entry: m.id, revision: t.d.revision },
         by: m.by,

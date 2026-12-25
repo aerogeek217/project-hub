@@ -1644,7 +1644,11 @@ function answerTo(
       const had = new Map(then?.requests.map((r) => [r.id, stands(r)]));
       const latest = now.requests.slice(-10);
       const asked = asks.filter((r) => latest.includes(r) || (then && had.get(r.id) !== stands(r)));
-      if (asked.length < asks.length && then && !leftOut.includes("requests"))
+      // Those that don't come are known, unless one is gone: then it is the list as a whole reply
+      // has it, and `newIn` left nothing out.
+      const all = new Set(now.requests.map((r) => r.id));
+      const gone = [...had.keys()].some((known) => !all.has(known));
+      if (then && !gone && asked.length < asks.length && !leftOut.includes("requests"))
         leftOut.push("requests");
       // Its notes, four at a time, newest last (B51). Only the newest is there at length.
       // Who pages back hasn't read those, whatever else it knows. And once the owner took one back

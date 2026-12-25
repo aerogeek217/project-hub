@@ -1044,6 +1044,14 @@ export async function openCatalog(
           .get(entry);
         return row ? String(row.discussionId) : null;
       },
+      /** These entries in the order in which they were stored, whatever their time (B171). */
+      stored: (entries: readonly string[]) =>
+        db
+          .prepare(
+            "SELECT requestId FROM discussion WHERE requestId IN (SELECT value FROM json_each(?)) ORDER BY place",
+          )
+          .all(JSON.stringify(entries))
+          .map((row) => String(row.requestId)),
       /**
        * The first `limit` entries stored after one of them, or from the start for
        * null, in that order: of a project's discussions, and of others' that were ever

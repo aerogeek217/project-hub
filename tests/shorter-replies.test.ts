@@ -481,13 +481,17 @@ test("an answer in the messages is never taken for known, whatever the clock say
     const told = await h.ask("inspect", { id, since: first.revision });
     expect(told.leftOut).not.toContain("talk");
     expect(JSON.stringify(told.talk)).toContain("Stop the pump first.");
-    // What comes later in a topic stays the last, whatever its time.
-    vi.setSystemTime(Date.now() + 7_200_000);
-    for (let n = 0; n < 3; n++) wrote({ type: "reply", to: null, body: `Thought ${n}` }, topic);
-    vi.setSystemTime(Date.now() - 7_200_000);
-    wrote({ type: "reply", to: null, body: "Stop the pump first, I said." }, topic);
-    const { talk } = await h.ask("inspect", { id });
-    expect(talk.latest.at(-1).body).toBe("Stop the pump first, I said.");
+    // What was written last is the last, in one topic or two, however the clock was set.
+    const other = wrote(asking(id, "Which valve?"));
+    const say = async (body: string, topic: string) => {
+      wrote({ type: "reply", to: null, body }, topic);
+      return (await h.ask("inspect", { id })).talk.latest.at(-1).body;
+    };
+    for (const hours of [2, -2, -3, 5, -1]) {
+      vi.setSystemTime(Date.now() + hours * 3_600_000);
+      for (const [n, at] of [topic, topic, other, topic, topic, other].entries())
+        expect(await say(`Thought ${hours} ${n}`, at)).toBe(`Thought ${hours} ${n}`);
+    }
     // A helper in the same session has read the answer. Its main agent, which has not, says so.
     h.owner({ type: "comment", id, note: "Later still" });
     await h.ask("inspect", { id });
@@ -557,6 +561,26 @@ test("a new key, a question among many, and a note taken back all come again (B1
     expect(retitled.requests).toHaveLength(10);
     expect(retitled.requests.at(-1)).toMatchObject({ title: "Another title" });
     expect(retitled.leftOut).toContain("requests");
+
+    // One is gone once the owner takes back the approval that opened it.
+    const { title } = retitled;
+    const reviewer = { kind: "Agent", name: "Tester" };
+    h.owner({ type: "edit", id, fields: { kind, title, description, stage, reviewer } });
+    h.agent("Builder", "claim", { id });
+    const hand = { evidence: "Log", verification: "Ran it", remaining: "Nothing", release: true };
+    h.agent("Builder", "review", { id, note: "Finished", ...hand });
+    const waits = await h.ask("inspect", { id });
+    const opened = (r: Reply) => r.status === "open";
+    const review = waits.requests.find(opened);
+    h.owner({ type: "answer", id, request: review.id, outcome: "approved" });
+    const approved = h.get().revision;
+    const check = await h.ask("inspect", { id });
+    const ids = (r: Reply) => r.requests.map(({ id }: Reply) => id);
+    h.owner({ type: "undo", event: approved });
+    const without = await h.ask("inspect", { id, since: check.revision });
+    expect(ids(check).filter((r: string) => !ids(without).includes(r))).toHaveLength(1);
+    expect(without.requests).toHaveLength(10);
+    expect(without.leftOut).not.toContain("requests");
 
     // The owner takes back a note that the agent has read.
     h.owner({ type: "comment", id, note: "Delete the old one as well" });
