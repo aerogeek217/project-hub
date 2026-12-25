@@ -22,6 +22,7 @@ import {
   toFit,
   toldWith,
   tooLong,
+  typedText,
   undoReport,
   within,
 } from "../packages/core/report";
@@ -100,6 +101,26 @@ function page(kind: "bug" | "idea" = "bug", d = new FormDesk(at)) {
   }
   return { d, form, add, read, sends, stored, sent, replies, save, filled };
 }
+
+test("under a title of its own all the owner typed is in the description (B146)", () => {
+  const what = "It hums.\nOnly at night.";
+  expect(reported("bug", text({ what, title: " The lamp hums at night " }))).toEqual({
+    title: "The lamp hums at night",
+    description: `What goes wrong\n${what}`,
+  });
+  expect(reported("idea", text({ what, more: "Soon.", title: "Quiet lamp" }))).toEqual({
+    title: "Quiet lamp",
+    description: `${what}\n\nSoon.`,
+  });
+  // An empty one leaves it to the first line again.
+  expect(reported("idea", text({ what, title: " " }))).toEqual({
+    title: "It hums.",
+    description: "Only at night.",
+  });
+  expect(typedText("bug", text({ what, steps: " Wait. ", more: "Not in a bug" }))).toBe(
+    `${what}\n\nWait.`,
+  );
+});
 
 test("the first line is the title, and nothing the owner typed is lost (B64)", () => {
   expect(titleOf("\n\n  The app closes  \nIt was open for an hour.")).toEqual({
@@ -289,7 +310,9 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
     [urgent, "SY-2"],
     [idea, "SY-3"],
   ] as const) {
-    const dropped = { text: `Dropped ${name}. You can still find it in Issues by its number.` };
+    const dropped = {
+      text: `You took back ${name}. You can still find it in Issues by its number.`,
+    };
     expect(await undo(id)).toEqual(dropped);
     expect(d.item(id).suggestion).toBe("dismissed");
     // Dropped already, which is all the owner wanted.
@@ -300,20 +323,20 @@ test("Undo drops what was just saved, and can be pressed again when nobody answe
 
   const quiet = add("Click");
   d.down = 9;
-  const unsure = "Hub couldn't confirm that SY-4 was dropped. Try again.";
+  const unsure = "Hub couldn't confirm that SY-4 was taken back. Try again.";
   expect(await undo(quiet)).toEqual({ text: unsure, again: true });
   d.down = 0;
   // Saved, though nobody says so: what is there now does.
   d.lost = 2;
   expect((await undo(quiet)).text).toBe(
-    "Dropped SY-4. You can still find it in Issues by its number.",
+    "You took back SY-4. You can still find it in Issues by its number.",
   );
   // A refusal that says why is no answer that got lost.
   const other = add("Buzz");
   const { desk } = sends as unknown as { desk: { submit: () => Promise<unknown> } };
   desk.submit = async () => ({ ok: false, reason: "limited", why: "The project is full." });
   expect(await undo(other)).toEqual({
-    text: "SY-5 wasn't dropped. The project is full.",
+    text: "SY-5 wasn't taken back. The project is full.",
     again: true,
   });
 });
@@ -334,8 +357,8 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
     expect(d.p.revision, said).toBe(revision);
   };
   const accept = (d: FormDesk, id: string) => d.decide(id, { outcome: "accept", note: "Real" }, 2);
-  await kept("SY-1 stays, because Coordinator accepted it meanwhile.", accept);
-  await kept("SY-1 stays, because you accepted it meanwhile.", (d, id) => {
+  await kept("SY-1 stays, because Coordinator added it to the plan meanwhile.", accept);
+  await kept("SY-1 stays, because you added it to the plan meanwhile.", (d, id) => {
     d.act({ type: "accept", id }, 2);
   });
   await kept("SY-1 went into SY-2 meanwhile. Open it to undo that.", (d, id) => {
@@ -362,7 +385,7 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
   const id = add("Hum", true);
   const under = d.issue("Swap the coil", { parent: id, kind: "Subtask" });
   d.act({ type: "dismiss", id: under }, 2);
-  expect((await undo(id)).text).toContain("Dropped SY-1.");
+  expect((await undo(id)).text).toContain("You took back SY-1.");
 
   // Somebody is quicker while Undo is on its way: it is asked again of what is there now.
   const late = reporter();
@@ -370,7 +393,7 @@ test("Undo keeps what somebody else has gone on with, and says why (B64)", async
   late.d.delegate(1);
   late.d.connect();
   accept(late.d, last);
-  expect((await undoReport(late.sends, last)).text).toContain("Coordinator accepted it");
+  expect((await undoReport(late.sends, last)).text).toContain("Coordinator added it to the plan");
   expect(late.d.item(last).suggestion).toBe("accepted");
 });
 

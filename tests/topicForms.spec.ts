@@ -49,7 +49,7 @@ test("a topic goes from open to answered to closed, and back (PH-12)", async ({ 
   hub.agent("Flight", "discuss", {
     ...says(id, "<img src=x onerror=alert(1)> At 50 Hz?", { to: message.id }),
   });
-  await expect(said(page, 3)).toContainText("To Systems: “Systems, in knots.”", soon);
+  await expect(said(page, 3)).toContainText("Systems wrote: Systems, in knots.", soon);
   // An agent's text stays text.
   await expect(said(page, 3)).toContainText("<img src=x onerror=alert(1)>");
   await expect(t.locator("img")).toHaveCount(0);
@@ -68,8 +68,8 @@ test("a topic goes from open to answered to closed, and back (PH-12)", async ({ 
   await expect(replyText(page)).toHaveAccessibleName("Your reply to Flight");
   await replyText(page).fill("Yes, 50 Hz.");
   await reply(page).getByLabel("This answers the question").check();
-  await reply(page).getByRole("button", { name: "Reply", exact: true }).click();
-  await expect(said(page, 4)).toContainText("To Flight:");
+  await reply(page).getByRole("button", { name: "Answer", exact: true }).click();
+  await expect(said(page, 4)).toContainText("Flight wrote: ");
   await expect(said(page, 4)).toContainText("Meant as the answer");
   await expect(replyText(page)).toHaveValue("");
   await expect(replyText(page)).toHaveAccessibleName("Your reply");

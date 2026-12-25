@@ -11,25 +11,25 @@ import { listed } from "./requests";
 import { criterionMet } from "./requirementPage";
 import { type RequirementView, requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
-import { perProject, takenIn, waitsInTriage } from "./tiers";
+import { lastTouched, perProject, takenIn, waitsInTriage } from "./tiers";
 import { byAgent, originOf, trailOf } from "./trail";
 import { type EntryRow, type TriageRow, waitsForOwner } from "./triagePage";
 import { workspace } from "./work";
 
 /*
- * The big picture of a project (W21, W23, B132): its epics in Now, Next and Later, its ideas, and
- * the issues that belong to no epic. Pure. What the owner does with them is in becomes.ts.
+ * The epics of a project (W21, W23, B132, B152): in Now, Next, Later and Done, with its ideas and the
+ * issues that belong to no epic. Pure. What the owner does with ideas is in becomes.ts, and how an
+ * epic is closed in epicPage.ts.
  *
  * Requirements and epics. A requirement is drawn as an epic (ADR 0066) and stays a record of its
  * own, so these rules say which card it stands on:
  *
- * 1. Every planned epic is one card, also one that is part of another epic. A card shows until its
- *    epic is Done, nothing in it is open, a part of an issue or another epic included, and every
- *    requirement on it is met.
- * 2. A requirement the owner accepted stands on the card of the epic it belongs to. One is told
- *    with its criteria, as "Requirement, 2 of 4 met". Several share the card, since they share the
- *    epic's lane and move together, and are told as "3 requirements, 1 met". None is ever met
- *    because its issues are done: only the owner's check says that.
+ * 1. Every planned epic is one card, also one that is part of another epic. It stands in the lane
+ *    the owner gave it, or in Done once it was closed, whatever is still open in it. Nothing else
+ *    moves it, and a status of Doing or Review, which it can have in the store, is no column.
+ * 2. A requirement the owner accepted stands on the epic it belongs to, whose page says how far it
+ *    is: "2 of 4 criteria met", or for several "3 requirements, 1 met". None is ever met because its
+ *    issues are done: only the owner's check says that.
  * 3. An issue counts once: in the nearest planned epic above it, or else in the epic of the first
  *    requirement it is linked to. What it is linked to besides changes nothing.
  * 4. An issue that is put in an epic from here is linked to the requirement when the epic has
@@ -44,6 +44,24 @@ export type LaneHere = (typeof lanesHere)[number];
 export const isLaneHere = (lane: string): lane is LaneHere =>
   (lanesHere as readonly string[]).includes(lane);
 
+/**
+ * The column of the epics that are done. The owner names their own lanes, which can be called
+ * "Done" as well, so Hub's column goes by this, which no lane can have as its ID.
+ */
+export const doneHere = ":done";
+/** Where an epic stands, and what the store says of its status only when that is Done. */
+export const whenOf = (item: Item, lanes: readonly Definition[]) =>
+  item.stage === "Done"
+    ? doneHere
+    : isLaneHere(item.lane) || lanes.some(({ id }) => id === item.lane)
+      ? item.lane
+      : "Later";
+/** What that is called: "Now", or "Done" in the owner's word for it. */
+export const whenName = (
+  when: string,
+  { lanes, stages }: { lanes: readonly Definition[]; stages: readonly Definition[] },
+) => (when === doneHere ? display([...stages], "Done") : display([...lanes], when));
+
 /** What an item goes by on the page, since a card can be of any project. */
 export const pictureId = (p: Pick<Project, "id">, id: string) => `${p.id}:${id}`;
 
@@ -52,16 +70,18 @@ type Shape = {
   epics: Item[];
   /** The owner's issues by the epic they count in. */
   issues: ReadonlyMap<string, Item[]>;
+  /** What is in an epic and nobody has planned yet: it isn't sorted, or it is kept for later. */
+  unplanned: ReadonlyMap<string, Item[]>;
   /** Those that are open and count in none. */
   loose: Item[];
   /** Accepted requirements by the epic they stand on. */
   asked: ReadonlyMap<string, RequirementView[]>;
   /** Those that stand on none. */
   without: RequirementView[];
-  /** The epics that something of the owner's is open in, at any depth. */
-  open: ReadonlySet<string>;
   /** The epic something counts in, itself included. */
   epicOf: (id: string) => string | undefined;
+  /** The requirement that puts something in an epic when it is under none, and that epic. */
+  askOf: (id: string) => { epic: string; ask: string } | undefined;
   /** What it is told with where it counts in none: the topmost of those above, and itself. */
   topOf: (id: string) => string;
 };
@@ -86,6 +106,14 @@ const shape = perProject((p): Shape => {
       at.set(view.record.id, epic);
     } else without.push(view);
   }
+  const askedIn = (chain: Iterable<Item>) => {
+    for (const { cites = [] } of chain)
+      for (const ask of cites) {
+        const epic = at.get(ask);
+        if (epic) return { epic, ask };
+      }
+    return undefined;
+  };
   const epicOf = (id: string) => {
     const chain = new Set<Item>();
     for (let one = items.get(id); one && !chain.has(one); ) {
@@ -93,12 +121,11 @@ const shape = perProject((p): Shape => {
       chain.add(one);
       one = one.parent ? items.get(one.parent) : undefined;
     }
-    for (const { cites = [] } of chain)
-      for (const cited of cites) {
-        const epic = at.get(cited);
-        if (epic) return epic;
-      }
-    return undefined;
+    return askedIn(chain)?.epic;
+  };
+  const askOf = (id: string) => {
+    const item = items.get(id);
+    return item && askedIn([item]);
   };
   const topOf = (id: string) => {
     const seen = new Set<string>();
@@ -111,19 +138,16 @@ const shape = perProject((p): Shape => {
     }
     return at;
   };
-  const open = new Set<string>();
-  for (const item of items.values()) {
-    if (item.stage === "Done" || !takenIn(item) || agent.has(item.id)) continue;
-    let at = item.kind === "Epic" ? item.parent : item.id;
-    for (let on = at && epicOf(at); on && !open.has(on); on = at && epicOf(at)) {
-      open.add(on);
-      at = items.get(on)?.parent ?? null;
-    }
-  }
   const issues = new Map<string, Item[]>();
+  const unplanned = new Map<string, Item[]>();
   const loose: Item[] = [];
   for (const item of items.values()) {
-    if (!counted(item) || !takenIn(item) || agent.has(item.id)) continue;
+    if (!counted(item) || agent.has(item.id)) continue;
+    if (isIdea(item)) {
+      const epic = epicOf(item.id);
+      if (epic) add(unplanned, epic, item);
+    }
+    if (!takenIn(item)) continue;
     const above = item.parent ? items.get(item.parent) : undefined;
     // What is part of planned work is told with that.
     if (above && counted(above) && takenIn(above)) continue;
@@ -131,10 +155,39 @@ const shape = perProject((p): Shape => {
     if (epic) add(issues, epic, item);
     else if (item.stage !== "Done") loose.push(item);
   }
-  return { epics, issues, loose, asked, without, open, epicOf, topOf };
+  return { epics, issues, unplanned, loose, asked, without, epicOf, askOf, topOf };
 });
 
-/** The accepted requirements that stand on an epic's card. */
+/** Every planned epic of a project, the oldest first. */
+export const epicsOf = (p: Project): readonly Item[] => shape(p).epics;
+/** The issues that count in an epic. Its card and its page go by these alone, so both say the same. */
+export const issuesOf = (p: Project, epic: string): readonly Item[] =>
+  shape(p).issues.get(epic) ?? [];
+/** What is in it as well and nobody has planned. */
+export const unplannedOf = (p: Project, epic: string): readonly Item[] =>
+  shape(p).unplanned.get(epic) ?? [];
+/** The epic an issue counts in, which is the nearest one above it or else that of its requirement. */
+export const epicIn = (p: Project, id: string) => shape(p).epicOf(id);
+/** The same for an epic that is part of another one, which isn't in itself. */
+export function epicAbove(p: Project, id: string) {
+  const { items } = facts(p);
+  const at = epicIn(p, id);
+  if (at !== id) return at;
+  const above = items.get(id)?.parent;
+  return above ? epicIn(p, above) : undefined;
+}
+/** Whether something is in an epic, also in one that is part of it. */
+export function isInEpic(p: Project, id: string, epic: string) {
+  const seen = new Set<string>();
+  for (let at = epicAbove(p, id); at && !seen.has(at); at = epicAbove(p, at)) {
+    if (at === epic) return true;
+    seen.add(at);
+  }
+  return false;
+}
+/** The requirement that keeps an issue in an epic it was taken out of, and that epic. */
+export const askFor = (p: Project, id: string) => shape(p).askOf(id);
+/** The accepted requirements that stand on an epic. */
 export const askedOf = (p: Project, epic: string): RequirementView[] =>
   shape(p).asked.get(epic) ?? [];
 /** The one an issue is linked to when it is put in this epic. Undefined with none or several. */
@@ -161,25 +214,29 @@ export const isIdea = (item: Item | undefined) =>
 export const drawnAsIdea = (item: Item) =>
   isIdea(item) && (!waitsInTriage(item) || originOf(item) === "idea");
 
-export type Card = {
+/** How an epic is going, which its card and its page say in the same words. */
+export type Going = {
+  done: number;
+  total: number;
+  /** How much of it nobody has planned yet, which isn't in the count. */
+  unplanned: number;
+  /** How many things in it wait for the owner. */
+  waits: number;
+  /** Who works on something in it now, each once. */
+  agents: string[];
+};
+export type Card = Going & {
   id: string;
-  /** The lane it stands in. */
+  /** The lane it stands in, or `doneHere`. */
   column: string;
   project: Project;
   item: Item;
   key?: string;
   title: string;
-  /** The epic it is part of, by key or title. */
-  part?: string;
-  /** Its issues, those that are open first. */
-  issues: Item[];
-  done: number;
-  /** How far its requirements are. */
-  met?: string;
-  /** How many things in it wait for the owner. */
-  waits: number;
-  /** Who works on something in it now, each once. */
-  agents: string[];
+  /** Agents have started on it, although the owner planned it for later than now. */
+  starts?: true;
+  /** When it was closed, for one that is done. */
+  closed?: number;
 };
 export type IdeaCard = {
   id: string;
@@ -197,7 +254,13 @@ export type IdeaCard = {
   /** What keeps an agent's idea from the owner's list. */
   theirs?: "sorting" | "nobody" | "kept";
 };
-export type Column = { id: string; name: string; cards: Card[] };
+export type Column = {
+  id: string;
+  /** What it is, since a lane of the owner's own can have any name. */
+  is: "lane" | "done";
+  name: string;
+  cards: Card[];
+};
 export type LooseRow = {
   id: string;
   project: Project;
@@ -219,8 +282,6 @@ export type AskedRow = {
 export type Picture = {
   /** The cards of the columns, by project and the oldest first in each. */
   cards: Card[];
-  /** Epics that are done, with nothing left in them. */
-  over: Card[];
   /** The owner's ideas and those that were passed on to them, first the ones that wait. */
   ideas: IdeaCard[];
   /** The other ideas of agents. */
@@ -237,10 +298,6 @@ export type PictureInput = {
   moves: readonly MovingRow[];
   lanes: readonly Definition[];
 };
-const openFirst = (rows: readonly Item[]) => [
-  ...rows.filter((i) => i.stage !== "Done"),
-  ...rows.filter((i) => i.stage === "Done"),
-];
 const byTitle = (a: Project, b: Project) =>
   a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
 
@@ -248,7 +305,11 @@ const byTitle = (a: Project, b: Project) =>
  * What waits for the owner, by what it counts on: an idea for itself, since it has a card of its
  * own, and else the epic, the issue or the requirement.
  */
-function waiting({ projects, needs, triage }: PictureInput) {
+export function waiting({
+  projects,
+  needs,
+  triage,
+}: Pick<PictureInput, "projects" | "needs" | "triage">): ReadonlyMap<string, number> {
   const of = new Map(projects.map((p) => [p.id, p]));
   const on = new Map<string, number>();
   const count = (p: Project | undefined, item: string | undefined, ask?: string, n = 1) => {
@@ -281,8 +342,11 @@ function waiting({ projects, needs, triage }: PictureInput) {
   }
   return on;
 }
-/** Who works in each card now. What stands still for any reason is on the Agents page. */
-function working({ projects, moves }: PictureInput) {
+/** Who works in each epic now. What stands still for any reason is on the Agents page. */
+export function working({
+  projects,
+  moves,
+}: Pick<PictureInput, "projects" | "moves">): ReadonlyMap<string, ReadonlySet<string>> {
   const of = new Map(projects.map((p) => [p.id, p]));
   const on = new Map<string, Set<string>>();
   for (const { project, item, agent, state } of moves) {
@@ -296,46 +360,55 @@ function working({ projects, moves }: PictureInput) {
   return on;
 }
 
+/** How one epic is going. `waits` and `busy` are of every project at once. */
+export function goingOf(
+  p: Project,
+  epic: string,
+  waits: ReturnType<typeof waiting>,
+  busy: ReturnType<typeof working>,
+): Going {
+  const issues = issuesOf(p, epic);
+  const id = pictureId(p, epic);
+  return {
+    done: issues.filter((i) => i.stage === "Done").length,
+    total: issues.length,
+    unplanned: unplannedOf(p, epic).length,
+    waits: waits.get(id) ?? 0,
+    agents: [...(busy.get(id) ?? [])],
+  };
+}
+
 export function pictureOf(input: PictureInput): Picture {
   const projects = [...input.projects].sort(byTitle);
   const waits = waiting(input);
   const busy = working(input);
-  const known = new Set(input.lanes.map(({ id }) => id));
   const cards: Card[] = [];
-  const over: Card[] = [];
   const loose: LooseRow[] = [];
   const without: AskedRow[] = [];
   for (const project of projects) {
-    const { keys } = facts(project);
+    const { keys, closed } = facts(project);
     const drawn = shape(project);
     const keyed = (id: string) => {
       const key = keys.get(id);
       return key ? { key } : {};
     };
     for (const item of drawn.epics) {
-      const id = pictureId(project, item.id);
-      const issues = openFirst(drawn.issues.get(item.id) ?? []);
-      const views = drawn.asked.get(item.id) ?? [];
-      const above = item.parent ? drawn.epicOf(item.parent) : undefined;
-      const part = above && (keys.get(above) ?? workspace(project).items.get(above)?.title);
-      const met = metWords(views);
-      const done = issues.filter((i) => i.stage === "Done").length;
-      const card: Card = {
-        id,
-        column: isLaneHere(item.lane) || known.has(item.lane) ? item.lane : "Later",
+      const going = goingOf(project, item.id, waits, busy);
+      const column = whenOf(item, input.lanes);
+      const at = column === doneHere && (closed.get(item.id)?.at ?? lastTouched(project, item));
+      cards.push({
+        ...going,
+        id: pictureId(project, item.id),
+        column,
         project,
         item,
         ...keyed(item.id),
         title: item.title,
-        ...(part ? { part } : {}),
-        issues,
-        done,
-        ...(met ? { met } : {}),
-        waits: waits.get(id) ?? 0,
-        agents: [...(busy.get(id) ?? [])],
-      };
-      const ended = item.stage === "Done" && !drawn.open.has(item.id) && views.every(isMet);
-      (ended ? over : cards).push(card);
+        ...(going.agents.length && column !== "Now" && column !== doneHere
+          ? { starts: true as const }
+          : {}),
+        ...(at ? { closed: Date.parse(at) } : {}),
+      });
     }
     for (const item of drawn.loose)
       loose.push({
@@ -357,7 +430,7 @@ export function pictureOf(input: PictureInput): Picture {
         waits: waits.get(pictureId(project, view.record.id)) ?? 0,
       });
   }
-  return { cards, over, ...ideasIn(input, projects, waits), loose, without };
+  return { cards, ...ideasIn(input, projects, waits), loose, without };
 }
 
 const newest = (a: IdeaCard, b: IdeaCard) =>
@@ -411,10 +484,19 @@ function ideasIn(
   all.sort(newest);
   return { ideas: all.filter((i) => !i.theirs), theirs: all.filter((i) => i.theirs) };
 }
+/** The ideas of these projects and those of none, for the column that has them (ideasColumn.ts). */
+export function ideasOf(input: Pick<PictureInput, "projects" | "entries" | "needs" | "triage">) {
+  const from = { ...input, moves: [], lanes: [] };
+  return ideasIn(from, input.projects, waiting(from));
+}
 
 /** What the owner has just done, while Hub saves it. By the item's `pictureId`. */
 export type Doing =
-  { to: "epic"; lane: string } | { to: "issue"; epic: string | null } | { to: "away" };
+  | { to: "epic"; lane: string }
+  | { to: "issue"; epic: string | null }
+  | { to: "away" }
+  /** An epic that is closed. */
+  | { to: "done" };
 /** The page as it is once that is saved, so that nothing waits for it. What is saved already stays as it is. */
 export function ahead(had: Picture, doing: ReadonlyMap<string, Doing>): Picture {
   if (!doing.size) return had;
@@ -422,9 +504,19 @@ export function ahead(had: Picture, doing: ReadonlyMap<string, Doing>): Picture 
   for (const [id, what] of doing) {
     const idea = [...had.ideas, ...had.theirs].find((i) => i.id === id);
     const { project, item, key } = idea ?? {};
-    if (what.to === "epic") {
+    if (what.to === "done")
+      cards = cards.map((card) => {
+        if (card.id !== id || card.column === doneHere) return card;
+        const { starts: _starts, ...rest } = card;
+        return { ...rest, column: doneHere, closed: Number.POSITIVE_INFINITY };
+      });
+    else if (what.to === "epic") {
       const { lane } = what;
-      cards = cards.map((card) => (card.id === id ? { ...card, column: lane } : card));
+      cards = cards.map((card) => {
+        if (card.id !== id || card.column === lane) return card;
+        const { starts, closed: _closed, ...rest } = card;
+        return { ...rest, column: lane, ...(starts && lane !== "Now" ? { starts } : {}) };
+      });
       if (!project || !item || cards.some((card) => card.id === id)) continue;
       const card: Card = {
         id,
@@ -433,20 +525,16 @@ export function ahead(had: Picture, doing: ReadonlyMap<string, Doing>): Picture 
         item,
         ...(key ? { key } : {}),
         title: item.title,
-        issues: [],
-        done: 0,
-        waits: 0,
-        agents: [],
+        ...{ done: 0, total: 0, unplanned: 0, waits: 0, agents: [] },
       };
       const next = cards.findIndex((one) => byTitle(one.project, project) > 0);
       const at = next < 0 ? cards.length : next;
       cards = [...cards.slice(0, at), card, ...cards.slice(at)];
     } else if (what.to === "issue" && project && item && what.epic) {
       const epic = pictureId(project, what.epic);
+      const known = issuesOf(project, what.epic).some((i) => i.id === item.id);
       cards = cards.map((card) =>
-        card.id === epic && !card.issues.some((i) => i.id === item.id)
-          ? { ...card, issues: openFirst([...card.issues, item]) }
-          : card,
+        card.id === epic && !known ? { ...card, total: card.total + 1 } : card,
       );
     }
   }
@@ -454,63 +542,79 @@ export function ahead(had: Picture, doing: ReadonlyMap<string, Doing>): Picture 
   return { ...had, cards, ideas: had.ideas.filter(stays), theirs: had.theirs.filter(stays) };
 }
 
-/** The columns with their cards. One of the owner's own lanes shows only while an epic is in it. */
-export function columnsOf(cards: readonly Card[], lanes: readonly Definition[]): Column[] {
+/** How long something that is done stays in sight, here and on the board. */
+export const doneDays = 7;
+/**
+ * The columns with their cards. One of the owner's own lanes shows only while an epic is in it, and
+ * Done comes last, with what was closed last first.
+ */
+export function columnsOf(cards: readonly Card[], names: Parameters<typeof whenName>[1]): Column[] {
   const used = new Set(cards.map(({ column }) => column));
-  const own = lanes.filter(({ id }) => !isLaneHere(id) && used.has(id)).map(({ id }) => id);
-  return [...lanesHere, ...own].map((id) => ({
-    id,
-    name: display([...lanes], id),
+  const own = names.lanes.filter(({ id }) => !isLaneHere(id) && used.has(id)).map(({ id }) => id);
+  const lane = (id: string): Column => ({
+    ...{ id, is: "lane", name: whenName(id, names) },
     cards: cards.filter(({ column }) => column === id),
-  }));
+  });
+  const done = cards.filter(({ column }) => column === doneHere);
+  return [
+    ...[...lanesHere, ...own].map(lane),
+    {
+      ...{ id: doneHere, is: "done", name: whenName(doneHere, names) },
+      cards: done.sort((a, b) => (b.closed ?? 0) - (a.closed ?? 0)),
+    },
+  ];
 }
+/** How many of the cards in Done were closed lately. The others show when the owner asks. */
+export const recentOf = (cards: readonly { closed?: number }[], now: number) =>
+  cards.filter(({ closed = 0 }) => closed >= now - doneDays * 86_400_000).length;
+export const olderEpics = (n: number) => `${n} older`;
 
 const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
-/** "3 epics, 3 ideas", for what shows now. */
-export const sizeWords = ({ cards, ideas }: { cards: number; ideas: number }) =>
-  `${many(cards, "epic")}, ${many(ideas, "idea")}`;
-export const issuesWords = (n: number) => many(n, "issue");
-export const doneWords = ({ done, issues }: Pick<Card, "done" | "issues">) =>
-  `${done} of ${issues.length} done`;
 export const waitsForYou = (n: number) => (n ? `${n} waiting for you` : undefined);
 /** Two are named, and of more than that the first. */
-export function worksWords(agents: readonly string[]) {
+function whoAll(agents: readonly string[]) {
   const [first, ...more] = agents;
   if (!first) return undefined;
   const who = more.length > 1 ? [first, `${more.length} more`] : [...agents];
-  return `${listed(who)} ${more.length ? "are" : "is"} working on this`;
+  return { names: listed(who), one: !more.length };
+}
+/** "Builder is working", after how much is done. */
+export function worksWords(agents: readonly string[]) {
+  const who = whoAll(agents);
+  return who && `${who.names} ${who.one ? "is" : "are"} working`;
+}
+/** The same for an epic that the owner has planned for later than now. */
+export function startedWords(agents: readonly string[]) {
+  const who = whoAll(agents);
+  return who && `${who.names} ${who.one ? "has" : "have"} started on this`;
+}
+/** "3 of 9 done". An epic with nothing planned in it says that instead, and a closed one needs none. */
+export function doneWords({ done, total, unplanned }: Going, over = false) {
+  if (total) return `${done} of ${total} done`;
+  return over ? "No issues" : unplanned ? "Nothing planned yet" : "No issues yet";
 }
 export const looseWords = (n: number) =>
   `${many(n, "issue doesn't", "issues don't")} belong to an epic`;
 export const withoutWords = (n: number) =>
   `${many(n, "requirement doesn't", "requirements don't")} have an epic yet`;
-export const overWords = (n: number) => `${many(n, "epic is", "epics are")} done`;
 
-/** Why an agent's ideas aren't with the owner's: for some of them, and for one. */
+/** Why some of the agents' ideas aren't with the owner's. */
 const apart = {
-  sorting: ["your coordinator hasn't sorted yet", "your coordinator hasn't sorted it yet"],
-  nobody: ["nobody has sorted yet", "nobody has sorted it yet"],
-  kept: ["your coordinator kept for later", "your coordinator kept it for later"],
+  sorting: "your coordinator hasn't sorted yet",
+  nobody: "nobody has sorted yet",
+  kept: "your coordinator kept for later",
 } as const;
 /** The line that shows the ideas of agents: how many, and why they aren't with the owner's. */
 export function theirsWords(rows: readonly IdeaCard[]) {
   const parts = (["sorting", "nobody", "kept"] as const).flatMap((why) => {
     const n = rows.filter(({ theirs }) => theirs === why).length;
-    return n ? [{ n, words: apart[why][0] }] : [];
+    return n ? [{ n, words: apart[why] }] : [];
   });
   const [one, ...more] = parts;
   if (!one) return undefined;
   const all = `Show ${rows.length} from agents`;
   if (!more.length) return `${all} that ${one.words}`;
   return `${all}: ${listed(parts.map(({ n, words }) => `${n} ${words}`))}`;
-}
-/** Where an idea is, and whom it came from, for the line below its title. */
-export function ideaWords({ key, project, from, theirs }: IdeaCard) {
-  const why = theirs ? `, ${apart[theirs][1]}` : "";
-  return {
-    at: project ? (key ?? project.title) : "No project yet",
-    from: from ? `from ${from}${why}` : "",
-  };
 }
 
 /** How much of the owner's work in a project is planned for Later. */
@@ -544,8 +648,9 @@ export function goalOf({ brief }: Pick<Project, "brief">) {
 }
 
 /** What the choice of projects leaves out of the page, and how much of that needs the owner. */
-export function leftOutHere({ cards, ideas, loose, without }: Omit<Picture, "over" | "theirs">) {
-  const rows = [...cards, ...ideas, ...loose, ...without];
+export function leftOutHere({ cards, ideas, loose, without }: Omit<Picture, "theirs">) {
+  const open = cards.filter(({ column }) => column !== doneHere);
+  const rows = [...open, ...ideas, ...loose, ...without];
   const none = ideas.filter(({ project }) => !project).length;
   const left: LeftOut = { others: rows.length - none, none };
   const words = leftOutWords(left);

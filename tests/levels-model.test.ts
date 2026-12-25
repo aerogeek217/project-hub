@@ -420,7 +420,9 @@ function anyWrite(
   const waits = planFor(p, id);
   const request = spot ?? waits ?? pick(openOn(p, id))?.id;
   const stage = pick(["To do", "Doing", "Review", "Done"] as const);
-  const said = pick([{}, { note: "Tried it" }, { note: "Tried it" }, { note: "\u200b" }]);
+  // Every close by an agent needs a note, so most have one.
+  const tried = { note: "Tried it" };
+  const said = pick([{}, tried, tried, tried, tried, tried, tried, { note: "\u200b" }]);
   const named = request && chance(0.5) ? { request } : {};
   const worker = { kind: "Agent", name: agent ?? "Builder" };
   const parent = pick([null, ...epics.map((i) => i.id), ...items.map((i) => i.id)]);
@@ -941,7 +943,7 @@ const refusals: string[] = [];
 let ran = 0;
 /** The start of every refusal for want of a plan. */
 const planWords =
-  /^(The owner approves plans|A plan for PS-\d+ waits|The owner turned down|The owner said go ahead for|The owner's go-ahead for|PS-\d+ is Done, and the owner approves)/;
+  /^(The owner approves plans|A plan for PS-\d+ waits|The owner turned down|The owner said go ahead for|The owner's go-ahead for|PS-\d+ is done, and the owner approves)/;
 /** As `expect(...).toBe`, without its cost for each of the many that hold. */
 const same = (got: unknown, wanted: unknown, where: () => string) => {
   if (got !== wanted) expect(got, where()).toBe(wanted);
@@ -1005,7 +1007,7 @@ function hears(
     full: true,
     now: now.getTime(),
   });
-  const small = [agentWords.small, agentWords.smallNote].some((w) => w === says);
+  const small = says === agentWords.small;
   const offers = small || says === agentWords.delegated;
   const waits = !!says?.startsWith("This waits for");
   // Named to review it first, that agent is asked when somebody else delivers it.
@@ -1236,7 +1238,7 @@ test.each(each)(
         if (one && reader && step % 3 === 0) {
           const heeds = hears(b, one.id, reader, aside, () => where);
           b.state.p = after;
-          if (heeds.offers) expect(heeds.says !== agentWords.small, where).toBe(now.left);
+          if (heeds.offers) expect(heeds.says, where).toContain("with a note");
         }
         // What waits for an agent with full access is accepted by any that didn't report it, but
         // for an idea and for what an agent reported where the owner doesn't leave that to agents,
@@ -1590,7 +1592,7 @@ test("the writes above came to what they are here to try, and not only to refusa
     "Work can't be closed by the agent that did it.": 60,
     "Only the owner answers a spot check.": 30,
     "Hub picked this work for the owner to look at": 3,
-    "Moved to Review by hand, this would wait for the owner": 10,
+    "Put in review by hand, this would wait for the owner": 10,
     "one above this": 3,
     "The owner approves plans here first.": 60,
     "The owner approves plans there": 5,
@@ -1598,7 +1600,7 @@ test("the writes above came to what they are here to try, and not only to refusa
     "The owner's go-ahead for one doesn't cover": 2,
     "A plan for one waits for the owner.": 5,
     "The owner turned down the last plan for one.": 4,
-    "one is Done, and the owner approves plans here": 5,
+    "one is done, and the owner approves plans here": 5,
     "A step under one reported": 1,
     "one reported": 1,
   };
@@ -1606,6 +1608,6 @@ test("the writes above came to what they are here to try, and not only to refusa
     expect(refusals.filter((why) => why.startsWith(start)).length, start).toBeGreaterThanOrEqual(
       times,
     );
-  for (const [what, times] of Object.entries({ listed: 8, reopened: 2, accepted: 2, looser: 2 }))
+  for (const [what, times] of Object.entries({ listed: 8, reopened: 2, accepted: 2, looser: 1 }))
     expect(fixes[what as keyof typeof fixes], what).toBeGreaterThanOrEqual(times);
 });

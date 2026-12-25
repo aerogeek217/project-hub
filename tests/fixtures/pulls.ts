@@ -14,7 +14,7 @@ export const repo = "demo/sample";
 type As = { client: string; agent?: string };
 const owner: As = { client: "owner" };
 export const asBuilder: As = { client: "g/one", agent: "Builder" };
-export const asCoordinator: As = { client: "c/one", agent: "Coordinator" };
+export const asCoordinator: As = { client: "c/c-one", agent: "Coordinator" };
 const issue = (title: string, more: object = {}) =>
   ({ type: "create", fields: { kind: "Issue", title, ...more } }) as WorkInput;
 

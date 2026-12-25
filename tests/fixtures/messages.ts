@@ -8,6 +8,18 @@ export const topics = (page: Page) =>
 /** The button of a topic in the list. */
 export const topicRow = (page: Page, says: string | RegExp) =>
   topics(page).getByRole("button", { name: says });
+/** Shows the owner's topics, or all of them. */
+export const showWhose = (page: Page, whose: "For you" | "All topics") =>
+  view(page)
+    .getByRole("group", { name: "Which topics" })
+    .getByRole("button", { name: whose })
+    .click();
+/** A long run of messages between agents, as one line. */
+export const fold = (page: Page, says: string | RegExp) =>
+  topic(page).locator(".talk-fold").getByRole("button", { name: says });
+/** The button that says what is new `above` or `below` what shows. */
+export const hint = (page: Page, where: "above" | "below") =>
+  topic(page).getByRole("button", { name: new RegExp(` ${where}$`) });
 /** The topic that is open. */
 export const topic = (page: Page) => view(page).getByRole("complementary", { name: "Topic" });
 export const said = (page: Page, n: number) =>
@@ -18,7 +30,7 @@ export const replyText = (page: Page) => reply(page).getByRole("textbox");
 export const answer = (page: Page) =>
   topic(page).getByRole("region", { name: /^(Answer|Decision)$/ });
 /** Who takes part, in the line under the title. */
-export const people = (page: Page) => topic(page).locator(".talk-people > button");
+export const people = (page: Page) => topic(page).locator(".talk-people > .text-link");
 /** What is said over the reply: who can read it, or what came of the last press. */
 export const note = (page: Page) => topic(page).locator(".talk-note");
 /** Chooses from the menu of the topic. */
@@ -34,7 +46,10 @@ export async function pickFor(page: Page, n: number, name: string) {
 }
 export async function send(page: Page, text: string) {
   await replyText(page).fill(text);
-  await reply(page).getByRole("button", { name: "Reply", exact: true }).click();
+  // It is called by whether it answers a question.
+  await reply(page)
+    .getByRole("button", { name: /^(Reply|Answer)$/ })
+    .click();
 }
 export async function openTopic(page: Page, says: string | RegExp) {
   await goTo(page, "Messages");

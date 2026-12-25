@@ -1,7 +1,6 @@
 import {
   Bot,
   Box,
-  Ellipsis,
   Folder,
   Inbox,
   List,
@@ -9,14 +8,12 @@ import {
   MessageSquare,
   SlidersHorizontal,
 } from "lucide-react";
-import { type RefObject, useId } from "react";
+import type { RefObject } from "react";
 import { isMenuPage, type MenuPage, menuOf, type Navigation } from "./Shell";
-import { usePopup } from "./usePopup";
 
-export type MoreItem = { label: string; run: () => void };
 /**
  * What stands beside an entry: in full, as short as the narrow row needs it, and as it is said.
- * Amber is only for what waits on the owner.
+ * Amber is only for what waits on the owner or is written to them. Without a text it's a quiet dot.
  */
 export type MenuNote = { text: string; short: string; says: string; waits?: boolean };
 
@@ -29,7 +26,7 @@ const entries: { page: MenuPage; label: string; icon: LucideIcon }[] = [
 ];
 
 /**
- * The menu beside every page (W21): five pages, then More and Settings. Narrow windows have it
+ * The menu beside every page (W21): five pages, then Settings. Narrow windows have it
  * as one row at the top.
  */
 export function Menu({
@@ -37,7 +34,6 @@ export function Menu({
   nav,
   open,
   notes,
-  more,
   settings,
   settingsRef,
   demo,
@@ -47,7 +43,6 @@ export function Menu({
   nav: Navigation;
   open: (page: MenuPage) => void;
   notes: Partial<Record<MenuPage, MenuNote | undefined>>;
-  more: MoreItem[];
   settings: () => void;
   settingsRef: RefObject<HTMLButtonElement | null>;
   demo: boolean;
@@ -74,11 +69,13 @@ export function Menu({
                   className="menu-entry"
                   aria-current={here ? (isMenuPage(nav.page) ? "page" : "true") : undefined}
                   aria-label={note ? `${label}, ${note.says}` : undefined}
+                  title={note && !note.text ? `${label}, ${note.says}` : undefined}
                   onClick={() => open(page)}
                 >
                   <Icon size={17} aria-hidden="true" />
                   <span className="menu-label">{label}</span>
-                  {note &&
+                  {note && !note.text && <span className="menu-dot" aria-hidden="true" />}
+                  {note?.text &&
                     (["text", "short"] as const).map((size) => (
                       <span
                         key={size}
@@ -93,7 +90,6 @@ export function Menu({
             })}
           </div>
           <div className="menu-end">
-            <More items={more} />
             <button type="button" className="menu-entry" ref={settingsRef} onClick={settings}>
               <SlidersHorizontal size={17} aria-hidden="true" />
               <span className="menu-label">Settings</span>
@@ -103,35 +99,5 @@ export function Menu({
       )}
       {demo && <p className="menu-where">Demo</p>}
     </nav>
-  );
-}
-
-/** What has no page yet. */
-function More({ items }: { items: MoreItem[] }) {
-  const { open, setOpen, box, toggle, pick } = usePopup();
-  const id = useId();
-  return (
-    <div className="menu-more" ref={box}>
-      <button
-        ref={toggle}
-        type="button"
-        className="menu-entry"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-      >
-        <Ellipsis size={17} aria-hidden="true" />
-        <span className="menu-label">More</span>
-      </button>
-      <ul id={id} className="popup" hidden={!open}>
-        {items.map((item) => (
-          <li key={item.label}>
-            <button type="button" onClick={() => pick(item.run)}>
-              {item.label}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }

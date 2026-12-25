@@ -247,7 +247,10 @@ test("a spot check waits five seconds, is undone and is answered as any check is
   d.pass(one.spot);
   await vi.advanceTimersByTimeAsync(undoMs);
   expect([d.verdicts(one.spot), d.state(one.spot)]).toEqual([1, "saved"]);
-  expect(d.words(one.spot)).toEqual({ text: "SY-1 is approved. It stays closed.", retry: false });
+  expect(d.words(one.spot)).toEqual({
+    text: "SY-1 looks good to you. It stays closed.",
+    retry: false,
+  });
   d.fail(two.spot);
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(d.request(two.spot).resolution).toMatchObject({ outcome: "failed" });
@@ -448,7 +451,7 @@ test("a lost reply is recognised as saved, not sent twice (B60)", async () => {
   const item = d.issue("Map the encoder");
   const answers: [string, (request: string) => unknown][] = [
     [d.ask(item, "What first?"), (r) => d.choose(r)],
-    [d.ask(item, "And then?"), (r) => d.answer(r, dismissAction(d.request(r), "Neither for now"))],
+    [d.ask(item, "And then?"), (r) => d.answer(r, dismissAction(d.request(r)))],
     [d.deliver(d.issue("Label the row")), (r) => d.pass(r)],
     [d.deliver(d.issue("Wire the jack")), (r) => d.fail(r)],
   ];
@@ -549,7 +552,7 @@ test("a superseded, closed or returned check is not answered, and says why (B60)
     ],
     [
       "Closed by an agent",
-      (id) => d.act({ type: "close", id }, coordinator),
+      (id) => d.act({ type: "close", id, note: "Read the change" }, coordinator),
       "Closed by Coordinator, not checked by you, so your answer wasn't saved.",
     ],
     [
@@ -602,7 +605,7 @@ test("a superseded, closed or returned check is not answered, and says why (B60)
   const request = d.deliver(id);
   d.look();
   d.pass(request);
-  d.act({ type: "close", id }, coordinator);
+  d.act({ type: "close", id, note: "Read the change" }, coordinator);
   d.look();
   const sent = d.sent.length;
   await vi.advanceTimersByTimeAsync(undoMs);
@@ -658,12 +661,12 @@ test("a request that left the list while the owner was on it says what became of
   d.act({ type: "return", id, request: third, note: "Too small" });
   expect(said(third)).toEqual({ text: "SY-1 was already checked." });
   const fourth = d.deliver(id);
-  d.act({ type: "close", id }, coordinator);
+  d.act({ type: "close", id, note: "Read the change" }, coordinator);
   // An agent's close is never told as a check, by either of the two ways to close it (B60).
   expect(said(fourth)).toEqual({ text: "Closed by Coordinator, not checked by you." });
   d.act({ type: "edit", id, fields: { kind: "Issue", title: "Label the row", worker } });
   const fifth = d.deliver(id);
-  d.act({ type: "close", id, request: fifth }, coordinator);
+  d.act({ type: "close", id, request: fifth, note: "Read the change" }, coordinator);
   expect(said(fifth)).toEqual({ text: "Closed by Coordinator, not checked by you." });
   // The owner's own close is one.
   d.act({ type: "edit", id, fields: { kind: "Issue", title: "Label the row", worker } });
@@ -687,7 +690,7 @@ test("an agent's review that ended says how, also when a check of yours follows 
   // Closed by the reviewer's own approval, it was never checked by the owner.
   const small = d.issue("Wire the jack", { reviewer });
   const own = d.deliver(small);
-  d.act({ type: "close", id: small, request: own }, coordinator);
+  d.act({ type: "close", id: small, request: own, note: "Read the change" }, coordinator);
   expect(d.request(own).resolution?.outcome).toBe("approved");
   expect(said(own)).toEqual({ text: "Closed by Coordinator, not checked by you." });
 });
@@ -1133,8 +1136,8 @@ test("what an answer did reads in the owner's words (B60)", async () => {
   const check = d.deliver(d.issue("Label the row"));
   d.look();
   const said = () => d.outbox.list().map((e) => answerWords(e, d.seen).text);
-  d.answer(dismissed, dismissAction(d.request(dismissed), "  "));
-  // An empty note is no note.
+  d.answer(dismissed, dismissAction(d.request(dismissed)));
+  // It is said with one press, so there is no note.
   expect(d.outbox.list()[0]?.action).not.toHaveProperty("note");
   expect(said()).toEqual(["You dismissed the question. Hub saves this in 5 seconds."]);
   await d.outbox.flush();

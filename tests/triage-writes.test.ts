@@ -278,7 +278,7 @@ test("nor on planned work under it, whoever put that there, while reports still 
   // The write it is about comes first in the words, then whatever is first in the project.
   expect(untakenWords(b.state.p, { item: b.item(part), at: b.item(id), added: false })).toBe(why);
   b.act({ type: "accept", id });
-  expect(ready()).toEqual([part, id]);
+  expect(ready()).toEqual([id, part]);
   claim(b, part);
 });
 
@@ -616,7 +616,7 @@ test("the owner accepts nothing where nobody would work on it, by Accept either"
   const inner = report(b, "Hum", { parent: outer });
   const accept = () => b.act({ type: "accept", id: inner });
   const why =
-    "PS-1, which this is under, hasn't been accepted yet. Accept that first, or put this somewhere else.";
+    "PS-1, which this is under, isn't planned yet. Decide on that first, or put this somewhere else.";
   expect(refusal(accept)).toEqual(no(why, "invalid"));
   // Moved somewhere else, or once that is accepted, it goes through.
   b.act({ type: "accept", id: outer });
@@ -723,7 +723,7 @@ test("no agent puts away planned work with something of the owner's in it", () =
   }
 });
 
-test("a bug the owner needs first is planned at once and stands first in Up next", () => {
+test("a bug the owner needs first is planned at once and stands first in the backlog", () => {
   const b = at("delegated");
   const [one, two] = [b.act(issue("One", { lane: "Now" })), b.act(issue("Two"))];
   b.act({ type: "order", ids: [two, one] });
@@ -759,7 +759,7 @@ test("only the owner marks a bug as first or parks something from the start", ()
   for (const as of [asBuilder, asCoordinator]) {
     expect(refusal(() => b.act(issue("Sparks", {}, { first: true }), as))).toMatchObject(
       no(
-        "Only the owner puts a bug first in Up next. Send it to triage with issue, and say there how urgent it is.",
+        "Only the owner puts a bug first in the backlog. Send it to triage with issue, and say there how urgent it is.",
       ),
     );
     expect(refusal(() => b.act(issue("A voice", {}, { suggest: "park" }), as))).toEqual(
@@ -889,7 +889,7 @@ test("links count once a report is accepted, and stay an agent's when an agent a
   // Accepted by a coordinator it counts, and never hides the last piece from the owner.
   triage(b, id, { outcome: "accept" });
   expect([b.view(need).work, b.view(need).byAgent, isLast()]).toEqual([[piece, id], [id], true]);
-  expect(row(id)).toEqual({ did: "Accepted", agent: "Coordinator" });
+  expect(row(id)).toEqual({ did: "Added to the plan", agent: "Coordinator" });
   b.deliver(piece);
   expect(
     refusal(() => b.act({ type: "close", id: piece, note: "Fine" }, asCoordinator)).why,

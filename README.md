@@ -41,9 +41,9 @@ These examples use a simulated desktop connection. Read the [move and recovery g
 
 ## Keep work connected to the project
 
-Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together: a big picture of what each is heading for, a list, a board and a backlog. You choose the projects at the top of the window, and filter by type, status, who has it and words.
+Open **Settings** to customize statuses, priorities, labels, issue types, stages and roadmap lanes. Replace starter statuses and priorities, choose which statuses count as complete and rank priorities with the arrow buttons. **Issues** brings work from every project together: the epics each is heading for, a list, a board and a backlog. You choose the projects at the top of the window, and filter by type, status, who has it and words.
 
-![The big picture of four projects: their epics in Now, Next and Later, with how far each is and what waits for you](docs/screenshots/issues.png)
+![The epics of four projects in Now, Next, Later and Done, with ideas in front, with how far each is and what waits for you](docs/screenshots/issues.png)
 
 Hub opens on the **Inbox**, which lists what needs you across projects and opens each beside the list. **Agents** shows what each one is doing, who is stuck and what comes next. **Projects** has a card for each one, with what it is heading for, how far that is and what waits for you there. Its **Details** has the summary, the requirements, the folders and the documents, and there you can edit the project and draft what it's for or its next action from selected notes offline. **Back** or Escape returns to where you were.
 
@@ -51,7 +51,7 @@ Hub opens on the **Inbox**, which lists what needs you across projects and opens
 
 Agents bring you two kinds of request. A **question** has options, the one the agent suggests and what happens if you don't answer. A **check** says what changed, how to test it and what you should see. Approve it, or send it back and Hub files a bug for it. You have five seconds to undo either. Mark an issue **I check this myself** and no agent can close it.
 
-Choose **how much you check**, for all projects, one project or one of its epics. In **Hands-on** agents send you a plan before they start, and you check everything. **Checkpoints** is what you get if you change nothing: finished work comes to you. In **Delegated** a coordinating agent checks what the others finish, and Hub picks some of it for you to look at. See [how much you check](GUIDE.md#how-much-you-check).
+Choose **how much you check**, for all projects, one project or one of its epics. In **Hands-on** agents send you a plan before they start, and you check everything. **Checkpoints** is what you get if you change nothing: finished work comes to you, or first to the coordinator you chose. In **Delegated** a coordinating agent checks what the others finish, and Hub picks some of it for you to look at. See [how much you check](GUIDE.md#how-much-you-check).
 
 What agents report waits under **New bugs and ideas**, and nobody works on it before it's accepted. A coordinating agent sorts it first and says why, so an idea reaches you only when one passes it on. Hands-on leaves every answer to you. In Checkpoints it drops what isn't needed, and in Delegated it also decides what gets done, but for ideas. A bug you report yourself it puts with the work it belongs to, in Checkpoints too.
 
@@ -61,19 +61,20 @@ A check can show **pictures** of before and after, side by side, and the **pull 
 
 ![A check in the Inbox with pictures before and after, and what to try](docs/screenshots/check.png)
 
-Track issues, dependencies, and who works on and checks each one. Keep decisions alongside the work and use **Projects to come back to** to find those that need attention.
+Track issues, dependencies, and who works on and checks each one. Keep decisions alongside the work, and set a day to come back to a project that rests.
 
-![The board with the issues of four projects in To do, Doing, Review and Done](docs/screenshots/work.png)
+![The board with the ideas and issues of four projects, in To do, Doing, Review and Done](docs/screenshots/work.png)
 
 *All pictures show made-up projects in the browser demo. The provider settings and the pictures with several agents use a simulated desktop connection.*
 
 ## Work with your own tools
 
 - **Coding agents** can use [CLI or MCP](CLIENTS.md). Open **Settings → Agent access** to give full access until Hub closes, or access to the issues in one project for an hour. See what they asked for and take access away at any time. Folder moves, launches and paid requests still require your approval.
-- **Agents one after another.** [Running work with agents](GUIDE.md#running-work-with-agents) says how a coordinator keeps your list in order and how an optional runner takes the next issue. It's all off until you choose it.
+- **Your rules for agents.** Write once [how agents work with you](GUIDE.md#how-agents-work): what they may do, what they ask first and what they never do. Every agent you connect gets that, in every project. Only you can change it, and agents can suggest a change.
+- **Agents one after another.** [Running work with agents](GUIDE.md#running-work-with-agents) says how a coordinator keeps your list in order, how a separate checker looks at finished work first, and how an optional runner takes the next issue. It's all off until you choose it.
 - **Git** shows the configured remote and local changes. Compare the tracked branch with GitHub on demand, including private repositories with an optional read-only token.
 - **Shortcuts** open an application you choose, a program on Windows or an app on macOS, optionally with one linked folder. Every launch requires confirmation.
-- **Optional AI** can suggest categories, group related projects with tags or design a cover pattern using OpenAI or Claude. Each paid request requires approval. See [data shared and API key handling](GUIDE.md#optional-ai-for-housekeeping).
+- **Optional AI** can suggest titles for issues, a project's details and categories, group related projects with tags or design a cover pattern using OpenAI or Claude. It is off at first, and each paid request requires approval, except that pressing **Suggest a title** is enough. See [data shared and API key handling](GUIDE.md#optional-ai-for-housekeeping).
 
 <details>
 <summary>See provider permissions and daily limits</summary>

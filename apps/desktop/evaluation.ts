@@ -81,7 +81,11 @@ type Store = Awaited<ReturnType<typeof openCatalog>>;
 export type PictureDeskOptions = {
   /** `_hub`, from `evaluationRoot`. A smoke run gives one in a temporary folder. */
   root: string;
-  catalog: Catalog & Pick<Store, "get" | "keep" | "kept" | "work">;
+  /** `removed` gives the projects that are out of Hub, whose linked folders Hub keeps from too (B145). */
+  catalog: Catalog &
+    Pick<Store, "get" | "keep" | "kept" | "work"> & {
+      removed?(): readonly Pick<Project, "locations">[];
+    };
   now?: () => number;
 };
 
@@ -101,6 +105,7 @@ const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
  * does: it may still be deleting, so whoever waits behind it is told so instead.
  */
 export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOptions) {
+  const away = () => catalog.removed?.() ?? [];
   /** Settles once every turn before the next one is over. Never rejects. */
   let queue: Promise<unknown> = Promise.resolve();
   let hung = 0;
@@ -162,7 +167,7 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
 
   /** Makes the project's folder ready. Reads every project, for the folders linked to them. */
   const prepare = (key: string, signal: AbortSignal) =>
-    openHubFolder(root, key, linkedFolders(list(catalog).projects), signal);
+    openHubFolder(root, key, linkedFolders([...list(catalog).projects, ...away()]), signal);
   /** The project's folder, or why Hub can't use it. */
   const open = (key: string, signal: AbortSignal) =>
     prepare(key, signal).then((found) =>
@@ -423,7 +428,9 @@ export function pictureDesk({ root, catalog, now = Date.now }: PictureDeskOption
   function sweep() {
     if (!sweeping) {
       sweeping = queue.then(() =>
-        stopped ? undefined : sweepEvaluationImages(root, list(catalog).projects, { now }),
+        stopped
+          ? undefined
+          : sweepEvaluationImages(root, list(catalog).projects, { now, away: away() }),
       );
       const done = () => {
         sweeping = undefined;

@@ -18,6 +18,7 @@ import {
   ready,
   status,
   view,
+  writeBox,
 } from "./fixtures/nav";
 
 /* The display keeps up with what is saved, whoever saves it (B141, W21). */
@@ -96,20 +97,22 @@ test("what is said in Messages is in the menu, and with the issue it is about, a
     },
   });
   await ready(page);
+  // Away from the Inbox, which would open what is for the owner and so read it.
+  await goTo(page, "Agents");
   const menu = entry(page, "Messages");
-  await expect(menu).toHaveAccessibleName("Messages, 1 new");
+  await expect(menu).toHaveAccessibleName("Messages, agents wrote to each other");
   for (const n of [2, 3]) {
-    hub.agent("Nav", "discuss", says(topic, `Thought ${n}`));
-    await expect(menu).toHaveAccessibleName(`Messages, ${n} new`, soon);
+    hub.agent("Nav", "discuss", says(topic, `Thought ${n} for you, @Owner`));
+    await expect(menu).toHaveAccessibleName(`Messages, ${n - 1} for you`, soon);
   }
 
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
   const messages = issue(page).locator("summary", { hasText: "Messages" });
   await expect(issue(page).getByRole("heading", { name: "Filter sweep" })).toBeVisible();
-  await expect(messages).toHaveCount(0);
+  await expect(messages).toHaveText("Messages");
   hub.agent("App", "discuss", { discussion: topic, action: { type: "link", item: id } });
-  await expect(messages).toBeVisible(soon);
+  await expect(messages).toHaveText("Messages (1)", soon);
   await messages.click();
   const list = issue(page).getByRole("list", { name: "Topics about this" });
   await expect(list).toContainText("Which bus?");
@@ -155,7 +158,7 @@ test("what is said is read a few times a second at most, and only where somethin
     hub.agent("App", "discuss", start(`Topic ${n}`, "Which one?", toOwner));
     await until(100);
   }
-  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 20 new", soon);
+  await expect(entry(page, "Messages")).toHaveAccessibleName("Messages, 20 for you", soon);
   await expectNeedYou(page, 35);
   expect(asked).toBeLessThan(12);
   expect(hub.reads.length).toBeLessThan(12);
@@ -230,7 +233,8 @@ test("a form stops nothing outside it, and keeps what is typed, the focus and th
   await ready(page);
   await goTo(page, "Issues");
   await issueRow(page, "Filter sweep").click();
-  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Note" });
+  const messages = await fold(page, "Messages");
+  const note = writeBox(page).getByRole("textbox");
   await note.fill("Try 5 ms");
   await note.press("ArrowLeft");
   await note.press("ArrowLeft");
@@ -241,9 +245,9 @@ test("a form stops nothing outside it, and keeps what is typed, the focus and th
   expect(await note.evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBe(6);
   await expect(note).toHaveValue("Try 5 ms");
   // Nobody changed this issue, so it can be sent.
-  await issue(page).getByRole("button", { name: "Comment" }).click();
+  await writeBox(page).getByRole("button", { name: "Send" }).click();
   await expect(note).toHaveValue("");
-  await expect(issue(page).locator("article").first()).toContainText("Try 5 ms");
+  await expect(messages.getByRole("listitem").first()).toContainText("Try 5 ms");
   hub.close();
 });
 
@@ -293,7 +297,8 @@ test("an issue shows at once what an agent changes, also while the owner writes 
   const activity = await fold(page, "Activity");
   await expect(activity.locator("article").first()).toContainText("Halfway there", soon);
   await expect(status(page)).toHaveValue(/.+/);
-  const note = activity.getByRole("textbox", { name: "Note" });
+  await fold(page, "Messages");
+  const note = writeBox(page).getByRole("textbox");
   await note.fill("Try 5 ms");
   const before = await note.boundingBox();
   progress(hub, id, "Nearly done");
@@ -310,8 +315,11 @@ test("an issue shows at once what an agent changes, also while the owner writes 
   progress(hub, id, "Done, I think");
   await expect(news).toContainText("Done, I think", soon);
   await expect(news).not.toContainText("Nearly done");
-  await issue(page).getByRole("button", { name: "Comment" }).click();
-  await expect(activity.locator("article").first()).toContainText("Try 5 ms");
+  await writeBox(page).getByRole("button", { name: "Send" }).click();
+  await expect(note).toHaveValue("");
+  await expect((await fold(page, "Messages")).getByRole("listitem").first()).toContainText(
+    "Try 5 ms",
+  );
   await expect(news).toBeHidden();
   await expect(issue(page).getByRole("alert")).toHaveCount(0);
   hub.close();

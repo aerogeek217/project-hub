@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import type { Project } from "../../packages/contracts";
-import type { ContextResult } from "../../packages/contracts/context";
+import type { ContextResult, DroppedNote } from "../../packages/contracts/context";
 import type { InboxRequest, InboxResult } from "../../packages/contracts/inbox";
 import type { WorkInput } from "../../packages/contracts/work";
 import { type Check, spotChecks } from "../../packages/core/checks";
@@ -28,6 +28,7 @@ import {
   inboxRows,
   inboxView,
   inboxWords,
+  inThese,
   partOf,
 } from "../../packages/core/inboxPage";
 import { nearIn, stopWords } from "../../packages/core/inboxPane";
@@ -35,9 +36,11 @@ import { itemKeys } from "../../packages/core/keys";
 import { waitLine } from "../../packages/core/levelPage";
 import { stoppedBy } from "../../packages/core/newer";
 import { amount, type NeedRow } from "../../packages/core/now";
+import type { OldIdea } from "../../packages/core/oldIdeas";
 import { forCoordinator, quoted, type Request, requests } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
+import { topicWith } from "../../packages/core/topics";
 import {
   answerMany,
   decidedWords,
@@ -61,6 +64,7 @@ import { askedWords, useAsked } from "./AskFirst";
 import { NewLine, openedAsNew, type Stop, StopLine } from "./asRead";
 import { load } from "./catalog";
 import { forget, typedText, useKept } from "./DiscussionForm";
+import { HoldsUp } from "./HoldsUp";
 import { InboxList } from "./InboxList";
 import {
   AgentsOpen,
@@ -73,16 +77,22 @@ import {
   ProposalOpen,
   ReviewOpen,
   RevisitOpen,
-  replyTo,
   SessionOpen,
   VerifyOpen,
 } from "./InboxPanes";
 import { MessageOpen } from "./MessageOpen";
+import { OldIdeas } from "./OldIdeas";
+import { replyIn } from "./ownReply";
 import { OwnerOpened } from "./Pulls";
 import { alone, CopyText, EndedPane, KeptNote, keptOf, Section } from "./Requests";
 import { useSendAny } from "./Requirements";
+import { ConfirmInInbox, confirmRow } from "./RuleConfirm";
+import { editSuggestion, suggestionRow } from "./RuleEditor";
+import { SuggestionOpen } from "./RuleSuggestion";
+import type { Rules } from "./rulesData";
 import { Named, Said } from "./Said";
 import { EndedSessions } from "./SessionResult";
+import { TalkLines } from "./TalkLines";
 import { LeftOutLine } from "./TopBar";
 import {
   AfterLine,
@@ -97,6 +107,7 @@ import {
   unsaved,
 } from "./Triage";
 import { age, ago } from "./time";
+import { useHeldBack } from "./useHeldBack";
 import { useInSight } from "./useInSight";
 import { useKeepsPlace } from "./useKeepsPlace";
 import { useNarrow } from "./useNarrow";
@@ -104,6 +115,7 @@ import { useNow } from "./useNow";
 import type { Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
 import { Connected } from "./Waiting";
+import { placeOf } from "./WentTo";
 import { WhatItIs, whatId } from "./WhatNext";
 import { WholeCheck } from "./WholeCheck";
 
@@ -119,7 +131,7 @@ export type InboxDesk = {
   send: (request: InboxRequest) => Promise<InboxResult | undefined>;
   note: (request: { type: "accept" | "dismiss"; id: string }) => Promise<ContextResult | undefined>;
 };
-export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
+export type InboxPageProps = Omit<InboxInput, "now" | "open" | "rules"> & {
   /** The page's name, with a way back when something on another page led here. */
   crumbs: ReactNode;
   inbox: InboxDesk;
@@ -135,12 +147,19 @@ export type InboxPageProps = Omit<InboxInput, "now" | "open"> & {
   openDiscussion: (projectId: string, discussion: string, message?: string) => void;
   /** What was said in every project, for a message that is open. */
   topics: Topics;
+  /** The owner's rules for agents, and the page of them with one open (B156). */
+  rules: Rules;
+  openRules: (row?: string) => void;
   openSessions: () => void;
   /** What needs the owner, as every page has it, and the work sessions of a project (B138). */
   needs: readonly NeedRow[];
   openWorkSessions: (p: Project) => void;
   openAgents: () => void;
+  /** Goes through these ideas, one after the other. */
+  look: (ideas: readonly OldIdea[]) => void;
   newProject: () => void;
+  /** The projects that are out of Hub, when there are any (B145). */
+  removed: (() => void) | undefined;
   /** The row that shows now, which Back opens again after the owner has been elsewhere. */
   keep: (id: string | undefined) => void;
   /** Hub opened on this page by itself, so for the row that shows then it asks GitHub nothing (B67). */
@@ -158,7 +177,6 @@ const said = {
   gone: "This request isn't waiting for you any more.",
 } as const;
 const noted = {
-  accepted: "You accepted the note. Its file is in the folder “done” now.",
   dismissed: "You dismissed the note. Its file is in the folder “done” now.",
   gone: "Somebody changed or moved this note just now. Hub looks at it again in a moment.",
   failed: "Hub couldn't save this note. It's still here, so try again.",
@@ -212,8 +230,12 @@ export function InboxPage({
   sessions,
   discussions,
   topics,
+  rules,
+  openRules,
   left,
   owners,
+  old,
+  look,
   standard,
   inbox,
   choice,
@@ -228,6 +250,7 @@ export function InboxPage({
   openWorkSessions,
   openAgents,
   newProject,
+  removed,
   keep,
   start,
   id,
@@ -286,16 +309,18 @@ export function InboxPage({
         drops,
         sessions,
         discussions,
+        rules: rules.state,
         left,
         owners,
+        old,
         standard,
         there,
         now,
         open: openId,
       }),
     [
-      ...[projects, owner, triage, pending, drops, sessions, discussions, left, owners],
-      ...[standard, there, now, openId],
+      ...[projects, owner, triage, pending, drops, sessions, discussions, left, owners, old],
+      ...[rules.state, standard, there, now, openId],
     ],
   );
   /** Whether the owner answered it in this window, and it isn't undone. */
@@ -324,7 +349,7 @@ export function InboxPage({
   /** A row by its ID, one of a group's entries, or the one that asks about the same work now. */
   const find = (one: string): InboxRow | undefined => {
     const own = every.find((r) => r.id === one);
-    if (own) return own;
+    if (own) return inThese(own, choice)[0] ?? own;
     for (const { opens } of every) {
       const entry = opens.pane === "group" && opens.row.entries.find((e) => e.id === one);
       if (entry) return inboxRows({ projects: [], owner: [], triage: [entry], now })[0];
@@ -367,6 +392,11 @@ export function InboxPage({
   const isIn = (list: InboxView, id: string) => lineUp(list).some((one) => one.id === id);
   /** What opens once a row is answered: the next one in its group, or in the list. */
   const follows = (one: string) => {
+    // They came to the question from what they can approve only after it, so that is next (B144).
+    const { opens } = every.find((r) => r.id === one) ?? {};
+    const on = opens?.pane === "decide" ? opens.row.request?.on : undefined;
+    const check = on && rows.find((r) => checkOf(r)?.requests.some((asks) => asks.on === on));
+    if (check && isIn(view, check.id)) return check.id;
     const group = inGroup(had.current, one);
     const others = group?.entries.map((entry) => entry.id) ?? [];
     const near = nearIn(others, others.indexOf(one), (other) => isIn(view, other));
@@ -573,9 +603,17 @@ export function InboxPage({
     }
   };
   const write = useWrite(projects, update);
-  async function work(p: Project, action: WorkInput, done: string) {
-    const sent = await write(p, action);
-    say(sent.ok ? done : sent.text);
+  const heldBack = useHeldBack();
+  async function work(one: string, p: Project, action: WorkInput, done: string) {
+    const once = async (anyway: boolean) => {
+      const sent = await write(p, action, undefined, anyway);
+      // Where it's held, the bar says why, and what they press there goes on from here.
+      say(sent.ok ? done : sent.held ? "" : sent.text);
+      if (sent.ok) finish(one);
+      return sent;
+    };
+    const sent = await once(false);
+    if (!sent.ok && sent.held) void heldBack(p, action, sent.held, once);
     return sent.ok;
   }
   const settleCall = (one: string, request: Extract<InboxRequest, { id: string }>) =>
@@ -586,19 +624,24 @@ export function InboxPage({
       if (result?.outcome && result.outcome !== "cancelled") finish(one);
     });
   /** Accept records the note with the ordinary work commands. Dismiss records nothing. */
-  const settleNote = (one: string, note: string, accept: boolean) =>
+  const settleNote = (one: string, { id: note, key }: DroppedNote, accept: boolean) =>
     act(async () => {
       const result = await inbox.note({ type: accept ? "accept" : "dismiss", id: note });
-      say(result?.outcome ? noted[result.outcome] : unreached);
+      const done = result?.outcome;
+      say(
+        done === "accepted"
+          ? `The note is ${key ? `a comment on ${key}` : "an issue"} now. Its file is in the folder “done”.`
+          : done
+            ? noted[done]
+            : unreached,
+      );
       if (!result?.outcome || result.outcome === "failed") return;
       finish(one);
       // The next load shows it, if this one doesn't.
       if (result.outcome === "accepted") refresh(await load().catch(() => projects));
     });
   const settleWork = (one: string, p: Project, action: WorkInput, done: string) =>
-    act(async () => {
-      if (await work(p, action, done)) finish(one);
-    });
+    act(async () => void (await work(one, p, action, done)));
   const snooze = (one: string, p: Project) => {
     const today = localDay(new Date());
     const from =
@@ -950,6 +993,7 @@ export function InboxPage({
 
   /** The line above the title, also of a row that ended before this page had it. */
   const about = row ?? (here ? aboutRecord(projects, here) : undefined);
+  const titleIn = (id: string) => projects.find((p) => p.id === id)?.title;
   const project = projects.find((p) => p.id === about?.projectId);
   const ended = !!here && !found && !under.has(here) && !settled;
   /** The row that ended and that the owner has asked about, so its pane says what became of it. */
@@ -962,7 +1006,18 @@ export function InboxPage({
   function stopped(): Stop | undefined {
     if (!ended || !row || lookedAt === here) return undefined;
     const record = recordOf(projects, here);
-    if (!record) return { text: goneWords(row) };
+    if (!record) {
+      const { opens } = row;
+      const topic = opens.pane === "discuss" ? opens.waiting.discussion : "";
+      const at = typedText(replyIn(topic)) && topics.rows.find(({ id }) => id === topic);
+      return {
+        text: goneWords(row),
+        ...(at && {
+          show: () => answers.open(at.project.id, placeOf(at.d, at.on?.spot.item)),
+          label: "Go to your reply",
+        }),
+      };
+    }
     if (record.item) {
       const said = decidedWords(record.project, record.item.id);
       return said?.by
@@ -994,7 +1049,7 @@ export function InboxPage({
 
   function body(): ReactNode {
     if (!here) return null;
-    if (over || !row) return <Gone {...{ here, row, projects, now }} check={kept} />;
+    if (over || !row) return <Gone {...{ here, row, projects, topics, now }} check={kept} />;
     const { opens } = row;
     const ask = { asked: asked(row), now, openDiscussion };
     switch (opens.pane) {
@@ -1122,8 +1177,29 @@ export function InboxPage({
           <NoteOpen
             note={opens.note}
             busy={busy}
-            answer={(accept) => void settleNote(here, opens.note.id, accept)}
+            answer={(accept) => void settleNote(here, opens.note, accept)}
           />
+        );
+      case "rules":
+        return opens.one ? (
+          <SuggestionOpen
+            one={opens.one}
+            state={opens.state}
+            project={row.projectId ? (row.project ?? undefined) : undefined}
+            only={opens.one.only === undefined ? undefined : titleIn(opens.one.only)}
+            confirm={() => openRules(confirmRow)}
+            send={rules.send}
+            edit={(one, read) => {
+              editSuggestion(one, opens.state, read);
+              openRules(suggestionRow(one.id));
+            }}
+            done={(text) => {
+              say(text);
+              finish(here);
+            }}
+          />
+        ) : (
+          <ConfirmInInbox state={opens.state} nameOf={titleIn} read={() => openRules(confirmRow)} />
         );
       case "review": {
         const { project: p, item, key: name } = opens.row;
@@ -1162,12 +1238,15 @@ export function InboxPage({
             open={() => open(opens.row.project)}
           />
         );
+      case "ideas":
+        return <OldIdeas ideas={opens.ideas} now={now} look={look} />;
       // Its entries open, each on its own.
       case "group":
         return null;
     }
   }
   const stops = row && !ended ? stopWords(row) : undefined;
+  const holds = project && stops?.text ? row?.holds : undefined;
   const is = row && !over ? whatItIs(row.opens, stands, pane?.check) : undefined;
   const ofRequest = here && !over ? recordOf(projects, here) : undefined;
   const empty = (
@@ -1176,6 +1255,7 @@ export function InboxPage({
       showAll={showRest}
       openAgents={openAgents}
       newProject={projects.length ? undefined : newProject}
+      removed={removed}
     />
   );
   return (
@@ -1201,6 +1281,12 @@ export function InboxPage({
                 key={key}
                 nav={here}
                 stops={stops}
+                holds={
+                  project &&
+                  holds && (
+                    <HoldsUp project={project} ids={holds} open={(id) => open(project, id)} />
+                  )
+                }
                 stop={stop}
                 drawn={() => {
                   drawn.current = key;
@@ -1250,6 +1336,13 @@ export function InboxPage({
       )}
       {narrow && !showsPane && !view.count && empty}
       <div className="ip-after">
+        {listed && (
+          <TalkLines
+            projects={choice.size ? projects.filter((p) => choice.has(p.id)) : projects}
+            topics={topics}
+            rows={every}
+          />
+        )}
         {inbox.error && (
           <p role="alert">
             Hub couldn't load what agents want your permission for. They stay open until their time
@@ -1275,23 +1368,35 @@ function Empty({
   showAll,
   openAgents,
   newProject,
+  removed,
 }: {
   outside: number;
   showAll: () => void;
   openAgents: () => void;
   /** Only while there are no projects. */
   newProject: (() => void) | undefined;
+  /** Only while there are removed ones, which the owner can put back. */
+  removed: (() => void) | undefined;
 }) {
   if (newProject && !outside)
     return (
       // The desktop smoke test waits for this marker on a new, empty catalog.
       <div className="ip-empty" data-empty="local">
-        <h2>No projects yet</h2>
-        <p>A title is all a project needs. What your agents ask you will show up here.</p>
+        <h2>{removed ? "You have no projects in Hub" : "No projects yet"}</h2>
+        <p>
+          {removed
+            ? "Start one, or put a removed one back."
+            : "A title is all a project needs. What your agents ask you will show up here."}
+        </p>
         <div className="actions">
           <button type="button" className="primary" onClick={newProject}>
             New project
           </button>
+          {removed && (
+            <button type="button" onClick={removed}>
+              Removed projects
+            </button>
+          )}
         </div>
       </div>
     );
@@ -1323,6 +1428,7 @@ function Pane({
   nav,
   head,
   stops,
+  holds,
   stop,
   drawn,
   children,
@@ -1330,6 +1436,8 @@ function Pane({
   nav: string;
   head: ReactNode;
   stops: { text: string; wait: boolean } | undefined;
+  /** The issues that wait for it, in place of the words that some do. */
+  holds: ReactNode;
   /** Why its buttons do nothing any more. */
   stop: Stop | undefined;
   /** Its content is there, so its title can take the focus. */
@@ -1377,9 +1485,9 @@ function Pane({
           <StopLine stop={stop} />
           <div className="ip-bar" ref={setBar} />
           {stops?.text && (
-            <p className="ip-stops" data-tone={stops.wait ? "wait" : undefined}>
-              <bdi>{stops.text}</bdi>
-            </p>
+            <div className="ip-stops" data-tone={stops.wait ? "wait" : undefined}>
+              {holds || <bdi>{stops.text}</bdi>}
+            </div>
           )}
         </div>
       </div>
@@ -1490,19 +1598,23 @@ const goneWords = (row: InboxRow | undefined) =>
     ? "This request isn't waiting any more. Its time ran out, or you answered it somewhere else."
     : row?.opens.pane === "session"
       ? "The session continues, so it isn't waiting for you any more."
-      : "This isn't waiting for you any more.";
+      : row?.opens.pane === "ideas"
+        ? "You've been through all of these."
+        : "This isn't waiting for you any more.";
 /** What became of the row that was open, rather than another in its place. */
 function Gone({
   here,
   row,
   check,
   projects,
+  topics,
   now,
 }: {
   here: string;
   row: InboxRow | undefined;
   check: Check | undefined;
   projects: Project[];
+  topics: Topics;
   now: number;
 }) {
   const answers = useAnswerDesk();
@@ -1540,11 +1652,14 @@ function Gone({
       </>
     );
   }
+  // Their reply to a message is kept with its topic, and is there and on the issue as well (B150).
+  const [, project = "", event = ""] = here.split(":");
+  const topic = topicWith(topics.talks, project, event.split("@")[1]);
   return (
     <>
       <h2 tabIndex={-1}>{row ? <Said text={row.title} /> : "This isn't here any more"}</h2>
       <p>{goneWords(row)}</p>
-      <YourNote text={note || typedText(replyTo(here.split(":").slice(2).join(":")))} />
+      <YourNote text={note || (topic && typedText(replyIn(topic)))} />
     </>
   );
 }

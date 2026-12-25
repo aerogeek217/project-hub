@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import type { Proposal } from "../../packages/contracts/planning";
-import { lanes } from "../../packages/contracts/work";
 import type { Definition } from "../../packages/core/planning";
 import { Steps } from "./Library";
 
@@ -123,23 +122,6 @@ export function Promotion({
               }
             />
           </label>
-          <label>
-            Lane {index + 1}
-            <select
-              value={issue.lane}
-              onChange={(e) =>
-                update({
-                  issues: draft.issues.map((item, i) =>
-                    index === i ? { ...item, lane: e.target.value as typeof issue.lane } : item,
-                  ),
-                })
-              }
-            >
-              {lanes.map((l) => (
-                <option key={l}>{l}</option>
-              ))}
-            </select>
-          </label>
           <button
             type="button"
             disabled={draft.issues.length === 1}
@@ -153,7 +135,7 @@ export function Promotion({
         type="button"
         className="soft"
         disabled={draft.issues.length >= 12}
-        onClick={() => update({ issues: [...draft.issues, { title: "", lane: "Later" }] })}
+        onClick={() => update({ issues: [...draft.issues, { title: "", lane: "Next" }] })}
       >
         Add issue
       </button>

@@ -249,7 +249,7 @@ test("only the round that was accepted speaks for work that is done (B62)", () =
   // Taken up again and accepted once more, it is the last one that counts.
   b.move(work[0], { stage: "Doing" });
   const last = send(b, work[0], [say(1, "no", "5 cents")]);
-  b.act({ type: "close", id: work[0], request: last }, asCoordinator);
+  b.act({ type: "close", id: work[0], request: last, note: "Read the change" }, asCoordinator);
   expect(reports()[0]).toEqual(["Builder says it isn't met"]);
   // Open again, it has nothing to show for it, and the others are still asked.
   const read = readOf(b.state.p, only(b));
@@ -264,7 +264,7 @@ test("only the round that was accepted speaks for work that is done (B62)", () =
 
 test("work an agent closed unchecked says so where the owner checks the rest (B62)", () => {
   const { b, work, checks } = three();
-  b.act({ type: "close", id: work[0], request: checks[0] }, asCoordinator);
+  b.act({ type: "close", id: work[0], request: checks[0], note: "Read the change" }, asCoordinator);
   b.act({ type: "close", id: work[1], request: checks[1] });
   const before = doneBefore(b.state.p, only(b));
   expect(before.map(({ item, unchecked }) => [item.id, unchecked])).toEqual([
@@ -609,7 +609,7 @@ test("a linked report that an agent accepts meanwhile says who accepted it (B64)
   const read = readOf(b.state.p, only(b));
   b.act({ type: "triage", id: late, outcome: "accept", note: "It does" }, asCoordinator);
   expect(changesSince(b.state.p, read).map((c) => [c.text, c.stops])).toEqual([
-    ["Coordinator accepted PS-4 for PS-R1, and it isn't done yet.", "pass"],
+    ["Coordinator added PS-4 for PS-R1, and it isn't done yet.", "pass"],
   ]);
 });
 
@@ -743,7 +743,7 @@ test("a bug to close with the check is said when it comes, goes or can't be clos
 
 test("a Pass of the whole leaves a bug as it is that was put away or parked (B64)", () => {
   for (const [suggestion, how, stays] of [
-    ["dismissed", "was dropped", "dropped, stays that way"],
+    ["dismissed", "won't be done", "won't be done, stays that way"],
     ["parked", "is kept for later", "kept for later, stays open"],
   ] as const) {
     const { b, tune, work, checks } = three();
@@ -856,7 +856,7 @@ test("a bug the page only counted is said as well once it is closed", () => {
 
 test("work done earlier that goes another round is said, and stops a Pass (B62)", () => {
   const { b, tune, work, checks, say } = three();
-  b.act({ type: "close", id: work[0], request: checks[0] }, asCoordinator);
+  b.act({ type: "close", id: work[0], request: checks[0], note: "Read the change" }, asCoordinator);
   const p = () => b.state.p;
   const read = readOf(p(), only(b));
   const said = (of = read) => changesSince(p(), of).map((c) => [c.text, c.stops]);
@@ -872,7 +872,7 @@ test("work done earlier that goes another round is said, and stops a Pass (B62)"
   const round = (met: string) => {
     b.move(work[0], { stage: "Doing" }, third);
     const request = send(b, work[0], [say(1, met)], third);
-    b.act({ type: "close", id: work[0], request }, asCoordinator);
+    b.act({ type: "close", id: work[0], request, note: "Read the change" }, asCoordinator);
   };
   round("no");
   expect(reports()).toEqual(["Third says it isn't met"]);
@@ -887,13 +887,16 @@ test("work done earlier that goes another round is said, and stops a Pass (B62)"
 
 test("a tick is cleared once work done earlier has gone another round (B62)", () => {
   const { b, tune, work, checks } = three();
-  b.act({ type: "close", id: work[0], request: checks[0] }, asCoordinator);
+  b.act({ type: "close", id: work[0], request: checks[0], note: "Read the change" }, asCoordinator);
   const drafts = new Drafts();
   const draft = { form: "fail" as const, unmet: [`${tune}:1`], wrong: "Drifts" };
   drafts.keep(tune, { ...draft, about: readOf(b.state.p, only(b)) });
   expect(drafts.of(b.state.p, only(b))).toMatchObject(draft);
   b.move(work[0], { stage: "Doing" }, third);
-  b.act({ type: "close", id: work[0], request: b.deliver(work[0], third) }, asCoordinator);
+  b.act(
+    { type: "close", id: work[0], request: b.deliver(work[0], third), note: "Read the change" },
+    asCoordinator,
+  );
   const { about: _about, ...left } = drafts.of(b.state.p, only(b));
   expect(left).toEqual({ wrong: "Drifts", cleared: "all" });
 });
@@ -1082,7 +1085,7 @@ test("a piece that was settled, taken back or held says so (B62)", () => {
   expect(said()).toEqual([["PS-1 is on hold.", "any"]]);
   expect(checkNow(b.state.p, read).requests.map((r) => r.id)).toEqual(checks.slice(1));
   b.act({ type: "unhold", id: work[0] });
-  b.act({ type: "close", id: work[0], request: checks[0] }, asCoordinator);
+  b.act({ type: "close", id: work[0], request: checks[0], note: "Read the change" }, asCoordinator);
   expect(said()).toEqual([["Coordinator closed PS-1 before you checked it.", "any"]]);
   expect(checkNow(b.state.p, read).requests.map((r) => r.id)).toEqual(checks.slice(1));
   const again = b.deliver(work[1], third);
@@ -1334,7 +1337,10 @@ test("work that is reopened or settled while the answer waits is told, not sent 
   const e = desk(c.b);
   const ups = { form: "followUps", followUps: "Log it" } as const;
   e.give(only(c.b), wholePass(c.b.state.p, only(c.b), ups));
-  c.b.act({ type: "close", id: c.work[1], request: c.checks[1] }, asCoordinator);
+  c.b.act(
+    { type: "close", id: c.work[1], request: c.checks[1], note: "Read the change" },
+    asCoordinator,
+  );
   await vi.advanceTimersByTimeAsync(undoMs);
   expect(e.words()).toEqual([
     "Coordinator closed PS-2 before you checked it. Your answer wasn't saved. What you wrote is kept.",
@@ -1446,9 +1452,9 @@ test("a refused answer goes from the bar once a later one on the same work is sa
   const alone = b.deliver(other);
   const options = [{ title: "A" }, { title: "B" }];
   const decide = { question: "Which one?", options, fallback: "A" };
-  const [ask, more] = [work[0], other].map((id) =>
-    b.act({ type: "ask", id, kind: "decide", decide } as WorkInput, asBuilder),
-  ) as [string, string];
+  const asks = (id: string) =>
+    b.act({ type: "ask", id, kind: "decide", decide } as WorkInput, asBuilder) as string;
+  const ask = asks(work[0]);
   const decision = { id: crypto.randomUUID() };
   const first = { type: "answer", outcome: "answered", choice: 0, decision };
   const d = desk(b);
@@ -1471,6 +1477,7 @@ test("a refused answer goes from the bar once a later one on the same work is sa
     await out();
   }
   expect(state()).toEqual([checks[0], alone, ask].map((id) => [id, "refused"]));
+  const more = asks(other);
   // The piece goes another round, and the whole fails with what was written for the first one.
   b.deliver(work[0]);
   d.window.seen = b.state.p;
@@ -1837,8 +1844,8 @@ test("all the owner wrote is there to copy, the bug's title as well (B62)", () =
   expect(keptWords({ form: "fail", wrong: "It drifts when warm ", bug: " Drift" })).toBe(
     "It drifts when warm\n\nBug title: Drift",
   );
-  expect(keptWords({ why: "Cheaper", dismissal: "Not now", followUps: "Sand it" })).toBe(
-    "Cheaper\n\nNot now\n\nSand it",
+  expect(keptWords({ why: "Cheaper", other: true, followUps: "Sand it" })).toBe(
+    "Cheaper\n\nSand it",
   );
   expect([keptWords({}), keptWords({ form: "fail", bug: " ", unmet: ["x:1"] })]).toEqual(["", ""]);
 });

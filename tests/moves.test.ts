@@ -107,6 +107,29 @@ test("a collision during consent, a nested project and a junction each stop the 
   expect(existsSync(dest)).toBe(false);
   expect(existsSync(source)).toBe(true);
 });
+test("the question says when a project that was removed has a folder there too (B145)", async () => {
+  const { db, source, call, move, prompts } = await fixture();
+  const [inside] = db.importBatch([
+    { title: "Design", location: await inspectLocation(join(source, "Design"), "folder") },
+  ]);
+  const asked: string[] = [];
+  const no = async (_message: string, detail: string) => {
+    asked.push(detail);
+    return false;
+  };
+  expect(await call(move, { ...prompts, confirm: no })).toMatchObject({ reason: "overlap" });
+  db.remove(inside?.id ?? "");
+  // It's out of the way of the owner's move, whose question names it. An agent that asked for the
+  // move hears only that the owner said no.
+  const refused = await call(move, { ...prompts, confirm: no });
+  expect(refused).toEqual({ kind: "error", reason: "cancelled" });
+  expect(asked).toEqual([
+    expect.stringContaining("“Design”, which you removed from Hub, has a folder there too."),
+  ]);
+  expect(await call(move, prompts)).toMatchObject({ kind: "moved" });
+  // The other one is as it was, with the folder it had.
+  expect(db.putBack(inside?.id ?? "")).toEqual(inside);
+});
 test("a revision change while confirming cannot move files", async () => {
   const { db, source, dest, call, move, prompts } = await fixture();
   expect(

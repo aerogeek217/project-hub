@@ -33,6 +33,17 @@ p{line-height:1.6}
 .danger:not(:disabled,[aria-disabled=true]):hover{background:#7d300d}
 .soft[aria-label^=Close]{flex:none;width:38px;padding:0}
 button:disabled{opacity:.55;cursor:default}
+/* "Suggest a title", with one line beside it that says what it does and what came of it (B146). */
+.suggest{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px;color:#53635e}
+.suggest .soft[aria-disabled=true]{opacity:.55;cursor:default}
+.suggest>span{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+/* What it suggests for a project's details, beside the form until the owner uses it. */
+.suggest-details{display:grid;gap:10px;min-width:0}
+.suggest-details section{display:grid;gap:12px;min-width:0;padding:12px 14px;border:1px solid #c0d8cd;border-radius:8px;background:#f1f7f3}
+.suggest-details :is(dl,dd){margin:0}
+.suggest-details dl{display:grid;gap:10px;font-size:13.5px;line-height:1.5;color:#16211d}
+.suggest-details dt{font-weight:600}
+.suggest-details dd{display:grid;justify-items:start;gap:2px;min-width:0;overflow-wrap:anywhere}
 dialog{max-height:92dvh}
 :is(dialog,.page) .art{aspect-ratio:2}
 .editor{width:min(550px,94%)}
@@ -120,8 +131,6 @@ select::picker(select),.label-menu{background:white;border:1px solid #c3d5cd;box
 .label-menu{position:fixed;inset:auto;margin:0;overflow:auto;overscroll-behavior:contain}
 .label-menu button{display:flex;width:100%;text-align:left;align-items:center;gap:6px;padding:9px;border-radius:5px;color:#203931;font:400 14px 'Inter Variable',sans-serif;overflow-wrap:anywhere}
 .label-menu button:hover,.label-menu [aria-selected=true]{background:#e6f2ec;color:#14513f}
-.work label.completion{display:flex;gap:5px;flex:0 0 112px;font-size:12px}
-.completion input{width:auto;accent-color:#1b6b55}
 .remap{background:#edf5f1;padding:12px;border-radius:8px;display:grid;gap:8px}
 :is(dialog,.page) button.hint{display:inline-grid;place-items:center;vertical-align:middle;color:#28675c;background:transparent;border:0;padding:4px;margin:0 2px;border-radius:50%}
 :is(dialog,.page) button.hint:hover,:is(dialog,.page) button.hint:focus-visible{background:#dceee8}

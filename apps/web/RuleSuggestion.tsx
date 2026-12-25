@@ -1,0 +1,229 @@
+import { useId, useState } from "react";
+import { type RuleSuggested, type RulesState, ruleLimits } from "../../packages/contracts/rules";
+import { shownParts } from "../../packages/core/hiddenText";
+import { listed } from "../../packages/core/requests";
+import { ruleChanges } from "../../packages/core/ruleChanges";
+import { yesWaits } from "../../packages/core/rulesDesk";
+import {
+  answeredWords,
+  howLong,
+  shownAs,
+  suggestionWords,
+  wentWrong,
+  wrongWith,
+  yesWaitsSaid,
+} from "../../packages/core/rulesPage";
+import { InBar } from "./AnswerForm";
+import { StopLine, useAsRead } from "./asRead";
+import { forget, useKept } from "./DiscussionForm";
+import { useIsHere } from "./InboxPanes";
+import { firstClick } from "./press";
+import { onePress } from "./Requests";
+import { Marked, RuleBeside } from "./RuleSaid";
+import type { Rules } from "./rulesData";
+import { Named } from "./Said";
+import { NextStep, whatId } from "./WhatNext";
+
+/**
+ * What an agent suggests for the owner's rules (B156): why, and what counts now beside what it would
+ * be, as plain text. The same in the Inbox and on the page of the rules. Nothing is saved before
+ * the owner's yes, and that is always about the text they had in front of them.
+ */
+export function SuggestionOpen({
+  one: latest,
+  state,
+  project,
+  only,
+  send,
+  edit,
+  confirm,
+  done,
+}: {
+  one: RuleSuggested;
+  state: RulesState;
+  /** What the project is called that it is for. */
+  project: string | undefined;
+  /** What the one project is called that it came with access to. */
+  only: string | undefined;
+  send: Rules["send"];
+  /** Opens the suggested text in the editor. */
+  edit: (one: RuleSuggested, read: number) => void;
+  /** To the list of what the owner has yet to confirm. */
+  confirm: () => void;
+  /** It was answered. Says what came of it. */
+  done: (text: string) => void;
+}) {
+  const id = useId();
+  const n = shownAs(state, latest.about)?.n ?? 0;
+  const asRead = useAsRead({ one: latest, state }, `${latest.id}:${n}`);
+  const { one } = asRead.value;
+  const now = shownAs(asRead.value.state, one.about);
+  const words = suggestionWords(one, asRead.value.state, project, only);
+  const { fields, same, hidden } = ruleChanges(now?.text, one.text);
+  const nothing = !fields.length;
+  /** A yes would count for other words too, which the owner has yet to read. A no wouldn't. */
+  const waits = !nothing && yesWaits(state, one.about);
+  const draft = `rule-note:${one.id}`;
+  const [note, setNote] = useKept(draft, "");
+  const [noting, showNote] = useKept(`${draft}:open`, false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const here = useIsHere();
+  async function settle(approve: boolean) {
+    if (busy) return;
+    const wrong = approve ? wrongWith(one.about, one.text) : undefined;
+    if (wrong) return setError(`${wrong} You can do that with Edit.`);
+    setBusy(true);
+    const reply = await send({
+      ...{ type: "answer", requestId: crypto.randomUUID(), suggestion: one.id },
+      ...{ approve, read: now?.n ?? 0 },
+      ...(note.trim() ? { note } : {}),
+    });
+    setBusy(false);
+    if (!reply.ok) {
+      if (here.current) setError(wentWrong(reply));
+      return;
+    }
+    forget(draft);
+    done(answeredWords(approve, words, reply.hidden));
+  }
+  return (
+    <>
+      <h2 tabIndex={-1} aria-describedby={whatId}>
+        <bdi>{words.title}</bdi>
+      </h2>
+      {waits && (
+        <p className="rule-warns">
+          {yesWaitsSaid}{" "}
+          <button type="button" className="text-link" onClick={firstClick(confirm)}>
+            See what to confirm
+          </button>
+        </p>
+      )}
+      <section aria-labelledby={`${id}-why`}>
+        <h3 id={`${id}-why`}>Why</h3>
+        <p className="rule-why">
+          <Marked parts={shownParts(one.why)} />
+        </p>
+        <p className="ip-dim">
+          <Named text={words.access} name={one.by} />
+        </p>
+      </section>
+      {!!now && one.base !== now.n && (
+        <p className="ip-dim">
+          <Named
+            text={`You've changed this text since ${one.by} read it. This is how it differs from what it says now.`}
+            name={one.by}
+          />
+        </p>
+      )}
+      {hidden > 0 && (
+        <p className="rule-warns">
+          {hidden === 1
+            ? "There's one hidden character in this text. It's marked below, and it's left out of what is saved."
+            : `There are ${hidden} hidden characters in this text. They're marked below, and they're left out of what is saved.`}
+        </p>
+      )}
+      {nothing ? (
+        <p>It says this already.</p>
+      ) : (
+        <RuleBeside fields={fields} sides={["Now", "Suggested"]} />
+      )}
+      {!nothing && !!same.length && (
+        <p className="ip-dim">
+          {listed(same)} {same.length === 1 ? "stays" : "stay"} as{" "}
+          {same.length === 1 ? "it is" : "they are"}.
+        </p>
+      )}
+      <InBar>
+        <StopLine
+          stop={
+            asRead.newer
+              ? {
+                  text: "This text has changed since you opened it.",
+                  show: () => {
+                    asRead.show();
+                    setError("");
+                  },
+                }
+              : waits
+                ? {
+                    text: "Confirm your rules first.",
+                    label: "See what to confirm",
+                    show: confirm,
+                  }
+                : undefined
+          }
+        />
+        <div className="req-form">
+          {error && <p role="alert">{error}</p>}
+          {noting && (
+            <label className="req-field">
+              <span>
+                <Named text={`Note for ${one.by} (optional)`} name={one.by} />
+              </span>
+              <textarea
+                rows={2}
+                maxLength={ruleLimits.note}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </label>
+          )}
+          <NextStep
+            next={{
+              text: nothing ? "There's nothing to change any more." : words.next,
+              names: [],
+            }}
+            id={`${id}-next`}
+          />
+          <div className="actions">
+            {!nothing && (
+              <>
+                <button
+                  type="button"
+                  className="primary"
+                  data-answer
+                  aria-disabled={busy}
+                  aria-describedby={`${id}-next`}
+                  onClick={firstClick(() => void settle(true))}
+                >
+                  {words.yes}
+                </button>
+                <button
+                  type="button"
+                  className="soft"
+                  onClick={firstClick(() => edit(one, now?.n ?? 0))}
+                >
+                  Edit…
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className={nothing ? "primary" : "soft"}
+              data-answer={nothing || undefined}
+              data-refuse="focus"
+              data-free={(waits && !asRead.newer) || undefined}
+              aria-disabled={busy}
+              onClick={firstClick(() => void settle(false))}
+            >
+              {words.no}
+            </button>
+            {!noting && (
+              <button
+                type="button"
+                className="text-link"
+                data-free
+                onClick={onePress(() => showNote(true))}
+              >
+                Add a note
+              </button>
+            )}
+            {!nothing && <span className="rule-length">{howLong(fields)}</span>}
+          </div>
+        </div>
+      </InBar>
+    </>
+  );
+}

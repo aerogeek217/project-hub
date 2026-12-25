@@ -95,7 +95,7 @@ test("the work goes by its name, or by how many issues there are, and gives the 
     "Planner checks finished work.",
   );
   expect(checksIn({ level: "checkpoints", coordinator: "Planner" })).toBe(
-    "You check finished work, except small things Planner may finish.",
+    "Planner looks at finished work first and closes small things. You check the rest.",
   );
   expect(checksIn({ level: "hands-on", coordinator: "Planner" })).toBe("You check everything.");
 });
@@ -149,7 +149,7 @@ test("the start says what still comes to the owner, and what it changes for work
   });
   expect(says("delegated").yours).toContain("What your coordinator did itself or leaves to you");
   expect(says("checkpoints", "Planner").yours[0]).toBe(
-    "Finished work, except small things Planner may finish",
+    "Finished work once Planner has looked at it, except small things it closes",
   );
   // The owner's own marks, by number: all of a few, and how many more.
   for (const id of [one, two]) b.act({ type: "ownerCheck", id, on: true });
@@ -169,7 +169,7 @@ test("the start says what still comes to the owner, and what it changes for work
     "You check everything in Checkout redesign now. Until this session ends, Planner checks finished work, and agents start without a plan.",
   );
   expect(says("checkpoints", "Planner", [one]).changes).toContain(
-    "you check only finished work, and agents start without a plan.",
+    "Planner looks at finished work first, and agents start without a plan.",
   );
   expect(says("hands-on", "Planner")).toEqual({
     yours: ["A plan before an agent starts on an issue", "Everything they finish", asks],

@@ -33,9 +33,6 @@
 .docs{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
 .docs .inspector{margin-top:0}
 .queue{width:min(650px,94vw);padding:20px}
-.queue-title{display:grid;text-align:left;gap:6px;flex:1 1 220px}
-.queue-title:hover b{text-decoration:underline}
-.queue-title span{color:#586964;font-size:13px}
 @media(max-width:760px){
  .work{padding:16px}
  .work h2{font-size:20px}
@@ -60,9 +57,16 @@
 .draft .actions{margin-top:10px}
 header .soft{display:flex;align-items:center;gap:6px}
 .dot{display:inline-block;width:9px;height:9px;margin-right:6px;border-radius:50%;flex:none}
-.definition,.studio .definition-add{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #e5ede9}
+.reading>div:has(>.definition){padding:9px 0;border-bottom:1px solid #e5ede9}
+.definition,.studio .definition-add{display:flex;align-items:center;gap:10px}
+.settings .reading :is(.definition-use,.list-hint){margin:0;color:#4d655c;font-size:13px}
+.settings .reading .definition-use{margin:4px 0 0 46px}
+.settings .reading .definition-ticks{display:flex;flex-wrap:wrap;gap:4px 18px;margin:6px 0 0 46px}
+.settings .reading .definition-ticks label{display:flex;flex:none;width:auto;align-items:center;gap:6px;font-size:13px;font-weight:400}
+.definition-ticks input{width:auto;accent-color:#1b6b55}
+.definition .needed{display:grid;place-items:center;flex:none;width:26px;color:#5d766c}
 .definition small{width:90px;flex:none}
-.definition button{color:#286651;padding:5px}
+.definition button{display:grid;place-items:center;color:#286651;padding:5px}
 .definition input[type=color]{padding:2px;flex:none;width:36px;height:36px}
 .studio .definition-add{align-items:end;padding:20px 0;border:none}
 .definition-add button{display:flex;align-items:center;gap:4px}
@@ -74,7 +78,8 @@ header .soft{display:flex;align-items:center;gap:6px}
 .settings .plan-index button[aria-pressed=true]{background:#e5f2ec;color:#14513f}
 /* Over the dialog's padding below it as well, or what scrolls by would show there. */
 .studio.settings footer{bottom:-24px;margin:18px 0 -24px;padding-bottom:24px}
-@media(max-width:700px){.studio.settings footer{bottom:-16px;margin-bottom:-16px;padding-bottom:16px}}
+@media(max-width:700px){.studio.settings footer{flex-wrap:wrap;bottom:-16px;margin-bottom:-16px;padding-bottom:16px}
+.studio.settings footer [role=alert]{flex:1 0 100%}}
 .settings-open{display:grid;gap:9px;min-width:0;margin:6px 0 0;padding:0;border:0}
 .settings-open legend{padding:0 0 8px;font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.4px;color:#5c6d67}
 /* What was chosen stays in sight when the list beside it is longer than the window. */

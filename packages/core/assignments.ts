@@ -32,7 +32,7 @@ export class AssignmentError extends Error {
 /** Why an assignment was refused, in plain words. */
 export const assignmentWords: Record<Refusal, string> = {
   invalid:
-    "That assignment doesn't fit. It needs an accepted issue or subtask in To do or Doing that isn't an agent's own task, a follow-up that is another such item, and a checkpoint no longer than the time allowed.",
+    "That assignment doesn't fit. It needs an accepted issue or subtask that isn't in review or done yet, nor an agent's own task, a follow-up that is another such item, and a checkpoint no longer than the time allowed.",
   over: "That work session isn't open. Assign work in the session that list gives as workSession.",
   mismatch: "The time allowed has changed since you read it. Read the item again first.",
   started:
@@ -100,6 +100,15 @@ export function lastHolder(p: Project, item: Item) {
     if (work.type === "assign" && assignee && assignee.name !== worker?.name) return null;
     if (lease) return lease.client;
     if (work.type === "release" || work.type === "handoff") return null;
+  }
+  return null;
+}
+/** Whose live claim the owner ended, while nobody has claimed the work since (B151). */
+export function takenFrom(p: Project, item: Item) {
+  let took = false;
+  for (const { actor, work } of [...ownEntries(p, item.id)].reverse()) {
+    if (work.item.lease) return took ? work.item.lease.client : null;
+    if (work.type === "release" || work.type === "handoff") took = actor === "Owner";
   }
   return null;
 }
@@ -180,6 +189,8 @@ export function stints(p: Project, id: string, now: Date): Stint[] {
         by.last = last;
       continue;
     }
+    // The owner ended a claim that wasn't theirs, which is no report by whoever had it (B151).
+    const took = entry.actor === "Owner" && open?.worker?.kind === "Agent" && !item.lease;
     if (type === "claim" && item.lease) {
       const until = Date.parse(item.lease.until);
       open = { worker: item.worker, session, from: at, last, ended: null, until };
@@ -196,7 +207,7 @@ export function stints(p: Project, id: string, now: Date): Stint[] {
       open = late;
     }
     if (!open) continue;
-    if (reports.has(type)) open.last = last;
+    if (reports.has(type) && !took) open.last = last;
     open.delivered = item.stage === "Review";
     if (item.lease) {
       open.until = Date.parse(item.lease.until);
@@ -204,7 +215,9 @@ export function stints(p: Project, id: string, now: Date): Stint[] {
     }
     const how =
       type === "release" && !open.delivered
-        ? "released"
+        ? took
+          ? "ended"
+          : "released"
         : type === "handoff"
           ? "handedOff"
           : type === "review" || type === "release"

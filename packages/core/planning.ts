@@ -53,7 +53,7 @@ export function conversation(entries: PlanningEntry[], id: string) {
   return { idea, turns, promotion, ended: endOf(entries, id) };
 }
 export function definitions(entries: PlanningEntry[]) {
-  return entries.flatMap(({ requestId, action, publication }) => {
+  return entries.flatMap(({ requestId, action, publication, at, by }) => {
     if (!publication) return [];
     const content =
       action.type === "publish"
@@ -63,7 +63,7 @@ export function definitions(entries: PlanningEntry[]) {
           : null;
     if (!content) throw new InvalidPlan();
     const kind = action.type === "publish" ? action.kind : "Workflow";
-    return [{ id: requestId, kind, content, ...publication }];
+    return [{ id: requestId, kind, content, ...publication, at, ...(by ? { by } : {}) }];
   });
 }
 export type Definition = ReturnType<typeof definitions>[number];
@@ -341,6 +341,62 @@ export async function preparePlan(
   }
   return { entry: planningEntry.parse(entry), versions };
 }
+/** What stands for an idea that an agent has no part in any more. */
+const gone = "This idea isn't here any more.";
+/**
+ * The journal as agents read it once an idea in it became a project that is out of Hub, or went
+ * into one (B145): that idea reads as a dropped one with nothing in it, and no project is named.
+ * Every entry keeps its place, since the next one is counted from there.
+ */
+export function journalFor(entries: PlanningEntry[], removed: (projectId: string) => boolean) {
+  const hidden = new Set(
+    entries.flatMap(({ action, projectId, into }) => {
+      const at = projectId ?? into?.projectId;
+      return at !== undefined && "ideaId" in action && removed(at) ? [action.ideaId] : [];
+    }),
+  );
+  return entries.map((entry): PlanningEntry => {
+    const { action: a, requestId, expected, at, by } = entry;
+    const ideaId = a.type === "idea" ? requestId : "ideaId" in a ? a.ideaId : undefined;
+    if (ideaId === undefined || !hidden.has(ideaId)) return entry;
+    const said = { requestId, expected, at, ...(by ? { by } : {}) };
+    if (a.type === "idea")
+      return {
+        ...said,
+        action: { type: "idea", title: gone, category: "General", prompt: "", text: gone },
+      };
+    if (a.type === "turn")
+      return { ...said, action: { type: "turn", ideaId, kind: a.kind, text: gone, source: "" } };
+    return { ...said, action: { type: a.type === "back" ? "back" : "drop", ideaId } };
+  });
+}
+/** The first write of an idea in the project it goes to, with what of it goes into comments. */
+function firstIn(entries: PlanningEntry[], ideaId: string, p: Project, now: Date, id: string) {
+  const { title, description, comments } = copied(entries, ideaId);
+  const fields = workFields.parse({ kind: "Issue", title, description });
+  const create = workCommand.parse({
+    requestId: id,
+    projectId: p.id,
+    expectedRevision: p.revision,
+    action: { type: "create", fields, suggest: "park", origin: "idea" },
+  });
+  const made = applyWork(p, create, "desktop-owner", now);
+  const work = made.history.at(-1)?.work;
+  if (work?.type !== "create") throw Error("Missing item");
+  return { made, item: work.item, fields, comments };
+}
+/**
+ * A project as it would be with a free idea in it, for saying what a yes would do before anything
+ * is saved (B153). Undefined when it can't go there. Nothing keeps it.
+ */
+export function asPutIn(entries: PlanningEntry[], ideaId: string, p: Project, now: Date) {
+  try {
+    const { made, item } = firstIn(entries, ideaId, p, now, ideaId);
+    return { project: made, item };
+  } catch {
+    return undefined;
+  }
+}
 export type Move = Command & { action: Extract<Action, { type: "move" }> };
 export const isMove = (cmd: Command): cmd is Move => cmd.action.type === "move";
 /**
@@ -353,18 +409,7 @@ export function putIn(entries: PlanningEntry[], cmd: Move, p: Project | undefine
   const { ideaId } = cmd.action;
   const { ended } = conversation(entries, ideaId);
   if (!p || !stillTo(ended).includes("move")) throw new Conflict();
-  const { title, description, comments } = copied(entries, ideaId);
-  const fields = workFields.parse({ kind: "Issue", title, description });
-  const create = workCommand.parse({
-    requestId: crypto.randomUUID(),
-    projectId: p.id,
-    expectedRevision: p.revision,
-    action: { type: "create", fields, suggest: "park", origin: "idea" },
-  });
-  const made = applyWork(p, create, "desktop-owner", now);
-  const first = made.history.at(-1)?.work;
-  if (first?.type !== "create") throw Error("Missing item");
-  const { item } = first;
+  const { made, item, fields, comments } = firstIn(entries, ideaId, p, now, crypto.randomUUID());
   // Each is what a comment of the owner's writes. All at once, because a write of its own for
   // each would read the whole project as often as the conversation is long.
   const facts = details(made);

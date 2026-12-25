@@ -1,5 +1,10 @@
 import type { Project } from "../contracts";
-import type { GroomAction, GroomChange, GroomField } from "../contracts/groom";
+import {
+  type GroomAction,
+  type GroomChange,
+  type GroomField,
+  groomFields,
+} from "../contracts/groom";
 import { type Item, orderMost, type WorkInput, workFields } from "../contracts/work";
 import { dayOf } from "./dates";
 import { itemKeys } from "./keys";
@@ -14,15 +19,16 @@ import { nextUpOrder, orderKept, workspace } from "./work";
  */
 export const groomWords = {
   shape:
-    "Give groom an item and a note of up to 2,000 characters that says why, and either place, which is top, or before or after with another item, or change, with field, from and to. A lane is Now, Next or Later, or its ID, a priority High, Normal, Low, its ID or null, a due date like 2027-01-31 or null, and dependencies a list.",
+    "Give groom an item and a note of up to 2,000 characters that says why, and either place, which is top, or before or after with another item, or change, with field, from and to. A lane is for an epic, and is Now, Next or Later, or its ID, a priority High, Normal, Low, its ID or null, a due date like 2027-01-31 or null, dependencies a list, and a reviewer the name of an agent or null.",
   elsewhere: "One of the items you named isn't in this project.",
-  one: "Pass either place, to move the item in Up next, or change, to set one field.",
+  one: "Pass either place, to move the item in the backlog, or change, to set one field.",
   unplanned:
-    "Only planned work in Now or Next that nobody has started is in Up next. Set its lane first.",
+    "Only planned work that nobody has started is in the backlog, and nothing in an epic whose turn hasn't come is.",
   beside:
-    "The item you named to place it by isn't in Up next any more. Read next again and name another.",
+    "The item you named to place it by isn't in the backlog any more. Read next again and name another.",
+  lane: "Only an epic has a lane. Set the priority of this, or the lane of the epic it's in.",
   itself: "An item can't be placed before or after itself.",
-  far: `Only the first ${orderMost} places of Up next are kept in order. Move it further up, or set its priority.`,
+  far: `Only the first ${orderMost} places of the backlog are kept in order. Move it further up, or set its priority.`,
   back: (agent: string) => `Put back what ${agent} changed.`,
   same: "That is what it already is, so nothing changes.",
   stale: (field: GroomField, now: string) =>
@@ -39,6 +45,7 @@ export type GroomValue = GroomChange["to"];
 /** What an item has in a field now, as a coordinator reads and sends it. */
 export function groomValue(item: Item, field: GroomField): GroomValue {
   if (field === "dependencies") return item.dependencies;
+  if (field === "reviewer") return item.reviewer?.name ?? null;
   return item[field] ?? null;
 }
 /** The same value, whatever the order of a list. */
@@ -52,6 +59,7 @@ export function setField(item: Item, field: GroomField, to: GroomValue): WorkInp
   for (const key of workFields.keyof().options)
     if (item[key] !== undefined) fields[key] = item[key];
   if (to === null && field === "priority") delete fields.priority;
+  else if (field === "reviewer" && to !== null) fields.reviewer = { kind: "Agent", name: to };
   else fields[field] = to;
   // A retest names one of the prerequisites, so it goes with that one.
   if (Array.isArray(to)) fields.retests = item.retests.filter((r) => to.includes(r.dependency));
@@ -86,7 +94,7 @@ export function orderWith(p: Project, shown: readonly string[], id: string, at: 
 
 export type Groomed = {
   action: WorkInput;
-  /** For a move in Up next: what it did, in Hub's words, since `order` has no room for any. */
+  /** For a move in the backlog: what it did, in Hub's words, since `order` has no room for any. */
   moved?: string;
 };
 /** What one groomed change comes to. `priorities` is their order in Settings, highest first. */
@@ -102,6 +110,8 @@ export function groomed(
   if (a.change) {
     const { field, from, to } = a.change;
     const now = groomValue(item, field);
+    if (field === "lane" && (item.kind === "Issue" || item.kind === "Subtask"))
+      throw new GroomRefused(groomWords.lane);
     if (!sameValue(now, from)) throw new GroomRefused(groomWords.stale(field, saidOf(p, now)));
     if (sameValue(now, to)) throw new GroomRefused(groomWords.same);
     return { action: setField(item, field, to) };
@@ -126,13 +136,13 @@ export function groomed(
     action: { type: "order", ids: orderWith(p, shown, item.id, at) },
     moved:
       place === "top"
-        ? "Moved to the top of Up next."
-        : `Moved ${"before" in place ? "before" : "after"} ${name} in Up next.`,
+        ? "Moved to the top of the backlog."
+        : `Moved ${"before" in place ? "before" : "after"} ${name} in the backlog.`,
   };
 }
 
-/** How the comment of a groomed move begins. */
-const movedSays = /^Moved .+ Up next\.$/;
+/** How the comment of a groomed move begins. Until B153 it called the backlog Up next. */
+const movedSays = /^Moved .+ (?:the backlog|Up next)\.$/;
 /** How far back the owner sees what agents changed. */
 export const groomedDays = 7;
 export type GroomedRow = {
@@ -173,6 +183,9 @@ function changeWords(field: GroomField, from: string, to: string) {
     case "dependencies":
       if (!to) return `let it start without waiting for ${from}`;
       return `made it wait for ${to}${from ? ` instead of ${from}` : ""}`;
+    case "reviewer":
+      if (!to) return `took ${from} off as the agent that checks it`;
+      return `asked ${to} to check it${from ? ` instead of ${from}` : ""}`;
     default: {
       const name = field === "due" ? "due date" : "priority";
       if (!to) return `removed the ${name}, which was ${from}`;
@@ -225,7 +238,7 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
   const own = agentTasks(p);
   const keys = itemKeys(p);
   const rows: GroomedRow[] = [];
-  // Work that has been begun or is gone has no place in Up next, so it makes no difference.
+  // Work that has been begun or is gone has no place in the backlog, so it makes no difference.
   const places = (ids: readonly string[]) =>
     ids.filter((id) => items.get(id)?.stage === "To do").join();
   const current = places(nextUpOrder(p));
@@ -251,8 +264,9 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
       if (!item || !movedSays.test(said)) continue;
       rows.push({
         ...of(item),
-        // Agents know it by the name it has among their tools.
-        says: said.replace("Moved", "moved it").replace("Up next.", "the backlog"),
+        says: said
+          .replace("Moved", "moved it")
+          .replace(/(?:the backlog|Up next)\.$/, "the backlog"),
         ...(why.length ? { note: why.join("\n\n") } : {}),
         ...(places(one.to) === current
           ? { back: { type: "order", ids: one.was.filter((id) => items.has(id)) } }
@@ -263,9 +277,11 @@ export function groomedRows(p: Project, now = Date.now(), label = (id: string) =
     const { was, to: is } = one;
     const item = items.get(is.id);
     if (!item || own.has(item.id)) continue;
-    for (const field of ["lane", "priority", "due", "parent", "dependencies"] as const) {
+    for (const field of groomFields) {
       const [from, to] = [groomValue(was, field), groomValue(is, field)];
       if (sameValue(from, to)) continue;
+      // The lane that an issue had once says nothing any more.
+      if (field === "lane" && item.kind !== "Epic") continue;
       // Only while it is as the agent left it, and nothing it would name again is gone.
       const named = field === "parent" || field === "dependencies" ? [from ?? []].flat() : [];
       const lost = was.retests.some((r) => !is.retests.some((s) => s.dependency === r.dependency));

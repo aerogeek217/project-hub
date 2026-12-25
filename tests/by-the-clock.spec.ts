@@ -11,7 +11,8 @@ const quiet = "Planner hasn't been heard from since 7:00 AM";
 const rows = (page: Page) => view(page).locator(".ip-list .inbox-row");
 const pane = (page: Page) => view(page).locator(".inbox-detail");
 const is = (page: Page) => pane(page).locator(".what-it-is");
-const approve = (page: Page) => pane(page).getByRole("button", { name: "Approve", exact: true });
+const approve = (page: Page) =>
+  pane(page).getByRole("button", { name: "Approve and close", exact: true });
 /** Where the pointer stands still on it, and that it is still there. */
 async function restOn(page: Page, name: string) {
   const row = rows(page).filter({ hasText: name });

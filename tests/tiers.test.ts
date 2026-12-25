@@ -467,7 +467,7 @@ test("context pages list the owner's work with agent tasks as a count (B59)", ()
   expect(now).toContain("Handoff: **SY-6** Solder");
   const page = pages.get("projects/SY/context.md") ?? "";
   for (const task of ["Measure", "Sketch", "Check", "Probe"]) expect(page).not.toContain(task);
-  expect(page).toContain("## Review\n\n_Nothing in Review._");
+  expect(page).toContain("## Review\n\n_Nothing here._");
   expect(page).toMatch(
     /## To do\n\n- \*\*SY-1\*\* Sound\n- \*\*SY-8\*\* Log readings\n- \*\*SY-9\*\* Pick knobs\n/,
   );

@@ -1,9 +1,9 @@
 import { type ReactNode, useContext, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { AccessState } from "../../packages/contracts/clients";
+import type { RuleRole, RulesState } from "../../packages/contracts/rules";
 import { returnsMost, type WorkflowChange } from "../../packages/contracts/runs";
 import {
-  coordinatorPrompt,
   programLine,
   type RolePick,
   runnerFolder,
@@ -11,10 +11,9 @@ import {
   runningNow,
   type Seen,
   turnLine,
-  workerPrompt,
 } from "../../packages/core/runningWork";
 import type { AgentView } from "./ClientAccess";
-import { copyText } from "./copy";
+import { Copy, RoleMessage } from "./RoleMessage";
 import { Config } from "./Settings";
 import { age, ago } from "./time";
 import "./running.css";
@@ -27,40 +26,33 @@ function Now({ seen }: { seen: Seen }) {
     </p>
   );
 }
-/** A text or a command to copy. Hub never runs it. */
-function Copy({ text, label }: { text: string; label: string }) {
-  const [said, say] = useState("");
-  return (
-    <div className="running-copy">
-      <pre>{text}</pre>
-      <button
-        type="button"
-        className="soft"
-        aria-label={`Copy ${label}`}
-        onClick={() => say(copyText(text) ? "Copied" : "Couldn't copy. Select the text instead.")}
-      >
-        Copy
-      </button>
-      <span role="status">{said}</span>
-    </div>
-  );
-}
-
+/** What it needs of the app, which the browser demo hasn't. */
+export type Running = {
+  state: AccessState;
+  update: (next: AccessState) => void;
+  go: (view: AgentView) => void;
+};
 /**
- * Running work with agents (B121, ADR 0065): how to let agents go through the owner's list, by
- * hand or with a runner. It is a page to read. All it can change are the two settings on it,
- * which are off until the owner turns them on.
+ * Running work with agents (B121, ADR 0065), a part of the page "How agents work" (B156): how to let
+ * agents go through the owner's list, by hand or with a runner. It is there to read. All it can
+ * change are the two settings on it, which are off until the owner turns them on. What to tell a
+ * coordinator, a worker and a checker are documents of the owner's, or else Hub's own texts.
  */
 export function RunningWork({
   projects,
   state,
   update,
   go,
-}: {
+  rules,
+  openDocument,
+  writeMessage,
+}: Running & {
   projects: Project[];
-  state: AccessState;
-  update: (next: AccessState) => void;
-  go: (view: AgentView) => void;
+  /** Undefined while Hub can't read the owner's documents. */
+  rules: RulesState | undefined;
+  openDocument: (document: string) => void;
+  /** The owner writes what they tell one of the three themselves. */
+  writeMessage: (role: RuleRole) => void;
 }) {
   const { review: standard } = useContext(Config);
   const now = Date.now();
@@ -70,8 +62,12 @@ export function RunningWork({
       Agent access
     </button>
   );
+  const message = (role: RuleRole) => (
+    <RoleMessage role={role} state={rules} open={openDocument} write={writeMessage} />
+  );
   return (
-    <section className="running-work" aria-label="How to run work with agents">
+    <section className="running-work" aria-label="Running work with agents">
+      <h2 tabIndex={-1}>Running work with agents</h2>
       <p>
         This is how to let agents work through your list one issue after another, with one checking
         what another did. <b>It's optional.</b> Hub works the same without it, and nothing here
@@ -84,21 +80,29 @@ export function RunningWork({
 
       <Step n={1} title="Start with a coordinator in a chat">
         <p>
-          A coordinator keeps your backlog in order and checks finished work. Give an agent full
-          access under {access}, name it Coordinator, connect it, and tell it this:
+          A coordinator keeps your backlog in order. When work is finished, a separate checker tries
+          to break it, and passes it on or sends it back. Then the coordinator merges what passed,
+          runs the checks and closes it. Give an agent full access under {access}, name it
+          Coordinator, connect it, and tell it this:
         </p>
-        <Copy text={coordinatorPrompt} label="what to tell a coordinator" />
+        {message("coordinator")}
         <Now seen={seen.coordinator} />
         <p>Then open another chat for the work, with a name of its own, and tell that one this:</p>
-        <Copy text={workerPrompt} label="what to tell a worker" />
+        {message("worker")}
+        <p>
+          And open one for the checks, with full access and a name of its own as well, such as
+          Checker. Tell that one this:
+        </p>
+        {message("checker")}
       </Step>
 
       <Step n={2} title="Give each role its own name">
         <p>
-          Hub tells agents apart by name, and nobody can close their own work. So a worker, a
-          reviewer and a coordinator each need a name. Add one for each under {access}, and let it
-          stay connected. In its setup, choose <b>One folder</b> or <b>One run</b> when the same app
-          has more than one of them. With <b>This app</b>, every session of the app has that name.
+          Hub tells agents apart by name, and nobody can check or close their own work. So a worker,
+          a checker and a coordinator each need a name. The runner in step 5 calls the checker a
+          reviewer. Add one for each under {access}, and let it stay connected. In its setup, choose{" "}
+          <b>One folder</b> or <b>One run</b> when the same app has more than one of them. With{" "}
+          <b>This app</b>, every session of the app has that name.
         </p>
         <Now seen={seen.names} />
       </Step>
@@ -107,23 +111,29 @@ export function RunningWork({
         <p>
           Agents take the first issue in the <b>Backlog</b> that's ready. You set the order there,
           under Issues, for each project, and the priority of a project says which one comes first.
-          Agents leave alone what's on hold, waits for something else, is given to somebody or comes
-          later.
+          Agents leave alone what's on hold, waits for something else, is given to somebody or
+          belongs to an epic that comes later.
         </p>
         <p>
-          A coordinator may move issues in the backlog. It may also change when an issue comes, its
-          priority, its due date, what it belongs to and what it waits for. It gives a reason for
-          each change. You find the changes in the backlog, where <b>Put back</b> undoes one. If
-          you'd rather keep the order to yourself, tell the coordinator to leave it.
+          A coordinator may move issues in the backlog. It may also change an issue's priority, its
+          due date, what it belongs to and what it waits for, and when an epic comes. It gives a
+          reason for each change. You find the changes in the backlog, where <b>Put back</b> undoes
+          one. If you'd rather keep the order to yourself, tell the coordinator to leave it.
         </p>
       </Step>
 
       <Step n={4} title="Choose how much you check">
         <p>
-          That's <b>Your checks</b> at the top of each project. On Hands-on and Checkpoints the work
-          soon waits for you. <b>Delegated</b> keeps it going: another agent checks it first, and
-          closes it or sends it back. Questions, concerns and the last issue of a requirement still
-          come to you.
+          That's <b>Your checks</b> at the top of each project. Choose your coordinator there too,
+          because then only that agent or you can close what others finish. The coordinator names
+          the checker on each issue. The checker looks first, and passes the work on or sends it
+          back.
+        </p>
+        <p>
+          On <b>Delegated</b> the coordinator then closes it. On <b>Checkpoints</b> it closes only
+          small things that nobody sees, and the rest comes to you. On <b>Hands-on</b> you check
+          everything. Questions, concerns, the last issue of a requirement and anything about
+          security or your data come to you at every level.
         </p>
         <Now seen={seen.levels} />
         <p>

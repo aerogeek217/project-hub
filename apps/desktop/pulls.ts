@@ -55,6 +55,8 @@ export type PullsSourceOptions = {
   project(projectId: string): Project | undefined;
   /** Every project, to forget private repositories that none links any more. */
   projects(): readonly Project[];
+  /** Whether the owner took a project out of Hub, whose permission then waits for it (B145). */
+  removed?(projectId: string): boolean;
   /** Links a repository to the project in the catalog. Throws `Conflict` when the project changed. */
   record(projectId: string, revision: number, remote: Remote): unknown;
   keys: GithubKeys;
@@ -337,10 +339,16 @@ export function pullsSource(o: PullsSourceOptions) {
    * that no project links any more, and writes what `changed`.
    */
   function sweep(kept: Kept, changed = true) {
-    const linked = new Set(o.projects().map((p) => repositoryLink(p)?.repo.toLowerCase()));
+    // What a removed project had waits for it as it was (B145).
+    const away = [...kept.projects].filter(([id]) => o.removed?.(id));
+    const linked = new Set([
+      ...o.projects().map((p) => repositoryLink(p)?.repo.toLowerCase()),
+      ...away.map(([, { repo }]) => repo.toLowerCase()),
+    ]);
     const unlinked = [...kept.private].filter((repo) => !linked.has(repo));
     for (const repo of unlinked) kept.private.delete(repo);
     const gone = [...kept.projects.keys()].filter((id) => {
+      if (o.removed?.(id)) return false;
       const p = o.project(id);
       return !p || !stands(p, kept.projects.get(id), kept);
     });

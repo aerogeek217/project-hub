@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
 import { workSaid } from "../packages/core/activity";
+import { stints } from "../packages/core/assignments";
 import { historySince } from "../packages/core/clients";
 import { workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
@@ -478,7 +479,7 @@ test("a v28 catalog upgrades after a backup, and assignments survive a restart (
     const store = await openCatalog(path);
     expect(store.get(a.p)).toEqual(before);
     store.close();
-    expect(version(path)).toBe(37);
+    expect(version(path)).toBe(41);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));
@@ -498,4 +499,72 @@ test("a v28 catalog upgrades after a backup, and assignments survive a restart (
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("work the owner takes back leaves the agent's queue with its steps, and nobody says that the agent gave it back (B151)", async () => {
+  const { p, get, write, ask, issue, start, assign, row, item } = await bench();
+  const [builder, tester] = [
+    { kind: "Agent", name: "Builder" },
+    { kind: "Agent", name: "Tester" },
+  ];
+  const offered = (who: string) =>
+    ask(p, who, "queue").items.map((one: { id: string }) => one.id) as string[];
+  const id = issue("Import", { assignee: builder });
+  expect(offered("Builder/a")).toEqual([id]);
+  const claim = { requestId: uuid(), expectedRevision: get(p).revision };
+  const again = () =>
+    ask(p, "Builder/a", "claim", { id, expectedRevision: claim.expectedRevision }, claim);
+  expect(again().ok).toBe(true);
+  const [held, free] = ["Parse", "Write"].map(
+    (title) => ask(p, "Builder/a", "task", { parent: id, title }).requestId as string,
+  ) as [string, string];
+  ask(p, "Builder/a", "claim", { id: held });
+
+  write(p, { type: "release", id });
+  expect(item(id)).toMatchObject({ worker: null, assignee: null, lease: null });
+  expect(item(held)).toMatchObject({ worker: null, lease: null });
+  expect(offered("Builder/a")).toEqual([]);
+  const told = { ok: false, reason: "expired", why: expect.stringMatching(/^The owner took this/) };
+  const report = { note: "Done", evidence: "Commit", verification: "Tests", remaining: "None" };
+  expect(ask(p, "Builder/a", "progress", { id, note: "Half" })).toMatchObject(told);
+  expect(ask(p, "Builder/a", "progress", { id: held, note: "Half" })).toMatchObject(told);
+  expect(ask(p, "Builder/a", "review", { id: free, ...report })).toMatchObject(told);
+  expect(ask(p, "Builder/a", "task", { parent: id, title: "More" })).toMatchObject(told);
+  // A claim sent once more doesn't invite it to claim again either.
+  expect(again()).toMatchObject(told);
+
+  // Given to somebody else, it's in their queue, and the steps are theirs to go on with.
+  ask(p, "Builder/a", "claim", { id });
+  ask(p, "Builder/a", "claim", { id: held });
+  write(p, { type: "handoff", id, worker: tester, note: "Go on here" });
+  expect(item(id)).toMatchObject({ worker: tester, assignee: tester, lease: null });
+  expect([offered("Builder/a"), offered("Tester/a")]).toEqual([[], [id]]);
+  expect(ask(p, "Tester/a", "claim", { id }).ok).toBe(true);
+  expect(ask(p, "Tester/a", "claim", { id: held }).ok).toBe(true);
+  expect(ask(p, "Builder/a", "progress", { id: held, note: "Half" })).toMatchObject({
+    reason: "claimed",
+  });
+
+  // What another agent does under the work goes on, and so does an own subtask of the owner's.
+  const other = issue("Export");
+  const part = write(p, {
+    type: "create",
+    fields: { kind: "Subtask", title: "Zip", parent: other },
+  });
+  ask(p, "Builder/a", "claim", { id: other });
+  ask(p, "Builder/a", "claim", { id: part });
+  write(p, { type: "release", id: other });
+  expect(item(part)?.lease).not.toBeNull();
+
+  // In a work session it reads as taken, with the agent's own last word.
+  const timed = issue("Timed");
+  assign(timed, start(120), { minutes: 45 });
+  ask(p, "Builder/a", "claim", { id: timed });
+  at(5);
+  write(p, { type: "release", id: timed });
+  expect(row(timed).assignment.state).toBe("stopped");
+  expect(stints(get(p), timed, new Date()).at(-1)).toMatchObject({
+    ended: { how: "ended" },
+    last: { type: "claim" },
+  });
 });

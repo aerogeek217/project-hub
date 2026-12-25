@@ -2,6 +2,7 @@ import { type Definition, display, type Preferences } from "../contracts/prefere
 import { type Backlog, type BacklogGroup, type BacklogInput, backlogOf } from "./backlog";
 import { nothingLeft } from "./choice";
 import type { SessionHold } from "./harness";
+import { type IdeasIn, type IdeasInput, ideasIn, ideasNow, placesOfIdeas } from "./ideasColumn";
 import { type Board, type BoardInput, issueBoard } from "./issuesBoard";
 import {
   asNow,
@@ -15,8 +16,11 @@ import {
   settled,
   stageOf,
 } from "./issuesPage";
+import { heldByEpic } from "./later";
+import { namesOf } from "./names";
 import { pictureId } from "./picture";
-import { ownerWrote, sameChoice } from "./pictureView";
+import { ownerNoted, ownerWrote, sameChoice } from "./pictureView";
+import { facts } from "./rollup";
 
 /*
  * What the owner sees of the list, the board or the backlog (B133). What a row or a card says is
@@ -30,13 +34,16 @@ export type IssuesFrom = Omit<BoardInput, "stages" | "priorities"> &
     sort: Sort;
     /** Orders of the backlog that Hub is still saving, by project. */
     placing: ReadonlyMap<string, readonly string[]>;
-    prefs: Pick<Preferences, "stages" | "priorities" | "statuses">;
+    prefs: Pick<Preferences, "stages" | "priorities" | "statuses"> &
+      Partial<Pick<Preferences, "lanes" | "kinds">>;
     /** What an agent's session asks of the owner about an issue, by row. */
     asks: ReadonlyMap<string, string>;
+    /** What the column of ideas is drawn from, which only the board has. */
+    ideas?: IdeasInput | undefined;
   };
 export type IssuesView =
   | { tab: "list"; list: IssueList }
-  | { tab: "board"; board: Board }
+  | { tab: "board"; board: Board; ideas?: IdeasIn }
   | { tab: "backlog"; backlog: Backlog };
 
 /** What the linked sessions wait for the owner with, by the row each belongs to (B29). */
@@ -50,18 +57,32 @@ export const asksOf = (holds: ReadonlyMap<string, readonly SessionHold[]>) =>
 export function issuesView(from: IssuesFrom): IssuesView {
   const { tab, prefs, placing, sort } = from;
   if (tab === "backlog") return { tab, backlog: backlogOf({ ...from, ...prefs, doing: placing }) };
-  if (tab === "board") return { tab, board: issueBoard({ ...from, ...prefs }) };
+  if (tab === "board") {
+    const { ideas, projects, choice, filters } = from;
+    const board = issueBoard({ ...from, ...prefs });
+    if (!ideas) return { tab, board };
+    return {
+      tab,
+      board,
+      ideas: ideasIn({ projects, choice, words: filters.words, now: from.now }, ideas),
+    };
+  }
   return { tab, list: issueList({ ...from, ...prefs }, sort) };
 }
-export const leftOf = (view: IssuesView) =>
-  view.tab === "list"
-    ? view.list.left
-    : view.tab === "board"
-      ? view.board.left
-      : { ...nothingLeft, others: view.backlog.others };
+export function leftOf(view: IssuesView) {
+  if (view.tab === "list") return view.list.left;
+  if (view.tab === "backlog") return { ...nothingLeft, others: view.backlog.others };
+  const { left } = view.board;
+  const { others, none } = view.ideas?.left ?? nothingLeft;
+  return { others: left.others + others, none: left.none + none };
+}
 
 export const sameFilters = (a: Filters, b: Filters) =>
-  a.type === b.type && a.status === b.status && a.who === b.who && a.words === b.words;
+  a.type === b.type &&
+  a.status === b.status &&
+  a.who === b.who &&
+  a.epic === b.epic &&
+  a.words === b.words;
 /** Whether both are what the owner asked to see in the same way: the same view, filters and order. */
 export const sameAsk = (a: IssuesFrom, b: IssuesFrom) =>
   a.tab === b.tab &&
@@ -74,8 +95,8 @@ export const sameAsk = (a: IssuesFrom, b: IssuesFrom) =>
   sameChoice(a.choice, b.choice);
 /** Settings are read anew whenever an agent writes, so what they say counts. */
 const samePrefs = (a: IssuesFrom["prefs"], b: IssuesFrom["prefs"]) => {
-  const said = ({ stages, priorities, statuses }: IssuesFrom["prefs"]) =>
-    JSON.stringify([stages, priorities, statuses]);
+  const said = ({ stages, priorities, statuses, lanes, kinds }: IssuesFrom["prefs"]) =>
+    JSON.stringify([stages, priorities, statuses, lanes, kinds]);
   return a === b || said(a) === said(b);
 };
 /** Whether everything is put in its place at once, also while the owner reads. For an agent it waits. */
@@ -83,6 +104,9 @@ export const issuesAtOnce = (had: IssuesFrom, now: IssuesFrom) =>
   !sameAsk(had, now) ||
   had.doing !== now.doing ||
   had.placing !== now.placing ||
+  had.ideas?.making !== now.ideas?.making ||
+  had.ideas?.kept !== now.ideas?.kept ||
+  ownerNoted(had.ideas?.entries, now.ideas?.entries) ||
   !samePrefs(had.prefs, now.prefs) ||
   ownerWrote(had.projects, now.projects);
 
@@ -90,9 +114,12 @@ export const issuesAtOnce = (had: IssuesFrom, now: IssuesFrom) =>
 const movedTo = (row: Listed, stages: readonly Definition[]) =>
   row.away ?? `Moved to ${display([...stages], stageOf(row, stages))}`;
 /** The same for one that isn't in the backlog any more. */
-const leftFor = (row: Listed, stages: readonly Definition[]) => {
-  if (row.away || row.item.stage !== "To do") return movedTo(row, stages);
-  return row.item.lane === "Later" ? "Planned for later now" : undefined;
+const leftFor = (row: Listed, { prefs, now }: Pick<IssuesFrom, "prefs" | "now">) => {
+  if (row.away || row.item.stage !== "To do") return movedTo(row, prefs.stages);
+  const { project: p, item } = row;
+  return heldByEpic(p, item, facts(p).items, { now })
+    ? `Its epic is under ${namesOf(prefs).Later} now`
+    : undefined;
 };
 const says = (row: Listed, moved: string | undefined): Listed =>
   moved && !row.gone ? { ...row, moved } : row;
@@ -142,8 +169,11 @@ export function liveView(
       }),
     }));
     const bugs = had.board.fresh === undefined ? undefined : (board.fresh ?? 0);
+    // The page of ideas says what became of one with no project. Here it isn't waiting any more.
+    const by = { lanes: from.ideas?.lanes ?? [], ended: () => true };
     return {
       tab: "board",
+      ...(had.ideas && view.ideas ? { ideas: ideasNow(had.ideas, view.ideas, newest, by) } : {}),
       board: { ...board, ...linesNow(had.board, view.board, words), columns, fresh: bugs },
     };
   }
@@ -160,17 +190,25 @@ export function liveView(
         now: group.ids.filter((id) => next.has(id)),
         rows: group.rows.map((had) => {
           const row = asNow(had, newest);
-          return says(row, next.has(row.item.id) ? undefined : leftFor(row, stages));
+          return says(row, next.has(row.item.id) ? undefined : leftFor(row, from));
         }),
         later: group.later.map((had) => {
-          const row = later.get(had.item.id) ?? asNow(had, newest);
-          if (later.has(row.item.id)) return row;
-          return says(row, next.has(row.item.id) ? "In the backlog now" : leftFor(row, stages));
+          const still = later.get(had.item.id);
+          if (still) return still;
+          const row = asNow(had, newest);
+          const there = next.has(row.item.id);
+          return {
+            ...says(row, there ? "In the backlog now" : leftFor(row, from)),
+            epic: had.epic,
+          };
         }),
         ...(group.still ? { still: now?.still ?? "Agents take work from here again." } : {}),
       };
     });
-    return { tab: "backlog", backlog: { ...view.backlog, groups } };
+    return {
+      tab: "backlog",
+      backlog: { ...view.backlog, fromLater: had.backlog.fromLater, groups },
+    };
   }
   return view;
 }
@@ -219,9 +257,10 @@ const ids = (rows: readonly Listed[], most: number) => [
 ];
 /**
  * What moves something when it changes: which rows there are, where they stand, and the lines above
- * them. `most` is how many are drawn. What a row says isn't in it, since that is always so now.
+ * them. `most` is how many are drawn, and `theirs` whether the ideas of agents show. What a row says
+ * isn't in it, since that is always so now.
  */
-export function placesOfIssues(view: IssuesView, most: number) {
+export function placesOfIssues(view: IssuesView, most: number, theirs = false) {
   if (view.tab === "backlog")
     return JSON.stringify(
       view.backlog.groups.map(({ project, still, ids: all, rows, later }) => [
@@ -234,6 +273,10 @@ export function placesOfIssues(view: IssuesView, most: number) {
     ...[!!asked, !!hidden],
     view.tab === "list"
       ? ids(view.list.rows, most)
-      : [!!view.board.fresh, view.board.columns.map(({ id, cards }) => [id, ...ids(cards, most)])],
+      : [
+          !!view.board.fresh,
+          view.board.columns.map(({ id, cards }) => [id, ...ids(cards, most)]),
+          view.ideas && placesOfIdeas(view.ideas, theirs),
+        ],
   ]);
 }

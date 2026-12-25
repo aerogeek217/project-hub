@@ -115,7 +115,7 @@ const names = (rows: { item?: { title: string } }[]) => rows.map((r) => r.item?.
 
 /* Which closes are picked */
 
-test("one part left to agents puts the note and the draw on the whole project", () => {
+test("one part left to agents puts the draw on the whole project, and every close needs a note", () => {
   type Set = (b: Bench, here: string, there: string) => void;
   /** Where the work is, by who set what: `here` is its area and `there` another. */
   const drawnAt: [string, Set][] = [
@@ -167,15 +167,13 @@ test("one part left to agents puts the note and the draw on the whole project", 
           b.state.pick = pick;
           const id = b.act(kind);
           b.deliver(id);
+          // Everywhere a close needs a note, and only there it may be picked (B155).
           const bare = () => b.act({ type: "close", id }, asCoordinator);
-          if (picks) {
-            expect(refusal(bare), where).toEqual({ reason: "invalid", why: words.note });
-            const request = close(b, id);
-            expect(spotOn(b.state.p, id)?.id, where).toBe(pick ? request : undefined);
-          } else {
-            bare();
-            expect(requests(b.state.p).size, where).toBe(workspace(b.state.p).items.size - 2);
-          }
+          expect(refusal(bare), where).toEqual({ reason: "invalid", why: words.note });
+          const request = close(b, id);
+          expect(spotOn(b.state.p, id)?.id, where).toBe(picks && pick ? request : undefined);
+          const made = workspace(b.state.p).items.size - 2;
+          if (!picks) expect(requests(b.state.p).size, where).toBe(made);
           expect(last(b.state.p), where).toMatchObject({ unchecked: true });
         }
     }
@@ -539,7 +537,7 @@ test("work filed again as an epic or a milestone closes with neither a draw nor 
     const again = b.act({ type: "create", fields: { kind, title: "Trim it" } } as WorkInput, third);
     b.move(again, { stage: "Doing" }, asBuilder);
     b.deliver(again);
-    b.act({ type: "close", id: again }, asCoordinator);
+    b.act({ type: "close", id: again, note: "Read the change" }, asCoordinator);
     expect(last(b.state.p)).toMatchObject({ type: "close", unchecked: true });
     expect(spotOn(b.state.p, again)).toBeUndefined();
   }
@@ -706,7 +704,7 @@ test("nothing is owed once no part of the project is left to agents", () => {
   reopen(b, id, asBuilder);
   b.act(level(null));
   b.deliver(id);
-  b.act({ type: "close", id }, asCoordinator);
+  b.act({ type: "close", id, note: "Read the change" }, asCoordinator);
   expect(b.item(id).stage).toBe("Done");
   expect(spotOn(b.state.p, id)).toBeUndefined();
 });
@@ -901,7 +899,7 @@ test("the store passes the default and the draw to every agent write", async () 
     setting();
     const plain = c.act(issue("Tune the filter"));
     c.deliver(plain);
-    c.act({ type: "close", id: plain }, asCoordinator);
+    c.act({ type: "close", id: plain, note: "Read the change" }, asCoordinator);
     expect(spotOn(c.get(), plain)).toBeUndefined();
   } finally {
     c.store.close();
@@ -1056,7 +1054,7 @@ test("a backup, a restore and an export keep every spot check", async () => {
     expect(lines[0]).toContain("not answered, waits on nobody");
     expect(lines[1]).toContain("passed");
     expect(lines[2]).toContain("the work was reopened");
-    for (const line of lines) expect(line).not.toMatch(/left Review| · open/);
+    for (const line of lines) expect(line).not.toMatch(/left review| · open/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

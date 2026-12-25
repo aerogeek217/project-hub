@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Lock, Plus, Trash2, X } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import {
@@ -7,16 +7,21 @@ import {
   type Group,
   groups,
   keys,
+  leftAlone,
   type Preferences,
   preferences,
 } from "../../packages/contracts/preferences";
+import type { RemovedUses } from "../../packages/contracts/projects";
 import { type ReviewSetting, stages } from "../../packages/contracts/work";
 import { saveDefault } from "../../packages/core/levelPage";
 import { sameSetting } from "../../packages/core/levels";
+import { clash, newClash, roleOf, worksLike } from "../../packages/core/listNames";
+import { namesOf } from "../../packages/core/names";
 import { references } from "../../packages/core/preferences";
-import { namedTypes, taskType } from "../../packages/core/typeName";
+import { stillUsed } from "../../packages/core/removedUses";
+import { typeName } from "../../packages/core/typeName";
 import { ContextSettings } from "./ContextFolder";
-import { demo, demoSettings, load } from "./catalog";
+import { askProjects, demo, demoSettings, load, wholeProjects } from "./catalog";
 import { Help } from "./Help";
 import { LevelSettings, unsavedLevels } from "./Levels";
 import { LinkSettings } from "./LinkSettings";
@@ -24,10 +29,35 @@ import { PlaceSettings } from "./Moves";
 import { Providers } from "./Providers";
 import { WatchSettings } from "./Watches";
 
+const renaming =
+  "Hub needs the ones with a lock. You can rename them, and they'll go on working the same.";
+/** What each list is for, in a sentence above it. */
+const hints: Record<Group, string> = {
+  statuses: "The ticks decide what Hub does with these projects. The names are up to you.",
+  priorities: "The highest comes first, for agents too.",
+  categories: "Use these to sort your projects your own way.",
+  tags: "Use these to sort your projects your own way.",
+  kinds: renaming,
+  stages: renaming,
+  lanes: renaming,
+};
+
 export async function settings(input?: Preferences) {
   return demo ? demoSettings(input) : preferences.parse(await window.portfolio?.preferences(input));
 }
+/** What removed projects still use, which only Hub knows (B145). An older desktop has none of it. */
+async function removedUses(): Promise<RemovedUses[]> {
+  const reply = wholeProjects()
+    ? await askProjects({ type: "uses" }).catch(() => undefined)
+    : undefined;
+  return reply?.type === "uses" ? reply.projects : [];
+}
 export const Config = createContext(defaults());
+/** What the owner calls the columns and the statuses that Hub relies on. */
+export function useNames() {
+  const prefs = useContext(Config);
+  return useMemo(() => namesOf(prefs), [prefs]);
+}
 export function Options({ rows }: { rows: Definition[] }) {
   return (
     <>
@@ -64,9 +94,6 @@ export function Mark({
 }
 /** Pages and tools Settings opens in its place (B58). */
 export type SettingsTarget = "access" | "sessions" | "sources" | "discover";
-/** A type as the pages call it. */
-const typeName = (kinds: Definition[], row: Definition) =>
-  namedTypes(kinds).find((r) => r.id === row.id)?.name ?? row.name;
 /** Whether both hold the same definitions, whichever write they are from. */
 const alike = (a: Preferences, b: Preferences) =>
   JSON.stringify({ ...a, revision: 1 }) === JSON.stringify({ ...b, revision: 1 });
@@ -106,8 +133,11 @@ export function Settings({
   const [meaning, map] = useState("");
   const [busy, wait] = useState(false);
   const rows = p[tab];
+  /** As they are typed so far. */
+  const names = namesOf(p);
   const used = useMemo(() => references(projects), [projects]);
-  const base = defaults();
+  const [away, setAway] = useState<RemovedUses[]>([]);
+  useEffect(() => void removedUses().then(setAway), []);
   const flexible = tab === "statuses" || tab === "priorities";
   const meanings = tab === "stages" ? stages : [];
   function retire(row: Definition, replacement: string) {
@@ -136,6 +166,13 @@ export function Settings({
   function replace(rows: Definition[]) {
     set({ ...p, [tab]: rows });
     say("");
+  }
+  /** Takes one off the list, unless a project uses it that the owner took out of Hub. */
+  function takeOff(row: Definition) {
+    const next = { ...p, [tab]: rows.filter((x) => x !== row) };
+    const why = stillUsed(p, next, away);
+    if (why) return say(why);
+    replace(next[tab]);
   }
   function move(i: number, by: number) {
     const next = rows.slice();
@@ -169,6 +206,8 @@ export function Settings({
         if (stored) setHad(stored.review);
         return say(done.text);
       }
+      const taken = newClash(original, p);
+      if (taken) return say(taken);
       sent = preferences.parse(unsaved ? { ...p, review: chosen } : p);
       const updated = await settings(sent);
       saved(updated, await load());
@@ -184,6 +223,9 @@ export function Settings({
           "Your settings were changed in another window, so yours weren't saved. Press Cancel, then open Settings again to see how they are now.",
         );
       }
+      // A project they removed can be why, and no page shows them that one.
+      const why = sent && stillUsed(original, sent, await removedUses());
+      if (why) return say(`Your settings weren't saved. ${why}`);
       say(
         "Your settings weren't saved. Every name has to be filled in and used only once. A priority can't be replaced while an agent is working on an issue that has it.",
       );
@@ -329,7 +371,7 @@ export function Settings({
                   className="ticket"
                   onClick={() => leave(() => open("sessions"))}
                 >
-                  Claude Code and Codex sessions
+                  Agent sessions
                 </button>
                 <button
                   type="button"
@@ -372,13 +414,9 @@ export function Settings({
             <div className="row">
               <h3>
                 {groups[tab]}{" "}
-                {tab !== "priorities" && (
+                {tab === "stages" && (
                   <Help label="About this list">
-                    {tab === "statuses"
-                      ? "Projects with a completed status are left out of “Projects to come back to”, unless you show them there."
-                      : tab === "stages"
-                        ? "An agent can start on an issue once everything it waits for is in Review or Done. That moves the issue to Doing, and your approval moves it to Done."
-                        : "If you rename one, the new name shows everywhere in Hub. One that's in use can't be removed."}
+                    {`An agent can start on an issue once everything it waits for is in ${names.Review} or ${names.Done}. That moves the issue to ${names.Doing}, and your approval moves it to ${names.Done}.`}
                   </Help>
                 )}
               </h3>
@@ -393,10 +431,13 @@ export function Settings({
                 </label>
               )}
             </div>
+            <p className="list-hint">{hints[tab]}</p>
 
             {rows.map((r, i) => {
               // The type that Hub calls a task says so here too, until the owner types another name.
               const name = original.kinds.includes(r) ? typeName(p.kinds, r) : r.name;
+              const about = clash(tab, r) ?? roleOf(tab, r.id) ?? worksLike(tab, r, p);
+              const inUse = used.get(tab)?.has(r.id) || !!(field && p[field] === r.id);
               function change(patch: Partial<Definition>) {
                 replace(rows.map((row) => (row === r ? { ...r, ...patch } : row)));
               }
@@ -415,25 +456,7 @@ export function Settings({
                       value={name}
                       onChange={(e) => change({ name: e.target.value })}
                     />
-                    {tab === "statuses" ? (
-                      <label className="completion">
-                        <input
-                          type="checkbox"
-                          aria-label={`${name} counts as completed`}
-                          checked={!!r.completed}
-                          onChange={(e) => change({ completed: e.target.checked })}
-                        />
-                        Counts as completed
-                      </label>
-                    ) : (
-                      <small>
-                        {tab === "priorities"
-                          ? `Rank ${i + 1}`
-                          : r.semantic === taskType
-                            ? "Task"
-                            : r.semantic}
-                      </small>
-                    )}
+                    {tab === "priorities" && <small>{`Rank ${i + 1}`}</small>}
                     <button
                       type="button"
                       aria-label={`Move up ${name}`}
@@ -450,23 +473,49 @@ export function Settings({
                     >
                       <ArrowDown size={16} />
                     </button>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${name}`}
-                      disabled={
-                        flexible
-                          ? rows.length === 1
-                          : used.get(tab)?.has(r.id) ||
-                            (!label && base[tab].some((x) => x.id === r.id)) ||
-                            !!(field && p[field] === r.id)
-                      }
-                      onClick={() =>
-                        flexible ? remove(r.id) : replace(rows.filter((x) => x !== r))
-                      }
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                    {roleOf(tab, r.id) ? (
+                      <span className="needed" title="Hub needs this one">
+                        <Lock size={16} role="img" aria-label={`Hub needs ${name}`} />
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${name}`}
+                        disabled={flexible ? rows.length === 1 : inUse}
+                        title={
+                          !flexible && inUse ? "It's in use, so it can't be removed" : undefined
+                        }
+                        onClick={() => (flexible ? remove(r.id) : takeOff(r))}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
                   </div>
+                  {tab === "statuses" ? (
+                    <div className="definition-ticks">
+                      <label>
+                        <input
+                          type="checkbox"
+                          aria-label={`${name} counts as completed`}
+                          checked={!!r.completed}
+                          onChange={(e) => change({ completed: e.target.checked })}
+                        />
+                        Counts as completed
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          aria-label={`Agents leave projects that are ${name} alone`}
+                          checked={leftAlone(r)}
+                          disabled={!!r.completed}
+                          onChange={(e) => change({ resting: e.target.checked })}
+                        />
+                        Agents leave these projects alone
+                      </label>
+                    </div>
+                  ) : (
+                    about && <p className="definition-use">{about}</p>
+                  )}
                   {flexible && removing === r.id && (
                     <div className="remap">
                       <p>
@@ -505,15 +554,15 @@ export function Settings({
                   )
                 )
                   return say("Choose a name that isn't in the list yet.");
-                replace([
-                  ...rows,
-                  {
-                    id,
-                    name: name.trim(),
-                    color: "#397e82",
-                    semantic: tab === "kinds" ? "Issue" : meaning || meanings[0],
-                  },
-                ]);
+                const row = {
+                  id,
+                  name: name.trim(),
+                  color: "#397e82",
+                  semantic: tab === "kinds" ? "Issue" : meaning || meanings[0],
+                };
+                const why = clash(tab, row);
+                if (why) return say(why);
+                replace([...rows, row]);
                 type("");
               }}
             >
@@ -531,7 +580,9 @@ export function Settings({
                   Works like
                   <select value={meaning || meanings[0]} onChange={(e) => map(e.target.value)}>
                     {meanings.map((m) => (
-                      <option key={m}>{m}</option>
+                      <option key={m} value={m}>
+                        {names[m]}
+                      </option>
                     ))}
                   </select>
                 </label>

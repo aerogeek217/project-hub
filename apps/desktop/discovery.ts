@@ -27,14 +27,24 @@ import {
   resolveFolders,
   within,
 } from "../../packages/core/boundaries";
-import { duplicate } from "../../packages/core/locations";
+import { masked } from "../../packages/core/closing";
+import { duplicate, locationKeys } from "../../packages/core/locations";
+import { hadFolder } from "../../packages/core/projectFolder";
 import { titled } from "../../packages/core/pulls";
 import { untouched } from "../../packages/core/untouched";
 import { readPreview } from "../../packages/platform/discovery";
 import { compareTip, github } from "../../packages/platform/github";
 import { checkLocation, inspectLocation } from "../../packages/platform/locations";
+import { readme } from "../../packages/platform/readme";
 import type { openCatalog } from "../../packages/sqlite";
-import { ask, controlAI, type ProviderOptions, saveSetting } from "./housekeeping";
+import {
+  ask,
+  askDetails,
+  askTitle,
+  controlAI,
+  type ProviderOptions,
+  saveSetting,
+} from "./housekeeping";
 
 type Task =
   | {
@@ -43,6 +53,8 @@ type Task =
       exclusions?: string[];
       linked?: Set<string>;
       ignored?: Set<string>;
+      /** How many levels below it. Ten without this. */
+      depth?: number;
     }
   | { kind: "status"; location: Location }
   /** Docs from linked folders (B66): one project's index, within the reader's own time budget. */
@@ -99,6 +111,8 @@ export function discoverySession(
   inspect = inspectTask,
   request: typeof fetch = fetch,
   options?: ProviderOptions,
+  /** The folder the owner chose for a new project, by its ID (B145). */
+  chosen: (id: string) => Location | undefined = () => undefined,
 ) {
   const watchFile = options && join(options.profile, "watch-v1.json");
   const getWatches = () => readWatches(watchFile);
@@ -132,6 +146,24 @@ export function discoverySession(
       ? decisions.parse(JSON.parse(readFileSync(rulesFile, "utf8")))
       : [];
   }
+  /**
+   * The folders of projects the owner removed, which a watched folder leaves out as if they had said
+   * so there (B145). What they did say about one goes first, and so does another project that has it.
+   */
+  function leftOut(saved: Decisions) {
+    const keys = store.linkedKeys(true);
+    for (const k of store.linkedKeys()) keys.delete(k);
+    for (const r of saved) for (const k of locationKeys(r.location)) keys.delete(k);
+    return keys;
+  }
+  /** What holds for the folders that were found while Hub watches them, and is not all saved. */
+  function watchRules(found: Report, saved: Decisions): Decisions {
+    const left = leftOut(saved);
+    const out = (found.directories ?? []).filter(({ location }) =>
+      locationKeys(location).some((k) => left.has(k)),
+    );
+    return [...saved, ...out.map(({ location }) => ({ location, role: "Ignore" as const }))];
+  }
   let source: Report | undefined;
   let edits = new FolderEdits();
   let watchReview = false;
@@ -146,10 +178,35 @@ export function discoverySession(
   let expires = 0;
   let busy = false;
   let polling = false;
+  let suggesting = false;
   return async (input: unknown, p: Prompts): Promise<DiscoveryResult> => {
     const parsed = discovery.safeParse(input);
     if (!parsed.success) return { kind: "error", reason: "invalid" };
     const cmd = parsed.data;
+    if (cmd.action === "title" || cmd.action === "details") {
+      // They touch nothing the others do, so they neither wait for a scan nor hold one up.
+      if (suggesting) return { kind: "error", reason: "changed" };
+      suggesting = true;
+      try {
+        if (cmd.action === "title") return await askTitle(cmd, options, p, request);
+        const { title, brief, nextAction, projectId, folder } = cmd;
+        const picked = folder ? chosen(folder) : undefined;
+        const from = projectId ? store.get(projectId)?.locations : picked ? [picked] : [];
+        if (!from) return { kind: "error", reason: "changed" };
+        const { categories, tags } = store.preferences();
+        const about = {
+          ...{ title, whatItsFor: brief, nextAction },
+          categories: categories.map(({ name }) => name),
+          tags: tags.map(({ name }) => name),
+          readme: masked(await readme(from)),
+        };
+        return await askDetails(about, options, p, request);
+      } catch {
+        return { kind: "error", reason: "provider" };
+      } finally {
+        suggesting = false;
+      }
+    }
     const poll = cmd.action === "poll";
     if (busy || (poll && polling)) return { kind: "error", reason: "changed" };
     if (poll) polling = true;
@@ -181,7 +238,7 @@ export function discoverySession(
       }
       if (cmd.action === "arrange") {
         if (!source?.directories || expires < Date.now()) return changed;
-        const saved = watchReview ? readRules() : [];
+        const saved = watchReview ? watchRules(source, readRules()) : [];
         const linked = store.linkedLocations();
         p.authorize();
         const visible = resolveFolders(source, saved, edits.overrides, linked).directories;
@@ -226,7 +283,8 @@ export function discoverySession(
               if (within(location, c.location)) next.delete(c.location.id);
           } else next.delete(cmd.id);
         } else next.set(cmd.id, cmd.role);
-        const resolved = resolveFolders(source, saved, next, store.linkedLocations());
+        const rules = watchRules(source, saved);
+        const resolved = resolveFolders(source, rules, next, store.linkedLocations());
         p.authorize();
         if (rulesFile && (reset || cmd.remember)) saveSetting(rulesFile, saved);
         edits.resetOverrides(next);
@@ -323,6 +381,10 @@ export function discoverySession(
           return result;
         }
         let found: import("../../packages/contracts/discovery").Report;
+        const saved = watch ? readRules() : [];
+        const ignored = saved
+          .filter((r) => r.role === "Ignore")
+          .map((r) => decisionKey(r.location));
         try {
           if (watch && (await checkLocation(watch.location)) !== "available")
             return record(false, 0, false);
@@ -332,11 +394,7 @@ export function discoverySession(
               root,
               exclusions: watch?.exclusions,
               linked: store.linkedKeys(),
-              ignored: new Set(
-                (watch ? readRules() : [])
-                  .filter((r) => r.role === "Ignore")
-                  .map((r) => decisionKey(r.location)),
-              ),
+              ignored: new Set([...ignored, ...(watch ? leftOut(saved) : [])]),
             }),
           );
           if (watch && (await checkLocation(watch.location)) !== "available")
@@ -348,7 +406,7 @@ export function discoverySession(
         p.authorize();
         const resolved = resolveFolders(
           found,
-          watch ? readRules() : [],
+          watch ? watchRules(found, readRules()) : [],
           poll ? undefined : edits.overrides,
           store.linkedLocations(),
         );
@@ -388,6 +446,7 @@ export function discoverySession(
             [
               item.location.path,
               describe(cmd.selection),
+              hadFolder(store.holders(item.location)),
               cmd.selection.cover
                 ? "It gets the cover you chose. Its files stay where they are."
                 : "It gets no cover. Its files stay where they are.",
@@ -436,7 +495,15 @@ export function discoverySession(
             [
               ...rows
                 .slice(0, 12)
-                .map((r) => `${titled(r.title)}: ${describe(r, prefs)}\n${r.location.path}`),
+                .map((r) =>
+                  [
+                    `${titled(r.title)}: ${describe(r, prefs)}`,
+                    r.location.path,
+                    hadFolder(store.holders(r.location)),
+                  ]
+                    .filter(Boolean)
+                    .join("\n"),
+                ),
               ...(rows.length > 12 ? [`And ${rows.length - 12} more that you selected.`] : []),
               "They get no covers, and all files stay where they are.",
             ].join("\n\n"),

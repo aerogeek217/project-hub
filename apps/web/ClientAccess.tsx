@@ -9,6 +9,7 @@ import {
   connectSetup,
   connectWhere,
   hostsFor,
+  isWindows,
   reachesOn,
 } from "../../packages/core/connect";
 import { lately } from "../../packages/core/dates";
@@ -17,7 +18,6 @@ import { type There, thereIn } from "../../packages/core/trail";
 import { SessionsView, SourcesView } from "./Harness";
 import { Help } from "./Help";
 import { onNews } from "./keepUp";
-import { RunningWork } from "./RunningWork";
 
 /**
  * How often Hub is asked who is there. Whom finished work waits for goes by when Hub last heard
@@ -131,9 +131,8 @@ const asksFirst =
 /** What is set up for agents, each a page of its own (B131), by its name. */
 export const agentViews = {
   access: "Agent access",
-  sessions: "Claude Code and Codex sessions",
+  sessions: "Agent sessions",
   sources: "Where sessions come from",
-  running: "Running work with agents",
 } as const;
 export type AgentView = keyof typeof agentViews;
 export function ClientAccess({
@@ -209,8 +208,6 @@ export function ClientAccess({
             createProject={createProject}
           />
         </section>
-      ) : view === "running" ? (
-        <RunningWork projects={projects} state={activity.state} update={activity.update} go={go} />
       ) : view === "sources" ? (
         <section>
           <SourcesView projects={projects} />
@@ -251,6 +248,7 @@ export function ClientAccess({
                   <AppSetup
                     name={g.name}
                     reaches={reachesOn(runtime)}
+                    windows={isWindows(runtime)}
                     setup={(host, reach) =>
                       connectSetup(host, { runtime, script, grantFile: g.grantFile ?? "" }, reach)
                     }
@@ -335,9 +333,9 @@ export function ClientAccess({
           )}
           {mode === "remember" && (
             <small>
-              For Claude, Codex and other desktop apps. Hub keeps the access key in a private file
-              and lets the app back in each time Hub starts, until you take the access away. You
-              don't need to install Node or paste a key. {asksFirst}
+              For Claude, Codex, Antigravity and other desktop apps. Hub keeps the access key in a
+              private file and lets the app back in each time Hub starts, until you take the access
+              away. You don't need to install Node or paste a key. {asksFirst}
             </small>
           )}
           {script && (
@@ -388,12 +386,14 @@ export function ClientAccess({
 function AppSetup({
   name,
   reaches,
+  windows,
   setup,
   copy,
   busy,
 }: {
   name: string;
   reaches: ReturnType<typeof reachesOn>;
+  windows: boolean;
   setup: (host: ConnectHost, reach: ConnectReach) => string;
   copy: (host: ConnectHost, reach: ConnectReach) => void;
   busy: boolean;
@@ -435,7 +435,8 @@ function AppSetup({
           </label>
         ))}
       </fieldset>
-      <p className="note">{connectWhere(host, reach)}</p>
+      <p className="note">{connectWhere(host, reach, windows)}</p>
+      {current?.note && <p className="note">{current.note}</p>}
       <figure aria-label={`Setup for ${current?.label}`}>
         <pre>{setup(host, reach)}</pre>
       </figure>

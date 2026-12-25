@@ -48,7 +48,7 @@ export function RequirementsPart({
   nav: Navigation;
   now: number;
   openItem: (item: string) => void;
-  /** The big picture of this project, where the issues are that belong to no epic. */
+  /** The epics of this project, below which the issues are that belong to no epic. */
   openPicture: () => void;
   /** The Inbox, on what an agent proposes. */
   toProposal: (requirement: string) => void;
@@ -131,7 +131,7 @@ export function RequirementsPart({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [chosen]);
-  /** An epic opens beside the page like any issue. What belongs to none is in the big picture. */
+  /** An epic has its own page. What belongs to none is below the epics. */
   function openArea(id: string) {
     const epic = data.areas.find((a) => a.id === id)?.epic;
     if (epic) openItem(epic.id);

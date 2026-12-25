@@ -112,6 +112,17 @@ export class Gate {
     for (const entry of [...this.held.values()])
       if (client === undefined || entry.client === client) entry.settle(decision);
   }
+  /**
+   * A project is out of Hub (B145). What an agent asked about it ends here, as nothing can come of
+   * it. A session of a program goes on waiting for its answer, without the project's name.
+   */
+  leave(projectId: string, agent: (client: string) => boolean) {
+    for (const entry of [...this.held.values()]) {
+      if (entry.request.projectId !== projectId) continue;
+      if (agent(entry.client)) entry.settle("expired");
+      else Object.assign(entry.request, { projectId: null, project: null });
+    }
+  }
   private sweep() {
     const now = this.now();
     for (const entry of [...this.held.values()])

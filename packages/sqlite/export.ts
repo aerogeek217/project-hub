@@ -1,8 +1,9 @@
-import { lstatSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Project } from "../contracts";
 import type { DiscussionEntry, Voice } from "../contracts/discussions";
 import type { Outcome } from "../contracts/requests";
+import type { RuleEntry } from "../contracts/rules";
 import { author, list } from "../core";
 import { readDiscussion, whoFrom } from "../core/discussions";
 import { itemKeys } from "../core/keys";
@@ -10,6 +11,8 @@ import { levelNames, levelsIn } from "../core/levels";
 import { isPlan, planEndings } from "../core/plans";
 import { isSpot, type Request, requests } from "../core/requests";
 import { hubKey, type RequirementStatus, requirements } from "../core/requirements";
+import { rulesIn } from "../core/rules";
+import { ruleFile } from "../core/rulesText";
 import { workspace } from "../core/work";
 import { projectSessions } from "../core/workSession";
 import { openCatalog } from "./index";
@@ -29,7 +32,7 @@ const endingWords = {
   superseded: "a later review replaced it",
   closed: "the work was closed",
   returned: "the work was sent back",
-  moved: "the work left Review",
+  moved: "the work left review",
 } as const;
 /**
  * One request in plain words: its kind, the item it is on, who raised it, the
@@ -143,7 +146,8 @@ function discussionLines(
   const by = (v: Voice) => whoFrom(v, title);
   const d = readDiscussion(entries);
   const state = d.state === "none" ? "" : ` · ${d.state}`;
-  const lines = [`${d.kind} · ${d.subject}${state}`];
+  const on = d.about ? ` · on ${key(d.about)}` : "";
+  const lines = [`${d.kind} · ${d.subject}${state}${on}`];
   for (const m of d.messages) {
     const to = m.to === null ? "" : ` · to #${d.messages.find((x) => x.id === m.to)?.number}`;
     lines.push(`  #${m.number} · ${by(m.by)} · ${m.at}${to}${m.answer ? " · answer" : ""}`, m.body);
@@ -153,7 +157,13 @@ function discussionLines(
     lines.push(`  outcome · ${by(r.by)} · ${r.at}${ended}`, r.text, `why · ${r.rationale}`);
     if (r.ended?.reason) lines.push(`${r.ended.how} · ${r.ended.reason}`);
   }
+  for (const e of entries)
+    if (e.type === "move") {
+      const to = e.item ? `moved to ${key(e.item)}` : "moved back to the topics of the project";
+      lines.push(`  ${to} · ${by(e.by)} · ${e.at}`);
+    }
   for (const i of d.items) {
+    if (i.id === d.about && !i.project) continue;
     const of = i.project ? ` · of ${title(i.project) ?? "another project"}` : "";
     lines.push(`  ${i.created ? "follow-up" : "linked"} · ${key(i.id)}${of}`);
   }
@@ -166,16 +176,49 @@ function discussionLines(
   }
   return lines.flatMap((text) => text.split(/\r\n?|\n/)).map((text) => `    ${text}`);
 }
+/**
+ * The owner's rules and documents for agents (B156): every version, what agents suggested and what
+ * came of it, and each text that counts now as a page of its own. Nothing reads them back in.
+ */
+function writeRules(dir: string, entries: readonly RuleEntry[], projects: readonly Project[]) {
+  writeFileSync(join(dir, "rules.json"), JSON.stringify({ version: 1, entries }, null, 2));
+  const texts = [...rulesIn(entries).texts.values()].filter(({ away }) => !away);
+  if (!texts.length) return;
+  const folder = join(dir, "rules");
+  mkdirSync(folder);
+  for (const record of texts) {
+    const { about } = record;
+    const at =
+      about.kind === "project" ? projects.findIndex(({ id }) => id === about.project) : undefined;
+    const key = at === undefined ? undefined : projects[at]?.key;
+    // Only made of what is safe in the name of a file, so never of a title.
+    const [name, what] =
+      about.kind === "shared"
+        ? ["shared", "Rules for every project"]
+        : about.kind === "project"
+          ? [
+              `project-${key && /^[A-Z0-9]+$/i.test(key) ? key : (at ?? 0) + 1}`,
+              `Rules for ${projects[at ?? -1]?.title ?? "a project"}`,
+            ]
+          : [`document-${record.number}`, ""];
+    writeFileSync(join(folder, `${name}.md`), ruleFile(record, what));
+  }
+}
 export async function exportCatalog(profile: string, destination: string) {
   const file = join(profile, "catalog.sqlite");
   if (!lstatSync(file).isFile()) throw Error("Expected an existing local catalog");
   const store = await openCatalog(file);
   try {
+    // Everything the owner has, also the projects they took out of Hub, marked as such (B145).
+    const removed = store.showRemoved();
+    const removedAt = new Map(removed.map(({ projectId, at }) => [projectId, at]));
     const data = list(store);
     const planning = store.planning();
     stage(destination, (dir) => {
       writeFileSync(join(dir, "definitions.json"), JSON.stringify(store.preferences(), null, 2));
       writeFileSync(join(dir, "projects.json"), JSON.stringify(data, null, 2));
+      // Which of them are out of Hub, and since when.
+      writeFileSync(join(dir, "removed.json"), JSON.stringify({ version: 1, removed }, null, 2));
       // Current and retired key prefixes, so earlier keys still resolve (ADR 0029).
       const prefixes = store.prefixes();
       writeFileSync(join(dir, "keys.json"), JSON.stringify({ version: 1, prefixes }, null, 2));
@@ -205,10 +248,12 @@ export async function exportCatalog(profile: string, destination: string) {
       );
       const titles = new Map(data.projects.map((p) => [p.id, p.title]));
       const titleOf = (id: string) => titles.get(id);
+      writeRules(dir, store.ruleEntries(), data.projects);
       const lines = ["# Project Hub", ""];
       for (const [i, p] of data.projects.entries()) {
         // Indent every user line as literal Markdown, including embedded newlines.
         lines.push(`## Project ${i + 1}`, "");
+        if (removedAt.has(p.id)) lines.push(`    removed from Hub · ${removedAt.get(p.id)}`);
         for (const [label, value] of Object.entries(p)) {
           if (label === "history") continue;
           const text =

@@ -62,7 +62,7 @@ export function readSnapshot(
         ...(s.agent ? { agent: s.agent } : {}),
         ...(s.machine ? { machine: s.machine } : {}),
         ...(s.surface ? { surface: s.surface } : {}),
-        name: s.name || "Unnamed session",
+        ...(s.name ? { name: s.name } : { name: "Unnamed session", unnamed: true as const }),
         cwd: s.cwd,
         ...(s.git?.branch ? { branch: s.git.branch } : {}),
         status: s.status,
@@ -120,7 +120,8 @@ function byId(text: string, { ids }: Index): SessionLink | null {
   }
   return null;
 }
-function byFolder(cwd: string, projects: Project[], platform: string): SessionLink | null {
+/** The project whose linked folder this is or lies in. The rules at connect go by it too (B156). */
+export function byFolder(cwd: string, projects: Project[], platform: string): SessionLink | null {
   let best: { projectId: string; depth: number } | null = null;
   let tie = false;
   for (const p of projects)

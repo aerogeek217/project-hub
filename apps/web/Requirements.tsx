@@ -12,6 +12,7 @@ import {
 import type { Project } from "../../packages/contracts";
 import type { Requirement } from "../../packages/contracts/requirements";
 import type { DocumentEntry, Item, WorkInput } from "../../packages/contracts/work";
+import { needYes } from "../../packages/core/answerNames";
 import { type Held, stageText } from "../../packages/core/project";
 import {
   answering,
@@ -71,6 +72,7 @@ import { firstClick } from "./press";
 import { Also, OwnText, onlySpace, PlainText, saving } from "./Requests";
 import { messages } from "./refusals";
 import { Parts, Said } from "./Said";
+import { useNames } from "./Settings";
 import { startOf } from "./Shell";
 import { agoFrom } from "./time";
 import { NextStep, WhatItIs } from "./WhatNext";
@@ -296,7 +298,7 @@ export function RequirementLine({
   chosen?: string;
   /** Opens a requirement, or closes the one that is open. */
   choose: (id: string | undefined) => void;
-  /** Opens the epic beside the page, or what belongs to none. */
+  /** Opens the page of the epic, or what belongs to none. */
   openArea: () => void;
 }) {
   const box = useRef<HTMLLIElement>(null);
@@ -362,7 +364,12 @@ export function RequirementLine({
               </button>
             )}
             {row.loose > 0 && (
-              <button type="button" className="text-link" onClick={openArea}>
+              <button
+                type="button"
+                className="text-link"
+                data-nav={`loose:${row.id}`}
+                onClick={openArea}
+              >
                 {row.loose} open {row.loose === 1 ? "issue" : "issues"} without a requirement
               </button>
             )}
@@ -432,7 +439,9 @@ export function RequirementPanel({
   });
   const s = standing(project, view);
   const said = checkWords(project, view, day);
-  const rows = useMemo(() => linkedRows(project, view, held), [project, view, held]);
+  const names = useNames();
+  const rows = useMemo(() => linkedRows(project, view, held, names), [project, view, held, names]);
+
   const epic = record.capability ? facts(project).items.get(record.capability) : undefined;
   const actions = panelActions(project, view);
   const proposed = record.state === "proposed";
@@ -500,7 +509,7 @@ export function RequirementPanel({
         aria-describedby="requirement-next"
         onClick={firstClick(() => settle("accept"))}
       >
-        Accept
+        {needYes(true)}
       </button>
     ),
     checked: () => checked(false),
@@ -703,7 +712,7 @@ const Reason = ({ by, why }: { by: string; why: string }) => (
   </div>
 );
 /** What a requirement asks for: its text and its criteria, with what the owner's check said of each. */
-function Asked({
+export function Asked({
   record,
   met = () => undefined,
 }: {
@@ -757,6 +766,7 @@ function LinkWork({
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const { items, keys } = facts(project);
+  const names = useNames();
   const finds = linkFinds(project, view, query);
   const text = query.trim();
   const requirement = view.record.id;
@@ -814,7 +824,9 @@ function LinkWork({
               >
                 <small className="key">{keys.get(item.id)}</small>
                 <span>{item.title}</span>
-                <small className="tile-status">{stageText(item, items)}</small>
+                <small className="tile-status">
+                  {stageText(item, items, undefined, false, names)}
+                </small>
               </button>
             </li>
           ))}
@@ -1123,8 +1135,8 @@ export function RequirementForm({
           ? "New requirement"
           : accepts
             ? view.record.state === "proposed"
-              ? `Edit and accept ${key}`
-              : `Edit and accept the change to ${key}`
+              ? `Edit and approve ${key}`
+              : `Edit and approve the change to ${key}`
             : `Edit ${key}`}
       </h3>
       {before && (
@@ -1366,7 +1378,7 @@ export function RequirementForm({
               if (e.detail > 1) e.preventDefault();
             }}
           >
-            {saving ? "Saving…" : accepts ? "Accept" : "Save"}
+            {saving ? "Saving…" : accepts ? needYes(isNew) : "Save"}
           </button>
         )}
         {skip && (

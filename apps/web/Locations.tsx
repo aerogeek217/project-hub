@@ -19,7 +19,7 @@ const states: Record<Availability, string> = {
   unsafe: "Hub can't use this path",
   "invalid-git": "not a Git repository any more",
 };
-const messages = {
+export const locationMessages = {
   available: "",
   cancelled: "",
   missing: "Hub can't find that folder.",
@@ -99,7 +99,7 @@ export function Locations({ project, update }: Props) {
       if (result.ok) {
         update(result.project);
         setPending(undefined);
-      } else setError(messages[result.reason]);
+      } else setError(locationMessages[result.reason]);
     } catch {
       setError("Hub couldn't confirm the change. Open the project again to see what's linked.");
     } finally {

@@ -27,7 +27,7 @@ function from(hub: AgentsHub, { minutes = 0, chosen = [] as string[], paused = f
   };
   const choice = new Set(chosen);
   return agentsFrom({
-    ...{ crew, choice, paused, now, order: "stuck", rank: () => 0 },
+    ...{ crew, choice, paused, now, order: "stuck", rank: () => 0, inactive: new Map() },
     view: agentsView({ ...crew, access: access as AgentAccess }, [], choice),
     chosen: projects.filter((p) => !choice.size || choice.has(p.id)),
     access: access as AgentAccess,

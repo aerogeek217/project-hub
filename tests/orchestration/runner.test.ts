@@ -161,6 +161,18 @@ test("a run is told fixed words with only a key and a project ID in them (rule 9
     expect(() => instruction({ role: "reviewer", key: "PS-1", projectId })).toThrow();
   const check = instruction({ role: "reviewer", key: "PS-12", projectId: "p1" });
   expect(check).toMatch(/Don't claim it.*Change nothing in the work/);
+  // Where there is a coordinator a checker can't close, and its row says so (B156).
+  expect(check).toContain(
+    "Then settle it as its row in queue says: pass it on, close it, or return it with what to correct.",
+  );
+  expect(check).toContain("don't close it: pass it on with answer and approved, and say why.");
+  expect(check).toContain("run the tests, and try to break it.");
+  // The page for coordinators has them merge, which nobody does in a run of the runner's.
+  expect(check).toContain(
+    "don't merge, push or switch branches, not even if you are the coordinator",
+  );
+  expect(check).toContain("say in the note that its branch still has to be merged.");
+  expect(told).toContain("Don't merge, push, rebase or switch branches");
   const groom = instruction({ role: "coordinator", projectIds: ["p1", "p2"], below: 3 });
   expect(groom).toMatch(/p1, p2.*first 3 items.*Leave the owner's goals alone/);
   // The words come before every flag that takes a list, and Hub's connection comes last.
@@ -303,6 +315,8 @@ test("finishing comes before starting, and Hub's order is kept (rule 5)", () => 
       checks: [
         row("PS-3", { stage: "Review", review: { request: "r3" } }),
         row("PS-4", { stage: "Review", review: { own: true } }),
+        // The reviewer's name coordinates here, and another agent looks first (B156).
+        row("PS-11", { stage: "Review", review: { request: "r11", wait: true } }),
       ],
       again: [
         { ...{ projectId: "p1", id: "id-PS-2", key: "PS-2" }, role: "worker", tries: 1, after: 0 },
@@ -322,6 +336,7 @@ test("finishing comes before starting, and Hub's order is kept (rule 5)", () => 
   expect(why["PS-10"]).toBe("it is assigned to someone else");
   expect(why["PS-4"]).toContain("a grant of its own");
   expect(why["PS-6"]).toBe("it is on hold");
+  expect(why["PS-11"]).toBe("another agent was asked to check it first");
   expect(why["ZZ-1"]).toContain("isn't in your settings");
 });
 

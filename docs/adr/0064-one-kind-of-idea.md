@@ -19,7 +19,7 @@ Accepted and built in B65. Builds on ADR 0011, 0027, 0044 and 0063. Relates to H
 - **What Hub sorted goes back to Later** when the owner accepts it, and anything else to Next, since nobody parked these. A lane the owner chose since then stands, and one that an agent chose doesn't.
 - **An idea the owner had kept goes back to being that idea** when they take back what they made of it: an epic, an issue, a requirement, or something merged or dropped (B132). It gets its lane and its place back in one write, and never goes to triage, where an agent could decide on it. The same goes for an idea made of planned work, and Hub's own answer stands again where Hub had sorted it.
 - **The sorting isn't news.** With fifty ideas every agent would get fifty lines about nothing. So the feed and the changes an agent reads leave them out, and a project nobody has touched for a month is still in Revisit.
-- **The extras of free ideas stay:** kinds of message, comparison, opening questions, templates and the preview of a new project. I01 and I02 ask for them. Since B132 the ideas are in the big picture on Issues and open in the issue panel, and Workflows has the window alone.
+- **The extras of free ideas stay:** kinds of message, comparison, opening questions, templates and the preview of a new project. I01 and I02 ask for them. Since B132 the ideas are below the epics on Issues and open in the issue panel. Saved workflows are on the page How agents work since B156 (ADR 0080).
 
 **How Hub tells an idea from a plan**
 
@@ -62,7 +62,7 @@ An item in Later is plain when all of this holds:
 
 **For the hosted Hub (B100 to B112),** whose plan doesn't mention ideas:
 
-- Free ideas, skills and workflows stay on their computer, since no sync switch covers them. The server's journal stays empty, and cloud agents have no way to it (B102, B105, B106). The test that nothing private leaves should search for the text of a free idea.
+- Free ideas, skills and workflows stay on their computer, since no sync switch covers them. The owner's rules and documents for agents (B156, ADR 0080) belong to no project either, and will be the one exception, because cloud agents need them too. Hub has to show what goes along before anything is sent. The server's journal stays empty, and cloud agents have no way to it (B102, B105, B106). The test that nothing private leaves should search for the text of a free idea.
 - Ideas in a project go along with it. The warning before an idea is put in a synced project must then also say that it leaves the computer (B106).
 - Putting an idea in a synced project while offline is an ordinary create with comments. The journal names the item's ID and not its key, so a temporary key does no harm (B110).
 

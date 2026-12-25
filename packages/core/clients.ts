@@ -1,15 +1,22 @@
 import type { Project } from "../contracts";
 import { envelope, type Grant, noticeName, operations, release } from "../contracts/clients";
-import type { DiscussionCommand, DiscussionEntry, Voice } from "../contracts/discussions";
+import {
+  type DiscussionCommand,
+  type DiscussionEntry,
+  type DiscussionInput,
+  startText,
+  type Voice,
+} from "../contracts/discussions";
 import { evaluationLimits, imageType } from "../contracts/evaluation";
 import { groomAction } from "../contracts/groom";
-import { defaults } from "../contracts/preferences";
+import { defaults, type ProjectStatus } from "../contracts/preferences";
 import { hiddenText, type Image, inert, requestLimits } from "../contracts/requests";
 import type { DocumentEntry, Item, ReviewSetting, WorkInput } from "../contracts/work";
 import { type Alert, alertsOf } from "./alerts";
 import { type AssignmentClock, assignmentClock, type Stint } from "./assignments";
 import { type Closing, closingHandoff, endedSessions, masked } from "./closing";
 import { queueFor, returnedBug } from "./control";
+import { coordinatingGuide } from "./coordinating";
 import { agentSays, waitsFor } from "./coordinators";
 import { readerKey } from "./discussionInbox";
 import {
@@ -17,10 +24,11 @@ import {
   type DiscussionShelf,
   entriesSince,
   handOver,
+  openQuestionsOn,
   readable,
   talk,
 } from "./discussionReading";
-import { DiscussionError, discussionWords } from "./discussions";
+import { type Discussion, DiscussionError, discussionWords } from "./discussions";
 import {
   afterWrite,
   changedDiscussions,
@@ -35,9 +43,12 @@ import { groomWords } from "./groom";
 import { agentGuide } from "./guide";
 import { imageKeys, imagesNamed, type NamedImage, picturesOn } from "./images";
 import { author, brief, Conflict, list } from "./index";
+import { onlyNamed } from "./issueTalk";
 import { formatKey, itemByNumber, itemNumbers, parseKey } from "./keys";
+import { heldByEpic } from "./later";
 import { claimWaits, planOn, planWaits, type Standard, toldOf } from "./levels";
-import { inactiveStatuses, nextPage, nextRows, rankBy } from "./next";
+import { toolNames } from "./names";
+import { inactiveStatuses, laterCount, laterSays, nextPage, nextRows, rankBy } from "./next";
 import { isPlan, planAsk, planWords } from "./plans";
 import {
   forCoordinator,
@@ -77,8 +88,10 @@ import {
   triageReply,
   wholeEntry,
 } from "./triageTools";
+import { whoChecks } from "./whoChecks";
 import {
   blockedBy,
+  claimGone,
   claimInHand,
   claimsAbove,
   gateOf,
@@ -123,7 +136,9 @@ export interface Owner extends DiscussionShelf {
   preferences(): {
     review?: ReviewSetting;
     priorities?: readonly { id: string }[];
-    statuses?: readonly { id: string; completed?: boolean }[];
+    statuses?: readonly ProjectStatus[];
+    lanes?: readonly { id: string; name: string }[];
+    stages?: readonly { id: string; name: string }[];
   };
   /**
    * Who with full access Hub has heard from in the last hours, so that something in triage can
@@ -149,7 +164,13 @@ export interface Owner extends DiscussionShelf {
     client: string,
     agent: string,
   ): AlertAcknowledgement;
-  discuss?(command: DiscussionCommand, client: string, by: Voice): { entry: DiscussionEntry };
+  /** With `full` access an agent moves any topic to an issue or back (B150). */
+  discuss?(
+    command: DiscussionCommand,
+    client: string,
+    by: Voice,
+    full?: boolean,
+  ): { entry: DiscussionEntry };
 }
 export type Acknowledgement = { event: number; agent: string; at: string };
 export type AlertAcknowledgement = { id: string; event: string; agent: string; at: string };
@@ -236,6 +257,10 @@ export const refusalWords = {
     "Give requirements as a list of up to 8, each by its key, such as PS-R3, or the owner's own ID for it.",
   criteria:
     "Give criteria as a list, each with requirement, by key or own ID, criterion, its number, met, which is yes, no or untested, and evidence if you have it.",
+  ownerAnswers:
+    "Only the owner answers this question, so it stays open. What you wrote is there as a reply, for them to read.",
+  noTalk:
+    "Hub couldn't read what is written on this issue, so none of it is here. The rest of this reply is right. Look later with discussions and item, and tell the owner if it stays like this.",
   criteriaNowhere:
     "This review closed the work without a check, so nobody reads what it says of criteria and Hub kept none of it. Say it in the review of the work above it.",
   proposal:
@@ -277,7 +302,10 @@ function shapeWords(
   if (field("requirements")) return refusalWords.requirementList;
   if (field("criteria")) return refusalWords.criteria;
   if (operation === "groom") return hiddenIn(error) ?? groomWords.shape;
-  return hiddenIn(error) ?? (operation === "triage" ? refusalWords.triage : undefined);
+  const hidden = hiddenIn(error);
+  if (hidden || operation !== "discuss")
+    return hidden ?? (operation === "triage" ? refusalWords.triage : undefined);
+  return error.issues.some((i) => i.message === startText) ? startText : undefined;
 }
 /** Whether an agent's input names an image anywhere in it (B61). */
 export function namesImages(value: unknown, depth = 0): boolean {
@@ -417,12 +445,15 @@ function written(p: Project, id: string) {
  * lost, so every way to claim asks this after the write (PH-6).
  */
 export function claimLost(p: Project, id: string, client: string) {
-  const lease = workspace(p).items.get(id)?.lease;
+  const { items } = workspace(p);
+  const item = items.get(id);
+  const lease = item?.lease;
   const live = !!lease && Date.parse(lease.until) > Date.now();
   if (live && lease.client === client) return null;
+  const took = item && !live ? claimGone(p, item, items, client).why : undefined;
   return {
     reason: live ? ("claimed" as const) : ("expired" as const),
-    why: refusalWords.pastClaim,
+    why: took ?? refusalWords.pastClaim,
   };
 }
 /**
@@ -437,8 +468,11 @@ function readiness(
   items: ReadonlyMap<string, Item>,
   numbers: ReadonlyMap<string, number>,
   sentBack: Map<string, Returned>,
+  agent?: string,
 ) {
   const open = item.stage !== "Done";
+  // The epic under Later that this agent waits for, or any that the owner didn't give it to (B153).
+  const later = open && takenIn(item) && heldByEpic(p, item, items, { now: Date.now(), agent });
   const back = sentBack.get(item.id);
   const unmet = open ? blockedBy(item, items) : [];
   const taken = open ? reservedBy(item, items, sharing(p)) : [];
@@ -465,6 +499,9 @@ function readiness(
         }
       : {}),
     ...(hold ? { hold } : {}),
+    ...(later && item.kind !== "Epic"
+      ? { later: formatKey(p.key, numbers.get(later.id), later.id) }
+      : {}),
     ...closedGate(p, item, items),
     ...(item.resources ? { resources: item.resources } : {}),
     ...(reserved(item).length ? { reserved: true } : {}),
@@ -488,11 +525,17 @@ function canStart(
   item: Item,
   items: ReadonlyMap<string, Item>,
   standard: Standard,
-  { blockedBy: unmet, hold, reservedBy: taken, timeGate: closed }: ReturnType<typeof readiness>,
+  {
+    blockedBy: unmet,
+    hold,
+    later,
+    reservedBy: taken,
+    timeGate: closed,
+  }: ReturnType<typeof readiness>,
 ) {
   if (item.stage !== "To do" && item.stage !== "Doing") return false;
   const held = !!item.lease && Date.parse(item.lease.until) > Date.now();
-  if (held || unmet || hold || taken || closed || !takenIn(item)) return false;
+  if (held || unmet || hold || later || taken || closed || !takenIn(item)) return false;
   if (waitsAbove(p, item, items)) return false;
   return !claimWaits(p, item, items, standard);
 }
@@ -1006,6 +1049,22 @@ export function historySince(p: Project, since: number, limit = 50) {
     next: after.length > limit ? (page.at(-1)?.revision ?? null) : null,
   };
 }
+/** The last things said to sessions with a write, by the write. This process keeps them. */
+const lately = new Map<string, object>();
+const latelyKept = 200;
+/**
+ * What a session hears with a write, and the same when the write is sent again since its reply was
+ * lost: it counts as given by then (B150).
+ */
+function saidOnce<T extends object>(client: string, requestId: string, said: () => T) {
+  const key = `${client} ${requestId}`;
+  const had = lately.get(key) as T | undefined;
+  if (had) return had;
+  const now = said();
+  lately.set(key, now);
+  for (const old of [...lately.keys()].slice(0, -latelyKept)) lately.delete(old);
+  return now;
+}
 /**
  * Answer one call by a grant. `pictures` is what Hub found for it on the disk,
  * when `picturesFor` says it needs that (B61). Without it, images are refused.
@@ -1032,11 +1091,16 @@ export function dispatch(
   if (!params.success) return fail("invalid", shapeWords(operation, params.error));
   const { projectId, client } = grant;
   const creator = { kind: "Agent" as const, name: grant.name ?? "External client" };
-  const reader = { ...creator, grant: grantOf(client) };
+  const reader = { ...creator, grant: grantOf(client), client };
   const open = (name: string, project: string) => reach(name, project, true);
   const place: Place = (id) => {
-    const p = db.get(id);
-    return { key: p?.key ?? null, title: p?.title ?? "A project that is gone" };
+    try {
+      const p = db.get(id);
+      return { key: p?.key ?? null, title: p?.title ?? "A project that is gone" };
+    } catch {
+      // Something is wrong with that one, which holds up nothing here (B150).
+      return { key: null, title: "A project that Hub can't read" };
+    }
   };
   /** Finds a discussion as the caller has it in a project, each once. */
   const seat = (project: string) => {
@@ -1048,8 +1112,45 @@ export function dispatch(
   };
   /** Who could decide what is in triage, such as this one (B64). */
   /** How much the owner checks by default, and the time, which a level goes by as well (B138). */
-  const standards = (now = Date.now()): Standard => ({ review: db.preferences().review, now });
+  const standards = (now = Date.now()): Standard => {
+    const { review, ...lists } = db.preferences();
+    return { review, now, names: toolNames(lists) };
+  };
+  const inactive = () => inactiveStatuses(db.preferences().statuses ?? defaults().statuses);
   const there = () => withAsker(db.there?.(), { agent: creator.name, client, full: !!grant.full });
+  /** Who checks an item once it's finished, for the replies to what files, claims and reads it (B155). */
+  const checksIt = (p: Project, id: string) => {
+    const { items } = workspace(p);
+    const item = items.get(id);
+    const now = { standard: standards(), there: there() };
+    const says = item && whoChecks(p, item, items, now, { agent: creator.name, client });
+    return says ? { whoChecks: says } : {};
+  };
+  /** That a topic about the whole project names one issue, where it would be better placed (B150). */
+  const aboutOne = (p: Project, d: Discussion) => {
+    if (d.about || d.kind === "decision") return {};
+    const item = onlyNamed(p, `${d.subject}\n${d.messages[0]?.body ?? ""}`);
+    if (!item) return {};
+    const key = keyOf(p, item.id);
+    const call = `discuss with discussion: "${d.id}" and action: {type: "move", item: "${key}"}`;
+    return {
+      onlyAbout: {
+        key,
+        says: `This names only ${key}. If it's about that issue, put it there, where whoever has the issue hears of it: ${call}. Next time start it with item: "${key}". Leave it here if it's about the whole project.`,
+      },
+    };
+  };
+  /**
+   * What is written on an issue, for a reply about something else. That is read or saved by then,
+   * so it is given also when Hub can't read this, and only says so (B150).
+   */
+  const talked = <T extends object>(p: Project, read: (about: ReturnType<typeof talk>) => T) => {
+    try {
+      return read(talk(db, p, reader, open, place, { own: true }));
+    } catch {
+      return { talkFailed: refusalWords.noTalk };
+    }
+  };
   const readOnly = () => fail("forbidden", refusalWords.readOnly);
   const noRead = () => fail("forbidden", refusalWords.readNeedsWrite);
   /** The item a write is about, for saying why it was refused. */
@@ -1058,8 +1159,11 @@ export function dispatch(
   let near: string | undefined;
   try {
     const data = params.data;
-    if (operation === "standard")
-      return { ok: true, requestId, hub: release, standard: agentGuide };
+    if (operation === "standard") {
+      const { topic } = operations.standard.parse(payload);
+      const standard = topic === "coordinating" ? coordinatingGuide : agentGuide;
+      return { ok: true, requestId, hub: release, standard };
+    }
     if (operation === "images") {
       if (!grant.write) return readOnly();
       if (!db.get(projectId)) return fail("unavailable");
@@ -1141,11 +1245,13 @@ export function dispatch(
           : [];
       if (projectId && !projects.length) return fail("unavailable");
       const kept = db.preferences();
-      const { priorities, statuses } = { ...defaults(), ...kept };
-      const rows = nextRows(projects, rankBy(priorities), {
+      const { priorities } = { ...defaults(), ...kept };
+      const rank = rankBy(priorities);
+      const later = laterCount(projects, rank);
+      const rows = nextRows(projects, rank, {
         agent: creator.name,
         standard: kept.review,
-        inactive: inactiveStatuses(statuses),
+        inactive: inactive(),
       });
       const shown = rows.slice(offset, offset + nextPage);
       return {
@@ -1153,6 +1259,8 @@ export function dispatch(
         requestId,
         items: shown,
         next: offset + shown.length < rows.length ? offset + shown.length : null,
+        // What isn't in the list, so that it doesn't look as if Hub lost it (B153).
+        ...(later ? { later, says: laterSays(later, toolNames(kept)) } : {}),
       };
     }
     if (operation === "issue") {
@@ -1200,6 +1308,7 @@ export function dispatch(
         requestId,
         ...written(updated, requestId),
         ...filed(updated, requestId, standards(), there()),
+        ...checksIt(updated, requestId),
         ...citedKeys(updated, workspace(updated).items.get(requestId)),
       };
     }
@@ -1223,7 +1332,7 @@ export function dispatch(
         // it, and nobody else holds: once the owner takes the issue, no more go under it.
         const now = new Date();
         const claims = claimsAbove(above, items, now);
-        if (!claims.length) throw new WorkError("expired");
+        if (!claims.length) throw claimGone(current, above, items, client);
         if (claims.some((c) => c.client !== client)) throw new WorkError("claimed");
         // Under held work, the claim in hand adds tasks only at or below the held item (B70).
         const chain = [above, ...workAbove(above, items)];
@@ -1388,7 +1497,7 @@ export function dispatch(
         .filter((i) => i.found && i.parent === id && i.stage !== "Done" && !setAside(i))
         .map((i) => ({ id: i.id, key: keyOf(p, i.id), title: i.title, stage: i.stage }));
       const unchecked = closedUnchecked(p, id);
-      const ready = readiness(p, item, items, numbers, returned(p));
+      const ready = readiness(p, item, items, numbers, returned(p), creator.name);
       // What a check of whole requirements found wanting, with the owner's note (B62).
       const back = ready.returned;
       // How much the owner checks here, and what that means for this agent (B63).
@@ -1415,6 +1524,8 @@ export function dispatch(
         stage: item.stage,
         ...placing(p, item, numbers),
         ...toldOf(p, item, items, standard),
+        ...(item.reviewer ? { reviewer: item.reviewer.name } : {}),
+        ...checksIt(p, id),
         ...(says ? { levelSays: says } : {}),
         // How it stands with the plan the owner approves before work starts there (B63).
         ...(plan ? { plan: plan.state } : {}),
@@ -1443,6 +1554,7 @@ export function dispatch(
         ...(bugs.length ? { bugs } : {}),
         ...(unchecked ? { unchecked } : {}),
         ...sessionNow(p),
+        ...talked(p, (about) => about.talk(id)),
         activity,
         earlier: older.length > activity.length ? (activity[0]?.revision ?? null) : null,
       };
@@ -1463,10 +1575,11 @@ export function dispatch(
         key: formatKey(p.key, numbers.get(item.id), item.id),
         title: item.title,
         stage: item.stage,
-        lane: item.lane,
+        // When its turn is: only an epic has one (B153).
+        ...(item.kind === "Epic" ? { lane: item.lane } : {}),
         ...placing(p, item, numbers),
         dependencies: item.dependencies,
-        ...readiness(p, item, items, numbers, sentBack),
+        ...readiness(p, item, items, numbers, sentBack, creator.name),
         ...citedKeys(p, item),
         ...inTriage(standingOf(p, item, items, standard, present)),
         ...closerOf(p, item, items, standard),
@@ -1558,14 +1671,17 @@ export function dispatch(
       const delivery: Delivery = (all) =>
         all.some((a) => a.agent === to) ? "acknowledged" : reachable ? "queued" : "unavailable";
       const kept = db.alertAcknowledgements?.(projectId) ?? [];
-      const alerts = alertsOf(p, now, standard.review, lead)
+      const alerts = alertsOf(p, now, standard.review, lead, inactive())
         .filter((a) => !mine || a.to === creator.name)
         .map((a) => ({ a, all: kept.filter((k) => k.id === a.id && k.event === a.event) }))
         .filter(({ all }) => !all.some((k) => k.agent === creator.name));
       const about = talk(db, p, reader, open, place);
-      const said = about
-        .notices()
-        .filter((n) => (!mine || n.mine) && (!waiting || n.state === "waiting"));
+      // One row for each discussion, however much there is in it (B148).
+      const { rows: talked, ...left } = about.fewOnIssue(
+        about.feed(
+          about.notices().filter((n) => (!mine || n.mine) && (!waiting || n.state === "waiting")),
+        ),
+      );
       return {
         ok: true,
         requestId,
@@ -1580,8 +1696,9 @@ export function dispatch(
           .map(({ a, all }) => alertRow(p, a, items, all, delivery)),
         moreAlerts: alerts.length > alertPage,
         // Entries of discussions, which have no place in history either (PH-15).
-        discussions: about.rows(said.slice(0, noticePage)),
-        moreDiscussions: said.length > noticePage,
+        discussions: about.feedRows(about.page(talked, noticePage)),
+        moreDiscussions: talked.length > noticePage,
+        ...left,
         events: page.map((e) => feedRow(p, e, items, numbers, by(e), delivery)),
         // Everything up to here is read: the last event of a full page, else now.
         cursor: cursorAt(p, more ? (page.at(-1)?.event ?? from) : p.revision),
@@ -1716,8 +1833,8 @@ export function dispatch(
         grant: grantOf(client),
         ...(session ? { session } : {}),
       };
-      const write =
-        action.type === "link"
+      const write: DiscussionInput =
+        "item" in action && action.item
           ? { ...action, item: resolveItem(db, projectId, action.item) }
           : action;
       try {
@@ -1725,10 +1842,20 @@ export function dispatch(
           { requestId, projectId, discussion, action: write },
           client,
           by,
+          !!grant.full,
         );
         const now = seat(projectId)(discussion ?? entry.id);
-        if (!now) return fail("unavailable");
-        return { ok: true, requestId, ...afterWrite(now, entry, place) };
+        const p = db.get(projectId);
+        if (!now || !p) return fail("unavailable");
+        return {
+          ok: true,
+          requestId,
+          ...afterWrite(p, now, entry, place),
+          ...(entry.type === "start" ? aboutOne(p, now.d) : {}),
+          ...(action.type === "reply" && action.answer && !now.d.answered
+            ? { says: refusalWords.ownerAnswers }
+            : {}),
+        };
       } catch (e) {
         // One that is not in this project, whether or not it is in another.
         if (e instanceof Conflict && e.why === "unknown") return fail("unavailable");
@@ -1769,7 +1896,7 @@ export function dispatch(
         if (!p || !db.acknowledgeAlert || !(item || projectSessions(p).has(id)))
           return fail("unavailable");
         const { review } = db.preferences();
-        const holds = alertsOf(p, new Date(), review, Number.POSITIVE_INFINITY).some(
+        const holds = alertsOf(p, new Date(), review, Number.POSITIVE_INFINITY, inactive()).some(
           (a) => a.id === id && a.event === event,
         );
         const before = db
@@ -1963,11 +2090,13 @@ export function dispatch(
         ...written(updated, id),
         ...(item
           ? {
-              lane: item.lane,
+              ...(item.kind === "Epic" ? { lane: item.lane } : {}),
               priority: item.priority ?? null,
               due: item.due ?? null,
               ...(item.parent ? { parent: keyOf(updated, item.parent) } : { parent: null }),
               dependencies: item.dependencies.map((one) => keyOf(updated, one)),
+              reviewer: item.reviewer?.name ?? null,
+              ...checksIt(updated, id),
             }
           : {}),
       };
@@ -2078,11 +2207,13 @@ export function dispatch(
       opened && sent && grant.full
         ? waitsFor(result, sent, workspace(result).items, standard, caller)
         : undefined;
+    const hears = operation === "claim" || operation === "progress" || operation === "review";
     return {
       ok: true,
       requestId,
       ...written(result, id),
       claimedUntil: lease?.client === client ? lease.until : null,
+      ...(operation === "claim" ? checksIt(now, id) : {}),
       // Why this write renewed nothing, when its time is over or paused (PH-4).
       ...closedGate(now, current),
       // A renewed claim is not more time: the cutoff comes with every write (PH-3).
@@ -2098,6 +2229,15 @@ export function dispatch(
         ? opened
           ? citedKeys(result, workspace(result).items.get(id))
           : { criteriaNote: refusalWords.criteriaNowhere }
+        : {}),
+      // What is new on the issue, which an agent that never reads its feed hears here (B150).
+      ...(hears
+        ? talked<object>(now, (about) => ({
+            ...saidOnce(client, requestId, () => about.said(id, operation === "claim")),
+            ...(operation === "review"
+              ? openQuestionsOn(now, about.threads, id, reader, place)
+              : {}),
+          }))
         : {}),
     };
   } catch (error) {

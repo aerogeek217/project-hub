@@ -1,6 +1,5 @@
 import { expect, test, vi } from "vitest";
 import { workCommand } from "../packages/contracts/work";
-import { fieldsOf } from "../packages/core/control";
 import { requirements } from "../packages/core/requirements";
 import { applyWork } from "../packages/core/work";
 import { noDefault } from "./fixtures/levels";
@@ -29,18 +28,24 @@ test("an agent's write that finishes a user requirement is refused by its outcom
   };
   const before = b.state.p;
   for (const write of [
-    () => b.act({ type: "close", id: work }, asCoordinator),
-    () => b.act({ type: "close", id: work, request: requests[0] }, asCoordinator),
-    () => b.move(work, { stage: "Done" }, asCoordinator),
+    () => b.act({ type: "close", id: work, note: "Read the change" }, asCoordinator),
+    () =>
+      b.act(
+        { type: "close", id: work, request: requests[0], note: "Read the change" },
+        asCoordinator,
+      ),
   ])
     expect(refusal(write)).toEqual(refused);
+  // An edit has no note, so it isn't a way to close anything (B155).
+  const moved = () => b.move(work, { stage: "Done" }, asCoordinator);
+  expect(refusal(moved)).toMatchObject({ reason: "forbidden" });
   expect(b.state.p).toBe(before);
   // The refused writes are forgotten: the next one at that revision and moment reads its own.
   b.act({ type: "comment", id: work, note: "Looks right" }, asCoordinator);
   expect(b.view(user)).toMatchObject({ status: "delivered", work: [work] });
   expect(b.view(user).unchecked).toBeUndefined();
   // A technical one it leaves to the rules of B60, and the owner to themselves.
-  b.act({ type: "close", id: only }, asCoordinator);
+  b.act({ type: "close", id: only, note: "Read the change" }, asCoordinator);
   b.verify([user], [requests[0] as string]);
   expect(b.status(user)).toBe("verified");
 });
@@ -58,11 +63,12 @@ test("a bug that would close itself as the last piece is refused by its outcome 
   expect(refusal(() => b.act(review, third))).toMatchObject({ reason: "forbidden" });
   // An agent without a name is still an agent. Only the owner's own path is the owner's.
   b.act({ type: "release", id: bug }, third);
+  b.move(bug, { stage: "Review" });
   const cmd = workCommand.parse({
     projectId: b.state.p.id,
     requestId: crypto.randomUUID(),
     expectedRevision: b.state.p.revision,
-    action: { type: "edit", id: bug, fields: { ...fieldsOf(b.item(bug)), stage: "Done" } },
+    action: { type: "close", id: bug, note: "Read the change" },
   });
   const send = (agent?: string) =>
     applyWork(b.state.p, cmd, asCoordinator.client, now, agent, noDefault);

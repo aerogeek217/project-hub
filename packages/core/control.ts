@@ -7,14 +7,27 @@ import {
   workFields,
 } from "../contracts/work";
 import { alike } from "./alike";
+import { sentBy } from "./checks";
 import { deliveredBy, type WaitsFor, waitsFor } from "./coordinators";
 import { moment, zoneOf } from "./dates";
 import { brief } from "./index";
 import { itemKeys } from "./keys";
+import { heldByEpic, type Inactive } from "./later";
 import { levelOf, planOn, type Standard, toldOf, whoAt } from "./levels";
-import { barsOn, byPriority, plannedWork } from "./next";
+import { hubNames, type Names } from "./names";
+import { barsOn, byPriority, plannedWork, type Rank } from "./next";
+import { hasReply, textAsks } from "./ownerAsks";
 import type { PlanState } from "./plans";
-import { forCoordinator, heldQuestion, mayReview, quoted, requestRef, requests } from "./requests";
+import {
+  forCoordinator,
+  heldQuestion,
+  listed,
+  mayReview,
+  quoted,
+  type Request,
+  requestRef,
+  requests,
+} from "./requests";
 import { citedKeys, type Unmet, unmetAt } from "./requirementTools";
 import { agentTasks, ownerOf } from "./tiers";
 import { type There, trailOf } from "./trail";
@@ -42,14 +55,17 @@ export type Ready = { project: Project; item: Item; key?: string };
  * Items the owner can give an agent now: planned work that nothing keeps from starting (B114).
  * What is assigned to a person may still be given to an agent, and a plan comes after that, so
  * neither counts here. Agent tasks are never dispatched (B59). Projects follow their priority;
- * items keep Next up order within each project.
+ * items keep Next up order within each project. A project that agents leave alone isn't here
+ * (B154), and `restingWork` says so.
  */
 export function readyToDispatch(
-  projects: Project[],
-  rank: (priority: string) => number,
+  projects: readonly Project[],
+  rank: Rank,
   now = Date.now(),
+  inactive?: Inactive,
 ): Ready[] {
   return byPriority(projects, rank).flatMap((p) => {
+    if (inactive?.has(p.status)) return [];
     const keys = itemKeys(p);
     return plannedWork(p, rank)
       .filter(
@@ -62,6 +78,28 @@ export function readyToDispatch(
   });
 }
 
+const restingMost = 3;
+/** Which projects aren't in that list although something in them could start, and why. */
+export function restingWork(
+  projects: readonly Project[],
+  rank: Rank,
+  now: number,
+  inactive: Inactive,
+): string | undefined {
+  const left = projects.filter(
+    (p) => inactive.has(p.status) && readyToDispatch([p], rank, now).length,
+  );
+  const [only] = left;
+  if (!only) return undefined;
+  if (left.length === 1)
+    return `Agents leave ${only.title} alone while it's ${inactive.get(only.status)}, so nothing from it is here.`;
+  const more = left.length - restingMost;
+  return `Agents leave these projects alone, so nothing from them is here: ${listed([
+    ...left.slice(0, restingMost).map((p) => `${p.title} (${inactive.get(p.status)})`),
+    ...(more > 0 ? [`${more} more`] : []),
+  ])}.`;
+}
+
 /**
  * The owner's words for a refused claim or start, naming the items involved:
  * who works on it now, the question that holds the work, its own or the work above
@@ -71,7 +109,13 @@ export function readyToDispatch(
  * item's own ordinary hold and other reasons, which keep their usual message
  * (B60, B70, B72).
  */
-export function refusalText(p: Project, id: string, reason: string, now = Date.now()) {
+export function refusalText(
+  p: Project,
+  id: string,
+  reason: string,
+  names: Names = hubNames,
+  now = Date.now(),
+) {
   const { items } = workspace(p);
   const item = items.get(id);
   if (!item) return undefined;
@@ -107,7 +151,7 @@ export function refusalText(p: Project, id: string, reason: string, now = Date.n
     const [first] = reservedBy(item, items, sharing(p, now, true));
     const other = first && items.get(first.id);
     if (!first || !other) return undefined;
-    return `Nothing was saved, because ${name(other)} is being worked on and changes ${quoted(first.resource)}, which ${name(item)} changes too. Finish ${name(other)} first, move it back to To do, or open it and let others change its files.`;
+    return `Nothing was saved, because ${name(other)} is being worked on and changes ${quoted(first.resource)}, which ${name(item)} changes too. Finish ${name(other)} first, move it back to ${names["To do"]}, or open it and let others change its files.`;
   }
   if (reason === "over" || reason === "sessionPaused") {
     // Read when the refusal is shown, so a session changed meanwhile has no words here.
@@ -152,13 +196,16 @@ export type QueueRow = {
   key: string;
   title: string;
   stage: Item["stage"];
-  lane: string;
+  /** When its turn is, which only an epic says. */
+  lane?: string;
   /** How much the owner checks there (B63). None on an agent's own task. */
   level?: ReviewLevel;
   /** The one agent that closes what others finish there, where the owner chose one (B138). */
   coordinator?: string;
   /** Whether the owner has approved a plan for it, where they do that before work starts (B63). */
   plan?: PlanState;
+  /** Its epic, by key, while the owner has that under Later and nobody starts on this (B153). */
+  later?: string;
   blocked: number;
   /** The owner's reason when the item is on hold (B70), and the question that holds it (B60). */
   hold?: string;
@@ -225,9 +272,31 @@ export function returnedBug(p: Project, revision: number, items = workspace(p).i
 }
 /** The writes that take an answer in: the agent works on the item again, or stops (B60). */
 const takesUp = new Set(["claim", "progress", "review", "release", "handoff"]);
+/** How long an answer on finished work stays in the queue: nobody takes that up again (B144). */
+const answeredDays = 7;
+/**
+ * What an agent asked with a request that the owner has settled with an answer to it. In a check
+ * more than one can ask, and none of them has to be who the check comes from: a coordinator closed
+ * the work, or passed it on with a question of its own (B144).
+ */
+function asked(p: Project, r: Request, agent: string): string | undefined {
+  const s = r.resolution;
+  if (!s) return undefined;
+  if (r.kind === "decide")
+    return r.by.agent === agent && (s.outcome === "answered" || s.outcome === "dismissed")
+      ? r.raise.decide?.question
+      : undefined;
+  if (s.outcome === "ended" || s.by.agent || !s.note) return undefined;
+  // Work that comes back brings its worker the answer in the same note, as the reason.
+  const back = s.outcome === "failed" || s.outcome === "changes";
+  if (back && (!hasReply(s.note) || sentBy(p, r) === agent)) return undefined;
+  const all = textAsks(p, r).flatMap(({ who, questions }) => (who === agent ? questions : []));
+  return all.length ? all.join(" ") : undefined;
+}
 /**
  * The Decides an agent raised in a project that the owner has answered or
- * dismissed, by the item they are on, until an agent of that name works on the
+ * dismissed, and what they answered to a question it wrote in a review or in passing one on
+ * (B144), by the item they are on, until an agent of that name works on the
  * item, or the task it asked from, again, or raises another request there. By
  * name, as `returned` is: the grant that asked may have expired and been
  * renewed by the time the owner answers. A comment takes nothing in (B60), and
@@ -235,12 +304,10 @@ const takesUp = new Set(["claim", "progress", "review", "release", "handoff"]);
  */
 function answeredFor(p: Project, agent: string) {
   const out = new Map<string, Answered[]>();
-  const settled = [...requests(p).values()].filter(
-    (r) =>
-      r.kind === "decide" &&
-      r.by.agent === agent &&
-      (r.resolution?.outcome === "answered" || r.resolution?.outcome === "dismissed"),
-  );
+  const settled = [...requests(p).values()].flatMap((r) => {
+    const question = asked(p, r, agent);
+    return question === undefined ? [] : [{ r, question }];
+  });
   if (!settled.length) return out;
   const keys = itemKeys(p);
   const wrote = new Map<string, number>();
@@ -249,10 +316,10 @@ function answeredFor(p: Project, agent: string) {
     if (!w || !("item" in w) || entry.agent !== agent) continue;
     if (takesUp.has(w.type) || (w.raise && !w.raise.spot)) wrote.set(w.item.id, entry.revision);
   }
-  for (const r of settled) {
+  for (const { r, question } of settled) {
     const s = r.resolution;
     const d = r.raise.decide;
-    if (!s || !d) continue;
+    if (!s) continue;
     const last = Math.max(
       wrote.get(r.on) ?? 0,
       r.raise.about ? (wrote.get(r.raise.about) ?? 0) : 0,
@@ -261,12 +328,12 @@ function answeredFor(p: Project, agent: string) {
     const list = out.get(r.on) ?? [];
     list.push({
       request: r.id,
-      question: d.question,
-      outcome: s.outcome as Answered["outcome"],
+      question,
+      outcome: s.outcome === "dismissed" ? "dismissed" : "answered",
       at: s.at,
       ...(r.raise.about ? { about: keys.get(r.raise.about) ?? r.raise.about } : {}),
-      ...(d.plan ? { plan: true as const } : {}),
-      ...(s.choice !== undefined && d.options[s.choice]
+      ...(d?.plan ? { plan: true as const } : {}),
+      ...(s.choice !== undefined && d?.options[s.choice]
         ? { choice: d.options[s.choice]?.title }
         : {}),
       ...(s.note ? brief(s.note) : {}),
@@ -401,9 +468,14 @@ export function queueFor(
       const question = item?.heldFor ? requests(p).get(item.heldFor) : undefined;
       const decide = entries.get(id);
       const kind = toCheck.get(id);
-      if (!item || (item.stage === "Done" && !decide)) continue;
+      const told = answered?.some(({ at }) => now - Date.parse(at) < answeredDays * 86_400_000);
+      if (!item || (item.stage === "Done" && !decide && !told)) continue;
       // Put away, but finished all the same: it waits for a check like any other (B63).
       if (item.suggestion === "dismissed" && !review) continue;
+      // Another agent gave it this, but the owner has its epic under Later (B153).
+      const only = !back && !answered && !review && !decide;
+      const later = heldByEpic(p, item, items, { now, agent });
+      if (only && later) continue;
       const plan = planOn(p, item, items, standard);
       const triage: QueueRow["triage"] = write
         ? (decide ?? entryOf(p, item, items, standard, reader))
@@ -416,9 +488,10 @@ export function queueFor(
         key: keys.get(id) ?? id,
         title: item.title,
         stage: item.stage,
-        lane: item.lane,
+        ...(item.kind === "Epic" ? { lane: item.lane } : {}),
         ...toldOf(p, item, items, standard),
         ...(plan ? { plan: plan.state } : {}),
+        ...(later && item.kind !== "Epic" ? { later: keys.get(later.id) ?? later.id } : {}),
         blocked: blockedBy(item, items).length,
         ...(item.hold ? { hold: item.hold } : {}),
         ...(question ? { request: requestRef(question) } : {}),

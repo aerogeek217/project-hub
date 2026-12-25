@@ -149,8 +149,8 @@ test("needs you lists every kind in its order, oldest first, and widens Review t
     [human, -30, person("Alex")],
     [byAgent, -20, agent("Checker")],
   ] as const) {
+    if (reviewer) synth.edit(id, { reviewer }, { min });
     synth.run({ type: "claim", id, worker: agent("Builder") }, { ...builder, min });
-    if (reviewer) synth.edit(id, { reviewer }, { ...builder, min });
     const check = crypto.randomUUID();
     checks.set(id, check);
     synth.run(
@@ -534,8 +534,8 @@ test("an agent's review stays out of Needs you and says quietly who has it (B58)
     [jack, -20, null],
     [knobs, -10, person("Alex")],
   ] as const) {
+    if (reviewer) b.edit(id, { reviewer }, { min });
     b.run({ type: "claim", id, worker: agent("Builder") }, { ...builder, min });
-    if (reviewer) b.edit(id, { reviewer }, { ...builder, min });
     b.run({ type: "review", id, note: `Ready ${min}` }, { ...builder, min: min + 1 });
   }
   // The owner hands a fifth to Coordinator for review with nobody as its worker.
@@ -612,7 +612,8 @@ test("owner work waiting on a person under an agent's review still waits (B58)",
   expect(inHand(b, ms(0))).toEqual([["Filter sweep", "Waiting for you", true]]);
   expect(standing(b, [issue], ms(0))).toEqual([["Filter sweep", "waiting", "Waiting for you"]]);
   // A person named on the subtask is who it waits on.
-  b.edit(sub, { reviewer: person("Alex") }, { ...builder, min: -1 });
+  b.run({ type: "release", id: sub }, { ...builder, min: -2 });
+  b.edit(sub, { reviewer: person("Alex") }, { min: -1 });
   expect(moving([b.p], ms(0)).map((r) => [r.state, r.text])).toEqual([
     ["waiting", "Waiting for Alex"],
   ]);
@@ -1089,11 +1090,11 @@ test("work an agent closed before the owner checked it shows for a week, subtask
   const mine = b.add({ title: "Mine" }, { min: -12_000 });
   const old = b.add({ title: "Last month's" }, { min: -12_000 });
   deliver(b, old, -11_000);
-  b.run({ type: "close", id: old }, { ...coordinator, min: -10_990 });
+  b.run({ type: "close", id: old, note: "Read the change" }, { ...coordinator, min: -10_990 });
   // Coordinator closes the subtask, an issue and the epic; the owner closes one later.
   [sub, small, epic].forEach((id, i) => {
     deliver(b, id, -300 + i * 10);
-    b.run({ type: "close", id }, { ...coordinator, min: -295 + i * 10 });
+    b.run({ type: "close", id, note: "Read the change" }, { ...coordinator, min: -295 + i * 10 });
   });
   b.edit(mine, { stage: "Done" }, { min: -100 });
   const closed = (now: number) =>

@@ -11,7 +11,7 @@ import {
   issueRow,
   type MenuPage,
   menu,
-  moreButton,
+  newButton,
   openProject,
   projectIssues,
   projects,
@@ -19,6 +19,7 @@ import {
   settingsButton,
   topBar,
   view,
+  writeBox,
 } from "./fixtures/nav";
 
 /* The frame around every page (W21): the menu, the choice of projects, and pages that keep up. */
@@ -295,7 +296,7 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
   await ready(page);
   const focused = () => page.evaluate(() => document.activeElement?.textContent);
   const seen: (string | null | undefined)[] = [];
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 9; i++) {
     await page.keyboard.press("Tab");
     seen.push(await focused());
     const outline = await page.evaluate(
@@ -309,7 +310,6 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
     "Issues",
     "Projects",
     "Messages",
-    "More",
     "Settings",
     "All projects",
     expect.stringContaining("Find an issue, such as PH-"),
@@ -326,12 +326,12 @@ test("the frame works from the keyboard, and Escape closes its lists without goi
   await expect(choiceButton(page)).toBeFocused();
   await topBar(page).getByRole("button", { name: "Remove Pocket Synth" }).click();
   await openProject(page, "Macro Pad");
-  await moreButton(page).focus();
+  await newButton(page).focus();
   await page.keyboard.press("Enter");
   await page.keyboard.press("Tab");
-  await expect(menu(page).getByRole("button", { name: "Workflows" })).toBeFocused();
+  await expect(topBar(page).getByRole("button", { name: "Task" })).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(moreButton(page)).toBeFocused();
+  await expect(newButton(page)).toBeFocused();
   await expect(view(page)).toHaveAccessibleName("Macro Pad");
   // Only then does Escape go back.
   await page.keyboard.press("Escape");
@@ -362,13 +362,8 @@ test("a narrow window has the menu as one row, and every page fits at 360 pixels
     const heading = await page.getByRole("heading", { level: 1 }).boundingBox();
     expect(heading?.y).toBeGreaterThan((bar?.y ?? 0) + (bar?.height ?? 0));
   }
-  await moreButton(page).click();
-  await fits(page, 360);
-  await expect(menu(page).getByRole("button", { name: "Projects to come back to" })).toBeInViewport(
-    {
-      ratio: 1,
-    },
-  );
+  // Nothing is left for a button More (PH-68).
+  await expect(menu(page).getByRole("button")).toHaveText(["Settings"]);
 });
 
 test("in a low, narrow window nothing stands between the menu and the bar (W21)", async ({
@@ -415,8 +410,9 @@ test("what an agent writes shows on Issues while it is open, and typed text ther
   await expect(title).toHaveCount(0);
   await expect(rows.filter({ hasText: "Filter sweep, slower" })).toHaveCount(1);
 
-  // A note typed beside an item stays through a write as well, and is still there for the owner to send.
-  const note = (await fold(page, "Activity")).getByRole("textbox", { name: "Note" });
+  // A message typed on an item stays through a write as well, and is still there for the owner to send.
+  await fold(page, "Messages");
+  const note = writeBox(page).getByRole("textbox", { name: "Your message" });
   await note.fill("Try 5 ms");
   hub.report("Warmer reverb");
   await expectNeedYou(page, 3);

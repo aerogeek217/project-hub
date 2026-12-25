@@ -6,10 +6,10 @@ import { leave } from "./fixtures/idea-page";
 import { rows } from "./fixtures/inbox";
 import { says, start, topicRow } from "./fixtures/messages";
 import {
-  entry,
   goTo,
   issue,
   issueRow,
+  menu,
   openPart,
   openProject,
   projectLink,
@@ -208,8 +208,9 @@ const kinds: Kind[] = [
   },
   {
     ...{ what: "a message", where: "the menu", open: inbox },
-    happens: (hub, { topic }) => hub.agent("App", "discuss", says(topic, "Or ARINC")),
-    shows: (page) => entry(page, "Messages").filter({ hasText: "2 new" }),
+    happens: (hub, { topic }) => hub.agent("App", "discuss", says(topic, "@Owner, or ARINC?")),
+    // The number is of what is written to the owner (B148).
+    shows: (page) => menu(page).getByRole("link", { name: "Messages, 1 for you" }),
   },
   {
     ...{ what: "a message", where: "Messages", open: (page) => goTo(page, "Messages") },

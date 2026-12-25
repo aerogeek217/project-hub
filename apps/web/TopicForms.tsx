@@ -8,6 +8,7 @@ import {
 import type { Item } from "../../packages/contracts/work";
 import { clip } from "../../packages/core";
 import { type Discussion, type Share, seenFrom, sharedWith } from "../../packages/core/discussions";
+import { standsOn } from "../../packages/core/issueTalk";
 import { agentName, quoted } from "../../packages/core/requests";
 import { issuesIn, nameIn } from "../../packages/core/topics";
 import { type Refused, text, useKept, WriteForm } from "./DiscussionForm";
@@ -33,7 +34,7 @@ export type HasRead = {
   /** Who could read what is written, by project and name (PH-14). */
   readers: string[];
 };
-export type Panel = "close" | "reopen" | "link" | "make" | "share";
+export type Panel = "close" | "reopen" | "link" | "make" | "share" | "move";
 export type Send = (
   make: DiscussionInput | ((read: HasRead) => DiscussionInput),
   requestId: string,
@@ -279,6 +280,52 @@ export function LinkForm({
     </WriteForm>
   );
 }
+/**
+ * Puts a topic on an issue (B150). `suggested` is the one it names or is linked to, which is chosen
+ * from the start. An agent's own step isn't there, since what is written about that is on the issue
+ * above it, nor is one that was merged into another.
+ */
+export function MoveForm({
+  d,
+  draft,
+  cancel,
+  send,
+  missed,
+  home,
+  suggested,
+}: FormProps & { home: Project; suggested: string | undefined }) {
+  const { items, keys } = issuesIn(home);
+  const now = d.about && standsOn(home, d.about)?.id;
+  const others = [...items.values()].filter(
+    ({ id }) => id !== now && standsOn(home, id)?.id === id,
+  );
+  const of = useChoice(
+    `${draft}:item`,
+    others.map((i) => ({ id: i.id, name: `${keys.get(i.id)} ${i.title}` })),
+    suggested,
+  );
+  const why = of.gone
+    ? `${of.gone.name.split(" ")[0]} can't be chosen any more. Choose another issue.`
+    : "";
+  return (
+    <WriteForm
+      label={`Move to ${now ? "another" : "an"} issue`}
+      button="Move"
+      {...{ draft, cancel, missed }}
+      save={async (_, requestId) => why || send({ type: "move", item: of.id }, requestId)}
+    >
+      <ChoiceField
+        label="Issue"
+        placeholder={others.length ? "Choose an issue" : "This project has no other issues."}
+        of={of}
+        gone={why}
+      />
+      <p className="hint">
+        Everyone's messages and their links stay as they are, and you can move it back.
+      </p>
+    </WriteForm>
+  );
+}
 const noIssues: Pick<ReturnType<typeof issuesIn>, "items" | "keys"> = {
   items: new Map(),
   keys: new Map(),
@@ -295,6 +342,7 @@ export function MakeForm({
 }: FormProps & InProjects) {
   const prefs = useContext(Config);
   const { project, gone, choice, more } = useFrom(d, home, projects, draft);
+  const [kind, setKind] = useKept(`${draft}:kind`, "Issue");
   /** The answer it began with, so that an agent who changes that changes nothing here. */
   const [standing] = useState(d.resolution);
   // Another project gets only what it may read, whatever was filled in for the topic's own (PH-14).
@@ -334,7 +382,7 @@ export function MakeForm({
             description: description.value,
             kind: (kind?.semantic ?? "Issue") as Item["kind"],
             kindId: kind && kind.id !== kind.semantic ? kind.id : undefined,
-            lane: text(data, "lane"),
+            ...(data.has("lane") ? { lane: text(data, "lane") } : {}),
           },
         };
         return send({ type: "followUp" }, requestId, { item, ...more });
@@ -348,16 +396,18 @@ export function MakeForm({
       <div className="pair">
         <label>
           Type
-          <select name="kind" defaultValue="Issue">
+          <select name="kind" value={kind} onChange={(e) => setKind(e.target.value)}>
             <Options rows={prefs.kinds.filter((k) => k.semantic !== "Subtask")} />
           </select>
         </label>
-        <label>
-          When
-          <select name="lane" defaultValue="Next">
-            <Options rows={prefs.lanes} />
-          </select>
-        </label>
+        {prefs.kinds.find((k) => k.id === kind)?.semantic === "Epic" && (
+          <label>
+            When
+            <select name="lane" defaultValue="Next">
+              <Options rows={prefs.lanes} />
+            </select>
+          </label>
+        )}
       </div>
       <label>
         Description

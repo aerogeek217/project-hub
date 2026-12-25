@@ -11,6 +11,7 @@ import { cleaned, titleMax } from "./answers";
 import { ownerRows } from "./attention";
 import { type Check, checksOf, needName } from "./checks";
 import { type Area, areaOf, bucket, decisionWords, otherArea } from "./focus";
+import { hubNames, type Names } from "./names";
 import { agentMark, chipState, type Held, stageText } from "./project";
 import { drawsNothing, listed, quoted } from "./requests";
 import {
@@ -302,7 +303,7 @@ export type LinkedRow = {
 };
 const played = {
   linked: "Linked",
-  accepted: "Accepted",
+  accepted: "Added to the plan",
   reopened: "Reopened",
   restored: "Brought back",
 };
@@ -311,6 +312,7 @@ export function linkedRows(
   p: Project,
   view: RequirementView,
   held: ReadonlyMap<string, Held> = new Map(),
+  names: Names = hubNames,
 ): LinkedRow[] {
   const { items, keys } = facts(p);
   const row = (id: string, counts: boolean): LinkedRow[] => {
@@ -319,7 +321,7 @@ export function linkedRows(
     const mark = agentMark(p, item);
     const task = mark !== null;
     const by = view.playedBy?.get(id);
-    const text = awayWords(item) ?? stageText(item, items, held.get(id), task);
+    const text = awayWords(item) ?? stageText(item, items, held.get(id), task, names);
     return [
       {
         item,
@@ -575,7 +577,7 @@ export function acceptedWords(
   const view = requirements(p).get(id);
   if (!view) return { text: "", wait: false };
   const key = requirementKey(p, view);
-  const said = did === "changed" ? `The change to ${key} is accepted.` : `${key} is accepted.`;
+  const said = did === "changed" ? `The change to ${key} is approved.` : `${key} is approved.`;
   if (standing(p, view).check)
     return { text: `${said} Everything for it is built, so you can check it now.`, wait: true };
   if (view.unchecked)

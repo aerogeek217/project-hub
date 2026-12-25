@@ -1,11 +1,17 @@
 import type { Project, WorkResult } from "../contracts";
 import type { WorkInput } from "../contracts/work";
 import { requirements } from "./requirements";
+import { type Held, heldWords } from "./settle";
 import { workspace } from "./work";
 
 /** What the page writes with, and what it does with the answers. */
 export type SendDesk = {
-  submit: (p: Project, action: WorkInput, requestId: string) => Promise<WorkResult>;
+  submit: (
+    p: Project,
+    action: WorkInput,
+    requestId: string,
+    anyway?: boolean,
+  ) => Promise<WorkResult | Held>;
   /** The project as it is stored now, or undefined when that can't be read. */
   read: () => Promise<Project | undefined>;
   show: (p: Project) => void;
@@ -31,6 +37,8 @@ export type Sent =
       reason?: Extract<WorkResult, { ok: false }>["reason"];
       /** What the store says of that itself. */
       why?: string | undefined;
+      /** It would finish work past a question, or past not knowing of one, so it wasn't sent (B150). */
+      held?: Held;
     };
 
 /**
@@ -38,7 +46,8 @@ export type Sent =
  * answered, so a second quick answer is never lost. Agents write while the owner reads:
  * when the project has moved on, a write goes again on the newer one if `still` says it
  * means the same there. A refusal shows what is there now. When an answer gets lost, the
- * same write goes once more under its own ID, and the store says whether it was saved.
+ * same write goes once more under its own ID, and the store says whether it was saved. `anyway` is
+ * the owner's word to finish work of a project whose messages can't be read (B150).
  */
 export class Sends {
   private last: Promise<unknown> = Promise.resolve();
@@ -61,14 +70,18 @@ export class Sends {
     this.latest = p;
     this.unsure.clear();
   }
-  send(writing: Writing, still: (p: Project) => boolean = () => true): Promise<Sent> {
+  send(
+    writing: Writing,
+    still: (p: Project) => boolean = () => true,
+    anyway = false,
+  ): Promise<Sent> {
     const read = this.latest;
-    const said = JSON.stringify(writing(read)?.action ?? null);
+    const said = JSON.stringify([writing(read)?.action ?? null, anyway]);
     const same = this.waiting.get(said);
     if (same) return same;
     const sent = this.last.then(async () => {
       try {
-        return await this.one(writing, still, read);
+        return await this.one(writing, still, read, anyway);
       } finally {
         this.waiting.delete(said);
       }
@@ -96,15 +109,18 @@ export class Sends {
     return now;
   }
   /** Sends a write, and asks once more when nobody answers. `again` says it did. */
-  private async ask(p: Project, { action }: Write, requestId: string) {
-    const result = await this.desk.submit(p, action, requestId);
-    if (result.ok || result.reason !== "storage") return { result, again: false };
-    return { result: await this.desk.submit(p, action, requestId), again: true };
+  private async ask(p: Project, { action }: Write, requestId: string, anyway: boolean) {
+    const send = () => this.desk.submit(p, action, requestId, anyway);
+    const result = await send();
+    if (result.ok || "held" in result || result.reason !== "storage")
+      return { result, again: false };
+    return { result: await send(), again: true };
   }
   private async one(
     writing: Writing,
     still: (p: Project) => boolean,
     read: Project,
+    anyway: boolean,
   ): Promise<Sent> {
     const refused = (result: Extract<WorkResult, { ok: false }>) => ({
       ok: false as const,
@@ -112,6 +128,10 @@ export class Sends {
       text: this.desk.words(result),
       reason: result.reason,
       why: result.why,
+    });
+    const heldBack = (held: Held, { action }: Write): Sent => ({
+      ...{ ok: false, project: this.latest, held },
+      text: heldWords(this.latest, action, held),
     });
     // The write before it may have changed what this one was pressed on.
     if (this.latest.revision !== read.revision && !still(this.latest))
@@ -122,7 +142,8 @@ export class Sends {
     const known = write.requestId ?? this.unsure.get(said);
     let requestId = known ?? crypto.randomUUID();
     this.unsure.delete(said);
-    let { result, again } = await this.ask(this.latest, write, requestId);
+    let { result, again } = await this.ask(this.latest, write, requestId, anyway);
+    if ("held" in result) return heldBack(result, write);
     let now = result.ok ? undefined : await this.look();
     // Agents write all the time, so it can come too late more than once.
     for (
@@ -136,7 +157,8 @@ export class Sends {
       // An ID names one write only.
       if (next !== said) requestId = write.requestId ?? crypto.randomUUID();
       said = next;
-      ({ result, again } = await this.ask(now, write, requestId));
+      ({ result, again } = await this.ask(now, write, requestId, anyway));
+      if ("held" in result) return heldBack(result, write);
       now = result.ok ? undefined : await this.look();
     }
     if (result.ok) {

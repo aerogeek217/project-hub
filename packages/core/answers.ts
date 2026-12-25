@@ -1,20 +1,25 @@
 import type { Project, WorkResult } from "../contracts";
 import { type WorkInput, workCommand } from "../contracts/work";
+import { anywayWords } from "./answerNames";
 import { concernsIn, nameOf, needName, reportedSince, wentWords } from "./checks";
 import { clip } from "./index";
 import { itemKeys } from "./keys";
+import type { Names } from "./names";
 import { planSaid, planSaved } from "./planPage";
 import { isPlan, planChoice } from "./plans";
 import {
   forCoordinator,
   isSpot,
   listed,
+  openOn,
   optionTitle,
   quoted,
   type Request,
   requests,
 } from "./requests";
 import { requirements } from "./requirements";
+import { blindWords, finishes, type Held } from "./settle";
+import type { TalkAsk } from "./topics";
 import { acceptedLast, changesSince, type Read, shortWords, staysWords } from "./wholeCheck";
 import { workspace } from "./work";
 
@@ -37,18 +42,23 @@ const tries = 3;
 /** What the owner has typed or chosen for a request, kept while they look elsewhere and after Undo. */
 export type Draft = {
   /** The form open in the pane. */
-  form?: "dismiss" | "followUps" | "fail" | "no";
+  form?: "followUps" | "fail" | "no";
   choice?: number;
-  /** Why, or the owner's own answer when a question has no options. What a plan should have different (B63). */
+  /** They picked none of the options and answer in their own words (B149). */
+  other?: true;
+  /** Why, or the owner's own answer when they picked no option. What a plan should have different (B63). */
   why?: string;
   /** They wrote that about an earlier plan for the same work, and haven't touched it since. */
   earlier?: true;
-  /** The note with a dismissal. */
-  dismissal?: string;
   followUps?: string;
   /** What went wrong, and the bug's title once the owner edits it. */
   wrong?: string;
   bug?: string;
+  /** What they answer to a question in the agent's text, or that it needs no answer (B144). */
+  reply?: string;
+  noReply?: true;
+  /** The questions that was about, as they stood in the text. Others are asked anew. */
+  replyTo?: readonly string[];
   /** Open bugs the owner unticked, which a Pass leaves open. */
   leave?: string[];
   /**
@@ -122,9 +132,12 @@ export function answerAction(
 export const goAction = (r: Request) => answerAction(r, { choice: planChoice.go });
 export const noAction = (r: Request, why: string) =>
   answerAction(r, { choice: planChoice.no, why });
-export function dismissAction(r: Request, note?: string): AnswerInput {
-  return { type: "answer", id: r.on, request: r.id, outcome: "dismissed", ...noted(note) };
-}
+export const dismissAction = (r: Request): AnswerInput => ({
+  type: "answer",
+  id: r.on,
+  request: r.id,
+  outcome: "dismissed",
+});
 export function passAction(
   r: Request,
   followUps: { id: string; title: string }[],
@@ -164,11 +177,19 @@ function givenBy(action: AnswerInput): Given {
 }
 /**
  * Why an answer was not saved. `ended` is a request someone else settled or ended first, and
- * `reported` a problem an agent reported on work it would have closed.
+ * `reported` a problem an agent reported on work it would have closed. `asked` is a question about
+ * that work. Nobody could say whether there is one for `unread`, and never can for `unreadable`.
  */
 export type Refusal = {
-  reason: Extract<WorkResult, { ok: false }>["reason"] | "ended" | "gone" | "reported";
+  reason:
+    | Extract<WorkResult, { ok: false }>["reason"]
+    | "ended"
+    | "gone"
+    | "reported"
+    | Held["held"];
   why?: string;
+  /** The question an agent asked, by its request, or as it stands in the messages on the issue. */
+  question?: string | TalkAsk;
 };
 export type Entry = {
   /** The write's ID, the same however often it is sent. */
@@ -209,6 +230,18 @@ const plans = (p: Project, e: Entry) => {
   const r = requests(p).get(e.request);
   return r && isPlan(r) ? [r.on] : [];
 };
+/**
+ * An agent's question with choices about work this says yes to, or a piece of it, that came after
+ * they said it: they'd approve it unseen (B144). One they had read doesn't hold back a no. One in
+ * the messages is looked for as it is sent (B150).
+ */
+const askedFirst = (p: Project, e: Entry) =>
+  finishes(p, e.action)
+    .flatMap((on) => openOn(p, on))
+    .find(
+      (one) =>
+        one.kind === "decide" && !isPlan(one) && (e.given !== "failed" || one.revision > e.since),
+    )?.id;
 
 /**
  * A problem an agent reported on work this answer closes, after the owner gave it, with who it
@@ -304,8 +337,12 @@ function lighter(e: Entry, p: Project): Entry {
 
 /** What the window does for the outbox. */
 export type Effects = {
-  /** Write an answer. A rejection means the reply was lost, not that nothing was written. */
-  send(p: Project, action: AnswerInput, id: string): Promise<WorkResult>;
+  /**
+   * Write an answer, after a last look for a question where it finishes work (B150). `anyway` is
+   * the owner's word to go on where the messages can't be read. A rejection means the reply was
+   * lost, not that nothing was written.
+   */
+  send(p: Project, action: AnswerInput, id: string, anyway?: boolean): Promise<WorkResult | Held>;
   /** The newest copy of a project the window has. */
   project(id: string): Project | undefined;
   /** Read the catalog again, so `project` gives what is in it now. */
@@ -437,10 +474,13 @@ export class Outbox {
     this.remove(e.id);
     return true;
   }
-  /** Send a refused answer again, as the same write and without another wait. */
-  retry(request: string) {
+  /**
+   * Send a refused answer again, as the same write and without another wait. `anyway` goes for this
+   * once, so whatever else is in the way still counts.
+   */
+  retry(request: string, anyway = false) {
     const e = this.of(request);
-    if (e?.state === "refused" && !e.edited) this.dispatch(e.id);
+    if (e?.state === "refused" && !e.edited) this.dispatch(e.id, anyway);
   }
   /**
    * The owner changed what they chose or typed for a request. A refused answer
@@ -518,12 +558,12 @@ export class Outbox {
     });
     this.effects.changed();
   }
-  private dispatch(id: string) {
+  private dispatch(id: string, anyway = false) {
     if (this.entries.find((e) => e.id === id)?.state === "waiting") clearTimeout(this.timer);
     this.set(id, "sending");
-    this.tail = this.tail.then(() => this.run(id));
+    this.tail = this.tail.then(() => this.run(id, anyway));
   }
-  private async run(id: string) {
+  private async run(id: string, anyway: boolean) {
     const found = this.entries.find((e) => e.id === id);
     if (!found) return;
     let entry = found;
@@ -543,17 +583,28 @@ export class Outbox {
         this.set(id, "refused", { reason: "reported", why: problem });
         return;
       }
+      const question = askedFirst(p, entry);
+      if (question) {
+        this.set(id, "refused", { reason: "asked", question });
+        return;
+      }
       entry = lighter(entry, p);
       this.entries = this.entries.map((e) => (e.id === id ? entry : e));
-      let result: WorkResult;
+      let result: WorkResult | Held;
       try {
-        result = await this.effects.send(p, entry.action, id);
+        result = await this.effects.send(p, entry.action, id, anyway);
       } catch {
         result = { ok: false, reason: "storage" };
       }
       if (result.ok) {
         this.effects.saved(result.project);
         this.set(id, "saved");
+        return;
+      }
+      // Nobody approves past a question, nor past not knowing whether there is one (B150).
+      if ("held" in result) {
+        const question = result.held === "asked" ? { question: result.asks } : {};
+        this.set(id, "refused", { reason: result.held, ...question });
         return;
       }
       const { reason, why } = result;
@@ -578,30 +629,43 @@ export class Outbox {
   }
 }
 
+/** A topic on an issue with one message of it, or with the form to reply. Or the box for a question. */
+export type TalkAt = { topic: string; message?: string; reply?: true } | { ask: true };
 /** Where an answer's line leads: a decision in Docs, an item, a request to answer, or a requirement (B62). */
 export type Target = { label: string } & (
   | { doc: string }
   | { item: string }
   | { request: string }
-  /** The check that some work in Review waits for, by the work (B133). */
-  | { check: string }
+  /** The check that some work in Review waits for, by the work (B133), or a question in its messages. */
+  | { check: string; asks?: TalkAsk | undefined }
   | { requirement: string }
   | { entry: string }
   /** The form for a requirement that is made from something in triage (B64). */
   | { requirementFrom: string }
+  /** The box on something in triage or an idea, for a question about it, by the item (B153). */
+  | { askAbout: string }
+  /** What is written on an issue, there, and what of it to show (B150). */
+  | { talk: TalkAt; on: string }
   /** An idea that belongs to no project (B65). */
   | { idea: string }
   /** A topic in Messages, or its form for a new one (B135). */
   | { topic: string }
 );
-export type Words = { text: string; open?: Target; retry: boolean };
+export type Words = {
+  text: string;
+  open?: Target;
+  retry: boolean;
+  /** What goes on without knowing whether a question waits, for messages Hub can never read. */
+  anyway?: string;
+};
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * An answer's line in the bar, in the owner's words. An option's title is an
- * agent's, so it stands in quotation marks and never reads as Hub's own words.
+ * agent's, so it stands in quotation marks and never reads as Hub's own words. `names` is what
+ * they call the columns.
  */
-export function answerWords(e: Entry, p: Project | undefined): Words {
+export function answerWords(e: Entry, p: Project | undefined, names?: Names): Words {
   const items = p ? workspace(p).items : undefined;
   const keys = p ? itemKeys(p) : undefined;
   const key = p ? answered(p, e) : "This issue";
@@ -609,6 +673,7 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
   const a = e.action;
   if (e.state === "sending") return { text: "Saving your answer…", retry: false };
   // A dismissed one is told as any question is.
+  const spot = !!r && isSpot(r);
   const plan = p && r && isPlan(r) && a.type === "answer" && e.given === "answered" && { p, r };
   if (e.state === "waiting") {
     const chosen = chosenBy(a, r);
@@ -619,7 +684,7 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
           ? `You chose ${quoted(chosen)}.`
           : "You answered the question.",
       dismissed: "You dismissed the question.",
-      passed: `You approved ${key}.`,
+      passed: spot ? `You said ${key} looks good.` : `You approved ${key}.`,
       failed: onlyBug(a)
         ? `${p ? are(needsOf(p, a, false), "isn't", "aren't") : "This isn't"} met.`
         : `You sent back ${key}.`,
@@ -633,7 +698,7 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
           text: `You dismissed the question. ${r?.by.agent ?? "The agent"} will see that.`,
           retry: false,
         };
-      if (plan) return { text: planSaved(plan.p, plan.r, a.choice), retry: false };
+      if (plan) return { text: planSaved(plan.p, plan.r, a.choice, names), retry: false };
       return {
         text: "Your answer is saved. You can read it again in Docs.",
         ...(a.decision ? { open: { doc: a.decision.id, label: "Read it" } } : {}),
@@ -651,9 +716,9 @@ export function answerWords(e: Entry, p: Project | undefined): Words {
       };
     }
     // Work an agent closed was closed already, and the owner has looked at it now (B63).
-    const how = r && isSpot(r) ? "is approved. It stays closed." : "is approved and closed.";
+    const how = spot ? "looks good to you. It stays closed." : "is approved and closed.";
     // Closed by itself, the last piece leaves its requirement for the owner to check (B63).
-    const last = p && r && !isSpot(r) ? acceptedLast(p, e.on) : undefined;
+    const last = p && r && !spot ? acceptedLast(p, e.on) : undefined;
     return {
       text: [`${key} ${how}`, ...(last?.text ?? []), ...besides(e)].join(" "),
       ...(last ? { open: last.open } : {}),
@@ -785,6 +850,28 @@ function refusedWords(
       open: readAgain(e, p),
       retry: false,
     };
+  const asked = reason === "asked" ? e.refusal?.question : undefined;
+  if (p && typeof asked === "object")
+    return {
+      text: `Your answer wasn't saved, because ${asked.who} asked you something about ${nameOf(p, asked.item)} in the meantime. Answer that first.`,
+      open: {
+        ...{ talk: { topic: asked.topic, reply: true }, on: asked.item },
+        label: "Open the question",
+      },
+      retry: true,
+    };
+  const question = p && typeof asked === "string" && requests(p).get(asked);
+  if (question) {
+    const about = nameOf(p, question.on);
+    return {
+      text:
+        workspace(p).items.get(question.on)?.heldFor === question.id
+          ? `Your answer wasn't saved, because ${about} waits for your answer to a question. Answer that first.`
+          : `Your answer wasn't saved, because ${question.by.agent ?? "an agent"} asked you something about ${about} in the meantime. Answer that first.`,
+      open: { request: question.id, label: "Open the question" },
+      retry: true,
+    };
+  }
   const moved = p && e.action.type === "verify" ? wholeRefused(e.action, e, p) : undefined;
   if (moved) return moved;
   const [piece] = settles(e);
@@ -793,6 +880,16 @@ function refusedWords(
     ...(piece ? { request: piece } : { requirement: e.request }),
   };
   const again = { open, retry: true };
+  if (reason === "unread")
+    return {
+      text: `Your answer wasn't saved, because Hub couldn't check whether an agent asked you something about ${key}.${wroteWords(e)}`,
+      ...again,
+    };
+  if (reason === "unreadable" && p)
+    return {
+      text: `Your answer wasn't saved. ${blindWords(p, key)}${wroteWords(e)}`,
+      ...{ ...again, anyway: anywayWords.approve(!!r && isSpot(r)) },
+    };
   // A Pass that this work, or a bug to close with it, no longer allows won't work next time either.
   const anew = { open, retry: false };
   const stuck =
@@ -874,7 +971,7 @@ export function answerAbout(e: Entry, p: Project | undefined): { key?: string; s
     answered:
       r && isPlan(r) && a.type === "answer"
         ? `${a.choice === planChoice.go ? "Approve the plan" : "Send back the plan"}${to}`
-        : `${quoted(answer ?? "", 40)}${to && ` to${to}`}`,
+        : `${answer ? quoted(answer, 40) : "Your answer"}${to && ` to${to}`}`,
     dismissed: `Dismiss${to}`,
     passed: ups ? `Approve with ${count(ups, "follow-up", "follow-ups")}` : "Approve",
     failed: onlyBug(a) ? "Not met" : "Send back",

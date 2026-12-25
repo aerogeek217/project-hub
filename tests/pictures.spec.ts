@@ -859,7 +859,7 @@ test("with a picture open the owner can still undo an answer (B61)", async ({ pa
   await openDesktop(page, stages, twoPages, { answers: [1] });
   await openCheck(page);
   await expect(small(page, openBefore)).toBeVisible();
-  await press(details(page), "Approve");
+  await press(details(page), "Approve and close");
   // The next check is open by now, with pictures of its own.
   await expect(title(page)).toHaveText("Search page");
   await small(page, openBefore).click();
@@ -887,7 +887,7 @@ test("a picture stays open as the answer before it is saved (B61)", async ({ pag
   await openDesktop(page, stages, twoPages, { answers: [1] });
   await openCheck(page);
   await expect(small(page, openBefore)).toBeVisible();
-  await press(details(page), "Approve");
+  await press(details(page), "Approve and close");
   await expect(title(page)).toHaveText("Search page");
   await small(page, openBefore).click();
   await expect(shown(page, before)).toBeVisible();
@@ -1078,7 +1078,7 @@ for (const [name, sent, words] of states)
       await expect(large(page).getByRole("status").last()).toContainText("After, “Settings page”.");
     }
     await page.keyboard.press("Escape");
-    await press(details(page), "Approve");
+    await press(details(page), "Approve and close");
     await expect(bar(page)).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
   });
 
@@ -1093,7 +1093,9 @@ test("a slow disk is said to be slow, and one that couldn't be read can be tried
   await expect(frames(page).nth(0)).toContainText("Still reading. The disk may be slow.");
   // The next one only waits its turn, which says nothing of the disk.
   await expect(frames(page).nth(1).getByRole("status").first()).toHaveText("Reading…");
-  await expect(details(page).getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
+  await expect(
+    details(page).getByRole("button", { name: "Approve and close", exact: true }),
+  ).toBeEnabled();
   await shot(page, "state-slow");
   await set(page, 0, { problem: "unreadable" });
   await release(page);

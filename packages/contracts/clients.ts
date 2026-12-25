@@ -1,6 +1,14 @@
 import { z } from "zod";
 import { me, type Told } from "./crew";
-import { discussionKinds, discussionWrites, madeId, watching } from "./discussionActions";
+import {
+  discussionKinds,
+  madeId,
+  move,
+  otherWrites,
+  replying,
+  starting,
+  watching,
+} from "./discussionActions";
 import { groomFields } from "./groom";
 import {
   concernList,
@@ -13,6 +21,7 @@ import {
   visible,
 } from "./requests";
 import { requirementFor } from "./requirements";
+import { readRules, suggestRules } from "./rules";
 import { type Run, runReport, type WorkflowSettings, workflowChange } from "./runs";
 import { candidate, resources, triageOutcomes } from "./work";
 
@@ -61,7 +70,8 @@ const images = z
   .optional();
 export const operations = {
   list: z.strictObject({ offset: z.number().int().nonnegative().optional() }),
-  standard: z.strictObject({}),
+  /** Without a topic it is the whole guide. A topic is one page of its own (B155). */
+  standard: z.strictObject({ topic: z.enum(["coordinating"]).optional() }),
   /**
    * `before` pages back through activity: pass the previous reply's `earlier` (B51).
    * `revision` returns the one note written at that revision, whole (B71).
@@ -162,12 +172,12 @@ export const operations = {
   /** `note` is a checkpoint recorded with the release (B73). */
   release: z.strictObject({ ...write, note: note.optional() }),
   /**
-   * Planned work in Now and Next, in the order of Up next, each with whether it can start and
+   * Planned work in the order of the backlog (B153), each with whether it can start and
    * what is in the way (B114). One project, or every project the grant reads. Read-only.
    */
   next: z.strictObject({ offset: z.int().nonnegative().optional() }),
   /**
-   * Groom the backlog, one small change at a time (B115): `place` moves an item in Up next, and
+   * Groom the backlog, one small change at a time (B115): `place` moves an item in the backlog, and
    * `change` sets one field, given what the caller read. Full access only. `note` is why, and the
    * owner reads it. Loose on purpose: core says what is wrong, instead of a bare `invalid`.
    */
@@ -277,8 +287,12 @@ export const operations = {
   discuss: z.strictObject({
     discussion: madeId.optional(),
     action: z.discriminatedUnion("type", [
-      ...discussionWrites,
+      starting(ref),
+      z.strictObject(replying),
+      ...otherWrites,
       z.strictObject({ type: z.literal("link"), item: ref }),
+      /** The issue it stands on from now on, or null for none (B150). */
+      z.strictObject({ ...move, item: ref.nullable() }),
       /** The caller's name follows or mutes it. Nothing is written in it (PH-15). */
       z.strictObject({ type: z.literal("watch"), how: watching.nullable() }),
     ]),
@@ -364,6 +378,21 @@ const method = z.enum([
   "backup",
 ]);
 export type Method = z.infer<typeof method>;
+/**
+ * The desktop methods that can take minutes: they wait for the owner, look through a disk, move a
+ * folder or have a text drafted. A connection to Hub stays open for as long.
+ */
+export const longMethods: ReadonlySet<unknown> = new Set<Method>([
+  "discover",
+  "destinations",
+  "manageLocation",
+  "shortcut",
+  "backup",
+  "draft",
+]);
+/** What an agent hears when too many of its requests are open for another one to be taken. */
+export const manyWait =
+  "Several requests already wait for the owner, who finds them in the Inbox. Hub didn't take this one. Send it again once the owner has answered some of them.";
 export const tools = {
   ...operations,
   projects: z.strictObject({ offset: z.int().nonnegative().optional() }),
@@ -379,6 +408,10 @@ export const tools = {
    * changes no project, and the reply lists the agents of the grant's own project.
    */
   me,
+  /** The owner's rules and documents, the one text here that agents follow (B156). */
+  rules: readRules,
+  /** Suggests a change to them. The owner answers it, and nothing changes before that. */
+  suggest: suggestRules,
   schema: z.strictObject({ method }),
   desktop: z.strictObject({
     method,
@@ -399,7 +432,16 @@ export const release = "0.19.0";
  * and the app tells it that it is outdated (B71). Releases alone cannot: the
  * owner installs several builds of one version.
  */
-export const toolsLevel = 26;
+export const toolsLevel = 29;
+const runnerMark = "+runner";
+/**
+ * What the runner says it is. It looks at an issue under the session of the agent that it starts,
+ * and Hub mustn't take such a look for that agent's own, or the agent misses what it is told once
+ * (B156). A Hub from before takes the mark for a part of the version.
+ */
+export const runnerClient = { version: `${release}${runnerMark}`, tools: toolsLevel };
+export const isRunner = (client: { version: string } | undefined) =>
+  !!client?.version.endsWith(runnerMark);
 export const agentEnvelope = envelope.extend({
   operation: z.enum(Object.keys(tools) as [keyof typeof tools, ...(keyof typeof tools)[]]),
   payload: z.record(z.string(), z.unknown()),
@@ -420,7 +462,7 @@ export const access = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("setup"),
     id,
-    host: z.enum(["claude", "codex", "claude-code"]),
+    host: z.enum(["claude", "codex", "claude-code", "antigravity"]),
     /** Where the setup counts: the whole app, one folder or one run (B119). */
     reach: z.enum(["app", "folder", "run"]).optional(),
   }),
@@ -495,6 +537,8 @@ export type AccessState = {
   talks?: Record<string, number>;
   /** Moves with every write to the catalog that was saved, whoever made it (B141). */
   saved?: number;
+  /** Moves with everything that is added to the owner's rules, suggestions too (B156). */
+  rules?: number;
   script?: string;
   /** Hub's own executable, which runs the client with ELECTRON_RUN_AS_NODE=1 (ADR 0038). */
   runtime?: string;

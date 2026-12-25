@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { type Access, type AccessState, session } from "./clients";
-import type { DiscussionRequest, DiscussionResult, DiscussionsWaiting } from "./discussions";
+import type { DiscussionRequest, DiscussionResult, WaitingFound } from "./discussions";
 import type { DraftRequest, DraftResult } from "./inference";
 import { launchEvent } from "./launches";
 import { type Availability, type LocationAction, location, locationDelta } from "./locations";
@@ -58,6 +58,8 @@ import {
   remote,
   report,
   status,
+  suggestedDetails,
+  suggestedTitle,
   watches,
 } from "./discovery";
 /** The agent a history entry is attributed to; owner and migration entries name none (B47). */
@@ -189,6 +191,8 @@ export const discoveryResult = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("tags"), tags: category.array().max(25) }),
   z.strictObject({ kind: z.literal("group"), categories: category.array().max(25) }),
   z.strictObject({ kind: z.literal("design"), design }),
+  z.strictObject({ kind: z.literal("title"), title: suggestedTitle }),
+  z.strictObject({ kind: z.literal("details"), details: suggestedDetails }),
   z.strictObject({ kind: z.literal("image"), bytes: z.instanceof(Uint8Array) }),
   z.strictObject({ kind: z.literal("project"), project }),
   z.strictObject({ kind: z.literal("status"), status }),
@@ -219,7 +223,9 @@ import type { InboxRequest, InboxResult } from "./inbox";
 import type { LinksRequest, LinksState } from "./links";
 import { listing, type MoveCommand, moveError } from "./moves";
 import type { PictureRequest, PictureResult } from "./pictures";
+import type { ProjectsRequest, ProjectsResult } from "./projects";
 import type { GithubKeysRequest, GithubKeysResult, PullsRequest, PullsResult } from "./pulls";
+import type { RulesRequest, RulesResult } from "./rules";
 import type { Shortcut, ShortcutResult } from "./shortcuts";
 export const moveResult = z.discriminatedUnion("kind", [
   listing,
@@ -269,8 +275,12 @@ export interface Portfolio {
   docs?(input: DocsRequest): Promise<DocsResult>;
   /** A project's discussions (ADR 0052, PH-12); desktop only, not a client method. */
   discuss?(input: DiscussionRequest): Promise<DiscussionResult>;
-  /** What waits on the owner in discussions, across projects (PH-15); desktop only as well. */
-  discussionsWaiting?(): Promise<DiscussionsWaiting>;
+  /**
+   * What waits on the owner in discussions, across projects (PH-15); desktop only as well. `sure` is
+   * a project it has to have read. It fails when that can't be read now, and says so when its
+   * messages never can be (B150).
+   */
+  discussionsWaiting?(sure?: string): Promise<WaitingFound>;
   /**
    * Pictures agents name on requests (ADR 0044, B61), and those the owner adds to
    * a bug (B64); desktop only, not a client method. Takes a project, a request or
@@ -300,4 +310,14 @@ export interface Portfolio {
    * not a client method. When a link opens, main fires `linkEvent` on the page's window.
    */
   links?(input: LinksRequest): Promise<LinksState>;
+  /**
+   * Starts a project from a folder, takes one out of Hub and puts it back (B145, ADR 0072);
+   * desktop only, not a client method. Takes the ID of a folder that main read, never a path.
+   */
+  projects?(input: ProjectsRequest): Promise<ProjectsResult>;
+  /**
+   * The owner's rules for agents, with the documents and what agents suggest (ADR 0080, B156). It is
+   * no client method, so no agent has a way to it, whatever its access.
+   */
+  rules?(input: RulesRequest): Promise<RulesResult>;
 }

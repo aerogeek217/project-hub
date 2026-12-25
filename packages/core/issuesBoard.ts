@@ -1,10 +1,12 @@
 import type { Project } from "../contracts";
+import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { Definition, Preferences } from "../contracts/preferences";
 import type { Item } from "../contracts/work";
 import type { Made } from "./becomes";
 import { requestRowId, rowOf } from "./checks";
 import { fieldsOf, refusalText } from "./control";
-import { inAgentReview } from "./focus";
+import { awaitingDecision, inAgentReview } from "./focus";
+import { type IdeasIn, ideasId } from "./ideasColumn";
 import {
   boardType,
   type Filters,
@@ -17,13 +19,25 @@ import {
   noteOf,
   stageOf,
 } from "./issuesPage";
+import { namesOf } from "./names";
 import { byPriority, plannedWork, rankBy } from "./next";
+import { doneDays } from "./picture";
+import { isPlan } from "./plans";
 import { stageFields } from "./preferences";
 import { isCheck, listed, openOn, quoted, requests } from "./requests";
 import { requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends } from "./sends";
+import {
+  asksFirst,
+  endsGoAhead,
+  stepWhy,
+  type Unseen,
+  unseenWords,
+  unsettledSteps,
+} from "./settle";
 import { isAgentTask, takenIn } from "./tiers";
+import type { TalkAsk } from "./topics";
 import { nameOf } from "./triagePage";
 
 /*
@@ -31,8 +45,6 @@ import { nameOf } from "./triagePage";
  * another one. That is the write the status in the panel makes, but no check is answered by it. Pure.
  */
 
-/** How long something that is done stays on the board. */
-export const doneDays = 7;
 export type BoardColumn = {
   id: string;
   name: string;
@@ -62,13 +74,13 @@ export const freshFilters = (filters: Filters): Filters => ({
   status: "triage",
 });
 export function issueBoard(input: BoardInput): Board {
-  const { projects, stages, priorities, doing, now, shown, filters } = input;
+  const { projects, stages, priorities, doing, now, shown, filters, kinds } = input;
   const { rows, ...rest } = letThrough(input, true);
   const rank = rankBy(priorities);
   // What agents take first stands first, as in the backlog.
   const next = new Map(
     byPriority(projects, rank)
-      .flatMap((p) => plannedWork(p, rank).map((item) => issueRows(p).get(item.id)?.id))
+      .flatMap((p) => plannedWork(p, rank, now).map((item) => issueRows(p).get(item.id)?.id))
       .map((id, at) => [id, at]),
   );
   const newest = (a: IssueRow, b: IssueRow) =>
@@ -103,7 +115,7 @@ export function issueBoard(input: BoardInput): Board {
     const cards = recent.sort(order);
     return { id, name, done, cards, count: cards.length, older: all.length - cards.length };
   });
-  const bugs = ["work", "bug"].includes(boardType(filters.type));
+  const bugs = ["work", "bug"].includes(boardType(filters.type, kinds));
   const fresh = bugs
     ? letThrough({ ...input, shown: undefined, filters: freshFilters(filters) }).rows.length
     : 0;
@@ -117,32 +129,34 @@ export function issueBoard(input: BoardInput): Board {
 }
 /**
  * The status a board with room for only one opens on: the first where something waits for the
- * owner, or else the first with anything in it. Undefined on an empty board. `asks` is what the
- * sessions of agents ask, by row.
+ * owner, or else the first with anything in it. The ideas come after the statuses in both, since
+ * work that waits holds somebody up. Undefined on an empty board. `asks` is what the sessions of
+ * agents ask, by row.
  */
-export const opensOn = ({ columns }: Board, asks: ReadonlyMap<string, string>) =>
-  (
-    columns.find(({ cards }) => cards.some((row) => noteOf(row)?.wait || asks.has(row.id))) ??
-    columns.find(({ cards }) => cards.length)
-  )?.id;
+export const opensOn = (
+  { columns }: Board,
+  asks: ReadonlyMap<string, string>,
+  { ideas }: Pick<IdeasIn, "ideas"> = { ideas: [] },
+) =>
+  columns.find(({ cards }) => cards.some((row) => noteOf(row)?.wait || asks.has(row.id)))?.id ??
+  (ideas.some(({ waits }) => waits) ? ideasId : undefined) ??
+  columns.find(({ cards }) => cards.length)?.id ??
+  (ideas.length ? ideasId : undefined);
 export const olderWords = (n: number) =>
   `${n} more ${n === 1 ? "was" : "were"} done over ${doneDays} days ago`;
 export const freshWords = (n: number) =>
   n ? `${n} new ${n === 1 ? "bug isn't" : "bugs aren't"} sorted yet` : "Every new bug is sorted";
 
 /**
- * Whether an agent's finished work waits for a check: one it asked for, whoever that is up to, or
- * else since an agent was the last to put it in Review. No move answers that, and none ends it.
- * Nobody waits on what the owner put there themselves, so that moves like anything else.
+ * The row of the Inbox with the plan, the question or the check that some work waits with. Undefined
+ * for a check that is only in the owner's list, and for one that isn't in the Inbox at all, as that
+ * of an agent's own issue or of one on hold.
  */
-export const waitsForCheck = (p: Project, item: Item) =>
-  item.stage === "Review" &&
-  (openOn(p, item).some(isCheck) || (facts(p).sent.has(item.id) && !isAgentTask(p, item)));
-/**
- * The row of the Inbox with the check that some work waits for. Undefined for what is only in the
- * owner's list, and for what isn't in the Inbox at all, as an agent's own issue or one on hold.
- */
-export function checkRow(p: Project, item: Item) {
+export function askRow(p: Project, item: Item) {
+  const waits = openOn(p, item);
+  const ask = waits.find(isPlan) ?? waits.find(({ kind }) => kind === "decide");
+  if (awaitingDecision(item) && item.heldFor) return requestRowId(p, item.heldFor);
+  if (ask) return rowOf(p, ask.id);
   if (item.hold || isAgentTask(p, item)) return undefined;
   const open = openOn(p, item).filter(isCheck);
   const check = open.find((r) => r.kind === "verify") ?? open[0];
@@ -178,7 +192,7 @@ export function reopenAsks(p: Project, id: string) {
   return lost && `${lost}. Open it again?`;
 }
 
-type Stages = Pick<Preferences, "stages">;
+type Stages = Pick<Preferences, "stages"> & Partial<Pick<Preferences, "review">>;
 const statusOf = (item: Item) => item.stageId ?? item.stage;
 /** Whether the move changed the status and nothing else, so that moving it back leaves it as it was. */
 function onlyStatus(was: Item, now: Item) {
@@ -190,6 +204,8 @@ function onlyStatus(was: Item, now: Item) {
     );
   return rest(was) === rest(now);
 }
+/** Why nothing brings back what the owner said to a plan for some work. */
+export const newPlan = (what: string) => `an agent would have to send you a new plan for ${what}`;
 /** What became of one that left the plan while the owner had it before them. */
 export function leftWords(p: Project, id: string) {
   const item = facts(p).items.get(id);
@@ -201,19 +217,31 @@ export function leftWords(p: Project, id: string) {
     return `${name} was merged into ${nameOf(p, item.into.id)} a moment ago.`;
   return item.into
     ? `${name} became a requirement a moment ago.`
-    : `${name} was dropped a moment ago.`;
+    : `It was just decided that ${name} won't be done.`;
 }
 export type Moved = Made & {
   /** The status to put it back to, where that leaves everything as it was. */
   undo?: string;
-  /** It waits for a check, which has to be opened instead. */
+  /** It waits for a check, an answer or the owner's word on a plan, which has to be opened instead. */
   check?: true;
+  /** The question in the messages on it, where it is one of those. */
+  talk?: TalkAsk;
+  /** The step in it that has to be settled first. */
+  at?: string;
+  /** What comes first, as the end of a sentence about it, also when only the last look found that. */
+  why?: string;
   /** What the owner has to say yes to first. */
   asks?: string;
+  /** Agents need a new plan for it if it ever opens again. */
+  ends?: true;
+  /** Nobody could say whether a question waits, so it isn't done (B150). */
+  held?: Unseen;
 };
 /**
  * Puts an issue under another status, by the write and the rules of the status in the panel. One
- * that was moved since the owner looked stays where it is. `sure` is the question they said yes to.
+ * that was moved since the owner looked stays where it is. `sure` is the question they said yes to,
+ * `talk` what waits for them in messages as the window has it, and `anyway` that they go on where
+ * the messages can't be read.
  */
 export async function moveIssue(
   sends: Sends,
@@ -221,19 +249,37 @@ export async function moveIssue(
   id: string,
   to: Definition,
   prefs: Stages,
-  { from, back = false, sure }: { from: string; back?: boolean; sure?: string | undefined },
+  {
+    from,
+    back = false,
+    sure,
+    now = Date.now(),
+    talk: known,
+    anyway,
+  }: {
+    from: string;
+    back?: boolean;
+    sure?: string | undefined;
+    now?: number;
+    talk?: DiscussionsWaiting | undefined;
+    anyway?: boolean | undefined;
+  },
 ): Promise<Moved> {
+  let talk = known;
   const itemIn = (p: Project) => facts(p).items.get(id);
   const nameAt = (item: Item) =>
     prefs.stages.find((one) => one.id === statusOf(item))?.name ?? item.stage;
-  const checks = (p: Project, item: Item) => to.semantic !== "Review" && waitsForCheck(p, item);
+  const asked = (p: Project, item: Item) => asksFirst(p, item, to.semantic as Item["stage"], talk);
+  /** What is under it goes on when it is done, so that comes first. */
+  const step = (p: Project, item: Item) =>
+    to.semantic === "Done" ? unsettledSteps(p, item, now, talk)[0] : undefined;
   const asks = (p: Project) => (to.semantic === "Done" ? undefined : reopenAsks(p, id));
   const stands = (p: Project) => {
     const item = itemIn(p);
     if (!item || !takenIn(item)) return false;
     // It is there already, whoever put it there.
     if (statusOf(item) === to.id) return true;
-    return statusOf(item) === from && !checks(p, item) && asks(p) === sure;
+    return statusOf(item) === from && !asked(p, item) && !step(p, item) && asks(p) === sure;
   };
   const refused = (p: Project, text: string, reason?: string): Moved => {
     const item = itemIn(p);
@@ -241,39 +287,66 @@ export async function moveIssue(
     const name = nameOf(p, id);
     const left = leftWords(p, id);
     if (left) return no(left);
-    if (item && checks(p, item))
+    const first = item && asked(p, item);
+    if (first) {
+      const why = first.is === "check" ? "is waiting for a check" : first.why;
       return {
-        ...no(`${name} is waiting for a check, so it stays in ${nameAt(item)}.`),
-        ...(back ? {} : { check: true }),
+        ...no(`${name} ${why}, so it stays in ${nameAt(item)}.`),
+        why: first.why,
+        ...(back ? {} : { check: true, ...(first.talk ? { talk: first.talk } : {}) }),
       };
+    }
     if (item && statusOf(item) !== from)
       return no(`Somebody has moved ${name} to ${nameAt(item)} since, so it stays there.`);
+    const under = item && step(p, item);
+    if (under) {
+      const why = stepWhy(p, under);
+      return { ...no(`${name} ${why}, so ${name} stays in ${nameAt(item)}.`), why, at: under.id };
+    }
     const question = asks(p);
     if (question && question !== sure) return { ...no(question), asks: question };
-    const why = reason && refusalText(p, id, reason);
+    const why = reason && refusalText(p, id, reason, namesOf(prefs));
     return no(why || text || `${name} has changed, so Hub didn't move it.`);
   };
   if (!stands(project)) return refused(project, "");
   let was: Item | undefined;
+  let ends = false;
   /** What this window has by now can be newer than what the owner looked at. */
   let gone = false;
-  const sent = await sends.send((p) => {
-    const item = itemIn(p);
-    gone = !stands(p);
-    if (!item || gone || statusOf(item) === to.id) return undefined;
-    was = item;
-    const fields = { ...fieldsOf(item), ...stageFields(prefs as Preferences, to.id) };
-    return { action: { type: "edit", id, fields } };
-  }, stands);
-  if (!sent.ok) return refused(sent.project, sent.text, sent.reason);
+  const sent = await sends.send(
+    (p) => {
+      const item = itemIn(p);
+      gone = !stands(p);
+      if (!item || gone || statusOf(item) === to.id) return undefined;
+      was = item;
+      ends = !back && to.semantic === "Done" && endsGoAhead(p, item, { review: prefs.review, now });
+      const fields = { ...fieldsOf(item), ...stageFields(prefs as Preferences, to.id) };
+      return { action: { type: "edit", id, fields } };
+    },
+    stands,
+    anyway,
+  );
+  if (!sent.ok) {
+    const { held, project: then, text } = sent;
+    if (held?.held === "asked") talk = held.talk;
+    else if (held)
+      return {
+        ...{ ok: false, project: then, held: held.held },
+        text: unseenWords(then, held.held, nameOf(then, id)),
+      };
+    return refused(then, text, sent.reason);
+  }
   if (gone) return refused(sent.project, "");
-  const { project: now } = sent;
-  const item = itemIn(now);
-  const undo = !back && !sure && was && item && statusOf(item) === to.id && onlyStatus(was, item);
+  const { project: then } = sent;
+  const item = itemIn(then);
+  const same = was && item && statusOf(item) === to.id && onlyStatus(was, item);
+  const undo = !back && !sure && !ends && same;
+  const text = `Moved ${nameOf(then, id)} ${back ? "back " : ""}to ${to.name}.`;
   return {
     ok: true,
-    project: now,
-    text: `Moved ${nameOf(now, id)} ${back ? "back " : ""}to ${to.name}.`,
+    project: then,
+    text: ends ? `${text} There's no Undo, since ${newPlan("it")}.` : text,
+    ...(ends ? { ends: true as const } : {}),
     ...(undo ? { undo: from } : {}),
   };
 }

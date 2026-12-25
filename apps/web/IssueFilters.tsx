@@ -2,9 +2,12 @@ import { ChevronDown, X } from "lucide-react";
 import { type FormEvent, useContext, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
+import type { Choice } from "../../packages/core/choice";
 import {
   boardType,
+  epicChoices,
   type Filters,
+  isEpicType,
   isFiltered,
   noFilters,
   ownerId,
@@ -37,6 +40,7 @@ const sorts: { id: `${Sort["by"]}:${boolean}`; name: string }[] = [
 /** What narrows the list and the board down, in one line, and the views the owner saved (W21, B133). */
 export function IssueFilters({
   projects,
+  choice,
   board,
   filters,
   set,
@@ -46,6 +50,7 @@ export function IssueFilters({
   use,
 }: {
   projects: Project[];
+  choice: Choice;
   /** The board has a column for each status, and no ideas. */
   board: boolean;
   filters: Filters;
@@ -68,21 +73,34 @@ export function IssueFilters({
     ...prefs.kinds.filter(({ id }) => id !== "Issue"),
   ];
   const change = (some: Partial<Filters>) => set({ ...filters, ...some });
+  const epics = !board && isEpicType(filters.type, prefs.kinds);
+  // Of the statuses epics have the last one, and before that the owner puts them in a lane.
+  const statuses = epics
+    ? [...prefs.lanes, ...prefs.stages.filter(({ semantic }) => semantic === "Done")]
+    : prefs.stages;
+  const toType = (type: string) => {
+    const lane = prefs.lanes.some(({ id }) => id === filters.status);
+    const stage = prefs.stages.find(({ id }) => id === filters.status);
+    const fits = isEpicType(type, prefs.kinds) ? !stage || stage.semantic === "Done" : !lane;
+    change({ type, ...(fits ? {} : { status: noFilters.status }) });
+  };
   return (
     <search className="issue-filters">
       <select
         aria-label="Type"
-        value={board ? boardType(filters.type) : filters.type}
-        onChange={(e) => change({ type: e.target.value })}
+        value={board ? boardType(filters.type, prefs.kinds) : filters.type}
+        onChange={(e) => toType(e.target.value)}
       >
         <option value="work">Tasks and bugs</option>
         {first && <option value={first.id}>{typeOption(first)}</option>}
         <option value="bug">Bugs</option>
-        {others.map((kind) => (
-          <option key={kind.id} value={kind.id}>
-            {typeOption(kind)}
-          </option>
-        ))}
+        {others
+          .filter(({ id }) => !board || !isEpicType(id, prefs.kinds))
+          .map((kind) => (
+            <option key={kind.id} value={kind.id}>
+              {typeOption(kind)}
+            </option>
+          ))}
         {!board && (
           <>
             <option value="idea">Ideas</option>
@@ -92,13 +110,13 @@ export function IssueFilters({
       </select>
       {!board && (
         <select
-          aria-label="Status"
+          aria-label={epics ? "When" : "Status"}
           value={filters.status}
           onChange={(e) => change({ status: e.target.value })}
         >
           <option value="open">Not done</option>
-          <option value="any">Every status</option>
-          {prefs.stages.map((stage) => (
+          <option value="any">{epics ? "All of them" : "Every status"}</option>
+          {statuses.map((stage) => (
             <option key={stage.id} value={stage.id}>
               {stage.name}
             </option>
@@ -126,6 +144,7 @@ export function IssueFilters({
         ))}
         {gone && <option value={gone}>{gone.slice(gone.indexOf(":") + 1)}</option>}
       </select>
+      <EpicFilter {...{ projects, choice, filters, set }} />
       <input
         ref={words}
         type="search"
@@ -154,7 +173,7 @@ export function IssueFilters({
           ))}
         </select>
       )}
-      {isFiltered(filters, board) && (
+      {isFiltered(filters, board, prefs.kinds) && (
         <button
           type="button"
           className="text-link"
@@ -167,8 +186,56 @@ export function IssueFilters({
           Clear filters
         </button>
       )}
-      <Saved now={{ tab: board ? "board" : "list", filters, sort, steps }} use={use} />
+      <Saved now={{ tab: board ? "board" : "list", filters, sort, steps }} {...{ projects, use }} />
     </search>
+  );
+}
+/** Which epic the issues are of. It is there once a project has one, and holds for the backlog too. */
+export function EpicFilter({
+  projects,
+  choice,
+  filters,
+  set,
+}: {
+  projects: Project[];
+  choice: Choice;
+  filters: Filters;
+  set: (filters: Filters) => void;
+}) {
+  const { lanes } = useContext(Config);
+  const { epic } = filters;
+  const choices = useMemo(
+    () => epicChoices(projects, choice, epic, lanes),
+    [projects, choice, epic, lanes],
+  );
+  if (!choices.length && epic === "any") return null;
+  const gone =
+    !["any", "none"].includes(epic) &&
+    !choices.some(({ epics }) => epics.some(({ id }) => id === epic));
+  const options = (epics: { id: string; title: string }[]) =>
+    epics.map(({ id, title }) => (
+      <option key={id} value={id}>
+        {title}
+      </option>
+    ));
+  return (
+    <select
+      className="issue-of-epic"
+      aria-label="Epic"
+      value={epic}
+      onChange={(e) => set({ ...filters, epic: e.target.value })}
+    >
+      <option value="any">Any epic</option>
+      <option value="none">No epic</option>
+      {(choice.size || projects.length) > 1
+        ? choices.map(({ project, epics }) => (
+            <optgroup key={project.id} label={project.title}>
+              {options(epics)}
+            </optgroup>
+          ))
+        : options(choices.flatMap(({ epics }) => epics))}
+      {gone && <option value={epic}>An epic that's gone</option>}
+    </select>
   );
 }
 
@@ -181,7 +248,15 @@ function stored() {
   }
 }
 /** The views the owner saved under a name. This window keeps them, and never the store. */
-function Saved({ now, use }: { now: Omit<SavedIssues, "name">; use: (view: SavedIssues) => void }) {
+function Saved({
+  now,
+  projects,
+  use,
+}: {
+  now: Omit<SavedIssues, "name">;
+  projects: Project[];
+  use: (view: SavedIssues) => void;
+}) {
   const prefs = useContext(Config);
   const [views, setViews] = useState(stored);
   const [name, type] = useState("");
@@ -227,7 +302,7 @@ function Saved({ now, use }: { now: Omit<SavedIssues, "name">; use: (view: Saved
                   type="button"
                   onClick={() =>
                     list.pick(() => {
-                      const { view: there, gone = "" } = openSaved(view, prefs);
+                      const { view: there, gone = "" } = openSaved(view, prefs, projects);
                       say(gone);
                       use(there);
                     })

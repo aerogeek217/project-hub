@@ -13,10 +13,11 @@ import { queueFor } from "../packages/core/control";
 import { leftWaiting } from "../packages/core/coordinatorPage";
 import type { SessionRow } from "../packages/core/harness";
 import { type InboxInput, inboxRows, type Opens } from "../packages/core/inboxPage";
-import { doneDays, issueBoard } from "../packages/core/issuesBoard";
+import { issueBoard } from "../packages/core/issuesBoard";
 import { issueList, noFilters } from "../packages/core/issuesPage";
 import { itemKeys } from "../packages/core/keys";
-import { pictureOf } from "../packages/core/picture";
+import { rankBy } from "../packages/core/next";
+import { doneDays, pictureOf } from "../packages/core/picture";
 import { planPane, planSaved } from "../packages/core/planPage";
 import { planAsk, planChoice } from "../packages/core/plans";
 import { openPulls } from "../packages/core/pulls";
@@ -485,7 +486,9 @@ test("work an agent closed stays closed unless it is sent back (B139)", () => {
   const d = new TriageDesk(at);
   d.delegate();
   const { id, spot } = d.closed("Label the jack", -20);
-  expect(spotNext(d.p, id).text).toBe("SY-1 stays closed, whether you approve it or do nothing.");
+  expect(spotNext(d.p, id).text).toBe(
+    "SY-1 stays closed, whether you say it looks good or do nothing.",
+  );
   const { p } = d;
   expect(stage(d, id)).toBe("Done");
   does(d, { type: "close", id, request: spot });
@@ -502,7 +505,7 @@ test("work an agent closed stays closed unless it is sent back (B139)", () => {
   expect(stage(d, id)).not.toBe("Done");
   const bug = itemOf(d, id);
   expect(spotNext(d.p, id, [bug]).text).toBe(
-    "SY-1 stays closed, whether you approve it or do nothing. If you approve, the bug SY-1 is done too.",
+    "SY-1 stays closed, whether you say it looks good or do nothing. If it looks good, the bug SY-1 is done too.",
   );
 });
 
@@ -538,10 +541,9 @@ test("the agent that asked gets the answer, and also hears of a dismissal (B139)
   const jack = d.issue("Wire the jack");
   d.claim(jack, -50);
   const r = asked(d, d.ask(jack, "Mono or stereo?", -40, true));
-  expect([decideNext(r).text, decideNext(r, true).text]).toEqual([
-    "Builder gets your answer, and Hub keeps it in Docs.",
-    "Builder sees that you dismissed this, with your note if you add one.",
-  ]);
+  expect(decideNext(r).text).toBe(
+    "Builder gets your answer, and Hub keeps it in Docs. If you dismiss the question, the agent hears that instead.",
+  );
   const gets = () => {
     const [row] = queueFor([d.p], "Builder", "builder/builder", undefined, ms(10));
     return row?.answered?.map(({ outcome, choice, note }) => ({ outcome, choice, note }));
@@ -553,8 +555,8 @@ test("the agent that asked gets the answer, and also hears of a dismissal (B139)
   const written = d.p.history.flatMap(({ work: w }) => (w?.type === "document" ? w.document : []));
   expect(written).toMatchObject([{ id: document.id, kind: "Decision" }]);
   d.p = p;
-  does(d, dismissAction(r, "Ask me later"));
-  expect(gets()).toEqual([{ outcome: "dismissed", note: "Ask me later" }]);
+  does(d, dismissAction(r));
+  expect(gets()).toEqual([{ outcome: "dismissed" }]);
 });
 
 test("accepting a requirement or a change to one does what is said, and makes no issue (B139)", () => {
@@ -571,7 +573,7 @@ test("accepting a requirement or a change to one does what is said, and makes no
   };
   const rain = d.propose({ title: "Play in the rain" }, "It gets wet");
   expect(proposalNext(d.p, view(rain)).text).toBe(
-    "If you accept it, SY-R1 counts as agreed. Nobody starts before there's an issue for it.",
+    "If you approve it, SY-R1 counts as agreed. Nobody starts before there's an issue for it.",
   );
   settle(rain);
   expect([view(rain).record.state, workspace(d.p).items.size]).toEqual(["accepted", 0]);
@@ -580,7 +582,7 @@ test("accepting a requirement or a change to one does what is said, and makes no
   const seal = d.issue("Seal the case");
   d.link(seal, dry, "Builder", -30);
   expect(proposalNext(d.p, view(dry)).text).toBe(
-    "If you accept it, SY-R2 counts as agreed. SY-1 is for it already.",
+    "If you approve it, SY-R2 counts as agreed. SY-1 is for it already.",
   );
   d.link(d.issue("Seal the jack"), dry, "Builder", -29);
   expect(proposalNext(d.p, view(dry)).text).toMatch(/2 issues are for it already\.$/);
@@ -589,7 +591,7 @@ test("accepting a requirement or a change to one does what is said, and makes no
   const trim = d.piece("Trim it", [tune]);
   const text = () => proposalNext(d.p, view(tune)).text;
   d.propose({ title: "Stay in tune for an hour" }, "It drifts", tune, -20);
-  expect(text()).toBe("If you accept it, SY-R3 changes as shown.");
+  expect(text()).toBe("If you approve it, SY-R3 changes as shown.");
   settle(tune);
   expect(view(tune).record.title).toBe("Stay in tune for an hour");
   d.send(trim, "Builder", 7);
@@ -598,9 +600,11 @@ test("accepting a requirement or a change to one does what is said, and makes no
   does(d, wholePass(d.p, check, {}));
   expect(view(tune).status).toBe("verified");
   d.propose({ title: "Stay in tune for a day" }, "They play longer", tune, 8);
-  expect(text()).toBe("If you accept it, SY-R3 changes as shown. You have to check it again then.");
+  expect(text()).toBe(
+    "If you approve it, SY-R3 changes as shown. You have to check it again then.",
+  );
   expect(proposalNext(d.p, view(tune), { same: true }).text).toBe(
-    "If you accept it, SY-R3 changes as shown.",
+    "If you approve it, SY-R3 changes as shown.",
   );
   const { p } = d;
   settle(tune);
@@ -609,16 +613,17 @@ test("accepting a requirement or a change to one does what is said, and makes no
   settle(tune, { same: true });
   expect(view(tune).status).toBe("verified");
   expect(proposalNext(p, view(tune), { nothing: true }).text).toBe(
-    "If you keep it as it is, nothing about SY-R3 changes.",
+    "If you keep the old text, nothing about SY-R3 changes.",
   );
 });
 
+const rank = rankBy([{ id: "High" }, { id: "Normal" }, { id: "Low" }]);
 /** What an answer to a new bug says it does, and what it did, at a level of checking. */
 function answers(level: ReviewLevel) {
   const d = new TriageDesk(at);
   d.act({ type: "level", level }, -290);
   const later = { lane: "Later" };
-  const sound = d.issue("Sound", { kind: "Epic", ...later });
+  const sound = d.issue("Sound", { kind: "Epic", lane: "Next" });
   const other = d.issue("Find the hiss", later);
   const first = d.issue("Order parts", later);
   const id = d.bug("Loud hum", "It hums", { agent: "Scout" });
@@ -626,7 +631,7 @@ function answers(level: ReviewLevel) {
   const give = (call: TriageCall, before?: () => void) => {
     d.p = start;
     before?.();
-    const next = entryNext(d.p, itemOf(d, id), call, d.judged.standard, at).text;
+    const next = entryNext(d.p, itemOf(d, id), call, d.judged.standard, rank, at).text;
     does(d, { type: "triage", id, ...call });
     return { next, item: itemOf(d, id), starts: starts(d, id) };
   };
@@ -634,7 +639,7 @@ function answers(level: ReviewLevel) {
 }
 test("accepting a new bug plans it, and says rightly who can start on it (B139)", () => {
   for (const [level, who, can] of [
-    ["hands-on", "An agent has to send you a plan before it starts.", false],
+    ["hands-on", "An agent has to send you a plan first.", false],
     ["checkpoints", "Agents can start on it then.", true],
     ["delegated", "Agents can start on it then.", true],
   ] as const) {
@@ -642,32 +647,34 @@ test("accepting a new bug plans it, and says rightly who can start on it (B139)"
     // It isn't planned before, whatever the owner's own work may do.
     expect(starts(d, id)).toBe(false);
     const got = give({ outcome: "accept" });
-    expect([got.next, got.starts]).toEqual([
-      `If you accept this, SY-4 goes to the backlog. ${who}`,
-      can,
-    ]);
+    expect([got.next, got.starts]).toEqual([`It'll be 3rd in the backlog. ${who}`, can]);
     expect(got.item).toMatchObject({ suggestion: "accepted", lane: "Next", stage: "To do" });
     expect(found(d, id)).toEqual({
       ...{ list: true, number: true, board: "To do", backlog: true, ideas: false },
     });
     const under = give({ outcome: "accept", under: sound });
-    expect([under.next, under.starts]).toEqual([
-      `If you accept this, SY-4 goes under SY-1. ${who}`,
-      can,
-    ]);
+    expect([under.next, under.starts]).toEqual([`It'll be 3rd in the backlog. ${who}`, can]);
     expect(under.item.parent).toBe(sound);
+    // While the epic is under Later agents leave it alone, whatever the level (B153).
+    const rests = give({ outcome: "accept", under: sound }, () =>
+      d.change(sound, { lane: "Later" }, tick()),
+    );
+    expect([rests.next, rests.starts]).toEqual([
+      "SY-1 is under Later, so agents leave this alone until you move it to Now or Next.",
+      false,
+    ]);
     const waits = give({ outcome: "accept" }, () =>
       d.change(id, { dependencies: [first] }, tick()),
     );
     expect([waits.next, waits.starts]).toEqual([
-      "If you accept this, SY-4 goes to the backlog. Nobody starts on it until SY-3 is done.",
+      "It'll be 3rd in the backlog. Nobody starts on it until SY-3 is done.",
       false,
     ]);
     const held = give({ outcome: "accept" }, () =>
       does(d, { type: "hold", id, reason: "Parts are late" }),
     );
     expect([held.next, held.starts]).toEqual([
-      "If you accept this, SY-4 goes to the backlog. Nobody starts on it while it's on hold.",
+      "It'll be 3rd in the backlog. Nobody starts on it while it's on hold.",
       false,
     ]);
   }
@@ -686,7 +693,7 @@ test("the other answers to a new bug leave it where they say, and nobody starts 
   });
   const park = give({ outcome: "park" });
   expect(park).toMatchObject({
-    next: "If you keep this for later, nobody works on SY-4. You'll find it under Ideas in the big picture.",
+    next: "If you keep this for later, nobody works on SY-4. You'll find it under Ideas on the board.",
     item: { suggestion: "parked" },
     starts: false,
   });
@@ -696,20 +703,22 @@ test("the other answers to a new bug leave it where they say, and nobody starts 
   });
   const drop = give({ outcome: "drop" });
   expect(drop).toMatchObject({
-    next: "If you drop this, nobody works on SY-4. You can still find it in Issues by its number.",
+    next: "If you say no to this, nobody works on SY-4. You can still find it in Issues by its number.",
     item: { suggestion: "dismissed" },
     starts: false,
   });
   expect(found(d, id)).toEqual({
     ...{ list: false, board: undefined, backlog: false, ideas: false },
-    number: "SY-4 was dropped, so the filters leave it out.",
+    number: "SY-4 won't be done, so the filters leave it out.",
   });
   // Into something that waits itself, nobody works on that yet either.
   const more = d.bug("Soft hiss", "", { minutes: -30 });
-  expect(entryNext(d.p, itemOf(d, id), { outcome: "merge", into: more }, undefined, at).text).toBe(
+  expect(
+    entryNext(d.p, itemOf(d, id), { outcome: "merge", into: more }, undefined, rank, at).text,
+  ).toBe(
     "If you merge this, SY-4 becomes part of SY-5. SY-5 is still waiting for an answer itself.",
   );
-  expect(entryNext(d.p, itemOf(d, id), { outcome: "merge" }, undefined, at).text).toBe(
+  expect(entryNext(d.p, itemOf(d, id), { outcome: "merge" }, undefined, rank, at).text).toBe(
     "If you merge this, SY-4 becomes part of the issue you choose here.",
   );
 });
@@ -720,7 +729,7 @@ test("an answer that can't be given says why instead of what it would do (B139)"
   const call = { outcome: "accept", under: gone } as const;
   const refused = ownerTriage(d.p, itemOf(d, id), call, workspace(d.p).items, at);
   expect(refused?.why).toBeTruthy();
-  expect(entryNext(d.p, itemOf(d, id), call, undefined, at).text).toBe(refused?.why);
+  expect(entryNext(d.p, itemOf(d, id), call, undefined, rank, at).text).toBe(refused?.why);
 });
 
 test("who reported it can see what the owner chose, and why (B139)", () => {
@@ -753,19 +762,23 @@ test("who reported it can see what the owner chose, and why (B139)", () => {
 
 test("the button for an answer has its real name (B139)", () => {
   const { d, sound, other } = answers("checkpoints");
+  const box = d.issue("Print the case", { kind: "Epic", lane: "Later" });
   const calls: TriageCall[] = [
     { outcome: "accept" },
     { outcome: "accept", under: sound },
+    // Agents leave the issues of such an epic alone, so the backlog doesn't have them.
+    { outcome: "accept", under: box },
     { outcome: "merge", into: other },
     { outcome: "park" },
     { outcome: "drop" },
   ];
-  expect(calls.map((call) => callWords(d.p, call))).toEqual([
-    "Accept",
-    "Accept under SY-1",
+  expect(calls.map((call) => callWords(d.p, itemOf(d, other), call, at.getTime()))).toEqual([
+    "Add to backlog",
+    "Add to backlog",
+    "Add to epic",
     "Merge into SY-2",
     "Keep for later",
-    "Drop",
+    "Won't do",
   ]);
 });
 
@@ -774,8 +787,8 @@ test("a note becomes a comment, or an issue of its own (B139)", () => {
   const jack = d.issue("Wire the jack");
   const note = { file: "solder.md", text: "The joint is cold" };
   expect([noteNext({ key: "SY-1" }).text, noteNext({ key: undefined }).text]).toEqual([
-    "If you accept it, the note becomes a comment on SY-1.",
-    "If you accept it, Hub makes a new issue from this note.",
+    "If you add it, the note becomes a comment on SY-1.",
+    "If you make it an issue, its title comes from the first line of the note.",
   ]);
   does(d, noteWork(note, jack));
   const { work: last } = d.p.history.at(-1) ?? {};
@@ -841,7 +854,9 @@ test("what Hub can't do itself says who does, at awkward values too (B139)", () 
   const { by, ...r } = asked(d, d.ask(jack, "Mono or stereo?", -40));
   expect(
     decideNext({ ...r, by: { ...by, agent: undefined } } as typeof r & { by: typeof by }).text,
-  ).toBe("The agent gets your answer, and Hub keeps it in Docs.");
+  ).toBe(
+    "The agent gets your answer, and Hub keeps it in Docs. If you dismiss the question, the agent hears that instead.",
+  );
   expect(backNext(d.p, { ...itemOf(d, jack), worker: null }, true).text).toBe(
     "SY-1 goes back, and Hub adds a bug for it.",
   );

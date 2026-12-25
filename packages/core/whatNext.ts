@@ -1,6 +1,5 @@
 import type { Project } from "../contracts";
 import type { DroppedNote } from "../contracts/context";
-import type { DiscussionsWaiting } from "../contracts/discussions";
 import { surfaceLabel } from "../contracts/harness";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { workerName } from "./agentsPage";
@@ -11,13 +10,17 @@ import { dayOf } from "./dates";
 import { reviewersOf } from "./focus";
 import type { SessionRow } from "./harness";
 import type { InboxRow, Opens } from "./inboxPage";
+import { heldByEpic, type Inactive, restsWith } from "./later";
 import { awayWords, yoursWords } from "./levelPage";
 import { claimWaits, heard, levelFor, noAgent, type Standard, whoAt } from "./levels";
+import { hubNames, type Names } from "./names";
+import { placeThen, type Rank } from "./next";
 import { writesTo } from "./planPage";
 import { isPlan, takesPlans } from "./plans";
 import {
   agentMayClose,
   agentName,
+  agentsFirst,
   didWork,
   filedAlone,
   isSpot,
@@ -28,10 +31,11 @@ import {
 } from "./requests";
 import { type RequirementView, sameText, withChange } from "./requirements";
 import { wholeOf } from "./rounds";
+import { confirmSays, suggestionWords } from "./rulesPage";
 import { waitsInTriage } from "./tiers";
 import { type Away, awayOf, type There } from "./trail";
 import { answered, ownerTriage, type TriageCall } from "./triage";
-import { droppedAt, entriesWords, inBacklog, keptAt } from "./triagePage";
+import { droppedAt, entriesWords, keptAt } from "./triagePage";
 import { keptSince } from "./waits";
 import { checksLeft, staysWords } from "./wholeCheck";
 import { blockedBy, reservedBy, sharing, workspace } from "./work";
@@ -151,7 +155,6 @@ export function ownersWhy(
  */
 export function cameWhy(p: Project, item: Item, r: Request, { standard, there }: Now) {
   const who = whoAt(p, item, workspace(p).items, standard, noAgent);
-  const { level } = who;
   // What waited for them when a work session ended stays theirs because of who coordinated that.
   const since = keptSince(p, item, standard.now);
   const name = since?.theirs ? since.coordinator : who.closer;
@@ -162,7 +165,7 @@ export function cameWhy(p: Project, item: Item, r: Request, { standard, there }:
   if (r.raise.handed === "left" && r.by.agent === name)
     return { note: `${name} left this to you`, says: told(`${name} left it to you.`, name) };
   if (ledItself(p, item, name)) return didIt(name);
-  const might = level === "delegated" && there !== undefined && !heard(there, name);
+  const might = agentsFirst(who) && there !== undefined && !heard(there, name);
   return might && agentMayClose(p, item, { ...who, agent: name }, { claimed: false }).ok
     ? away(name, awayOf(there, name), standard)
     : undefined;
@@ -235,9 +238,14 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
       return request ? requestIs(p, request, now) : told("A question from an agent.");
     }
     case "discuss": {
-      const { event, who } = opens.waiting;
+      const { event, who, item } = opens.waiting;
+      const on = opens.key ? ` on ${opens.key}` : "";
+      const where = item ? on : " in Messages";
+      if (event.startsWith("reopened@"))
+        return told(`${who} reopened what you asked${where}.`, who);
+      if (event.startsWith("outcome@")) return told(`${who} answered what you asked${where}.`, who);
       return told(
-        asksIn(event) ? `A question from ${who} in Messages.` : `A message from ${who}.`,
+        asksIn(event) ? `A question from ${who}${where}.` : `A message from ${who}${on}.`,
         who,
       );
     }
@@ -292,12 +300,18 @@ export function whatItIs(opens: Opens, now: Now, shown?: Check): Told {
     }
     case "group":
       return told(`${entriesWords(opens.row.entries)} to look at, not planned yet.`);
+    case "ideas":
+      return told("Ideas you kept, for another look.");
     case "proposal": {
       const { view, project: p, who } = opens.row;
       return proposalIs(p, view, who);
     }
     case "note":
       return told("A note someone left for you. Hub doesn't know who wrote it.");
+    case "rules": {
+      const { one, state } = opens;
+      return one ? told(suggestionWords(one, state).says, one.by) : told(confirmSays(state));
+    }
     case "handoff": {
       const { requester, item } = opens.row;
       const by = requester ? agentName(requester) : undefined;
@@ -330,6 +344,9 @@ export function waitsOn(
       opens.pane === "verify" && opens.row.check?.requests.find((one) => one.on === item);
     if (piece) return requestIs(opens.row.project, piece, now);
     // Where a session or an approval belongs to an issue, that is no answer about the issue.
+    if (itemId === item && opens.pane === "discuss")
+      // The issue is the one they are looking at.
+      return whatItIs({ pane: opens.pane, waiting: opens.waiting }, now);
     if (itemId === item && opens.pane !== "session" && opens.pane !== "approve")
       return whatItIs(opens, now);
   }
@@ -378,9 +395,9 @@ export function checkNext(
 /** The same for work an agent closed. Whatever the owner does but send it back, it stays closed. */
 export const spotNext = (p: Project, on: string, bugs: readonly Item[] = []): Told =>
   told(
-    `${nameOf(p, on)} stays closed, whether you approve it or do nothing.${
+    `${nameOf(p, on)} stays closed, whether you say it looks good or do nothing.${
       bugs.length
-        ? ` If you approve, ${bugs.length === 1 ? `the bug ${nameOf(p, bugs[0]?.id ?? "")} is` : `${bugs.length} bugs are`} done too.`
+        ? ` If it looks good, ${bugs.length === 1 ? `the bug ${nameOf(p, bugs[0]?.id ?? "")} is` : `${bugs.length} bugs are`} done too.`
         : ""
     }`,
   );
@@ -432,13 +449,11 @@ export function wholeNext(p: Project, check: Check, bugs: readonly Item[], pulls
   return told([`If you approve, ${does.join(" and ")}.${stay}`, ...left].join(" "));
 }
 
-/** Answering a question, or dismissing it. */
-export function decideNext(r: Request, dismiss = false): Told {
+/** Answering a question, or dismissing it, which needs no more than a press (B149). */
+export function decideNext(r: Request): Told {
   const who = r.by.agent ? agentName(r.by.agent) : "The agent";
   return told(
-    dismiss
-      ? `${who} sees that you dismissed this, with your note if you add one.`
-      : `${who} gets your answer, and Hub keeps it in Docs.`,
+    `${who} gets your answer, and Hub keeps it in Docs. If you dismiss the question, the agent hears that instead.`,
     who,
   );
 }
@@ -456,13 +471,17 @@ export function sessionNext({ session: s, harness }: SessionRow): Told {
   return told(`Answer in ${where}. Once it continues, you won't see it here any more.`, where);
 }
 /** A reply in Messages. It is never an approval, whatever it says. */
-export const replyNext = ({ who }: Pick<DiscussionsWaiting[number], "who">): Told =>
-  told(`${who} gets your reply. A reply doesn't approve any work.`, who);
+/** With nobody named it's for the topic as a whole. */
+export const replyNext = ({ who }: { who: string | undefined }): Told =>
+  told(
+    `${who ?? "Everyone in this topic"} gets your reply. A reply doesn't approve any work.`,
+    who,
+  );
 export const noteNext = ({ key }: Pick<DroppedNote, "key">): Told =>
   told(
     key
-      ? `If you accept it, the note becomes a comment on ${key}.`
-      : "If you accept it, Hub makes a new issue from this note.",
+      ? `If you add it, the note becomes a comment on ${key}.`
+      : "If you make it an issue, its title comes from the first line of the note.",
   );
 /** Work that was handed to a person. There is nothing to answer. */
 export const handoffNext = (p: Project, on: string): Told =>
@@ -519,21 +538,36 @@ export function proposalNext(
         : work.length
           ? `${work.length} issues are for it already.`
           : "Nobody starts before there's an issue for it.";
-    return told(`If you accept it, ${key} counts as agreed. ${there}`);
+    return told(`If you approve it, ${key} counts as agreed. ${there}`);
   }
-  if (nothing) return told(`If you keep it as it is, nothing about ${key} changes.`);
+  if (nothing) return told(`If you keep the old text, nothing about ${key} changes.`);
   const again = !!view.checked && !same && !sameText(record, withChange(view));
   return told(
-    `If you accept it, ${key} changes as shown.${again ? " You have to check it again then." : ""}`,
+    `If you approve it, ${key} changes as shown.${again ? " You have to check it again then." : ""}`,
   );
 }
 
+/** What an idea is while it is an epic with nothing in it, said before the owner makes it one. */
+export const noIssuesYet = "Nobody works on it until it has issues.";
+/** The statuses of projects that agents leave alone, and what the owner calls the columns. */
+type OwnLists = { inactive?: Inactive; names?: Names };
 /** Who can start on some work once an answer has left it like this. Undefined when Hub can't tell. */
-function whoStarts(p: Project, then: Item, review: ReviewSetting | undefined, now: Date) {
+function whoStarts(
+  p: Project,
+  then: Item,
+  review: ReviewSetting | undefined,
+  now: Date,
+  { inactive, names = hubNames }: OwnLists,
+) {
   const standard = { review, now: now.getTime() };
   const items = new Map(workspace(p).items).set(then.id, then);
   if (!takesPlans(then) || then.stage !== "To do") return undefined;
   if (then.hold) return "Nobody starts on it while it's on hold.";
+  const rests = restsWith(p, then, items, { inactive });
+  if (rests) return `Agents leave this project alone while it's ${rests}.`;
+  const later = heldByEpic(p, then, items, { now: now.getTime() });
+  if (later)
+    return `${nameOf(p, later.id)} is under ${names.Later}, so agents leave this alone until you move it to ${names.Now} or ${names.Next}.`;
   const first = blockedBy(then, items);
   if (first.length)
     return `Nobody starts on it until ${
@@ -543,16 +577,28 @@ function whoStarts(p: Project, then: Item, review: ReviewSetting | undefined, no
     } done.`;
   if (reservedBy(then, items, sharing(p, now.getTime())).length) return undefined;
   return claimWaits(p, then, items, standard)
-    ? "An agent has to send you a plan before it starts."
+    ? "An agent has to send you a plan first."
     : levelFor(p, then, items, standard) && "Agents can start on it then.";
 }
-/** What an answer to a new bug or an idea does with it, by the answer that stands ready. */
+/** A place in a list, as it is said: first, 2nd, 3rd, 11th. */
+export function nth(n: number) {
+  if (n === 1) return "first";
+  const last = n % 100 > 10 && n % 100 < 14 ? 0 : n % 10;
+  return `${n}${["th", "st", "nd", "rd"][last] ?? "th"}`;
+}
+/**
+ * What an answer to a new bug or an idea does with it. A yes says where it stands in the backlog
+ * then, with the priority and the epic the owner chose, and who can start on it (B153).
+ * `own` has what the owner calls things, and which projects agents leave alone (B154).
+ */
 export function entryNext(
   p: Project,
   item: Item,
-  call: Pick<TriageCall, "outcome" | "into" | "under">,
+  call: Pick<TriageCall, "outcome" | "into" | "under" | "kind" | "priority">,
   standard: ReviewSetting | undefined,
+  rank: Rank,
   now: Date,
+  own: OwnLists = {},
 ): Told {
   const { items } = workspace(p);
   const name = nameOf(p, item.id);
@@ -562,15 +608,11 @@ export function entryNext(
   switch (call.outcome) {
     case "accept": {
       const then = answered(p, item, call);
-      if (then.stage !== "To do")
-        return told(`If you accept this, ${name} is part of the plan, just as it is.`);
-      const place = call.under
-        ? `goes under ${nameOf(p, call.under)}`
-        : inBacklog(p, then)
-          ? "goes to the backlog"
-          : "is planned";
-      const who = whoStarts(p, then, standard, now);
-      return told(`If you accept this, ${name} ${place}.${who ? ` ${who}` : ""}`);
+      if (then.kind === "Epic") return told(noIssuesYet);
+      const at = placeThen(p, then, rank, now.getTime());
+      const place = at === undefined ? "" : `It'll be ${nth(at)} in the backlog.`;
+      const who = whoStarts(p, then, standard, now, own) ?? "";
+      return told([place, who].filter(Boolean).join(" ") || "It'll be part of the plan as it is.");
     }
     case "merge": {
       const into = call.into === undefined ? undefined : items.get(call.into);
@@ -588,17 +630,9 @@ export function entryNext(
     case "park":
       return told(`If you keep this for later, nobody works on ${name}. ${keptAt}`);
     default:
-      return told(`If you drop this, nobody works on ${name}. ${droppedAt}`);
+      return told(`If you say no to this, nobody works on ${name}. ${droppedAt}`);
   }
 }
-/** Who can start on a new bug or an idea once it is accepted, where the rest is said already. */
-export const entryStarts = (
-  p: Project,
-  item: Item,
-  under: string | undefined,
-  standard: ReviewSetting | undefined,
-  now: Date,
-) => whoStarts(p, answered(p, item, { outcome: "accept", under }), standard, now);
 /**
  * How the owner says no to what an agent suggests, and who can see that. `reasons` is whether they
  * can say why right there.

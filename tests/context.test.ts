@@ -125,7 +125,8 @@ test("pages summarize the catalog, leave out opted-out projects and harness sess
     expect(ps).toMatch(/## Doing\n\n- \*\*PS-1\*\* Filter sweep · held by agent Builder/);
     expect(ps).toContain("→ Owner: Pick a cap colour");
     expect(ps).toMatch(/## Next up\n\n- \*\*PS-3\*\* Case drawing\n/);
-    expect(ps.split("## Next up")[1]?.split("## ")[0]).not.toContain("Wooden case");
+    // Its own lane says nothing. Only an epic under Later keeps work out of here (B153).
+    expect(ps.split("## Next up")[1]?.split("## ")[0]).toContain("Wooden case");
     expect(ps).toContain("Item keys start with `PS-`.");
     expect(ps).toContain("Leave handoff notes in `projects/PS/handoffs/`.");
     expect(ps).toContain("[the folder guide](../../README.md)");

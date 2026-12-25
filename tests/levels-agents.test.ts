@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { agentName, Sessions, workFailure } from "../apps/desktop/agents";
 import { release, toolsLevel } from "../packages/contracts/clients";
@@ -123,7 +122,7 @@ const places: [string, (c: Catalog) => void, string, string][] = [
   [
     "Checkpoints beside a Delegated area",
     (c) => c.act(level("delegated", c.act(epic("Audio")))),
-    agentWords.smallNote,
+    agentWords.small,
     agentWords.sendCheckpoints,
   ],
   ["Delegated", (c) => c.act(level("delegated")), agentWords.delegated, agentWords.sendDelegated],
@@ -144,8 +143,8 @@ test.each(places)(
         if (hands) c.move(id, { stage: "Doing" });
         return id;
       };
-      const { small, smallNote, delegated } = agentWords;
-      const offers = [small, smallNote, delegated, waitsSays.first] as string[];
+      const { small, delegated } = agentWords;
+      const offers = [small, delegated, waitsSays.first] as string[];
       const sent = (more: object = {}, extra: object = {}, by = asBuilder) => {
         const id = started(c.act(issue("Trim the oscillator", more, extra)));
         c.deliver(id, by);
@@ -176,8 +175,7 @@ test.each(places)(
         expect(narrow, name).toBe(words === agentWords.owners ? words : scoped);
         expect(narrow, name).not.toMatch(/you may|then close/);
         const offered = offers.includes(words);
-        const bare = offered && words !== agentWords.small;
-        if (bare)
+        if (offered)
           expect(
             refusal(() => close(id)),
             name,
@@ -186,7 +184,7 @@ test.each(places)(
             why: "Say in note what you checked and how. It may be all the owner sees.",
           });
         if (offered) {
-          close(id, words === agentWords.small ? undefined : tried);
+          close(id, tried);
           expect(c.item(id).stage, name).toBe("Done");
           // Done, it says again what holds here, and nothing of this one.
           expect(r.says(id), name).toBe(full);
@@ -654,7 +652,7 @@ test("a step's concern that the owner wouldn't see is refused, and filing it wor
     remaining: "None",
   };
   for (const which of ["scoped", "full"] as const)
-    for (const how of ["is already Done", "was put away"]) {
+    for (const how of ["is already done", "was put away"]) {
       const c = await catalog();
       const { send, ...grants } = readers(c);
       const reader = grants[which];
@@ -674,7 +672,7 @@ test("a step's concern that the owner wouldn't see is refused, and filing it wor
         const claimed = send(reader, "claim", { id: task, expectedRevision: expectedRevision() });
         expect(claimed.ok).toBe(true);
         // The owner is done with it while the agent is at work (B64).
-        if (how === "is already Done") c.move(inner, { stage: "Done" });
+        if (how === "is already done") c.move(inner, { stage: "Done" });
         else c.act({ type: "dismiss", id: inner });
         const review = (concerns: string[]) =>
           send(reader, "review", {
@@ -746,7 +744,7 @@ test("a connector from before the levels learns the rule from the reply", async 
   const c = await catalog();
   const sessions = bridge(c);
   try {
-    expect(toolsLevel).toBe(26);
+    expect(toolsLevel).toBe(29);
     c.act(level("hands-on"));
     const id = c.act(issue("Trim the oscillator"));
     c.move(id, { stage: "Doing" });
@@ -775,7 +773,7 @@ test("a connector from before the levels learns the rule from the reply", async 
       ok: false,
       outdated: true,
       reason: "forbidden",
-      why: "The owner checks everything here themselves, so no agent closes it. It is already in Review for them.",
+      why: "The owner checks everything here themselves, so no agent closes it. It is already in review for them.",
     });
     // Its decide has no plan, so it hears what it can do instead.
     const fresh = c.act(issue("Cut the case"));
@@ -922,13 +920,16 @@ test("the guide's steps for a check work one after the other, with what it says 
 });
 
 test("what agents read about the levels is the same everywhere, and promises nothing that isn't built", async () => {
-  const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");
   const told = await descriptions();
-  for (const [name, text] of Object.entries({ agentGuide, issueStandard, skill })) {
+  for (const [name, text] of Object.entries({ agentGuide, issueStandard })) {
     for (const part of ["hands-on", "checkpoints", "delegated", "levelSays"])
       expect(text, name).toContain(part);
-    // Only what holds: small fixes in Checkpoints, everything in Delegated, and never without a word.
-    expect(text, name).toMatch(/small, low-risk fixes with passing tests that someone else did/);
+    // Only what holds: small work in Checkpoints, for the one agent that looks first (B155),
+    // everything in Delegated, and never without a word.
+    expect(text, name).toMatch(
+      /goes first to the coordinator the owner chose or, where they chose/,
+    );
+    expect(text, name).toMatch(/what someone else did there if it's small and internal/);
     expect(text, name).toMatch(/what you checked and how/);
     expect(text, name).toMatch(/The owner looks at some of those closes later/);
     expect(text, name).toMatch(/only (the owner|they) answers? that|only the owner answers/);
@@ -937,7 +938,7 @@ test("what agents read about the levels is the same everywhere, and promises not
     expect(text, name).toMatch(/ask for a looser one to get work through/);
   }
   // A plan first in Hands-on, for the work as the owner read it, and no way to change a requirement.
-  for (const [name, text] of Object.entries({ agentGuide, issueStandard, skill })) {
+  for (const [name, text] of Object.entries({ agentGuide, issueStandard })) {
     const plain = text.replaceAll("`", "");
     expect(plain, name).toMatch(/before you claim a To do issue, send (your|the) plan/i);
     expect(plain, name).toMatch(/with decide and plan: true/);
@@ -960,7 +961,7 @@ test("what agents read about the levels is the same everywhere, and promises not
   expect(told.queue).toMatch(/close closes it, but not in hands-on/);
   expect(told.requests).toMatch(/spotCheck marks work an agent closed/);
   expect(told.desktop).toMatch(/delegated, a close through work needs a note/);
-  const all = [agentGuide, skill, ...Object.values(told), ...Object.values(agentWords)].join("\n");
+  const all = [agentGuide, ...Object.values(told), ...Object.values(agentWords)].join("\n");
   // An agent named to check waits for step 8.
   expect(all).not.toMatch(/agent (the owner names|who checks|named to check)/i);
   // Nor how often the owner looks, or how a close is picked.

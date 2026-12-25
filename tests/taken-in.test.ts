@@ -175,7 +175,7 @@ test("only what the owner took in counts as planned, and what is parked stays in
     none: "To do",
     open: "Not sorted yet",
     accepted: "To do",
-    dismissed: "Dropped",
+    dismissed: "Won't do",
     parked: "Kept for later",
   });
   expect(among(ids, linkFinds(p, b.view(other), "knob"))).toEqual(planned);
@@ -514,6 +514,7 @@ test("the list of issues says what is new, kept for later or dropped (B64, B133)
     several: false,
     box: { current: null },
     asks: new Map(),
+    epic: "any",
   };
   const rows = renderToStaticMarkup(createElement(IssueList, props)).split("<tr").slice(2);
   const says = (s: State) => {
@@ -525,7 +526,7 @@ test("the list of issues says what is new, kept for later or dropped (B64, B133)
     none: "To do",
     open: away("open"),
     accepted: "To do",
-    dismissed: "Dropped",
+    dismissed: "Won&#x27;t do",
     parked: away("parked"),
   });
   expect(new Set(states.map(says)).size).toBe(4);

@@ -775,9 +775,12 @@ test("a bug with a check of its own is settled there, ticked or not (B62)", () =
 test("no agent closes the last piece of a user requirement (B62)", () => {
   const { b, tune, oscillator, warmUp, checks, state } = delivered();
   const piece = "This may be the last piece of PS-R1, so the owner checks it.";
-  const why = `${piece} It is already in Review for them.`;
+  const why = `${piece} It is already in review for them.`;
   // Not yet the last: a coordinator closes the first on its own judgment, as B60 has it.
-  b.act({ type: "close", id: oscillator, request: checks[0] }, asCoordinator);
+  b.act(
+    { type: "close", id: oscillator, request: checks[0], note: "Read the change" },
+    asCoordinator,
+  );
   expect(b.view(tune).status).toBe("delivered");
   expect(finishes(state.p, warmUp).map((v) => v.record.id)).toEqual([tune]);
   expect(
@@ -788,7 +791,6 @@ test("no agent closes the last piece of a user requirement (B62)", () => {
         agent: "Coordinator",
         client: "c/lead",
         level: "checkpoints",
-        shared: false,
         closer: undefined,
         kept: false,
       },
@@ -800,8 +802,12 @@ test("no agent closes the last piece of a user requirement (B62)", () => {
   });
   const before = state.p;
   for (const write of [
-    () => b.act({ type: "close", id: warmUp, request: checks[1] }, asCoordinator),
-    () => b.act({ type: "close", id: warmUp }, asCoordinator),
+    () =>
+      b.act(
+        { type: "close", id: warmUp, request: checks[1], note: "Read the change" },
+        asCoordinator,
+      ),
+    () => b.act({ type: "close", id: warmUp, note: "Read the change" }, asCoordinator),
     () => b.move(warmUp, { stage: "Done" }, asCoordinator),
   ])
     expect(refusal(write)).toEqual({ reason: "forbidden", why });
@@ -812,7 +818,9 @@ test("no agent closes the last piece of a user requirement (B62)", () => {
   const review = b.deliver(warmUp, third);
   expect(b.request(review).kind).toBe("review");
   expect(
-    refusal(() => b.act({ type: "close", id: warmUp, request: review }, asCoordinator)),
+    refusal(() =>
+      b.act({ type: "close", id: warmUp, request: review, note: "Read the change" }, asCoordinator),
+    ),
   ).toEqual({
     reason: "forbidden",
     why: `${piece} If it's right, settle your review with answer and approved, which hands it to them.`,
@@ -832,16 +840,21 @@ test("new work on a requirement the owner has verified still ends with the owner
   const forbidden = (write: () => unknown) =>
     expect(refusal(write)).toEqual({
       reason: "forbidden",
-      why: "This may be the last piece of PS-R1, so the owner checks it. It is already in Review for them.",
+      why: "This may be the last piece of PS-R1, so the owner checks it. It is already in review for them.",
     });
   // While other work is open, a coordinator closes one on its own judgment.
   const [first, last] = [
     b.act(issue("Tidy the code", {}, { cites: [tune] })),
     b.act(issue("Label the pots", {}, { cites: [tune] })),
   ];
-  b.act({ type: "close", id: first, request: b.deliver(first) }, asCoordinator);
+  b.act(
+    { type: "close", id: first, request: b.deliver(first), note: "Read the change" },
+    asCoordinator,
+  );
   const request = b.deliver(last);
-  forbidden(() => b.act({ type: "close", id: last, request }, asCoordinator));
+  forbidden(() =>
+    b.act({ type: "close", id: last, request, note: "Read the change" }, asCoordinator),
+  );
   // Its own check comes to the owner, and not the whole requirement again. Passed, that stands.
   expect(checksOf(b.state.p)).toMatchObject([
     { requests: [{ id: request }], requirements: [], closes: [] },
@@ -855,14 +868,17 @@ test("new work on a requirement the owner has verified still ends with the owner
   b.cite(bug, [tune]);
   const fixed = b.deliver(bug, third);
   expect(b.item(bug)).toMatchObject({ stage: "Review", check: { kind: "verify" } });
-  forbidden(() => b.act({ type: "close", id: bug }, asCoordinator));
+  forbidden(() => b.act({ type: "close", id: bug, note: "Read the change" }, asCoordinator));
   b.act({ type: "close", id: bug, request: fixed });
   expect(b.status(tune)).toBe("verified");
   // A technical one is still an agent's to finish.
   const tech = b.need("One build command", { for: "technical" });
   b.verify([tech]);
   const chore = b.act(issue("Merge the scripts", {}, { cites: [tech] }));
-  b.act({ type: "close", id: chore, request: b.deliver(chore) }, asCoordinator);
+  b.act(
+    { type: "close", id: chore, request: b.deliver(chore), note: "Read the change" },
+    asCoordinator,
+  );
   expect([b.status(tech), b.item(oscillator).stage]).toEqual(["verified", "Done"]);
 });
 
@@ -871,7 +887,7 @@ test("a coordinator may close the last piece of a technical one, which then read
   const tech = b.need("One build command", { for: "technical" });
   const work = b.act(issue("Merge the scripts", {}, { cites: [tech] }));
   const request = b.deliver(work);
-  b.act({ type: "close", id: work, request }, asCoordinator);
+  b.act({ type: "close", id: work, request, note: "Read the change" }, asCoordinator);
   expect(b.view(tech)).toMatchObject({ status: "delivered", work: [work] });
   expect(b.view(tech).checked).toBeUndefined();
   // Its worker still may not, nor anyone when the owner marked it.
@@ -881,9 +897,9 @@ test("a coordinator may close the last piece of a technical one, which then read
     "Work can't be closed by the agent that did it.",
   );
   b.act({ type: "ownerCheck", id: own, on: true });
-  expect(refusal(() => b.act({ type: "close", id: own }, asCoordinator)).why).toBe(
-    "The owner wants to check this item themselves.",
-  );
+  expect(
+    refusal(() => b.act({ type: "close", id: own, note: "Read the change" }, asCoordinator)).why,
+  ).toBe("The owner wants to check this item themselves.");
   b.verify([tech], [openOn(b.state.p, own)[0]?.id as string]);
   expect(b.status(tech)).toBe("verified");
 });
@@ -894,9 +910,13 @@ test("work that finishes both kinds goes to the owner (B62)", () => {
   const user = b.need("Starts at once");
   const work = b.act(issue("Merge the scripts", {}, { cites: [tech, user] }));
   const request = b.deliver(work);
-  expect(refusal(() => b.act({ type: "close", id: work, request }, asCoordinator))).toEqual({
+  expect(
+    refusal(() =>
+      b.act({ type: "close", id: work, request, note: "Read the change" }, asCoordinator),
+    ),
+  ).toEqual({
     reason: "forbidden",
-    why: "This may be the last piece of PS-R2, so the owner checks it. It is already in Review for them.",
+    why: "This may be the last piece of PS-R2, so the owner checks it. It is already in review for them.",
   });
   // Its check answers both, or either.
   expect(checksOf(b.state.p)).toMatchObject([{ requirements: [{ number: 1 }, { number: 2 }] }]);
@@ -945,8 +965,12 @@ test("an agent's late link never leaves the owner without an answer (B62)", () =
   const late = b.act(issue("Log the drift", {}, { cites: [tune] }), asCoordinator);
   // It may still be the last piece, so no agent closes it, and the whole can't pass yet.
   expect(finishes(b.state.p, work).map((v) => v.record.id)).toEqual([tune]);
-  expect(refusal(() => b.act({ type: "close", id: work, request }, asCoordinator)).why).toBe(
-    "This may be the last piece of PS-R1, so the owner checks it. It is already in Review for them.",
+  expect(
+    refusal(() =>
+      b.act({ type: "close", id: work, request, note: "Read the change" }, asCoordinator),
+    ).why,
+  ).toBe(
+    "This may be the last piece of PS-R1, so the owner checks it. It is already in review for them.",
   );
   expect(refusal(() => b.verify([tune], [request])).why).toBe(
     "PS-R1 still has open work: PS-2. It can't be checked as met yet.",
@@ -962,7 +986,10 @@ test("an agent's late link never leaves the owner without an answer (B62)", () =
   b.act({ type: "close", id: work, request });
   expect(b.view(tune).unchecked).toBeUndefined();
   const next = b.deliver(late);
-  expect(refusal(() => b.act({ type: "close", id: late }, asCoordinator)).reason).toBe("forbidden");
+  expect(
+    refusal(() => b.act({ type: "close", id: late, note: "Read the change" }, asCoordinator))
+      .reason,
+  ).toBe("forbidden");
   b.verify([tune], [next]);
   expect(b.status(tune)).toBe("verified");
   // Take the link off, and the whole can be checked at once.
@@ -1021,9 +1048,11 @@ test("review evidence reaches the owner's check, and changes no status (B62)", (
     expect(b.view(id).status).toBe("delivered");
     expect(b.view(id).checked).toBeUndefined();
   }
-  expect(refusal(() => b.act({ type: "close", id: work, request }, asCoordinator)).reason).toBe(
-    "forbidden",
-  );
+  expect(
+    refusal(() =>
+      b.act({ type: "close", id: work, request, note: "Read the change" }, asCoordinator),
+    ).reason,
+  ).toBe("forbidden");
   b.verify([quiet, { id: tune, met: false, unmet: [2] }], [request], {
     note: "5 cents is too much",
     back: [request],

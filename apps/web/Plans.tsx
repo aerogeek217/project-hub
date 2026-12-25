@@ -5,13 +5,14 @@ import { startLine } from "../../packages/core/planPage";
 import { workspace } from "../../packages/core/work";
 import { useAnswerDesk } from "./Answers";
 import { Said } from "./Said";
-import { Config } from "./Settings";
+import { Config, useNames } from "./Settings";
 
 /** On an item's panel, who may start it where the owner approves plans first, and the way to that plan. */
 export function StartLine({ project, item, now }: { project: Project; item: Item; now: number }) {
   const { review } = useContext(Config);
+  const names = useNames();
   const answers = useAnswerDesk();
-  const line = startLine(project, item, workspace(project).items, { review, now });
+  const line = startLine(project, item, workspace(project).items, { review, now, names });
   if (!line) return null;
   const { text, to } = line;
   return (

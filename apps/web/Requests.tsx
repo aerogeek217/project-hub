@@ -13,6 +13,12 @@ import type { Project } from "../../packages/contracts";
 import { requestLimits, textLimits } from "../../packages/contracts/requests";
 import type { Item } from "../../packages/contracts/work";
 import {
+  addMoreWords,
+  approveWords,
+  fixWords,
+  withMoreWords,
+} from "../../packages/core/answerNames";
+import {
   acceptAction,
   answerAbout,
   bugTitle,
@@ -47,6 +53,7 @@ import { handedWords } from "../../packages/core/coordinatorPage";
 import { keptWords } from "../../packages/core/drafts";
 import { itemKeys } from "../../packages/core/keys";
 import { stoppedBy } from "../../packages/core/newer";
+import { replied, replyIn, stillAsked } from "../../packages/core/ownerAsks";
 import { isPlan } from "../../packages/core/plans";
 import {
   doneByWords,
@@ -59,6 +66,7 @@ import {
   requests,
 } from "../../packages/core/requests";
 import { requirementKey } from "../../packages/core/requirements";
+import { isQuestion } from "../../packages/core/talkHere";
 import { type AlsoRow, alsoOpen } from "../../packages/core/triagePage";
 import { backNext, checkNext, spotNext } from "../../packages/core/whatNext";
 import {
@@ -74,9 +82,11 @@ import { aboutOf, useAnswerDesk } from "./Answers";
 import { NewLine, openedAsNew, StopLine } from "./asRead";
 import { copyText } from "./copy";
 import { KeyText } from "./KeyText";
+import { AnswerFirst, AsksOf, Needed, toQuestion, useOwnerAsks } from "./OwnerAsks";
 import { BugPictures, FoldedPictures } from "./Pictures";
 import { useOpenPulls } from "./Pulls";
 import { Named, Parts, Said } from "./Said";
+import { SuggestTitle } from "./SuggestTitle";
 import { age, ago } from "./time";
 import { useStands } from "./useNow";
 import { NextStep } from "./WhatNext";
@@ -174,6 +184,9 @@ export const alone = (r: Request): Check => ({ requests: [r], requirements: [], 
 export function useDraft(p: Project, check: Check) {
   const answers = useAnswerDesk();
   const [draft, set] = useState<Draft>(() => answers.draft(p, check));
+  // What comes late, such as a title that was asked for, adds to what is typed by then.
+  const newest = useRef(draft);
+  newest.current = draft;
   const about = aboutOf(check).request;
   const { follow } = answers;
   // The Inbox and the issue's panel can both have it open. They show the same text.
@@ -181,7 +194,8 @@ export function useDraft(p: Project, check: Check) {
   return [
     draft,
     (patch: Partial<Draft>) => {
-      const next = { ...draft, ...patch };
+      const next = { ...newest.current, ...patch };
+      newest.current = next;
       set(next);
       answers.keep(about, next, set);
     },
@@ -757,8 +771,13 @@ export function VerifyAnswer({
   const id = useId();
   const [draft, update] = useDraft(project, alone(r));
   const { under, give, alert } = useGive(project, alone(r));
+  const asked = useOwnerAsks(project, [r]);
+  const left = item.hold ? undefined : stillAsked(asked, draft);
+  const reply = replyIn(asked, draft);
+  const form = useRef<HTMLDivElement>(null);
   // A browser takes the focus from a disabled button, and an agent's write must not. So the press does nothing.
-  const wait = { "aria-disabled": !!news, "aria-describedby": news && id };
+  const stopped = news ? id : left && `${id}-asked`;
+  const wait = { "aria-disabled": !!stopped, "aria-describedby": stopped };
   const failing = draft.form === "fail";
   const adding = draft.form === "followUps";
   const wrong = useOpened(failing);
@@ -766,10 +785,10 @@ export function VerifyAnswer({
   const keys = itemKeys(project);
   const key = keys.get(item.id) ?? "this issue";
   const bugs = foundBugs(project, r);
-  const left = new Set(draft.leave);
+  const leaves = new Set(draft.leave);
   const { titles, unfit } = followUpsIn(draft);
   const bug = cleaned(draft.bug ?? "") || bugTitle(draft.wrong ?? "");
-  const closes = bugs.open.filter((b) => !left.has(b.id));
+  const closes = bugs.open.filter((b) => !leaves.has(b.id));
   const pulls = useOpenPulls(project, [item.id]);
   const stands = useStands(project);
   const returned = useMemo(
@@ -780,7 +799,7 @@ export function VerifyAnswer({
     ? spotNext(project, item.id, closes)
     : checkNext(project, item.id, closes, pulls, stands);
   // On hold, or with news to read first, they can't approve it, so what that would do waits too.
-  const says = !item.hold && !news && `${id}-next`;
+  const says = !item.hold && !stopped && `${id}-next`;
   const cancel = (
     <button type="button" onClick={onePress(() => update({ form: undefined }))}>
       Cancel
@@ -789,10 +808,13 @@ export function VerifyAnswer({
   if (under) return <InBar>{saving}</InBar>;
   const pass = (followUps: string[]) =>
     give(
-      passAction(
-        r,
-        followUps.map((title) => ({ id: crypto.randomUUID(), title })),
-        closes.map((b) => b.id),
+      replied(
+        passAction(
+          r,
+          followUps.map((title) => ({ id: crypto.randomUUID(), title })),
+          closes.map((b) => b.id),
+        ),
+        reply,
       ),
     );
   return (
@@ -801,8 +823,10 @@ export function VerifyAnswer({
       submit={() => {
         if (failing) {
           const note = cleaned(draft.wrong ?? "");
-          if (note) give(failAction(r, note, { id: crypto.randomUUID(), title: bugTitle(bug) }));
-        } else if (!item.hold && !news && !(adding && unfit)) pass(adding ? titles : []);
+          const bugged = { id: crypto.randomUUID(), title: bugTitle(bug) };
+          if (note) give(replied(failAction(r, note, bugged), reply));
+        } else if (left && !news) toQuestion(form.current);
+        else if (!item.hold && !news && !(adding && unfit)) pass(adding ? titles : []);
       }}
     >
       {item.hold && (
@@ -813,10 +837,15 @@ export function VerifyAnswer({
         </p>
       )}
       <NewsLine news={news} id={id} />
+      {left && !news && !failing && (
+        <AnswerFirst asked={asked} left={left} draft={draft} id={`${id}-asked`} />
+      )}
       {failing ? (
         <>
           <label className="req-field">
-            What went wrong
+            <span>
+              What went wrong <Needed />
+            </span>
             <textarea
               ref={wrong.field}
               required
@@ -833,8 +862,15 @@ export function VerifyAnswer({
               onChange={(e) => update({ bug: e.target.value })}
             />
           </label>
+          <SuggestTitle
+            of="bug"
+            text={draft.wrong ?? ""}
+            about={{ of: "issue", title: item.title }}
+            value={draft.bug}
+            take={(title) => update({ bug: title })}
+          />
           {returned && <NextStep next={returned} id={`${id}-back`} />}
-          <div className="actions">
+          <div className="actions" ref={form}>
             <button
               type="submit"
               className="danger"
@@ -851,16 +887,16 @@ export function VerifyAnswer({
         <>
           <FollowUps draft={draft} update={update} field={ups.field} />
           {says && <NextStep next={next} id={says} />}
-          <div className="actions">
+          <div className="actions" ref={form}>
             <button
               type="submit"
               className={aside ? "soft" : "primary"}
               disabled={!titles.length || !!unfit || !!item.hold}
-              aria-disabled={!!news}
-              aria-describedby={(news && id) || says || undefined}
+              aria-disabled={!!stopped}
+              aria-describedby={stopped || says || undefined}
               onClick={once}
             >
-              Approve and add {titles.length > 1 ? `${titles.length} follow-ups` : "follow-up"}
+              {addMoreWords(titles.length, { spot: isSpot(r) })}
             </button>
             {cancel}
           </div>
@@ -868,17 +904,17 @@ export function VerifyAnswer({
       ) : (
         <>
           {says && <NextStep next={next} id={says} />}
-          <div className="actions">
+          <div className="actions" ref={form}>
             <button
               type="submit"
               className={aside ? "soft" : "primary"}
-              data-answer
+              data-answer={!left || undefined}
               disabled={!!item.hold}
-              aria-disabled={!!news}
-              aria-describedby={(news && id) || says || undefined}
+              aria-disabled={!!stopped}
+              aria-describedby={stopped || says || undefined}
               onClick={once}
             >
-              Approve
+              {approveWords({ spot: isSpot(r) })}
             </button>
             <button
               type="button"
@@ -887,10 +923,11 @@ export function VerifyAnswer({
               {...wait}
               ref={ups.opener}
               onClick={onePress(() => {
-                if (!news) update({ form: "followUps" });
+                if (left && !news) toQuestion(form.current);
+                else if (!news) update({ form: "followUps" });
               })}
             >
-              Approve with follow-ups…
+              {withMoreWords({ spot: isSpot(r) })}
             </button>
             <button
               type="button"
@@ -899,7 +936,7 @@ export function VerifyAnswer({
               ref={wrong.opener}
               onClick={onePress(() => update({ form: "fail" }))}
             >
-              Send back…
+              {fixWords}
             </button>
           </div>
         </>
@@ -935,8 +972,13 @@ export function WaitAnswer({
     () => back && backNext(project, item, false, stands),
     [back, project, item, stands],
   );
+  const asked = useOwnerAsks(project, [r]);
+  const left = item.hold ? undefined : stillAsked(asked, draft);
+  const reply = replyIn(asked, draft);
+  const form = useRef<HTMLDivElement>(null);
   // As in the owner's own check.
-  const says = !item.hold && !news && `${id}-next`;
+  const stopped = news ? id : left && `${id}-asked`;
+  const says = !item.hold && !stopped && `${id}-next`;
   if (under) return <InBar>{saving}</InBar>;
   return (
     <AnswerForm
@@ -951,8 +993,9 @@ export function WaitAnswer({
       }
       submit={() => {
         if (back) {
-          if (note) give(returnAction(r, note));
-        } else if (!item.hold && !news) give(acceptAction(r));
+          if (note) give(replied(returnAction(r, note), reply));
+        } else if (left && !news) toQuestion(form.current);
+        else if (!item.hold && !news) give(replied(acceptAction(r), reply));
       }}
     >
       {item.hold && (
@@ -963,13 +1006,18 @@ export function WaitAnswer({
         </p>
       )}
       <NewsLine news={news} id={id} />
+      {left && !news && !back && (
+        <AnswerFirst asked={asked} left={left} draft={draft} id={`${id}-asked`} />
+      )}
       {says && !back && (
         <NextStep next={checkNext(project, item.id, [], pulls, stands)} id={says} />
       )}
       {back ? (
         <>
           <label className="req-field">
-            What has to change
+            <span>
+              What has to change <Needed />
+            </span>
             <textarea
               ref={wrong.field}
               required
@@ -979,7 +1027,7 @@ export function WaitAnswer({
             />
           </label>
           {returned && <NextStep next={returned} id={`${id}-back`} />}
-          <div className="actions">
+          <div className="actions" ref={form}>
             <button
               type="submit"
               className="primary"
@@ -995,17 +1043,17 @@ export function WaitAnswer({
           </div>
         </>
       ) : (
-        <div className="actions">
+        <div className="actions" ref={form}>
           <button
             type="submit"
             className="soft"
-            data-answer
+            data-answer={!left || undefined}
             disabled={!!item.hold}
-            aria-disabled={!!news}
-            aria-describedby={(news && id) || says || undefined}
+            aria-disabled={!!stopped}
+            aria-describedby={stopped || says || undefined}
             onClick={once}
           >
-            Approve
+            {approveWords()}
           </button>
           <button
             type="button"
@@ -1014,7 +1062,7 @@ export function WaitAnswer({
             ref={wrong.opener}
             onClick={onePress(() => update({ form: "fail" }))}
           >
-            Send back…
+            {fixWords}
           </button>
         </div>
       )}
@@ -1146,7 +1194,7 @@ function FoldedPlan({ request: { raise, resolution } }: { request: Request }) {
   );
 }
 
-/** The question that holds work, in the agent's words. The way to answer it stands above the title. */
+/** What holds work from before questions had a record of their own. The way on stands above the title. */
 export function DecisionHold({
   project,
   item,
@@ -1181,6 +1229,7 @@ function ItemCheck({ project, request: r, item }: Asked) {
   if (forCoordinator(r))
     return (
       <>
+        <AsksOf project={project} request={r} />
         {concerns}
         <PartOfLines project={project} check={alone(r)} />
         <WaitAnswer project={project} request={r} item={item} news={news} />
@@ -1188,6 +1237,7 @@ function ItemCheck({ project, request: r, item }: Asked) {
     );
   return (
     <>
+      <AsksOf project={project} request={r} />
       <Handed project={project} request={r} />
       {concerns}
       <PartOfLines project={project} check={alone(r)} main={!spot} />
@@ -1203,10 +1253,10 @@ function ItemCheck({ project, request: r, item }: Asked) {
 }
 
 /**
- * The requests on an item, in its panel: the open ones, with a way to answer
- * each, then how the last ones went. An open check is passed or failed right
- * here, by the same buttons and with the same Undo as on its own page. The
- * question that holds the work has its place above, in `DecisionHold`.
+ * The plans and checks on an item, in its panel: the open ones, with a way to
+ * answer each, then how the last ones went. An open check is passed or failed
+ * right here, by the same buttons and with the same Undo as on its own page. The
+ * questions with choices are among the messages on the item (B150).
  */
 export function ItemRequests({
   project,
@@ -1222,7 +1272,7 @@ export function ItemRequests({
 }) {
   const answers = useAnswerDesk();
   const [all, setAll] = useState(false);
-  const here = [...requests(project).values()].filter((r) => r.on === item.id);
+  const here = [...requests(project).values()].filter((r) => r.on === item.id && !isQuestion(r));
   /** The checks as the owner read them last, each with the project it was open in. */
   const read = useRef(new Map<string, Asked>());
   /** Those that an agent ended since and that the owner has put away, and the one they went on to. */
@@ -1243,9 +1293,7 @@ export function ItemRequests({
   };
   const stops = new Map(here.flatMap((r) => [[r.id, stopped(r)] as const]));
   const waits = new Set([...stops.values()].map((stop) => stop?.next));
-  const open = here.filter(
-    (r) => (r.resolution ? stops.get(r.id) : r.id !== item.heldFor) && !waits.has(r.id),
-  );
+  const open = here.filter((r) => (!r.resolution || stops.get(r.id)) && !waits.has(r.id));
   const settled = here
     .filter((r) => r.resolution && !stops.get(r.id))
     .sort((a, b) => (b.resolution?.revision ?? 0) - (a.resolution?.revision ?? 0));

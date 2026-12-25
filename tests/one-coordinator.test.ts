@@ -9,8 +9,9 @@ import { workSession } from "../packages/contracts/workSession";
 import { waitsSays } from "../packages/core/coordinators";
 import { saveDefault, waitingLine } from "../packages/core/levelPage";
 import { levelOf, levelsIn, levelWords, partDelegated } from "../packages/core/levels";
+import { namingWords } from "../packages/core/naming";
 import { configure } from "../packages/core/preferences";
-import { openOn } from "../packages/core/requests";
+import { closerWords, openOn } from "../packages/core/requests";
 import { workspace } from "../packages/core/work";
 import { projectSessions } from "../packages/core/workSession";
 import { openCatalog } from "../packages/sqlite";
@@ -326,7 +327,7 @@ test("only the coordinator or the owner closes what others finish, by every way 
     const early = `Only Planner or the owner closes work here. Send it to review, then go on with something else.`;
     expect(why(() => b.move(id, { stage: "Done" }, third))).toBe(early);
     const request = send(b, id);
-    expect(openFor(b, id)).toBe(level === "delegated" ? "coordinator" : "owner");
+    expect(openFor(b, id)).toBe("coordinator");
     for (const as of others) {
       expect(why(() => close(b, id, as))).toBe(only());
       expect(why(() => close(b, id, as, { request }))).toBe(only());
@@ -339,7 +340,7 @@ test("only the coordinator or the owner closes what others finish, by every way 
     expect(why(() => b.move(id, { stage: "Done" }, third))).toBe(early);
     b.act({ type: "release", id, note: "Not mine" }, third);
     const sent = send(b, id);
-    close(b, id, planner, level === "delegated" ? { request: sent } : {});
+    close(b, id, planner, { request: sent });
     expect(b.item(id).stage).toBe("Done");
     expect(b.state.p.history.at(-1)?.work).toMatchObject({ type: "close", unchecked: true });
     // The owner always can.
@@ -365,8 +366,10 @@ test("epics and milestones close by the same rule", () => {
 test("changing the reviewer changes who is asked first, and nobody who closes", () => {
   const b = led();
   const id = b.act(issue("Trim the oscillator"));
-  // An agent names itself, or another, before the work is sent and after.
-  b.move(id, { reviewer: { kind: "Agent", name: "Third" } }, third);
+  // Only the owner and the agent they chose name one, before the work is sent and after (B155).
+  const asked = { reviewer: { kind: "Agent", name: "Third" } };
+  expect(why(() => b.move(id, asked, third))).toBe(namingWords.lead("Planner"));
+  b.move(id, asked, planner);
   const request = send(b, id);
   expect(openFor(b, id)).toBe("Third");
   const yours =
@@ -375,13 +378,13 @@ test("changing the reviewer changes who is asked first, and nobody who closes", 
   expect(why(() => close(b, id, third))).toBe(yours);
   expect(why(() => close(b, id, asCoordinator, { request }))).toBe(only());
   // Naming another one now asks nobody anew, and that one closes it no more than before.
-  b.move(id, { reviewer: { kind: "Agent", name: "Coordinator" } }, third);
+  b.move(id, { reviewer: { kind: "Agent", name: "Coordinator" } }, planner);
   expect(why(() => close(b, id, asCoordinator))).toBe(only());
   close(b, id, planner, { request });
   expect(b.item(id).stage).toBe("Done");
   // A person it names is the owner's to ask, so then no agent closes it.
   const second = b.act(issue("Tune the filter"));
-  b.move(second, { reviewer: { kind: "Human", name: "Ann" } }, third);
+  b.move(second, { reviewer: { kind: "Human", name: "Ann" } });
   send(b, second);
   expect(openFor(b, second)).toBe("owner");
   expect(why(() => close(b, second, planner))).toMatch(/^This names Ann to check it/);
@@ -402,17 +405,19 @@ test("a review that was open when the owner chose goes on, and is no way round",
   // Its yes takes the work to Planner, and never to Done.
   pass(b, first[0], first[1], third);
   expect([b.item(first[0]).stage, openFor(b, first[0])]).toEqual(["Review", "coordinator"]);
-  // Planner finds the other one in its queue as well, and needn't wait for Third.
+  // Planner finds the other one in its queue as well. It is told to wait, and Hub leaves it to that.
   for (const as of [planner, third])
     expect(row(b, second[0], as)?.review).toMatchObject({ request: second[1] });
   expect(why(() => close(b, second[0], planner))).toBe(
-    `A review by Third is still open. You needn't wait for it: close this with close, passing that review's ID as request: ${second[1]}.`,
+    `A review by Third is still open. Wait for it first. Only if you can't, close this with close, passing that review's ID as request: ${second[1]}.`,
   );
   // Another that is asked for on top ends with the close too.
-  const more = b.act(
-    { type: "ask", id: second[0], kind: "review", for: "Coordinator", note: "Look too" },
-    third,
-  );
+  const look = {
+    ...{ type: "ask", id: second[0], kind: "review" },
+    ...{ for: "Coordinator", note: "Look too" },
+  } as WorkInput;
+  expect(why(() => b.act(look, third))).toBe(closerWords.ask("Planner"));
+  const more = b.act(look, planner);
   close(b, second[0], planner, { request: second[1] });
   expect(b.item(second[0]).stage).toBe("Done");
   expect(b.request(more).resolution).toMatchObject({ outcome: "ended", why: "closed" });
@@ -824,7 +829,7 @@ test("schema 37 backs up schema 36 for rollback, there and back, and converts no
     } finally {
       upgraded.close();
     }
-    expect(version(path)).toBe(37);
+    expect(version(path)).toBe(41);
     expect(backups()).toHaveLength(1);
     const backup = join(`${path}.backups`, backups()[0] as string);
     const manifest = JSON.parse(readFileSync(join(backup, "manifest.json"), "utf8"));

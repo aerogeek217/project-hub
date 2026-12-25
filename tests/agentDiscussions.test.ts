@@ -380,7 +380,14 @@ test("a long discussion is read in pages, whole (PH-13)", async () => {
     expect(JSON.stringify(page).length).toBeLessThan(45_000);
     for (const m of page.discussion.messages) {
       seen.push(m.number);
-      if (m.number < 6) expect(m.body).toBe(long);
+      // Only the first of a page is whole, when one is as long as this.
+      if (m.number < 6 && m === page.discussion.messages[0]) expect(m.body).toBe(long);
+      else if (m.number < 6) {
+        expect(m).toMatchObject({ cut: true, length: 7999 });
+        expect(m.body).toHaveLength(3000);
+        const whole = read("App/one", { id: m.link }).discussion.messages[0];
+        expect(whole).toMatchObject({ number: m.number, body: long });
+      }
     }
     from = page.discussion.nextFrom;
     pages++;
@@ -390,6 +397,7 @@ test("a long discussion is read in pages, whole (PH-13)", async () => {
   // In lists and changes a long text is cut, and says so.
   const [row] = read("App/one", { after: "start" }).changes;
   expect(row).toMatchObject({ number: 1, cut: true, length: 7999 });
+  expect(row.link).toBe(`hub:discussion/${id}/${id}`);
   expect(row.body.length).toBeLessThanOrEqual(1500);
   // The outcome that stands is whole. Earlier ones are few and short.
   let replaces: string | undefined;
@@ -410,6 +418,95 @@ test("a long discussion is read in pages, whole (PH-13)", async () => {
   expect(discussion.earlierResolutions).toBe(2);
   expect(discussion.resolutions[0]).toMatchObject({ cut: true, ended: { how: "replaced" } });
   expect(discussion.resolutions[0].text).toHaveLength(1500);
+  b.store.close();
+});
+
+test("a discussion that is opened gives its first and last messages, and says what it leaves out (B148)", async () => {
+  const b = await bench();
+  const { read, start, reply, write, owner } = talk(b);
+  const id = start("App/one");
+  const numbers = (page: Reply) => page.discussion.messages.map((m: Reply) => m.number);
+  const upTo = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  for (let n = 2; n <= 13; n++) reply("Systems/a", id, `M${n}`);
+  // It says nothing of what is left out when nothing is, and leaves out more than one or two.
+  const all = read("App/one", { id });
+  expect(numbers(all)).toEqual(upTo(1, 13));
+  expect(all.discussion).toMatchObject({ count: 13, nextFrom: null });
+  expect(all.discussion).not.toHaveProperty("earlier");
+  for (let n = 14; n <= 45; n++) reply(n % 2 ? "Systems/a" : "App/one", id, `M${n}`);
+  const page = read("App/one", { id });
+  expect(numbers(page)).toEqual([1, ...upTo(36, 45)]);
+  expect(page.discussion).toMatchObject({
+    count: 45,
+    nextFrom: null,
+    earlier: {
+      ...{ count: 34, from: 16 },
+      // App had the first 13, and wrote every other one after them.
+      unread: 11,
+      says: "Messages 2 to 35 aren't in this reply. To read back, pass from: 16.",
+    },
+  });
+  // What is left out is said before the messages, and so is the outcome.
+  const order = Object.keys(page.discussion);
+  expect(order.indexOf("earlier")).toBeLessThan(order.indexOf("messages"));
+  expect(order.indexOf("resolution")).toBeLessThan(order.indexOf("messages"));
+  // Back from there to the start, which leaves no message out.
+  const seen = new Set(numbers(page));
+  let from = page.discussion.earlier.from;
+  const pages: number[][] = [];
+  while (from) {
+    const back = read("App/one", { id, from });
+    pages.push(numbers(back));
+    for (const n of numbers(back)) seen.add(n);
+    from = back.discussion.earlier?.from;
+  }
+  expect(pages).toEqual([upTo(16, 35), upTo(1, 20)]);
+  expect([...(seen as Set<number>)].sort((a, b) => a - b)).toEqual(upTo(1, 45));
+  // And forward from the start, as before.
+  const first = read("App/one", { id, from: 1 }).discussion;
+  expect(first.nextFrom).toBe(21);
+  expect(first).not.toHaveProperty("earlier");
+  // One from a link stands first, with what is around it to go to.
+  const link = page.discussion.messages[3].link;
+  expect(read("App/one", { id: link }).discussion).toMatchObject({
+    messages: [{ number: 38 }, ...upTo(39, 45).map((number) => ({ number }))],
+    earlier: { count: 37, from: 18 },
+  });
+  // What another agent wrote at length is cut, and what the owner wrote never is.
+  const long = "y".repeat(7999);
+  reply("Systems/a", id, long);
+  owner(id, { type: "reply", to: null, body: long });
+  const [theirs, mine] = read("App/one", { id }).discussion.messages.slice(-2);
+  expect(theirs).toMatchObject({ number: 46, cut: true, length: 7999 });
+  expect(theirs.body).toHaveLength(3000);
+  expect(mine).toMatchObject({ number: 47, body: long });
+  expect(mine).not.toHaveProperty("cut");
+  expect(read("App/one", { id: theirs.link }).discussion.messages[0].body).toBe(long);
+  // As much text as one page holds, so there are fewer of them than ten.
+  for (let n = 0; n < 9; n++) owner(id, { type: "reply", to: null, body: long });
+  const heavy = read("App/one", { id });
+  expect(numbers(heavy)).toEqual([1, 54, 55, 56]);
+  expect(heavy.discussion.earlier).toMatchObject({ count: 52, from: 51 });
+
+  // In a list an outcome is only begun. Its link gives it whole, also once it was replaced.
+  const { revision } = heavy.discussion;
+  const resolve = { type: "resolve", text: long.slice(0, 2000), rationale: "Known" };
+  write("App/one", id, { ...resolve, seen: revision });
+  const [row] = read("App/one").discussions;
+  expect(row.resolution).toMatchObject({ cut: true, rationale: "Known" });
+  expect(row.resolution.text).toHaveLength(300);
+  const { discussion } = read("App/one", { id });
+  expect(discussion.resolution.text).toHaveLength(2000);
+  const next = { replaces: row.resolution.id, seen: discussion.revision };
+  write("App/one", id, { ...resolve, ...next, text: "Short" });
+  const [replaced] = read("App/one", { id }).discussion.resolutions;
+  expect(replaced).toMatchObject({ id: row.resolution.id, cut: true });
+  const again = read("App/one", { id: replaced.link }).discussion;
+  expect(again.resolution).toMatchObject({ text: "Short" });
+  expect(again.resolutions[0]).toMatchObject({ id: row.resolution.id, ended: { how: "replaced" } });
+  expect(again.resolutions[0].text).toHaveLength(2000);
+  expect(again.messages.at(-1).number).toBe(56);
   b.store.close();
 });
 

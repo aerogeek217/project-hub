@@ -123,13 +123,13 @@ function workIn(s: SessionRow, projects: readonly Project[]): CrewWork | undefin
 /**
  * How surely a session of a program is this agent, the surest first: by its session, its name, what
  * it has in hand, or what it stopped on, since a program can go on or ask for longer than a claim
- * holds. Undefined when it isn't.
+ * holds. Undefined when it isn't. A name that Hub made up for the session says nothing.
  */
 function covers(row: CrewRow, s: SessionRow, projects: readonly Project[]) {
   const { session } = s;
   if (row.session && (session.id === row.session || session.id.endsWith(`:${row.session}`)))
     return 0;
-  if (spelled(row.name) === spelled(session.name)) return 1;
+  if (!session.unnamed && spelled(row.name) === spelled(session.name)) return 1;
   const on = s.link?.itemId ? workIn(s, projects)?.item.id : undefined;
   const has = (works: readonly CrewWork[]) => works.some(({ item }) => item.id === on);
   if (!on) return undefined;
@@ -251,6 +251,7 @@ export function agentsView(
       ...{ state, says: crewStates[state], since: waitedFrom(s, now) },
       ...(project ? { project } : {}),
       ...{ works: work ? [work] : [], elsewhere: 0, away: false },
+      ...(s.session.model ? { model: s.session.model } : {}),
       about: [`session in ${s.harness}`, s.session.machine].filter(Boolean).join(" on "),
       session: s,
     };
@@ -596,7 +597,7 @@ function ownWords(entry: Entry, before: Item | undefined, step: boolean): Words 
       if (left) return said("Left the decision to you", note);
       if (advice || !outcome) return said("Said what it would do", note);
       const did = {
-        ...{ accept: "Accepted it", merge: "Merged it", drop: "Dropped it" },
+        ...{ accept: "Added it to the plan", merge: "Merged it", drop: "Decided not to do it" },
         ...{ park: "Kept it for later", back: "Put it back with the new ones" },
       };
       return said(did[outcome], note);

@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import { folded, type Item, type ReviewSetting, type WorkEvent } from "../contracts/work";
 import { assignmentClock, type Stint, timeGate } from "./assignments";
 import { feedEvents } from "./feed";
+import { epicOf, heldByEpic, type Inactive, restsWith } from "./later";
 import { planOn, type Standard } from "./levels";
 import { agentTasks, perProject, takenIn } from "./tiers";
 import { blockedBy, reserved, workAbove, workspace } from "./work";
@@ -91,7 +92,7 @@ type Bars = {
   /**
    * The entry that last freed each item that something held back, while nobody
    * has taken it up since. What held it back: a hold, a prerequisite, another
-   * item's reservation, the Later lane, or that the owner had not accepted it.
+   * item's reservation, an epic under Later, or that the owner had not accepted it.
    */
   freed: ReadonlyMap<string, Freed>;
   /** What one of those holds back now. */
@@ -121,9 +122,9 @@ const bars = perProject((p): Bars => {
   const placed = new Map<string, number>();
   const out = new Map<string, Freed>();
   const isOpen = (i: Item) => i.stage === "To do" || i.stage === "Doing";
-  const isBarred = (i: Item) =>
+  const isBarred = (i: Item, at: string) =>
     !takenIn(i) ||
-    i.lane === "Later" ||
+    !!heldByEpic(p, i, items, { now: Date.parse(at) }) ||
     !!i.hold ||
     blockedBy(i, items).length > 0 ||
     [...holding.touching(i.resources ?? [])].some((id) => id !== i.id && !isPartOf(id, i));
@@ -151,13 +152,19 @@ const bars = perProject((p): Bars => {
       waiting.set(id, (waiting.get(id) ?? new Set()).add(item.id));
     // Only these can have changed: the item, what waits for it, and what writes the same files.
     const touched = writes.touching(same ? [] : [...was, ...holds]);
-    for (const id of new Set([item.id, ...(waiting.get(item.id) ?? []), ...touched])) {
+    // And everything in an epic, when that went under Later or came from there.
+    const isLater = (i: Item | undefined) => i?.lane === "Later" && i.stage !== "Done";
+    const turned = item.kind === "Epic" && isLater(before) !== isLater(item);
+    const inIt = turned
+      ? [...items.values()].filter((i) => epicOf(p, i, items)?.id === item.id).map(({ id }) => id)
+      : [];
+    for (const id of new Set([item.id, ...(waiting.get(item.id) ?? []), ...touched, ...inIt])) {
       const i = items.get(id);
       if (!i) continue;
       const open = isOpen(i);
       if ((i.kind !== "Issue" && i.kind !== "Subtask") || tasks.has(i.id)) continue;
       const held = !!i.lease && Date.parse(i.lease.until) > Date.parse(at);
-      const stuck = open && isBarred(i);
+      const stuck = open && isBarred(i, at);
       if (!open || stuck || held) out.delete(i.id);
       else if (barred.has(i.id)) out.set(i.id, { at, event: revision, type, id: item.id });
       // Work that closed or went to review starts afresh when it comes back.
@@ -208,6 +215,7 @@ export function alertsOf(
   now: Date,
   standard: ReviewSetting | undefined,
   lead = usualLead,
+  inactive?: Inactive,
 ): Alert[] {
   const at = now.getTime();
   const near = (time: string) => at >= Date.parse(time) - lead * minute;
@@ -227,7 +235,10 @@ export function alertsOf(
     if (item.stage !== "To do" && item.stage !== "Doing") continue;
     const { id } = item;
     const gate = timeGate(p, item, now);
-    const since = gate ? undefined : freeSince(p, item, items, { review: standard, now: at });
+    // What the owner gave somebody by name was told to them as that.
+    const waits =
+      gate || heldByEpic(p, item, items, { now: at }) || restsWith(p, item, items, { inactive });
+    const since = waits ? undefined : freeSince(p, item, items, { review: standard, now: at });
     // An entry that waits on the same item in the feed tells it already.
     if (since && !(since.id === id && bars(p).told.has(since.event))) {
       const { at, event, type } = since;

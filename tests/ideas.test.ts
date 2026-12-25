@@ -17,6 +17,7 @@ import { foundBugs } from "../packages/core/checks";
 import { dispatch } from "../packages/core/clients";
 import { contextPages } from "../packages/core/context";
 import { feedNow } from "../packages/core/feed";
+import { groomWords } from "../packages/core/groom";
 import { agentGuide } from "../packages/core/guide";
 import { fromAgent, ideaList, plainLater } from "../packages/core/ideas";
 import { itemKeys } from "../packages/core/keys";
@@ -1031,8 +1032,8 @@ test("the owner makes an idea of planned work at every level, and only they plan
       expect(back(), what).toEqual({ reason: "invalid", why: triageWords.wasPlanned });
       // Dropped it can be planned again as well.
       b.act({ type: "triage", id, outcome: "drop" });
-      expect(decidedWords(b.state.p, id)?.words, what).toBe("You dropped this.");
-      expect(awayWords(item())).toBe("Dropped");
+      expect(decidedWords(b.state.p, id)?.words, what).toBe("You decided not to do this.");
+      expect(awayWords(item())).toBe("Won't do");
       // Put back it is the idea it was, and still nothing for triage. No agent can do that.
       expect(canGoBack(b.state.p, item(), now), what).toBe(true);
       expect(backWords(b.state.p, item())).toBe("Put back as an idea");
@@ -1047,7 +1048,7 @@ test("the owner makes an idea of planned work at every level, and only they plan
       b.act({ type: "accept", id });
       expect(item(), what).toMatchObject({ suggestion: "accepted", lane: "Next" });
       expect(outOfPlan(b.state.p, item())).toBe(false);
-      expect(decidedWords(b.state.p, id)?.words).toBe("You accepted this.");
+      expect(decidedWords(b.state.p, id)?.words).toBe("You added this to the plan.");
       expect(ownersIn(b.state.p, item(), items(b)), what).toBe("accepted");
       // Taken back, that is the idea as well, and never something for triage (B132).
       expect(refusal(() => b.act(call, asCoordinator)).reason, what).toBe("forbidden");
@@ -1073,17 +1074,21 @@ test("grooming never plans an idea or offers one as next (B115)", () => {
     to(b, level);
     const groom = (id: string, more: object) =>
       b.act({ type: "groom", id, note: "It comes next", ...more } as WorkInput, asCoordinator);
-    groom(idea, { change: { field: "lane", from: "Later", to: "Now" } });
     groom(idea, { change: { field: "priority", from: null, to: "High" } });
-    expect(b.item(idea)).toMatchObject({ suggestion: "parked", lane: "Now", priority: "High" });
+    expect(b.item(idea)).toMatchObject({ suggestion: "parked", priority: "High" });
     expect(refusal(() => groom(idea, { place: "top" })).reason).toBe("invalid");
     expect(
       refusal(() => groom(work, { change: { field: "parent", from: null, to: idea } })).reason,
     ).toBe("forbidden");
     expect(nextRows([b.state.p], rank).map((r) => r.id)).toEqual([work]);
-    // What it moves to Later stays planned.
-    groom(work, { change: { field: "lane", from: "Now", to: "Later" } });
-    expect(b.item(work).suggestion).toBeUndefined();
+    // Nor does it give either a lane, which only an epic has (B153).
+    for (const [id, from] of [
+      [idea, "Later"],
+      [work, "Now"],
+    ] as const)
+      expect(refusal(() => groom(id, { change: { field: "lane", from, to: "Next" } })).why).toBe(
+        groomWords.lane,
+      );
     expect(ideaList([b.state.p], []).ideas.map((i) => i.id)).toEqual([idea]);
   }
 });
@@ -1282,7 +1287,7 @@ const sent = (b: Bench, id: string, as: As = asBuilder) =>
 test("a plan for a part ends once nobody works on what it is in, and says why", () => {
   const starts: Record<string, [(b: Bench, id: string) => unknown, string]> = {
     parked: [(b, id) => park(b, id), "You kept PS-1 for later"],
-    "put away": [(b, id) => b.act({ type: "dismiss", id }), "You dropped PS-1"],
+    "put away": [(b, id) => b.act({ type: "dismiss", id }), "You marked PS-1 as won't do"],
     "moved under something parked": [
       (b, id) => {
         const idea = b.act(issue("A new case", {}, { suggest: "park" }));
@@ -1457,12 +1462,12 @@ test("a parked bug isn't closed with a check, and an agent isn't asked to fix it
   }
 });
 
-test("agents are told that Later is planned, and that an idea isn't", async () => {
+test("agents are told whom Later keeps waiting, and that an idea isn't planned", async () => {
   const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");
   const told = await descriptions();
   const readme = contextPages([], { now }).get("README.md") ?? "";
   for (const text of [agentGuide, readme]) {
-    expect(text).toContain("Later is planned, but not now.");
+    expect(text).toContain("Leave the issues of an epic under Later alone");
     expect(text).toContain("Only what is accepted is planned: a parked idea isn't.");
     expect(text).toContain("`idea` suggests what the product could do.");
   }

@@ -1201,7 +1201,6 @@ test("a read changes nothing in the project, and no result lets an agent close w
           agent: asCoordinator.agent as string,
           client: "c/one",
           level: "checkpoints",
-          shared: false,
           closer: undefined,
           kept: false,
         },
@@ -1305,14 +1304,13 @@ test.fails("the fake fails a test that leaves an answer open", async () => {
 });
 
 test("agents are told to name a pull request the way Hub finds it", () => {
-  const skill = readFileSync(new URL("../skills/project-hub/SKILL.md", import.meta.url), "utf8");
-  for (const [name, text] of Object.entries({ tools, issueStandard, skill })) {
+  for (const [name, text] of Object.entries({ tools, issueStandard })) {
     const said = text.match(/[^.]*pull request[^.]*\./gi) ?? [];
     expect(said, name).toHaveLength(1);
     expect(said[0], name).toMatch(/key in its title and its full address in `?evidence`?/);
   }
   // The key, never the UUID, wherever the owner reads it.
-  for (const text of [agentGuide, issueStandard, skill]) {
+  for (const text of [agentGuide, issueStandard]) {
     expect(text).toMatch(/key[^.]*in branch names|Use them in branch names, commits/);
     expect(text).not.toMatch(/UUID in|\bPRs?\b/);
   }

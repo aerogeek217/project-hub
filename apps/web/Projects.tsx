@@ -113,6 +113,8 @@ type Props = Pick<ShelfFrom, "choice" | "entries" | "needs" | "triage" | "agents
   openIdea: (id: string) => void;
   newProject: () => void;
   find: () => void;
+  /** The projects that are out of Hub, when there are any (B145). */
+  removed: (() => void) | undefined;
   put: (...saved: Project[]) => void;
 };
 
@@ -328,6 +330,11 @@ export function Projects(props: Props) {
             <button type="button" onClick={() => menu.pick(props.find)}>
               Find projects on this computer
             </button>
+            {props.removed && (
+              <button type="button" onClick={() => props.removed && menu.pick(props.removed)}>
+                Removed projects
+              </button>
+            )}
             {projects.length > 1 && (
               <button
                 type="button"
@@ -423,8 +430,12 @@ export function Projects(props: Props) {
       </div>
       {!projects.length ? (
         <div className="empty" data-empty="local">
-          <h2>No projects yet</h2>
-          <p>Start one with just a name, or let Hub find those on this computer.</p>
+          <h2>{props.removed ? "You have no projects in Hub" : "No projects yet"}</h2>
+          <p>
+            {props.removed
+              ? "Start one, or put a removed one back from the three dots."
+              : "Start one with just a name, or let Hub find those on this computer."}
+          </p>
         </div>
       ) : !cards.length ? (
         <div className="empty">

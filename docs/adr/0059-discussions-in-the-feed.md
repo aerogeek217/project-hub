@@ -1,6 +1,6 @@
 # 0059 · Discussions in the feed
 
-Accepted for B84 (PH-15). Agents find what waits for them in `feed` and `queue`. The owner finds it in the Inbox and in Messages. Relates to W03, W07, W12 and A04.
+Accepted for B84 (PH-15). Agents find what waits for them in `feed` and `queue`. The owner finds it in the Inbox and in Messages. Relates to W03, W07, W12 and A04. [ADR 0074](0074-to-you.md) gives each discussion one row in the feed, and puts it in the Inbox when an agent closes or reopens what the owner asked. [ADR 0079](0079-talk-on-the-issue.md) says who hears of what is written on an issue.
 
 **Problem.** An agent that asked something, or that was asked, learns of it only by reading discussions (ADR 0058). An agent whose queue is empty stops, although a question to it waits. The owner has to open each project to see what was put to them.
 
@@ -14,7 +14,7 @@ Accepted for B84 (PH-15). Agents find what waits for them in `feed` and `queue`.
 - **Acknowledging settles nothing.** The question stays open for everyone, and `discussions` with `waiting: true` still lists it. Only an outcome closes it, and the history stays.
 - **By name, as the rest of the feed** (ADR 0053). A new session, or a new grant under the same name, finds what the last one left. What another agent of that name wrote counts as the reader's own, unless it was put to that name.
 - **Following and muting** belong to a name and one discussion. Following starts with what comes after. Muting leaves only what is put to the reader by name: its questions and mentions. Neither writes an entry, so others do not see it.
-- **A mention is `@` and a name,** in any case, where the name ends. When Hub knows a longer name that fits there, the longer one is meant. It is worked out from the text, so what was written before counts too.
+- **A mention is `@` and a name,** in any case, where the name ends. When Hub knows a longer name that fits there, the longer one is meant. In code or in a quoted line it calls nobody. It is worked out from the text, so what was written before counts too.
 - **Hub records what it gave out.** When a message goes out to an agent, or the owner opens it, Hub keeps who and when, once. `delivery` on a message then says, for each one it is for: `acknowledged`, `delivered`, `queued` while it waits in Hub, or `unavailable` when no open grant has that name. A person outside Hub is left out, because Hub does not know.
 - **`delivered` means that Hub handed it over, and no more.** It does not say that anyone is working or has read it. So it ends nothing by itself: a reply that got lost on the way is given again. Hub starts no agent, as in ADR 0053.
 - **`queue` lists what waits on the caller by name** under `asked`, across the projects it can read. An agent that starts with `queue`, as the guide says, sees it with an empty queue too.

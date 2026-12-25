@@ -20,23 +20,27 @@ export function useChoice(projects: readonly Project[] | undefined) {
     turn.current++;
     pick(next);
   }
+  /** What it returns brings back those from before, unless the owner has chosen since, be it the same. */
+  function swap(next: Choice) {
+    const before = turn.current;
+    choose(next);
+    const mine = turn.current;
+    return () => {
+      if (turn.current !== mine) return;
+      turn.current = before;
+      pick(picked);
+    };
+  }
   return {
     choice,
     choose,
     showAll: () => choose(everything),
+    /** Chooses this one alone, with the way back to those from before. */
+    only: (id: string) => swap(new Set([id])),
     /**
-     * Chooses this one alone. What it returns brings back those from before, unless the owner has
-     * chosen something since, be it the same.
+     * For one the owner takes out of Hub (B145), with the way back for Undo. Without it, later it
+     * would come back as the only one that is chosen, though they see all of them by then.
      */
-    only(id: string) {
-      const before = turn.current;
-      choose(new Set([id]));
-      const mine = turn.current;
-      return () => {
-        if (turn.current !== mine) return;
-        turn.current = before;
-        pick(picked);
-      };
-    },
+    without: (id: string) => swap(new Set([...picked].filter((one) => one !== id))),
   };
 }

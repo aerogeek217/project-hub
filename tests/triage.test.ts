@@ -138,11 +138,10 @@ function desk(level?: Level) {
   };
   const waitsFor = (id: string, connected = true) =>
     decides(b.state.p, b.item(id), items(), goesBy(), thereWhen(connected));
-  const who = (as: As, level: Level, shared = level === "delegated") => ({
+  const who = (as: As, level: Level) => ({
     agent: as.agent ?? "",
     client: as.client,
     level,
-    shared,
   });
   return { ...b, items, put, change, report, bug, mine, ask, tell, waitsFor, who };
 }
@@ -283,7 +282,7 @@ test("where an entry can't go, whoever asks", () => {
       expect(go(dropped, as)).toEqual(both(keyed("isn't planned")));
       expect(go(finished, as)).toEqual(both(keyed("is done")));
     }
-    expect(place(waiting, as)).toEqual(both(keyed("hasn't been accepted itself yet")));
+    expect(place(waiting, as)).toEqual(both(keyed("isn't planned itself yet")));
     expect(place(reviewed, as)).toEqual(both(keyed("is in review")));
     expect(place(under, as)).toEqual(both(keyed("is under this itself")));
   }
@@ -431,7 +430,7 @@ test("nothing is accepted or merged into a place where nobody works on it", () =
   const inner = d.bug("Hum", { parent: outer });
   const part = d.act(issue("Measure the hum", { kind: "Subtask", parent: outer }));
   const other = d.bug("Hiss");
-  const first = "hasn't been accepted yet. Accept that first, or put this somewhere else.";
+  const first = "isn't planned yet. Decide on that first, or put this somewhere else.";
   const [here, there] = [
     `PS-2, which this is under, ${first}`,
     `PS-2, which PS-4 is under, ${first}`,
@@ -614,22 +613,20 @@ test("an agent answers its own report only by withdrawing it, or by naming a hel
   expect(f.ask(yours, { leave: true, ...by }, asBuilder)).toEqual(toThem);
 });
 
-test("who reported it goes by session in Delegated and by name elsewhere", () => {
+test("who reported it goes by session in Delegated, and elsewhere by name and by session", () => {
   const d = desk();
   const id = d.bug("Hum");
-  const is = (as: As, level: Level, shared?: boolean) =>
-    reportedBy(d.state.p, d.item(id), d.who(as, level, shared));
+  const is = (as: As, level: Level) => reportedBy(d.state.p, d.item(id), d.who(as, level));
   const sameSession: As = { client: "x/build", agent: "Tester" };
   const seen = [asBuilder, otherSession, sameSession, asCoordinator].map((as) => [
     is(as, "delegated"),
-    is(as, "checkpoints", true),
-    is(as, "checkpoints", false),
+    is(as, "checkpoints"),
   ]);
   expect(seen).toEqual([
-    [true, true, true],
-    [false, true, true],
-    [true, true, false],
-    [false, false, false],
+    [true, true],
+    [false, true],
+    [true, true],
+    [false, false],
   ]);
   // An entry without a session goes by name in Delegated too.
   const bare = d.bug("Click", {}, { client: "g", agent: "Builder" });
@@ -832,7 +829,7 @@ test("the owner answers from any stage, but not over a live claim", () => {
   expect(wrong(parked, { outcome: "park" })).toBeUndefined();
   for (const call of [{ outcome: "drop" }, { outcome: "merge", into: other }] as const)
     expect(wrong(parked, call)).toBe(
-      "You have already accepted this, so there's nothing left to decide.",
+      "You have already added this to the plan, so there's nothing left to decide.",
     );
   // The words for agents aren't for them.
   expect(wrong(other, { outcome: "accept", doneBy: "Scout" })).toBe(triageWords.mine);

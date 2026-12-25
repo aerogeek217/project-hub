@@ -6,7 +6,7 @@ It is optional. Nothing in Hub needs it, it works with Hub closed, and only jobs
 
 ## Use it
 
-It comes with Hub. **More → Running work with agents** has the command to copy, at the end of the page. In a checkout, after `pnpm build`, it is `node` (version 24) and the full path to `dist/turn.cjs`. Below, `hub-turn` stands for that command.
+It comes with Hub. **Agents → How agents work → Running work with agents** has the command to copy, at the end of the page. In a checkout, after `pnpm build`, it is `node` (version 24) and the full path to `dist/turn.cjs`. Below, `hub-turn` stands for that command.
 
 ```sh
 hub-turn -- pnpm test

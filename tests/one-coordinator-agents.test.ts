@@ -6,7 +6,7 @@ import { dispatch } from "../packages/core/clients";
 import { dispatchAction } from "../packages/core/control";
 import { waitsSays } from "../packages/core/coordinators";
 import { agentGuide } from "../packages/core/guide";
-import { agentWords, ledWords } from "../packages/core/levels";
+import { ledWords } from "../packages/core/levels";
 import { openOn } from "../packages/core/requests";
 import { type As, asBuilder, catalog, issue, refusal } from "./fixtures/requirements";
 import { descriptions } from "./fixtures/toolTexts";
@@ -123,22 +123,21 @@ test("what each agent is told is what Hub then does", async () => {
       // Whoever takes it up hears who checks it, with full access or without.
       const words = ledWords[level]("Planner");
       for (const as of [asBuilder, third]) expect(says(as, id)).toBe(words);
-      expect(says(planner, id)).toBe(level === "delegated" ? ledWords.yours : agentWords.small);
+      expect(says(planner, id)).toBe(level === "delegated" ? ledWords.yours : ledWords.small);
       c.deliver(id);
       for (const as of [asBuilder, third]) {
         expect(says(as, id)).toBe(ledWords.sent("Planner"));
         expect(refusal(() => closes(c, id, as)).reason).toBe("forbidden");
       }
-      if (level === "delegated")
-        expect(says(planner, id)).toBe(
-          `${waitsSays.close} Pass request: ${openOn(c.get(), id)[0]?.id}.`,
-        );
+      expect(says(planner, id)).toBe(
+        `${waitsSays[level === "delegated" ? "close" : "small"]} Pass request: ${openOn(c.get(), id)[0]?.id}.`,
+      );
       closes(c, id, planner);
       expect(c.item(id).stage).toBe("Done");
       // Its own it is never told that it may close, but for what a helper did in Delegated.
       const own = c.act(issue("Tune the filter"));
       c.act({ type: "claim", id: own, worker: { kind: "Agent", name: "Planner" } }, planner);
-      const begun = level === "delegated" ? ledWords.begunDelegated : ledWords.begun;
+      const begun = level === "delegated" ? ledWords.begunDelegated : ledWords.begunSmall;
       expect(says(planner, own)).toBe(begun);
       c.act({ type: "review", id: own, note: "Ready", release: true }, planner);
       expect(openOn(c.get(), own)[0]?.kind).toBe("verify");
@@ -250,14 +249,13 @@ test("a waiting check starts the runner's coordinator if it is the one the owner
   }
 });
 
-test("the guide, the skill and the tools say what a coordinator beside the level means", async () => {
-  const skill = readFileSync("skills/project-hub/SKILL.md", "utf8");
+test("the guide and the tools say what a coordinator beside the level means", async () => {
   const clients = readFileSync("CLIENTS.md", "utf8");
   const rule = "only that agent or the owner closes what others finish.";
-  for (const text of [agentGuide, skill]) {
-    expect(text).toContain(rule);
-    expect(text).toContain("Nobody will ask you to. While a question waits for the owner, go on");
-  }
+  expect(agentGuide).toContain(rule);
+  expect(agentGuide).toContain(
+    "Nobody will ask you to. While a question waits for the owner, go on",
+  );
   expect(clients).toContain("Only that agent or the owner closes what others finish there");
   expect(readFileSync("docs/runner.md", "utf8")).toContain("choose the reviewer's name");
   const told = await descriptions();

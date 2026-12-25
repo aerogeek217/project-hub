@@ -12,23 +12,29 @@ main:has(>.issues-page){max-width:none;padding:0}
 :is(.issues-top>nav,.project-links ul) button:is([aria-pressed=true],[aria-current=page]){background:white;color:#16211d;font-weight:500;box-shadow:0 0 0 1px #cbd4ce}
 .issues-hint{display:flex;align-items:baseline;justify-content:space-between;gap:4px 20px}
 .issues-hint p{min-width:0;margin:0;font-size:14px;color:#55625c;overflow-wrap:anywhere}
-.issues-hint>p:first-child{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.issues-hint>p:not(.issues-size){display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .issues-hint .issues-size{flex:none;margin-left:auto;font-variant-numeric:tabular-nums}
 .issues-top>[role=status]{margin-left:auto}
 .issues-head .left-out{margin:0}
-.move-menu{position:relative;z-index:1;flex:none;margin:-6px -8px -6px 0}
-.move-menu:has([aria-expanded=true]){z-index:3}
-.move-menu>button{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:#55625c}
-.move-menu>button:is(:hover,[aria-expanded=true]){background:#edf1ee;color:#16211d}
-.move-menu .popup{top:100%;right:0;left:auto;min-width:160px}
+.more-menu{position:relative;z-index:1;flex:none;margin:-6px -8px -6px 0}
+.more-menu:has([aria-expanded=true]){z-index:3}
+.more-menu>button{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:#55625c}
+.more-menu>button:is(:hover,[aria-expanded=true]){background:#edf1ee;color:#16211d}
+.more-menu .popup{top:100%;right:0;left:auto;min-width:160px}
+.more-menu .popup[data-up]{top:auto;bottom:100%}
+.more-menu .popup small{display:block;max-width:260px;padding:0 10px 8px;font-size:13px;line-height:1.4;color:#55625c}
 
 /* What narrows the list and the board down, in one line, and below it how much that is. What is
    chosen is never cut: what has no room goes to the next line. */
 .issues-hint:has(>.issue-filters){position:relative;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:8px}
 .issues-hint:has(>.issue-filters):after{content:"";order:1;flex:0 0 100%;height:0}
 .issue-filters{display:contents}
-.issue-filters>:is(select,input){height:36px;margin:0;padding:0 10px;border:1px solid #cbd4ce;border-radius:8px;background-color:white;font-size:14px;color:#16211d}
+:is(.issue-filters>:is(select,input),.issues-hint>.issue-of-epic){height:36px;margin:0;padding:0 10px;border:1px solid #cbd4ce;border-radius:8px;background-color:white;font-size:14px;color:#16211d}
 .issue-filters>select{flex:none;width:auto;max-width:100%}
+.issue-of-epic{flex:none;width:auto;max-width:200px;text-overflow:ellipsis}
+.issue-filters>select.issue-of-epic{max-width:200px}
+.issues-hint:has(>.issue-of-epic){align-items:center}
+.issues-hint>.issue-of-epic~p:not(.issues-size){flex:1}
 .issue-filters>input{flex:1 1 136px;width:auto;min-width:136px;max-width:220px}
 .issues-hint>.issue-filters~.issues-size{order:2;margin:-8px 10px 0 0}
 .issue-filters>:is(button,.popup-place,[role=status]){order:3;margin:-8px 10px 0 0}
@@ -53,7 +59,28 @@ main:has(>.issues-page){max-width:none;padding:0}
 .issue-asked .text-link{font-size:14px}
 dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:1.5;color:#16211d}
 .sure-dialog p{margin:0;white-space:normal;overflow-wrap:anywhere}
+.sure-dialog p:has(+section){font-weight:600}
+.sure-dialog section{display:grid;gap:10px;margin-top:10px;padding:0;font-size:14px;color:#33433f}
 .sure-dialog div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px}
+/* What becomes of the open issues in an epic, before it is closed (B152). */
+dialog.close-epic{width:min(500px,94%);padding:22px;font-size:15px;line-height:1.5;color:#16211d}
+.close-epic :is(h2,p,ul,legend){margin:0;padding:0}
+.close-epic h2{font-size:18px;letter-spacing:0;overflow-wrap:anywhere}
+.close-epic p{margin-top:12px;white-space:normal}
+.close-epic ul{max-height:30vh;margin-top:6px;overflow:auto;list-style:none}
+.close-epic li{padding:4px 0}
+.close-epic li .text-link{display:inline;font-size:14px;text-align:left}
+.close-epic li small{display:block;font-size:13px;color:#55625c}
+.close-epic fieldset{display:grid;gap:2px;margin:14px 0 0;padding:0;border:0}
+.close-epic legend{margin-bottom:4px;font-weight:600}
+.close-way{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.close-way label{width:auto;margin:0;padding:0;border:0;background:none;display:flex;color:#16211d;align-items:center;gap:10px;min-height:36px;font-size:15px}
+.close-way input{flex:none;width:17px;height:17px;margin:0;accent-color:#1b6b55}
+.close-way select{flex:1 1 200px;width:auto;min-width:0;height:36px;padding:0 10px;border:1px solid #cbd4ce;border-radius:8px;background-color:white;font-size:14px}
+.close-epic .close-says p{font-size:14px;color:#46544d}
+.close-epic .close-says .close-cant{color:#8a4b00}
+.close-epic footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:20px;padding:0;border:0}
+.close-epic .primary[aria-disabled=true]{opacity:.55;cursor:default}
 .issue-none{margin:0;padding:24px 20px;font-size:14px;color:#55625c}
 .issue-loose{margin:0;padding:12px 20px}
 .issue-more{margin:12px 20px}
@@ -82,6 +109,10 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-list [data-own] .pick{font-weight:500}
 .issue-list [data-context]{color:#55625c}
 .issue-list tr:not([data-own]) .issue-no{padding-left:18px}
+/* The epic stands after the title, and what presses has the line below. */
+.issue-list .issue-says:has(.issue-epic){display:grid;grid-template-columns:minmax(0,1fr) fit-content(34%);gap:0 14px;align-items:baseline}
+.issue-list .issue-says:has(.issue-epic)>:not(.pick,.issue-epic){grid-column:1/-1}
+.issue-epic{color:#55625c}
 .issue-list td{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .issue-list .issue-no{position:relative;z-index:1;cursor:pointer}
 /* One line each, so that no row moves when the panel takes some of the room. */
@@ -106,6 +137,7 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-state[data-stage=Doing]{background:#dfe9f6;color:#1f4f8f}
 .issue-state[data-stage=Review]{background:#ece6f6;color:#553a85}
 .issue-state[data-stage=Done]{background:#dcebe4;color:#14513f}
+.issue-state[data-stage=when]{background:#e6efea;color:#14513f}
 .issue-state[data-stage=away]{background:#eef1ef;color:#55625c}
 
 .issue-one{display:none}
@@ -133,9 +165,10 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-card[data-tight]{display:flex;flex-direction:column;gap:0;line-height:16px}
 .issue-card[data-tight] h3{line-height:16px}
 .issue-card[data-tight] .pick bdi{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:calc((var(--kept) - 58) / 16 - .49)}
-.issue-card[data-tight] .move-menu{margin-block:-8px}
+.issue-card[data-tight] .more-menu{margin-block:-8px}
 .issue-card[data-tight] :is(.issue-card-says,p){display:flex;flex:none;flex-wrap:nowrap;gap:0 8px;height:16px;overflow:hidden;white-space:nowrap}
 .issue-card[data-tight] .issue-card-says:empty{display:none}
+.issue-card .issue-epic{flex:1 1 60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .issue-card[data-tight] :is(small,bdi){min-width:0;overflow:hidden;text-overflow:ellipsis}
 .issue-card[data-tight] p{margin-top:auto}
 .issue-of{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow-wrap:anywhere}
@@ -147,6 +180,7 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 
 .issue-backlog{display:grid;gap:26px;padding:0 0 48px;background:white;font-size:14px;color:#16211d}
 /* A project out of sight isn't laid out until it is near: fifty of them take a while (B133). */
+.issue-backlog .issue-told{margin:0;padding:14px 20px 0;color:#40534e}
 .issue-backlog section{min-width:0;padding:0;content-visibility:auto;contain-intrinsic-size:auto 370px}
 .issue-backlog h2{display:flex;align-items:center;gap:8px;margin:0;padding:18px 20px 8px;font-size:15px;font-weight:700;letter-spacing:0}
 .issue-backlog h2 span:last-child{font-weight:400;color:#55625c}
@@ -163,6 +197,7 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-backlog li>div{display:grid;flex:1;gap:2px;min-width:0}
 .issue-backlog li .pick{cursor:inherit}
 .issue-backlog li small{font-size:13px;color:#55625c}
+.issue-backlog .issue-epic{flex:0 1 auto;margin-right:12px;max-width:22%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .issue-backlog li[data-tight]>div{display:flex;flex-wrap:wrap;gap:2px 10px;max-height:40px;overflow:hidden;white-space:nowrap}
 .issue-backlog li[data-tight] :is(.pick,small){overflow:hidden;text-overflow:ellipsis}
 .issue-backlog li[data-tight] .pick{flex:1 0 100%}
@@ -198,7 +233,13 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 
 /* The lines of the head are the same with the panel beside the list, so no row moves when it opens. */
 @media(min-width:1200px){.issues-hint:has(>.issue-filters){max-width:calc(100vw - var(--menu) - 516px)}}
-@media(min-width:1200px) and (max-width:1439px){.issues-head:has(.issue-filters) .issues-top{max-width:calc(100vw - var(--menu) - 516px)}}
+@media(min-width:1200px) and (max-width:1439px){
+.issues-head:has(.issue-filters) .issues-top{max-width:calc(100vw - var(--menu) - 516px)}
+/* Close together, so that all five stay on one line. */
+.issues-hint:has(>.issue-filters){column-gap:6px}
+.issues-hint .issue-filters>:is(select,input){padding-inline:8px}
+.issues-hint .issue-filters>input{flex-basis:108px;min-width:108px;padding-right:0}
+}
 @media(min-width:1860px){
 .issues-hint:has(>.issue-filters):after{display:none}
 .issues-hint>.issue-filters~.issues-size{margin:0 10px}
@@ -245,19 +286,20 @@ dialog.sure-dialog{width:min(430px,94%);padding:22px;font-size:15px;line-height:
 .issue-column h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .issue-backlog :is(ol,details:not(.groomed) ul)>li{flex-wrap:wrap;gap:4px 10px;padding:8px 12px}
 .issue-backlog ol>li>div{flex:1 1 calc(100% - 150px)}
-.issue-backlog h2,.issue-backlog section>:is(p,.groomed,[role=alert]),.issue-backlog section>details:not(.groomed)>summary{padding-inline:12px}
+.issue-backlog h2,.issue-backlog .issue-told,.issue-backlog section>:is(p,.groomed,[role=alert]),.issue-backlog section>details:not(.groomed)>summary{padding-inline:12px}
 .issue-priority{width:auto;margin-left:32px}
-.issue-arrows{margin-left:auto}
+.issue-backlog .issue-epic{order:1;flex:1;max-width:none;margin:0}
+.issue-arrows{order:1;margin-left:auto}
 .issue-arrows button{width:40px;height:40px}
 .issue-more{margin-inline:12px}
 }
 @media(max-width:680px){
 .popup-place{position:static}
 .popup.save-view,.saved-list{right:0;left:0;width:auto}
-.issues-hint:not(:has(>.issue-filters)){flex-direction:column}
+.issues-hint:not(:has(>.issue-filters)){flex-direction:column;align-items:flex-start}
 .issues-hint .issues-size{margin-left:0}
-.issues-hint>p:first-child{display:block}
+.issues-hint>p:not(.issues-size){display:block}
 .issue-list[data-several] tbody th{flex-basis:100%}
 .issue-filters>:is(select,input){flex:1 1 40%;max-width:none}
-.issue-filters>select{min-width:max-content}
+.issue-filters>select:not(.issue-of-epic){min-width:max-content}
 }

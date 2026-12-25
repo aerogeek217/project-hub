@@ -9,11 +9,11 @@ It is optional. Hub works the same without it, and you can go on by hand or in c
 - Hub, open. When you close it, nothing new starts. See **Keep Hub open when I close its window** in [the guide](../GUIDE.md#running-work-with-agents).
 - Claude Code or Codex, installed and signed in. The runner uses your sign-in as it is, and never reads it.
 - Git, and each project in a Git repository on this computer.
-- A remembered name with full access for the worker, under **Settings → Agent access**. Give a reviewer a name of its own, because nobody closes their own work. If you choose who coordinates in Hub, choose the reviewer's name: the reviewer is the one that closes, and not what is called `coordinator` here. The runner starts nobody to close an epic or a milestone, so do that in a session of your own under that name, or in Hub.
+- A remembered name with full access for the worker, under **Settings → Agent access**. Give a reviewer a name of its own, because nobody closes their own work. If you choose who coordinates in Hub, choose the reviewer's name: the reviewer is the one that closes, and not what is called `coordinator` here. An issue that names yet another agent to check it waits for that one first. The runner starts nobody to close an epic or a milestone, so do that in a session of your own under that name, or in Hub.
 
 ## Set it up
 
-**More → Running work with agents → Set up the runner** fills in the settings file and has each command to copy. In a checkout, after `pnpm build`, the runner is `node` (version 24) and the full path to `dist/runner.cjs`. Below, `hub-runner` stands for that command.
+**Agents → How agents work → Running work with agents → Set up the runner** fills in the settings file and has each command to copy. In a checkout, after `pnpm build`, the runner is `node` (version 24) and the full path to `dist/runner.cjs`. Below, `hub-runner` stands for that command.
 
 A full example, with a worker in Claude Code and a reviewer in Codex:
 
@@ -119,7 +119,7 @@ hub-runner --settings /Users/me/hub-runner/settings.json
 
 **It stops a run** when someone else takes the item, or when you put it on hold or close it.
 
-**It doesn't start** what is on hold, blocked, claimed, assigned to a person or another agent, or waiting for a plan that you haven't approved.
+**It doesn't start** what is on hold, blocked, claimed, assigned to a person or another agent, waiting for a plan that you haven't approved, or in an epic whose turn hasn't come.
 
 **A coordinator,** if you have one, starts when fewer than `below` items are ready or something waits for it, such as a report or an idea it could sort. That is at most every `everyMinutes`, and only if something has changed.
 
@@ -161,7 +161,7 @@ To remove everything, stop the runner, remove the worktrees like that, and delet
 
 - Start by itself, or take work from a project you haven't named.
 - Take what a person or another agent has.
-- Merge, push, or delete a branch.
+- Merge, push, or delete a branch. A reviewer it starts is told not to merge either, also when it is the coordinator, and to say in its note that the branch still has to be merged.
 - Close or accept work. Only a reviewer session does that, and only where the project's review level lets it.
 - Switch off permissions, read a sign-in, or buy usage.
 - Put a title or a description from Hub into a command, a file name, a report or its own messages.

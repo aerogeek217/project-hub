@@ -122,7 +122,7 @@ test("a v23 catalog opens at the current schema with nothing converted, notes ma
     }
     const after = new DatabaseSync(path, { readOnly: true });
     try {
-      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(37);
+      expect(after.prepare("PRAGMA user_version").get()?.user_version).toBe(41);
       expect(dump(after)).toEqual(before);
     } finally {
       after.close();
@@ -146,7 +146,7 @@ test("a backup with requirements restores and inspects clean (B62)", async () =>
   try {
     const saved = await saveBackup(path);
     const manifest = readFileSync(join(saved, "manifest.json"));
-    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 37 });
+    expect(JSON.parse(manifest.toString())).toMatchObject({ schema: 41 });
     const restored = join(dir, "restored");
     restoreBackup(saved, restored);
     const again = await openCatalog(join(restored, "catalog.sqlite"));
@@ -492,7 +492,7 @@ test("work finished while a requirement was proposed or deferred shows when the 
   const early = b.act(issue("Sleep mode", {}, { cites: [idea] }), asBuilder);
   b.deliver(early);
   // Nobody has asked for it yet, so a coordinator closes the work by the ordinary rules.
-  b.act({ type: "close", id: early }, asCoordinator);
+  b.act({ type: "close", id: early, note: "Read the change" }, asCoordinator);
   expect(b.view(idea)).toMatchObject({ status: "proposed", unchecked: true });
   b.settle(idea, "accept");
   expect(b.view(idea)).toMatchObject({ status: "delivered", unchecked: true });
@@ -500,7 +500,7 @@ test("work finished while a requirement was proposed or deferred shows when the 
   const work = b.act(issue("Trim the oscillator", {}, { cites: [later] }));
   b.set(later, "deferred");
   b.deliver(work);
-  b.act({ type: "close", id: work }, asCoordinator);
+  b.act({ type: "close", id: work, note: "Read the change" }, asCoordinator);
   b.set(later, "accepted");
   expect(b.view(later)).toMatchObject({ status: "delivered", unchecked: true });
   expect(b.view(later).checked).toBeUndefined();
@@ -947,7 +947,7 @@ test("an agent can't take work into a requirement, finished or not (B62)", () =>
     expect(refusal(accept)).toEqual(taken);
     // Before B64 an agent could begin on either, and what it began it can still finish.
     b.early(work, () => b.deliver(work, third));
-    b.act({ type: "close", id: work }, asCoordinator);
+    b.act({ type: "close", id: work, note: "Read the change" }, asCoordinator);
     expect(refusal(accept)).toEqual(taken);
     expect(b.view(id)).toMatchObject({ status: "accepted", work: [] });
     expect(b.view(id).unchecked).toBeUndefined();
@@ -959,7 +959,7 @@ test("an agent can't take work into a requirement, finished or not (B62)", () =>
   const plain = b.act(issue("Label the box"));
   b.act({ type: "dismiss", id: plain }, asCoordinator);
   b.deliver(plain, third);
-  b.act({ type: "close", id: plain }, asCoordinator);
+  b.act({ type: "close", id: plain, note: "Read the change" }, asCoordinator);
   b.act({ type: "accept", id: plain }, asCoordinator);
 });
 
@@ -1077,7 +1077,7 @@ test("work that didn't count when it left Done leaves Verified alone (B62)", () 
   const worker = { kind: "Agent", name: "Builder" } as const;
   b.early(finding, () => b.act({ type: "claim", id: finding, worker }, asBuilder));
   b.act({ type: "review", id: finding, note: "Ready", release: true }, asBuilder);
-  b.act({ type: "close", id: finding }, asCoordinator);
+  b.act({ type: "close", id: finding, note: "Read the change" }, asCoordinator);
   b.move(counted, { stage: "Done" });
   expect([task, finding].map((one) => b.item(one).stage)).toEqual(["Done", "Done"]);
   b.verify([id]);
@@ -1302,7 +1302,7 @@ test("accepting a change undoes nothing the owner changed since (B62)", () => {
   const stale = { proposal: before.proposal?.revision, outcome: "accept" };
   const moved = {
     reason: "invalid",
-    why: "PS-R1 has changed since you read it. Read it again before you accept.",
+    why: "PS-R1 has changed since you read it. Read it again before you approve it.",
   };
   const settle = (more: object) => b.act({ type: "settle", id, ...stale, ...more } as WorkInput);
   expect(refusal(() => settle({ read: before.record.revision }))).toEqual(moved);
@@ -1447,7 +1447,7 @@ test("an accept that would change nothing is refused, and the text can be kept (
   const before = b.state.p;
   const nothing = {
     reason: "invalid",
-    why: "Accepting this changes nothing about PS-R1 any more. Keep its text as it is instead.",
+    why: "Approving this changes nothing about PS-R1 any more. Keep the old text instead.",
   };
   expect(refusal(() => b.settle(id, "accept"))).toEqual(nothing);
   expect(refusal(() => b.settle(id, "accept", { fields: { title: "Stay in tune" } }))).toEqual(

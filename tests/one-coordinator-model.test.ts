@@ -62,17 +62,21 @@ const seen = {
     problems: 0,
     whole: 0,
     silent: 0,
+    names: 0,
     theirs: 0,
     free: 0,
     byHand: 0,
     named: 0,
+    first: 0,
   },
 };
 let ran = 0;
 const runs = 10;
-const seeds = 12;
+const seeds = 16;
 const steps = 110;
 
+/** What a row says that its agent may close, at Checkpoints only what is small (B155). */
+const closes = ["close", "small", "first", "firstSmall", "unasked", "unaskedSmall"] as const;
 /** Whether a row says one of these. */
 const told = (says: string, ...whats: (keyof typeof waitsSays)[]) =>
   whats.some((what) => says.startsWith(waitsSays[what]));
@@ -126,6 +130,8 @@ function run(seed: number) {
   /** Who sent what led to each piece that is Done. */
   const delivered = new Map<string, string | undefined>();
   const claimed = new Map<string, string>();
+  /** Which agent said who checks each, or nobody where the owner did (B155). */
+  const namers = new Map<string, string | undefined>();
   const sent = new Map<string, As>();
   /** What waited for the owner when a session ended, until they answer. */
   const kept = new Set<string>();
@@ -287,6 +293,26 @@ function run(seed: number) {
         if (there.name !== here.name && answers && report && closes) seen.joined++;
         else if (there.level !== "hands-on") expect(there.name, `${at}, ${key}`).toBe(here.name);
         seen.moved += Number(had.parent !== i.parent);
+        const [then, says] = [had.reviewer, i.reviewer];
+        if (then?.name !== says?.name || then?.kind !== says?.kind) {
+          // Who checks it only the coordinator says, or where there is none an agent that didn't do
+          // it. Anyone else only takes a name off: its own, or one it gave its own work.
+          if (says) {
+            expect(here.name ?? by.agent, `${at}, ${key}`).toBe(by.agent);
+            // Where agents check each other, another session under the same name is another agent.
+            const each = here.level === "delegated" && !here.name;
+            const own = each ? sent.get(key)?.client === by.client : did(had, by.agent);
+            expect(own, `${at}, ${key}`).toBe(false);
+            const live = !!had.lease && Date.parse(had.lease.until) > +b.state.now;
+            expect(live, `${at}, ${key}`).toBe(false);
+          } else if (then?.name !== by.agent && by.agent !== here.name && here.name)
+            expect(namers.get(key), `${at}, ${key}`).toBe(by.agent);
+          expect(then?.kind, `${at}, ${key}`).not.toBe("Human");
+          seen.names++;
+        }
+        const asks = action.type === "review" && key === id && openOn(b.state.p, key).at(-1);
+        if (asks && asks.for?.kind === "Agent")
+          expect(namers.get(key), `${at}, ${key}`).not.toBe(by.agent);
         if (!finished(i) || finished(had)) continue;
         expect(kept.has(key), `${at}, ${key}, which waited for the owner`).toBe(false);
         if (bugs.has(key) && action.type === "review") {
@@ -328,6 +354,8 @@ function run(seed: number) {
       }
     } else
       seen.owners += Number(items().get(id)?.stage === "Done" && was.get(id)?.stage !== "Done");
+    for (const [key, i] of items())
+      if (was.get(key)?.reviewer?.name !== i.reviewer?.name) namers.set(key, by.agent);
     keep(action, by, id, was);
     if (ending && session !== ending) for (const key of owners) kept.add(key);
     for (const [key, i] of items())
@@ -375,7 +403,7 @@ function run(seed: number) {
       const asked = open.flatMap((r) => (r.for?.kind === "Agent" ? [r.for.name] : []));
       if (!open.length || item.kind === "Epic") return [];
       if (asked.some((one) => one !== name && !silent(one) && !did(item, one))) return [];
-      return did(item, name) || level !== "delegated" || silent(name) ? [item.id] : [];
+      return did(item, name) || level === "hands-on" || silent(name) ? [item.id] : [];
     });
   }
   function check(id: string) {
@@ -481,7 +509,8 @@ function run(seed: number) {
           if (can && byHand === as.agent && !leased)
             // The one they chose has it instead where it may close it, which is counted below.
             expect(
-              !review || ("says" in review && told(review.says, "unasked", "named")),
+              !review ||
+                ("says" in review && told(review.says, "unasked", "unaskedSmall", "named")),
               where,
             ).toBe(true);
           else if (!may) expect(review, where).toBeUndefined();
@@ -492,9 +521,25 @@ function run(seed: number) {
           seen.waits++;
         }
         if (!review || !("says" in review)) continue;
+        if (review.wait) {
+          // Only the one they chose waits, and only for an agent that is there and can go on (B156).
+          expect(as.agent, where).toBe(name);
+          const [who = ""] = review.says.split(/ (?:was|were) asked to check this first/);
+          const first = who.split(/, | and /);
+          const can = shown.filter(({ as, rows }) => {
+            const theirs = rows.find((row) => row.id === item.id)?.review;
+            return first.includes(as.agent ?? "") && theirs && !("wait" in theirs);
+          });
+          expect(new Set(can.map(({ as }) => as.agent)), where).toEqual(new Set(first));
+          for (const one of first) expect(there.has(one), where).toBe(true);
+          seen.first++;
+          // Hub leaves an earlier close to it.
+          if (roll.chance(0.4)) obey(item, as, review, where);
+          continue;
+        }
         // What it can only hand on is the owner's already, and so is what it may be first with.
-        const { handOver, ownHandOver, ownLead, small } = waitsSays;
-        const hands = [handOver, ownHandOver, ownLead, small];
+        const { handOver, ownHandOver, ownLead } = waitsSays;
+        const hands = [handOver, ownHandOver, ownLead];
         if (!hands.some((one) => review.says.startsWith(one))) heard.add(as.agent);
         if (roll.chance(0.4)) obey(item, as, review, where);
       }
@@ -545,10 +590,15 @@ function run(seed: number) {
     };
     const starts = (...words: string[]) => words.some((one) => row.says.startsWith(one));
     const at = `${where}, ${row.says}`;
-    if (starts(waitsSays.named)) {
+    if (
+      row.says === leadSays.wait(row.says.split(/ (?:was|were) asked/)[0]?.split(/, | and /) ?? [])
+    ) {
+      // Anybody can still send it back while they wait.
+      expect(act({ type: "return", ...request }), at).toBe("Doing");
+    } else if (starts(waitsSays.named)) {
       expect(act({ type: "return" }), at).toBe("Doing");
       seen.named++;
-    } else if (starts(waitsSays.close, waitsSays.first, waitsSays.small, waitsSays.unasked)) {
+    } else if (starts(...closes.map((one) => waitsSays[one]))) {
       expect(act({ type: "close", ...request }), at).toBe("Done");
       seen.does++;
     } else if (starts("Everything under")) {
@@ -629,8 +679,8 @@ function run(seed: number) {
     };
     const say = (action: object, as = by) => ({ action: action as WorkInput, by: as });
     // Nor to work that somebody moves to Review for an agent that isn't told.
-    if (item.stage !== "Done" && reviewer?.kind === "Agent" && roll.chance(0.03))
-      return say(edit({ stage: "Review", reviewer }));
+    if (item.stage !== "Done" && item.reviewer?.kind === "Agent" && roll.chance(0.2))
+      return say(edit({ stage: "Review" }));
     const act = (action: object) => ({ type: "session", action });
     const move = edit({ parent: place });
     if (!by.agent) {
@@ -676,7 +726,8 @@ function run(seed: number) {
           { type: "triage", id, outcome: roll.pick(["accept", "back", "park"]) },
           { type: "create", fields: { kind: "Issue", title: "Work", parent: place } },
           { type: "unhold", id },
-          edit({ stage: roll.pick(["To do", "Doing", "Done"]) }),
+          edit({ stage: roll.pick(["To do", "Doing", "Done", "Done"]) }),
+          item.kind === "Epic" ? move : edit({ reviewer }),
           move,
           move,
         ]),
@@ -762,7 +813,7 @@ test("the runs come to every case often enough to mean something", ({ skip }) =>
     ...{ closed: 20, packaged: 5, refused: 80, helped: 2, steps: 4, bugs: 2, taken: 2 },
     ...{ returned: 30, moved: 60, over: 50, back: 8, waits: 50, does: 30, unchosen: 12 },
     ...{ owners: 30, joined: 12, kept: 50, epics: 5, asked: 12, passed: 4, problems: 1, whole: 6 },
-    ...{ silent: 3, theirs: 2, free: 25, byHand: 10, named: 2 },
+    ...{ silent: 3, names: 20, theirs: 2, free: 25, byHand: 10, named: 2, first: 5 },
   };
   if (process.env.SEEN) console.error(seen);
   for (const [what, times] of Object.entries(least))

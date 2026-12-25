@@ -28,18 +28,20 @@ import { Config } from "./Settings";
 import { StartSession } from "./StartSession";
 import { wakeClock } from "./useNow";
 import "./session.css";
+import { hubNames, type Names } from "../../packages/core/names";
+import { useNames } from "./Settings";
 
 /** What came of an item, in the order the owner reads it: what is open first. */
-const groups: [Outcome, string][] = [
+const groups = ({ Done }: Names = hubNames): [Outcome, string][] => [
   ["unconfirmed", "Maybe still running"],
   ["delivered", "Finished, not checked yet"],
   ["returned", "Sent back"],
   ["released", "Given back before it was finished"],
   ["handedOff", "Handed over"],
-  ["stopped", "Stopped by a change to the issue"],
+  ["stopped", "Taken away before it was finished"],
   ["notStarted", "Not started"],
   ["closed", "Closed by an agent, not checked by you"],
-  ["accepted", "Done"],
+  ["accepted", Done],
 ];
 const short: Record<Outcome, string> = {
   unconfirmed: "may still be running",
@@ -47,7 +49,7 @@ const short: Record<Outcome, string> = {
   returned: "sent back",
   released: "given back",
   handedOff: "handed over",
-  stopped: "stopped by a change",
+  stopped: "taken away",
   notStarted: "not started",
   closed: "closed by an agent",
   accepted: "done",
@@ -182,7 +184,7 @@ export function SessionPanel({
       </section>
     );
   const { counts, session, ended } = handoff;
-  const parts = groups.flatMap(([o]) => (counts[o] ? [`${counts[o]} ${short[o]}`] : []));
+  const parts = groups().flatMap(([o]) => (counts[o] ? [`${counts[o]} ${short[o]}`] : []));
   const owed = handoff.rows.filter((r) => r.owed).length;
   return (
     <section ref={panel} className="project-session" aria-labelledby="project-session">
@@ -351,12 +353,13 @@ function HandoffView({
   open: (id: string) => void;
 }) {
   const { review } = useContext(Config);
+  const names = useNames();
   const { session, ended, rows, updated } = handoff;
   const { items } = workspace(project);
   const triage = placed.triage.map((i) => items.get(i.id) ?? i);
   const next = placed.next.map((i) => items.get(i.id) ?? i);
   const start = (i: Item) => {
-    if (i.stage === "Done") return "Done by now";
+    if (i.stage === "Done") return `${names.Done} by now`;
     const plan = planWaits(project, i, items, { review, now });
     return startWords(project, i, new Date(now), (id) => keys.get(id) ?? "", plan);
   };
@@ -396,12 +399,12 @@ function HandoffView({
         </p>
       )}
       {placedIn(
-        groups.map(([outcome]) => outcome),
+        groups().map(([outcome]) => outcome),
         (row) => row.outcome,
         placed.rows,
         rows,
       ).map(({ group, rows: some }) => {
-        const words = groups.find(([outcome]) => outcome === group)?.[1];
+        const words = groups(names).find(([outcome]) => outcome === group)?.[1];
         return (
           <section key={group} aria-label={words}>
             <h3>{words}</h3>

@@ -22,12 +22,13 @@ main{grid-column:2;min-width:0;width:100%;max-width:1320px;margin:0 auto;padding
 .menu .menu-note{margin:0;font-size:12px;font-weight:500;opacity:1;color:#b9d6ca}
 .menu .menu-note[data-tone=wait]{min-width:20px;padding:1px 6px;border-radius:10px;text-align:center;font-weight:700;background:#f2b544;color:#2b1b00}
 .menu .menu-note.short{display:none}
+.menu-dot{flex:none;width:7px;height:7px;margin-right:6px;border-radius:50%;background:#8fb5a6}
 .menu-end{display:grid;gap:4px;margin-top:auto}
 .menu-where{margin:6px 0 0;padding:0 10px;font-size:12px;color:#a9c4b9}
 
 .topbar{grid-column:2;position:sticky;top:var(--menu-row);z-index:10;display:flex;align-items:center;gap:10px;height:60px;padding:0 20px;border-bottom:1px solid #dde3de;background:white}
 .choice{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0}
-.choice-box,.new-issue,.menu-more{position:relative;flex:none}
+.choice-box,.new-issue{position:relative;flex:none}
 /* Says on every page that something has changed since it was drawn. It has its place while nothing has. */
 .newer{flex:none;min-height:28px;padding:0 11px;border:1px solid #9db8ab;border-radius:14px;background:#eef6f1;font-size:13px;font-weight:500;color:#14513f;white-space:nowrap}
 .newer:hover{background:#dfeee5}
@@ -59,8 +60,7 @@ main{grid-column:2;min-width:0;width:100%;max-width:1320px;margin:0 auto;padding
 .choice-list{width:260px}
 .choice-list>button{color:#14513f;font-weight:600}
 .new-issue .popup{left:auto;right:0;min-width:140px}
-.menu-more .popup{top:auto;bottom:0;left:calc(100% + 14px)}
-.menu-more .popup button:focus-visible,.topbar button:focus-visible{outline:3px solid #329681;outline-offset:1px}
+.topbar button:focus-visible{outline:3px solid #329681;outline-offset:1px}
 .popup button:focus-visible{outline-offset:-3px}
 
 .left-out{margin:0 0 12px;font-size:13.5px;color:#46544d}
@@ -69,7 +69,7 @@ main{grid-column:2;min-width:0;width:100%;max-width:1320px;margin:0 auto;padding
 main .work>[role=alert]{top:var(--top)}
 
 /* Hub can't read what was saved (B141). It stands in the menu's free room, where it covers nothing. */
-.may-be-old{position:fixed;left:12px;bottom:128px;z-index:21;display:grid;gap:8px;width:calc(var(--menu) - 24px);padding:12px;border-radius:10px;background:#fbeeea;color:#8a2f1d;font-size:13px;line-height:1.45}
+.may-be-old{position:fixed;left:12px;bottom:80px;z-index:21;display:grid;gap:8px;width:calc(var(--menu) - 24px);padding:12px;border-radius:10px;background:#fbeeea;color:#8a2f1d;font-size:13px;line-height:1.45}
 .may-be-old:empty{display:none}
 .may-be-old p{margin:0}
 .may-be-old button{justify-self:start}
@@ -85,12 +85,11 @@ main{padding:12px 12px 32px}
 .menu-brand,.menu-where{display:none}
 .menu-pages,.menu-end{display:contents}
 .menu .menu-entry{position:relative;flex:1 1 auto;flex-direction:column;justify-content:center;gap:3px;width:auto;min-width:40px;min-height:48px;padding:0;text-align:center;font-size:10.5px}
-.menu-more{display:flex;flex:1 1 auto;min-width:0}
 .menu .menu-label{display:block;flex:none}
 .menu .menu-note.text{display:none}
 .menu .menu-note.short{display:block;position:absolute;top:1px;left:calc(50% + 8px);padding:0 4px;border-radius:8px;background:#12332b;font-size:10.5px;line-height:15px}
 .menu .menu-note.short[data-tone=wait]{min-width:16px;background:#f2b544}
-.menu-more .popup{top:calc(100% + 4px);bottom:auto;right:0;left:auto}
+.menu-dot{position:absolute;top:5px;left:calc(50% + 11px);margin:0}
 .topbar{flex-wrap:wrap;gap:8px;height:var(--bar);padding:8px 12px;align-content:flex-start}
 .choice:not(.only){display:contents}
 .choice.only{height:40px}

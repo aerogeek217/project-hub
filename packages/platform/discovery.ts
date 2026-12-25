@@ -38,6 +38,8 @@ export async function scan(
   exclusions: string[] = [],
   linked = new Set<string>(),
   ignored = new Set<string>(),
+  /** How many levels below it. */
+  depth = 10,
 ): Promise<Report> {
   const base = await inspectLocation(root, "folder");
   const directories: NonNullable<Report["directories"]> = [];
@@ -59,8 +61,9 @@ export async function scan(
         continue;
       }
       visited.add(key);
-      const known = locationKeys(folder).some((k) => linked.has(k));
-      if (ignored.has(decisionKey(folder))) {
+      const names = locationKeys(folder);
+      const known = names.some((k) => linked.has(k));
+      if ([decisionKey(folder), ...names].some((k) => ignored.has(k))) {
         directories.push({
           location: folder,
           title: basename(path).trim().slice(0, 160) || "Project",
@@ -104,7 +107,7 @@ export async function scan(
               result.skipped++;
               continue;
             }
-            if (folders.length < 10 && queue.length < 3000)
+            if (folders.length < depth && queue.length < 3000)
               queue.push([child, [...folders, name], folder.id]);
             else result.limited = true;
           } else if (!known && entry.isFile()) {

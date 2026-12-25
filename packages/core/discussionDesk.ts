@@ -6,13 +6,15 @@ import {
   type DiscussionsWaiting,
   discussionRequest,
   type Voice,
+  type WaitingFound,
 } from "../contracts/discussions";
 import { hiddenIn } from "./clients";
-import { namesIn, notices, readerKey } from "./discussionInbox";
+import { type Notice, namesIn, notices, readerKey } from "./discussionInbox";
 import { type DiscussionShelf, dealtWith, readable } from "./discussionReading";
-import { DiscussionError, voiceName, whoFrom } from "./discussions";
+import { DiscussionError, reopeningsIn, Unreadable, voiceName, whoFrom } from "./discussions";
 import type { Thread } from "./discussionTools";
 import { Conflict, clip } from "./index";
+import { spotOf } from "./issueTalk";
 import { agentName } from "./requests";
 import { WorkError } from "./work";
 
@@ -50,10 +52,11 @@ function keptFor(store: DiscussionStore, projectId: string, all: readonly Thread
  * reaches it.
  */
 export function discussionDesk(store: DiscussionStore) {
-  /** The owner has what they can see of it open, up to a revision (PH-15). */
-  const markSeen = ({ d, home }: Thread, revision: number) => {
-    const told = [...d.messages, ...d.resolutions].filter(
-      (e) => e.revision <= revision && e.by.kind !== "Owner",
+  /** The owner has read it up to a revision, or only these entries of it (PH-15, B148). */
+  const markSeen = ({ d, home }: Thread, revision: number, entries?: readonly string[]) => {
+    const told = [...d.messages, ...d.resolutions, ...reopeningsIn(d)].filter(
+      (e) =>
+        e.revision <= revision && e.by.kind !== "Owner" && (!entries || entries.includes(e.id)),
     );
     store.receive?.(
       home,
@@ -75,7 +78,7 @@ export function discussionDesk(store: DiscussionStore) {
         const [t] = readable(store, projectId, null, request.discussion);
         if (!t) return { ok: false, reason: "conflict" };
         if (request.type === "watch") store.watch?.(t.home, me, request.discussion, request.how);
-        else markSeen(t, request.revision);
+        else markSeen(t, request.revision, request.entries);
       }
       const project =
         request.type === "write"
@@ -103,13 +106,61 @@ export function discussionDesk(store: DiscussionStore) {
   };
 }
 
-/** What waits in the discussions of a project, for as long as nothing changes in them. */
-type Waits = { of: string[]; talked: string; rows: (Omit<Row, "who"> & { by: Voice })[] };
+/** The message, the outcome or the reopening a row is about, and what it says. */
+function aboutOf({ kind, message, resolution, discussion }: Notice) {
+  const ended = kind === "reopened" ? resolution?.ended : undefined;
+  if (ended) return { id: ended.id, text: ended.reason ?? "" };
+  if (message) return { id: message.id, text: message.body };
+  return { id: resolution?.id ?? discussion.id, text: resolution?.text ?? "" };
+}
+/**
+ * What waits in the discussions of a project, for as long as nothing changes in them. Where some of
+ * them are on issues, what becomes of those counts too, so `revision` is the project's (B150).
+ */
+type Waits = {
+  /** It couldn't be read now, or never can be, so more can wait there than is known. */
+  unread?: "now" | "ever";
+  of: string[];
+  talked: string;
+  revision?: number | undefined;
+  rows: (Omit<Row, "who"> & { by: Voice })[];
+};
 type Row = DiscussionsWaiting[number];
+/** The revision of a project that couldn't be read, which none has. */
+const unknown = -1;
 const known = new WeakMap<DiscussionStore, Map<string, Waits>>();
+/** A project, or undefined for one that can't be read. That holds up nothing that waits in the others. */
+function projectIn(store: DiscussionStore, projectId: string) {
+  try {
+    return store.get(projectId);
+  } catch {
+    return undefined;
+  }
+}
+/** The same for all that waits in one. Without its project a topic says what it asks, and not on which issue. */
+function waitsOrLast(store: DiscussionStore, projectId: string, last: Waits | undefined): Waits {
+  try {
+    return waitsIn(store, projectId);
+  } catch (e) {
+    const none = { of: [], talked: "unread" };
+    // Nobody can open or answer a question that can't be read any more, so it stands in no way.
+    if (e instanceof Unreadable) return { ...none, unread: "ever", rows: [] };
+    // What waited there when they last could be read still does, and the next look tries again.
+    return { ...none, unread: "now", rows: last?.rows ?? [] };
+  }
+}
+/** What only goes by what the store gave already. What is wrong with that stays wrong. */
+function given<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    throw new Unreadable(e);
+  }
+}
 function waitsIn(store: DiscussionStore, projectId: string): Waits {
+  const stored = store.discussions(projectId);
   // One that is shared is in the Inbox once, in its own project.
-  const threads = readable({ discussions: store.discussions }, projectId, null);
+  const threads = given(() => readable({ discussions: () => stored }, projectId, null));
   // An agent of a project it is shared with can deal with it as well.
   const guests = threads.flatMap(({ d }) => d.shares.map((s) => s.project));
   const of = [...new Set([projectId, ...guests])];
@@ -117,45 +168,68 @@ function waitsIn(store: DiscussionStore, projectId: string): Waits {
   const kept = keptFor(store, projectId, threads);
   if (!kept) return { of, talked, rows: [] };
   const all = threads.map((t) => t.d);
-  const rows = notices(all, owner, namesIn(all), kept)
+  const onIssues = all.some((d) => d.about);
+  const p = onIssues ? projectIn(store, projectId) : undefined;
+  const spot = (d: Thread["d"]) => p && spotOf(p, d);
+  const onIssue = (d: Thread["d"]) => {
+    const id = spot(d)?.item.id;
+    return id ? { item: id } : {};
+  };
+  const found = given(() => notices(all, owner, namesIn(all), { ...kept, spot }));
+  const rows = found
     .filter((n) => n.state === "waiting")
     .map((n) => ({
       projectId,
+      ...onIssue(n.discussion),
       event: n.event,
       discussion: n.discussion.id,
-      message: n.message?.id ?? n.discussion.id,
+      message: aboutOf(n).id,
       subject: n.discussion.subject,
-      line: clip((n.message?.body ?? "").replace(/\s+/g, " "), 200),
+      line: clip(aboutOf(n).text.replace(/\s+/g, " "), 200),
       by: n.by,
       since: n.at,
     }));
-  return { of, talked, rows };
+  const revision = onIssues ? (p?.revision ?? unknown) : undefined;
+  return { of, talked, revision, rows, ...(revision === unknown ? { unread: "now" } : {}) };
 }
 /**
- * What waits on the owner in discussions: questions and decisions put to them,
- * mentions, and answers for them to settle (PH-15). Oldest first. Only the
- * discussions of a project where something changed are read again (B141).
+ * What waits on the owner in discussions: questions and decisions put to them, mentions, answers
+ * for them to settle, and what came of a question of theirs until they have read it (PH-15, B148).
+ * Oldest first. Only the discussions of a project where something changed are read again (B141).
+ * `sure` is a project whose questions somebody is about to go by. It fails when that one can't be
+ * read now, and says so when its messages never can be (B150, ADR 0071).
  */
 export function waitingForOwner(
   store: DiscussionStore,
   projects: Iterable<string>,
-): DiscussionsWaiting {
-  const titleOf = (id: string) => {
-    try {
-      return store.get(id)?.title;
-    } catch {
-      // One project that can't be read holds up nothing that waits in the others.
-      return undefined;
-    }
-  };
+  sure: string | undefined,
+): WaitingFound;
+export function waitingForOwner(
+  store: DiscussionStore,
+  projects: Iterable<string>,
+): DiscussionsWaiting;
+export function waitingForOwner(
+  store: DiscussionStore,
+  projects: Iterable<string>,
+  sure?: string,
+): WaitingFound {
+  const titleOf = (id: string) => projectIn(store, id)?.title;
   const had = known.get(store) ?? new Map<string, Waits>();
   known.set(store, had);
-  return [...projects]
+  let never = false;
+  const rows = [...projects]
     .flatMap((projectId) => {
       const last = had.get(projectId);
-      const same = last && store.talked?.(last.of) === last.talked;
-      const waits = same ? last : waitsIn(store, projectId);
+      const same =
+        last &&
+        store.talked?.(last.of) === last.talked &&
+        (last.revision === undefined || projectIn(store, projectId)?.revision === last.revision);
+      const waits = same ? last : waitsOrLast(store, projectId, last);
       had.set(projectId, waits);
+      if (projectId === sure) {
+        if (waits.unread === "now") throw Error("The messages can't be read now");
+        never = waits.unread === "ever";
+      }
       return waits.rows.map(({ by, since, ...row }) => ({
         ...row,
         who: whoFrom(by, titleOf, (by) =>
@@ -165,4 +239,5 @@ export function waitingForOwner(
       }));
     })
     .sort((a, b) => a.since.localeCompare(b.since));
+  return never ? { unreadable: true } : rows;
 }

@@ -104,6 +104,10 @@ export const harnessSession = z.strictObject({
   machine: z.string().optional(),
   surface: z.enum(harnessSurfaces).optional(),
   name: z.string(),
+  /** The name is Hub's, after the folder or the program, because the program gives none. */
+  unnamed: z.literal(true).optional(),
+  /** The model, where the program names it. */
+  model: z.string().optional(),
   cwd: z.string().nullable(),
   branch: z.string().optional(),
   status: z.enum(harnessStatuses),
@@ -167,6 +171,15 @@ export const localHarness = z.strictObject({
   folders: z.strictObject({ claude: z.string(), codex: z.string() }),
 });
 
+/** Antigravity, whose hooks tell Hub of its sessions (ADR 0073). Off until the owner turns it on. */
+export const antigravityState = z.strictObject({
+  enabled: z.boolean(),
+  /** The file the owner adds `hooks` to. Hub never writes there. */
+  file: z.string(),
+  hooks: z.string(),
+});
+export type AntigravityState = z.infer<typeof antigravityState>;
+
 export const harnessState = z.strictObject({
   /** Agent Lookout is read. `state`, `port` and `version` describe it alone. */
   enabled: z.boolean(),
@@ -183,6 +196,8 @@ export const harnessState = z.strictObject({
   local: localHarness,
   /** Answering Claude Code permission requests (ADR 0036); absent where unavailable. */
   answering: answeringState.optional(),
+  /** Absent where unavailable. */
+  antigravity: antigravityState.optional(),
 });
 export type HarnessState = z.infer<typeof harnessState>;
 
@@ -195,6 +210,8 @@ export const harnessRequest = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("local"), enabled: z.boolean() }),
   /** Open or close the approval channel for Claude Code's hook (ADR 0036). */
   z.strictObject({ type: z.literal("answering"), enabled: z.boolean() }),
+  /** Take what Antigravity's hooks tell, or stop and forget it (ADR 0073). */
+  z.strictObject({ type: z.literal("antigravity"), enabled: z.boolean() }),
   z.strictObject({
     type: z.literal("link"),
     sessionId: harnessSessionId,
@@ -203,7 +220,7 @@ export const harnessRequest = z.discriminatedUnion("type", [
 ]);
 export type HarnessRequest = z.infer<typeof harnessRequest>;
 
-/** Whether any source is on: Agent Lookout, this computer or both. */
+/** Whether any source is on: Agent Lookout, this computer's files or Antigravity's hooks. */
 export function harnessOn(state: HarnessState | null | undefined): state is HarnessState {
-  return !!state && (state.enabled || state.local.enabled);
+  return !!state && (state.enabled || state.local.enabled || !!state.antigravity?.enabled);
 }

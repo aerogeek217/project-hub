@@ -209,7 +209,7 @@ test("what a choice means for work that waits names the agent, and not what it d
   const line = (own: ReviewLevel) =>
     waitingLine(b.state.p, { own, areas: {}, coordinator: planner }, undefined, now);
   expect(line("checkpoints")).toBe(
-    "2 finished issues are waiting for Planner, who can still close some of them and leave the rest to you. Until then you can see them in the Inbox.",
+    "2 finished issues are waiting for Planner, who can still close some of them and leave the rest to you. Until then you can see 1 of them in the Inbox.",
   );
   expect(line("hands-on")).toContain("are waiting for Planner, who can't close them any more");
   const was = setting("checkpoints");

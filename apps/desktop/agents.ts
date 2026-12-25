@@ -7,7 +7,10 @@ import {
   type Activity,
   type AgentPause,
   agentEnvelope,
+  isRunner,
+  longMethods,
   type Method,
+  manyWait,
   operations,
   reads,
   release,
@@ -46,19 +49,22 @@ import {
 } from "../../packages/core/clients";
 import { closedSays } from "../../packages/core/coordinators";
 import { crewIn, saidBy } from "../../packages/core/crew";
+import { openQuestionsOn, ownOnly, readable } from "../../packages/core/discussionReading";
 import { fold } from "../../packages/core/discussions";
 import { askWho, guideWithoutLinks } from "../../packages/core/guide";
 import { Gate } from "../../packages/core/inbox";
 import { prefixIn } from "../../packages/core/keys";
-import { InvalidPlan } from "../../packages/core/planning";
+import { InvalidPlan, journalFor } from "../../packages/core/planning";
 import { isSpot, requestRef, requests } from "../../packages/core/requests";
 import { requirements } from "../../packages/core/requirements";
 import { citedKeys, proposedReply } from "../../packages/core/requirementTools";
-import { thereIn } from "../../packages/core/trail";
+import { thereIn, withAsker } from "../../packages/core/trail";
 import { stageSaid, triageReply } from "../../packages/core/triageTools";
 import { thereMs } from "../../packages/core/waits";
+import { whoChecks } from "../../packages/core/whoChecks";
 import { leaseMs, WorkError, workspace } from "../../packages/core/work";
 import { listen } from "../../packages/platform/channel";
+import type { AgentRules } from "./agentRules";
 import { heardEvery, type WorkflowStore } from "./workflow";
 
 /**
@@ -146,6 +152,14 @@ export function definitionsReply(caller: Caller, store: Definitions, input: unkn
     throw Error("Invalid or protected definitions");
   }
 }
+/** The ideas and plans, by whoever calls. An agent reads nothing of a removed project there (B145). */
+export function planningReply(
+  caller: Caller,
+  store: { planning: () => PlanningEntry[]; isRemoved: (id: string) => boolean },
+) {
+  const entries = store.planning();
+  return caller.client ? journalFor(entries, store.isRemoved) : entries;
+}
 /** Where ideas and plans are kept, as far as `planReply` needs to know. */
 type Plans = {
   plan: (
@@ -215,14 +229,15 @@ export function workReply(
  * work without the owner's check (B60), what requirements the item serves,
  * which requirement it proposed or would change, and that a review with
  * `criteria` closed the item without a check, so nobody reads them (B62).
- * `triaged` is what an answer in triage came to (B64).
+ * `more` is what else a write came to: an answer in triage (B64), and who checks work that was
+ * filed, claimed or changed (B155).
  */
 function compact(
   result: unknown,
   itemId?: string,
   requestId?: string,
   criteria = false,
-  triaged?: (changed: Project) => object | undefined,
+  more?: (changed: Project) => object | undefined,
 ) {
   const p = field(result, "project");
   if (!p || typeof p !== "object" || !Array.isArray(field(p, "history"))) return result;
@@ -251,7 +266,7 @@ function compact(
             key: keyOf(changed, itemId),
             title: item.title,
             ...stageSaid(item),
-            lane: item.lane,
+            ...(item.kind === "Epic" ? { lane: item.lane } : {}),
             ...citedKeys(changed, item),
           },
         }
@@ -262,7 +277,7 @@ function compact(
     // Closed by this agent, not checked by the owner. That its own check counts it is told too.
     ...(last && "unchecked" in last && last.unchecked ? { unchecked: true, says: closedSays } : {}),
     ...(criteria && !opened ? { criteriaNote: refusalWords.criteriaNowhere } : {}),
-    ...triaged?.(changed),
+    ...more?.(changed),
   };
 }
 type Invoke = (ctx: Caller, method: Method, ...args: unknown[]) => unknown;
@@ -291,6 +306,12 @@ export const inputs = {
 /** Desktop methods that change nothing and spend nothing; answered while paused. */
 const desktopReads = new Set<Method>(["planning", "usage", "cover", "checkLocations"]);
 
+/**
+ * How many calls of one access may be open for another one that can take minutes to be taken. The
+ * channel holds 16 connections, and the rest stays free for reads and issues, whatever waits.
+ */
+const longMost = 12;
+
 function field(value: unknown, key: string): unknown {
   return value && typeof value === "object" && Object.hasOwn(value, key)
     ? Reflect.get(value, key)
@@ -318,12 +339,18 @@ export class Sessions {
   private active = new Map<string, { info: SessionInfo; close: () => void }>();
   private running = new Map<Activity, string>();
   private recent: Activity[] = [];
+  /** The project a request named, and with it the request is off the page while that is out of Hub (B145). */
+  private about = new WeakMap<Activity, string>();
   private changes = 0;
   private changedIn = new Map<string, number>();
   private paused = false;
   private lastPause?: AgentPause;
   constructor(
-    private db: Owner & Catalog,
+    private db: Owner &
+      Catalog & {
+        /** Whether the owner took a project out of Hub (B145). */
+        isRemoved?(id: string): boolean;
+      },
     private invoke: Invoke,
     private now = Date.now,
     private cleanup?: (id: string) => void,
@@ -337,13 +364,18 @@ export class Sessions {
     >,
     /** Whether a link in a chat opens here now (B128). Agents hear it with `standard`. */
     private links?: () => boolean,
+    /** Brings agents the owner's rules (B156). Without it there are none. */
+    private rules?: AgentRules,
   ) {}
   status(): AccessState {
     for (const { info } of this.active.values())
-      if (info.scope && this.now() >= info.scope.expires) this.close(info.id);
+      if (info.scope && (this.now() >= info.scope.expires || this.left(info))) this.close(info.id);
     return {
       grants: this.infos(),
-      events: [...this.running.keys(), ...this.recent],
+      events: [...this.running.keys(), ...this.recent].filter((event) => {
+        const projectId = this.about.get(event);
+        return projectId === undefined || !this.db.isRemoved?.(projectId);
+      }),
       changes: this.changes,
       changedIn: Object.fromEntries(this.changedIn),
       paused: this.paused,
@@ -356,6 +388,19 @@ export class Sessions {
           }
         : {}),
     };
+  }
+  /** Access to one project that is out of Hub by now, also when another Hub took it out (B145). */
+  private left({ scope }: SessionInfo) {
+    return !!scope && !!this.db.isRemoved?.(scope.projectId);
+  }
+  /**
+   * The owner takes a project out of Hub (B145): access to it alone ends, and so does what agents
+   * have asked the owner about it. Putting it back gives nobody access again.
+   */
+  leave(projectId: string) {
+    for (const { info } of this.active.values())
+      if (info.scope?.projectId === projectId) this.close(info.id);
+    this.gate.leave(projectId, (client) => this.active.has(client));
   }
   /** An agent changed something, in that project as far as it names one. */
   private changed(project: unknown) {
@@ -484,6 +529,7 @@ export class Sessions {
       this.active.delete(key);
       for (const holder of this.asked) if (holder.split("/")[0] === key) this.asked.delete(holder);
       channel.close();
+      this.rules?.forget(key);
       // A revoked or expired grant ends its held requests.
       this.gate.close(key);
       this.cleanup?.(key);
@@ -525,12 +571,21 @@ export class Sessions {
    * it is older than this app, or that its claim named no session (B71).
    */
   private async route(info: SessionInfo, input: unknown, authorize: () => void) {
-    const reply: Record<string, unknown> = await this.answer(info, input, authorize);
     const parsed = agentEnvelope.safeParse(input);
+    // Not a call of the agent's but of its connector, so nobody was heard from (B156).
+    if (parsed.success && parsed.data.operation === "rules" && !this.left(info)) {
+      const start = this.rules?.connect(info, parsed.data.payload);
+      if (start) {
+        authorize();
+        return start;
+      }
+    }
+    const reply: Record<string, unknown> = await this.answer(info, input, authorize);
     if (!parsed.success) return reply;
     const { client, session, operation } = parsed.data;
     return {
       ...reply,
+      ...this.rules?.with(info, parsed.data, reply),
       ...(operation === "claim" && reply.ok && !session ? { noSession: true } : {}),
       ...(!client || client.tools < toolsLevel
         ? { outdated: true, hub: release, connector: client?.version ?? null }
@@ -575,10 +630,17 @@ export class Sessions {
                 : "Failed";
       return { ok: false, reason, ...extra };
     };
+    const names = (p: unknown) => {
+      const [id, title] = [field(p, "id"), field(p, "title")];
+      if (typeof id !== "string" || typeof title !== "string") return;
+      event.project = title;
+      this.about.set(event, id);
+    };
     const project = (id: unknown) => {
-      if (typeof id === "string") event.project = this.db.get(id)?.title;
+      if (typeof id === "string") names(this.db.get(id));
     };
     try {
+      if (this.left(info)) this.close(info.id);
       authorize();
       if (!parsed.success) return fail("invalid");
       const { session, client: _client, ...request } = parsed.data;
@@ -591,8 +653,13 @@ export class Sessions {
         if (info.scope && target !== undefined && target !== info.scope.projectId)
           return fail("forbidden", { why: refusalWords.otherProject });
         // An owner session may name an item or a requirement by key alone; its prefix
-        // selects the project.
-        const named = operation === "propose" ? args.of : args.id;
+        // selects the project. A topic on an issue names that (B150).
+        const named =
+          operation === "propose"
+            ? args.of
+            : operation === "discuss"
+              ? field(args.action, "item")
+              : args.id;
         const prefix = typeof named === "string" ? prefixIn(named) : undefined;
         const projectId =
           info.scope?.projectId ?? target ?? (prefix && this.db.keyOwner?.(prefix)) ?? "";
@@ -612,13 +679,21 @@ export class Sessions {
         };
         const issued = { ...request, payload: args };
         const reach: Reach = (name, id, discussions) => this.reaches(name, id, discussions);
+        // What the runner looks at under an agent's session wasn't given to that agent, which would
+        // miss it otherwise (B156, B150).
+        const db: Owner = isRunner(parsed.data.client)
+          ? Object.create(this.db, { receive: { value: undefined } })
+          : this.db;
         const send = (found?: Pictures) => {
-          const reply = dispatch(this.db, grant, issued, found, reach);
+          const reply = dispatch(db, grant, issued, found, reach);
           if (!reply.ok) fail(field(reply, "reason"));
           else if (!reads.has(operation)) this.changed(projectId);
-          if (operation === "standard" && reply.ok && this.links?.() === false)
+          const guide = operation === "standard" && !("topic" in args);
+          if (guide && reply.ok && this.links?.() === false)
             Object.assign(reply, { standard: guideWithoutLinks });
-          if ((operation === "standard" || operation === "queue") && reply.ok)
+          const first = operation === "standard" || operation === "queue";
+          // What the runner asks under an agent's session isn't the agent's (B156).
+          if (first && reply.ok && !isRunner(parsed.data.client))
             Object.assign(reply, this.introduce(info, session, parsed.data.client?.tools));
           // Whoever takes the next item has to know that none may be taken now (B114).
           return operation === "next" && reply.ok ? { ...reply, paused: this.paused } : reply;
@@ -646,7 +721,7 @@ export class Sessions {
           return fail("forbidden", { why: refusalWords.readOnly });
         const p = projectId === undefined ? undefined : this.db.get(projectId);
         if (!this.workflow || (projectId !== undefined && !p)) return fail("unavailable");
-        if (p) event.project = p.title;
+        names(p);
         const who = { by: info.name, ...(session ? { session } : {}) };
         if (said.model !== undefined || said.coordinator !== undefined)
           this.workflow.tell(who, said);
@@ -662,13 +737,24 @@ export class Sessions {
           ...(p ? { agents: crewIn(p, seen) } : {}),
         };
       }
+      if (operation === "rules" || operation === "suggest") {
+        // Every access reads the owner's rules, also in a pause. Only the owner changes them (B156).
+        if (!this.rules) return fail("unavailable");
+        if (operation === "suggest" && this.paused) return fail("paused");
+        project(info.scope?.projectId ?? payload.projectId);
+        const { ok, reason, ...said } = this.rules[operation === "rules" ? "read" : "suggest"](
+          info,
+          parsed.data,
+        );
+        return ok ? { ok: true, requestId, ...said } : fail(reason, said);
+      }
       if (info.scope) return fail("forbidden", { why: refusalWords.fullAccess });
       if (operation === "run") {
         // It changes no project, so it is taken in a pause too: that a run stopped is news (B116).
         const report = tools.run.parse(payload);
         const p = this.db.get(report.projectId);
         if (!p || !this.workflow) return fail("unavailable");
-        event.project = p.title;
+        names(p);
         if (report.item && !workspace(p).items.has(report.item)) return fail("invalid");
         return this.workflow.report(report, info.name)
           ? { ok: true, requestId, paused: this.paused }
@@ -697,7 +783,7 @@ export class Sessions {
         const { projectId, since } = tools.project.parse(payload);
         const p = this.db.get(projectId);
         if (!p) return fail("unavailable");
-        event.project = p.title;
+        names(p);
         if (since !== undefined)
           return {
             ok: true,
@@ -746,6 +832,9 @@ export class Sessions {
         !(method === "preferences" && value === undefined)
       )
         return fail("paused");
+      // This one is among them.
+      const open = [...this.running.values()].filter((id) => id === info.id).length;
+      if (longMethods.has(method) && open > longMost) return fail("busy", { why: manyWait });
       const args = () => {
         if (method === "save") return [value, jpeg];
         if (method === "cover") {
@@ -779,8 +868,7 @@ export class Sessions {
       // A refused work write says why in plain words (B60).
       const why = field(result, "why");
       if (reason) return fail(reason, typeof why === "string" ? { why } : {});
-      const title = field(field(result, "project"), "title");
-      if (typeof title === "string") event.project = title;
+      names(field(result, "project"));
       if (
         !["planning", "usage", "cover", "checkLocations", "backup", "draft"].includes(method) &&
         !(method === "preferences" && value === undefined)
@@ -796,14 +884,30 @@ export class Sessions {
       const criteria = cmd?.action.type === "review" && !!cmd.action.verify?.criteria?.length;
       // The same words as from the `triage` tool: whether Hub settled it or kept it as advice.
       const asker = { agent: info.name, client: holder, full: true };
-      const triaged = (changed: Project) =>
-        cmd?.action.type === "triage"
-          ? triageReply(changed, asker, {
-              review: this.db.preferences().review,
-              now: Date.now(),
-            })
-          : undefined;
-      const reply = compact(result, touched, cmd?.requestId, criteria, triaged);
+      const more = (changed: Project) => {
+        const standard = { review: this.db.preferences().review, now: Date.now() };
+        const type = cmd?.action.type;
+        if (type === "triage") return triageReply(changed, asker, standard);
+        // Closing an issue answers nothing that was asked there (B150).
+        if (type === "close" && touched) {
+          const as = { kind: "Agent" as const, name: info.name, grant: info.id, client: holder };
+          const place = () => ({ key: changed.key ?? null, title: changed.title });
+          // It is closed by now, so the reply says so also when Hub can't read this.
+          try {
+            const threads = readable(ownOnly(this.db), changed.id, info.name);
+            return openQuestionsOn(changed, threads, touched, as, place);
+          } catch {
+            return { talkFailed: refusalWords.noTalk };
+          }
+        }
+        if (type !== "create" && type !== "claim" && type !== "edit") return undefined;
+        const { items } = workspace(changed);
+        const item = touched ? items.get(touched) : undefined;
+        const now = { standard, there: withAsker(this.there(), asker) };
+        const says = item && whoChecks(changed, item, items, now, asker);
+        return says ? { whoChecks: says } : undefined;
+      };
+      const reply = compact(result, touched, cmd?.requestId, criteria, more);
       return { ok: true, requestId, result: reply };
     } catch (e) {
       if (!(e instanceof z.ZodError)) return fail("unavailable");

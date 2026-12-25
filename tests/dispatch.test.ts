@@ -76,16 +76,17 @@ async function fixture(sessions: () => Sessions | undefined = () => undefined) {
   return { db, make, act, add, item, fresh };
 }
 
-test("ready to dispatch keeps Next up order and skips blocked, held, idea and later work (B35)", async () => {
+test("ready to dispatch keeps the order of the backlog and skips blocked, held and later work (B35)", async () => {
   const { db, make, act, add, item, fresh } = await fixture();
   try {
     const low = make("Low project", "Low");
     const high = make("High project", "High");
-    const next = add(low, "Next item", { lane: "Next" });
-    const now = add(low, "Now item");
+    const inEpic = (lane: string) => ({ parent: add(low, `${lane} epic`, { kind: "Epic", lane }) });
+    const next = add(low, "Next item", inEpic("Next"));
+    const now = add(low, "Now item", inEpic("Now"));
     const dep = add(low, "Dependency");
     add(low, "Blocked", { dependencies: [dep] });
-    add(low, "Later", { lane: "Later" });
+    add(low, "Later", inEpic("Later"));
     add(low, "Doing", { stage: "Doing" });
     add(low, "Worked", { worker: { kind: "Human", name: "Sam" } });
     add(low, "Epic", { kind: "Epic" });
@@ -96,9 +97,9 @@ test("ready to dispatch keeps Next up order and skips blocked, held, idea and la
     expect(ready.map((r) => r.item.title)).toEqual([
       "Urgent",
       "Now item",
+      "Next item",
       "Dependency",
       "Mine",
-      "Next item",
     ]);
     expect(ready[0]?.key).toMatch(/-1$/);
     // The owner's explicit order wins within a project.
@@ -374,10 +375,10 @@ test("Agents has one row per agent, from work events and sessions (B35, B131)", 
     as("Builder", { type: "claim", id: running, worker });
     as("Builder", { type: "progress", id: running, note: "Halfway" });
     const reviewer = { kind: "Agent" as const, name: "Reviewer" };
-    as("Reviewer", { type: "claim", id: sent, worker: reviewer });
     const owner = { kind: "Human" as const, name: "Owner" };
     const fields = { ...fieldsOf(item(p, sent)), reviewer: owner };
-    as("Reviewer", { type: "edit", id: sent, fields });
+    act(p, { type: "edit", id: sent, fields });
+    as("Reviewer", { type: "claim", id: sent, worker: reviewer });
     as("Reviewer", { type: "review", id: sent, note: "Done" });
     act(p, { type: "comment", id: sent, note: `${changesRequested} add a test` });
     const now = Date.now();

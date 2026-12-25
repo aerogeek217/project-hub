@@ -4,10 +4,10 @@ import type { Item, Participant, WorkInput } from "../contracts/work";
 import { type ItemEntry, whoDid } from "./activity";
 import { workerName } from "./agentsPage";
 import { fieldsOf } from "./control";
-import { waitsForCheck } from "./issuesBoard";
 import { agentWrote, lastOn } from "./newer";
 import { listed, quoted } from "./requests";
 import type { Sends } from "./sends";
+import { askingStep, asksFirst, type Held, stepWhy, type Unsettled } from "./settle";
 import { nameOf, readOfEntry } from "./triagePage";
 import { workspace } from "./work";
 
@@ -100,7 +100,9 @@ export type OnNewest =
   /** These fields say something else by now, and not what the owner chose. */
   | { clash: (IssueField | DocField)[] }
   /** What the owner did was about something that has changed itself. */
-  | { moved: true };
+  | { moved: true }
+  /** A step in it waits for the owner or for a check, so it can't be done yet. */
+  | { step: Unsettled };
 
 const docParts = ["kind", "title", "body", "source"] as const;
 export type DocField = (typeof docParts)[number];
@@ -178,10 +180,13 @@ export function onNewest(
       if (!had || !is) return { moved: true };
       const next = edited((opened as IssueFields) ?? fieldsOf(had), action.fields, fieldsOf(is));
       if ("clash" in next || "action" in next || "moved" in next) return next as OnNewest;
-      // No status answers a check, and none ends it (B133).
+      // No status answers what waits for the owner or for a check, and none ends it (B133).
       const fields = next as IssueFields;
-      const moves = fields.stage !== is.stage && fields.stage !== "Review";
-      if (moves && waitsForCheck(now, is) && !waitsForCheck(read, had)) return { moved: true };
+      const { stage } = fields;
+      if (stage !== is.stage && asksFirst(now, is, stage) && !asksFirst(read, had, stage))
+        return { moved: true };
+      const step = stage === "Done" && is.stage !== "Done" ? askingStep(now, is) : undefined;
+      if (step) return { step };
       return { action: { ...action, fields } };
     }
     case "document": {
@@ -268,6 +273,8 @@ export type Wrote =
       why?: string | undefined;
       /** The fields the owner has to choose between, as they are now. */
       clash?: (IssueField | DocField)[];
+      /** It would finish work past a question, or past not knowing of one (B150). */
+      held?: Held;
     };
 /**
  * Writes what the owner did on what they read, on the newest state of it. `latest` is what the
@@ -281,12 +288,15 @@ export async function writeOn(
     action,
     opened,
     words,
+    anyway,
   }: {
     read: Project;
     latest: Project;
     action: WorkInput;
     opened?: IssueFields | DocFields | undefined;
     words: Preferences;
+    /** The owner goes on where the messages of the project can't be read. */
+    anyway?: boolean | undefined;
   },
 ): Promise<Wrote> {
   let why: { is: Exclude<OnNewest, { action: unknown }>; now: Project } | undefined;
@@ -305,6 +315,12 @@ export async function writeOn(
         ok: false as const,
         project: now,
         text: `${who} changed this just now, so nothing was saved. Look at what's there now, then do it again if you still want to.`,
+      };
+    if ("step" in is)
+      return {
+        ok: false as const,
+        project: now,
+        text: `${nameOf(now, id ?? "")} ${stepWhy(now, is.step)}, so nothing was saved.`,
       };
     const item = id ? workspace(now).items.get(id) : undefined;
     const by = new Map<string, string[]>();
@@ -331,6 +347,7 @@ export async function writeOn(
       return "action" in is ? is.action && { action: is.action } : { action };
     },
     (p) => "action" in on(p),
+    anyway,
   );
   return sent.ok ? sent : (refused() ?? sent);
 }

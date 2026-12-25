@@ -2,6 +2,7 @@ import type { Project } from "../contracts";
 import type { Item } from "../contracts/work";
 import { holdWords, inAgentReview, onHold, reviewText, waiting } from "./focus";
 import type { SessionHold } from "./harness";
+import { hubNames, type Names } from "./names";
 import { moving, stateWords } from "./now";
 import { type RequirementView, requirements } from "./requirements";
 import { facts, isTop, shownUnder } from "./rollup";
@@ -45,8 +46,14 @@ export function chipState(
  * agent's review says In review by that agent, and any other agent task
  * (`task`) in Review says In review.
  */
-export function stageText(item: Item, items: ReadonlyMap<string, Item>, held?: Held, task = false) {
-  if (item.stage === "Done") return "Done";
+export function stageText(
+  item: Item,
+  items: ReadonlyMap<string, Item>,
+  held?: Held,
+  task = false,
+  names: Names = hubNames,
+) {
+  if (item.stage === "Done") return names.Done;
   const state = chipState(item, items, held, task);
   if (state === "held") return holdWords;
   if (held && state !== "blocked") return held.text;
@@ -54,7 +61,7 @@ export function stageText(item: Item, items: ReadonlyMap<string, Item>, held?: H
     return inAgentReview(item) ? reviewText(item) : "In review";
   return state === "waiting"
     ? reviewText(item)
-    : { inWork: "Being worked on", blocked: "Blocked", todo: "To do" }[state];
+    : { inWork: "Being worked on", blocked: "Blocked", todo: names["To do"] }[state];
 }
 
 /** The requirements an item is linked to, but for those the owner dropped, in the order they were linked (B62). */

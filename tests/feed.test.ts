@@ -49,7 +49,7 @@ async function bench(path = ":memory:") {
   const issue = (projectId: string, title: string, fields: object = {}) =>
     act(projectId, { type: "create", fields: { kind: "Issue", title, ...fields } });
   const grant = (projectId: string, name = "Coordinator", more: object = {}) => ({
-    client: `g-${name}/s1`,
+    client: `g-${name}/${name.toLowerCase()}`,
     projectId,
     write: true,
     name,
@@ -115,7 +115,7 @@ test("two released reviews wait for an idle coordinator, and acknowledging one l
       key: "DE-1",
       title: "Air data",
       candidate: "abc1234",
-      by: "Builder (agent, s1)",
+      by: "Builder (agent, builder)",
       state: "waiting",
       to: "owner",
       request: { kind: "verify", for: "owner" },
@@ -571,7 +571,7 @@ test("a v27 catalog upgrades after a backup, and acknowledgements are kept (PH-7
     expect(b.feed(p, { waiting: true }).events).toMatchObject([{ event }]);
     b.ask(p, "acknowledge", { id, event });
     b.store.close();
-    expect(version(path)).toBe(37);
+    expect(version(path)).toBe(41);
     const backups = readdirSync(`${path}.backups`).filter((n) => n.includes("-migration-"));
     expect(backups).toHaveLength(1);
     restoreBackup(join(`${path}.backups`, backups[0] as string), join(dir, "back"));

@@ -17,7 +17,7 @@ import { conversation, copied, definitions, preview } from "../packages/core/pla
 import { lastTouched } from "../packages/core/tiers";
 import { answeredWords } from "../packages/core/triage";
 import { decidedWords } from "../packages/core/triagePage";
-import { applyWork, revisit, workspace } from "../packages/core/work";
+import { applyWork, workspace } from "../packages/core/work";
 import { openCatalog } from "../packages/sqlite";
 import { exportCatalog } from "../packages/sqlite/export";
 import { restoreBackup, saveBackup } from "../packages/sqlite/recovery";
@@ -476,7 +476,7 @@ for (const schema of [22, 34, 35])
     const upgraded = await openCatalog(path);
     const after = all(upgraded);
     upgraded.close();
-    expect(version(path)).toBe(37);
+    expect(version(path)).toBe(41);
     const at = after.flatMap((p) => p.history).find((e) => e.actor === "Migration")?.at as string;
     expect(after).toEqual(projects.map((p) => expected(p, ideas[p.id] ?? [], at)));
     // Row for row: only those entries are new, and only the projects' own revision has moved.
@@ -837,7 +837,7 @@ test("what Hub sorted reads as Hub's doing, and is no news to anybody", async ()
   }
 });
 
-test("a project nobody touched for a month is still in Revisit after the update", () => {
+test("the update itself doesn't count as somebody touching a project", () => {
   const b = bench();
   b.act(later("A second voice"));
   const { p } = b.state;
@@ -847,7 +847,7 @@ test("a project nobody touched for a month is still in Revisit after the update"
   const work = { type: "triage", item, triage: { outcome: "park" } };
   const history = [...p.history, { ...entry, revision: p.revision + 1, work }];
   const after = { ...p, revision: p.revision + 1, history } as Project;
-  for (const one of [p, after]) expect(revisit([one], month)[0]?.reason).toBe("Stale");
+  expect(lastTouched(after)).toBe(lastTouched(p));
 });
 
 test("Accept puts what Hub sorted back in Later, and anything else in Next", async () => {
@@ -973,7 +973,7 @@ test("the demo sorts what an older one stored once, and leaves a new one alone",
     // From now on Later is planned, and stays so when the page is opened again.
     const { submitWork } = demo;
     const result = await submitWork(p, later("A clock"));
-    if (!result.ok) throw Error(result.reason);
+    if (!result.ok) throw Error(JSON.stringify(result));
     const again = await browser(read());
     const [q] = await again.demo.load();
     const items = [...workspace(q as Project).items.values()];

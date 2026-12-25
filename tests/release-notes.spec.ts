@@ -283,7 +283,7 @@ test("an answer saved while the notes are open changes the draft, never what was
   await map.locator(".req-chip", { hasText: "SY-R4" }).click();
   const panel = map.getByRole("region", { name: /^SY-R4 / });
   await panel.getByRole("button", { name: "I've checked it", exact: true }).click();
-  await panel.getByRole("button", { name: "Approve", exact: true }).click();
+  await panel.getByRole("button", { name: "Approve and mark as met", exact: true }).click();
   const bar = page.getByRole("complementary", { name: "Your answers" });
   await expect(bar).toContainText("Hub saves this in 5 seconds.");
   await openNotes(page);

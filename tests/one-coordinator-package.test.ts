@@ -3,7 +3,7 @@ import type { ReviewLevel, WorkInput } from "../packages/contracts/work";
 import { dispatch } from "../packages/core/clients";
 import { dispatchAction, fieldsOf, queueFor } from "../packages/core/control";
 import { ownersNow } from "../packages/core/coordinatorPage";
-import { agentSays, leadSays, waitsOn, waitsSays } from "../packages/core/coordinators";
+import { agentSays, leadSays, saysTo, waitsOn, waitsSays } from "../packages/core/coordinators";
 import { inboxCount, inboxRows } from "../packages/core/inboxPage";
 import { ledWords } from "../packages/core/levels";
 import { needsYou } from "../packages/core/now";
@@ -31,6 +31,7 @@ import {
   row,
   send,
   session,
+  silent,
   third,
   tried,
   why,
@@ -229,7 +230,7 @@ test("filing work, claiming it, handing it on and writing on it is no doing once
     const worker = { kind: "Agent", name: "Builder" } as const;
     b.act({ type: "handoff", id, worker, note: "Half" }, planner);
     send(b, id);
-    expect(openFor(b, id)).toBe(level === "delegated" ? "coordinator" : "owner");
+    expect(openFor(b, id)).toBe("coordinator");
     // Sending it back, saying something and changing its place aren't either.
     back(b, id, planner);
     b.act({ type: "comment", id, note: "Look at the hum" }, planner);
@@ -237,8 +238,7 @@ test("filing work, claiming it, handing it on and writing on it is no doing once
     claim(b, id, planner);
     b.act({ type: "release", id, note: "It's yours" }, planner);
     send(b, id, third);
-    const request = openFor(b, id) === "coordinator" ? openOn(b.state.p, id)[0]?.id : undefined;
-    close(b, id, planner, request ? { request } : {});
+    close(b, id, planner, { request: openOn(b.state.p, id)[0]?.id });
     expect(b.item(id).stage).toBe("Done");
   }
 });
@@ -277,14 +277,14 @@ test("sending it to review is doing it, by hand as well, and so is a step that i
     // Once the owner puts it back to To do a new round begins, and what came before is over.
     b.move(sent, { stage: "To do" });
     const request = send(b, sent);
-    close(b, sent, planner, level === "delegated" ? { request } : {});
+    close(b, sent, planner, { request });
     expect(b.item(sent).stage).toBe("Done");
   }
 });
 
 /* An agent that was asked to look first */
 
-test("a named reviewer finds the work first, the coordinator as well, and whoever comes first settles it", () => {
+test("a separate checker looks first, and the coordinator is told to wait for it (B138, B156)", () => {
   for (const level of both) {
     const b = led(level);
     const [first, second, last] = ["Trim", "Tune", "Solder"].map((title) => {
@@ -297,24 +297,30 @@ test("a named reviewer finds the work first, the coordinator as well, and whoeve
         ...{ request, by: "Builder (agent, build)" },
         says: `${waitsSays.asked} Pass request: ${request}.`,
       });
-      expect(told(b, id, planner)).toContain(
-        `Pass request: ${request}. Third was asked to check this too`,
-      );
+      // The coordinator sees it as well, and that there is nothing to do about it yet.
+      expect(row(b, id, planner)?.review).toEqual({
+        ...{ request, by: "Builder (agent, build)", wait: true, says: leadSays.wait(["Third"]) },
+      });
+      expect(told(b, id, planner)).toBe(leadSays.wait(["Third"]));
       expect(on(b, id)).toEqual({ kind: "reviewer", name: "Third" });
     }
     expect(needs(b)).toEqual([]);
     // Third's yes closes nothing. It goes on to whoever closes work here.
     pass(b, first.id, first.request, third);
     expect(b.item(first.id).stage).toBe("Review");
-    expect(openFor(b, first.id)).toBe(level === "delegated" ? "coordinator" : "owner");
-    expect(needs(b)).toEqual(level === "delegated" ? [] : ["Trim"]);
+    expect(openFor(b, first.id)).toBe("coordinator");
+    expect(needs(b)).toEqual([]);
     expect(row(b, first.id, third)?.review).toBeUndefined();
-    const next = level === "delegated" ? openOn(b.state.p, first.id)[0]?.id : undefined;
-    close(b, first.id, planner, next ? { request: next } : {});
+    const passed = openOn(b.state.p, first.id)[0]?.id ?? "";
+    expect(row(b, first.id, planner)?.review).toEqual({
+      ...{ request: passed, by: "Builder (agent, build)" },
+      says: saysTo(level === "delegated" ? "close" : "small", passed),
+    });
+    close(b, first.id, planner, { request: passed });
     // Or it sends it back, and nothing waits any more.
     back(b, second.id, third, { request: second.request });
     expect([b.item(second.id).stage, on(b, second.id)]).toEqual(["Doing", undefined]);
-    // And the coordinator needn't wait for it, which ends that review.
+    // Hub refuses the coordinator no earlier close, since the owner trusts it. That ends the review.
     close(b, last.id, planner, { request: last.request });
     expect(b.request(last.request).resolution).toMatchObject({
       outcome: "approved",
@@ -328,6 +334,55 @@ test("a named reviewer finds the work first, the coordinator as well, and whoeve
   }
 });
 type Sent = { id: string; request: string };
+
+test("the coordinator goes on once a checker is silent or has worked on it, and is told why (B89, B156)", () => {
+  for (const level of both) {
+    const b = led(level);
+    const id = b.act(issue("Trim", reviewer("Third")));
+    const request = send(b, id);
+    const close1 = saysTo(level === "delegated" ? "close" : "small", request);
+    const review = () => row(b, id, planner)?.review;
+    // Hub has heard from both, or doesn't know yet who is there.
+    for (const there of [here("Planner", "Third"), undefined]) {
+      b.state.there = there;
+      expect(review()).toMatchObject({ wait: true, says: leadSays.wait(["Third"]) });
+    }
+    for (const [there, away] of [
+      [silent(b.state.now, "Third"), "Hub hasn't heard from it lately"],
+      [[], "it isn't connected"],
+    ] as const) {
+      b.state.there = [...here("Planner"), ...there];
+      expect(review()).toEqual({
+        ...{ request, by: "Builder (agent, build)" },
+        says: `${close1} Third was asked to check this, but ${away}.`,
+      });
+      expect(why(() => close(b, id, planner))).toContain("You needn't wait for it: close this");
+    }
+    // Of two it waits for the one that is there, by name.
+    b.act({ type: "ask", id, kind: "review", for: "Scout" } as WorkInput, planner);
+    b.state.there = here("Planner", "Scout");
+    expect(review()).toMatchObject({ wait: true, says: leadSays.wait(["Scout"]) });
+    b.state.there = here("Planner", "Scout", "Third");
+    expect(review()).toMatchObject({ wait: true, says: leadSays.wait(["Third", "Scout"]) });
+    expect(why(() => close(b, id, planner))).toContain("still open. Wait for them first. Only if");
+  }
+  // One that worked on it since can't check it any more, so nobody waits for that.
+  const b = led();
+  const id = b.act(issue("Trim", reviewer("Third")));
+  const step = b.act(issue("Heat the iron", { kind: "Subtask", parent: id }), third);
+  claim(b, step, third);
+  const request = send(b, id);
+  expect(row(b, id, planner)?.review).toMatchObject({ wait: true });
+  b.act({ type: "review", id: step, note: "Hot", release: true } as WorkInput, third);
+  expect(row(b, id, third)?.review).toBeUndefined();
+  expect(row(b, id, planner)?.review).toEqual({
+    ...{ request, by: "Builder (agent, build)" },
+    says: `${saysTo("close", request)} Third was asked to check this, but worked on it since.`,
+  });
+  expect(why(() => close(b, id, planner))).toContain("You needn't wait for it: close this");
+  close(b, id, planner, { request });
+  expect(b.item(id).stage).toBe("Done");
+});
 
 test("the coordinator's own work waits for the agent it names while Hub hears from that one, then it's the owner's", () => {
   for (const level of both)
@@ -430,7 +485,7 @@ test("the coordinator closes an epic or a milestone once everything in it is don
       finish(second, planner);
       expect(row(b, whole, planner)).toBeUndefined();
       expect(why(() => close(b, whole, planner))).toBe(
-        "PS-4 is still open under this. Close it once everything there is Done or put away.",
+        "PS-4 is still open under this. Close it once everything there is done or put away.",
       );
       // What the owner puts away is out of it.
       b.act({ type: "dismiss", id: last });
@@ -750,7 +805,7 @@ test("in a Delegated package its coordinator takes in a report that belongs ther
 
 /* A problem that was reported */
 
-test("work with a problem is the owner's, unless the coordinator sends it back and it comes back fixed", () => {
+test("work with a problem is the owner's, and in Delegated the coordinator's again once it comes back fixed", () => {
   for (const level of both) {
     const b = led(level);
     const id = b.act(issue("Trim the oscillator"));
@@ -772,11 +827,22 @@ test("work with a problem is the owner's, unless the coordinator sends it back a
     expect(refusal(() => close(b, id, planner)).reason).toBe("forbidden");
     back(b, id, planner);
     const request = send(b, id);
-    expect(openFor(b, id)).toBe(level === "delegated" ? "coordinator" : "owner");
+    // At Checkpoints it stays the owner's until they answer, whoever sent it back (B155).
+    if (level === "checkpoints") {
+      expect(openFor(b, id)).toBe("owner");
+      expect(needs(b)).toEqual(["Trim the oscillator"]);
+      expect(why(() => close(b, id, planner))).toBe(
+        "Builder reported a security-sensitive change here, and the owner hasn't answered yet, so no agent closes it. It is already in review for them.",
+      );
+      close(b, id, owner, { request: openOn(b.state.p, id)[0]?.id });
+      expect(b.item(id).stage).toBe("Done");
+      continue;
+    }
+    expect(openFor(b, id)).toBe("coordinator");
     const fixed =
       "Builder reported failed tests and a security-sensitive change here, so check that it's fixed.";
     expect(told(b, id, planner)).toContain(fixed);
-    close(b, id, planner, level === "delegated" ? { request } : {});
+    close(b, id, planner, { request });
     expect(b.item(id).stage).toBe("Done");
     // The owner reads later what it was, in words that aren't Planner's.
     expect(note(b).note).toBe(
@@ -805,7 +871,7 @@ test("what the coordinator only filed or began it is told it may check once anot
     const b = led(level);
     const id = b.act(issue("Trim the oscillator"), planner);
     const says = (as: As) => told(b, id, as);
-    expect(says(planner)).toBe(ledWords[level === "delegated" ? "begunDelegated" : "begun"]);
+    expect(says(planner)).toBe(ledWords[level === "delegated" ? "begunDelegated" : "begunSmall"]);
     b.move(id, reviewer("Third"));
     expect(says(builder)).toBe(
       `This names Third to look at it first. ${ledWords[level]("Planner")}`,
@@ -822,8 +888,10 @@ test("what the coordinator only filed or began it is told it may check once anot
     expect(says(planner)).toBe(leadSays.problem("failed tests"));
     back(b, id, planner);
     send(b, id);
-    // At both levels it is told what to look at.
-    expect(says(planner)).toContain(leadSays.fixed(["Builder reported failed tests"]));
+    // In Delegated it is told what to look at, and at Checkpoints that it's still the owner's.
+    if (level === "delegated")
+      expect(says(planner)).toContain(leadSays.fixed(["Builder reported failed tests"]));
+    else expect(says(planner)).toMatch(/^This is with the owner to check/);
   }
 });
 

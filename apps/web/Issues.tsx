@@ -11,6 +11,7 @@ import type { Project } from "../../packages/contracts";
 import { type Choice, leftOutWords, nothingMore } from "../../packages/core/choice";
 import type { SessionHold } from "../../packages/core/harness";
 import { ideaList } from "../../packages/core/ideas";
+import { type IdeaNow, ideasWords } from "../../packages/core/ideasColumn";
 import { freshFilters } from "../../packages/core/issuesBoard";
 import {
   anyIssue,
@@ -37,10 +38,12 @@ import {
   sameFilters,
 } from "../../packages/core/issuesView";
 import { localDay } from "../../packages/core/work";
+import { useBecomingDesk } from "./Becoming";
 import { focusRow } from "./focusRow";
-import { IssueBacklog, nothingNext } from "./IssueBacklog";
-import { boardStep, IssueBoard } from "./IssueBoard";
-import { IssueFilters } from "./IssueFilters";
+import { IdeasColumn, useTheirs } from "./IdeasColumn";
+import { IssueBacklog, nothingNext, nothingOfIt } from "./IssueBacklog";
+import { boardStep, IssueBoard, isNew } from "./IssueBoard";
+import { EpicFilter, IssueFilters } from "./IssueFilters";
 import { IssueList } from "./IssueList";
 import type { IssueMoves } from "./IssueMoves";
 import { IssuesHead, type IssuesView, issueViews } from "./IssuesHead";
@@ -67,7 +70,7 @@ type Props = {
   projects: Project[];
   /** What the panel shows, which is marked here. */
   beside: Beside | undefined;
-  openItem: (p: Project, item: string) => void;
+  openItem: (p: Project, item: string, work?: Beside["work"]) => void;
   /** Agents' own issues show only with their switch on (B59). */
   agentWork: boolean;
   showAgentWork: (shown: boolean) => void;
@@ -79,7 +82,7 @@ type Props = {
   crumbs: ReactNode;
 };
 /**
- * The issues of the chosen projects (W21): the big picture (B132), a list, a board by status and the
+ * The issues of the chosen projects (W21): the epics (B132, B152), a list, a board by status and the
  * backlog (B133). An issue opens in the panel (B127).
  */
 export function Issues({
@@ -89,16 +92,13 @@ export function Issues({
   picture: PictureDesk;
 }) {
   const { state } = props;
-  if (state.view !== "picture")
-    return <Views {...props} tab={state.view} entries={picture.entries} />;
+  if (state.view !== "picture") return <Views {...props} tab={state.view} desk={picture} />;
   const { projects, choice, showAll, beside, openItem, crumbs } = props;
   return (
     <Picture
       {...picture}
       {...{ projects, choice, showAll, beside, openItem }}
-      head={(hint, size, newer) => (
-        <IssuesHead {...{ crumbs, hint, size, newer }} view={state.view} show={state.show} />
-      )}
+      head={(newer) => <IssuesHead {...{ crumbs, newer }} view={state.view} show={state.show} />}
     />
   );
 }
@@ -109,7 +109,7 @@ export function Issues({
  */
 function Views({
   tab,
-  entries,
+  desk,
   state,
   choice,
   showAll,
@@ -125,14 +125,22 @@ function Views({
   crumbs,
 }: Props & {
   tab: Exclude<IssuesView, "picture">;
-  /** The ideas that belong to no project, which are kept apart from the issues. */
-  entries: PictureDesk["entries"];
+  /** What the column of ideas needs, and the ideas that belong to no project. */
+  desk: PictureDesk;
 }) {
-  const { stages, priorities, statuses, kinds } = useContext(Config);
+  const { entries, needs, triage, kept } = desk;
+  const { stages, priorities, statuses, kinds, lanes } = useContext(Config);
+  const { doing: making, toIdea } = useBecomingDesk();
   const { filters, sort, shown, reached, cards, rows } = state;
   /** The card or the row the owner drags. */
   const [grabbed, hold] = useState<Listed>();
   const held = useMemo(() => grabbed && asNow(grabbed, newestOf(projects)), [grabbed, projects]);
+  /** The idea they drag, which can go other ways. */
+  const [idea, holdIdea] = useState<IdeaNow>();
+  const theirs = useTheirs();
+  /** Whoever looks for something sees all that has it. */
+  const searched = !!filters.words.trim();
+  const unfolded = theirs[0] || searched;
   const today = localDay(new Date(now));
   const { doing, placing } = moves;
   const most = useCallback(
@@ -143,11 +151,16 @@ function Views({
   // Sessions are read every few seconds, and what they ask is mostly the same.
   const said = JSON.stringify(asksOf(holds));
   const asks = useMemo(() => new Map<string, string>(JSON.parse(said)), [said]);
+  const ideasFrom = useMemo(
+    () => (tab === "board" ? { entries, needs, triage, making, lanes, kept } : undefined),
+    [tab, entries, needs, triage, making, lanes, kept],
+  );
   const latest = useMemo(() => {
     const from: IssuesFrom = {
+      ideas: ideasFrom,
       ...{ tab, projects, choice, filters, sort, steps, shown, today, now, doing, placing, most },
       asks,
-      prefs: { stages, priorities, statuses },
+      prefs: { stages, priorities, statuses, lanes, kinds },
     };
     return { from, view: issuesView(from) };
   }, [
@@ -164,16 +177,20 @@ function Views({
     placing,
     most,
     asks,
+    ideasFrom,
     stages,
     priorities,
     statuses,
+    lanes,
+    kinds,
   ]);
   /** Only what is drawn, since nothing further down can move what the owner reads. */
   const depth = tab === "board" ? Math.max(boardStep, ...cards.values()) : rows;
   const { value, newer, reads, show, within } = useStill(latest, {
     own: (had, next) => issuesAtOnce(had.from, next.from),
-    same: (had, next) => placesOfIssues(had.view, depth) === placesOfIssues(next.view, depth),
-    busy: !!held,
+    same: (had, next) =>
+      placesOfIssues(had.view, depth, unfolded) === placesOfIssues(next.view, depth, unfolded),
+    busy: !!held || !!idea,
     also: ".issue-panel",
   });
   const looseIn = useMemo(() => ideaList([], entries ?? []).ideas.length, [entries]);
@@ -194,6 +211,8 @@ function Views({
   const { view } = next;
   const list = view.tab === "list" ? view.list : undefined;
   const board = view.tab === "board" ? view.board : undefined;
+  const ideas = view.tab === "board" ? view.ideas : undefined;
+  const ideaCount = latest.view.tab === "board" ? (latest.view.ideas?.ideas.length ?? 0) : 0;
   const backlog = view.tab === "backlog" ? view.backlog : undefined;
   const { asked, hidden } = list ?? board ?? {};
   const ideasToo = filters.type === "idea" || filters.type === "all";
@@ -202,6 +221,19 @@ function Views({
   const several = (value.from.choice.size || value.from.projects.length) > 1;
   /** The project as it is now, and not as it was when the page was drawn. */
   const latestOf = (p: Project) => projects.find(({ id }) => id === p.id) ?? p;
+  /** Opens an idea, and at the question what to do with it when they dropped it on some work. */
+  const openIdea = ({ project, of }: IdeaNow, work?: Beside["work"]) =>
+    project ? openItem(latestOf(project), of, work) : desk.openIdea(of, work);
+  /** Those that nobody has touched for a month, as they are now. */
+  function lookAtOld() {
+    const { ideas, old = [] } = (latest.view.tab === "board" && latest.view.ideas) || {};
+    desk.look(old.flatMap((id) => ideas?.find((one) => one.id === id) ?? []));
+  }
+  const makeIdea = (row: Listed) => {
+    showNew();
+    return toIdea(latestOf(row.project), row.item.id, row.project);
+  };
+  const toDo = stages.find(({ semantic }) => semantic === "To do");
   const opens = {
     isOpen: (row: IssueRow) => beside?.project === row.project.id && beside.item === row.item.id,
     open: (row: IssueRow) => openItem(latestOf(row.project), row.item.id),
@@ -219,9 +251,9 @@ function Views({
       ? projects.find((p) => p.id === state.counted)
       : undefined;
   const changed = before?.filters && !sameFilters(before.filters, filters);
-  // A project's page opens on its big picture, so that is nothing to go back to.
+  // A project's page opens on its epics, so that is nothing to go back to.
   const from = showAll && before?.view !== tab ? before?.view : undefined;
-  const type = backlog ? "work" : board ? boardType(filters.type) : filters.type;
+  const type = backlog ? "work" : board ? boardType(filters.type, kinds) : filters.type;
   const { count, steps: own } = list ?? board ?? { count: backlog?.count ?? 0, steps: 0 };
   return (
     <section className="issues-page" data-tab={tab} aria-label="Issues" {...within}>
@@ -233,10 +265,12 @@ function Views({
           backlog &&
           `${several ? "In each project, agents" : "Agents"} start with the first one that's ready. Drag an issue to change the order, or use the arrows.`
         }
+        pick={backlog && <EpicFilter {...{ projects, choice, filters }} set={state.filter} />}
         filters={
           !backlog && (
             <IssueFilters
               projects={projects}
+              choice={choice}
               board={!!board}
               filters={filters}
               set={state.filter}
@@ -252,7 +286,9 @@ function Views({
             />
           )
         }
-        size={countWords(count, own, type, kinds)}
+        size={[countWords(count, own, type, kinds), ideaCount > 0 && ideasWords(ideaCount)]
+          .filter(Boolean)
+          .join(", ")}
         left={
           showAll &&
           choice.size > 0 && (
@@ -336,6 +372,7 @@ function Views({
             now={now}
             today={today}
             asks={asks}
+            epic={filters.epic}
             {...opens}
           />
         ) : (
@@ -345,12 +382,12 @@ function Views({
       {loose > 0 && (
         <p className="issue-loose dim">
           {looseWords(loose)}{" "}
-          <button type="button" className="text-link" onClick={() => state.show("picture")}>
-            Show in the big picture
+          <button type="button" className="text-link" onClick={() => state.show("board")}>
+            Show on the board
           </button>
         </p>
       )}
-      {board && (
+      {board && ideas && (
         <IssueBoard
           board={board}
           box={box}
@@ -366,10 +403,49 @@ function Views({
             showNew();
             await moves.move(latestOf(project), item.id, to, item.stageId ?? item.stage);
           }}
-          toOlder={(status) => toList({ ...filters, type: boardType(filters.type), status })}
+          toOlder={(status) => toList({ ...filters, type: boardType(filters.type, kinds), status })}
           toFresh={() => toList(freshFilters(filters))}
           today={today}
           asks={asks}
+          idea={idea}
+          work={(one) => openIdea(one, {})}
+          toIdea={makeIdea}
+          ideas={{
+            ...ideas,
+            count: ideaCount,
+            draw: (alone) => (
+              <IdeasColumn
+                column={ideas}
+                count={ideaCount}
+                theirs={theirs}
+                searched={searched}
+                now={now}
+                isOpen={(p, id) =>
+                  p ? beside?.project === p.id && beside.item === id : beside?.idea === id
+                }
+                open={openIdea}
+                look={lookAtOld}
+                // The menu does what a drop does, so that nothing needs a pointer.
+                places={() => (toDo ? [{ id: toDo.id, name: `Move to ${toDo.name}…` }] : [])}
+                move={(one) => openIdea(one, {})}
+                held={idea}
+                hold={holdIdea}
+                take={
+                  held && isNew(held)
+                    ? { words: "Back to an idea", drop: () => void makeIdea(held) }
+                    : undefined
+                }
+                anew={showNew}
+                alone={alone}
+                several={several}
+                projects={projects.filter((p) => !choice.size || choice.has(p.id))}
+                today={latestOf}
+                choice={choice}
+                desk={desk}
+              />
+            ),
+          }}
+          epic={filters.epic}
           {...opens}
         />
       )}
@@ -387,10 +463,17 @@ function Views({
             now={now}
             day={today}
             reach={state.reach}
+            epic={filters.epic}
             {...opens}
           />
         ) : (
-          <p className="issue-none">{projects.length ? nothingNext : noneWords(0, false)}</p>
+          <p className="issue-none">
+            {!projects.length
+              ? noneWords(0, false)
+              : filters.epic === "any"
+                ? nothingNext
+                : nothingOfIt}
+          </p>
         ))}
       {moves.asks && (
         <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />

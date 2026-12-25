@@ -6,6 +6,14 @@ import { display } from "../../packages/contracts/preferences";
 import { textLimits } from "../../packages/contracts/requests";
 import type { Item } from "../../packages/contracts/work";
 import {
+  approveWords,
+  fixWords,
+  needNo,
+  needYes,
+  planNo,
+  planYes,
+} from "../../packages/core/answerNames";
+import {
   answerAction,
   cleaned,
   dismissAction,
@@ -27,7 +35,9 @@ import { type SessionRow, wantsWords } from "../../packages/core/harness";
 import { itemKeys } from "../../packages/core/keys";
 import { heldLine, waitWords } from "../../packages/core/levelPage";
 import { levelOf } from "../../packages/core/levels";
+import { namesOf } from "../../packages/core/names";
 import { agentWrote, changedBy } from "../../packages/core/newer";
+import { replied, replyIn, stillAsked } from "../../packages/core/ownerAsks";
 import { planChanges } from "../../packages/core/planChanges";
 import { planPane } from "../../packages/core/planPage";
 import { servedBy } from "../../packages/core/project";
@@ -73,6 +83,15 @@ import { AlsoShown, CheckShown, Lead } from "./CheckShown";
 import { useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Markdown } from "./Markdown";
+import {
+  AnswerFirst,
+  AsksFirst,
+  AsksOf,
+  Needed,
+  OpenAsks,
+  toQuestion,
+  useOwnerAsks,
+} from "./OwnerAsks";
 import { Pictures } from "./Pictures";
 import { useOpenPulls } from "./Pulls";
 import { firstClick } from "./press";
@@ -173,27 +192,32 @@ export function DecideOpen({
   const id = useId();
   const [draft, update] = useDraft(project, alone(r));
   const { under, give, alert } = useGive(project, alone(r));
-  const dismissing = draft.form === "dismiss";
-  const dismissal = useOpened(dismissing);
   const { asking, close, button } = useAsking(r);
   const d = r.raise.decide;
   if (!d) return null;
   const who = r.by.agent ?? "An agent";
   const choices = d.options.length > 0;
-  const ready = choices ? draft.choice !== undefined : !!cleaned(draft.why ?? "");
+  // Their own words where there is nothing to pick, or where nothing of it fits (B149).
+  const own = !choices || !!draft.other;
+  const ready = own ? !!cleaned(draft.why ?? "") : draft.choice !== undefined;
   const form = `${id}-form`;
   const reason = (label: ReactNode) => (
     <label className="req-field">
       {label}
       <textarea
         form={form}
-        data-answer={!choices || undefined}
+        data-answer={own || undefined}
         rows={2}
         maxLength={textLimits.note}
         value={draft.why ?? ""}
         onChange={(e) => update({ why: e.target.value })}
       />
     </label>
+  );
+  const answer = reason(
+    <span>
+      Your answer <Needed />
+    </span>,
   );
   const key = itemKeys(project).get(item.id);
   return (
@@ -213,9 +237,9 @@ export function DecideOpen({
                 type="radio"
                 form={form}
                 name={`${id}-choice`}
-                data-answer={i === (draft.choice ?? 0) || undefined}
+                data-answer={(!draft.other && i === (draft.choice ?? 0)) || undefined}
                 checked={draft.choice === i}
-                onChange={() => update({ choice: i })}
+                onChange={() => update({ choice: i, other: undefined })}
                 aria-labelledby={`${id}-${i}`}
                 aria-describedby={`${id}-${i}-pick ${id}-${i}-case`}
               />
@@ -246,9 +270,21 @@ export function DecideOpen({
               </span>
             </label>
           ))}
+          <label className="ip-option">
+            <input
+              type="radio"
+              form={form}
+              name={`${id}-choice`}
+              checked={!!draft.other}
+              onChange={() => update({ choice: undefined, other: true })}
+            />
+            <span className="ip-option-head">Something else</span>
+          </label>
         </fieldset>
       )}
-      {choices && !under && draft.choice !== undefined && reason("Why (optional)")}
+      {choices &&
+        !under &&
+        (draft.other ? answer : draft.choice !== undefined && reason("Why (optional)"))}
       <More>
         <Section title="If you don't answer">
           <PlainText text={d.fallback} />
@@ -256,12 +292,6 @@ export function DecideOpen({
         <p>
           <Said text={`About ${key ? `${key}, ` : ""}${quoted(item.title)}`} />
         </p>
-        {choices && (
-          <p>
-            None of these? Press Dismiss and tell <bdi>{r.by.agent ?? "the agent"}</bdi> what you'd
-            like instead.
-          </p>
-        )}
       </More>
       {under ? (
         <InBar>{saving}</InBar>
@@ -278,70 +308,52 @@ export function DecideOpen({
         <AnswerForm
           id={form}
           submit={() => {
-            if (dismissing) give(dismissAction(r, draft.dismissal));
-            else if (ready) give(answerAction(r, draft, crypto.randomUUID()));
+            if (ready) give(answerAction(r, draft, crypto.randomUUID()));
           }}
         >
-          {dismissing ? (
-            <>
-              <label className="req-field">
-                <span>
-                  Note for <bdi>{who}</bdi> (optional)
-                </span>
-                <textarea
-                  ref={dismissal.field}
-                  rows={2}
-                  maxLength={textLimits.note}
-                  value={draft.dismissal ?? ""}
-                  onChange={(e) => update({ dismissal: e.target.value })}
-                />
-              </label>
-              <NextStep next={decideNext(r, true)} id={`${id}-next`} />
-              <div className="actions">
-                <button
-                  type="submit"
-                  className="primary"
-                  aria-describedby={`${id}-next`}
-                  onClick={once}
-                >
-                  Dismiss question
-                </button>
-                <button
-                  type="button"
-                  className="soft"
-                  onClick={onePress(() => update({ form: undefined }))}
-                >
-                  Cancel
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              {!choices && reason("Your answer")}
-              <NextStep next={decideNext(r)} id={`${id}-next`} />
-              <div className="actions">
-                <button
-                  type="submit"
-                  className="primary"
-                  disabled={!ready}
-                  aria-describedby={`${id}-next`}
-                  onClick={once}
-                >
-                  {choices && !ready ? "Choose one" : "Answer"}
-                </button>
-                {button}
-                <button
-                  type="button"
-                  className="soft"
-                  data-refuse
-                  ref={dismissal.opener}
-                  onClick={onePress(() => update({ form: "dismiss" }))}
-                >
-                  Dismiss…
-                </button>
-              </div>
-            </>
+          {!choices && answer}
+          {choices && (
+            <p className="ip-choice" data-picked={ready || undefined}>
+              {draft.other ? (
+                ready ? (
+                  "Your choice: your own answer"
+                ) : (
+                  "Write your answer first."
+                )
+              ) : draft.choice === undefined ? (
+                "You haven't picked anything yet."
+              ) : (
+                <>
+                  Your choice:{" "}
+                  <b>
+                    <bdi>{optionTitle(d.options, draft.choice)}</bdi>
+                  </b>
+                </>
+              )}
+            </p>
           )}
+          <NextStep next={decideNext(r)} id={`${id}-next`} />
+          <div className="actions">
+            <button
+              type="submit"
+              className="primary"
+              disabled={!ready}
+              aria-describedby={`${id}-next`}
+              onClick={once}
+            >
+              Answer
+            </button>
+            {button}
+            <button
+              type="button"
+              className="soft"
+              // It answers at once, so a single key only leads to it.
+              data-refuse="focus"
+              onClick={firstClick(() => give(dismissAction(r)))}
+            >
+              Dismiss
+            </button>
+          </div>
           {alert}
         </AnswerForm>
       )}
@@ -357,7 +369,7 @@ export function PlanOpen({
   ...ask
 }: { project: Project; request: Request; item: Item } & AskProps) {
   const id = useId();
-  const { review } = useContext(Config);
+  const { review, ...lists } = useContext(Config);
   const answers = useAnswerDesk();
   const [draft, update] = useDraft(project, alone(r));
   const { under, give, alert } = useGive(project, alone(r));
@@ -365,8 +377,10 @@ export function PlanOpen({
   const { field, opener } = useOpened(refusing);
   const { asking, close, button } = useAsking(r);
   const [marked, mark] = useKept("inbox:marks", true);
+  const asked = useOwnerAsks(project, [r]);
+  const buttons = useRef<HTMLDivElement>(null);
   const live = {
-    plan: planPane(project, r, { review, now: ask.now }),
+    plan: planPane(project, r, { review, now: ask.now, names: namesOf(lists) }),
     changes: planChanges(project, r),
   };
   // The plan itself never changes, but what is approved with it can (B141).
@@ -377,6 +391,8 @@ export function PlanOpen({
   const show = marked && !!changes?.changes;
   const note = cleaned(draft.why ?? "");
   const said = !drawsNothing(note);
+  const left = stillAsked(asked, draft);
+  const reply = replyIn(asked, draft);
   const above = item.parent ? workspace(project).items.get(item.parent) : undefined;
   const to = (label: string, target: { item: string } | { requirement: string }) => (
     <button
@@ -400,6 +416,7 @@ export function PlanOpen({
         </p>
       )}
       <AskedLine {...ask} />
+      {!under && <AsksFirst project={project} asked={asked} draft={draft} update={update} />}
       <InBar>
         <StopLine
           stop={
@@ -518,14 +535,18 @@ export function PlanOpen({
       ) : (
         <AnswerForm
           submit={() => {
-            if (!refusing) give(goAction(r));
-            else if (said) give(noAction(r, note));
+            if (refusing) {
+              if (said) give(replied(noAction(r, note), reply));
+            } else if (left) toQuestion(buttons.current);
+            else give(replied(goAction(r), reply));
           }}
         >
           {refusing ? (
             <>
               <label className="req-field">
-                What should be different?
+                <span>
+                  What should be different? <Needed />
+                </span>
                 <textarea
                   ref={field}
                   rows={3}
@@ -563,16 +584,21 @@ export function PlanOpen({
             </>
           ) : (
             <>
-              <NextStep next={{ text: plan.next, names: [plan.who] }} id={`${id}-next`} />
-              <div className="actions" key="answer">
+              {left ? (
+                <AnswerFirst asked={asked} left={left} draft={draft} id={`${id}-next`} />
+              ) : (
+                <NextStep next={{ text: plan.next, names: [plan.who] }} id={`${id}-next`} />
+              )}
+              <div className="actions" key="answer" ref={buttons}>
                 <button
                   type="submit"
                   className="primary"
-                  data-answer
+                  data-answer={!left || undefined}
+                  aria-disabled={!!left}
                   aria-describedby={`${id}-next ${id}-also`}
                   onClick={once}
                 >
-                  Approve the plan
+                  {planYes(plan.starts)}
                 </button>
                 <button
                   type="button"
@@ -581,7 +607,7 @@ export function PlanOpen({
                   ref={opener}
                   onClick={onePress(() => update({ form: "no" }))}
                 >
-                  Send back…
+                  {planNo}
                 </button>
                 {button}
               </div>
@@ -615,6 +641,7 @@ export function VerifyOpen({
       <Title>
         <Name text={item.title} />
       </Title>
+      <AsksOf project={project} request={r} />
       <CheckShown
         project={project}
         request={r}
@@ -741,6 +768,7 @@ function WaitOpen({
           <Said text={says} />
         </p>
       )}
+      <AsksOf project={project} request={r} />
       <CheckShown
         project={project}
         request={r}
@@ -933,7 +961,7 @@ export function ProposalOpen({
                   aria-describedby={`${id}-next`}
                   onClick={firstClick(() => void settle("accept"))}
                 >
-                  {isNew ? "Accept" : "Accept change"}
+                  {needYes(isNew)}
                 </button>
                 <button type="button" className="soft" onClick={firstClick(edit)}>
                   Edit…
@@ -949,7 +977,7 @@ export function ProposalOpen({
               aria-describedby={nothing ? `${id}-next` : undefined}
               onClick={firstClick(() => void settle(isNew ? "drop" : "keep"))}
             >
-              {isNew ? "Drop" : "Keep as it is"}
+              {needNo(isNew)}
             </button>
           </div>
         </div>
@@ -1043,8 +1071,6 @@ function Refuse({
 }
 /** Where the owner's words to an approval or an old review are kept. */
 export const noteOf = (row: string) => `refuse:${row}`;
-/** And their reply to what waits in a discussion. */
-export const replyTo = (event: string) => `message:${event}:reply`;
 
 /** Something an agent may only do once the owner allows it. The window of the desktop decides, and shows the same. */
 export function ApproveOpen({
@@ -1181,7 +1207,7 @@ export function NoteOpen({
       </Title>
       {note.text ? <PlainText text={note.text} /> : <p>This note is empty.</p>}
       <More>
-        <p>Whether you accept it or dismiss it, the file moves to the folder “done”.</p>
+        <p>Whatever you choose, the file moves to the folder “done”.</p>
       </More>
       <InBar>
         <div className="req-form">
@@ -1195,7 +1221,7 @@ export function NoteOpen({
               aria-describedby={id}
               onClick={firstClick(() => answer(true))}
             >
-              Accept
+              {note.key ? `Add it to ${note.key}` : "Make it an issue"}
             </button>
             <button
               type="button"
@@ -1234,6 +1260,8 @@ export function ReviewOpen({
   const changed = changedBy(row.project, row.item?.id, r.project.revision);
   const pulls = useOpenPulls(r.project, item ? [item.id] : []);
   const stands = useStands(r.project);
+  const asked = useOwnerAsks(row.project, [], item ? [item.id] : []);
+  const left = stillAsked(asked, {});
   const [refusing, setRefusing] = useKept(`denying:${r.id}`, false);
   const { opener } = useOpened(refusing);
   return (
@@ -1242,6 +1270,7 @@ export function ReviewOpen({
         <Name text={r.title} />
       </Title>
       {r.line && !r.waits && <Lead text={r.line} />}
+      <OpenAsks project={row.project} asked={asked} />
       <InBar>
         <StopLine
           stop={
@@ -1263,17 +1292,22 @@ export function ReviewOpen({
           />
         ) : (
           <div className="req-form">
-            {item && <NextStep next={checkNext(r.project, item.id, [], pulls, stands)} id={id} />}
+            {left ? (
+              <AnswerFirst asked={asked} left={left} id={id} />
+            ) : (
+              item && <NextStep next={checkNext(r.project, item.id, [], pulls, stands)} id={id} />
+            )}
             <div className="actions">
               <button
                 type="button"
                 className="primary"
-                data-answer
+                data-answer={!left || undefined}
                 disabled={busy}
+                aria-disabled={!!left}
                 aria-describedby={item && id}
-                onClick={firstClick(close)}
+                onClick={firstClick((e) => (left ? toQuestion(e.currentTarget) : close()))}
               >
-                Approve
+                {approveWords()}
               </button>
               <button
                 ref={opener}
@@ -1283,7 +1317,7 @@ export function ReviewOpen({
                 disabled={busy}
                 onClick={onePress(() => setRefusing(true))}
               >
-                Send back…
+                {fixWords}
               </button>
             </div>
           </div>

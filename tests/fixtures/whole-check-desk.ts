@@ -46,7 +46,7 @@ export class WholeCheckDesk extends RequirementDesk {
   }
   /** An agent closes work it sent before the owner has checked it. */
   shut(item: string, request: string, agent: string, minutes: number) {
-    this.act({ type: "close", id: item, request }, minutes, agent);
+    this.act({ type: "close", id: item, request, note: "Looked at it" }, minutes, agent);
   }
   /** An agent takes work out of Done and has it in hand again. */
   reopen(id: string, agent: string, minutes = 1) {

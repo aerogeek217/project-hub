@@ -201,20 +201,18 @@ export function ownerRows(projects: Project[], now: Date): OwnerRow[] {
         });
     }
   }
-  const revisits: OwnerRow[] = revisit(projects, now)
-    .filter((r) => r.reason === "Overdue" || r.reason === "Today")
-    .map((r) => ({
-      kind: "revisit",
-      id: r.project.id,
-      project: r.project,
-      title: r.project.title,
-      requester: null,
-      since: r.project.revisitDate,
-      line:
-        firstLine(r.project.nextAction) ||
-        firstLine(r.project.resumeConditions) ||
-        `${r.reason === "Today" ? "Due today" : "Overdue"}`,
-    }));
+  const revisits: OwnerRow[] = revisit(projects, now).map((r) => ({
+    kind: "revisit",
+    id: r.project.id,
+    project: r.project,
+    title: r.project.title,
+    requester: null,
+    since: r.project.revisitDate,
+    line:
+      firstLine(r.project.nextAction) ||
+      firstLine(r.project.resumeConditions) ||
+      (r.today ? "Due today" : "Overdue"),
+  }));
   const oldest = (a: OwnerRow, b: OwnerRow) => (a.since ?? "").localeCompare(b.since ?? "");
   return [
     ...decides.sort((a, b) => Number(!!b.blocks) - Number(!!a.blocks) || oldest(a, b)),

@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { openHub } from "./fixtures/hub-page";
 import { openRow, pane, rows } from "./fixtures/inbox";
 import { openTopic, replyText, says, start, topic as topicPane } from "./fixtures/messages";
-import { fold, goTo, issue, issueRow, ready, status } from "./fixtures/nav";
+import { fold, goTo, ideaIn, issue, issueRow, ready, status } from "./fixtures/nav";
 
 /* The owner never answers something they haven't seen (B141, W21). */
 
@@ -59,7 +59,7 @@ test("a check in the panel takes no answer once a newer version came, until it i
   const { hub, id } = await oneIssue(page, (hub, id) => sends(hub, id, "v1"));
   await openIssue(page);
   const checks = await fold(page, "Questions and checks");
-  const approve = checks.getByRole("button", { name: "Approve", exact: true });
+  const approve = checks.getByRole("button", { name: "Approve and close", exact: true });
   const before = await restOn(approve);
 
   sends(hub, id, "v2");
@@ -85,16 +85,19 @@ test("a check in the panel that an agent took back says so, and is put away", as
   const { hub, id } = await oneIssue(page, (hub, id) => sends(hub, id, "v1"));
   await openIssue(page);
   const checks = await fold(page, "Questions and checks");
-  await expect(checks.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
+  await expect(
+    checks.getByRole("button", { name: "Approve and close", exact: true }),
+  ).toBeVisible();
   hub.agent("Scout", "claim", { id, expectedRevision: revision(hub) });
   const close = checks.getByRole("button", { name: "Close", exact: true });
   await expect(close).toBeVisible(soon);
-  await expect(checks.getByRole("button", { name: "Approve", exact: true })).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
+  await expect(
+    checks.getByRole("button", { name: "Approve and close", exact: true }),
+  ).toHaveAttribute("aria-disabled", "true");
   await close.click();
-  await expect(checks.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await expect(checks.getByRole("button", { name: "Approve and close", exact: true })).toHaveCount(
+    0,
+  );
   hub.close();
 });
 
@@ -107,8 +110,8 @@ test("an idea in the panel that an agent writes about is read before it is answe
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog").getByRole("combobox").fill("ra-2");
   await page.keyboard.press("Enter");
-  const idea = issue(page).getByRole("region", { name: "What would you like to do with this?" });
-  const drop = idea.getByRole("button", { name: "Drop it" });
+  const idea = ideaIn(page);
+  const drop = idea.getByRole("button", { name: "Won't do" });
   await expect(drop).toBeVisible();
   const before = await restOn(drop);
   // It may only suggest what becomes of it, which the owner should know before they decide.
@@ -150,7 +153,7 @@ test("a message that is open in the Inbox shows what the agent adds, and an answ
   await ready(page);
   await openRow(page, "Which bus?");
   const words = pane(page).getByText("CAN or ARINC?");
-  const send = pane(page).getByRole("button", { name: "Reply", exact: true });
+  const send = pane(page).getByRole("button", { name: "Answer", exact: true });
   const before = await restOn(words);
   await pane(page).getByRole("textbox").fill("CAN");
   const at = await send.boundingBox();
@@ -169,7 +172,7 @@ test("a message that is open in the Inbox shows what the agent adds, and an answ
   // A double press is one, so it doesn't send what the first one held back.
   await send.dblclick();
   await expect(pane(page).getByRole("alert")).toHaveText(
-    "App wrote more while you were writing, so your reply isn't sent yet. Read it, then press Reply again.",
+    "App wrote more while you were writing, so your reply isn't sent yet. Read it, then press Answer again.",
   );
   await expect(said).toBeInViewport();
   await stands(send, at);
@@ -200,7 +203,7 @@ test("an answer in the Inbox to what an agent added this moment is held back as 
     go = done;
   });
   hub.agent("App", "discuss", says(topic, "Forget CAN"));
-  const send = pane(page).getByRole("button", { name: "Reply", exact: true });
+  const send = pane(page).getByRole("button", { name: "Answer", exact: true });
   await send.click();
   await page.waitForTimeout(300);
   go();
@@ -231,7 +234,8 @@ test("in Messages a reply waits for what came while it was written, and one more
   await replyText(page).fill("CAN");
   hub.agent("App", "discuss", says(topic, "Forget CAN, the chip is gone"));
   await expect(talk).toContainText("App wrote more while you were writing. Show it", soon);
-  const send = talk.getByRole("button", { name: "Reply", exact: true });
+  // It answers the question once, and after that it's a reply.
+  const send = talk.getByRole("button", { name: /^(Answer|Reply)$/ });
   const count = () => {
     const read = hub.discuss({ type: "read", projectId: hub.id });
     return read.ok ? read.discussions[0]?.length : 0;

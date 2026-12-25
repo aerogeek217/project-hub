@@ -5,6 +5,7 @@ import {
   harnessSessionId,
   inert,
 } from "../contracts/harness";
+import { type AntigravityKind, type AntigravityRecord, antigravitySilentMs } from "./antigravity";
 
 /**
  * The built-in session reader (ADR 0035). Pure: maps what Claude Code's session
@@ -14,6 +15,7 @@ import {
  */
 export const claudeSourceId = "claude-code";
 export const codexSourceId = "codex";
+export const antigravitySourceId = "antigravity";
 
 /** A status written a moment before the start is the same moment. */
 const slackMs = 1000;
@@ -36,8 +38,10 @@ function since(statusSince: number | null, startedAt: number | null) {
     ? null
     : statusSince;
 }
+/** What a session is called: its own name, or one of Hub's, which no agent goes by. */
 function nameOf(name: unknown, cwd: string | null, id: string) {
-  return (typeof name === "string" ? inert(name, 120) : "") || inert(basename(cwd), 120) || id;
+  const own = typeof name === "string" ? inert(name, 120) : "";
+  return own ? { name: own } : { name: inert(basename(cwd), 120) || id, unnamed: true as const };
 }
 function idOf(prefix: string, value: string) {
   const id = `${prefix}:${value}`;
@@ -88,7 +92,7 @@ export function claudeSession(raw: unknown, alive: boolean, now: number): Harnes
     ...(typeof raw.entrypoint === "string"
       ? { surface: surfaces[raw.entrypoint] ?? "terminal" }
       : {}),
-    name: nameOf(raw.name, cwd, id),
+    ...nameOf(raw.name, cwd, id),
     cwd,
     status,
     startedAt,
@@ -239,7 +243,7 @@ export function codexSession(input: {
     id,
     source: codexSourceId,
     ...(surface ? { surface } : {}),
-    name: nameOf(input.name, cwd, id),
+    ...nameOf(input.name, cwd, id),
     cwd,
     status,
     startedAt,
@@ -248,6 +252,72 @@ export function codexSession(input: {
       ? { lastWriteAt: written }
       : {}),
     stale: false,
+  };
+}
+
+/**
+ * The conversations Antigravity's hooks told Hub of (ADR 0073), each named for its folder, since a
+ * hook gives no title. It works from a call of the model until it stops, and on while something runs
+ * in the background or a helper calls the model. A start alone is no work, and what was before it
+ * doesn't count, since Antigravity may have been closed meanwhile. Never "needs you": no hook says
+ * that. `named` gives an ID the name its connection to Hub speaks for.
+ */
+export function antigravitySessions(
+  records: readonly AntigravityRecord[],
+  now: number,
+  named: (id: string) => string = (id) => id,
+): HarnessSession[] {
+  const byId = new Map<string, Partial<Record<AntigravityKind, AntigravityRecord>>>();
+  for (const record of records) {
+    if (plausible(record.at, now) === null) continue;
+    byId.set(record.id, { ...byId.get(record.id), [record.kind]: record });
+  }
+  return [...byId].flatMap(([conversation, { start, turn, stop, helper }]) => {
+    const id = idOf(antigravitySourceId, named(conversation));
+    const own = [start, turn, stop].flatMap((r) => r ?? []).sort((a, b) => b.at - a.at);
+    if (!id || !own[0]) return [];
+    const last = Math.max(own[0].at, helper?.at ?? 0);
+    const started = start?.at ?? 0;
+    const ended = stop && !stop.busy ? stop.at : 0;
+    const goesOn = (at = 0) => at >= started && at > ended;
+    const working = goesOn(Math.max(turn?.at ?? 0, stop?.busy ? stop.at : 0, helper?.at ?? 0));
+    const from =
+      working && turn && goesOn(turn.at)
+        ? (plausible(turn.since, now) ?? turn.at)
+        : Math.max(started, ended) || last;
+    const silent = working && now - last > antigravitySilentMs;
+    const cwd = own.find((r) => r.cwd)?.cwd ?? null;
+    const model = inert(own.find((r) => r.model)?.model ?? "", 60);
+    const startedAt = start?.at ?? null;
+    return [
+      {
+        ...{ id, source: antigravitySourceId },
+        ...nameOf(undefined, cwd, "Antigravity"),
+        ...(model ? { model } : {}),
+        cwd,
+        status: silent ? "unknown" : working ? "working" : "idle",
+        startedAt,
+        statusSince: silent ? null : since(from, startedAt),
+        lastWriteAt: last,
+        stale: false,
+      } satisfies HarnessSession,
+    ];
+  });
+}
+
+/** What Hub can say of Antigravity, and what it can't see there. */
+export function antigravitySource(heard: boolean): HarnessSource {
+  return {
+    ...{ id: antigravitySourceId, label: "Antigravity", local: true, reportsWaits: false },
+    state: heard ? "ok" : "not heard",
+    detail: heard
+      ? "Antigravity tells Hub about its sessions."
+      : "Hub has heard nothing from Antigravity in the last day.",
+    capabilities: {
+      status: { level: "yes" },
+      needsYou: { level: "no", reason: "Antigravity doesn't tell Hub when it waits for you" },
+      quietFor: { level: "yes" },
+    },
   };
 }
 

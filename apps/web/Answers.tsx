@@ -22,11 +22,13 @@ import {
 } from "../../packages/core/answers";
 import type { Check } from "../../packages/core/checks";
 import { Drafts } from "../../packages/core/drafts";
+import { type Names, namesOf } from "../../packages/core/names";
 import { type ToldLine, toldWith } from "../../packages/core/report";
 import { TriageDrafts } from "../../packages/core/triagePage";
 import { aboutWhole } from "../../packages/core/wholeAnswer";
 import { demo, submitWork } from "./catalog";
 import { Said } from "./Said";
+import { Config } from "./Settings";
 import type { After } from "./Triage";
 
 /** How long a saved line stays, unless the owner is on it. */
@@ -44,6 +46,8 @@ function closeWindow() {
 
 /** What the app does for the answers: its catalog, its pages and starting afresh. */
 export type AnswersApp = {
+  /** What the owner calls the columns and the statuses. */
+  names: () => Names;
   project: (id: string) => Project | undefined;
   reload: () => Promise<void>;
   saved: (p: Project) => void;
@@ -72,6 +76,10 @@ export type Told = ToldLine & {
   projectId: string;
   open?: Target;
   undo?: () => void;
+  /** It wasn't done, and can be tried again. */
+  again?: () => void;
+  /** It can be done all the same, by a button that says what (B150). */
+  anyway?: { label: string; go: () => void };
 };
 /** What an answer or a draft is for: a request, or the first requirement of a check with all else in it (B62). */
 export type About = { request: string; with?: readonly string[] };
@@ -91,6 +99,11 @@ export type AnswersApi = {
   unsay: (id: string) => void;
   /** Holds the window while something else is saved, as for an answer. It gives whether that went well. */
   waitFor: (save: Promise<boolean>) => void;
+  /**
+   * Saves what still waits at once, before a project goes out of Hub (B145). False while an answer
+   * about that project isn't saved, which stands here until the owner has seen to it.
+   */
+  saveNow: (projectId: string) => Promise<boolean>;
   /** The answer to a request, if there is one. */
   of: (request: string) => Entry | undefined;
   /** Whether this window answered a request, so its row may simply go. */
@@ -101,7 +114,8 @@ export type AnswersApi = {
   /** The answer on its way that one about any of the same waits for. */
   before: (about: About) => Entry | undefined;
   undo: (request: string) => void;
-  retry: (request: string) => void;
+  /** `anyway` goes on where Hub can't read the messages of the project (B150). */
+  retry: (request: string, anyway?: boolean) => void;
   drop: (request: string) => void;
   /**
    * What the owner typed for a question or a check, taken over from an earlier check on the same
@@ -149,7 +163,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   const [outbox] = useState(
     () =>
       new Outbox({
-        send: (p, action, id) => submitWork(p, action, id),
+        send: (p, action, id, anyway) => submitWork(p, action, id, anyway),
         project: (id) => latest.current.project(id),
         reload: () => latest.current.reload(),
         saved: (p) => latest.current.saved(p),
@@ -211,7 +225,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   return useMemo(
     () => ({
       list,
-      words: (e) => answerWords(e, latest.current.project(e.projectId)),
+      words: (e) => answerWords(e, latest.current.project(e.projectId), latest.current.names()),
       notices,
       tell: (notice) => setNotices((all) => [...all, { ...notice, id: crypto.randomUUID() }]),
       hush: (id) => setNotices((all) => all.filter((one) => one.id !== id)),
@@ -219,13 +233,17 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       say: (line) => setTold((all) => toldWith(all, line)),
       unsay: (id) => setTold((all) => all.filter((one) => one.id !== id)),
       waitFor: (save) => outbox.waitFor(save),
+      async saveNow(projectId) {
+        await outbox.flush();
+        return !outbox.list().some((e) => e.projectId === projectId && e.state === "refused");
+      },
       of: (request) => outbox.of(request),
       savedHere: (request) => outbox.savedHere(request),
       wholeHere: (all) => outbox.wholeHere(all),
       give: (p, about, action) => outbox.post(p, { id: crypto.randomUUID(), ...about, action }),
       before: (about) => outbox.before(about),
       undo: (request) => void outbox.undo(request),
-      retry: (request) => outbox.retry(request),
+      retry: (request, anyway) => outbox.retry(request, anyway),
       drop: (request) => outbox.drop(request),
       draft: (p, check, now) => drafts.of(p, check, now),
       peek: (request) => drafts.peek(request),
@@ -301,6 +319,7 @@ export function focusPlace() {
  */
 export function AnswerBar({ projects }: { projects: Project[] }) {
   const answers = useAnswerDesk();
+  const names = namesOf(useContext(Config));
   const { list } = answers;
   const id = useId();
   const box = useRef<HTMLElement>(null);
@@ -342,12 +361,17 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
   }, [saved, drop]);
   const line = (e: Entry) => {
     const p = projects.find((one) => one.id === e.projectId);
-    const words = answerWords(e, p);
+    const words = answerWords(e, p, names);
     const { open } = words;
     // A refused answer stays while the owner goes on, so it says which one it is.
     const about = e.state === "refused" ? answerAbout(e, p) : undefined;
     return (
-      <div className="answer" data-state={e.state} key={e.id}>
+      <div
+        className="answer"
+        data-state={e.state}
+        data-wide={words.anyway ? "" : undefined}
+        key={e.id}
+      >
         <span id={`${id}-${e.id}`}>
           {about && (
             <b>
@@ -400,6 +424,17 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
             }}
           >
             Try again
+          </button>
+        )}
+        {words.anyway && words.retry && (
+          <button
+            type="button"
+            onClick={() => {
+              answers.retry(e.request, true);
+              focusPlace();
+            }}
+          >
+            {words.anyway}
           </button>
         )}
         {(e.state === "saved" || e.state === "refused") && (
@@ -470,45 +505,69 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       {/* Always there, so a screen reader says the first line put in it, and each change after. */}
       <div role="status">
         {rest.map(line)}
-        {told.map(({ id: about, busy, text, projectId, open, undo: back }) => (
-          <div className="answer" data-state="saved" key={about}>
-            <span>
-              <Said text={text} />
-            </span>
-            {open && (
-              <button type="button" onClick={() => answers.open(projectId, open)}>
-                <Said text={open.label} />
-              </button>
-            )}
-            {back && (
-              <button
-                type="button"
-                className="answer-undo"
-                onClick={(event) => {
-                  if (again(event)) return;
-                  back();
-                  focusPlace();
-                }}
-              >
-                Undo
-              </button>
-            )}
-            {/* Not while there is more to come, which would have nowhere to stand. */}
-            {!busy && (
-              <button
-                type="button"
-                className="answer-close"
-                aria-label="Close this message"
-                onClick={() => {
-                  unsay(about);
-                  focusPlace();
-                }}
-              >
-                <X size={15} />
-              </button>
-            )}
-          </div>
-        ))}
+        {told.map(
+          ({ id: about, busy, text, projectId, open, undo: back, again: retry, anyway }) => (
+            <div
+              className="answer"
+              data-state="saved"
+              data-wide={anyway ? "" : undefined}
+              key={about}
+            >
+              <span>
+                <Said text={text} />
+              </span>
+              {open && (
+                <button type="button" onClick={() => answers.open(projectId, open)}>
+                  <Said text={open.label} />
+                </button>
+              )}
+              {[
+                ...(retry ? [{ label: "Try again", go: retry }] : []),
+                ...(anyway ? [anyway] : []),
+              ].map(({ label, go }) => (
+                <button
+                  type="button"
+                  key={label}
+                  onClick={() => {
+                    // What comes of it is said anew, or shows on the page.
+                    unsay(about);
+                    go();
+                    focusPlace();
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+              {back && (
+                <button
+                  type="button"
+                  className="answer-undo"
+                  onClick={(event) => {
+                    if (again(event)) return;
+                    back();
+                    focusPlace();
+                  }}
+                >
+                  Undo
+                </button>
+              )}
+              {/* Not while there is more to come, which would have nowhere to stand. */}
+              {!busy && (
+                <button
+                  type="button"
+                  className="answer-close"
+                  aria-label="Close this message"
+                  onClick={() => {
+                    unsay(about);
+                    focusPlace();
+                  }}
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+          ),
+        )}
       </div>
     </aside>
   );

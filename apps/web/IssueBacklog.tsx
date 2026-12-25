@@ -3,21 +3,30 @@ import { type DragEvent, type RefObject, useContext, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import { display } from "../../packages/contracts/preferences";
 import type { Backlog, BacklogGroup } from "../../packages/core/backlog";
-import { barWords, laterWords } from "../../packages/core/backlog";
+import {
+  afterThat,
+  backlogIds,
+  barWords,
+  laterWords,
+  orderChanged,
+} from "../../packages/core/backlog";
 import { goneWords, type IssueRow } from "../../packages/core/issuesPage";
 import { pictureId } from "../../packages/core/picture";
 import { scopeRequired } from "../../packages/core/work";
 import { useAct } from "./Focus";
 import { focusRow } from "./focusRow";
 import { Groomed } from "./Groomed";
-import { DueNote, Note, type Opens, PickIssue } from "./IssueList";
+import { DueNote, EpicName, Note, type Opens, PickIssue } from "./IssueList";
 import type { IssueMoves } from "./IssueMoves";
 import { IssueSign } from "./IssueSign";
-import { Config } from "./Settings";
+import { tell, wasTold } from "./once";
+import { Config, useNames } from "./Settings";
 import { ProjectDot } from "./TopBar";
 import { useFollow } from "./useFollow";
 
+const orderKey = "hub.order.v1";
 export const nothingNext = "The backlog is empty. Use New issue at the top to plan something.";
+export const nothingOfIt = "Nothing in the backlog fits this filter.";
 
 type Props = {
   /** The page, where the focus follows a row that was moved. */
@@ -31,6 +40,8 @@ type Props = {
   now: number;
   /** Today, as due dates have it. */
   day: string;
+  /** The epic that everything here is in, as the filters have it. */
+  epic: string;
   /** Shows at least so many of one project's. */
   reach: (project: string, rows: number) => void;
 } & Opens;
@@ -43,8 +54,25 @@ export function IssueBacklog({
   several,
   ...props
 }: Props & { backlog: Backlog; several: boolean }) {
+  const names = useNames();
+  const [told, setTold] = useState(() => wasTold(orderKey));
   return (
     <div className="issue-backlog">
+      {!told && backlog.fromLater > 0 && (
+        <p className="issue-told">
+          {orderChanged(backlog.fromLater, names)}{" "}
+          <button
+            type="button"
+            className="text-link"
+            onClick={() => {
+              tell(orderKey);
+              focusRow(props.box, () => setTold(true));
+            }}
+          >
+            Got it
+          </button>
+        </p>
+      )}
       {backlog.groups.map((group) => (
         <Group key={group.project.id} group={group} several={several} {...props} />
       ))}
@@ -95,7 +123,7 @@ function Changes({
 }
 
 function Group({
-  group: { project, drawn, rows, ids, now: next = ids, count, later, still },
+  group: { project, drawn, rows, ids, at: places, now: next = ids, count, later, still },
   several,
   box,
   held,
@@ -106,18 +134,30 @@ function Group({
   now,
   day,
   reach,
+  epic,
   ...opens
 }: Props & { group: BacklogGroup; several: boolean }) {
   const { priorities, review } = useContext(Config);
+  const names = useNames();
   const follow = useFollow(box);
-  /** Where what is dragged would land: before this one, or at the end. */
+  /** Where what is dragged would land: before this one, or after the last of them. */
   const [over, setOver] = useState<{ before: string | undefined }>();
   const mine = held?.project.id === project.id ? held : undefined;
   const place = (row: IssueRow, before: string | undefined) =>
     moves.place(today(project), row.item.id, before);
+  /** Right after one that shows, whatever stands between them and doesn't. */
+  const placeAfter = (row: IssueRow, after: string) => {
+    const p = today(project);
+    const all = backlogIds(p, priorities, moves.placing.get(p.id));
+    return place(row, afterThat(all, row.item.id, after));
+  };
   const drop = (e: DragEvent) => {
     e.preventDefault();
-    if (mine && over && over.before !== mine.item.id) void place(mine, over.before);
+    if (mine && over && over.before !== mine.item.id) {
+      const last = next.filter((id) => id !== mine.item.id).at(-1);
+      if (over.before || !last) void place(mine, over.before);
+      else void placeAfter(mine, last);
+    }
     hold(undefined);
     setOver(undefined);
   };
@@ -144,7 +184,7 @@ function Group({
             const bar = at < 0 ? undefined : barWords(row, { standard: review, now });
             /** Those around it that are in the backlog now, which it goes before or after. */
             const above = at < 0 ? undefined : next[at - 1];
-            const below = next.find((id) => ids.indexOf(id) > i);
+            const below = next.find((id) => ids.indexOf(id) > ids.indexOf(row.item.id));
             return (
               <li
                 key={row.id}
@@ -179,7 +219,7 @@ function Group({
                   if (!over || over.before !== before) setOver({ before });
                 }}
               >
-                <span className="issue-at">{i + 1}</span>
+                <span className="issue-at">{places?.get(row.item.id) ?? i + 1}</span>
                 <span className="issue-no">
                   <IssueSign row={row} />
                   <span className="key">{row.key}</span>
@@ -191,6 +231,7 @@ function Group({
                   {row.moved && <Note text={row.moved} />}
                   <DueNote row={row} today={day} alone={!bar && !row.moved} />
                 </div>
+                <EpicName row={row} of={epic} />
                 <span className="issue-priority" data-top={row.priority === priorities[0]?.id}>
                   {display(priorities, row.priority)}
                 </span>
@@ -219,7 +260,7 @@ function Group({
                       // Below the last one that shows it would be out of sight.
                       if (i + 1 === rows.length) reach(project.id, i + 2);
                       void follow(row.id, ["[data-way=down]", "[data-way=up]"], () =>
-                        place(row, next[at + 2]),
+                        placeAfter(row, below ?? row.item.id),
                       );
                     }}
                   >
@@ -232,9 +273,7 @@ function Group({
         </ol>
       )}
       {!rows.length && (
-        <p className="dim">
-          {later.length ? "The backlog is empty until you put something in it." : nothingNext}
-        </p>
+        <p className="dim">{later.length ? "Agents have nothing to take here." : nothingNext}</p>
       )}
       {ids.length > rows.length && (
         <button
@@ -247,7 +286,7 @@ function Group({
       )}
       {later.length > 0 && (
         <details>
-          <summary>{laterWords(later.length, ids.length > 0)}</summary>
+          <summary>{laterWords(later.length, names)}</summary>
           <ul>
             {later.map((row) => (
               <li
@@ -262,29 +301,10 @@ function Group({
                 </span>
                 <div>
                   <PickIssue row={row} {...opens} />
-                  {row.waits && <Note text={row.waits} />}
                   {row.gone && <Note text={goneWords} />}
                   {row.moved && <Note text={row.moved} />}
                 </div>
-                {!row.waits && !row.gone && !row.moved && (
-                  <button
-                    type="button"
-                    className="text-link"
-                    aria-label={`Put ${row.item.title} in the backlog`}
-                    onClick={() =>
-                      void follow(
-                        row.id,
-                        ["[data-way=up]", "[data-way=down]", ".pick"],
-                        async () => {
-                          const at = await moves.plan(today(project), row.item.id);
-                          if (at !== undefined) reach(project.id, at + 1);
-                        },
-                      )
-                    }
-                  >
-                    Put in the backlog
-                  </button>
-                )}
+                <EpicName row={row} of={epic} />
               </li>
             ))}
           </ul>

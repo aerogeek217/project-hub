@@ -2,27 +2,29 @@ import { expect, test } from "vitest";
 import type { Project, WorkResult } from "../packages/contracts";
 import { defaults } from "../packages/contracts/preferences";
 import {
+  afterThat,
   type BacklogInput,
   backlogIds,
   backlogOf,
   barWords,
   farWords,
+  laterWords,
+  orderChanged,
   placeIssue,
-  planFor,
 } from "../packages/core/backlog";
 import type { SessionHold } from "../packages/core/harness";
 import {
+  askRow,
   type BoardInput,
-  checkRow,
   freshFilters,
   issueBoard,
   moveIssue,
   opensOn,
   reopenAsks,
-  waitsForCheck,
 } from "../packages/core/issuesBoard";
 import {
   countWords,
+  epicChoices,
   type Filters,
   firstSort,
   type IssuesInput,
@@ -30,10 +32,12 @@ import {
   issueList,
   issueRows,
   type Listed,
+  letThrough,
   noFilters,
   noteOf,
   openCount,
   ownerId,
+  placeName,
   type SortBy,
   settled,
   sortOn,
@@ -51,9 +55,11 @@ import {
   liveView,
   placesOfIssues,
 } from "../packages/core/issuesView";
+import { pictureId } from "../packages/core/picture";
 import { withLabels } from "../packages/core/preferences";
 import { openSaved, readSaved, type SavedIssues, withSaved } from "../packages/core/savedIssues";
 import { Sends } from "../packages/core/sends";
+import { waitsForCheck } from "../packages/core/settle";
 import { namedTypes } from "../packages/core/typeName";
 import { IdeaDesk } from "./fixtures/idea-desk";
 
@@ -125,13 +131,28 @@ test("tasks and bugs that aren't done show first, the last changed on top (W21, 
 
 test("type, status, who and words each narrow it down (B133)", () => {
   const d = new IdeaDesk(now);
-  const { filter } = some(d);
+  const { filter, sound } = some(d);
   const of = (filters: Partial<Filters>) => titles(list(d, { filters }).rows).sort();
   expect(of({ type: "Issue" })).toEqual(["Draw the panel", "Tune the filter", "Wire the jack"]);
   expect(of({ type: "bug" })).toEqual(["The cable is loose", "The knob squeaks"]);
   expect(of({ type: "Epic" })).toEqual(["Sound"]);
   expect(of({ type: "idea" })).toEqual(["Tape echo"]);
   expect(of({ type: "all" })).toHaveLength(7);
+  // An epic has no status but when it comes, or that it is done (B152).
+  const { lanes } = prefs;
+  const when = (status: string, type = "Epic") =>
+    titles(list(d, { lanes, filters: { type, status } }).rows);
+  expect([when("Now"), when("Later"), when("To do"), when("To do", "all")]).toEqual([
+    ["Sound"],
+    [],
+    [],
+    ["The knob squeaks", "Draw the panel", "Wire the jack"],
+  ]);
+  d.change(sound, { stage: "Done" });
+  expect([when("Now"), when("Done")]).toEqual([[], ["Sound"]]);
+  d.change(sound, { stage: "Doing" });
+  expect(when("Now")).toEqual(["Sound"]);
+  expect(placeName(row(d, sound), prefs)).toBe("Now");
   expect(of({ status: "Done" })).toEqual(["Order the case"]);
   expect(of({ status: "Doing" })).toEqual(["Tune the filter"]);
   expect(of({ status: "To do" })).toEqual(["Draw the panel", "The knob squeaks", "Wire the jack"]);
@@ -249,7 +270,7 @@ test("a key finds its issue, and one line says why the filters hide it (B133)", 
     text: "SY-10 is done, so the filters leave it out.",
     row: { key: "SY-10" },
   });
-  expect(asked("SY-9")?.text).toBe("SY-9 was dropped, so the filters leave it out.");
+  expect(asked("SY-9")?.text).toBe("SY-9 won't be done, so the filters leave it out.");
   expect(asked("SY-1")?.text).toBe("SY-1 is an epic, so the filters leave it out.");
   expect(asked("SY-8")?.text).toBe("SY-8 is an idea, so the filters leave it out.");
   expect(asked("SY-5")?.text).toBe("SY-5 is one of the agents' own issues, and those are hidden.");
@@ -287,7 +308,7 @@ test("words say how many more have them, and what shows those (B133)", () => {
     show: {
       list: false,
       steps: false,
-      filters: { type: "work", status: "any", who: "anyone", words: "case" },
+      filters: { type: "work", status: "any", who: "anyone", epic: "any", words: "case" },
     },
   });
   // The idea, what is done and the agent's own.
@@ -307,10 +328,13 @@ test("words say how many more have them, and what shows those (B133)", () => {
   expect(hidden({ words: "tune the" }, { choice: only(d.p) })).toBeUndefined();
   // On the board what has no card shows in the list, and what only somebody has stays there.
   const onBoard = (filters: Partial<Filters>) => board(d, { filters }).hidden?.show;
-  expect(onBoard({ words: "echo" })).toMatchObject({
+  expect(onBoard({ words: "loose" })).toMatchObject({
     list: true,
-    filters: { type: "all", status: "any" },
+    filters: { type: "work", status: "any" },
   });
+  // An idea is in the column of ideas, so nothing is hidden there (B153).
+  expect(hidden({ words: "echo" })?.one).toBe(true);
+  expect(onBoard({ words: "echo" })).toBeUndefined();
   expect(onBoard({ words: "tune the filter", who: "nobody" })).toMatchObject({
     list: false,
     filters: { who: "anyone", type: "work" },
@@ -483,7 +507,8 @@ test("the board has a column for each status, with what agents take first on top
   });
   // One nobody has sorted yet has no column, which the board says.
   expect(board(d).fresh).toBe(1);
-  expect(cards(d, { filters: { type: "Epic" } })["To do"]).toEqual(["Sound"]);
+  // Epics have columns of their own, so asked for here they are the issues instead (B152).
+  expect(cards(d, { filters: { type: "Epic" } })).toEqual(cards(d));
   expect(cards(d, { filters: { type: "idea" } })["To do"]).toHaveLength(3);
   // A card the owner has dropped stands where it was dropped while Hub saves it.
   const doing = new Map([[row(d, filter).id, "Review"]]);
@@ -620,7 +645,7 @@ for (const [who, send] of Object.entries(sent))
       const moved = await moveIssue(writes(d), d.p, id, stage(to), prefs, { from: "Review" });
       expect(moved, to).toMatchObject({ ok: false, check: true });
       expect(d.p.revision).toBe(revision);
-      expect(checkRow(d.p, d.item(id)) === undefined).toBe(who === "nobody by name");
+      expect(askRow(d.p, d.item(id)) === undefined).toBe(who === "nobody by name");
     }
   });
 
@@ -659,7 +684,7 @@ test("a check under a hold isn't in the Inbox, and no move ends it (B70, B133)",
   d.act({ type: "hold", id, reason: "The parts are late" }, -15);
   const moved = await moveIssue(writes(d), d.p, id, stage("Doing"), prefs, { from: "Review" });
   expect(moved).toMatchObject({ ok: false, check: true });
-  expect(checkRow(d.p, d.item(id))).toBeUndefined();
+  expect(askRow(d.p, d.item(id))).toBeUndefined();
 });
 
 test("what an agent sent while the owner dragged it waits for its check (H33, B133)", async () => {
@@ -808,7 +833,10 @@ test("a move says so when somebody dropped the issue meanwhile, or kept it for l
   d.act({ type: "dismiss", id: gone }, -5);
   const move = (id: string) =>
     moveIssue(writes(d), d.p, id, stage("Doing"), prefs, { from: "To do" });
-  expect(await move(gone)).toMatchObject({ ok: false, text: "SY-1 was dropped a moment ago." });
+  expect(await move(gone)).toMatchObject({
+    ok: false,
+    text: "It was just decided that SY-1 won't be done.",
+  });
   d.decide(bug, { outcome: "back" }, -4, "");
   d.decide(bug, { outcome: "park" }, -3, "");
   expect((await move(bug)).text).toBe("SY-3 was kept for later a moment ago.");
@@ -817,7 +845,7 @@ test("a move says so when somebody dropped the issue meanwhile, or kept it for l
   d.decide(bug, { outcome: "merge", into: same } as never, -1, "");
   expect((await move(bug)).text).toBe("SY-3 was merged into SY-2 a moment ago.");
   const put = await placeIssue(writes(d), d.p, gone, prefs.priorities, same);
-  expect(put.text).toBe("SY-1 was dropped a moment ago.");
+  expect(put.text).toBe("It was just decided that SY-1 won't be done.");
 });
 
 /* The backlog */
@@ -836,7 +864,8 @@ function queue(d: IdeaDesk) {
   const [one = "", two = "", three = ""] = ["One", "Two", "Three"].map((title) =>
     d.issue(title, { lane: "Next" }),
   );
-  return { one, two, three, later: d.issue("Some day", { lane: "Later" }) };
+  const epic = d.issue("Print the case", { kind: "Epic", lane: "Later" });
+  return { one, two, three, epic, later: d.issue("Some day", { parent: epic }) };
 }
 
 test("a project with nothing to take shows on its own, or for what an agent changed (B115, B133)", () => {
@@ -959,40 +988,33 @@ test("what falls out of the first 50 places comes next after them (B133)", async
   expect(order().slice(48, 50)).toEqual([last, low]);
 });
 
-test("what is planned for later comes into the backlog, and goes back (B133)", async () => {
+test("what waits for an epic under Later is folded away with its epic, and comes back with it (B153)", () => {
   const d = new IdeaDesk(now);
-  const { later } = queue(d);
-  const put = (lane: string, from: string) => planFor(writes(d), d.p, later, lane, from);
-  expect(await put("Next", "Later")).toMatchObject({
-    ok: true,
-    text: "SY-4 is in the backlog now.",
-  });
-  expect(backlog(d).groups[0]?.rows).toHaveLength(4);
-  expect((await put("Later", "Next")).text).toBe("SY-4 is planned for later again.");
-  expect((await put("Next", "Now")).ok).toBe(false);
+  const { later, epic } = queue(d);
+  const step = d.issue("Pick a colour", { kind: "Subtask", parent: later });
+  // A lane that an issue has kept from before says nothing.
+  const strap = d.issue("Sew a strap", { lane: "Later" });
+  const folded = () => backlog(d).groups[0]?.later.map(({ item, epic }) => [item.id, epic?.title]);
+  expect(folded()).toEqual([
+    [later, "Print the case"],
+    [step, "Print the case"],
+  ]);
+  expect(backlogIds(d.p, prefs.priorities)).toContain(strap);
+  expect(backlog(d).fromLater).toBe(1);
+  expect(orderChanged(2)).toMatch(/^The backlog goes by priority now, and the 2 issues you had/);
+  expect(laterWords(1)).toBe("1 waits for an epic under Later");
+  expect(laterWords(7)).toBe("7 wait for epics under Later");
+  d.change(epic, { lane: "Next" });
+  expect(folded()).toEqual([]);
+  expect(backlogIds(d.p, prefs.priorities).slice(3)).toEqual([later, step, strap]);
 });
 
-test("what belongs to something that isn't planned says so, and isn't offered (B64, B133)", async () => {
+test("what belongs to something that isn't planned isn't offered (B64, B133)", () => {
   const d = new IdeaDesk(now);
-  const [echo, hum] = [d.idea("Tape echo", "", { agent: "" }), d.bug("It hums")];
-  d.decide(echo, { outcome: "park" }, -50, "");
-  const tape = d.issue("Pick a tape", { parent: echo, lane: "Later" });
-  const coil = d.issue("Shield the coil", { parent: hum, lane: "Later" });
-  d.issue("Sew a strap", { lane: "Later" });
-  const later = () =>
-    backlog(d).groups[0]?.later.map(({ item, waits }) => [item.title, waits] as const);
-  expect(later()).toEqual([
-    ["Pick a tape", "Belongs to SY-1, which is kept for later"],
-    ["Shield the coil", "Belongs to SY-2, which isn't sorted yet"],
-    ["Sew a strap", undefined],
-  ]);
-  const revision = d.p.revision;
-  expect((await planFor(writes(d), d.p, tape, "Next", "Later")).ok).toBe(false);
-  expect(d.p.revision).toBe(revision);
+  const hum = d.bug("It hums");
+  const coil = d.issue("Shield the coil", { parent: hum });
+  expect(backlogIds(d.p, prefs.priorities)).not.toContain(coil);
   d.decide(hum, { outcome: "accept" }, -5, "");
-  expect((await planFor(writes(d), d.p, coil, "Next", "Later")).text).toBe(
-    "SY-4 is in the backlog now.",
-  );
   expect(backlogIds(d.p, prefs.priorities)).toContain(coil);
 });
 
@@ -1145,6 +1167,69 @@ test("where everything stood, each row, card and count is as it is now (B141, W2
   expect(line.tab === "list" && line.list.asked?.text).toBe("SY-2 fits your filters now.");
 });
 
+test("one epic narrows the list, the board and the backlog, and rows say which they are in (B152)", () => {
+  const d = new IdeaDesk(now);
+  const sound = d.issue("Sound", { kind: "Epic" });
+  const voice = d.issue("Second voice", { kind: "Epic", parent: sound, lane: "Next" });
+  const box = d.issue("Box", { kind: "Epic", lane: "Later" });
+  const over = d.issue("Etch", { kind: "Epic", stage: "Done" });
+  const [filter = "", screws = "", bass = "", lid = ""] = [
+    d.issue("Tune the filter", { parent: sound }),
+    d.issue("Buy screws"),
+    d.issue("Add a bass", { parent: voice }),
+    d.issue("Print the lid", { parent: box }),
+    d.issue("Smooth the knob", { parent: sound }),
+  ];
+  const step = d.issue("Read the pots", { parent: filter, kind: "Subtask" });
+  const at = (id: string) => pictureId(d.p, id);
+  const of = (epic: string, more: Partial<Filters> = {}) =>
+    titles(list(d, { filters: { epic, ...more } }).rows).sort();
+  // What is in an epic inside it is in it too, and so is what belongs to one of its issues.
+  expect(of(at(sound))).toEqual([
+    ...["Add a bass", "Read the pots", "Smooth the knob", "Tune the filter"],
+  ]);
+  expect(of(at(voice))).toEqual(["Add a bass"]);
+  expect(of("none")).toEqual(["Buy screws"]);
+  expect(of(at(sound), { type: "Epic" })).toEqual(["Second voice"]);
+  expect(of(`another-project:${sound}`)).toEqual([]);
+  const rows = issueRows(d.p);
+  expect([step, bass, voice, screws, sound].map((id) => rows.get(id)?.epic?.title)).toEqual([
+    ...["Sound", "Second voice", "Sound", undefined, undefined],
+  ]);
+  // Those that aren't closed can be chosen, by when they come, and the chosen one is always there.
+  const choices = (chosen: string) =>
+    epicChoices([d.p, d.other.p], all, chosen, prefs.lanes).flatMap(({ epics }) =>
+      epics.map(({ title }) => title),
+    );
+  expect(choices("any")).toEqual(["Sound", "Second voice", "Box"]);
+  expect(choices(at(over))).toEqual(["Sound", "Second voice", "Box", "Etch"]);
+  expect(epicChoices([d.p], only(d.other.p), "any", prefs.lanes)).toEqual([]);
+  // One that is named by its number says which epic it is in.
+  const named = rows.get(lid)?.key ?? "";
+  const told = letThrough(ask(d, { filters: { epic: at(sound), words: named } }));
+  expect(told.asked?.text).toBe(`${named} is in “Box”, so the filters leave it out.`);
+  const words = letThrough(ask(d, { filters: { epic: at(sound), words: "print" } }));
+  expect(words.hidden?.show?.filters.epic).toBe("any");
+  expect(isFiltered({ ...noFilters, epic: "none" }, true)).toBe(true);
+  // On the board it is the same, and in the backlog each keeps its number among all of them.
+  const cards = board(d, { filters: { epic: at(sound) } }).columns.flatMap((c) => titles(c.cards));
+  expect(cards.sort()).toEqual(of(at(sound)));
+  const inOrder = (epic: string) => backlog(d, { filters: { epic } }).groups;
+  const [group, ...more] = inOrder(at(sound));
+  expect(more).toEqual([]);
+  const order = backlogIds(d.p, prefs.priorities);
+  expect(group?.ids).toEqual(order.filter((id) => ![screws, lid].includes(id)));
+  expect(group?.ids.map((id) => group.at?.get(id))).toEqual(
+    group?.ids.map((id) => order.indexOf(id) + 1),
+  );
+  expect(inOrder("any")[0]?.at).toBeUndefined();
+  expect(inOrder(at(over))).toEqual([]);
+  // Put after one that shows, it comes right after that, whatever is hidden in between.
+  expect(afterThat(["a", "b", "c", "d"], "a", "c")).toBe("d");
+  expect(afterThat(["a", "b", "c", "d"], "d", "a")).toBe("b");
+  expect(afterThat(["a", "b", "c", "d"], "a", "d")).toBeUndefined();
+});
+
 test("settings that say the same aren't something new (B133)", () => {
   const d = new IdeaDesk(now);
   some(d);
@@ -1161,19 +1246,29 @@ test("a saved view keeps the filters, the order and which view it is (W21, B133)
   const mine: SavedIssues = {
     name: "Bugs of Scout",
     tab: "board",
-    filters: { type: "bug", status: "open", who: "Agent:Scout", words: "" },
+    filters: { type: "bug", status: "open", who: "Agent:Scout", epic: "none", words: "" },
     sort: { by: "title", down: false },
     steps: true,
   };
   const saved = withSaved(withSaved([], mine), { ...mine, name: "All bugs" });
   expect(readSaved(JSON.stringify(saved))).toEqual(saved);
   expect(withSaved(saved, { ...mine, steps: false })).toHaveLength(2);
-  expect(openSaved(mine, prefs)).toEqual({ view: mine });
+  expect(openSaved(mine, prefs, [])).toEqual({ view: mine });
   // One for a type that is gone says so and shows more, never something else.
   const old = { ...mine, filters: { ...mine.filters, type: "gone" } };
-  expect(openSaved(old, prefs)).toEqual({
+  expect(openSaved(old, prefs, [])).toEqual({
     view: { ...mine, filters: { ...mine.filters, type: "work" } },
     gone: "The type this view was for is gone, so it shows more than before.",
+  });
+  // The same goes for one of an epic that isn't there any more, and one that is closed still is.
+  const d = new IdeaDesk(now);
+  const sound = d.issue("Sound", { kind: "Epic", stage: "Done" });
+  const inSound = { ...mine, filters: { ...mine.filters, epic: pictureId(d.p, sound) } };
+  expect(openSaved(inSound, prefs, [d.p])).toEqual({ view: inSound });
+  const lost = { ...inSound, filters: { ...inSound.filters, status: "gone" } };
+  expect(openSaved(lost, prefs, [])).toEqual({
+    view: { ...mine, filters: { ...mine.filters, epic: "any" } },
+    gone: "The status and the epic this view was for are gone, so it shows more than before.",
   });
   // Whatever stands there, it never stops the page.
   for (const bad of [null, "", "{", "7", '[1,null,{"name":""},{"name":"x","tab":"y"}]'])

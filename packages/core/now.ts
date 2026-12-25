@@ -3,6 +3,7 @@ import type { Activity } from "../contracts/clients";
 import type { DroppedNote } from "../contracts/context";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
+import type { RulesState } from "../contracts/rules";
 import type { Item, ReviewSetting } from "../contracts/work";
 import { ranOut } from "./assignments";
 import { type OwnerRow, ownerRows } from "./attention";
@@ -18,8 +19,10 @@ import {
 } from "./focus";
 import { quietAfterMs, type SessionHold, type SessionRow } from "./harness";
 import { holderSession } from "./index";
+import { itemKeys } from "./keys";
 import { isPlan } from "./plans";
 import { facts, type Heard, shownUnder } from "./rollup";
+import { ruleWaits } from "./ruleWaits";
 import { ownerOf } from "./tiers";
 import type { There } from "./trail";
 import { gathered, type TriageRow, triageRows } from "./triagePage";
@@ -42,6 +45,7 @@ export type NeedKind =
   | "triage"
   | "handoff"
   | "note"
+  | "rules"
   | "revisit";
 export const needWords: Record<NeedKind, string> = {
   approve: "Approve",
@@ -54,6 +58,7 @@ export const needWords: Record<NeedKind, string> = {
   triage: "Triage",
   handoff: "Handoff",
   note: "Dropped note",
+  rules: "Rules for agents",
   revisit: "Revisit",
 };
 export type NeedRow = {
@@ -97,6 +102,8 @@ export type NeedsInput = {
   sessions?: SessionRow[];
   /** What waits on the owner in discussions: the desktop only. */
   discussions?: DiscussionsWaiting;
+  /** The owner's rules for agents, with what agents suggest for them (B156). */
+  rules?: RulesState | undefined;
   /** Finished work that was an agent's to check and is the owner's by now, as `ownersNow` has it. */
   owners?: OwnersNow[];
   /** How much the owner checks by default, once that is known. */
@@ -104,6 +111,14 @@ export type NeedsInput = {
   /** Who with full access Hub has heard from, once that is known. */
   there?: There | undefined;
 };
+/** The name that what waits in a discussion goes by, in every list of what waits for the owner. */
+export const waitingId = ({ projectId, event }: DiscussionsWaiting[number]) =>
+  `discuss:${projectId}:${event}`;
+/** The issue it stands on, by its ID and its key, where it stands on one (B150). */
+export function onIssue(p: Project | undefined, { item }: DiscussionsWaiting[number]) {
+  const key = p && item ? itemKeys(p).get(item) : undefined;
+  return { ...(key ? { key } : {}), ...(item ? { itemId: item } : {}) };
+}
 /**
  * What is the owner's, each piece of work once (B138). What was handed to a person has its row for
  * that. What is in Review without a check has the row of any such review, which says why it is
@@ -238,12 +253,19 @@ export function needsYou(input: NeedsInput): NeedRow[] {
   }));
   const asked: NeedRow[] = (input.discussions ?? []).map((w) => ({
     kind: "discuss",
-    id: `discuss:${w.projectId}:${w.event}`,
+    id: waitingId(w),
     title: w.subject,
     projectId: w.projectId,
+    ...onIssue(byId.get(w.projectId), w),
     message: { discussion: w.discussion, id: w.message },
     since: Date.parse(w.since),
   }));
+  const rules = ruleWaits(input.rules, byId).map(
+    ({ id, title, project, since }): NeedRow => ({
+      ...{ kind: "rules", id, title, since },
+      projectId: project?.id ?? null,
+    }),
+  );
   const theirs = owners.map(
     (r): NeedRow => ({
       kind: "review",
@@ -265,6 +287,7 @@ export function needsYou(input: NeedsInput): NeedRow[] {
     ...of("verify").sort(oldest),
     ...[...of("review"), ...theirs].sort(oldest),
     ...[...triage, ...notes].sort(oldest),
+    ...rules,
     ...of("handoff").sort(oldest),
     // Revisits keep the revisit queue's order: overdue first, then by date.
     ...of("revisit"),

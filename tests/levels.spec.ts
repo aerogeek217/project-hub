@@ -722,16 +722,16 @@ test("a spot check is passed from Agents (B63, B131)", async ({ page }) => {
   await shot(page, "spot-pane");
 
   // Five seconds to take it back, as with any answer.
-  await button(pane(page), "Approve").click();
-  await expect(bar(page)).toContainText("You approved SY-1. Hub saves this in 5 seconds.");
+  await button(pane(page), "Looks good").click();
+  await expect(bar(page)).toContainText("You said SY-1 looks good. Hub saves this in 5 seconds.");
   await button(bar(page), "Undo").click();
   await expect(title(page)).toHaveText(/Trim the oscillator$/);
-  await expect(button(pane(page), "Approve")).toBeVisible();
+  await expect(button(pane(page), "Looks good")).toBeVisible();
   expect(d.sent).toEqual([]);
-  await button(pane(page), "Approve").click();
+  await button(pane(page), "Looks good").click();
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 is approved. It stays closed.");
+  await expect(bar(page)).toContainText("SY-1 looks good to you. It stays closed.");
   expect(d.sent).toEqual([{ type: "close", id: trim.id, request: trim.spot }]);
   await expect(title(page)).toHaveText(/Tune the filter$/);
   // What they checked is no more among what they didn't.
@@ -779,7 +779,7 @@ test("a spot check is failed with a bug, and none is lost when an agent is faste
 
   // The next one is taken back in hand while the owner writes: what they had stays, and says why.
   await expect(title(page)).toHaveText(/Tune the filter$/);
-  await button(pane(page), "Send back…").click();
+  await button(pane(page), "Send back to fix…").click();
   await wrong.fill("It clicks");
   await meanwhile(page, () => d.reopen(filter.id, "Third"));
   await expect(title(page)).toHaveText(/Tune the filter$/);
@@ -819,7 +819,7 @@ test("a spot check of one piece leads to the check of its whole requirement, and
   await expect(pane(page)).toContainText("Closed by Coordinator, not checked by you");
   // Failed, it is work to come again, and the whole says so before it could be passed.
   await lookAt(page, "Trim the oscillator");
-  await button(pane(page), "Send back…").click();
+  await button(pane(page), "Send back to fix…").click();
   await pane(page).getByLabel("What went wrong").fill("It drifts");
   await button(pane(page), "Send back").click();
   await openRow(page, "Stay in tune");
@@ -855,10 +855,10 @@ test("a spot check that is left alone goes by itself, and can still be answered 
   await goTo(page, "Inbox");
   await expect(looks(page)).toHaveCount(0);
   await onItem(page, "Trim the oscillator");
-  await button(item, "Approve").click();
-  await expect(bar(page)).toContainText("You approved SY-1.");
+  await button(item, "Looks good").click();
+  await expect(bar(page)).toContainText("You said SY-1 looks good.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 is approved. It stays closed.");
+  await expect(bar(page)).toContainText("SY-1 looks good to you. It stays closed.");
   await expect(item).toContainText("you approved it");
 });
 
@@ -878,10 +878,10 @@ test("the spot check in front of the owner stays past its two weeks, picked or n
   await expect(title(page)).toHaveText(/Trim the oscillator$/);
   await expect(rows(page)).toHaveCount(2);
   // Answered, it is one less, and the next comes up.
-  await button(pane(page), "Approve").click();
+  await button(pane(page), "Looks good").click();
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-1 is approved. It stays closed.");
+  await expect(bar(page)).toContainText("SY-1 looks good to you. It stays closed.");
   await expect(title(page)).toHaveText(/Tune the filter$/);
   expect(d.sent).toEqual([{ type: "close", id: trim.id, request: trim.spot }]);
   // The last one stays as well, for as long as they are here.
@@ -900,7 +900,7 @@ test("a spot check that ended first shows all the owner wrote, wherever they com
   const trim = d.closed("Trim the oscillator", -120, sent);
   await open(page, d);
   await openClosed(page, /Trim the oscillator$/);
-  await button(pane(page), "Send back…").click();
+  await button(pane(page), "Send back to fix…").click();
   await pane(page).getByLabel("What went wrong").fill("It drifts when warm");
   await pane(page).getByLabel("Title of the bug").fill("Drift");
   await button(pane(page), "Send back").click();
@@ -944,7 +944,7 @@ test("work the owner passed with its whole requirement isn't put before them aga
   await button(closed, /Trim the oscillator$/).click();
   await button(pane(page), "Check all of it").click();
   await expect(title(page)).toHaveText("Stay in tune");
-  await button(pane(page), "Approve").click();
+  await button(pane(page), "Approve and close").click();
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("SY-R1 is met. SY-1 is closed.");
@@ -957,9 +957,9 @@ test("work the owner passed with its whole requirement isn't put before them aga
   await fold(page, "Questions and checks");
   const item = issue(page).getByRole("region", { name: "Questions and checks" });
   await expect(item).toContainText("Worth a look");
-  await button(item, "Approve").click();
+  await button(item, "Looks good").click();
   await page.clock.runFor(5200);
-  await expect(bar(page)).toContainText("SY-2 is approved. It stays closed.");
+  await expect(bar(page)).toContainText("SY-2 looks good to you. It stays closed.");
   expect(d.sent.at(-1)).toEqual({ type: "close", id: trim.id, request: trim.spot });
 });
 
@@ -975,7 +975,7 @@ test("on its item a spot check is answered first, and the whole is a link (B63)"
   await open(page, d);
   const item = await onItem(page, "Trim the oscillator");
   // It asks for nothing, so no button stands out.
-  await expect(button(item, "Approve")).toHaveClass("soft");
+  await expect(button(item, "Looks good")).toHaveClass("soft");
   await expect(button(item, "Check all of it")).toHaveClass("text-link");
 });
 
@@ -1036,9 +1036,9 @@ test("spot checks work by keyboard at 360 pixels (B63)", async ({ page }) => {
   await page.keyboard.press("k");
   await expect(title(page)).toHaveText(/Trim the oscillator$/);
   await page.keyboard.press("a");
-  await expect(button(pane(page), "Approve")).toBeFocused();
+  await expect(button(pane(page), "Looks good")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(bar(page)).toContainText("You approved SY-2. Hub saves this in 5 seconds.");
+  await expect(bar(page)).toContainText("You said SY-2 looks good. Hub saves this in 5 seconds.");
   await fits(page, 360, pane(page));
   await page.clock.runFor(5200);
   await expect(title(page)).toHaveText(/Tune the filter$/);
@@ -1092,7 +1092,7 @@ test("the owner reads a plan and says go ahead (B63)", async ({ page }) => {
   await expect(plan(page)).toContainText("after two minutes.");
   await expect(pane(page)).toContainText("Approving it also lets Builder start on SY-3.");
   await expect(pane(page).getByRole("region", { name: "Pictures from Builder" })).toBeVisible();
-  const go = button(pane(page), "Approve the plan");
+  const go = button(pane(page), "Approve and start work");
   await expect(go).toBeInViewport();
   await expect(go).toHaveAccessibleDescription(
     `${next("SY-2")} Approving it also lets Builder start on SY-3.`,
@@ -1144,6 +1144,86 @@ test("the owner reads a plan and says go ahead (B63)", async ({ page }) => {
   );
 });
 
+test("a plan waits for what the owner is asked, in it or beside it (B144)", async ({ page }) => {
+  const d = await desk();
+  d.handsOn();
+  const trim = d.issue("Trim the oscillator");
+  const request = d.plan(trim, "Swap the 741. Should the socket stay?", how);
+  const decide = {
+    question: "Which colour is the knob?",
+    options: [{ title: "Red" }, { title: "Blue" }],
+    fallback: "Red",
+  };
+  const colour = d.act({ type: "ask", id: trim, kind: "decide", decide }, -10, "Builder");
+  await open(page, d);
+  await openRow(page, /Plan: Trim the oscillator/);
+  const go = button(pane(page), "Approve and start work");
+  const beside = pane(page).getByRole("region", { name: "Builder asked you something about this" });
+  await expect(beside).toContainText("Which colour is the knob?");
+  const inside = pane(page).getByRole("region", { name: "Builder asks you something here" });
+  await expect(inside.locator("blockquote")).toHaveText(["Should the socket stay?"]);
+  await expect(go).toHaveAttribute("aria-disabled", "true");
+  await expect(go).toHaveAccessibleDescription(/Answer that first, and then you can approve it\./);
+  await shot(page, "plan-asks");
+  // Turning it down needs none of that.
+  await expect(button(pane(page), "Send back for changes…")).toBeEnabled();
+  await button(beside, "Answer it").click();
+  await expect(title(page)).toHaveText("Which colour is the knob?");
+  await pane(page).getByRole("radio", { name: "Blue" }).check();
+  await button(pane(page), "Answer").click();
+  await expect(title(page)).toHaveText("Trim the oscillator");
+  await expect(beside).toHaveCount(0);
+  await expect(go).toHaveAttribute("aria-disabled", "true");
+  await inside.getByRole("textbox", { name: "Your answer (needed)" }).fill("Yes, keep it");
+  await expect(go).toHaveAttribute("aria-disabled", "false");
+  await go.click();
+  await page.clock.runFor(5200);
+  await expect.poll(() => d.sent.length).toBe(2);
+  expect(d.sent).toMatchObject([
+    { type: "answer", id: trim, request: colour, outcome: "answered", choice: 1 },
+    { type: "answer", id: trim, request, outcome: "answered", choice: 0, note: "Yes, keep it" },
+  ]);
+});
+
+test("a whole requirement and the issue itself wait for an answer too (B144)", async ({ page }) => {
+  const d = await desk();
+  const need = d.need("Stay in tune", { criteria: [{ text: "From cold" }] });
+  const trim = d.piece("Trim the oscillator", [need]);
+  const changed = "The trimmer sits on the board. Does the hum bother you?";
+  d.send(trim, "Builder", -30, { ...sent, changed });
+  const jack = d.issue("Label the jack");
+  d.send(jack, "Builder", -20, { ...sent, changed: "It says Out. Or do you want Line?" });
+  await open(page, d);
+  await openRow(page, "Stay in tune");
+  const asks = (scope: Locator) =>
+    scope.getByRole("region", { name: "Builder asks you something here" });
+  const answer = (scope: Locator) =>
+    asks(scope).getByRole("textbox", { name: "Your answer (needed)" });
+  const yes = button(pane(page), "Approve and close");
+  await expect(asks(pane(page)).locator("blockquote")).toHaveText(["Does the hum bother you?"]);
+  await expect(yes).toHaveAttribute("aria-disabled", "true");
+  await yes.click({ force: true });
+  await expect(answer(pane(page))).toBeFocused();
+  await shot(page, "whole-asks");
+  await answer(pane(page)).fill("Not at all");
+  await yes.click();
+  await page.clock.runFor(5200);
+  await expect.poll(() => d.sent.length).toBe(1);
+  expect(d.sent[0]).toMatchObject({ type: "verify", note: "Not at all" });
+
+  // On the issue it is the same.
+  const item = await onItem(page, "Label the jack");
+  await expect(asks(item).locator("blockquote")).toHaveText(["Or do you want Line?"]);
+  await expect(button(item, "Approve and close")).toHaveAttribute("aria-disabled", "true");
+  await shot(page, "item-asks");
+  await asks(item).getByRole("checkbox", { name: "This needs no answer" }).check();
+  await button(item, "Approve and close").click();
+  await page.clock.runFor(5200);
+  await expect.poll(() => d.sent.length).toBe(2);
+  expect(d.sent[1]).toMatchObject({ type: "close", id: jack });
+  expect(d.sent[1]).not.toHaveProperty("note");
+});
+
 test("a long plan is turned down by keyboard at 360 pixels, with the note beside it (B63)", async ({
   page,
 }) => {
@@ -1161,7 +1241,10 @@ test("a long plan is turned down by keyboard at 360 pixels, with the note beside
   // All of it is there, and the answer is in reach from the first line to the last.
   await expect(plan(page)).toContainText("60. Measure");
   await expect(button(pane(page), "Show all")).toHaveCount(0);
-  const [go, no] = [button(pane(page), "Approve the plan"), button(pane(page), "Send back…")];
+  const [go, no] = [
+    button(pane(page), "Approve and start work"),
+    button(pane(page), "Send back for changes…"),
+  ];
   await expect(title(page)).toBeFocused();
   await page.keyboard.press("a");
   await expect(go).toBeFocused();
@@ -1229,7 +1312,7 @@ test("a go-ahead never counts for work that was changed after the plan was sent 
   const trim = d.issue("Trim the oscillator");
   d.plan(trim, brief, how);
   await open(page, d);
-  await button(pane(page), "Send back…").click();
+  await button(pane(page), "Send back for changes…").click();
   await note(page).fill("Keep the 741.");
   // Changed while they write: what they had stays, and says why there is nothing to answer.
   await meanwhile(page, () => d.reword(trim, "Trim the oscillator and the filter"));
@@ -1256,7 +1339,7 @@ test("a go-ahead never counts for work that was changed after the plan was sent 
   await button(pane(page), "Cancel").click();
 
   // Changed in the five seconds after Approve the plan: nothing is saved, and the bar leads to the new plan.
-  await button(pane(page), "Approve the plan").click();
+  await button(pane(page), "Approve and start work").click();
   await expect(bar(page)).toContainText(
     "You approved the plan for SY-1. Hub saves this in 5 seconds.",
   );
@@ -1268,7 +1351,7 @@ test("a go-ahead never counts for work that was changed after the plan was sent 
   );
   await button(bar(page), "Open the new plan").click();
   await expect(pane(page)).toContainText("Trim all of it.");
-  await button(pane(page), "Approve the plan").click();
+  await button(pane(page), "Approve and start work").click();
   await expect(bar(page)).toContainText("Hub saves this in 5 seconds.");
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("Builder can start on SY-1.");
@@ -1306,13 +1389,13 @@ test("what the owner reads can't be swapped, though they touched nothing (B63)",
   await expect(title(page)).toHaveText("Trim the oscillator");
   await expect(plan(page)).not.toContainText("Replace the power board");
   // The button is where it was, and answers nothing.
-  await expect(button(pane(page), "Approve the plan")).toBeDisabled();
-  await button(pane(page), "Approve the plan").click({ force: true });
+  await expect(button(pane(page), "Approve and start work")).toBeDisabled();
+  await button(pane(page), "Approve and start work").click({ force: true });
   await expect(bar(page)).toHaveCount(0);
   await button(pane(page), "Show it").click();
   await expect(plan(page)).toContainText("Replace the power board");
   await expect(pane(page)).toContainText("New from Builder, just now");
-  await expect(button(pane(page), "Approve the plan")).toBeEnabled();
+  await expect(button(pane(page), "Approve and start work")).toBeEnabled();
 });
 
 test("a check that is sent again doesn't replace the one that shows (B63)", async ({ page }) => {
@@ -1326,13 +1409,13 @@ test("a check that is sent again doesn't replace the one that shows (B63)", asyn
   await meanwhile(page, () => d.send(trim, "Builder", 2, { ...sent, changed }));
   await expect(pane(page)).toContainText("Builder sent a newer version. Show it");
   await expect(pane(page)).not.toContainText("another power board");
-  await expect(button(pane(page), "Approve")).toBeDisabled();
-  await button(pane(page), "Approve").click({ force: true });
+  await expect(button(pane(page), "Approve and close")).toBeDisabled();
+  await button(pane(page), "Approve and close").click({ force: true });
   await expect(bar(page)).toHaveCount(0);
   await button(pane(page), "Show it").click();
   await expect(pane(page)).toContainText("another power board");
   await expect(pane(page)).toContainText("New from Builder, just now");
-  await expect(button(pane(page), "Approve")).toBeEnabled();
+  await expect(button(pane(page), "Approve and close")).toBeEnabled();
 });
 
 for (const width of [1280, 360])
@@ -1346,25 +1429,25 @@ for (const width of [1280, 360])
     await open(page, d, width);
     await openRow(page, "Plan:");
     // The second press lands on whatever the first one brought there: often Cancel, which stays put.
-    await button(pane(page), "Send back…").dblclick();
+    await button(pane(page), "Send back for changes…").dblclick();
     await expect(note(page)).toBeFocused();
     await page.keyboard.type("Keep the 741.");
     await expect(note(page)).toHaveValue("Keep the 741.");
     // The other way round it closes the form and opens nothing.
     await button(pane(page), "Cancel").dblclick();
     await expect(note(page)).toHaveCount(0);
-    await expect(button(pane(page), "Approve the plan")).toBeVisible();
+    await expect(button(pane(page), "Approve and start work")).toBeVisible();
     if (width === 360) await button(pane(page), "Back to the list").click();
     await openRow(page, "Tune the filter");
     await expect(title(page)).toHaveText(/Tune the filter$/);
-    await button(pane(page), "Send back…").dblclick();
+    await button(pane(page), "Send back to fix…").dblclick();
     const wrong = pane(page).getByLabel("What went wrong");
     await expect(wrong).toBeFocused();
     await page.keyboard.type("It clicks.");
     await expect(wrong).toHaveValue("It clicks.");
     await button(pane(page), "Cancel").dblclick();
     await expect(wrong).toHaveCount(0);
-    await expect(button(pane(page), "Approve")).toBeVisible();
+    await expect(button(pane(page), "Approve and close")).toBeVisible();
     expect(d.sent).toEqual([]);
   });
 
@@ -1376,7 +1459,7 @@ test("the answer stays in reach wherever the owner is in a long plan (B63)", asy
   await open(page, d);
   // The plan scrolls by itself, up to the line over the bar with the answer.
   const text = plan(page).getByText("80. Measure the pitch again.");
-  const go = button(pane(page), "Approve the plan");
+  const go = button(pane(page), "Approve and start work");
   await expect(go).toBeInViewport({ ratio: 1 });
   /** How far the last line of the plan is below the top of the button. The plan is one text. */
   const below = async () => {
@@ -1414,7 +1497,7 @@ test("a note on a plan that was answered in another window stands where it was (
   const trim = d.issue("Trim the oscillator");
   const request = d.plan(trim, brief, how);
   await open(page, d);
-  await button(pane(page), "Send back…").click();
+  await button(pane(page), "Send back for changes…").click();
   await note(page).fill("Keep the 741.");
   const no = { outcome: "answered" as const, choice: 1, note: "Not now." };
   await meanwhile(page, () => {
@@ -1481,8 +1564,8 @@ test("the dialog says what becomes of a plan that waits (B63)", async ({ page })
 /* Coordinators: in Delegated they check finished work first, and the owner may at any time (B63). */
 
 const empty = "You've answered everything";
-const accept = (page: Page) => button(pane(page), "Approve");
-const sendBack = (page: Page) => button(pane(page), "Send back…");
+const accept = (page: Page) => button(pane(page), "Approve and close");
+const sendBack = (page: Page) => button(pane(page), "Send back to fix…");
 const change = (page: Page) => pane(page).getByLabel("What has to change");
 /** With a coordinator there, and while Hub hasn't heard whether one is. */
 const there = "Your coordinator will check this.";
@@ -1762,7 +1845,7 @@ test("accepting the last piece leads to its requirement, which still needs a che
   await open(page, d);
   const on = await onItem(page, "Trim the oscillator");
   await expect(on).toContainText("Part of SY-R1, 0 of 2 issues built.");
-  await expect(button(on, "Approve")).toBeVisible();
+  await expect(button(on, "Approve and close")).toBeVisible();
   await goTo(page, "Inbox");
   await lookAt(page, "Trim the oscillator");
   // One of two: what it is part of, as on any check, and nothing more.
@@ -1778,7 +1861,7 @@ test("accepting the last piece leads to its requirement, which still needs a che
   await onItem(page, "Trim the oscillator");
   await expect(on).toContainText("Part of SY-R1, 1 of 2 issues built.");
   await expect(on).toContainText(last);
-  await expect(button(on, "Approve")).toHaveAccessibleDescription(last);
+  await expect(button(on, "Approve and close")).toHaveAccessibleDescription(last);
   await goTo(page, "Inbox");
   await lookAt(page, "Trim the oscillator");
   await expect(pane(page)).toContainText(
@@ -1829,7 +1912,7 @@ test("a check that goes to a coordinator while its answer waits leads there with
   };
   await open(page, d);
   await expect(title(page)).toHaveText("Trim the oscillator");
-  await button(pane(page), "Send back…").click();
+  await button(pane(page), "Send back to fix…").click();
   await pane(page).getByLabel("What went wrong").fill("It hums at 50 Hz");
   await button(pane(page), "Send back").click();
   await expect(bar(page)).toContainText("You sent back SY-1. Hub saves this in 5 seconds.");
@@ -1849,7 +1932,7 @@ test("a check that goes to a coordinator while its answer waits leads there with
 
   // A Pass has nothing to take along, and the pane that is still open says the same.
   await openRow(page, "Label the knob");
-  await expect(button(pane(page), "Approve")).toBeVisible();
+  await expect(button(pane(page), "Approve and close")).toBeVisible();
   await meanwhile(page, again(knob));
   await expect(pane(page)).toContainText(
     "Builder finished SY-2 again, and this time a coordinator checks it.",
@@ -1945,12 +2028,12 @@ test("work that waits for a coordinator is settled in its panel too (B63)", asyn
   await expect(issue(page).locator(".owner-check small")).toHaveText(
     "Another agent may close this.",
   );
-  await expect(button(on, "Approve")).toHaveCount(1);
+  await expect(button(on, "Approve and close")).toHaveCount(1);
   await fold(page, "Activity");
   // The panel's own two buttons would settle it without naming what was read.
-  await expect(button(issue(page), "Approve")).toHaveCount(1);
+  await expect(button(issue(page), "Approve and close")).toHaveCount(1);
   await expect(button(issue(page), "Send back")).toHaveCount(0);
-  await button(on, "Approve").click();
+  await button(on, "Approve and close").click();
   await page.clock.runFor(5200);
   await expect(bar(page)).toContainText("SY-1 is approved and closed.");
   expect(d.sent).toEqual([{ type: "close", id: ids[0], request: sentIn[0] }]);

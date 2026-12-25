@@ -11,7 +11,9 @@ import { useKept } from "./DiscussionForm";
 /** What the folds around are of, so that each is as the owner left it when they step back to it. */
 export const FoldsOf = createContext("");
 
-/** Where an issue has what was asked about it, and the checks it waits for. */
+/** Where an issue has what is written about it, and the questions with choices (B150). */
+export const talkFold = "Messages";
+/** Where an issue has its plans, and the checks it waits for. */
 export const checksFold = "Questions and checks";
 
 /** Whether a fold is open, which stays as the owner left it, and the way to open it for them. */

@@ -304,10 +304,10 @@ test("what an agent suggests, and the answer that is", () => {
   expect(p).toMatch(/^SY-\d+$/);
   const call = (words: string, call: TriageCall) => ({ words, call });
   expect(says({ outcome: "accept" })).toEqual(
-    call("Scout suggests accepting this.", { outcome: "accept" }),
+    call("Scout suggests adding this to the backlog.", { outcome: "accept" }),
   );
   expect(says({ outcome: "accept", under: sound })).toEqual(
-    call(`Scout suggests accepting this and putting it under ${s}.`, {
+    call(`Scout suggests adding this to ${s}.`, {
       outcome: "accept",
       under: sound,
     }),
@@ -319,7 +319,7 @@ test("what an agent suggests, and the answer that is", () => {
     call("Scout suggests keeping this for later.", { outcome: "park" }),
   );
   expect(says({ outcome: "drop" })).toEqual(
-    call("Scout suggests dropping this.", { outcome: "drop" }),
+    call("Scout suggests not doing this.", { outcome: "drop" }),
   );
   // Left to the owner, with what it suggests or without.
   expect(says({ leave: true }, "Coordinator")).toEqual({ words: "Coordinator left this to you." });
@@ -343,7 +343,7 @@ test("what an agent suggests, and the answer that is", () => {
   });
   // The newest counts, and none once it is answered.
   d.decide(id, { outcome: "drop", note: "It is gone" }, -3, "Tester");
-  expect(advised(d.p, d.item(id))?.words).toBe("Tester suggests dropping this.");
+  expect(advised(d.p, d.item(id))?.words).toBe("Tester suggests not doing this.");
   owner(d, id, { outcome: "park" });
   expect(advised(d.p, d.item(id))).toBeUndefined();
 });
@@ -407,12 +407,12 @@ test("what parking or dropping it would leave stuck", () => {
     return nameOf(d.p, one);
   });
   expect(stuckWords(d.p, d.item(id))).toEqual([
-    `${waiting[0]} and 1 more wait for this. Nobody can work on them until you accept or merge this, or take those links away.`,
+    `${waiting[0]} and 1 more wait for this. Nobody can work on them until you plan or merge this, or take those links away.`,
   ]);
   const one = d.bug("Hiss");
   const waits = d.issue("Mix it", { dependencies: [one] });
   expect(stuckWords(d.p, d.item(one))).toEqual([
-    `${nameOf(d.p, waits)} waits for this. Nobody can work on it until you accept or merge this, or take that link away.`,
+    `${nameOf(d.p, waits)} waits for this. Nobody can work on it until you plan or merge this, or take that link away.`,
   ]);
 });
 
@@ -426,7 +426,7 @@ test("planned work under an entry is told before an answer and after it, with th
   const key = nameOf(d.p, id);
   const c = nameOf(d.p, coil);
   expect(stuckWords(d.p, d.item(id))).toEqual([
-    `${c} is under this. Nobody can work on it until you accept this or move it somewhere else.`,
+    `${c} is under this. Nobody can work on it until you plan this or move it somewhere else.`,
   ]);
   const said = async (call: TriageCall) => {
     const sent = await page(d, id)(call);
@@ -436,7 +436,7 @@ test("planned work under an entry is told before an answer and after it, with th
   };
   const after = `${c} is still under ${key}. Move it somewhere else so that agents can work on it.`;
   expect(await said({ outcome: "park" })).toBe(
-    `Kept ${key} for later. You'll find it under Ideas in the big picture. ${after}`,
+    `Kept ${key} for later. You'll find it under Ideas on the board. ${after}`,
   );
   expect(await said({ outcome: "merge", into: power })).toBe(
     `Merged ${key} into ${nameOf(d.p, power)}. ${after}`,
@@ -446,7 +446,7 @@ test("planned work under an entry is told before an answer and after it, with th
   const w = nameOf(d.p, waits);
   expect(stuckWords(d.p, d.item(id))).toEqual([
     expect.stringContaining(`${w} waits for this`),
-    `${c} and 1 more are under this. Nobody can work on them until you accept this or move them somewhere else.`,
+    `${c} and 1 more are under this. Nobody can work on them until you plan this or move them somewhere else.`,
   ]);
   expect(await said({ outcome: "drop" })).toContain(
     `${w} waits for ${key}, and can't go on now. ${c} and 1 more are still under ${key}. Move them somewhere else so that agents can work on them.`,
@@ -456,9 +456,7 @@ test("planned work under an entry is told before an answer and after it, with th
   expect(stuckWords(d.p, d.item(id))).toEqual([]);
   // Accepted, all of it goes on.
   d.issue("Test it", { parent: id });
-  expect((await page(d, id)({ outcome: "accept" })).text).toBe(
-    `Accepted. ${key} is in the backlog.`,
-  );
+  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Added. ${key} is in the backlog.`);
 });
 
 test("an accepted entry is said to be in the backlog only when it stands there", async () => {
@@ -478,12 +476,12 @@ test("an accepted entry is said to be in the backlog only when it stands there",
   d.issue("Paint it", { lane: "Later" });
   d.move(d.issue("Wind the coil"), "Doing");
   for (let n = 1; n < 7; n++) d.issue(`Record ${n}`);
-  expect(await accepted(hum)).toBe(`Accepted. ${h} is in the backlog.`);
+  expect(await accepted(hum)).toBe(`Added. ${h} is in the backlog.`);
   owner(d, hum, { outcome: "accept" });
   expect(backlogIds(d.p, [])).toContain(hum);
   // An area or a milestone never stands there.
-  expect(await accepted(epic)).toBe(`Accepted. ${e} is planned now.`);
-  expect(await accepted(milestone)).toBe(`Accepted. ${m} is planned now.`);
+  expect(await accepted(epic)).toBe(`Added. ${e} is planned now.`);
+  expect(await accepted(milestone)).toBe(`Added. ${m} is planned now.`);
   for (const id of [epic, milestone]) {
     owner(d, id, { outcome: "accept" });
     expect(backlogIds(d.p, [])).not.toContain(id);
@@ -499,7 +497,7 @@ test("a report under another is told as well, before an answer and after it", as
   owner(d, d.bug("Tick", "", { fields: { parent: top } }), { outcome: "drop" });
   const [t, b] = [nameOf(d.p, top), nameOf(d.p, below)];
   expect(stuckWords(d.p, d.item(top))).toEqual([
-    `${b} is under this. You can't accept it until you accept this or move it somewhere else.`,
+    `${b} is under this. You can't plan it until you plan this or move it somewhere else.`,
   ]);
   for (const call of [
     { outcome: "park" },
@@ -508,7 +506,7 @@ test("a report under another is told as well, before an answer and after it", as
   ] as const) {
     const sent = await page(d, top)(call);
     expect(sent.text).toMatch(
-      new RegExp(`\\. ${b} is still under ${t}\\. Move it somewhere else before you accept it\\.$`),
+      new RegExp(`\\. ${b} is still under ${t}\\. Move it somewhere else before you plan it\\.$`),
     );
     // That is true: the rules refuse it there.
     expect((await page(d, below)({ outcome: "accept" })).ok).toBe(false);
@@ -516,7 +514,7 @@ test("a report under another is told as well, before an answer and after it", as
   }
   // Several at once: with both ticked, there is nothing left to say of the lower one.
   const [one, two, three] = [top, below].map((id) => entry(d, id)).concat(entriesOf(d));
-  const word = `${b} is under something you ticked, so you can't accept it until you accept that.`;
+  const word = `${b} is under something you ticked, so you can't plan it until you plan that.`;
   expect(stuckByMany([one] as EntryRow[])).toEqual([word]);
   expect(three).toBeDefined();
   const both = [one, two] as EntryRow[];
@@ -529,21 +527,21 @@ test("a report under another is told as well, before an answer and after it", as
     "drop",
     () => {},
   );
-  expect(text).toMatch(/^Both are dropped\. /);
+  expect(text).toMatch(/^Both are marked as won't do\. /);
   expect(text).not.toContain(`${b} is still under`);
   // Accepted, it can be; put back, it says so again, and so does what is put away.
   for (const id of [below, top]) owner(d, id, { outcome: "back" });
   expect((await page(d, top)({ outcome: "accept" })).text).not.toContain(b);
   expect(backLeaves(d.p, d.item(top))).toBe(
-    `If you put this back, you can't accept ${b}, which is under it, until you accept this again or move ${b} somewhere else.`,
+    `If you put this back, you can't plan ${b}, which is under it, until you plan this again or move ${b} somewhere else.`,
   );
   expect((await page(d, top)({ outcome: "back" })).text).toBe(
-    `${t} is waiting for you again. ${b} is under ${t}. You can't accept it until you accept ${t} or move it somewhere else.`,
+    `${t} is waiting for you again. ${b} is under ${t}. You can't plan it until you plan ${t} or move it somewhere else.`,
   );
   owner(d, top, { outcome: "accept" });
   d.act({ type: "dismiss", id: top }, -3);
   expect(putAwayHolds(d.p, d.item(top))).toEqual([
-    `${b} is under this. You can't accept it until you bring this back or move it somewhere else.`,
+    `${b} is under this. You can't plan it until you bring this back or move it somewhere else.`,
   ]);
 });
 
@@ -656,7 +654,7 @@ test("what of the owner's is in a report is said wherever it can be parked or dr
   // The answer says it too. Merged, it goes along and nothing of theirs is put away.
   for (const [call, does] of [
     [{ outcome: "drop" }, "You can still find it in Issues by its number."],
-    [{ outcome: "park" }, "You'll find it under Ideas in the big picture."],
+    [{ outcome: "park" }, "You'll find it under Ideas on the board."],
   ] as const) {
     const { text } = await page(d, bug)(call);
     expect(text).toContain(`${does} It also covers ${m}, which you reported.`);
@@ -676,7 +674,7 @@ test("what of the owner's is in a report is said wherever it can be parked or dr
     () => {},
   );
   expect(text).toMatch(
-    /^All 3 are dropped\. They also cover SY-\d and 1 more, which you reported, and /,
+    /^All 3 are marked as won't do\. They also cover SY-\d and 1 more, which you reported, and /,
   );
 });
 
@@ -714,7 +712,7 @@ test("the pictures of the owner's bug, and what is said of them", () => {
     ),
   );
   expect(own()?.goes).toBe(
-    "Hub deletes these 7 days after the bug is fixed or dropped, unless you keep them.",
+    "Hub deletes these 7 days after the bug is closed, unless you keep them.",
   );
   // Nobody can send the owner's own picture again.
   expect(own()?.words("gone")).toEqual({ text: "This picture is gone." });
@@ -730,7 +728,7 @@ test("the pictures of the owner's bug, and what is said of them", () => {
   expect(own()?.words("gone")).toEqual({ text: "This picture is gone." });
   d.move(power, "Done");
   expect(own()?.words("gone").text).toBe(
-    "This picture is gone. Hub deletes them 7 days after the bug is fixed or dropped.",
+    "This picture is gone. Hub deletes them 7 days after the bug is closed.",
   );
 });
 
@@ -740,10 +738,10 @@ test("what the owner put away themselves is no news, also when an agent did so b
   const pop = d.bug("Pop");
   d.decide(pop, { outcome: "accept", note: "Loud" }, -40);
   d.act({ type: "dismiss", id: pop }, -30, "Coordinator");
-  const put = "Coordinator dropped this after it was accepted.";
+  const put = "Coordinator decided not to do this after it was planned.";
   expect(undone(d)).toEqual([["Pop", put, "restore"]]);
   d.act({ type: "accept", id: pop }, -20);
-  expect(undone(d)).toEqual([["Pop", "Coordinator accepted this.", "back"]]);
+  expect(undone(d)).toEqual([["Pop", "Coordinator added this to the plan.", "back"]]);
   d.act({ type: "dismiss", id: pop }, -10);
   expect(undone(d)).toEqual([]);
 });
@@ -760,7 +758,7 @@ test("why something can't go back, or can't be accepted where it is, is said as 
   expect(undone(d)).toEqual([
     [
       "Hum",
-      "Coordinator accepted this.",
+      "Coordinator added this to the plan.",
       `This was under ${t}, and that is under this now. Move ${t} first.`,
     ],
   ]);
@@ -769,7 +767,7 @@ test("why something can't go back, or can't be accepted where it is, is said as 
   const sent = await page(d, below)({ outcome: "accept" });
   expect(sent).toMatchObject({
     ok: false,
-    text: `${nameOf(d.p, above)}, which this is under, hasn't been accepted yet. Accept that first, or put this somewhere else.`,
+    text: `${nameOf(d.p, above)}, which this is under, isn't planned yet. Decide on that first, or put this somewhere else.`,
   });
   expect(d.item(below).suggestion).toBe("open");
 });
@@ -814,18 +812,18 @@ test("each answer says what it did and where the entry is, and Undo brings it ba
     await back();
     return sent.text;
   };
-  expect(await said({ outcome: "accept" })).toBe(`Accepted. ${key} is in the backlog.`);
+  expect(await said({ outcome: "accept" })).toBe(`Added. ${key} is in the backlog.`);
   expect(await said({ outcome: "accept", under: area })).toBe(
-    `Accepted. ${key} is under ${nameOf(d.p, area)} now.`,
+    `Added. ${key} is under ${nameOf(d.p, area)} now.`,
   );
   expect(await said({ outcome: "merge", into: power })).toBe(
     `Merged ${key} into ${nameOf(d.p, power)}.`,
   );
   expect(await said({ outcome: "park" })).toBe(
-    `Kept ${key} for later. You'll find it under Ideas in the big picture.`,
+    `Kept ${key} for later. You'll find it under Ideas on the board.`,
   );
   expect(await said({ outcome: "drop", note: "Not ours" })).toBe(
-    `Dropped ${key}. You can still find it in Issues by its number.`,
+    `${key} won't be done. You can still find it in Issues by its number.`,
   );
   expect(d.sent).toHaveLength(10);
   expect(d.sent[8]).toEqual({ type: "triage", id, outcome: "drop", note: "Not ours" });
@@ -844,7 +842,7 @@ test("work that was made an idea goes back to the ideas, and the page says so (B
   expect(canGoBack(d.p, d.item(id), at)).toBe(true);
   // The reply gets lost, but it is saved, and the page finds that out.
   d.lost = 2;
-  const text = `${nameOf(d.p, id)} is an idea again. You'll find it under Ideas in the big picture.`;
+  const text = `${nameOf(d.p, id)} is an idea again. You'll find it under Ideas on the board.`;
   expect(await page(d, id)({ outcome: "back" })).toMatchObject({ ok: true, text });
   expect(d.item(id).suggestion).toBe("parked");
   expect(canGoBack(d.p, d.item(id), at)).toBe(false);
@@ -945,7 +943,9 @@ test("something reported once it was fixed is accepted as it is, and isn't said 
   const d = new TriageDesk(at);
   const id = d.bug("Hum");
   finished(d, id);
-  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Accepted ${nameOf(d.p, id)}.`);
+  expect((await page(d, id)({ outcome: "accept" })).text).toBe(
+    `Added ${nameOf(d.p, id)} to the plan.`,
+  );
 });
 
 test("the Inbox says who each is from and what it is, in a line", () => {
@@ -976,9 +976,7 @@ test("what an answer leaves stuck is said, and a requirement it was for can be l
   const waits = d.issue("Record it", { dependencies: [id] });
   const [w, p, key] = [waits, power, id].map((one) => nameOf(d.p, one));
   // Accepted, it can be done, so nothing waits in vain.
-  expect((await page(d, id)({ outcome: "accept" })).text).toBe(
-    `Accepted. ${key} is in the backlog.`,
-  );
+  expect((await page(d, id)({ outcome: "accept" })).text).toBe(`Added. ${key} is in the backlog.`);
   owner(d, id, { outcome: "back" });
   const parked = await page(d, id)({ outcome: "park" });
   expect(parked.text).toContain(`${w} waits for ${key}, and can't go on now.`);
@@ -1054,7 +1052,7 @@ test("what became of it, by whom, and whether it can go back", () => {
   expect(canGoBack(d.p, d.item(id), at)).toBe(true);
   owner(d, id, { outcome: "back" });
   owner(d, id, { outcome: "accept" });
-  expect(words(id)).toBe("You accepted this.");
+  expect(words(id)).toBe("You added this to the plan.");
   expect(canGoBack(d.p, d.item(id), at)).toBe(true);
   // Not once somebody has begun with it.
   d.claim(id, -1);
@@ -1107,7 +1105,7 @@ test("what agents decided this week is told with who and why, and how to take it
   const rows = decidedRows(d.projects(), at);
   expect(rows.map((r) => [r.title, r.from, r.said.words, r.said.note, r.undo])).toEqual([
     ["Hiss", "Reported by Builder", "Builder took this back.", "My mistake", "back"],
-    ["Pop", "Reported by Builder", "Coordinator accepted this.", "It is loud", undefined],
+    ["Pop", "Reported by Builder", "Coordinator added this to the plan.", "It is loud", undefined],
     [
       "It buzzes",
       "Reported by you",
@@ -1115,7 +1113,7 @@ test("what agents decided this week is told with who and why, and how to take it
       "Same coil",
       "back",
     ],
-    ["Hum", "Reported by Scout", "Coordinator dropped this.", "I can't hear it", "back"],
+    ["Hum", "Reported by Scout", "Coordinator decided not to do this.", "I can't hear it", "back"],
   ]);
   // Where it can't go back, it says why.
   expect(rows[1]?.why).toBe(
@@ -1138,7 +1136,7 @@ test("accepted work that an agent put away since is told as that, with Restore",
   expect(undone(d)).toEqual([]);
   d.act({ type: "dismiss", id: pop }, -30, "Coordinator");
   expect(undone(d)).toEqual([
-    ["Pop", "Coordinator dropped this after it was accepted.", "restore"],
+    ["Pop", "Coordinator decided not to do this after it was planned.", "restore"],
   ]);
   // The owner knows what they put away themselves.
   d.act({ type: "dismiss", id: hum }, -20);
@@ -1180,7 +1178,7 @@ test("many are answered one after another, and each that is refused is named", a
   expect(saved).toHaveLength(79);
   expect(steps).toHaveLength(80);
   expect(text).toBe(
-    `79 of 80 are dropped. ${nameOf(d.p, first)} has changed since you looked, so it's still waiting for you.`,
+    `79 of 80 are marked as won't do. ${nameOf(d.p, first)} has changed since you looked, so it's still waiting for you.`,
   );
   expect(d.item(first).suggestion).toBe("open");
   // Each has an entry of its own in the history, so each can be undone by itself.
@@ -1223,7 +1221,7 @@ test("a tick is for what the owner had read then, the advice on it included", as
   owner(d, hiss, { outcome: "back" });
   const why = "has changed since you looked, so it's still waiting for you.";
   expect(await send("drop")).toBe(
-    `None of them is dropped. ${[hum, pop, hiss].map((id) => `${nameOf(d.p, id)} ${why}`).join(" ")}`,
+    `None of them is marked as won't do. ${[hum, pop, hiss].map((id) => `${nameOf(d.p, id)} ${why}`).join(" ")}`,
   );
   expect([hum, pop, hiss].map((id) => d.item(id).suggestion)).toEqual(["open", "open", "open"]);
   // Ticked again it is for what it says now, and taken off it is for nothing.
@@ -1261,7 +1259,7 @@ test("a reason goes with the answer to its own entry, also with several at once"
     kept.notes,
   );
   expect(text).toBe(
-    `2 of 3 are dropped. ${nameOf(d.p, pop)} has changed since you looked, so it's still waiting for you.`,
+    `2 of 3 are marked as won't do. ${nameOf(d.p, pop)} has changed since you looked, so it's still waiting for you.`,
   );
   expect([hum, pop, hiss].map((id) => trailOf(d.p, id)?.answer?.note)).toEqual([
     "Not ours",
@@ -1359,7 +1357,7 @@ test("taking an answer back takes back that one, and no newer one", async () => 
   d.act({ type: "dismiss", id: hiss }, -1);
   expect(await restoreEntry(sends, hiss, away?.answer)).toMatchObject({
     ok: false,
-    text: `${nameOf(d.p, hiss)} was dropped again since, so it stays as it is.`,
+    text: `${nameOf(d.p, hiss)} was put away again since, so it stays as it is.`,
   });
   expect(d.item(hiss).suggestion).toBe("dismissed");
   // Many are told together, and only a few of those that stay.
@@ -1416,10 +1414,10 @@ test("many at once say first what they'd leave stuck, and later no more than thr
   const [one, two] = entriesOf(d);
   const first = nameOf(d.p, waits[0] as string);
   expect(stuckByMany([one, two] as EntryRow[])).toEqual([
-    `${first} and 1 more need something you ticked, so nobody can work on them until you accept that.`,
+    `${first} and 1 more need something you ticked, so nobody can work on them until you plan that.`,
   ]);
   expect(stuckByMany([one] as EntryRow[])).toEqual([
-    `${first} needs something you ticked, so nobody can work on it until you accept that.`,
+    `${first} needs something you ticked, so nobody can work on it until you plan that.`,
   ]);
   const { sends } = writer(d);
   const { text } = await answerMany(
@@ -1442,7 +1440,7 @@ test("what many would leave stuck counts what is under them, and each project ha
   const all = rowsOf(d).filter((r): r is EntryRow => r.kind === "entry");
   expect(all).toHaveLength(2);
   const told = (p: Project, id: string) =>
-    `${nameOf(p, id)} needs something you ticked, so nobody can work on it until you accept that.`;
+    `${nameOf(p, id)} needs something you ticked, so nobody can work on it until you plan that.`;
   expect(stuckByMany(all).sort()).toEqual([told(d.p, coil), told(d.other.p, tune)].sort());
 });
 
@@ -1553,11 +1551,11 @@ test("lists and activity say triage in words, never as Hub stores it", () => {
     return [last(), away()];
   };
   expect(does({ outcome: "drop", note: "Lamp" })).toEqual([
-    "Scout suggests dropping this",
+    "Scout suggests not doing this",
     "Not sorted yet",
   ]);
   expect(does({ leave: true, outcome: "drop", note: "Lamp" })).toEqual([
-    "Scout left this to you and suggests dropping it",
+    "Scout left this to you and suggests not doing it",
     "Not sorted yet",
   ]);
   expect(does({ outcome: "merge", into: power }, "")).toEqual([
@@ -1570,7 +1568,7 @@ test("lists and activity say triage in words, never as Hub stores it", () => {
   ]);
   expect(does({ outcome: "park" }, "")).toEqual(["You kept this for later", "Kept for later"]);
   expect(does({ outcome: "back" }, "")[1]).toBe("Not sorted yet");
-  expect(does({ outcome: "drop" }, "")).toEqual(["You dropped this", "Dropped"]);
+  expect(does({ outcome: "drop" }, "")).toEqual(["You marked this as won't do", "Won't do"]);
 });
 
 test("putting an accepted one back says what under it would be stuck, before and after", async () => {
@@ -1584,15 +1582,15 @@ test("putting an accepted one back says what under it would be stuck, before and
   d.issue("Buy the wire", { kind: "Subtask", parent: coil });
   const c = nameOf(d.p, coil);
   expect(backLeaves(d.p, d.item(hum))).toBe(
-    `If you put this back, nobody can work on ${c}, which is under it, until you accept this again or move ${c} somewhere else.`,
+    `If you put this back, nobody can work on ${c}, which is under it, until you plan this again or move ${c} somewhere else.`,
   );
   expect((await page(d, hum)({ outcome: "back" })).text).toBe(
-    `${h} is waiting for you again. ${c} is under ${h}. Nobody can work on it until you accept ${h} or move it somewhere else.`,
+    `${h} is waiting for you again. ${c} is under ${h}. Nobody can work on it until you plan ${h} or move it somewhere else.`,
   );
   // It waits now, so the pane says it.
   expect(backLeaves(d.p, d.item(hum))).toBeUndefined();
   expect(heldWords(d.p, d.item(coil))).toBe(
-    `${h}, which this is under, hasn't been accepted yet. No agent can work on this until you accept ${h} or move this somewhere else.`,
+    `${h}, which this is under, isn't planned yet. No agent can work on this until you plan ${h} or move this somewhere else.`,
   );
   owner(d, hum, { outcome: "park" });
   expect(heldWords(d.p, d.item(coil))).toMatch(
@@ -1600,14 +1598,14 @@ test("putting an accepted one back says what under it would be stuck, before and
   );
   owner(d, hum, { outcome: "drop" });
   expect(heldWords(d.p, d.item(coil))).toMatch(
-    /, which this is under, was dropped\. .* until you bring SY-\d+ back /,
+    /, which this is under, won't be done\. .* until you bring SY-\d+ back /,
   );
   owner(d, hum, { outcome: "back" });
   owner(d, hum, { outcome: "accept" });
   expect(heldWords(d.p, d.item(coil))).toBeUndefined();
   d.issue("Print the label", { parent: hum });
   expect(backLeaves(d.p, d.item(hum))).toBe(
-    `If you put this back, nobody can work on ${c} and 1 more, which are under it, until you accept this again or move them somewhere else.`,
+    `If you put this back, nobody can work on ${c} and 1 more, which are under it, until you plan this again or move them somewhere else.`,
   );
 });
 
@@ -1617,14 +1615,14 @@ test("putting something back says what waits for it, before and after, and on th
   owner(d, hum, { outcome: "accept" }, -40);
   const record = d.issue("Record it", { dependencies: [hum] });
   const [h, r] = [hum, record].map((id) => nameOf(d.p, id));
-  const ahead = `If you put this back, nobody can work on ${r}, which waits for it, until you accept or merge this again, or take that link away.`;
-  const after = `${h} is waiting for you again. ${r} waits for ${h}. Nobody can work on it until you accept or merge ${h}, or take that link away.`;
+  const ahead = `If you put this back, nobody can work on ${r}, which waits for it, until you plan or merge this again, or take that link away.`;
+  const after = `${h} is waiting for you again. ${r} waits for ${h}. Nobody can work on it until you plan or merge ${h}, or take that link away.`;
   expect(waitsForWords(d.p, d.item(record))).toEqual([]);
   expect(backLeaves(d.p, d.item(hum))).toBe(ahead);
   expect((await page(d, hum)({ outcome: "back" })).text).toBe(after);
-  const way = `Nobody can work on this until you accept ${h} or take that link away.`;
+  const way = `Nobody can work on this until you plan ${h} or take that link away.`;
   expect(waitsForWords(d.p, d.item(record))).toEqual([
-    `This waits for ${h}, which hasn't been accepted yet. ${way}`,
+    `This waits for ${h}, which isn't planned yet. ${way}`,
   ]);
   // Merged into work that can be done, it is held up by nothing until that is undone.
   owner(d, hum, { outcome: "merge", into: power });
@@ -1639,7 +1637,7 @@ test("putting something back says what waits for it, before and after, and on th
   expect(backLeaves(d.p, d.item(hum))).toBeUndefined();
   owner(d, hum, { outcome: "drop" });
   expect(waitsForWords(d.p, d.item(record))).toEqual([
-    `This waits for ${h}, which was dropped. Nobody can work on this until you bring ${h} back or take that link away.`,
+    `This waits for ${h}, which won't be done. Nobody can work on this until you bring ${h} back or take that link away.`,
   ]);
   owner(d, hum, { outcome: "back" });
   d.act(
@@ -1726,7 +1724,7 @@ test("planned work under what the owner put away says that it is stuck, on both"
   expect(putAwayHolds(d.p, d.item(power))).toEqual([
     `${c} is under this. Nobody can work on it until you bring this back or move it somewhere else.`,
   ]);
-  const held = `${p}, which this is under, was dropped. No agent can work on this until you bring ${p} back or move this somewhere else.`;
+  const held = `${p}, which this is under, won't be done. No agent can work on this until you bring ${p} back or move this somewhere else.`;
   expect(heldWords(d.p, d.item(coil))).toBe(held);
   // Whoever has it already can finish it.
   d.move(coil, "Doing");
@@ -1747,7 +1745,7 @@ test("Restore under something put away says that no agent can work on it yet, wi
   const [row] = decidedRows([d.p], at);
   expect(await restoreEntry(sends, pop, row?.answer)).toMatchObject({
     ok: true,
-    text: `${k} is planned again. ${p}, which it is under, was dropped. No agent can work on it until you bring ${p} back or move it somewhere else.`,
+    text: `${k} is planned again. ${p}, which it is under, won't be done. No agent can work on it until you bring ${p} back or move it somewhere else.`,
   });
 });
 

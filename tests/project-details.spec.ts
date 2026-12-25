@@ -12,6 +12,7 @@ import {
   projects,
   view,
 } from "./fixtures/nav";
+import { suggests } from "./fixtures/suggests";
 
 /* The Details of a project and its form (B134): what an agent writes meanwhile moves nothing there
    and takes nothing the owner typed. A stubbed desktop answers by the store's rules. */
@@ -318,6 +319,97 @@ test("Escape asks again although the browser tells of the last answer late (B134
   }
 });
 
+test("details an AI model suggests stand beside the form until the owner uses them (B146)", async ({
+  page,
+}) => {
+  const d = await desk();
+  d.p = { ...d.p, brief: "A synth.", nextAction: "" };
+  await open(page, d);
+  await openProject(page);
+  const form = page.getByRole("dialog", { name: "Edit project" });
+  const press = button(form, "Suggest details");
+  // Nothing of it is there until the owner has turned it on and saved a key.
+  await button(view(page), "Edit project").click();
+  await expect(form.getByLabel("Title")).toBeFocused();
+  await expect(press).toHaveCount(0);
+  await button(form, "Cancel").click();
+  const details = {
+    brief: "A synth that fits in a coat pocket, for playing on the train.",
+    nextAction: "Order the board",
+    categories: ["Electronics"],
+    tags: ["Audio", "Synth"],
+  };
+  const ai = await suggests(page, "details", [
+    { kind: "error", reason: "cancelled" },
+    { kind: "details", details },
+    { kind: "details", details: { brief: "", nextAction: "", categories: [], tags: [] } },
+  ]);
+  await button(view(page), "Edit project").click();
+  const line = form.locator(".suggest [role=status]");
+  await expect(press).toHaveAccessibleDescription("Hub shows you what it sends to Claude first.");
+  await press.click();
+  await expect.poll(() => ai.asked.length).toBe(1);
+  ai.answer();
+  await expect(line).toHaveText("Nothing was sent.");
+  await press.click();
+  await expect.poll(() => ai.asked.length).toBe(2);
+  expect(ai.asked[1]).toEqual({
+    ...{ action: "details", projectId: d.p.id, title: "Synth" },
+    ...{ brief: "A synth.", nextAction: "" },
+  });
+  // The form goes on meanwhile, and what comes back changes nothing in it.
+  await form.getByLabel("When to continue").fill("When the parts are here");
+  ai.answer();
+  const box = form.getByRole("region", { name: "Suggested by Claude" });
+  await expect(box).toContainText("A synth that fits in a coat pocket");
+  const field = (name: string) => form.getByRole("textbox", { name, exact: true });
+  const [brief, next] = [field("What it's for"), field("Next action")];
+  await expect(brief).toHaveValue("A synth.");
+  await expect(next).toHaveValue("");
+  await form.locator(".suggest-details").scrollIntoViewIfNeeded();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await sideways(page)).toBe(0);
+    await page.screenshot({ path: `test-results/details-suggested-${width}.png` });
+  }
+
+  await button(box, "Use this: Next action").click();
+  await expect(next).toHaveValue("Order the board");
+  await button(box, "Replace mine: What it's for").click();
+  await expect(brief).toHaveValue(details.brief);
+  // Undo gives back what was there. What they changed since stays.
+  await button(box, "Undo: What it's for").click();
+  await expect(brief).toHaveValue("A synth.");
+  await next.fill("Order two boards");
+  await button(box, "Undo: Next action").click();
+  await expect(next).toHaveValue("Order two boards");
+  await expect(line).toHaveText("You changed “Next action” since then, so it stays as it is.");
+  await button(box, "Use the rest").click();
+  await expect(brief).toHaveValue(details.brief);
+  await expect(button(box, "Undo: Tags")).toBeVisible();
+  await expect(button(box, "Use the rest")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/details-used-390.png" });
+  await button(box, "Close the suggestions").click();
+  await expect(box).toHaveCount(0);
+  await expect(press).toBeFocused();
+
+  // A model that can't tell anything says so, and leaves what is there.
+  await press.click();
+  await expect.poll(() => ai.asked.length).toBe(3);
+  ai.answer();
+  await expect(line).toHaveText(/^Claude couldn't tell anything from that\./);
+  // Nothing was saved until now.
+  expect(d.p.brief).toBe("A synth.");
+  await button(form, "Save changes").click();
+  await expect(form).toHaveCount(0);
+  expect(d.p).toMatchObject({
+    ...{ brief: details.brief, nextAction: "Order two boards" },
+    ...{ resumeConditions: "When the parts are here" },
+  });
+  expect(d.p.categories).toHaveLength(1);
+  expect(d.p.tags).toHaveLength(2);
+});
+
 test("a draft stays until the owner uses or discards it (B134)", async ({ page }) => {
   const d = await desk();
   const id = d.issue("Tune the filter");
@@ -397,7 +489,7 @@ test("Details are one press away from the page of a project, from an issue and f
   await expect(about).toBeVisible();
   // Beside its name on an issue.
   await goTo(page, "Issues");
-  await issuesView(page, "Big picture");
+  await issuesView(page, "Epics");
   await button(view(page).getByRole("region", { name: /^Issues/ }), /Tune the filter$/).click();
   await button(page.locator(".issue-panel"), "Details of Synth").click();
   await expect(about).toBeVisible();

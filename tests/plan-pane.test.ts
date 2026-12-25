@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import type { ReviewLevel, WorkInput } from "../packages/contracts/work";
+import { planYes } from "../packages/core/answerNames";
 import { carriedFrom, goesAlong, wentWords } from "../packages/core/answers";
 import { ownerRows } from "../packages/core/attention";
 import { settledWords, wholeText } from "../packages/core/checks";
@@ -101,6 +102,7 @@ test("a plan's pane says who wants to start on what, and what a go-ahead also co
     wrote: { said: "PS-1, as you wrote it", own: true },
     under: `Under it: PS-2 ${apart("Cut it")}.`,
     also: "Approving it also lets Builder start on PS-2.",
+    starts: true,
     next: "If you approve, Builder can start on PS-1. You check the result before it's done.",
     afterNo: "No agent starts on PS-1 until you've approved a new plan.",
   });
@@ -171,6 +173,10 @@ test("a plan says what else keeps the work from starting, and so does the line o
       return starts();
     });
     expect(can).toBe(!until);
+    // So the button promises that work starts only when it does (B149).
+    expect(planYes(pane(request).starts)).toBe(
+      until ? "Approve the plan" : "Approve and start work",
+    );
     return until;
   };
   const request = send();
@@ -337,7 +343,7 @@ test("a settled plan says what became of it, on the work and in the activity (B6
     ],
     [
       ({ b, id }) => b.act({ type: "dismiss", id }),
-      "You dropped PS-1, so this plan needs no answer.",
+      "You marked PS-1 as won't do, so this plan needs no answer.",
       undefined,
     ],
     [

@@ -4,7 +4,7 @@ import { type Alike, alike } from "./alike";
 import { imagesNamed, picturesOn } from "./images";
 import { author, brief } from "./index";
 import { itemKeys } from "./keys";
-import { anyStandard, levelOf, partDelegated, type Standard } from "./levels";
+import { anyStandard, levelOf, type Standard } from "./levels";
 import { setAside } from "./tiers";
 import {
   type Answer,
@@ -189,7 +189,7 @@ export function triagedIn(p: Project, work: WorkEvent) {
 }
 
 /** What the reply to an accept says besides, since it moves the item as well. */
-export const acceptedSays = "This is planned work now, in the Next lane.";
+export const acceptedSays = "This is planned work now.";
 /**
  * The stage of an item as a reply gives it. What was put away before anybody began is in To do as
  * the record has it, but nobody is going to do it, so a reply says nothing of that.
@@ -239,7 +239,6 @@ export function triageReply(
     agent: reader.agent,
     client: reader.client,
     level,
-    shared: partDelegated(before, standard),
   };
   const withdraws =
     outcome === "drop" && work.doneBy === undefined && was && who && reportedBy(before, was, who);

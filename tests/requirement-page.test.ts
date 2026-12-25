@@ -554,17 +554,17 @@ describe("what agents propose", () => {
       b.settle(id, "accept");
       return acceptedWords(b.state.p, id);
     };
-    expect(accept(plain)).toEqual({ text: "PS-R2 is accepted.", wait: false });
+    expect(accept(plain)).toEqual({ text: "PS-R2 is approved.", wait: false });
     expect(accept(done)).toEqual({
-      text: "PS-R3 is accepted. Everything for it is built already, but you haven't checked it yet.",
+      text: "PS-R3 is approved. Everything for it is built already, but you haven't checked it yet.",
       wait: false,
     });
     expect(accept(ready)).toEqual({
-      text: "PS-R4 is accepted. Everything for it is built, so you can check it now.",
+      text: "PS-R4 is approved. Everything for it is built, so you can check it now.",
       wait: true,
     });
     expect(accept(technical)).toEqual({
-      text: "PS-R5 is accepted. Everything for it is built already, without your check.",
+      text: "PS-R5 is approved. Everything for it is built already, without your check.",
       wait: false,
     });
     // A change ends the check of the text before it, so the same is said.
@@ -572,7 +572,7 @@ describe("what agents propose", () => {
     b.propose({ title: "Done twice" }, done);
     b.settle(done, "accept");
     expect(acceptedWords(b.state.p, done, "changed")).toEqual({
-      text: "The change to PS-R3 is accepted. Everything for it is built already, but you haven't checked it yet.",
+      text: "The change to PS-R3 is approved. Everything for it is built already, but you haven't checked it yet.",
       wait: false,
     });
   });

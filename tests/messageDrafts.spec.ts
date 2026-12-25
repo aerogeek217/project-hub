@@ -11,6 +11,7 @@ import {
   said,
   says,
   send,
+  showWhose,
   start,
   topic,
   topicRow,
@@ -52,6 +53,7 @@ test("a question back isn't sent as the answer (PH-15)", async ({ page }) => {
   hub.agent("App", "discuss", start("Which bus?", "CAN or ARINC?", toOwner));
   hub.agent("App", "discuss", start("Which map?", "Paper?"));
   await openTopic(page, /Which bus/);
+  await showWhose(page, "All topics");
   const box = reply(page).getByRole("checkbox", { name: "This answers the question" });
   await expect(box).toBeChecked();
   await box.uncheck();
@@ -313,7 +315,7 @@ test("a form opens with the focus in it, and gives it back (W21)", async ({ page
   await page.evaluate(() => {
     window.requestAnimationFrame = () => 0;
   });
-  await said(page, 3).getByRole("button", { name: "Reply to Nav" }).click();
+  await said(page, 12).getByRole("button", { name: "Reply to Nav" }).click();
   await expect(replyText(page)).toBeFocused();
   await topic(page).getByRole("button", { name: "Reply to everyone instead" }).press("Enter");
   await expect(replyText(page)).toBeFocused();
@@ -394,6 +396,7 @@ test("what can't be done is said in the owner's words (PH-12)", async ({ page })
   await expect(note(page)).toContainText("Marked as seen.");
 
   // An agent wrote while the answer was on its way: no word of revisions or of what agents do.
+  await showWhose(page, "All topics");
   const asked = hub.agent("App", "discuss", start("Which map?", "Hm?")).discussion;
   await view(page).getByRole("button", { name: "Show new changes" }).click(soon);
   await topicRow(page, /Which map/).click();
@@ -418,6 +421,7 @@ test("a button that was refused says so when the owner has gone on (PH-15)", asy
   hub.agent("App", "discuss", start("Which bus?", "@Owner, look", { kind: "update" }));
   hub.agent("App", "discuss", start("Which map?", "Hm?"));
   await openTopic(page, /Which bus/);
+  await showWhose(page, "All topics");
   const go = hub.hold("write");
   hub.down = true;
   await pickFor(page, 1, "Mark as seen");

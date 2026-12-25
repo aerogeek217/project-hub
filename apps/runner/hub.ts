@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { Project } from "../../packages/contracts";
-import { release as hubRelease, type tools, toolsLevel } from "../../packages/contracts/clients";
+import { runnerClient, type tools } from "../../packages/contracts/clients";
 import { modelMost } from "../../packages/contracts/crew";
 import type { RunReport } from "../../packages/contracts/runs";
 import { workspace } from "../../packages/core/work";
@@ -47,7 +47,7 @@ export const realHub: Hub = {
       operation,
       payload,
       ...(session ? { session } : {}),
-      client: { version: hubRelease, tools: toolsLevel },
+      client: runnerClient,
     });
     try {
       return await Promise.race([asked, late]);
@@ -73,10 +73,17 @@ const queueRow = z.object({
   blocked: z.number().default(0),
   hold: some.optional(),
   timeGate: some.optional(),
+  later: some.optional(),
   returned: some.optional(),
   triage: some.optional(),
   answered: z.object({ request: z.string() }).array().optional(),
-  review: z.object({ request: z.string().optional(), own: z.boolean().optional() }).optional(),
+  review: z
+    .object({
+      request: z.string().optional(),
+      own: z.boolean().optional(),
+      wait: z.boolean().optional(),
+    })
+    .optional(),
   claimedUntil: z.string().nullish(),
   mine: z.boolean().optional(),
 });
@@ -106,6 +113,7 @@ const look = z
     handedTo: some.optional(),
     hold: some.optional(),
     timeGate: some.optional(),
+    later: some.optional(),
     plan: z.string().optional(),
     triage: some.optional(),
     blockedBy: count,

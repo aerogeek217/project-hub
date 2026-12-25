@@ -1,6 +1,6 @@
 # 0035 · Built-in session reader
 
-Accepted. Implemented in B40. Covers H29, with H19, H22, S01–S03. Amends ADR 0028, which made Agent Lookout the only source of harness sessions.
+Accepted. Implemented in B40. Covers H29, with H19, H22, S01–S03. Amends ADR 0028, which made Agent Lookout the only source of harness sessions. ADR 0073 adds Antigravity, whose hooks tell Hub, and which has a switch of its own.
 
 The owner wants to see their Claude Code and Codex sessions without installing and running a second app. ADR 0028 rejected bundling Agent Lookout because its thirty file readers and dependencies would come inside Hub's trust boundary. That still holds. What changes is the scope: two harnesses, a few fixed files each, no dependencies and no processes. Agent Lookout stays as an optional second source for the harnesses and remote machines Hub does not read itself.
 

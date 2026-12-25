@@ -190,7 +190,12 @@ test("every kind has a row with its word, what it opens, where it is and who ask
     ["entry", "New", "Loud hum", "RA-4", "Radio", "Builder", true],
     ["entry", "New", "Idea: Second voice", "SY-5", "Synth", "Builder", true],
   ]);
-  // Only a project with many entries has a row for them all, so it is the one kind missing here.
+  // A note has none once its project is out of Hub, also before Hub is asked for the notes again (B145).
+  const [note] = input.drops ?? [];
+  const gone = [{ ...note, projectId: crypto.randomUUID() } as DroppedNote];
+  expect(inboxRows({ ...input, drops: gone }).map((r) => r.opens.pane)).not.toContain("note");
+  // Two kinds are missing here: a project with many entries has a row for them all, and the owner's
+  // rules for agents have tests of their own (rulesInbox.test.ts).
   const kinds = new Set<InboxKind>(rows.map((r) => r.opens.pane));
   expect(kinds.size).toBe(14);
   expect(new Set(rows.map((r) => r.word))).toEqual(new Set(inboxWords));
@@ -312,10 +317,11 @@ test("a check stops an agent when planned work can't start before it", () => {
   d.send(trim, "Builder", -50);
   const stops = (title = "Trim it") => named(rowsOf(d), title).stops;
   expect(stops()).toBe(false);
-  const next = work(d, "Tune it", { dependencies: [trim] });
-  // Later is not now: nobody would start it anyway.
+  // In an epic under Later nobody would start it anyway.
+  const epic = work(d, "Print the case", { kind: "Epic" });
+  const next = work(d, "Tune it", { parent: epic, dependencies: [trim] });
   expect(stops()).toBe(false);
-  d.change(next, { lane: "Next" });
+  d.change(epic, { lane: "Next" });
   expect(stops()).toBe(true);
   // The owner's own hold is what keeps it then.
   d.act({ type: "hold", id: next, reason: "Not yet" }, -7);
@@ -367,6 +373,32 @@ test("so does a bug the same answer closes, and a report merged into the work it
   e.decide(hum, { outcome: "merge", into: board, note: "The same" }, -55, "");
   e.send(board, "Builder", -50);
   expect(rowsOf(e).map((r) => [r.title, r.stops])).toEqual([["Trim it", true]]);
+});
+
+test("a row names the issues that wait for it directly, and none that is answered with it (B143)", () => {
+  const d = new TriageDesk(at);
+  const board = work(d, "Trim it", { stage: "Review" });
+  const holds = (title: string) => named(rowsOf(d), title).holds?.map((id) => d.item(id).title);
+  expect(named(rowsOf(d), "Trim it")).not.toHaveProperty("holds");
+  // Its epic is under Later, so it holds nobody up yet.
+  const epic = work(d, "Print the case", { kind: "Epic" });
+  const drill = work(d, "Drill it", { parent: epic, dependencies: [board] });
+  expect(holds("Trim it")).toBeUndefined();
+  // Something that is planned needs that first, and one more waits for the board itself. What is
+  // planned to start next comes before what isn't.
+  work(d, "Mount it", { lane: "Now", dependencies: [drill] });
+  work(d, "Paint it", { lane: "Next", dependencies: [board] });
+  expect(holds("Trim it")).toEqual(["Paint it", "Drill it"]);
+  // On hold it stands still because of that.
+  d.act({ type: "hold", id: drill, reason: "No drill" } as WorkInput, -1, "");
+  expect(holds("Trim it")).toEqual(["Paint it"]);
+  // Two reports in one row: what waits for either is named once.
+  const [hiss, pop] = [d.bug("Hiss"), d.bug("Pop")];
+  for (const id of [hiss, pop]) d.decide(id, { leave: true, note: "Two people heard it" });
+  work(d, "Tune it", { lane: "Now", dependencies: [hiss, pop] });
+  const both = rowsOf(d).filter((r) => r.holds?.some((id) => d.item(id).title === "Tune it"));
+  expect(both.map((r) => r.holds?.length)).toEqual(both.map(() => 1));
+  expect(both.length).toBeGreaterThan(0);
 });
 
 test("an old review, a handoff and a report stop an agent only by the work that waits for them", () => {
@@ -463,11 +495,12 @@ test("work in an agent's review that was handed to a person has one row, which c
   expect(its().map((r) => [r.opens.pane, !!r.look])).toEqual([["handoff", false]]);
 });
 
-test("what stops work is found through work that is planned for later", () => {
+test("what stops work is found through work that waits for an epic under Later", () => {
   const d = new TriageDesk(at);
   const last = work(d, "Wind the coil");
   d.send(last, "Builder", -50);
-  const between = work(d, "Fit the coil", { dependencies: [last] });
+  const epic = work(d, "Print the case", { kind: "Epic" });
+  const between = work(d, "Fit the coil", { parent: epic, dependencies: [last] });
   const stops = () => named(rowsOf(d), "Wind the coil").stops;
   expect(stops()).toBe(false);
   work(d, "Play a note", { lane: "Now", dependencies: [between] });

@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /* How a test gets from page to page, in one place (W21). */
 
@@ -31,7 +31,7 @@ export async function choose(page: Page, ...names: string[]) {
   await button.click();
 }
 /** One of the views of Issues (W21, B132, B133). */
-export async function issuesView(page: Page, name: "Big picture" | "List" | "Board" | "Backlog") {
+export async function issuesView(page: Page, name: "Epics" | "List" | "Board" | "Backlog") {
   const button = view(page)
     .getByRole("navigation", { name: "Views of issues" })
     .getByRole("button", { name, exact: true });
@@ -39,12 +39,19 @@ export async function issuesView(page: Page, name: "Big picture" | "List" | "Boa
   await expect(button).toHaveAttribute("aria-pressed", "true");
 }
 
-type MoreItem = "Workflows" | "Projects to come back to" | "Running work with agents";
-export const moreButton = (page: Page) =>
-  menu(page).getByRole("button", { name: "More", exact: true });
-export async function more(page: Page, name: MoreItem) {
-  await moreButton(page).click();
-  await menu(page).getByRole("button", { name, exact: true }).click();
+/** The button of the bar whose menu says what kind of issue to start. */
+export const newButton = (page: Page) =>
+  topBar(page).getByRole("button", { name: "New issue", exact: true });
+/** How agents work, from Agents, with one of its rows open (B156). */
+export async function howAgentsWork(page: Page, row?: string | RegExp) {
+  await goTo(page, "Agents");
+  const link = view(page).getByRole("button", { name: "How agents work", exact: true });
+  const overview = view(page).locator(".ip-rows").getByRole("button", { name: "Overview" });
+  await expect(link.or(overview).first()).toBeVisible();
+  if (!(await link.isVisible())) await overview.click();
+  await link.click();
+  await expect(view(page)).toHaveAccessibleName("How agents work");
+  if (row) await view(page).locator(".ip-rows").getByRole("button", { name: row }).click();
 }
 export const settingsButton = (page: Page) =>
   menu(page).getByRole("button", { name: "Settings", exact: true });
@@ -72,7 +79,7 @@ export async function openProject(page: Page, name = "Synth") {
 export const projectLinks = (page: Page) =>
   view(page).getByRole("navigation", { name: "More about this project" });
 type ProjectLink =
-  "Details" | "Docs" | "Issues" | "Big picture" | "Messages" | "History" | "Release notes";
+  "Details" | "Docs" | "Issues" | "Epics" | "Messages" | "History" | "Release notes";
 /** Opens a page of the open project. */
 export async function projectLink(page: Page, name: ProjectLink) {
   await projectLinks(page)
@@ -118,6 +125,13 @@ export const issueRow = (page: Page, words: string | RegExp) =>
 
 /** The panel with one issue, or with the form for a new one, beside any page (B127). */
 export const issue = (page: Page) => page.locator(".issue-panel");
+/** What the panel says of an idea or a new bug, with the step that settles it (B153). */
+export const ideaIn = (page: Page) => issue(page).locator(".idea-view");
+/** Presses something in the menu of that step, in the panel or in the Inbox. */
+export async function chooseMore(scope: Locator, name: string) {
+  await scope.getByRole("button", { name: "More to do with this" }).click();
+  await scope.getByRole("button", { name, exact: true }).click();
+}
 /** The page together with the panel, for a test that goes from one to the other. */
 export const both = (page: Page) => page.locator("main > :is(.page, .issues-page), .issue-panel");
 /** What stage the open issue is in, and the way to change it. */
@@ -140,6 +154,7 @@ type FoldName =
   | "Questions and checks"
   | "Merged into this"
   | "What this waits for"
+  | "Issues waiting for this"
   | "Sessions"
   | "Files it changes"
   | "Files and version"
@@ -158,6 +173,9 @@ export async function fold(page: Page, name: FoldName) {
     await part.locator("summary").first().click();
   return part;
 }
+/** Where the owner writes something new about the open issue, in its fold Messages (B150). */
+export const writeBox = (page: Page) =>
+  issue(page).getByRole("form", { name: "Write about this issue" });
 /** The fields of the form for work that stay folded until they are wanted. */
 export async function moreFields(page: Page) {
   const more = issue(page).locator(".work-form details.fold");
@@ -175,6 +193,16 @@ export async function unfold(page: Page) {
     await summary.click();
 }
 
+/** The ideas, the first column of the epics and of the board (B153). */
+export const ideasColumn = (page: Page) => view(page).getByRole("region", { name: /^Ideas/ });
+/** The field in it that writes one down, which its "+" opens. */
+export async function ideaField(page: Page) {
+  const field = ideasColumn(page).getByRole("textbox", { name: "Add an idea" });
+  if (!(await field.count()))
+    await ideasColumn(page).getByRole("button", { name: "Add an idea" }).click();
+  return field;
+}
+
 /** Runs a command of the palette by its name. */
 export async function command(page: Page, name: string) {
   await page.keyboard.press("Control+k");
@@ -185,7 +213,7 @@ export async function command(page: Page, name: string) {
 /** Opens one of the pages about agents from Settings. */
 export async function agentsPage(
   page: Page,
-  name: "Agent access" | "Claude Code and Codex sessions" | "Where sessions come from",
+  name: "Agent access" | "Agent sessions" | "Where sessions come from",
 ) {
   await settingsButton(page).click();
   await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name }).click();

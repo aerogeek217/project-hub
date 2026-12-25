@@ -75,6 +75,7 @@ export function ProjectDetails({
   now,
   sync,
   agents,
+  rules,
   promotion,
   openIdea,
   openWorkflow,
@@ -85,6 +86,7 @@ export function ProjectDetails({
   openProposal,
   edit,
   update: put,
+  removal,
 }: {
   project: Project;
   page: ProjectPageState;
@@ -102,13 +104,15 @@ export function ProjectDetails({
   /** When Hub last answered this window, in the app (PH-5). */
   sync?: Sync | undefined;
   agents: () => void;
+  /** The owner's rules for agents, on this project's own (B156). */
+  rules: (() => void) | undefined;
   promotion?: PlanningEntry | undefined;
   /** The idea a project was made from, and its workflow. */
   openIdea: (id: string) => void;
   openWorkflow: (id: string) => void;
   /** Opens an issue beside the page (B127). */
   openItem: (item: string) => void;
-  /** The big picture, the list of issues and Messages, with only this project chosen. */
+  /** The epics, the list of issues and Messages, with only this project chosen. */
   openPicture: () => void;
   openIssues: () => void;
   openMessages: () => void;
@@ -116,6 +120,8 @@ export function ProjectDetails({
   openProposal: (requirement: string) => void;
   edit: () => void;
   update: (p: Project) => void;
+  /** The way to take the project out of Hub (B145), at the end. */
+  removal: ReactNode;
 }) {
   const prefs = useContext(Config);
   const { view } = page;
@@ -222,7 +228,7 @@ export function ProjectDetails({
           {link(`Docs${counts.docs}`, () => turnTo("docs"), "docs")}
           {counts.notes && link("Release notes", () => turnTo("release"), "release")}
           {link("History", () => turnTo("history"), "history")}
-          {link("Big picture", openPicture)}
+          {link("Epics", openPicture)}
           {link(`Issues (${counts.issues} open)`, openIssues, "issues")}
           {link("Messages", openMessages)}
         </ul>
@@ -258,6 +264,7 @@ export function ProjectDetails({
           now={now}
           sync={sync}
           agents={agents}
+          rules={rules}
           promotion={promotion}
           openIdea={openIdea}
           openWorkflow={openWorkflow}
@@ -265,6 +272,7 @@ export function ProjectDetails({
           openPicture={openPicture}
           openProposal={openProposal}
           update={update}
+          removal={removal}
         />
       )}
     </section>
@@ -332,6 +340,7 @@ function Details({
   now,
   sync,
   agents,
+  rules,
   promotion,
   openIdea,
   openWorkflow,
@@ -339,6 +348,7 @@ function Details({
   openPicture,
   openProposal,
   update,
+  removal,
 }: {
   project: Project;
   data: Focus;
@@ -354,6 +364,7 @@ function Details({
   now: number;
   sync: Sync | undefined;
   agents: () => void;
+  rules: (() => void) | undefined;
   promotion: PlanningEntry | undefined;
   openIdea: (id: string) => void;
   openWorkflow: (id: string) => void;
@@ -361,6 +372,7 @@ function Details({
   openPicture: () => void;
   openProposal: (requirement: string) => void;
   update: (p: Project) => void;
+  removal: ReactNode;
 }) {
   const keys = useMemo(() => itemKeys(project), [project]);
   const counts = useMemo(() => requirementCounts(project), [project]);
@@ -441,27 +453,44 @@ function Details({
             <Draft project={project} update={update} />
           </div>
           <Fold name="For agents">
-            <ForAgents rules={rulesFor(project)} access={agents} />
+            <ForAgents guide={rulesFor(project)} access={agents} rules={rules} />
           </Fold>
         </div>
+        {removal}
       </div>
     </FoldsOf.Provider>
   );
 }
 
-/** The rules agents work by, to give to one that isn't connected. They show only if copying fails. */
-function ForAgents({ rules, access }: { rules: string; access: () => void }) {
+/**
+ * Hub's guide, to give to an agent that isn't connected, which shows only if copying fails. The
+ * owner's own rules are on their page (B156).
+ */
+function ForAgents({
+  guide,
+  access,
+  rules,
+}: {
+  guide: string;
+  access: () => void;
+  rules: (() => void) | undefined;
+}) {
   const [copied, setCopied] = useState<boolean>();
   return (
     <>
       <p>
-        Hub gives the rules for working on issues to every agent you connect, and you can copy them
+        Hub gives its guide for working on issues to every agent you connect, and you can copy it
         here for any other.
       </p>
       <div className="actions">
-        <button type="button" className="soft" onClick={() => setCopied(copyText(rules))}>
-          Copy the rules
+        <button type="button" className="soft" onClick={() => setCopied(copyText(guide))}>
+          Copy the guide
         </button>
+        {rules && (
+          <button type="button" className="text-link" data-nav="project:rules" onClick={rules}>
+            Rules for agents here
+          </button>
+        )}
         {!demo && (
           <button type="button" className="text-link" onClick={access}>
             Agent access
@@ -469,12 +498,12 @@ function ForAgents({ rules, access }: { rules: string; access: () => void }) {
         )}
         <small role="status">
           {copied && "Copied"}
-          {copied === false && "Hub couldn't copy them. Here they are to select."}
+          {copied === false && "Hub couldn't copy it. Here it is to select."}
         </small>
       </div>
       {copied === false && (
         <div className="req-copy">
-          <code>{rules}</code>
+          <code>{guide}</code>
         </div>
       )}
     </>

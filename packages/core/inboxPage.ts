@@ -2,6 +2,8 @@ import type { Project } from "../contracts";
 import type { DroppedNote } from "../contracts/context";
 import type { DiscussionsWaiting } from "../contracts/discussions";
 import type { PendingRequest } from "../contracts/inbox";
+import type { RuleSuggested, RulesState } from "../contracts/rules";
+import type { Item } from "../contracts/work";
 import { type OwnerRow, ownerRows } from "./attention";
 import { landed } from "./blockers";
 import {
@@ -15,9 +17,20 @@ import { checkerOf, type LeftWaiting, type LeftWhy, type OwnersNow } from "./coo
 import { forNextUp } from "./focus";
 import type { SessionRow } from "./harness";
 import { planWaits, type Standard } from "./levels";
-import { amount, type NeedKind, type NeedsInput, ownersOnce, sessionWork } from "./now";
+import {
+  amount,
+  type NeedKind,
+  type NeedsInput,
+  onIssue,
+  ownersOnce,
+  sessionWork,
+  waitingId,
+} from "./now";
+import { type OldIdea, oldTitle, whereWords } from "./oldIdeas";
 import { isPlan } from "./plans";
 import { facts } from "./rollup";
+import { unconfirmed } from "./rulesPage";
+import { ruleWaits } from "./ruleWaits";
 import { type There, waitsAbove } from "./trail";
 import {
   type EntryRow,
@@ -45,19 +58,24 @@ export type Opens =
   | { pane: "approve"; request: PendingRequest }
   | { pane: "session"; row: SessionRow }
   | { pane: "plan" | OwnerRow["kind"]; row: OwnerRow }
-  | { pane: "discuss"; waiting: DiscussionsWaiting[number] }
+  /** `key` is that of the issue it stands on (B150). */
+  | { pane: "discuss"; waiting: DiscussionsWaiting[number]; key?: string }
   | { pane: "entry"; row: EntryRow }
   | { pane: "proposal"; row: ProposalRow }
   /** The reports and ideas of one project that has more than three, all in `row.entries` (B64). */
   | { pane: "group"; row: GroupRow }
   | { pane: "note"; note: DroppedNote }
+  /** What an agent suggests for the owner's rules, or without `one` rules they have to confirm (B156). */
+  | { pane: "rules"; state: RulesState; one?: RuleSuggested }
   /**
    * Work an agent reviews, and why the owner may want to look when nobody has come for it (B63).
    * `waits` is why it is theirs by now, where they chose who closes work, and then it counts, or
    * that other work comes before it (B138).
    */
   | { pane: "agents"; row: AgentReviewRow; why?: LeftWhy; waits?: WaitsOn }
-  | { pane: "spot"; row: SpotCheckRow };
+  | { pane: "spot"; row: SpotCheckRow }
+  /** The owner's ideas that nobody has touched for a month, all in one row (B153). */
+  | { pane: "ideas"; ideas: readonly OldIdea[] };
 export type InboxKind = Opens["pane"];
 
 export const inboxWords = [
@@ -82,9 +100,11 @@ const wordOf = {
   entry: "New",
   group: "New",
   note: "New",
+  rules: "Decide",
   // The owner says yes or no to a new wording, and what becomes of a project whose date has come.
   proposal: "Decide",
   revisit: "Decide",
+  ideas: "Decide",
   handoff: "Handoff",
   agents: "Check",
   spot: "Check",
@@ -107,6 +127,8 @@ export type InboxRow = {
   since: number | null;
   /** Work or an agent can't go on until somebody answers, as far as Hub can tell. */
   stops: boolean;
+  /** The IDs of the issues that can't start before somebody has answered, where those are what stops. */
+  holds?: string[];
   /** When an approval runs out by itself. */
   expires?: number;
   /** It asks for nothing, so it is in no count and comes after what does. */
@@ -125,6 +147,8 @@ export type InboxInput = NeedsInput & {
   now: number;
   /** Finished work no coordinator has come for, as `leftWaiting` gives it. */
   left?: LeftWaiting[];
+  /** The owner's ideas that nobody has touched for a month, the longest first (B153). */
+  old?: readonly OldIdea[] | undefined;
   /** The row that is open now: a spot check stays past its two weeks for as long as it is. */
   open?: string | undefined;
 };
@@ -138,13 +162,15 @@ type Read = {
   there: There | undefined;
   projects: Project[];
   byId: ReadonlyMap<string, Project>;
+  rules: RulesState | undefined;
   owner: OwnerRow[];
   triage: TriageRow[];
+  old: readonly OldIdea[];
   open: string | undefined;
   now: number;
   standard: Standard;
-  /** Whether planned work can't start before the owner has answered on one of these items. */
-  holdsUp: (p: Project, items: readonly string[]) => boolean;
+  /** Whether other work waits until the owner has answered on one of these items, and which. */
+  holdsUp: (p: Project, items: readonly string[]) => Pick<InboxRow, "stops" | "holds">;
 };
 
 /**
@@ -154,32 +180,33 @@ type Read = {
 export const unsorted = (row: TriageRow) => !waitsForOwner(row);
 
 /**
- * What planned work in Now or Next can't start without: what it comes after, whatever holds the
+ * What the planned work that comes next can't start without: what it comes after, whatever holds the
  * files it writes, an entry in triage that it is under, and what each of those needs in turn,
- * wherever it is planned. Work on hold stands still because of that, and a question that holds it
- * has a row of its own.
+ * wherever it is planned, each with what waits for it directly. Work on hold stands still because
+ * of that, and a question that holds it has a row of its own.
  */
-function neededFirst(p: Project, now: number): ReadonlySet<string> {
+function neededFirst(p: Project, now: number): ReadonlyMap<string, ReadonlySet<string>> {
   const { items } = facts(p);
   const share = sharing(p, now);
-  const needed = new Set<string>();
-  const next = [...items.values()].filter(forNextUp);
-  const add = (id: string) => {
+  const needed = new Map<string, Set<string>>();
+  const next = [...items.values()].filter((item) => forNextUp(p, item, now));
+  const add = (id: string, waits: Item) => {
     const item = items.get(id);
-    if (needed.has(id)) return;
-    needed.add(id);
+    const had = needed.get(id);
+    if (had) return had.add(waits.id);
+    needed.set(id, new Set([waits.id]));
     if (item) next.push(item);
   };
   for (const item of next) {
     if (item.hold) continue;
     const above = waitsAbove(p, item, items);
     if (above) {
-      add(above.id);
+      add(above.id, item);
       continue;
     }
-    for (const id of blockedBy(item, items)) add(landed(id, items));
+    for (const id of blockedBy(item, items)) add(landed(id, items), item);
     // Only work that hasn't begun still waits for files.
-    if (item.stage === "To do") for (const { id } of reservedBy(item, items, share)) add(id);
+    if (item.stage === "To do") for (const { id } of reservedBy(item, items, share)) add(id, item);
   }
   return needed;
 }
@@ -196,7 +223,7 @@ const row = (opens: Opens, rest: Omit<InboxRow, "opens" | "word">): InboxRow => 
 function ownerRow(
   pane: "plan" | OwnerRow["kind"],
   r: OwnerRow,
-  stops: boolean,
+  stops: boolean | ReturnType<Read["holdsUp"]>,
   { title = r.title, since = time(r.since) }: { title?: string; since?: number | null } = {},
 ) {
   // A check of whole requirements goes by their keys, so no one item belongs to its key.
@@ -212,7 +239,7 @@ function ownerRow(
       ...(r.key ? { key: r.key } : {}),
       who: r.requester,
       since,
-      stops,
+      ...(typeof stops === "boolean" ? { stops } : stops),
     },
   );
 }
@@ -235,7 +262,7 @@ function triageRow(r: TriageRow | GroupRow, { holdsUp, now }: Read): InboxRow {
           title: origin === "idea" ? `Idea: ${r.title}` : r.title,
           itemId: item.id,
           who: mine ? "You" : who,
-          stops: holdsUp(r.project, [item.id]),
+          ...holdsUp(r.project, [item.id]),
           ...(passed ? { passed } : {}),
           ...(unsorted(r) ? { unsorted: true as const } : {}),
           ...(waitedLong([r], now).length ? { late: true as const } : {}),
@@ -244,10 +271,9 @@ function triageRow(r: TriageRow | GroupRow, { holdsUp, now }: Read): InboxRow {
     }
     case "group": {
       const ids = r.entries.map(({ item }) => item.id);
-      const stops = holdsUp(r.project, ids);
       return row(
         { pane: r.kind, row: r },
-        { ...common, title: r.title, who: null, stops, many: ids.length },
+        { ...common, title: r.title, who: null, ...holdsUp(r.project, ids), many: ids.length },
       );
     }
     // Agents may wait for one, but nothing in Hub says so, and no work is refused for it.
@@ -277,7 +303,7 @@ const agentsRow = (
       ...(r.key ? { key: r.key } : {}),
       who: r.requester,
       since: time(r.since),
-      stops: holdsUp(r.project, [r.item.id]),
+      ...holdsUp(r.project, [r.item.id]),
     },
   );
 
@@ -335,20 +361,25 @@ const waits = {
     ),
   // It holds up no work, and doesn't say whether whoever wrote it goes on meanwhile.
   discuss: ({ discussions, byId }) =>
-    discussions.map((waiting) =>
-      row(
-        { pane: "discuss", waiting },
+    discussions.map((waiting) => {
+      const p = byId.get(waiting.projectId);
+      const { key, ...on } = onIssue(p, waiting);
+      const known = key ? { key } : {};
+      return row(
+        { pane: "discuss", waiting, ...known },
         {
-          id: `discuss:${waiting.projectId}:${waiting.event}`,
+          id: waitingId(waiting),
           title: waiting.subject,
           projectId: waiting.projectId,
-          project: byId.get(waiting.projectId)?.title ?? null,
+          project: p?.title ?? null,
+          ...on,
+          ...known,
           who: waiting.who,
           since: time(waiting.since),
           stops: false,
         },
-      ),
-    ),
+      );
+    }),
   // The work itself is finished. What comes after it, or writes the same files, can't start.
   verify: (read) =>
     of(read, "verify").map((r) => {
@@ -370,22 +401,41 @@ const waits = {
   // An agent was to check it, and it is the owner's by now.
   owners: (read) => read.owners.map(({ waits, ...r }) => agentsRow(read, r, { waits })),
   // A file somebody left. Hub doesn't know who, nor whether they wait.
+  // Its project can be out of Hub before Hub is asked for the notes again (B145).
   note: ({ drops, byId }) =>
-    drops.map((note) =>
-      row(
+    drops.flatMap((note) => {
+      const project = byId.get(note.projectId)?.title;
+      if (project === undefined) return [];
+      return row(
         { pane: "note", note },
         {
           id: `drop:${note.id}`,
           title: `Note: ${note.file}`,
           projectId: note.projectId,
-          project: byId.get(note.projectId)?.title ?? note.project,
+          project,
           ...(note.itemId ? { itemId: note.itemId } : {}),
           ...(note.key ? { key: note.key } : {}),
           who: "unknown sender",
           since: note.receivedAt,
           stops: false,
         },
-      ),
+      );
+    }),
+  // Agents go on by what counts now. With rules to confirm they ask before every change, but not
+  // where only the choice of the owner's messages is to be confirmed.
+  rules: ({ rules, byId }) =>
+    ruleWaits(rules, byId).flatMap(({ id, title, project, who, since, one }) =>
+      rules
+        ? row(
+            { pane: "rules", state: rules, ...(one ? { one } : {}) },
+            {
+              ...{ id, title, who, since },
+              projectId: project?.id ?? null,
+              project: project?.title ?? "Every project",
+              stops: !one && unconfirmed(rules),
+            },
+          )
+        : [],
     ),
   // The owner's own date.
   revisit: (read) =>
@@ -397,6 +447,33 @@ const waits = {
       }),
     ),
 } satisfies Record<NeedKind | "owners", (read: Read) => InboxRow[]>;
+
+/** The ideas that lie there for a month, as one row wherever they are. */
+function ideasRow(ideas: readonly OldIdea[]): InboxRow {
+  const [first] = ideas;
+  const where = whereWords(ideas);
+  const alone = ideas.every(({ project }) => project?.id === first?.project?.id);
+  return row(
+    { pane: "ideas", ideas },
+    {
+      id: "ideas:old",
+      title: oldTitle(ideas.length),
+      projectId: (alone && first?.project?.id) || null,
+      project: where ?? null,
+      who: null,
+      since: time(first?.touched),
+      stops: false,
+    },
+  );
+}
+/** A row when it is about one of these projects, or what of it is, where it gathers several. */
+export function inThese(one: InboxRow, chosen: ReadonlySet<string>): InboxRow[] {
+  const { opens, projectId } = one;
+  if (!chosen.size) return [one];
+  if (opens.pane !== "ideas") return projectId !== null && chosen.has(projectId) ? [one] : [];
+  const ideas = opens.ideas.filter(({ project }) => project && chosen.has(project.id));
+  return ideas.length ? [{ ...one, ...ideasRow(ideas) }] : [];
+}
 
 /** What nothing counts today: it waits for somebody else or for nobody, and the owner can answer it. */
 const looks = {
@@ -440,6 +517,7 @@ const looks = {
         },
       ),
     ),
+  ideas: ({ old }) => (old.length ? [ideasRow(old)] : []),
   // What nobody has sorted yet comes after all that waits for the owner.
   sorting: (read) => read.triage.filter(unsorted).map((r) => triageRow(r, read)),
 } satisfies Record<string, (read: Read) => InboxRow[]>;
@@ -449,7 +527,7 @@ export function inboxRows(input: InboxInput): InboxRow[] {
   const { projects, now } = input;
   const standard = { review: input.standard, now };
   const once = ownersOnce(input, input.owner ?? ownerRows(projects, new Date(now)), now);
-  const needed = new Map<string, ReadonlySet<string>>();
+  const needed = new Map<string, ReturnType<typeof neededFirst>>();
   const read: Read = {
     projects,
     now,
@@ -463,11 +541,16 @@ export function inboxRows(input: InboxInput): InboxRow[] {
     drops: input.drops ?? [],
     sessions: input.sessions ?? [],
     discussions: input.discussions ?? [],
+    rules: input.rules,
     left: input.left ?? [],
+    old: input.old ?? [],
     holdsUp: (p, items) => {
       const first = needed.get(p.id) ?? neededFirst(p, now);
       needed.set(p.id, first);
-      return items.some((id) => first.has(id));
+      const all = new Set(items.flatMap((id) => [...(first.get(id) ?? [])]));
+      // What is answered together with it waits for nothing else.
+      const holds = [...all].filter((id) => !items.includes(id));
+      return holds.length ? { stops: true, holds } : { stops: false };
     },
   };
   const counted = Object.values(waits).flatMap((rows) => rows(read));
@@ -542,9 +625,7 @@ export function inboxView(
   { projects = [], kind, order = "stops" }: InboxFilter = {},
 ): InboxView {
   const chosen = new Set(projects);
-  const inside = rows.filter(
-    ({ projectId }) => !chosen.size || (projectId !== null && chosen.has(projectId)),
-  );
+  const inside = rows.flatMap((one) => inThese(one, chosen));
   const shown = inside
     .filter((r) => !kind || r.word === kind)
     .sort(order === "stops" ? oldest : newest);

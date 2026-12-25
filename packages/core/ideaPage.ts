@@ -5,6 +5,7 @@ import {
   type PlanningResult,
   planningCommand,
 } from "../contracts/planning";
+import { wontDo } from "./answerNames";
 import type { Ended } from "./planning";
 import { sortedByHub } from "./tiers";
 import { changedWords, nameOf } from "./triagePage";
@@ -26,7 +27,7 @@ export type Became = {
   to?: { project: Project; item?: string; label: string };
 };
 export function becameWords({ how, entry }: Ended, projects: readonly Project[]): Became {
-  if (how === "dropped") return { short: "Dropped", words: "You dropped this." };
+  if (how === "dropped") return { short: wontDo, words: "You decided not to do this." };
   const id = how === "moved" ? entry.into?.projectId : entry.projectId;
   const project = projects.find((p) => p.id === id);
   if (!project)
@@ -50,6 +51,9 @@ export function becameWords({ how, entry }: Ended, projects: readonly Project[])
     to: { project, item, label: `Open ${key}` },
   };
 }
+/** Said once an idea with no project is one in this project (B153). */
+export const putWords = (p: Project, item: string) =>
+  `This is an idea in ${p.title} now, as ${nameOf(p, item)}.`;
 
 /**
  * What the owner is told once, where Hub sorted Later when it was updated, since fewer ideas are
