@@ -172,6 +172,7 @@ html:has(.whole-answer):has(.whole-answer textarea){scroll-padding-bottom:0}
 .answer span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 .answer[data-wide]{position:relative;column-gap:4px}
 .answer[data-wide]>span{flex-basis:100%;padding-right:26px}
+.answer[data-wide]>span+button:not(.answer-undo,.answer-close){margin-left:-6px}
 .answer b{display:block;font-weight:650}
 .answer button{font-weight:650;color:#bfe6d8;border-radius:6px;padding:4px 6px}
 .answer button:hover{color:white}
@@ -187,6 +188,11 @@ html:has(.whole-answer):has(.whole-answer textarea){scroll-padding-bottom:0}
 /* --answers is the bar's height, from AnswerBar: what has focus never hides behind it either. */
 body:has(.answer) main{padding-bottom:calc(var(--answers,92px) + 28px)}
 html:has(.answer){scroll-padding-bottom:calc(var(--answers,92px) + 28px)}
+/* The last answer on the page of what it was about, with Undo or with what still works (B166). */
+.last-answer{display:grid;gap:8px;padding:9px 14px;border-radius:9px;background:#eef5f1;font-size:13.5px;line-height:1.5;color:#22332f;overflow-wrap:anywhere}
+.last-answer p{margin:0;white-space:normal}
+.last-answer .text-link{display:inline;margin-left:8px;padding:2px 0;font-size:inherit;font-weight:650}
+.last-answer .actions{display:flex;flex-wrap:wrap;gap:8px;margin:0}
 /* Triage (B64). What an answer did, with its Undo, stands above the list, on the project's page as well. */
 .triage-after{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;margin:4px 18px 0;font-size:13px;color:#14513f}
 .triage-after .inbox-message{margin:0}

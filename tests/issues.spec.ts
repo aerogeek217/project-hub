@@ -593,7 +593,7 @@ test("what an agent put in Review by hand opens its check, and what the owner pu
   await expect(cards(page, "Done")).toHaveText(["Print the case"]);
   await expect(bar(page)).toContainText("Moved SY-2 to Done.");
   await button(bar(page), "Undo").click();
-  await expect(bar(page)).toContainText("Moved SY-2 back to Review.");
+  await expect(bar(page)).toContainText("Undone. SY-2 is back in Review.");
   await expect(cards(page, "Review")).toContainText(["Print the case"]);
   await button(view(page), "Print the case").click();
   for (const to of ["To do", "Review", "Done"]) {

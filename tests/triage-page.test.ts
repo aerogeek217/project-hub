@@ -1327,13 +1327,14 @@ test("taking an answer back takes back that one, and no newer one", async () => 
   const { sends } = writer(d);
   const undo = (id: string, answer: number | undefined) => backEntry(sends, d.p, id, answer);
   const dropped = await page(d, hum)({ outcome: "drop" });
-  if (!dropped.ok) throw Error("Not dropped");
-  expect(await undo(hum, dropped.answer)).toMatchObject({
+  expect(dropped.ok && dropped.event).toBe(d.p.revision);
+  const said = trailOf(d.p, hum)?.answer?.revision;
+  expect(await undo(hum, said)).toMatchObject({
     ok: true,
     text: `${h} is waiting for you again.`,
   });
   // Back there already, as after a second press.
-  expect(await undo(hum, dropped.answer)).toMatchObject({ ok: true });
+  expect(await undo(hum, said)).toMatchObject({ ok: true });
   // An agent dropped it and the owner reads that. By the time they undo it, it is accepted.
   d.decide(pop, { outcome: "drop", note: "I can't hear it" }, -4);
   sends.see(d.p);

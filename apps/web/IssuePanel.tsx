@@ -9,7 +9,9 @@ import type { NeedRow } from "../../packages/core/now";
 import type { IdeaAt } from "../../packages/core/oldIdeas";
 import { drawnAsIdea } from "../../packages/core/picture";
 import { agentMark } from "../../packages/core/project";
+import { toldOf } from "../../packages/core/undoDesk";
 import { workspace } from "../../packages/core/work";
+import { useAnswerDesk } from "./Answers";
 import { AsksLine, useAsks } from "./Asks";
 import { forget } from "./DiscussionForm";
 import { Divider } from "./Divider";
@@ -24,6 +26,7 @@ import { ProjectDot } from "./TopBar";
 import { useHeldBack } from "./useHeldBack";
 import { useKeepsPlace } from "./useKeepsPlace";
 import { useNow } from "./useNow";
+import { lineOf } from "./useSaving";
 import type { OpenTopic, Topics } from "./useTopics";
 import { useWrite } from "./useWrite";
 import { WhatItIs } from "./WhatNext";
@@ -318,6 +321,7 @@ function Content({
   const news = useNews(project, shown.item, !!shown.editing || writesInPanel());
   const write = useWrite(project ? [project] : [], put);
   const heldBack = useHeldBack();
+  const answers = useAnswerDesk();
   const item =
     project && shown.item !== undefined ? workspace(project).items.get(shown.item) : undefined;
   const { entry, is, asks } = useAsks({ project, item, needs, openNeed, now });
@@ -375,6 +379,9 @@ function Content({
     }
     setError("");
     news.close();
+    // Some of what the panel writes is an answer, and that says so in the bar, with Undo (B166).
+    const told = toldOf(sent.project, sent.requestId);
+    if (told && item) answers.say({ ...lineOf(sent.project, item.id), ...told });
     const made = action.type === "create" ? sent.requestId : shown.editing && shown.item;
     if (made && hasPage(workspace(sent.project).items.get(made))) toPage(made);
     else if (made) nav.turn({ project: p.id, item: made }, shown);

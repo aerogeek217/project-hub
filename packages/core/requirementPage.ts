@@ -573,21 +573,18 @@ export function acceptedWords(
   p: Project,
   id: string,
   did: "accepted" | "changed" = "accepted",
-): { text: string; wait: boolean } {
+): string {
   const view = requirements(p).get(id);
-  if (!view) return { text: "", wait: false };
+  if (!view) return "";
   const key = requirementKey(p, view);
   const said = did === "changed" ? `The change to ${key} is approved.` : `${key} is approved.`;
   if (standing(p, view).check)
-    return { text: `${said} Everything for it is built, so you can check it now.`, wait: true };
+    return `${said} Everything for it is built, so you can check it now.`;
   if (view.unchecked)
-    return {
-      text: `${said} Everything for it is built already, but you haven't checked it yet.`,
-      wait: false,
-    };
+    return `${said} Everything for it is built already, but you haven't checked it yet.`;
   if (finished(p, view) && !view.checked && !view.failed)
-    return { text: `${said} Everything for it is built already, without your check.`, wait: false };
-  return { text: said, wait: false };
+    return `${said} Everything for it is built already, without your check.`;
+  return said;
 }
 
 /**

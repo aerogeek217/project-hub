@@ -58,6 +58,7 @@ import {
 import { requirementKey, withChange } from "../../packages/core/requirements";
 import type { Sends } from "../../packages/core/sends";
 import { nameOf, type ProposalRow } from "../../packages/core/triagePage";
+import { givenBy } from "../../packages/core/undoDesk";
 import type { WaitsOn } from "../../packages/core/waits";
 import {
   allowNext,
@@ -76,11 +77,11 @@ import {
 import { mergedFor } from "../../packages/core/wholeCheck";
 import { workspace } from "../../packages/core/work";
 import { AnswerForm, InBar, More } from "./AnswerForm";
-import { useAnswerDesk } from "./Answers";
+import { type Told as BarLine, lineFor, useAnswerDesk } from "./Answers";
 import { type Asked, AskFirst, askedWords, canAsk } from "./AskFirst";
 import { NewMark, StopLine, useAsRead } from "./asRead";
 import { AlsoShown, CheckShown, Lead } from "./CheckShown";
-import { useKept } from "./DiscussionForm";
+import { noteOf, useKept } from "./DiscussionForm";
 import { KeyText } from "./KeyText";
 import { Markdown } from "./Markdown";
 import {
@@ -827,8 +828,8 @@ export function ProposalOpen({
   sends: Sends;
   /** To its form, in the project's Details. */
   edit: () => void;
-  /** It was answered. Says what came of it. */
-  done: (text: string, wait?: boolean) => void;
+  /** It was answered. Says what came of it, with the answer that it was. */
+  done: (told: BarLine) => void;
 }) {
   const id = useId();
   const { project } = row;
@@ -871,10 +872,15 @@ export function ProposalOpen({
       return tellFailed(answers, sent.project, view, sent, `${key}, ${record.title}`);
     }
     setError("");
-    if (outcome === "drop") return done(`You dropped ${key}.`);
-    if (outcome === "keep") return done(`${key} stays as it is.`);
-    const { text, wait } = acceptedWords(sent.project, record.id, isNew ? "accepted" : "changed");
-    done(text, wait);
+    const say = (text: string) =>
+      done({
+        ...lineFor(sent.project, record.id),
+        text,
+        ...givenBy(sent.project, sent.requestId),
+      });
+    if (outcome === "drop") return say(`You dropped ${key}.`);
+    if (outcome === "keep") return say(`${key} stays as it is.`);
+    say(acceptedWords(sent.project, record.id, isNew ? "accepted" : "changed"));
   }
   return (
     <>
@@ -1069,9 +1075,6 @@ function Refuse({
     </form>
   );
 }
-/** Where the owner's words to an approval or an old review are kept. */
-export const noteOf = (row: string) => `refuse:${row}`;
-
 /** Something an agent may only do once the owner allows it. The window of the desktop decides, and shows the same. */
 export function ApproveOpen({
   request: r,

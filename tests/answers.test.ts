@@ -386,9 +386,8 @@ test("a second answer sends the first at once, in order (B60)", async () => {
   d.choose(first);
   await vi.advanceTimersByTimeAsync(1000);
   d.choose(second, 0);
-  // The first can no longer be undone; the second can, for its own five seconds.
+  // The first goes out now; the second waits for its own five seconds.
   expect([d.state(first), d.state(second)]).toEqual(["sending", "waiting"]);
-  expect(d.outbox.undo(first)).toBe(false);
   await settle();
   expect([d.verdicts(first), d.verdicts(second)]).toEqual([1, 0]);
   await vi.advanceTimersByTimeAsync(undoMs - 1);
@@ -400,6 +399,77 @@ test("a second answer sends the first at once, in order (B60)", async () => {
   expect([first, second, third].map((r) => d.verdicts(r))).toEqual([1, 1, 1]);
   expect(d.sent).toHaveLength(3);
   expect(d.sent.every((s, i) => !i || s.revision > (d.sent[i - 1]?.revision ?? 0))).toBe(true);
+});
+
+test("Undo that comes while an answer is saved stops it, or is kept for what is saved (B166)", async () => {
+  const d = new Desk();
+  const item = d.issue("Map the encoder");
+  const [first, second, third] = ["One?", "Two?", "Three?"].map((q) => d.ask(item, q)) as [
+    string,
+    string,
+    string,
+  ];
+  d.look();
+  // It is on its way and hasn't been written: nothing is.
+  d.choose(first);
+  void d.outbox.flush();
+  expect(d.state(first)).toBe("sending");
+  expect(d.outbox.undo(first)).toBe(false);
+  expect(d.words(first)?.text).toBe("Taking it back…");
+  await settle();
+  expect([d.outbox.list().length, d.sent.length, d.verdicts(first)]).toEqual([0, 0, 0]);
+  // It was sent, and its answer comes later. Until then nobody can say what there is to take back.
+  let answer: (result: WorkResult) => void = () => {};
+  const send = d.send.bind(d);
+  d.send = async (p, action, id) => {
+    const result = await send(p, action, id);
+    await new Promise<void>((go) => {
+      answer = () => go();
+    });
+    return result;
+  };
+  d.choose(second);
+  void d.outbox.flush();
+  await settle();
+  d.outbox.undo(second);
+  expect(d.outbox.of(second)).toMatchObject({ state: "sending", undoing: true });
+  answer({ ok: false, reason: "invalid" });
+  await settle();
+  expect(d.outbox.of(second)).toMatchObject({ state: "saved", undoing: true });
+  // One that was refused needs no taking back, and says nothing more.
+  d.send = async () => ({ ok: false, reason: "invalid" });
+  d.choose(third);
+  void d.outbox.flush();
+  await Promise.resolve();
+  d.outbox.undo(third);
+  await settle();
+  expect(d.outbox.of(third)).toBeUndefined();
+});
+
+test("a request that is open again after Undo can be answered here again (B166)", async () => {
+  const d = new Desk();
+  const [knob, panel] = ["Map the encoder", "Draw the panel"].map((title) => d.issue(title)) as [
+    string,
+    string,
+  ];
+  const [first, second] = [d.ask(knob, "One?"), d.ask(panel, "Two?")];
+  d.look();
+  d.choose(first);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect([d.outbox.savedHere(first), d.state(first)]).toEqual([true, "saved"]);
+  const event = d.p.revision;
+  // The list keeps the last saved one alone, which is what the bar shows.
+  d.choose(second);
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect(d.outbox.list().map((e) => e.request)).toEqual([second]);
+  // Taken back in another window, which this one hears of a moment later.
+  d.act({ type: "undo", event });
+  expect(d.outbox.savedHere(first)).toBe(true);
+  d.look();
+  expect(d.outbox.savedHere(first)).toBe(false);
+  expect(d.choose(first, 0)).toBe("posted");
+  await vi.advanceTimersByTimeAsync(undoMs);
+  expect([d.outbox.savedHere(first), d.request(first).resolution?.choice]).toEqual([true, 0]);
 });
 
 test("answering the same request again while it waits or is sent does nothing (B60)", async () => {

@@ -42,6 +42,7 @@ import {
   triageWords,
   type WaitsFor,
 } from "./triage";
+import { eventOf } from "./undo";
 import { workspace } from "./work";
 
 /*
@@ -866,8 +867,8 @@ export type EntryAnswered =
       /** The end of the text: what can't go on now. */
       stuck?: string;
       link?: LinkLeft;
-      /** Which answer it is, for taking back that one and no later one. */
-      answer?: number;
+      /** The answer it was, for taking that back. Not when it stood so already. */
+      event?: number;
     }
   /** `changed` when it isn't what the owner had read any more. */
   | { ok: false; project: Project; text: string; changed?: true };
@@ -910,14 +911,14 @@ export async function answerEntry(
         : stuckAfter(now, name, { waiting, under, into: call.into, rest });
     const also = own && `It also covers ${own}.`;
     const text = [answeredText(now, id, call), also, stuck].filter(Boolean).join(" ");
-    const answer = trailOf(now, id)?.answer?.revision;
+    const event = eventOf(now, sent.part);
     return {
       ok: true,
       project: now,
       text,
       ...(stuck ? { stuck } : {}),
       ...(link ? { link } : {}),
-      ...(answer === undefined ? {} : { answer }),
+      ...(event === undefined ? {} : { event }),
     };
   }
   const there = workspace(now).items.get(id);
@@ -1296,7 +1297,7 @@ export const manyWords = {
 /** How many of the entries that weren't answered are named with why, and how much else is said of the rest. */
 const manyTold = 3;
 /** What was answered with the rest, and which answer that is, to undo it. */
-export type Saved = { row: EntryRow; answer: number | undefined };
+export type Saved = { row: EntryRow; event: number | undefined };
 /** A list of things to say, cut short: a line above the list has no room for two hundred. */
 const some = (list: readonly string[], more: string) =>
   list.length > manyTold
@@ -1331,7 +1332,7 @@ export async function answerMany(
     const sent = await answerEntry(sends(project), project, id, said, still, rest);
     latest.set(project.id, sent.project);
     if (sent.ok) {
-      saved.push({ row, answer: sent.answer });
+      saved.push({ row, event: sent.event });
       if (call.outcome !== "merge") away.push(row);
       if (sent.stuck) after.push(sent.stuck);
       if (sent.link) after.push(sent.link.words);

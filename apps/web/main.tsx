@@ -52,6 +52,7 @@ import {
   projectOf,
   useNavigation,
 } from "./Shell";
+import { SureDialog } from "./SureDialog";
 import { type IssueKind, LeftOutLine, TopBar } from "./TopBar";
 import { useChoice } from "./useChoice";
 import { useCrew } from "./useCrew";
@@ -93,6 +94,7 @@ import { chosenOnly, type LeftOut, leftOutWords, nothingMore } from "../../packa
 import { hasPage } from "../../packages/core/epicPage";
 import { longest, PlanIds, putWords, sendPlan } from "../../packages/core/ideaPage";
 import { askRow } from "../../packages/core/issuesBoard";
+import { agentsWrote } from "../../packages/core/issueTalk";
 import { knownKeys } from "../../packages/core/keyText";
 import { namesOf } from "../../packages/core/names";
 import { amount } from "../../packages/core/now";
@@ -119,6 +121,7 @@ import { firstSaved, workflowRow } from "../../packages/core/savedWorkflows";
 import { newsIn, type TalkAsk } from "../../packages/core/topics";
 import type { There } from "../../packages/core/trail";
 import { nameOf, triageId } from "../../packages/core/triagePage";
+import { takeWork } from "../../packages/core/undoDesk";
 import { workspace } from "../../packages/core/work";
 import {
   askProjects,
@@ -489,7 +492,31 @@ function App() {
       else openRequest(p, target.request);
     },
     restart: start,
+    sends: (p) => sendsFor(p),
+    now: (p) => ({
+      wrote: agentsWrote(
+        p,
+        [...(topics.talks?.get(p.id)?.topics.values() ?? [])].map(({ d }) => d),
+      ),
+      talk: discussions,
+    }),
+    offer: (p, { does, item }) => {
+      if (does === "fix") return openAsk(p, item);
+      const { kind, stageId, stage } = workspace(p).items.get(item) ?? {};
+      if (does === "take") return void takeFrom(p, item);
+      if (kind === "Epic") return void epics.reopen(p, item);
+      const first = prefs.stages.find(({ semantic }) => semantic === "To do");
+      const from = stageId ?? stage;
+      if (first && from) void moves.move(p, item, first, from);
+    },
   });
+  /** Takes work back from the agent that has it, where an answer about it can't go back (B166). */
+  async function takeFrom(p: Project, id: string) {
+    const going = takeWork(sendsFor(p), p, id);
+    answers.waitFor(going.then(({ ok }) => ok));
+    const { project, text } = await going;
+    answers.say({ ...lineOf(project, id), text });
+  }
   /** Puts a removed project back (B145). What to say of it is in the bar too, unless Hub couldn't. */
   async function putBack(id: string, title: string): Promise<PutBack> {
     const reply = await askProjects({ type: "putBack", projectId: id }).catch(() => undefined);
@@ -1199,6 +1226,9 @@ function App() {
         />
       )}
       {epicDialog}
+      {moves.asks && (
+        <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />
+      )}
       {projects && <AnswerBar projects={projects} />}
       {chatLink}
       {palette > 0 && projects && (

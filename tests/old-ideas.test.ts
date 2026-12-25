@@ -104,7 +104,7 @@ test("Keep for later gives an idea another month, decides nothing and tells no a
     text: "Kept SY-1 for later. Hub brings it up again in a month.",
   });
   // There is nothing to take back, and an Undo would take back what they had said before.
-  expect(kept.ok && kept.before).toBeFalsy();
+  expect(kept.ok && kept.event).toBeUndefined();
   expect(old(d)).toEqual([]);
   expect(titles(old(d, {}, now.getTime() + (untouchedDays + 1) * 86_400_000))).toEqual([
     "Keys that glow",

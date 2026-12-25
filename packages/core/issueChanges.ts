@@ -5,7 +5,7 @@ import type { Item, Participant, WorkInput } from "../contracts/work";
 import { fieldsOf, refusalText } from "./control";
 import { counted } from "./focus";
 import { claimed, givenTo, holderOf, personId } from "./issuePanel";
-import { moveIssue, newPlan } from "./issuesBoard";
+import { moveIssue } from "./issuesBoard";
 import { whoWords } from "./issuesPage";
 import { namesOf, type Names as OwnNames } from "./names";
 import { askFor, epicIn } from "./picture";
@@ -13,22 +13,16 @@ import { listed, quoted } from "./requests";
 import { requirementKey, requirements } from "./requirements";
 import { facts } from "./rollup";
 import type { Sends, Sent } from "./sends";
-import {
-  asksFirst,
-  endsGoAhead,
-  heldBy,
-  stepWhy,
-  type Unseen,
-  unseenWords,
-  unsettledSteps,
-} from "./settle";
+import { asksFirst, heldBy, stepWhy, type Unseen, unseenWords, unsettledSteps } from "./settle";
 import { takenIn, waitsInTriage } from "./tiers";
 import { ownerTriage, stranded } from "./triage";
-import { answerEntry, backEntry, nameOf, readOfEntry, titleShown } from "./triagePage";
+import { answerEntry, nameOf, readOfEntry, titleShown } from "./triagePage";
+import { eventOf } from "./undo";
 
 /*
  * What the owner changes about an issue right in its row, for one or for several at once (W21,
- * B152): what fits which issue, why it doesn't, the writes, and one Undo for all of it. Each is a
+ * B152): what fits which issue, why it doesn't, the writes, and one Undo for all of it. What is done,
+ * kept for later or put away is an answer, which goes back as every other does (undoDesk.ts). Each is a
  * write the owner could already make in the panel, by the same rules. None of them answers a
  * question, a check or a plan, and none adds what isn't sorted. Pure.
  */
@@ -244,15 +238,15 @@ function several(why: string, n: number) {
 }
 
 /** What was changed, for taking back this and no later change of somebody else's. */
-export type Changed = { id: string; change: Change; was: Item; answer?: number | undefined };
+export type Changed = { id: string; change: Change; was: Item };
 type One =
   | {
       ok: true;
       project: Project;
       changed?: Changed;
+      /** The answer it was: what is done, kept for later or put away goes back as that (B166). */
+      event?: number | undefined;
       after?: string;
-      /** Agents need a new plan for it if it ever comes back, so there is no Undo for it. */
-      ends?: true;
     }
   | {
       ok: false;
@@ -311,7 +305,7 @@ async function changeOne(
     const moved = await moveIssue(sends, project, id, to, prefs, {
       ...{ from: statusOf(item), now, talk, anyway },
     });
-    const { ok, project: then, ends, held, at } = moved;
+    const { ok, project: then, held, at } = moved;
     if (!ok) {
       // A question that came while the others were saved is known only from the look at this one.
       const stop = no(then) ?? { why: moved.why ?? endWords(moved.text), ...(at ? { at } : {}) };
@@ -320,7 +314,7 @@ async function changeOne(
     return {
       ...{ ok, project: then },
       ...(moved.undo ? { changed: { id, change, was: item } } : {}),
-      ...(ends ? { ends } : {}),
+      ...(moved.event === undefined ? {} : { event: moved.event }),
     };
   }
   // What nobody had planned is answered as in the Inbox, and goes back there with Undo.
@@ -329,21 +323,17 @@ async function changeOne(
     const still = (p: Project) => readOfEntry(p, id) === read;
     const sent = await answerEntry(sends, project, id, { outcome: change.to }, still);
     if (!sent.ok) return { ok: false, project: sent.project, why: endWords(sent.text) };
-    const changed = { id, change, was: item, answer: sent.answer };
-    return { ok: true, project: sent.project, changed };
+    return { ok: true, project: sent.project, event: sent.event };
   }
   const waits = change.to === "drop" ? stranded(item, facts(project).items) : [];
   let was = item;
   let stays: Stop | undefined;
-  let ends = false;
   const sent = await sends.send(
     (p) => {
       const is = itemIn(p, id);
       stays = no(p);
       if (!is || stays || isThere(is, change, now)) return undefined;
       was = is;
-      const away = change.to === "drop" || change.to === "park";
-      ends = away && endsGoAhead(p, is, { review: prefs.review, now });
       const action = writeOf(is, change, now);
       return action && { action };
     },
@@ -360,7 +350,9 @@ async function changeOne(
     : undefined;
   return {
     ...{ ok: true, project: p },
-    ...(ends ? { ends: true } : { changed: { id, change, was } }),
+    ...(change.to === "drop" || change.to === "park"
+      ? { event: eventOf(p, sent.part) }
+      : { changed: { id, change, was } }),
     ...(after ? { after } : {}),
   };
 }
@@ -422,18 +414,17 @@ export type Many = {
   text: string;
   /** What was changed, for Undo, the first one first. */
   changed: Changed[];
+  /** The answers there were, one for each that is done, kept for later or put away (B166). */
+  events: number[];
   /** Those that weren't, with why, which stay ticked. */
   left: Left[];
   /** Hub stopped before it was through, and these stay as they were. */
   rest: string[];
   /** What it did to others, a sentence each. */
   after: string[];
-  fixed: Fixed;
   /** Why it stopped before `rest`, where nobody could say whether a question waits. */
   held?: Unseen;
 };
-/** Those that no Undo leaves as they were, and which of them agents need a new plan for. */
-type Fixed = { stay: readonly string[]; plans: readonly string[] };
 /**
  * Makes one change to one issue after another. One that it doesn't fit, or that is refused, stays as
  * it is and is named. When nothing gets saved any more it stops, and says where. So it does when
@@ -452,8 +443,9 @@ export async function changeMany(
   const changed: Changed[] = [];
   const left: Left[] = [];
   const after: string[] = [];
+  const events: number[] = [];
+  /** Those that Undo doesn't put back as they were. */
   const stay: string[] = [];
-  const plans: string[] = [];
   let rest: string[] = [];
   let unseen: { held: Unseen; ids: readonly string[] } | undefined;
   for (const [at, id] of ids.entries()) {
@@ -467,7 +459,7 @@ export async function changeMany(
     if (one.ok) {
       done.push(id);
       if (one.changed) changed.push(one.changed);
-      else if (one.ends) plans.push(id);
+      else if (one.event !== undefined) events.push(one.event);
       else if (item && !isThere(item, change, context.now)) stay.push(id);
       if (one.after) after.push(one.after);
     } else {
@@ -479,7 +471,6 @@ export async function changeMany(
     }
     step(at + 1);
   }
-  const fixed = { stay, plans };
   const said = done.length + left.length > 0;
   const others = unseen?.ids ?? [];
   const what =
@@ -494,36 +485,27 @@ export async function changeMany(
     ...(unseen ? [unseenWords(p, unseen.held, what, done.length > 0)] : []),
     ...(rest.length ? [stoppedWords(p, rest)] : []),
     ...after.slice(0, 1),
-    ...undoWords(p, fixed, changed.length > 0),
+    ...(stay.length && changed.length
+      ? [
+          `Undo leaves ${listed(stay.map((id) => nameOf(p, id)))} as ${stay.length === 1 ? "it is" : "they are"}.`,
+        ]
+      : []),
   ].join(" ");
   rest.push(...others);
   return {
-    ...{ project: p, ok: !left.length && !others.length, text, changed, left, rest, after, fixed },
+    ...{ project: p, ok: !left.length && !others.length, text, changed, events, left, rest, after },
     ...(unseen ? { held: unseen.held } : {}),
   };
-}
-/** What Undo doesn't put back as it was, and why. `undo` is whether there is one at all. */
-export function undoWords(p: Project, { stay, plans }: Fixed, undo: boolean) {
-  const it = plans.length === 1 ? "it" : "them";
-  if (!undo) return plans.length ? [`There's no Undo, since ${newPlan(it)}.`] : [];
-  const leaves = (ids: readonly string[]) =>
-    `Undo leaves ${listed(ids.map((id) => nameOf(p, id)))} as ${ids.length === 1 ? "it is" : "they are"}`;
-  return [
-    ...(plans.length ? [`${leaves(plans)}, since ${newPlan(it)}.`] : []),
-    ...(stay.length ? [`${leaves(stay)}.`] : []),
-  ];
 }
 const stoppedWords = (p: Project, rest: readonly string[]) =>
   `Hub stopped there, so ${rest.length === 1 ? nameOf(p, rest[0] ?? "") : `the ${rest.length} after it`} ${rest.length === 1 ? "stays" : "stay"} as before.`;
 
 /** Whether it still is as the change left it, so that taking it back undoes nobody else's. */
-function stillSo(p: Project, { id, change, was, answer }: Changed, now: number) {
+function stillSo(p: Project, { id, change, was }: Changed, now: number) {
   const item = itemIn(p, id);
   if (!item) return false;
-  if (answer !== undefined) return true;
   if (change.to === "hold") return item.hold === change.reason && !item.heldFor;
   if (change.to === "unhold") return !item.hold && item.stage !== "Done" && !!was.hold;
-  if (change.to === "drop") return item.suggestion === "dismissed" && !item.into;
   return isThere(item, change, now);
 }
 type Undone =
@@ -548,15 +530,10 @@ async function undoOne(
     const { ok, project: then, text } = await moveIssue(sends, project, id, to, prefs, options);
     return ok ? { ok, project: then } : { ok, project: then, why: endWords(text) };
   }
-  if (changed.answer !== undefined) {
-    const { ok, project: then, text } = await backEntry(sends, project, id, changed.answer);
-    return ok ? { ok, project: then } : { ok, project: then, why: endWords(text) };
-  }
   const back = (item: Item): WorkInput | undefined => {
     if (change.to === "hold") return { type: "unhold", id };
     if (change.to === "unhold")
       return was.hold ? { type: "hold", id, reason: was.hold } : undefined;
-    if (change.to === "park" || change.to === "drop") return { type: "accept", id };
     const keys = Object.keys(fieldsFor(was, change, now) ?? {}) as (keyof Item)[];
     const had = Object.fromEntries(keys.map((key) => [key, was[key]]));
     return { type: "edit", id, fields: { ...fieldsOf(item), ...had } };

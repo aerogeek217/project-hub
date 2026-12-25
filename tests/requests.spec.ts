@@ -379,20 +379,22 @@ test("a waiting answer follows the owner to another page, and a second answer se
 
   await openRow(page, /Check/);
   await button(page, "Approve and close").click();
-  // The first is written at once; only the second can still be undone.
+  // The first is written at once, and its line stays until the second is saved too (B166).
   await expect(bar(page)).toContainText("You approved MP-2. Hub saves this in 5 seconds.");
-  await expect(bar(page).getByRole("button", { name: "Undo" })).toHaveCount(1);
+  await expect(bar(page).getByRole("button", { name: "Undo" })).toHaveCount(2);
   await expect.poll(() => verdicts(page, "answered")).toBe(1);
   expect(await verdicts(page, "passed")).toBe(0);
-  await bar(page).getByRole("button", { name: "Undo" }).click();
-  // A line stays while the pointer is on it.
-  await page.mouse.move(5, 5);
+  const approved = bar(page).locator(".answer").filter({ hasText: "You approved MP-2." });
+  await approved.getByRole("button", { name: "Undo" }).click();
   await page.clock.runFor(20_000);
   expect(await verdicts(page, "passed")).toBe(0);
   expect(await verdicts(page, "answered")).toBe(1);
   await expectNeedYou(page, 1);
-  // Saved lines leave by themselves.
-  await expect(bar(page)).toHaveCount(0);
+  // The first stays as long as the owner wants, and goes back the same way.
+  await expect(bar(page).locator(".answer")).toHaveCount(1);
+  await bar(page).getByRole("button", { name: "Undo" }).click();
+  await expect(bar(page)).toContainText("Undone. The question about MP-1 waits for your answer");
+  await expectNeedYou(page, 2);
 });
 
 test("reloading before the five seconds saves the answer once (B60)", async ({ page }) => {

@@ -457,12 +457,20 @@ export function decideNext(r: Request): Told {
     who,
   );
 }
-/** What allowing does, which is never the last word, and what denying does. */
+/**
+ * What allowing does, which is never the last word, and what denying does. The agent waits for it
+ * and goes on at once, so neither can be undone, and that is said before (B166).
+ */
 export function allowNext(agent: string, deny = false): Told {
   const who = agentName(agent);
   return deny
-    ? told(`If you deny it, nothing runs. ${who} is told, with your comment if you add one.`, who)
-    : told("If you allow it, Hub asks you again in a separate window. Nothing runs before that.");
+    ? told(
+        `If you deny it, nothing runs. ${who} is told, with your comment if you add one. You can't undo that.`,
+        who,
+      )
+    : told(
+        "If you allow it, Hub asks you again in a separate window. Nothing runs before that. You can't undo either answer.",
+      );
 }
 /** Hub can't answer in a session, so this says where to. */
 export function sessionNext({ session: s, harness }: SessionRow): Told {

@@ -138,10 +138,9 @@ test("a yes with an epic under Later says that it goes there, in the Inbox as in
   };
   await openRow(page, "The amp hisses");
   await into(pane(page));
-  const line = page.locator(".triage-after");
-  await expect(line).toContainText("Added. SY-6 is under SY-2 now.");
-  await button(line, "Undo").click();
-  await expect(line).toHaveText("SY-6 is waiting for you again.");
+  await expect(bar(page)).toContainText("Added. SY-6 is under SY-2 now.");
+  await button(bar(page), "Undo").click();
+  await expect(bar(page)).toContainText("Undone. SY-6 is waiting for you again.");
   expect(d.item(hiss)).toMatchObject({ suggestion: "open", parent: null });
   await openPicture(page);
   await button(view(page), "A second voice").click();

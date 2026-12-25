@@ -602,7 +602,7 @@ test("several issues change at once, and what doesn't fit is named and stays tic
   await page.screenshot({ path: "test-results/epic-ticked-left-1280.png" });
   for (const id of [knob, jack, paint]) expect(d.item(id).suggestion).toBe("dismissed");
   expect(d.item(trim).suggestion).not.toBe("dismissed");
-  await button(bar(page), "Undo").click();
+  await button(bar(page), "Undo all 3").click();
   await expect(titles(page, "next")).toHaveText([
     ...["Smooth the knob", "Wire the jack", "Read the pots"],
   ]);

@@ -94,6 +94,9 @@ export function useIssueMoves({
       ...lineOf(project, id, sent.at),
       text: sent.text,
       ...(undo ? { undo: () => void undo() } : {}),
+      ...(sent.ok && sent.event !== undefined
+        ? { given: [{ projectId: project.id, event: sent.event }] }
+        : {}),
       // Nobody could say whether a question waits on it (B150).
       ...onward(held, anywayWords.status(to.name), (anyway) =>
         move(desk.project(p.id) ?? project, id, to, from, anyway),

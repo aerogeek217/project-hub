@@ -314,17 +314,23 @@ export async function undoFree(
 /** A line in the bar about something that was saved, by what it is about. */
 export type ToldLine = {
   id: string;
-  /** Undo is on its way, so there is more to say about it. */
+  /** It is on its way, so there is more to say about it. */
   busy?: true;
+  /** The finished lines that were there when it began. They go once it is done. */
+  over?: readonly ToldLine[];
 };
 /**
- * The lines once this one is said. It takes the place of the one about the same thing, or of all
- * that are finished. One whose Undo is still on its way stays, and says what came of it later.
+ * The lines once this one is said. It takes the place of the one about the same thing, and of all
+ * that were finished before it began. While it is on its way those stay, so the last answer has its
+ * Undo until the next one is there.
  */
-export const toldWith = <Line extends ToldLine>(lines: readonly Line[], line: Line) =>
-  lines.some(({ id }) => id === line.id)
-    ? lines.map((one) => (one.id === line.id ? line : one))
-    : [...lines.filter(({ busy }) => busy), line];
+export function toldWith<Line extends ToldLine>(lines: readonly Line[], line: Line): Line[] {
+  const had = lines.find(({ id }) => id === line.id);
+  const over = had?.busy ? had.over : lines.filter(({ busy }) => !busy);
+  const next = line.busy && over ? { ...line, over } : line;
+  const rest = lines.filter((one) => one === had || line.busy || !over?.includes(one));
+  return had ? rest.map((one) => (one === had ? next : one)) : [...rest, next];
+}
 
 /**
  * Whether what is pasted is taken as pictures. When there is text with them, as from a document

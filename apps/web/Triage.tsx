@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
 import type { Item } from "../../packages/contracts/work";
 import { decidedNow } from "../../packages/core/agentsStill";
-import { callOf, countToward, unbecome } from "../../packages/core/becomes";
+import { callOf, countToward } from "../../packages/core/becomes";
 import { landed } from "../../packages/core/blockers";
 import { itemKeys } from "../../packages/core/keys";
 import { changedBy, lastByAgent } from "../../packages/core/newer";
@@ -45,14 +45,14 @@ import {
   restoreEntry,
   stuckByMany,
   stuckWords,
-  type TriageDrafts,
   waitsForOwner,
   waitsForWords,
   waitsWords,
 } from "../../packages/core/triagePage";
+import { givenBy } from "../../packages/core/undoDesk";
 import { workspace } from "../../packages/core/work";
 import { InBar, More } from "./AnswerForm";
-import { useAnswerDesk } from "./Answers";
+import { type Told, useAnswerDesk } from "./Answers";
 import { NewMark, StopLine } from "./asRead";
 import { AlsoShown } from "./CheckShown";
 import { BugPictures } from "./Pictures";
@@ -61,6 +61,7 @@ import { OwnText, onePress, PlainText, Section, saving, useOpened } from "./Requ
 import { Named, Parts, Said } from "./Said";
 import { useNames } from "./Settings";
 import { age, ago } from "./time";
+import { LastAnswer, useLastAnswer } from "./Undo";
 import { whatId } from "./WhatNext";
 import type { Send } from "./WorkForm";
 import { WorkOnThis } from "./WorkOnThis";
@@ -71,92 +72,22 @@ import { WorkOnThis } from "./WorkOnThis";
  * What an agent wrote is plain text in a marked block.
  */
 
-/**
- * An answer to take back: which entry it was on, which of its answers it is, and the requirement
- * it was linked to with that.
- */
-export type Undo = {
-  project: string;
-  item: string;
-  answer: number | undefined;
-  linked?: string;
-};
-/** What an answer led to, with the ways on from there. */
-export type After = {
-  text: string;
-  /** The answers it was, while they can be undone. */
-  undo?: Undo[];
-  link?: LinkLeft & { project: string };
-  /** The requirement it is about, to open from here. */
-  requirement?: { id: string; key: string };
-  /** Whether what came of it waits for the owner. */
-  wait?: boolean;
-};
+/** What a page says at its end: what came of something the owner did there. */
+export type After = { text: string };
 /** Who it's from, after other words on the same line. */
 const inLine = (from: string) => from.charAt(0).toLowerCase() + from.slice(1);
 
-/**
- * Says at its end what an answer did. When another was told since it began, as while several are
- * being saved, that stays in front, so neither loses its words or its Undo.
- */
-export function telling(desk: TriageDrafts<After>) {
-  const had = desk.state().line;
-  return (next: After) => {
-    const since = desk.state().line;
-    if (!since || since === had) return desk.say(next);
-    const undo = [...(since.undo ?? []), ...(next.undo ?? [])];
-    desk.say({
-      ...since,
-      ...next,
-      text: `${since.text} ${next.text}`,
-      ...(undo.length ? { undo } : {}),
-    });
-  };
-}
-/** The line that says what an answer did. It stays until the next one. */
-export function AfterLine({
-  after,
-  undo,
-  link,
-  open,
-}: {
-  after: After | undefined;
-  /** Not there while it can't be taken back. */
-  undo: (() => void) | undefined;
-  link: () => void;
-  /** Opens the requirement it is about, where one can be. */
-  open?: (id: string) => void;
-}) {
-  const { requirement } = after ?? {};
-  return (
-    <div className="triage-after">
-      <small role="status" className="inbox-message" data-tone={after?.wait ? "wait" : undefined}>
-        {after && <Said text={after.text} />}
-      </small>
-      {requirement && open && (
-        <button type="button" className="text-link" onClick={() => open(requirement.id)}>
-          Open {requirement.key}
-        </button>
-      )}
-      {after?.undo && undo && (
-        <button type="button" className="text-link" onClick={firstClick(undo)}>
-          {after.undo.length > 1 ? `Undo all ${after.undo.length}` : "Undo"}
-        </button>
-      )}
-      {after?.link && (
-        <p>
-          {after.link.words}{" "}
-          <button type="button" className="text-link" onClick={firstClick(link)}>
-            {after.link.label}
-          </button>
-        </p>
-      )}
-    </div>
-  );
-}
-/** What came of something the owner did with an entry, and what the line after it says. */
-type Settled = { sent: EntryAnswered; after: After };
-/** Sends an answer. */
+/** The line that says so. It stays until the next one. */
+export const AfterLine = ({ after }: { after: After | undefined }) => (
+  <div className="triage-after">
+    <small role="status" className="inbox-message">
+      {after && <Said text={after.text} />}
+    </small>
+  </div>
+);
+/** What came of something the owner did with an entry, and what the bar says of it. */
+type Settled = { sent: EntryAnswered; after: Pick<Told, "text" | "given" | "more"> };
+/** Sends an answer. All it takes goes back as one. */
 export async function settle(
   sends: Sends,
   project: Project,
@@ -164,33 +95,32 @@ export async function settle(
   call: TriageCall,
   still: (p: Project) => boolean,
 ): Promise<Settled> {
-  const sent = await answerEntry(sends, project, item, call, still);
+  const part = crypto.randomUUID();
+  const one = sends.asOne(part);
+  const sent = await answerEntry(one, project, item, call, still);
   if (!sent.ok) return { sent, after: { text: sent.text } };
-  const { link, answer } = sent;
   // An epic with one requirement is chosen with the same words here as in the panel (B153).
   const counts =
     call.outcome === "accept"
-      ? await countToward(sends, sent.project, item)
-      : { ...sent, text: "" };
-  const linked = "linked" in counts && counts.linked ? { linked: counts.linked } : {};
+      ? await countToward(one, sent.project, item)
+      : { project: sent.project, text: "" };
+  const { link } = sent;
   return {
     sent: { ...sent, project: counts.project },
     after: {
-      text: [sent.text, counts.text].filter(Boolean).join(" "),
-      undo: [{ project: project.id, item, answer, ...linked }],
-      ...(link ? { link: { ...link, project: project.id } } : {}),
+      text: [sent.text, counts.text, link?.words].filter(Boolean).join(" "),
+      ...givenBy(counts.project, part),
+      ...(link ? { more: { label: link.label, go: () => linkOn(one, link, part) } } : {}),
     },
   };
 }
-/** Takes back one answer, and no later one. */
+/** Takes back one answer, and no later one, where that can't be undone any more. */
 export async function putBack(
   sends: Sends,
   project: Project,
-  { item, answer, linked }: Omit<Undo, "project">,
+  { item, answer }: { item: string; answer: number | undefined },
 ): Promise<Settled> {
-  const sent = linked
-    ? await unbecome(sends, project, { id: item, answer, linked })
-    : await backEntry(sends, project, item, answer);
+  const sent = await backEntry(sends, project, item, answer);
   return { sent, after: { text: sent.text } };
 }
 /** Takes back what an agent decided. */
@@ -211,10 +141,10 @@ export const unsaved = (p: Project, item: string, text: string) => ({
   entry: true as const,
 });
 /** Links the work an entry was merged into to the requirements the entry was for. */
-export async function linkOn(sends: Sends, link: LinkLeft): Promise<After> {
+async function linkOn(sends: Sends, link: LinkLeft, part: string): Promise<Settled["after"]> {
   const { to, add, done } = link;
   const sent = await sends.send(() => ({ action: { type: "cite", id: to, add } }));
-  return { text: sent.ok ? done : sent.text };
+  return { text: sent.ok ? done : sent.text, ...givenBy(sent.project, part) };
 }
 
 /** What the owner has read of an entry. It stays in the pane until they ask for what is there now. */
@@ -490,6 +420,7 @@ export function SettledPane({
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const leaves = under ? undefined : backLeaves(project, item);
+  const undoes = !!useLastAnswer(project, item.id)?.way.undo;
   useEffect(() => {
     if (!document.activeElement || document.activeElement === document.body)
       heading.current?.focus({ preventScroll: true });
@@ -503,7 +434,8 @@ export function SettledPane({
         saving
       ) : (
         <>
-          <Decision project={project} item={item} />
+          <LastAnswer project={project} id={item.id} />
+          <Decision project={project} item={item} told={undoes} />
           {canGoBack(project, item, new Date()) && (
             <>
               {leaves && (
@@ -511,15 +443,17 @@ export function SettledPane({
                   <Said text={leaves} />
                 </p>
               )}
-              <div className="actions">
-                <button
-                  type="button"
-                  className="soft"
-                  onClick={firstClick(() => back(trailOf(project, item.id)?.answer?.revision))}
-                >
-                  {backWords(project, item)}
-                </button>
-              </div>
+              {!undoes && (
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="soft"
+                    onClick={firstClick(() => back(trailOf(project, item.id)?.answer?.revision))}
+                  >
+                    {backWords(project, item)}
+                  </button>
+                </div>
+              )}
             </>
           )}
         </>
@@ -527,15 +461,17 @@ export function SettledPane({
     </div>
   );
 }
-/** Who decided on something from triage, and why. */
-function Decision({ project, item }: { project: Project; item: Item }) {
+/** Who decided on something from triage, and why. `told` is there where the line with Undo says who. */
+function Decision({ project, item, told }: { project: Project; item: Item; told: boolean }) {
   const said = decidedWords(project, item.id);
   if (!said) return null;
   return (
     <>
-      <p className="req-stopped">
-        <Named text={said.words} name={said.by} />
-      </p>
+      {!told && (
+        <p className="req-stopped">
+          <Named text={said.words} name={said.by} />
+        </p>
+      )}
       {said.note && (said.by ? <PlainText text={said.note} /> : <OwnText text={said.note} />)}
     </>
   );
@@ -720,7 +656,8 @@ export function ManyBar({
 
 /**
  * What was decided about an item in triage, in its panel, or that it was planned work and was put
- * away. Nothing for any other item, and what waits or is an idea has IdeaView.
+ * away. Nothing for any other item, and what waits or is an idea has IdeaView. While the owner's own
+ * answer can be undone, the line about that is above it.
  */
 export function EntryStanding({
   project,
@@ -734,6 +671,7 @@ export function EntryStanding({
   select: (id: string) => void;
 }) {
   const answers = useAnswerDesk();
+  const undoes = !!useLastAnswer(project, item.id)?.way.undo;
   const triage = (call: TriageCall) => () => void send({ type: "triage", id: item.id, ...call });
   const press = (label: string, act: () => void, soft = true) => (
     <button
@@ -751,19 +689,18 @@ export function EntryStanding({
         <Said text={words} />
       </p>
     );
-  const back = canGoBack(project, item, new Date()) && [
-    press(backWords(project, item), triage({ outcome: "back" })),
-  ];
+  const back = canGoBack(project, item, new Date());
+  const putsBack = back && !undoes && press(backWords(project, item), triage({ outcome: "back" }));
   if (outOfPlan(project, item)) {
     const { items } = workspace(project);
     const into = landed(item.id, items);
     const became = item.into?.type === "requirement" ? item.into.id : undefined;
     return (
       <div className="suggestion-row">
-        <Decision project={project} item={item} />
+        <Decision project={project} item={item} told={undoes} />
         {back && line(backLeaves(project, item))}
         <div className="actions">
-          {back}
+          {putsBack}
           {into !== item.id && (
             <button type="button" className="text-link" onClick={firstClick(() => select(into))}>
               <Said text={`Open ${nameOf(project, into)}`} />
@@ -783,13 +720,18 @@ export function EntryStanding({
     return (
       <div className="suggestion-row">
         <p>
-          {ownersAway(project, item.id) ? "You decided not to do this." : "This won't be done."} No
-          agent works on it any more.
+          {!undoes &&
+            (ownersAway(project, item.id)
+              ? "You decided not to do this."
+              : "This won't be done.")}{" "}
+          No agent works on it any more.
         </p>
         {putAwayHolds(project, item).map(line)}
-        <div className="actions">
-          {press("Bring back", () => void send({ type: "accept", id: item.id }))}
-        </div>
+        {!undoes && (
+          <div className="actions">
+            {press("Bring back", () => void send({ type: "accept", id: item.id }))}
+          </div>
+        )}
       </div>
     );
   const accepted = back && trailOf(project, item.id)?.answer?.outcome === "accept";
@@ -797,10 +739,10 @@ export function EntryStanding({
   if (!accepted && !held.length) return null;
   return (
     <div className="suggestion-row">
-      {accepted && <Decision project={project} item={item} />}
+      {accepted && <Decision project={project} item={item} told={undoes} />}
       {held.map(line)}
       {accepted && line(backLeaves(project, item))}
-      {accepted && <div className="actions">{back}</div>}
+      {accepted && putsBack && <div className="actions">{putsBack}</div>}
     </div>
   );
 }

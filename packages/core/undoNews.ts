@@ -27,6 +27,10 @@ const nameOf = (p: Project, id: string) =>
 /** Who reads it: whose answer it is that something waits for, and what they call a status. */
 type Reader = { whose: string; status: (item: Item) => string };
 const agents: Reader = { whose: "their", status: ({ stage }) => stage };
+/** What the answer made, which was put away with it. */
+const putAway = (p: Project, { part }: Entry, id: string) =>
+  !!part &&
+  p.history.some((e) => e.part === part && e.work?.type === "dismiss" && e.work.item.id === id);
 /** How something stands now that the answer about it is gone, as a sentence without its full stop. */
 function holds(p: Project, id: string, it: string, { whose, status }: Reader): string {
   const is = it === "it" ? "it's" : `${it} is`;
@@ -83,22 +87,26 @@ export function undoSays(p: Project, entry: Entry) {
   if (id === undefined) {
     return `The owner took back that they ${back.words("it")}, so it's ${offUntil(p)} again.`;
   }
+  if (back.wrote) return `The owner took back what they wrote about ${keyOf(p, id)}.`;
   const others = rest.map((one) => keyOf(p, one));
   const more = others.length - most;
   const named = others.slice(0, most).join(", ") + (more > 0 ? ` and ${more} more` : "");
-  return `The owner took back that they ${back.words(keyOf(p, id))}, so ${holds(p, id, "it", agents)}.${
+  return `The owner took back that they ${back.words(keyOf(p, id))}, so ${putAway(p, entry, id) ? "it's put away" : holds(p, id, "it", agents)}.${
     named ? ` What that did to ${named} is gone too.` : ""
   }`;
 }
 /** The same for the owner, who has just done it, in the bar. `status` is what they call one. */
 export function undoneText(p: Project, entry: Entry, status: Reader["status"]) {
-  const [id, ...rest] = tookBack(p, entry)?.ids ?? [];
+  const { ids: [id, ...rest] = [], wrote } = tookBack(p, entry) ?? {};
   if (id === undefined) return `Undone. ${quoted(p.title)} is ${offUntil(p)} again.`;
-  const now = holds(p, id, nameOf(p, id), { whose: "your", status });
+  if (wrote) return `Undone. The comment on ${nameOf(p, id)} is gone again.`;
+  const now = putAway(p, entry, id)
+    ? `${nameOf(p, id)} is put away`
+    : holds(p, id, nameOf(p, id), { whose: "your", status });
   const names = rest.slice(0, most).map((one) => nameOf(p, one));
   if (rest.length > most) names.push(`${rest.length - most} more`);
   return `Undone. ${now.charAt(0).toUpperCase()}${now.slice(1)}.${
-    names.length ? ` What that did to ${listed(names)} is undone too.` : ""
+    names.length ? ` ${listed(names)} ${rest.length > 1 ? "are" : "is"} as before too.` : ""
   }`;
 }
 /** How many of them one reply tells of. */

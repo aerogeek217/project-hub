@@ -62,6 +62,7 @@ import { Sends } from "../packages/core/sends";
 import { waitsForCheck } from "../packages/core/settle";
 import { namedTypes } from "../packages/core/typeName";
 import { IdeaDesk } from "./fixtures/idea-desk";
+import { undo } from "./fixtures/owner-writes";
 
 /* Issues as a list, a board and a backlog (W21, H33, B133). Everything in it is made up. */
 
@@ -658,13 +659,22 @@ test("nobody waits on what the owner put in Review, so it moves like anything el
       d.change(id, { stage: "Review" }, -20);
       expect(waitsForCheck(d.p, d.item(id))).toBe(false);
       const moved = await moveIssue(writes(d), d.p, id, stage(to), prefs, { from: "Review" });
-      expect(moved).toMatchObject({ ok: true, text: `Moved SY-1 to ${to}.`, undo: "Review" });
+      expect(moved).toMatchObject({ ok: true, text: `Moved SY-1 to ${to}.` });
       expect(d.item(id).stage).toBe(to);
-      const back = { from: to, back: true };
-      expect(await moveIssue(writes(d), d.p, id, stage("Review"), prefs, back)).toMatchObject({
-        ok: true,
-        text: "Moved SY-1 back to Review.",
-      });
+      // Done is an answer to it, which goes back as any other does (B166).
+      if (to === "Done") {
+        expect(moved.undo).toBeUndefined();
+        const { text } = await undo(d, moved.ok ? moved.event : undefined);
+        expect(text).toBe("Undone. SY-1 is back in Review.");
+      } else {
+        expect(moved.undo).toBe("Review");
+        const back = { from: to, back: true };
+        expect(await moveIssue(writes(d), d.p, id, stage("Review"), prefs, back)).toMatchObject({
+          ok: true,
+          text: "Moved SY-1 back to Review.",
+        });
+      }
+      expect(d.item(id).stage).toBe("Review");
       expect(waitsForCheck(d.p, d.item(id))).toBe(false);
     }
   // An agent sent it once, and the owner has put it there again since.

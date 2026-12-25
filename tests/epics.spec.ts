@@ -208,7 +208,9 @@ test("an epic is closed in one step, which asks what becomes of its open issues 
   await expect(card(page, "Print the case")).toContainText("0 of 2 done");
   await button(bar(page), "Undo").last().click();
   await expect(cards(page, "Now")).toHaveText(["Play a tune"]);
-  await expect(bar(page)).toContainText("SY-1 is open again. 2 issues are as before.");
+  await expect(bar(page)).toContainText(
+    "Undone. SY-1 is open again. SY-5 and SY-6 are as before too.",
+  );
   expect([filter, knob].map((id) => d.item(id).parent)).toEqual([play, play]);
 
   // Escape leaves everything as it is, and the focus where it was.
@@ -309,7 +311,9 @@ for (const width of [1280, 390])
     expect(d.item(loop)).toMatchObject({ parent: clock, stage: "To do" });
     expect(d.item(bars)).toMatchObject({ parent: loop, stage: "To do" });
     await button(bar(page), "Undo").last().click();
-    await expect(bar(page)).toContainText("SY-1 is open again. 4 issues and epics are as before.");
+    await expect(bar(page)).toContainText(
+      "Undone. SY-1 is open again. SY-5, SY-6, SY-7 and 1 more are as before too.",
+    );
     expect(d.item(loop).parent).toBe(play);
   });
 

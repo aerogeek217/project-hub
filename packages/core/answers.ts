@@ -213,6 +213,8 @@ export type Entry = {
   readonly already?: readonly string[];
   /** What the refused answer says is no longer what its pane does, so this one is not sent again. */
   readonly edited?: true;
+  /** The owner pressed Undo while it was being saved, so it goes back as soon as it's known that it was (B166). */
+  readonly undoing?: true;
 };
 
 /** Not written yet. */
@@ -366,8 +368,8 @@ export class Outbox {
   private entries: readonly Entry[] = [];
   private timer?: ReturnType<typeof setTimeout>;
   private tail: Promise<void> = Promise.resolve();
-  /** The requests this window answered, and the writes that did it. */
-  private done = new Set<string>();
+  /** The requests this window answered, with the revision that was saved at, and the writes that did it. */
+  private done = new Map<string, { projectId: string; at: number }>();
   /** Those of them it answered in a check of whole requirements (B62). */
   private whole = new Set<string>();
   private written = new Set<string>();
@@ -386,13 +388,19 @@ export class Outbox {
   of(request: string) {
     return this.entries.find((e) => about(e, request));
   }
-  /** Whether this window answered a request and saw it saved. */
+  /**
+   * Whether this window answered a request and saw it saved. One that is open again after that was
+   * taken back, here or in another window (B166). Until then the window is only a moment behind.
+   */
   savedHere(request: string) {
-    return this.done.has(request);
+    const saved = this.done.get(request);
+    const p = saved && this.effects.project(saved.projectId);
+    const r = p && p.revision >= saved.at ? requests(p).get(request) : undefined;
+    return !!saved && !(r && !r.resolution);
   }
   /** Whether a check of whole requirements was answered here: all of it at once, and not a piece by itself. */
-  wholeHere(requests: readonly string[]) {
-    return requests.length > 0 && requests.every((id) => this.whole.has(id));
+  wholeHere(all: readonly string[]) {
+    return all.length > 0 && all.every((id) => this.whole.has(id) && this.savedHere(id));
   }
   /** The answer on its way that another about any of the same has to wait for. */
   before({ request, with: others = [] }: { request: string; with?: readonly string[] }) {
@@ -466,9 +474,16 @@ export class Outbox {
     this.effects.changed();
     return "posted";
   }
-  /** Take back an answer that still waits. False once it is on its way. */
+  /**
+   * Take back an answer that still waits. One that is being saved goes no further, and where it was
+   * sent already, the list keeps it for whoever takes back what is saved. False for that.
+   */
   undo(request: string) {
     const e = this.of(request);
+    if (e?.state === "sending") {
+      this.entries = this.entries.map((one) => (one === e ? { ...e, undoing: true } : one));
+      this.effects.changed();
+    }
     if (e?.state !== "waiting") return false;
     clearTimeout(this.timer);
     this.remove(e.id);
@@ -503,7 +518,9 @@ export class Outbox {
     for (const e of all) if (e.state === "waiting") this.dispatch(e.id);
     const others = [...this.others];
     await this.tail;
-    return (await Promise.all(others)).every(Boolean) && all.every((e) => this.written.has(e.id));
+    const over = (e: Entry) =>
+      this.written.has(e.id) || !this.entries.some(({ id }) => id === e.id);
+    return (await Promise.all(others)).every(Boolean) && all.every(over);
   }
   /**
    * The window is about to close or reload. True holds it: what waits is sent
@@ -543,21 +560,32 @@ export class Outbox {
       (e) => e.state !== "refused" || e.projectId !== p.id || !(checked(e) || planned(e)),
     );
   }
-  private set(id: string, state: Entry["state"], refusal?: Refusal) {
-    if (state === "saved") this.outdated(this.entries.find((e) => e.id === id));
+  private set(id: string, state: Entry["state"], refusal?: Refusal, at = 0) {
+    // It wasn't saved, and the owner didn't want it any more.
+    if (state === "refused" && this.undoing(id)) return this.remove(id);
+    if (state === "saved") {
+      this.outdated(this.entries.find((e) => e.id === id));
+      // The bar keeps the last answer, with Undo, until the next one has been saved (B166).
+      this.entries = this.entries.filter((e) => e.state !== "saved" || e.id === id);
+    }
     this.entries = this.entries.map((e) => {
       if (e.id !== id) return e;
       if (state === "saved") {
         this.written.add(e.id);
+        const saved = { projectId: e.projectId, at };
         for (const request of settles(e)) {
-          this.done.add(request);
+          this.done.set(request, saved);
           if (e.action.type === "verify") this.whole.add(request);
+          else this.whole.delete(request);
         }
       }
       const { refusal: _before, ...rest } = e;
       return { ...rest, state, ...(refusal ? { refusal } : {}) };
     });
     this.effects.changed();
+  }
+  private undoing(id: string) {
+    return !!this.entries.find((e) => e.id === id)?.undoing;
   }
   private dispatch(id: string, anyway = false) {
     if (this.entries.find((e) => e.id === id)?.state === "waiting") clearTimeout(this.timer);
@@ -570,15 +598,18 @@ export class Outbox {
     let entry = found;
     /** Settles an answer whose request is not open any more. False while it is. */
     const settled = () => {
-      const now = standing(this.effects.project(entry.projectId), entry);
+      const p = this.effects.project(entry.projectId);
+      const now = standing(p, entry);
       if (now === "open") return false;
-      if (now === "mine") this.set(id, "saved");
+      if (now === "mine") this.set(id, "saved", undefined, p?.revision);
       else this.set(id, "refused", { reason: now });
       return true;
     };
     for (let left = tries; left > 0; left--) {
       const p = this.effects.project(entry.projectId);
       if (settled() || !p) return;
+      // Nothing of it is written so far.
+      if (this.undoing(id)) return this.remove(id);
       const problem = reportedFirst(p, entry);
       if (problem) {
         this.set(id, "refused", { reason: "reported", why: problem });
@@ -599,7 +630,7 @@ export class Outbox {
       }
       if (result.ok) {
         this.effects.saved(result.project);
-        this.set(id, "saved");
+        this.set(id, "saved", undefined, result.project.revision);
         return;
       }
       // Nobody approves past a question, nor past not knowing whether there is one (B150).
@@ -672,7 +703,8 @@ export function answerWords(e: Entry, p: Project | undefined, names?: Names): Wo
   const key = p ? answered(p, e) : "This issue";
   const r = p && requests(p).get(e.request);
   const a = e.action;
-  if (e.state === "sending") return { text: "Saving your answer…", retry: false };
+  if (e.state === "sending")
+    return { text: e.undoing ? "Taking it back…" : "Saving your answer…", retry: false };
   // A dismissed one is told as any question is.
   const spot = !!r && isSpot(r);
   const plan = p && r && isPlan(r) && a.type === "answer" && e.given === "answered" && { p, r };

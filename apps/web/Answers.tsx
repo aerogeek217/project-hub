@@ -20,22 +20,37 @@ import {
   Outbox,
   type Target,
 } from "../../packages/core/answers";
-import type { Check } from "../../packages/core/checks";
+import { type Check, needName, requestRowId } from "../../packages/core/checks";
 import { Drafts } from "../../packages/core/drafts";
 import { type Names, namesOf } from "../../packages/core/names";
 import { type ToldLine, toldWith } from "../../packages/core/report";
-import { TriageDrafts } from "../../packages/core/triagePage";
+import { requirements } from "../../packages/core/requirements";
+import type { Sends } from "../../packages/core/sends";
+import { readOfEntry, TriageDrafts, triageId, undoneWords } from "../../packages/core/triagePage";
+import { eventOf, takenBack } from "../../packages/core/undo";
+import {
+  answerLine,
+  type Given,
+  type AnswerLine as LineOf,
+  type Now,
+  type Offer,
+  saidOf,
+  takeBack,
+  type Way,
+  waitsAgain,
+  wayBack,
+} from "../../packages/core/undoDesk";
+import { typedIn } from "../../packages/core/undoTyped";
 import { aboutWhole } from "../../packages/core/wholeAnswer";
+import { workspace } from "../../packages/core/work";
 import { demo, submitWork } from "./catalog";
-import { hear } from "./DiscussionForm";
+import { hear, keep as keepTyped, noteOf } from "./DiscussionForm";
 import { endWords, type Typed, typedIdeas } from "./ideaTyping";
-import { Said } from "./Said";
+import { Named, Said } from "./Said";
 import { Config } from "./Settings";
 import { SureDialog } from "./SureDialog";
 import type { After } from "./Triage";
-
-/** How long a saved line stays, unless the owner is on it. */
-const savedMs = 8000;
+import { lineOf } from "./useSaving";
 
 /** What the app does for the answers: its catalog, its pages and starting afresh. */
 export type AnswersApp = {
@@ -46,6 +61,12 @@ export type AnswersApp = {
   saved: (p: Project) => void;
   open: (projectId: string, target: Target) => void;
   restart: () => void;
+  /** The line of writes for a project. */
+  sends: (p: Project) => Sends;
+  /** What goes into whether an answer can be taken back: what agents wrote, and what waits in messages. */
+  now: (p: Project) => Now;
+  /** What still works once it can't. */
+  offer: (p: Project, offer: Offer) => void;
 };
 /** Something the bar says besides the answers, until the owner closes it. */
 type Notice = {
@@ -68,7 +89,14 @@ export type Told = ToldLine & {
   text: string;
   projectId: string;
   open?: Target;
+  /**
+   * The answers it tells of. The bar has Undo for them for as long as that works, and says why once
+   * it doesn't (B166). `undo` is for what isn't an answer, such as a card that was moved.
+   */
+  given?: readonly Given[];
   undo?: () => void;
+  /** One more thing the owner can do with it, and what the line says after that. */
+  more?: { label: string; go: () => Promise<Pick<Told, "text" | "given" | "more">> };
   /** It wasn't done, and can be tried again. */
   again?: () => void;
   /** It can be done all the same, by a button that says what (B150). */
@@ -101,8 +129,10 @@ export type AnswersApi = {
    * about that project isn't saved, which stands here until the owner has seen to it.
    */
   saveNow: (projectId: string) => Promise<boolean>;
-  /** The answer to a request, if there is one. */
+  /** The answer to a request, if there is one. None once it was taken back, wherever that was. */
   of: (request: string) => Entry | undefined;
+  /** Whether Undo works on an answer now: before it is saved, and after that as `way` says. */
+  undoes: (e: Entry) => boolean;
   /** Whether this window answered a request, so its row may simply go. */
   savedHere: (request: string) => boolean;
   /** Whether it answered these in one check of whole requirements (B62). */
@@ -110,7 +140,20 @@ export type AnswersApi = {
   give: (p: Project, about: About, action: AnswerInput) => ReturnType<Outbox["post"]>;
   /** The answer on its way that one about any of the same waits for. */
   before: (about: About) => Entry | undefined;
+  /** Takes back the answer to a request, whether it is saved or not. */
   undo: (request: string) => void;
+  /** Whether an answer that is saved can be taken back, and why not (B166). */
+  way: (given: Given) => Way | undefined;
+  /** The owner's last answer on something, for the page of that. */
+  line: (p: Project, id: string) => LineOf | undefined;
+  /** Takes answers back that are saved, and says in the bar what came of it. `line` is the line it has there. */
+  takeBack: (given: readonly Given[], line: Pick<Told, "id" | "projectId" | "open">) => void;
+  /** What still works for one that can't be. */
+  offer: (projectId: string, offer: Offer) => void;
+  /** What was taken back last, as the rows it can have in the Inbox now. A new object each time. */
+  back: { rows: readonly string[] } | undefined;
+  /** Says that something waits in the Inbox again, for what isn't in a project. */
+  reopen: (rows: readonly string[]) => void;
   /** `anyway` goes on where Hub can't read the messages of the project (B150). */
   retry: (request: string, anyway?: boolean) => void;
   drop: (request: string) => void;
@@ -165,9 +208,12 @@ export function useAnswers(app: AnswersApp): AnswersApi {
         reload: () => latest.current.reload(),
         saved: (p) => latest.current.saved(p),
         changed: () => {
-          // What is saved is no draft any more, and must not turn up in a later check.
-          for (const e of outbox.list())
-            if (e.state === "saved") drafts.drop([e.request, ...(e.with ?? [])]);
+          for (const e of outbox.list()) {
+            if (e.state !== "saved") continue;
+            // What is saved is no draft any more, and must not turn up in a later check.
+            drafts.drop([e.request, ...(e.with ?? [])]);
+            if (e.undoing) queueMicrotask(() => undoSaved(e));
+          }
           for (const tell of listeners.current) tell();
           hold();
         },
@@ -227,6 +273,115 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   const list = useSyncExternalStore(subscribe, () => outbox.list());
   const [notices, setNotices] = useState<readonly Notice[]>([]);
   const [told, setTold] = useState<readonly Told[]>([]);
+  const [back, setBack] = useState<AnswersApi["back"]>();
+  /** What the owner had typed for each answer, by its write, so that taking it back brings it all back. */
+  const given = useRef(new Map<string, { request: string; draft: Draft }>());
+  /** What is being taken back. */
+  const taking = useRef(new Set<string>());
+  /** Says something, which is newer than the last answer that was saved. */
+  const say = useCallback(
+    (line: Told) => {
+      for (const e of outbox.list()) if (e.state === "saved") outbox.drop(e.request);
+      setTold((all) => toldWith(all, line));
+    },
+    [outbox],
+  );
+  /** Puts what the owner had written back in its form. */
+  function retype(p: Project, event: number) {
+    const { drafts: found, notes } = typedIn(p, event);
+    const { part = "" } = p.history.find(({ revision }) => revision === event) ?? {};
+    const own = given.current.get(part);
+    if (own) drafts.keep(own.request, own.draft);
+    else for (const { key, draft } of found) if (!drafts.peek(key)) drafts.keep(key, draft);
+    for (const { item, text } of notes) {
+      if (workspace(p).items.get(item)?.suggestion === "open")
+        triage.note(triageId(p, item), { text, read: readOfEntry(p, item, true) });
+      else {
+        keepTyped(noteOf(requestRowId(p, item)), text);
+        keepTyped(`${item}:note`, text);
+      }
+    }
+  }
+  /** The entry in the log that an answer of this window was saved as. */
+  function eventFor(e: Entry) {
+    const p = e.state === "saved" ? latest.current.project(e.projectId) : undefined;
+    const event = p && eventOf(p, e.id);
+    return p && event !== undefined ? { p, event } : undefined;
+  }
+  /** Takes answers back, one after another, and says in the bar what came of it (B166). */
+  async function takeBackAll(all: readonly Given[], line: Pick<Told, "id" | "projectId" | "open">) {
+    const key = all.map((one) => `${one.projectId}:${one.event}`).join();
+    if (!all.length || taking.current.has(key)) return;
+    taking.current.add(key);
+    const many = all.length > 1;
+    const step = (n: number) =>
+      say({
+        ...line,
+        text: many ? `Taking them back, ${n} of ${all.length}…` : "Taking it back…",
+        busy: true,
+      });
+    const left: { one: Given; text: string; again: boolean }[] = [];
+    let text = "";
+    const run = async () => {
+      for (const [i, one] of all.entries()) {
+        step(i + 1);
+        const p = latest.current.project(one.projectId);
+        if (!p) continue;
+        const names = latest.current.names();
+        const went = await takeBack(
+          latest.current.sends(p),
+          p,
+          one.event,
+          ({ stage }) => names[stage],
+        );
+        if (!went.ok) {
+          left.push({ one, text: went.text, again: !!went.again });
+          continue;
+        }
+        text = went.text;
+        latest.current.saved(went.project);
+        retype(went.project, one.event);
+        if (!many || left.length === i) {
+          const rows = waitsAgain(went.project, one.event);
+          setBack({ rows: one.row === undefined ? rows : [one.row, ...rows] });
+        }
+      }
+      return !left.length;
+    };
+    const going = run();
+    outbox.waitFor(going);
+    await going.catch(() => undefined);
+    taking.current.delete(key);
+    // The button that had focus is gone with its line.
+    requestAnimationFrame(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body) focusPlace();
+    });
+    const [first] = left;
+    if (many) {
+      const again = left.filter((one) => one.again).map(({ one }) => one);
+      const words = left.map((one) => one.text);
+      return say({
+        ...line,
+        text: undoneWords(all.length - left.length, all.length, words),
+        ...(again.length ? { given: again } : {}),
+      });
+    }
+    if (!first) return say({ ...line, text });
+    // Somebody was a moment faster, and the bar says so by itself, with what still works.
+    const p = latest.current.project(first.one.projectId);
+    const way = p && wayBack(p, first.one.event, undefined, latest.current.now(p));
+    if (p && way && !way.undo)
+      return say({ ...line, text: saidOf(p, first.one.event)?.text ?? "", given: [first.one] });
+    say({ ...line, text: first.text, ...(first.again ? { given: [first.one] } : {}) });
+  }
+  function undoSaved(e: Entry) {
+    if (!outbox.list().some(({ id }) => id === e.id)) return;
+    const { p, event } = eventFor(e) ?? {};
+    if (!p || event === undefined) return;
+    outbox.drop(e.request);
+    void takeBackAll([{ projectId: p.id, event }], lineFor(p, e.on));
+  }
   useEffect(() => {
     // Closing the desktop window: main holds it while something would be lost, and tells this.
     // What is typed stays in a window that is only hidden, so then nothing is asked.
@@ -276,19 +431,54 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       tell: (notice) => setNotices((all) => [...all, { ...notice, id: crypto.randomUUID() }]),
       hush: (id) => setNotices((all) => all.filter((one) => one.id !== id)),
       told,
-      say: (line) => setTold((all) => toldWith(all, line)),
+      back,
+      say,
       unsay: (id) => setTold((all) => all.filter((one) => one.id !== id)),
       waitFor: (save) => outbox.waitFor(save),
       async saveNow(projectId) {
         await outbox.flush();
         return !outbox.list().some((e) => e.projectId === projectId && e.state === "refused");
       },
-      of: (request) => outbox.of(request),
+      of(request) {
+        const e = outbox.of(request);
+        const saved = e && eventFor(e);
+        return saved && takenBack(saved.p, saved.event) ? undefined : e;
+      },
+      undoes(e) {
+        const { p, event } = eventFor(e) ?? {};
+        if (p && event !== undefined)
+          return !!wayBack(p, event, undefined, latest.current.now(p))?.undo;
+        return e.state === "waiting" || (e.state === "sending" && !e.undoing);
+      },
       savedHere: (request) => outbox.savedHere(request),
       wholeHere: (all) => outbox.wholeHere(all),
-      give: (p, about, action) => outbox.post(p, { id: crypto.randomUUID(), ...about, action }),
+      give(p, about, action) {
+        const id = crypto.randomUUID();
+        const draft = drafts.peek(about.request);
+        const said = outbox.post(p, { id, ...about, action });
+        if (said !== "posted") return said;
+        if (draft) given.current.set(id, { request: about.request, draft });
+        // It is the last answer from now on.
+        setTold((all) => all.filter(({ busy }) => busy));
+        return said;
+      },
       before: (about) => outbox.before(about),
-      undo: (request) => void outbox.undo(request),
+      undo(request) {
+        const e = outbox.of(request);
+        if (e?.state === "saved") undoSaved(e);
+        else outbox.undo(request);
+      },
+      way(one) {
+        const p = latest.current.project(one.projectId);
+        return p && wayBack(p, one.event, undefined, latest.current.now(p));
+      },
+      line: (p, id) => answerLine(p, id, latest.current.now(p)),
+      takeBack: (all, line) => void takeBackAll(all, line),
+      reopen: (rows) => setBack({ rows }),
+      offer(projectId, offer) {
+        const p = latest.current.project(projectId);
+        if (p) latest.current.offer(p, offer);
+      },
       retry: (request, anyway) => outbox.retry(request, anyway),
       drop: (request) => outbox.drop(request),
       draft: (p, check, now) => drafts.of(p, check, now),
@@ -303,10 +493,17 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       open: (projectId, target) => latest.current.open(projectId, target),
       show: (p) => latest.current.saved(p),
     }),
-    [list, asks, notices, told, outbox, drafts, triage, answered],
+    [list, asks, notices, told, back, outbox, drafts, triage, answered, say],
   );
 }
 
+/** The line in the bar about an answer: an issue, or a requirement. */
+export function lineFor(p: Project, id: string) {
+  const need = requirements(p).get(id);
+  if (!need) return lineOf(p, id);
+  const label = `Open ${needName(p, need)}`;
+  return { id, projectId: p.id, open: { requirement: id, label } };
+}
 /** The second click of a double-click. The bar comes up where the first one was, so it never means Undo. */
 const again = (e: { detail: number }) => e.detail > 1;
 
@@ -316,23 +513,23 @@ const again = (e: { detail: number }) => e.detail > 1;
  * and stays until the dialog closes, so nothing under it moves.
  */
 export function AnswerLine() {
-  const { list, words, undo } = useAnswerDesk();
-  const [id] = useState(() => list.find((e) => e.state === "waiting" || e.state === "sending")?.id);
+  const { list, told, words, undo, undoes } = useAnswerDesk();
+  const [first] = useState(() => list.find((e) => e.state === "waiting" || e.state === "sending"));
   const said = useRef("");
   const waited = useRef(false);
-  const entry = list.find((e) => e.id === id);
-  const waiting = entry?.state === "waiting";
-  // Taken back, it leaves the list. Saved, it leaves too, once the bar has shown it a while.
+  const entry = list.find((e) => e.id === first?.id);
+  // Taken back, it leaves the list. What came of one that was saved is said in the bar as well.
   if (entry) said.current = words(entry).text;
   else if (waited.current) said.current = "Undone. Nothing was saved.";
-  waited.current = waiting;
-  if (!id) return null;
+  else said.current = told.find((one) => one.id === first?.on)?.text || said.current;
+  waited.current = entry ? entry.state === "waiting" : waited.current;
+  if (!first) return null;
   return (
     <div className="answer">
       <span role="status">
         <Said text={said.current} />
       </span>
-      {waiting && (
+      {entry && undoes(entry) && (
         <button
           type="button"
           className="answer-undo"
@@ -373,13 +570,14 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
   /** Undo had focus, so its place has to be found when it goes. */
   const onUndo = useRef(false);
   const waiting = list.find((e) => e.state === "waiting")?.id;
-  const saved = list.find((e) => e.state === "saved")?.request;
   const { drop } = answers;
   useEffect(() => {
     if (waiting) undo.current?.focus({ preventScroll: true });
     else if (onUndo.current) {
       onUndo.current = false;
-      if (!document.activeElement || document.activeElement === document.body) focusPlace();
+      // The answer is saved, so the owner goes on. Undo is there still.
+      const at = document.activeElement;
+      if (!at || at === document.body || at === undo.current) focusPlace();
     }
   }, [waiting]);
   // The bar lies over the page, and its lines can pile up, so the page keeps room for its real height.
@@ -394,28 +592,48 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       style.removeProperty("--answers");
     };
   }, []);
-  // A saved line has said what it had to. It waits while the pointer or focus is on it.
-  useEffect(() => {
-    if (!saved) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const leave = () => {
-      if (box.current?.matches(":hover, :focus-within")) timer = setTimeout(leave, savedMs / 4);
-      else drop(saved);
+  /**
+   * What stands beside an answer that is saved (B166): Undo while it can be taken back, and after
+   * that who did what and what still works. One of several can go back for as long as any can.
+   */
+  function still(given: readonly Given[] = []) {
+    const ways = given.map((one) => answers.way(one));
+    if (ways.some((way) => way?.undo)) return { undo: true };
+    const [one] = given;
+    const way = ways[0];
+    // They pressed Undo somewhere else, on the page of it or in another window.
+    if (one && !way) return { undo: false, text: " You've taken that back since." };
+    if (!one || !way || way.undo) return { undo: false };
+    const { text, by } = way.ended;
+    return {
+      undo: false,
+      text: <Named text={` ${text}`} name={by} />,
+      offers: way.offers.map((offer) => (
+        <button
+          type="button"
+          key={offer.does}
+          onClick={(event) => {
+            if (!again(event)) answers.offer(one.projectId, offer);
+          }}
+        >
+          <Said text={offer.label} />
+        </button>
+      )),
     };
-    timer = setTimeout(leave, savedMs);
-    return () => clearTimeout(timer);
-  }, [saved, drop]);
+  }
   const line = (e: Entry) => {
     const p = projects.find((one) => one.id === e.projectId);
     const words = answerWords(e, p, names);
     const { open } = words;
     // A refused answer stays while the owner goes on, so it says which one it is.
     const about = e.state === "refused" ? answerAbout(e, p) : undefined;
+    const event = p && e.state === "saved" ? eventOf(p, e.id) : undefined;
+    const rest = still(event === undefined ? [] : [{ projectId: e.projectId, event }]);
     return (
       <div
         className="answer"
         data-state={e.state}
-        data-wide={words.anyway ? "" : undefined}
+        data-wide={words.anyway || rest.offers?.length ? "" : undefined}
         key={e.id}
       >
         <span id={`${id}-${e.id}`}>
@@ -430,8 +648,9 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
             </b>
           )}{" "}
           <Said text={words.text} />
+          {rest.text}
         </span>
-        {e.state === "waiting" && (
+        {answers.undoes(e) && (
           <button
             ref={undo}
             type="button"
@@ -449,7 +668,9 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
                 event.preventDefault();
             }}
             onClick={(event) => {
-              if (!again(event)) answers.undo(e.request);
+              if (again(event)) return;
+              answers.undo(e.request);
+              if (e.state !== "waiting") focusPlace();
             }}
           >
             Undo
@@ -460,6 +681,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
             {open.label}
           </button>
         )}
+        {rest.offers}
         {words.retry && (
           <button
             type="button"
@@ -554,22 +776,28 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       {/* Always there, so a screen reader says the first line put in it, and each change after. */}
       <div role="status">
         {rest.map(line)}
-        {told.map(
-          ({ id: about, busy, text, projectId, open, undo: back, again: retry, anyway }) => (
+        {told.map((one) => {
+          const { id: about, busy, text, projectId, open, given, more, again: retry, anyway } = one;
+          const at = { id: about, projectId, ...(open ? { open } : {}) };
+          const rest = still(given);
+          const back = given && rest.undo ? () => answers.takeBack(given, at) : one.undo;
+          return (
             <div
               className="answer"
               data-state="saved"
-              data-wide={anyway ? "" : undefined}
+              data-wide={anyway || more || rest.offers?.length ? "" : undefined}
               key={about}
             >
               <span>
                 <Said text={text} />
+                {rest.text}
               </span>
               {open && (
                 <button type="button" onClick={() => answers.open(projectId, open)}>
                   <Said text={open.label} />
                 </button>
               )}
+              {rest.offers}
               {[
                 ...(retry ? [{ label: "Try again", go: retry }] : []),
                 ...(anyway ? [anyway] : []),
@@ -587,6 +815,20 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
                   {label}
                 </button>
               ))}
+              {more && (
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    if (again(event)) return;
+                    answers.say({ ...at, text, busy: true });
+                    const going = more.go().then((next) => answers.say({ ...at, ...next }));
+                    answers.waitFor(going.then(() => true));
+                    focusPlace();
+                  }}
+                >
+                  {more.label}
+                </button>
+              )}
               {back && (
                 <button
                   type="button"
@@ -597,7 +839,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
                     focusPlace();
                   }}
                 >
-                  Undo
+                  {given && given.length > 1 ? `Undo all ${given.length}` : "Undo"}
                 </button>
               )}
               {/* Not while there is more to come, which would have nowhere to stand. */}
@@ -615,8 +857,8 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
                 </button>
               )}
             </div>
-          ),
-        )}
+          );
+        })}
       </div>
     </aside>
   );

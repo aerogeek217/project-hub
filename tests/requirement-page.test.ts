@@ -554,27 +554,23 @@ describe("what agents propose", () => {
       b.settle(id, "accept");
       return acceptedWords(b.state.p, id);
     };
-    expect(accept(plain)).toEqual({ text: "PS-R2 is approved.", wait: false });
-    expect(accept(done)).toEqual({
-      text: "PS-R3 is approved. Everything for it is built already, but you haven't checked it yet.",
-      wait: false,
-    });
-    expect(accept(ready)).toEqual({
-      text: "PS-R4 is approved. Everything for it is built, so you can check it now.",
-      wait: true,
-    });
-    expect(accept(technical)).toEqual({
-      text: "PS-R5 is approved. Everything for it is built already, without your check.",
-      wait: false,
-    });
+    expect(accept(plain)).toBe("PS-R2 is approved.");
+    expect(accept(done)).toBe(
+      "PS-R3 is approved. Everything for it is built already, but you haven't checked it yet.",
+    );
+    expect(accept(ready)).toBe(
+      "PS-R4 is approved. Everything for it is built, so you can check it now.",
+    );
+    expect(accept(technical)).toBe(
+      "PS-R5 is approved. Everything for it is built already, without your check.",
+    );
     // A change ends the check of the text before it, so the same is said.
     b.verify([done]);
     b.propose({ title: "Done twice" }, done);
     b.settle(done, "accept");
-    expect(acceptedWords(b.state.p, done, "changed")).toEqual({
-      text: "The change to PS-R3 is approved. Everything for it is built already, but you haven't checked it yet.",
-      wait: false,
-    });
+    expect(acceptedWords(b.state.p, done, "changed")).toBe(
+      "The change to PS-R3 is approved. Everything for it is built already, but you haven't checked it yet.",
+    );
   });
 });
 

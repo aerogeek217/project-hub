@@ -615,7 +615,9 @@ test("the panel says where an idea came from, and each thing it can become can b
   // It is an answer like the others, said in the bar with its Undo, and isn't there twice.
   await button(what(page), "Keep for later").click();
   await expect(bar(page)).toContainText(/Kept SY-\d+ for later\./);
-  await expect(what(page)).toContainText("You kept this for later.");
+  await expect(panel.locator(".last-answer")).toHaveText(
+    /^You kept this for later at \d+:\d\d [AP]M\.Undo$/,
+  );
   await button(bar(page), "Undo").last().click();
   await expect(what(page)).toContainText("Coordinator left it to you.");
 

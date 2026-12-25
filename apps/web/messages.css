@@ -61,6 +61,8 @@
 .talk .popup p{display:grid;gap:2px;max-width:280px;padding:8px 10px;border-bottom:1px solid #eaeeeb;font-size:13px;color:#55625c;overflow-wrap:anywhere}
 /* A topic as chat apps show one: the owner's at the right, and the agents' at the left. */
 .ip ol.talk-flow{display:grid;gap:3px;max-width:824px;margin:0 auto;padding:14px 32px 28px;list-style:none}
+/* The last message can be read above the bar with the owner's last answer, which stays (B166). */
+html:has(.answer) .ip ol.talk-flow{padding-bottom:calc(var(--answers,92px) + 32px)}
 .talk-flow>li{min-width:0;border-radius:14px}
 .talk-flow>li:focus{outline:none}
 .talk-flow>li:focus-visible{outline:3px solid #329681;outline-offset:4px}

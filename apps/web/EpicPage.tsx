@@ -53,7 +53,6 @@ import { Asked } from "./Requirements";
 import { Changes } from "./SessionBoard";
 import { Config } from "./Settings";
 import { type Beside, Crumbs } from "./Shell";
-import { SureDialog } from "./SureDialog";
 import { useFollow } from "./useFollow";
 import { useHeldBack } from "./useHeldBack";
 import { useOrder } from "./useOrder";
@@ -485,9 +484,6 @@ function Epic({
           choose={(reason) => void changeAll({ to: "hold", reason })}
           leave={() => hold(false)}
         />
-      )}
-      {moves.asks && (
-        <SureDialog {...moves.asks} yes="Open it again" no="Leave it done" key={moves.asks.text} />
       )}
       {asking?.what === "epic" && (
         <AskEpic
