@@ -143,13 +143,13 @@ test("it says until when it runs, with the date when that isn't today (B165)", (
 
 /** Runs something as if this computer were elsewhere. */
 function inZone<T>(zone: string, run: () => T): T {
-  const before = process.env.TZ;
+  // By its name also where none was set, because Windows stays in the last zone when it is deleted.
+  const before = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   process.env.TZ = zone;
   try {
     return run();
   } finally {
-    if (before === undefined) delete process.env.TZ;
-    else process.env.TZ = before;
+    process.env.TZ = before;
   }
 }
 const takesZones = inZone(
@@ -729,7 +729,7 @@ trial("a pass that waits for Hub doesn't keep the runs going (B165)", async (w) 
   w.later(9 * hour);
   // The look that comes about once a second, whatever else goes on.
   outside.look();
-  await until(() => runner.running === 0, "the run to end");
+  await w.ended(runner);
   hold = false;
   go();
   await over;
