@@ -44,7 +44,7 @@ Every call needs the exact bundled page and its main frame. An unknown field mak
 | `portfolio.pulls(input)` | `status` takes 1 to 50 item IDs and gives what was last read, sending nothing. `check` reads what is older than two minutes from GitHub, or all with `refresh`, if the owner allowed the project. `allow` and `link` ask in a native prompt, and `forget` ends the permission and deletes what was read. Replies have `access`, `repo`, the key's state, up to three rows, how many more, times, and the last problem: `offline`, `denied`, `limited`, `slow`, `unreadable`, `refused`, `blocked`, `reach`, `classic`, `locked` or `public`. No request has an address or a pull request, and only `link` has a repository (ADR 0044, B67) |
 | `portfolio.githubKeys(input)` | `list` gives the accounts with a key, its state and end, and whether this computer can seal one. `save` asks, then takes a fine-grained key from the clipboard and clears that. `remove` asks, and ends the permissions that used it. `stopped` says why nothing was done: `cancelled`, `nokey`, `older`, `unsealed` or `unsaved`. No request or reply has a key |
 | `portfolio.links(input)` | `status` and `open` (`on`: true or false) give whether the owner wants links from a chat to open here, and `state`: `listening`, `off`, `taken` (another program has the port) or `elsewhere` (this copy of Hub never listens, and `open` is refused). When a link opens, the app fires `portfolio:link` on the page with the key as its detail |
-| `portfolio.holding(on, close?)` | Whether an answer waits to be saved. Then the app holds the window when it is closed and fires `portfolio:closing`, so that the page saves it first. With `close` it has, and the app closes the window |
+| `portfolio.holding(on, close?)` | Whether an answer waits to be saved, or closing would lose a project the owner is making of an idea. Then the app holds the window when it is closed and fires `portfolio:closing`, so that the page saves or asks first. `true` after that shows the window, for the question. With `close` the page is done, and the app closes the window |
 
 **A save** replaces all fields. To edit, give the id, the current expectedRevision and a new requestId.
 
@@ -97,7 +97,7 @@ A missing field becomes its default: Planned, Normal priority, no categories, ta
 | `forbidden` | Not the caller's to do, by the rules in SECURITY |
 | `limited` | Too many requests, proposals, requirements, links, or reports of one agent |
 | `busy` | Too many calls that can take minutes are open for this access |
-| `storage` | It wasn't saved |
+| `storage` | Nobody knows whether it was saved, unless `why` says that it wasn't, as on a full disk |
 
 `forbidden` and `limited` carry `why` in plain words, and the others where the reason alone doesn't say what to do.
 

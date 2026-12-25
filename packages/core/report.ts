@@ -101,6 +101,11 @@ export const tooLong = (kind: ReportKind, text: ReportText, free = false) =>
     0,
     reported(kind, text, free).description.length - (free ? openingMost : descriptionMost),
   );
+/** What is said of a text that is too long by this many characters. It is never cut. */
+export const overWords = (by: number, to: "save" | "send" = "save") =>
+  by > 0
+    ? `That's ${by.toLocaleString("en-US")} ${by === 1 ? "character" : "characters"} more than Hub can keep. Shorten it to ${to} it.`
+    : undefined;
 /** An idea that belongs to no project yet, as its first message (B65). One line is both title and text. */
 export function freeIdea(text: ReportText): Idea {
   const { title, description } = reported("idea", text, true);

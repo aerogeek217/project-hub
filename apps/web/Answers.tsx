@@ -24,11 +24,15 @@ import type { Check } from "../../packages/core/checks";
 import { Drafts } from "../../packages/core/drafts";
 import { type Names, namesOf } from "../../packages/core/names";
 import { type ToldLine, toldWith } from "../../packages/core/report";
+import { listed, quoted } from "../../packages/core/requests";
 import { TriageDrafts } from "../../packages/core/triagePage";
 import { aboutWhole } from "../../packages/core/wholeAnswer";
 import { demo, submitWork } from "./catalog";
+import { hear } from "./DiscussionForm";
+import { changedStarts } from "./ideaTyping";
 import { Said } from "./Said";
 import { Config } from "./Settings";
+import { SureDialog } from "./SureDialog";
 import type { After } from "./Triage";
 
 /** How long a saved line stays, unless the owner is on it. */
@@ -83,6 +87,10 @@ export const aboutOf = (check: Check): About =>
   check.requirements.length ? aboutWhole(check) : { request: check.requests[0]?.id ?? "" };
 export type AnswersApi = {
   list: readonly Entry[];
+  /** The ideas by title that closing the window would lose something about, once it asks (B91). */
+  asks: readonly string[] | undefined;
+  /** What the owner said to that. */
+  close: (sure: boolean) => void;
   /** An answer's line, in the owner's words. */
   words: (e: Entry) => ReturnType<typeof answerWords>;
   notices: readonly Notice[];
@@ -167,19 +175,40 @@ export function useAnswers(app: AnswersApp): AnswersApi {
           for (const e of outbox.list())
             if (e.state === "saved") drafts.drop([e.request, ...(e.with ?? [])]);
           for (const tell of listeners.current) tell();
-          hold(outbox.busy);
+          hold();
         },
         leave: (how) => (how === "close" ? closeWindow() : latest.current.restart()),
       }),
   );
+  /** The ideas whose new project the owner has changed and not created, while Hub asks about them. */
+  const [asks, ask] = useState<readonly string[]>();
+  /** They said that those changes can go, which counts until the window is in sight again. */
+  const letGo = useRef(false);
   // Said before anything else can happen, so main knows by the time the owner closes the window.
   const held = useRef<boolean>(undefined);
-  const hold = useCallback((on: boolean) => {
+  const hold = useCallback(() => {
+    const on = outbox.busy || (!letGo.current && changedStarts().length > 0);
     if (held.current === on) return;
     held.current = on;
     void window.portfolio?.holding?.(on);
-  }, []);
-  useEffect(() => hold(outbox.busy), [hold, outbox]);
+  }, [outbox]);
+  useEffect(() => {
+    const seen = () => {
+      if (document.visibilityState === "visible") letGo.current = false;
+      hold();
+    };
+    hold();
+    document.addEventListener("visibilitychange", seen);
+    const quiet = hear(hold);
+    return () => {
+      document.removeEventListener("visibilitychange", seen);
+      quiet();
+    };
+  }, [hold]);
+  const leave = useCallback(() => {
+    if (outbox.busy) outbox.leaving("close");
+    else closeWindow();
+  }, [outbox]);
   const subscribe = useCallback((tell: () => void) => {
     listeners.current.add(tell);
     return () => void listeners.current.delete(tell);
@@ -190,8 +219,11 @@ export function useAnswers(app: AnswersApp): AnswersApi {
   useEffect(() => {
     // Closing the desktop window: main holds it while something is being saved, and asks here.
     function close() {
-      if (outbox.busy) outbox.leaving("close");
-      else closeWindow();
+      const started = changedStarts();
+      if (!started.length) return leave();
+      // Main shows the window for it.
+      void window.portfolio?.holding?.(true);
+      ask(started);
     }
     // So the page unloading while that goes on is a reload, on the desktop.
     function before(e: BeforeUnloadEvent) {
@@ -216,10 +248,20 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       window.removeEventListener("beforeunload", before);
       window.removeEventListener("pagehide", gone);
     };
-  }, [outbox]);
+  }, [outbox, leave]);
   return useMemo(
     () => ({
       list,
+      asks,
+      close: (sure) => {
+        ask(undefined);
+        // Main hears of it either way, so the next time it asks again.
+        letGo.current = sure;
+        held.current = undefined;
+        if (sure) return leave();
+        void window.portfolio?.holding?.(false);
+        hold();
+      },
       words: (e) => answerWords(e, latest.current.project(e.projectId), latest.current.names()),
       notices,
       tell: (notice) => setNotices((all) => [...all, { ...notice, id: crypto.randomUUID() }]),
@@ -252,7 +294,7 @@ export function useAnswers(app: AnswersApp): AnswersApi {
       open: (projectId, target) => latest.current.open(projectId, target),
       show: (p) => latest.current.saved(p),
     }),
-    [list, notices, told, outbox, drafts, triage],
+    [list, asks, notices, told, outbox, drafts, triage, hold, leave],
   );
 }
 
@@ -432,7 +474,7 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       </div>
     );
   };
-  const { notices, hush, told, unsay } = answers;
+  const { notices, hush, told, unsay, asks } = answers;
   const refused = list.filter((e) => e.state === "refused");
   const rest = list.filter((e) => e.state !== "refused");
   // Empty, it is no place on the page, only a region that waits for something to say.
@@ -442,6 +484,17 @@ export function AnswerBar({ projects }: { projects: Project[] }) {
       : { role: "presentation" };
   return (
     <aside className="answers" ref={box} {...place}>
+      {asks && (
+        <SureDialog
+          text={`Close Hub without creating the ${asks.length > 1 ? "projects" : "project"}?`}
+          more={[
+            `You changed what ${listed(asks.map((title) => quoted(title, 60)))} would start with as ${asks.length > 1 ? "projects" : "a project"}. Hub keeps that only while it's open. The idea itself is saved, with every message.`,
+          ]}
+          yes="Close Hub"
+          no="Keep Hub open"
+          answer={answers.close}
+        />
+      )}
       {refused.length + notices.length > 0 && (
         <div role="alert">
           {refused.map(line)}

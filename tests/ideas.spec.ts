@@ -213,6 +213,161 @@ test("an idea goes into a project once the owner knows who can read it there (B6
   await expect(panel).toContainText("In brass");
 });
 
+test("words of an agent say whose they are when options are compared and in a new project (B91)", async ({
+  page,
+}) => {
+  const d = await desk();
+  const lamp = await d.loose("Desk lamp", "Warm light", "Scout");
+  const say = (kind: "Alternative" | "Requirement", text: string, agent?: string) =>
+    d.tell({ type: "turn", ideaId: lamp, kind, source: "Field notes", text }, agent);
+  await say("Alternative", "In brass");
+  await say("Alternative", "# In oak\n<b>Cheap</b>", "Scout");
+  await say("Requirement", "Reads well at night", "Scout");
+  await open(page, d);
+  await openPicture(page);
+  await button(ideas(page), /1 .*from agents/).click();
+  await button(ideas(page), "Desk lamp").click();
+  const panel = issue(page);
+  await button(panel, "Compare alternatives").click();
+  const options = panel.locator(".comparison").getByRole("article");
+  await expect(options).toHaveCount(2);
+  await expect(options.first()).toContainText(/2\. Alternative from you, .*In brass.*Field notes/);
+  await expect(options.last()).toContainText(/3\. Alternative from Scout, .*Field notes/s);
+  // As it was written, and not as a heading of Hub's.
+  await expect(options.last()).toContainText("# In oak\n<b>Cheap</b>");
+  await expect(options.last().getByRole("heading")).toHaveCount(0);
+  await shot(page, "compared");
+
+  await button(what(page), "Make it a project…").click();
+  await expect(panel).toContainText(
+    "Scout wrote the idea and messages 3 and 4. In the project all of this is recorded as yours, so read it first.",
+  );
+  await expect(panel.getByLabel("Prototype plan")).toHaveValue(
+    /^Message 2: In brass \[Field notes\]\n\nMessage 3 from Scout: # In oak/,
+  );
+  await expect(panel.getByRole("textbox", { name: "Requirements", exact: true })).toHaveValue(
+    "Message 4 from Scout: Reads well at night [Field notes]",
+  );
+  await shot(page, "project-from");
+  await narrow(page, panel, "project-from");
+});
+
+test("a message that isn't sent marks its idea, and is never cut (B91)", async ({ page }) => {
+  const d = await desk();
+  await d.loose("Desk lamp", "Warm light");
+  await d.loose("Desk clock");
+  await open(page, d);
+  await openPicture(page);
+  await button(ideas(page), "Desk lamp").click();
+  const panel = issue(page);
+  await fold(page, "Conversation");
+  const message = panel.getByRole("textbox", { name: "Message", exact: true });
+  const send = button(panel, "Send message");
+  await message.fill("x".repeat(4012));
+  await expect(message).toHaveValue("x".repeat(4012));
+  const over = panel.getByText(
+    "That's 12 characters more than Hub can keep. Shorten it to send it.",
+  );
+  await expect(over).toBeVisible();
+  await expect(message).toHaveAccessibleDescription(/12 characters more/);
+  await shot(page, "too-long");
+  await send.click();
+  await expect(message).toBeFocused();
+  expect(d.entries).toHaveLength(2);
+  await message.fill(` ${"x".repeat(4000)} `);
+  await expect(over).toHaveCount(0);
+  await message.fill("In brass");
+
+  // On the card, and there still when another one is open.
+  const mark = row(page, "Desk lamp").getByText("Message not sent yet");
+  await expect(mark).toBeVisible();
+  await button(ideas(page), "Desk clock").click();
+  await expect(panel.getByRole("heading", { name: "Desk clock" })).toBeFocused();
+  await expect(mark).toBeVisible();
+  await expect(row(page, "Desk clock")).not.toContainText("sent");
+  await shot(page, "not-sent");
+  await button(ideas(page), "Desk lamp").click();
+
+  // A save that is refused says why, and the focus is on what was pressed.
+  d.full = true;
+  await send.press("Enter");
+  await expect(panel.getByRole("alert")).toHaveText(
+    "The disk is full, so nothing was saved. Try again once there's more room on it.",
+  );
+  await expect(send).toBeFocused();
+  await expect(message).toHaveValue("In brass");
+  d.full = false;
+  await send.press("Enter");
+  await expect(message).toBeFocused();
+  await expect(mark).toHaveCount(0);
+  d.full = true;
+  const no = button(what(page), "Won't do");
+  await no.press("Enter");
+  await expect(panel.getByRole("alert")).toContainText("The disk is full");
+  await expect(no).toBeFocused();
+  await what(page).getByRole("combobox", { name: "Project" }).selectOption("Synth");
+  const yes = button(what(page), "Add to backlog");
+  await yes.press("Enter");
+  await expect(yes).toBeFocused();
+  await button(what(page), "Make it a project…").click();
+  const create = button(panel, "Create project");
+  await create.press("Enter");
+  await expect(panel.getByRole("alert")).toContainText("The disk is full");
+  await expect(create).toBeFocused();
+});
+
+test("closing the window asks first while a new project has changes nobody saved (B91)", async ({
+  page,
+}) => {
+  const d = await desk();
+  await d.loose("Desk lamp", "Warm light");
+  await open(page, d);
+  await openPicture(page);
+  const held = () => page.evaluate(() => (window as unknown as { held: boolean[] }).held);
+  // Main asks the page while it holds the window.
+  const close = () => page.evaluate(() => window.dispatchEvent(new Event("portfolio:closing")));
+  await button(ideas(page), "Desk lamp").click();
+  const panel = issue(page);
+  await button(what(page), "Make it a project…").click();
+  const mark = row(page, "Desk lamp").getByText("Project not created yet");
+  await expect(mark).toHaveCount(0);
+  expect(await held()).toEqual([false]);
+  const name = panel.getByLabel("Project title");
+  await name.fill("Bright lamp");
+  await expect(mark).toBeVisible();
+  await expect.poll(held).toEqual([true]);
+  await close();
+  const asks = page.getByRole("alertdialog");
+  await expect(asks).toContainText("Close Hub without creating the project?");
+  await expect(asks).toContainText("You changed what “Desk lamp” would start with as a project.");
+  await shot(page, "closing");
+  await button(asks, "Keep Hub open").click();
+  await expect(asks).toHaveCount(0);
+  await expect(name).toHaveValue("Bright lamp");
+  // It asks again the next time, also when the owner is somewhere else by then.
+  await expect.poll(held).toEqual([true]);
+  await page.keyboard.press("Escape");
+  await goTo(page, "Inbox");
+  await close();
+  await button(asks, "Close Hub").click();
+  await expect.poll(held).toEqual([false, true]);
+});
+
+test("closing the window asks nothing once the project is cancelled (B91)", async ({ page }) => {
+  const d = await desk();
+  await d.loose("Desk lamp", "Warm light");
+  await open(page, d);
+  await openPicture(page);
+  const held = () => page.evaluate(() => (window as unknown as { held: boolean[] }).held);
+  await button(ideas(page), "Desk lamp").click();
+  await button(what(page), "Make it a project…").click();
+  await issue(page).getByLabel("Milestone").fill("It glows");
+  await expect.poll(held).toEqual([true]);
+  await button(issue(page), "Cancel").click();
+  await expect.poll(held).toEqual([false]);
+  await expect(row(page, "Desk lamp")).not.toContainText("created");
+});
+
 test("an idea in no project becomes work in one step, and Undo leaves it in the project (B153)", async ({
   page,
 }) => {

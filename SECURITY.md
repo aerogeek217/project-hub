@@ -704,7 +704,7 @@ An idea is something the product could do, or a product that could be made. It i
 **What can still go wrong with ideas**
 
 - **The title of a free idea goes along as it is,** also when an agent wrote it. It reads as the owner's until somebody opens the item.
-- **When the owner makes a project of an idea, its notes come from the conversation,** and so in part from what agents wrote. They are recorded as the owner's, who sees the text first and can change it.
+- **When the owner makes a project of an idea, its notes come from the conversation,** and so in part from what agents wrote. Each of an agent's messages names it, and a line above the text says who wrote what, by the journal and not by what a message says of itself. All of it is recorded as the owner's, who sees the text first and can change it. The project doesn't have that line, so a message made to look like two still does there.
 - **An agent with full access can still make a project itself** and write the same things in it. The history then has that agent's name on it.
 - **Parking a piece of work can make a requirement look finished,** when it was the last open piece. Only the owner can do that, and the sorting never touches work with a link.
 - **Hub can still take a plan for an idea when it sorts Later,** when the owner wrote down its words and nothing else ever happened to it, or when somebody wrote of it only by its title. **Accept** makes it planned work again, in Later where it was, or in the lane that the owner has chosen since. A lane that an agent chose doesn't count. An idea taken for a plan stays in Later, and **Make it an idea** in its panel puts that right.

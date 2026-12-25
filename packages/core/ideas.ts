@@ -3,7 +3,7 @@ import type { PlanningEntry } from "../contracts/planning";
 import type { Item, WorkEvent } from "../contracts/work";
 import { details } from "./index";
 import { itemKeys, itemNumbers, namesIn, prefixesOf } from "./keys";
-import { conversation, type Ended } from "./planning";
+import { byIdea, conversation, type Ended } from "./planning";
 import type { Author } from "./requests";
 import { facts } from "./rollup";
 import { agentMade } from "./tiers";
@@ -202,10 +202,11 @@ const newest = (a: IdeaRow, b: IdeaRow) => b.at.localeCompare(a.at) || a.id.loca
 export function ideaList(projects: readonly Project[], entries: PlanningEntry[]): IdeaList {
   const ideas: IdeaRow[] = [];
   const ended: IdeaList["ended"] = [];
+  const of = byIdea(entries);
   for (const { requestId: id, action, at, by } of entries) {
     if (action.type !== "idea") continue;
     const row = { id, title: action.title, at, ...(by ? { by } : {}) };
-    const over = conversation(entries, id).ended;
+    const over = conversation(of.get(id) ?? [], id).ended;
     if (over) ended.push({ ...row, ended: over });
     else ideas.push(row);
   }
@@ -230,7 +231,8 @@ export function ideaList(projects: readonly Project[], entries: PlanningEntry[])
       });
     }
   }
-  const last = (row: (typeof ended)[number]) => entries.indexOf(row.ended.entry);
+  const place = new Map(entries.map((entry, i) => [entry, i]));
+  const last = (row: (typeof ended)[number]) => place.get(row.ended.entry) ?? -1;
   return {
     ideas: ideas.sort(newest),
     ended: ended.sort((a, b) => last(b) - last(a)),

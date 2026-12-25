@@ -1,7 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { Action, PlanningEntry, Proposal, Turn } from "../../packages/contracts/planning";
-import { topics } from "../../packages/contracts/planning";
+import type { Action, PlanningEntry, Turn } from "../../packages/contracts/planning";
+import { messageMost, topics } from "../../packages/contracts/planning";
 import { addWords, wontDo } from "../../packages/core/answerNames";
 import type { Becomes } from "../../packages/core/becomes";
 import { moment } from "../../packages/core/dates";
@@ -18,6 +18,7 @@ import {
   conversation,
   definitions,
   messagesIn,
+  notYours,
   preview,
   stillTo,
   underMessage,
@@ -26,27 +27,14 @@ import {
 import { quoted } from "../../packages/core/requests";
 import { useAnswerDesk } from "./Answers";
 import type { CameBy } from "./IdeaView";
+import { useMessage, useStart } from "./ideaTyping";
 import { KeyText } from "./KeyText";
-import { Markdown } from "./Markdown";
+import { LongText } from "./LongText";
 import { Promotion } from "./Promotion";
 import { firstClick } from "./press";
 import { Named, Parts } from "./Said";
 import { agoFrom } from "./time";
 import { askWords, WorkOnThis } from "./WorkOnThis";
-
-/** A message the owner typed and didn't send, by idea, so looking at another one loses nothing. */
-const unsent = new Map<string, string>();
-/** What a project would start with, as the owner has changed it so far. */
-type Draft = {
-  proposal: Proposal;
-  /** The same from the conversation alone. */
-  start: Proposal;
-  template: string;
-  /** How many messages they had seen by then. */
-  read: number;
-};
-/** The same for that, until it is a project or they cancel it. */
-const drafts = new Map<string, Draft>();
 
 /** A message as it was written, with who wrote it. `n` is its place in the conversation. */
 function Message({ entry: { action: a, at, by }, n }: { entry: PlanningEntry; n: number }) {
@@ -101,32 +89,46 @@ export function LooseIdea(props: Props) {
   const [held, hold] = useState<Pick<Props, "entries" | "projects">>();
   const { entries, projects } = held ?? props;
   const answers = useAnswerDesk();
-  const [draft, showDraft] = useState(() => drafts.get(id));
+  const [draft, setDraft] = useStart(id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [compare, setCompare] = useState(false);
   const [kind, setKind] = useState<Turn["kind"]>("Note");
   const [source, setSource] = useState("");
-  const [text, write] = useState(() => unsent.get(id) ?? "");
+  const [text, write] = useMessage(id);
   const [full, setFull] = useState(false);
-  const [talk, setTalk] = useState(() => messagesIn(entries, id).length > 1 || unsent.has(id));
+  const [talk, setTalk] = useState(() => messagesIn(entries, id).length > 1 || !!text);
   const heading = useRef<HTMLHeadingElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const message = useRef<HTMLTextAreaElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
   /** What takes the focus once it can: while Hub saves, everything here is off. */
   const next = useRef<RefObject<HTMLElement | null>>(undefined);
+  /** What the owner pressed for a save that was refused. It was off meanwhile, so it lost the focus. */
+  const pressed = useRef<HTMLElement>(undefined);
   useEffect(() => {
+    if (busy) return;
+    const was = pressed.current;
+    pressed.current = undefined;
+    const at = document.activeElement;
+    // What is new in the conversation has the focus by now, if that is why.
+    if (was?.isConnected && (!at || at === document.body)) was.focus();
+    // It was in a menu that is closed again.
+    if (was && document.activeElement === document.body) heading.current?.focus();
     const to = next.current?.current;
     if (!to || to.matches(":disabled")) return;
     next.current = undefined;
     to.focus();
   });
-  const { idea, turns, ended } = conversation(entries, id);
+  const { idea, ended } = conversation(entries, id);
   const can = stillTo(ended);
   const became = ended && becameWords(ended, projects);
-  const alternatives = turns.filter((t) => t.kind === "Alternative");
   const thread = messagesIn(entries, id);
+  const alternatives = thread.flatMap((entry, i) =>
+    entry.action.type === "turn" && entry.action.kind === "Alternative"
+      ? [<Message key={entry.requestId} entry={entry} n={i + 1} />]
+      : [],
+  );
   const first = entries.find((e) => e.requestId === id);
   const who = first && wroteWords(first.by);
   // A long one shows its end, where the owner goes on.
@@ -136,28 +138,27 @@ export function LooseIdea(props: Props) {
       transcript.current.scrollTop = transcript.current.scrollHeight;
   }, [length, talk]);
 
+  /** It is refused when somebody has written since, which the owner reads before they go on. */
+  function refused(why: string, from: Element | null) {
+    setError(why);
+    setTalk(true);
+    if (from instanceof HTMLElement) pressed.current = from;
+  }
   async function save(action: Action) {
+    const from = document.activeElement;
     setBusy(true);
     try {
       const saved = await plan(action);
-      setError(saved.ok ? "" : saved.text);
-      // It is refused when somebody has written since, which the owner reads before they go on.
-      if (!saved.ok) setTalk(true);
-      return saved.ok ? saved.entry : undefined;
+      if (!saved.ok) return refused(saved.text, from);
+      setError("");
+      return saved.entry;
     } finally {
       setBusy(false);
     }
   }
-  function setDraft(value: Draft | undefined) {
-    showDraft(value);
-    if (value) drafts.set(id, value);
-    else drafts.delete(id);
-  }
   function setText(value: string) {
     write(value);
     setFull(false);
-    if (value.trim()) unsent.set(id, value);
-    else unsent.delete(id);
   }
   /** Nothing ends the conversation while there is a message in the box, which would be lost. */
   function sentFirst(go: () => void) {
@@ -190,14 +191,15 @@ export function LooseIdea(props: Props) {
 
   /** Puts it in a project, where it becomes what the owner chose, and goes on there with them. */
   async function putIt(projectId: string, to?: Becomes) {
+    const from = document.activeElement;
     setBusy(true);
     // It ends here with the first of two writes, and what is on screen waits for the second.
     hold({ entries, projects });
     try {
       const saved = await put(projectId, to);
-      const into = saved.ok ? saved.entry.into : undefined;
-      setError(saved.ok ? "" : saved.text);
-      if (!saved.ok) setTalk(true);
+      if (!saved.ok) return refused(saved.text, from);
+      const { into } = saved.entry;
+      setError("");
       next.current = heading;
       if (into) work?.done?.({ project: into.projectId, item: into.item });
     } finally {
@@ -229,6 +231,7 @@ export function LooseIdea(props: Props) {
             all={definitions(entries)}
             initial={draft.start}
             draft={draft.proposal}
+            theirs={notYours(thread.slice(0, draft.read))}
             template={draft.template}
             change={(proposal, template) => setDraft({ ...draft, proposal, template })}
             cancel={() => {
@@ -353,17 +356,7 @@ export function LooseIdea(props: Props) {
                 </button>
               </div>
             )}
-            {compare && (
-              <div className="comparison">
-                {alternatives.map((a, i) => (
-                  <article key={i}>
-                    <b>Option {i + 1}</b>
-                    <Markdown text={a.text} />
-                    <small>{a.source}</small>
-                  </article>
-                ))}
-              </div>
-            )}
+            {compare && <div className="comparison">{alternatives}</div>}
             <div className="transcript" role="log" ref={transcript} aria-label="Conversation">
               {thread.map((entry, i) => {
                 const { label, text } = underMessage(entry);
@@ -412,18 +405,17 @@ export function LooseIdea(props: Props) {
                     />
                   </label>
                 </div>
-                <label>
-                  Message
-                  {/* It is kept when the panel closes, so nothing in it is lost. */}
-                  <textarea
-                    required
-                    ref={message}
-                    value={text}
-                    data-saved={text}
-                    onChange={(e) => setText(e.target.value)}
-                    maxLength={4000}
-                  />
-                </label>
+                {/* It is kept when the panel closes, so nothing in it is lost. */}
+                <LongText
+                  label="Message"
+                  required
+                  box={message}
+                  value={text}
+                  data-saved={text}
+                  onChange={(e) => setText(e.target.value)}
+                  most={messageMost}
+                  to="send"
+                />
                 {full && (
                   <p role="alert" ref={alert}>
                     Send this message first, or clear it.

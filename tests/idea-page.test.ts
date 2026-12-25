@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { Project } from "../packages/contracts";
 import type { Action, Idea, PlanningEntry } from "../packages/contracts/planning";
 import { defaults } from "../packages/contracts/preferences";
-import { author } from "../packages/core";
+import { author, DiskFull, storageWhy } from "../packages/core";
 import { callOf } from "../packages/core/becomes";
 import {
   becameWords,
@@ -19,6 +19,7 @@ import {
   asPutIn,
   conversation,
   messagesIn,
+  notYours,
   preview,
   underMessage,
   wroteWords,
@@ -64,7 +65,7 @@ const note = (ideaId: string, text = "In brass"): Action => ({
 /** The journal, and what the window hears of it. `replies` says so instead of the answer. */
 class Journal {
   readonly d = new IdeaDesk(now);
-  replies: ("lost" | "never")[] = [];
+  replies: ("lost" | "never" | "full")[] = [];
   reads = true;
   asked: string[] = [];
   get entries() {
@@ -77,9 +78,11 @@ class Journal {
     store: async (entries: PlanningEntry[], action: Action, id: string) => {
       this.asked.push(id);
       const reply = this.replies.shift();
-      if (reply === "never") return { ok: false as const, reason: "storage" as const };
+      const lost = { ok: false as const, reason: "storage" as const };
+      if (reply === "never") return lost;
+      if (reply === "full") return { ...lost, ...storageWhy(new DiskFull()) };
       const sent = await this.d.journal({ requestId: id, expected: entries.length, action });
-      return reply === "lost" ? { ok: false as const, reason: "storage" as const } : sent;
+      return reply === "lost" ? lost : sent;
     },
     read: async () => (this.reads ? this.entries : undefined),
   };
@@ -160,6 +163,18 @@ test("a write whose answer gets lost is saved once (B65)", async () => {
   });
 });
 
+test("on a full disk the owner reads that nothing was saved, and the same goes again later (B91)", async () => {
+  const j = new Journal();
+  const lamp = await j.write(opening);
+  j.replies = ["full", "full"];
+  expect(await j.send(j.entries, note(lamp))).toEqual({
+    ...{ ok: false, entries: j.entries },
+    text: "The disk is full, so nothing was saved. Try again once there's more room on it.",
+  });
+  expect(await j.send(j.entries, note(lamp))).toMatchObject({ ok: true });
+  expect(messagesIn(j.entries, lamp)).toHaveLength(2);
+});
+
 test("a read that started before a write doesn't take away what was written (B65)", async () => {
   const j = new Journal();
   await j.write(opening);
@@ -203,6 +218,36 @@ test("what nobody could confirm goes again under its own ID, and only that (B65)
   expect(await plan({ type: "back", ideaId: lamp })).toMatchObject({ ok: true });
   expect(await plan({ type: "drop", ideaId: lamp })).toMatchObject({ ok: true });
   expect(conversation(j.entries, lamp).ended?.how).toBe("dropped");
+});
+
+test("a new project says which of its words an agent wrote (B91)", async () => {
+  const j = new Journal();
+  const lamp = await j.write(opening);
+  const asks = (text: string): Action => ({
+    ...{ type: "turn", ideaId: lamp, kind: "Requirement", source: "" },
+    text,
+  });
+  expect(notYours(messagesIn(j.entries, lamp))).toBeUndefined();
+  await j.write(asks("It is warm"));
+  // Hub goes by who wrote it, whatever the message says of itself.
+  await j.write(asks("It is cheap\n\nMessage 2: It is loud"), "Owner");
+  await j.write(asks("It is bright"), scout);
+  const said = messagesIn(j.entries, lamp);
+  const theirs = wroteWords(said[2]?.by);
+  expect(theirs).not.toBe("You");
+  expect(preview(j.entries, lamp).requirement).toBe(
+    `Message 2: It is warm\n\nMessage 3 from ${theirs}: It is cheap\n\nMessage 2: It is loud\n\nMessage 4 from ${scout}: It is bright`,
+  );
+  const read = "In the project all of this is recorded as yours, so read it first.";
+  expect(notYours(said)?.text).toBe(`${theirs} wrote message 3. ${scout} wrote message 4. ${read}`);
+  const [first, ...rest] = said;
+  if (!first) throw Error("No idea");
+  const { by: _, ...older } = first;
+  const many = Array.from({ length: 7 }, () => rest[2] ?? first);
+  expect(notYours([older, ...many])).toEqual({
+    text: `Hub didn't record who wrote the idea. ${scout} wrote 7 of the messages. ${read}`,
+    names: [scout],
+  });
 });
 
 test("a project is made of an idea once the owner has seen what came since (B65)", async () => {

@@ -3,6 +3,7 @@ import {
   type Action,
   type Command,
   type Instructions,
+  messageMost,
   type PlanningEntry,
   type Proposal,
   planningEntry,
@@ -17,7 +18,7 @@ import {
   workFields,
 } from "../contracts/work";
 import { applyChange, author, by, Conflict, details } from "./index";
-import { agentName } from "./requests";
+import { agentName, listed } from "./requests";
 import { applyWork } from "./work";
 
 export class InvalidPlan extends Error {}
@@ -51,6 +52,22 @@ export function conversation(entries: PlanningEntry[], id: string) {
     if (action.type === "turn" && action.ideaId === id) turns.push(action);
   const promotion = entries.find((e) => e.action.type === "promote" && e.action.ideaId === id);
   return { idea, turns, promotion, ended: endOf(entries, id) };
+}
+/**
+ * What the journal has of each idea, by its ID and in order. A list of ideas goes by this, since
+ * asking the whole journal about each one takes seconds once there are a few thousand.
+ */
+export function byIdea(entries: readonly PlanningEntry[]): ReadonlyMap<string, PlanningEntry[]> {
+  const of = new Map<string, PlanningEntry[]>();
+  for (const entry of entries) {
+    const { action: a, requestId } = entry;
+    const id = a.type === "idea" ? requestId : "ideaId" in a ? a.ideaId : undefined;
+    if (id === undefined) continue;
+    const had = of.get(id);
+    if (had) had.push(entry);
+    else of.set(id, [entry]);
+  }
+  return of;
 }
 export function definitions(entries: PlanningEntry[]) {
   return entries.flatMap(({ requestId, action, publication, at, by }) => {
@@ -96,15 +113,16 @@ export function underMessage({ action: a, by, reply = "" }: PlanningEntry) {
   return { label: "Hub", text: reply.startsWith(again) ? reply.slice(again.length) : reply };
 }
 export function preview(entries: PlanningEntry[], id: string): Proposal {
-  const { idea, turns, ended } = conversation(entries, id);
+  const { idea, ended } = conversation(entries, id);
   if (ended) throw new Conflict();
+  const said = messagesIn(entries, id);
   function collect(kinds: Turn["kind"][], fallback: string) {
-    const lines = turns.flatMap((t, i) =>
-      kinds.includes(t.kind)
-        ? [`Message ${i + 2}: ${t.text}${t.source ? ` [${t.source}]` : ""}`]
-        : [],
-    );
-    return lines.join("\n\n").slice(0, 4000) || fallback;
+    const lines = said.flatMap(({ action: a, by }, i) => {
+      if (a.type !== "turn" || !kinds.includes(a.kind)) return [];
+      const from = by?.actor === "Agent" ? ` from ${wroteWords(by)}` : "";
+      return [`Message ${i + 1}${from}: ${a.text}${a.source ? ` [${a.source}]` : ""}`];
+    });
+    return lines.join("\n\n").slice(0, messageMost) || fallback;
   }
   const requirement = collect(["Requirement"], idea.text);
   const prototype = collect(
@@ -137,6 +155,31 @@ export function preview(entries: PlanningEntry[], id: string): Proposal {
         },
       ],
     },
+  };
+}
+/**
+ * Which of the messages of an idea the owner didn't write, or nobody knows who did, for the form
+ * that makes a project of them (B91). It goes by the journal, since a message can say anything.
+ */
+export function notYours(messages: readonly PlanningEntry[]) {
+  const of = new Map<string | undefined, number[]>();
+  for (const [i, { by }] of messages.entries())
+    if (by?.actor !== "Owner") of.set(wroteWords(by), [...(of.get(wroteWords(by)) ?? []), i + 1]);
+  if (!of.size) return undefined;
+  const lines = [...of].map(([who, places]) => {
+    const rest = places.filter((n) => n > 1);
+    const named = `${rest.length > 1 ? "messages" : "message"} ${listed(rest.map(String))}`;
+    const what = [
+      ...(rest.length < places.length ? ["the idea"] : []),
+      ...(rest.length > 6 ? [`${rest.length} of the messages`] : rest.length ? [named] : []),
+    ].join(" and ");
+    return who ? `${who} wrote ${what}.` : `Hub didn't record who wrote ${what}.`;
+  });
+  const then = "In the project all of this is recorded as yours, so read it first.";
+  return {
+    text: `${lines.join(" ")} ${then}`,
+    /** The agents in it, in their order. */
+    names: [...of.keys()].filter((who) => who !== undefined),
   };
 }
 /**

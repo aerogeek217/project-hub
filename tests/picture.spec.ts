@@ -246,6 +246,7 @@ test("a long column and many ideas come in parts, and a card that is moved shows
   for (let n = 1; n <= 40; n++) epic(d, `Part ${n}`, "Later");
   epic(d, "Follow a clock", "Next");
   for (let n = 1; n <= 35; n++) kept(d, `Thought ${n}`);
+  for (let n = 1; n <= 32; n++) await d.loose(`Guess ${n}`, `Guess ${n}`, "Scout");
   await open(page, d);
   await openPicture(page);
   const later = cards(page, "Later");
@@ -255,6 +256,13 @@ test("a long column and many ideas come in parts, and a card that is moved shows
   await button(ideas(page), "Show 5 more").press("Enter");
   await expect(ideas(page).locator(".idea-note")).toHaveCount(35);
   await expect(ideas(page).locator(".pick").nth(30)).toBeFocused();
+  // Those of agents come the same way, once they are unfolded (B91).
+  await button(ideas(page), /32 .*from agents/).click();
+  const theirs = ideas(page).getByRole("list", { name: "Ideas of agents" });
+  await expect(theirs.locator(".idea-note")).toHaveCount(30);
+  await button(ideas(page), "Show 2 more").press("Enter");
+  await expect(theirs.locator(".idea-note")).toHaveCount(32);
+  await expect(theirs.locator(".pick").nth(30)).toBeFocused();
   // It comes last there, and still has the focus.
   await button(view(page), "More for Follow a clock").click();
   await button(view(page), "Move to Later").click();

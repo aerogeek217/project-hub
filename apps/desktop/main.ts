@@ -256,6 +256,8 @@ app
         throw Error("Invalid request");
       holding = holds;
       if (!holding) asked = 0;
+      // It asks the owner something before it closes, and they may not have the window in sight.
+      if (holding && closing) stay.show();
       if (!close || !closing) return;
       closing = false;
       win.close();

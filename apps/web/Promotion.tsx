@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
-import type { Proposal } from "../../packages/contracts/planning";
-import type { Definition } from "../../packages/core/planning";
+import { messageMost, type Proposal } from "../../packages/contracts/planning";
+import type { Definition, notYours } from "../../packages/core/planning";
 import { Steps } from "./Library";
+import { LongText } from "./LongText";
+import { Named } from "./Said";
 
 /**
  * What a project made of an idea starts with. The panel keeps what the owner changes in it, so
@@ -10,6 +12,7 @@ import { Steps } from "./Library";
 export function Promotion({
   initial,
   draft,
+  theirs,
   template,
   change,
   all,
@@ -21,6 +24,8 @@ export function Promotion({
   /** What the conversation alone gives. */
   initial: Proposal;
   draft: Proposal;
+  /** What of it the owner didn't write, if there is any. */
+  theirs: ReturnType<typeof notYours>;
   /** The workflow its steps come from, or none for the conversation. */
   template: string;
   change: (draft: Proposal, template: string) => void;
@@ -56,6 +61,11 @@ export function Promotion({
         This is what the new project in {category} starts with. Change what you like. Hub took up to
         4,000 characters of the conversation for each part, and the project links to all of it.
       </p>
+      {theirs && (
+        <p>
+          <Named text={theirs.text} name={theirs.names} />
+        </p>
+      )}
       {since.length > 0 && (
         <section className="idea-news" aria-labelledby={titled}>
           <h3 id={titled} ref={news} tabIndex={-1}>
@@ -82,15 +92,14 @@ export function Promotion({
           ["knowledge", "Notes"],
         ] as const
       ).map(([key, label]) => (
-        <label key={key}>
-          {label}
-          <textarea
-            required
-            maxLength={4000}
-            value={draft[key]}
-            onChange={(e) => update({ [key]: e.target.value })}
-          />
-        </label>
+        <LongText
+          key={key}
+          label={label}
+          required
+          most={messageMost}
+          value={draft[key]}
+          onChange={(e) => update({ [key]: e.target.value })}
+        />
       ))}
       <h3>First issues</h3>
       <label>

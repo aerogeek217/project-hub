@@ -61,7 +61,10 @@ export async function open(page: Page, d: IdeaDesk, size = { width: 1280, height
         changes++;
       },
       portfolio: {
-        holding: async () => {},
+        /** The last that main heard: whether to hold the window, and to close it. */
+        holding: async (...said: boolean[]) => {
+          Object.assign(window, { held: said });
+        },
         list: async () => ({ version: 2, projects: await hub.hubProjects?.() }),
         work: (cmd: unknown) => hub.hubWork?.(cmd),
         save: (cmd: unknown) => hub.hubSave?.(cmd),
