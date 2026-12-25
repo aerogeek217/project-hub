@@ -30,7 +30,7 @@ import { checkFields, checkItem, configure } from "../core/preferences";
 import { usesOf } from "../core/removedUses";
 import { Talks } from "../core/talks";
 import type { There } from "../core/trail";
-import { undoable } from "../core/undo";
+import { undoable, undoWords } from "../core/undo";
 import { applyWork, refused, WorkError } from "../core/work";
 import { readCover, writeCover } from "./covers";
 import { budget, ledgerSchema } from "./ledger";
@@ -943,11 +943,15 @@ export async function openCatalog(
           const current = get(cmd.projectId);
           if (!current) throw new Conflict("unknown");
           check?.(current);
+          const prefs = readPreferences();
           if (cmd.action.type === "undo" && agent === undefined) {
             const found = undoable(current, cmd.action.event, wroteOn(current));
             if ("why" in found) throw refused("invalid", found.why);
+            // Only a priority can be gone: every other name an issue ever had can't be removed.
+            const known = new Set(prefs.priorities.map(({ id }) => id));
+            for (const { priority } of found.answer.items.values())
+              if (priority && !known.has(priority)) throw refused("invalid", undoWords.priority);
           }
-          const prefs = readPreferences();
           if (cmd.action.type === "create" || cmd.action.type === "edit")
             checkItem(prefs, cmd.action.fields);
           // The default is read in this transaction, so none can change between, and the draw

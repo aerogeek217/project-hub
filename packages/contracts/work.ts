@@ -491,18 +491,14 @@ const action = z.discriminatedUnion("type", [
    * The owner takes back an answer of theirs, whole (B166). `event` is the revision of any entry of
    * it, and Hub finds the others.
    */
-  z
-    .strictObject({ type: z.literal("undo"), event: revision })
-    .describe("Only the owner takes back an answer of theirs, in Hub's window."),
+  z.strictObject({ type: z.literal("undo"), event: revision }).describe("Only for the owner."),
 ]);
 export const workCommand = z.strictObject({
   requestId: id,
   projectId: z.string().min(1),
   expectedRevision: revision,
   action,
-  part: id
-    .optional()
-    .describe("Not for agents: the first write of an answer of the owner that takes several."),
+  part: id.optional().describe("Not for agents."),
 });
 export const workEvent = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("document"), document }),

@@ -136,6 +136,29 @@ test("what an agent wrote on the issue since then ends it, and what it wrote els
   store.close();
 });
 
+test("a priority that was removed in Settings meanwhile doesn't come back", async () => {
+  const { store, p, get, write, issue } = await bench();
+  const low = issue("Pump housing", { priority: "Low" });
+  write(p, { type: "triage", id: low, outcome: "park" });
+  write(p, { type: "triage", id: low, outcome: "accept", priority: "High" });
+  const event = get(p).revision;
+  const prefs = store.preferences();
+  store.configure(
+    {
+      ...prefs,
+      priorities: prefs.priorities.filter(({ id }) => id !== "Low"),
+      retired: [{ group: "priorities", id: "Low", name: "Low", replacement: "Normal" }],
+    },
+    undefined,
+  );
+  const now = get(p);
+  expect(refusal(() => write(p, { type: "undo", event }))).toEqual({
+    ...{ reason: "invalid", why: undoWords.priority },
+  });
+  expect(get(p)).toEqual(now);
+  store.close();
+});
+
 test("only the owner takes an answer back, whatever an agent may do (W15)", async () => {
   const { store, p, get, write, event } = await approved();
   expect(refusal(() => write(p, { type: "undo", event }, "Lead/one"))).toEqual({

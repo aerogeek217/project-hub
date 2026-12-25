@@ -36,6 +36,10 @@ const working = new Set<WorkEvent["type"]>([
   "close",
 ]);
 
+/** The entry that a write made, by the ID it went by, or by the one all writes of one answer share. */
+export const eventOf = (p: Project, part: string | undefined) =>
+  part === undefined ? undefined : p.history.filter((e) => e.part === part).at(-1)?.revision;
+
 /** One answer or change of the owner. */
 export type Answer = {
   /** The revision of its last entry, which names it. */
@@ -135,6 +139,17 @@ export function endedBy(
   /** Everything as it would be without the answer. */
   const without = new Map([...now, ...before]);
   const touched = new Set([...before.keys(), ...made]);
+  /** From which entry on the answer had to do with something, since one can take several. */
+  const from = new Map<string, number>();
+  for (const { work, revision } of answer.entries) {
+    const id = onItem(work)
+      ? work.item.id
+      : work?.type === "requirement"
+        ? work.requirement.id
+        : undefined;
+    if (id !== undefined && !from.has(id)) from.set(id, revision);
+  }
+  const by = (id: string, e: Entry) => (from.get(id) ?? Number.POSITIVE_INFINITY) < e.revision;
   const views = requirements(p);
   const was = new Map<string, Item>();
   const name = (id: string) =>
@@ -170,16 +185,16 @@ export function endedBy(
     const had = was.get(item.id);
     const agent = e.actor === "Agent";
     const under = above(item);
-    const inside = [...under].some((id) => touched.has(id));
+    const inside = [...under].some((id) => by(id, e));
     const moved = !had || had.parent !== item.parent;
     if (inside && (agent || moved)) return `which is part of ${it}`;
     // What was merged into other work is done with that.
-    const into = [...before.keys()].some((id) => now.get(id)?.into?.id === item.id);
+    const into = [...before.keys()].some((id) => by(id, e) && now.get(id)?.into?.id === item.id);
     if (into && ((agent && working.has(work.type)) || item.stage === "Done"))
       return `which ${it} went into`;
-    if (item.into && touched.has(item.into.id) && item.into.id !== had?.into?.id)
+    if (item.into && by(item.into.id, e) && item.into.id !== had?.into?.id)
       return `which went into ${it}`;
-    const links = item.cites?.filter((id) => needs.has(id)) ?? [];
+    const links = item.cites?.filter((id) => needs.has(id) && by(id, e)) ?? [];
     if (
       links.length &&
       ((agent && working.has(work.type)) || links.some((id) => !had?.cites?.includes(id)))
@@ -188,11 +203,11 @@ export function endedBy(
     const refs = ({ dependencies, milestone }: Item) => [...dependencies, milestone ?? ""];
     if (refs(item).some((id) => made.has(id) && !(had && refs(had).includes(id))))
       return `which goes on from ${it}`;
-    if (item.milestone && before.has(item.milestone) && item.milestone !== had?.milestone)
+    if (item.milestone && by(item.milestone, e) && item.milestone !== had?.milestone)
       return `which is part of ${it}`;
     // What it is in was finished or put away with this as it is.
     const holds = [...before.values()].some(
-      (one) => above(one).has(item.id) || one.milestone === item.id,
+      (one) => by(one.id, e) && (above(one).has(item.id) || one.milestone === item.id),
     );
     const over = (i: Item | undefined) => i?.stage === "Done" || i?.suggestion === "dismissed";
     if (holds && ((over(item) && !over(had)) || work.type === "review"))
@@ -221,7 +236,7 @@ export function endedBy(
     if (!work) continue;
     if (onItem(work)) {
       const { id } = work.item;
-      if (later && touched.has(id))
+      if (later && by(id, e))
         found = said(e, id, made.has(id) ? `which came from ${it}` : "which had the same answer");
       else if (later) {
         const how = builds(e, work);
@@ -236,18 +251,18 @@ export function endedBy(
       const view = views.get(r.id);
       const key = r.id === on ? "this" : needName(p, r);
       const checks = act === "verify" || act === "fail";
-      if (needs.has(r.id)) found = plain(e, `${checks ? "checked" : "changed"} ${key}`);
-      else if (checks && [...before.keys()].some((id) => view?.work.includes(id)))
+      if (by(r.id, e)) found = plain(e, `${checks ? "checked" : "changed"} ${key}`);
+      else if (checks && [...before.keys()].some((id) => by(id, e) && view?.work.includes(id)))
         found = plain(e, `checked ${key}, which ${it} is for,`);
-      else if (r.capability && touched.has(r.capability) && act !== "propose")
+      else if (r.capability && by(r.capability, e) && act !== "propose")
         found = plain(e, `changed ${key}, which belongs to ${it},`);
     } else if (work.type === "document") {
       if (made.has(work.document.id)) found = plain(e, "changed the decision in Docs");
     } else if (work.type === "session") {
-      if (work.act === "start" && work.session.package?.items.some((id) => touched.has(id)))
+      if (work.act === "start" && work.session.package?.items.some((id) => by(id, e)))
         found = plain(e, `started a work session with ${it}`);
     } else if (work.type === "level") {
-      if (work.capability && touched.has(work.capability))
+      if (work.capability && by(work.capability, e))
         found = plain(e, `chosen who checks what's in ${it}`);
     }
   }
@@ -358,7 +373,7 @@ export function gaveWords(p: Project, work: WorkEvent, it = "this"): string | un
       return under ? `added ${it} to ${key(under)}` : `added ${it} to the plan`;
     }
     case "edit":
-      return item.kind === "Epic" && item.stage === "Done" ? `closed ${it}` : undefined;
+      return item.stage === "Done" ? `closed ${it}` : undefined;
     default:
       return undefined;
   }
@@ -414,6 +429,14 @@ export function lastAnswerOn(p: Project, id: string) {
   const last = lastAnswers(p).get(id);
   const answer = last && answerAt(p, last.revision);
   return answer && { answer, words: last.words };
+}
+
+/** What an answer said, as it follows "You", with what it was about called `it`. */
+export function answerWords(p: Project, answer: Answer, it: string) {
+  const work = answer.entries.at(-1)?.work;
+  const thing = work && thingOf(work);
+  const had = thing && (answer.items.get(thing.id) ?? answer.records.get(thing.id));
+  return work && thing && answered(p, work, had, it);
 }
 
 /** The order of the backlog with each of these back at its place, or undefined when it's right as it is. */
@@ -480,6 +503,8 @@ export type TookBack = {
   ids: string[];
   /** What the answer said of a thing by that name, as it follows who gave it: "approved PS-4". */
   words: (it: string) => string;
+  /** It was only a comment, which changed nothing on what it was about. */
+  wrote?: true;
 };
 export function tookBack(p: Project, { work: by, revision: at }: Entry): TookBack | undefined {
   if (by?.type !== "undo") return undefined;
@@ -503,6 +528,7 @@ export function tookBack(p: Project, { work: by, revision: at }: Entry): TookBac
   return {
     ids: [...new Set([main.id, ...things.map(({ id }) => id)])],
     words: (it) => answered(p, main.work, main.had, it) ?? `changed ${it}`,
+    ...(main.work.type === "comment" ? { wrote: true } : {}),
   };
 }
 /** Whether the answer an entry is part of was taken back already. */
@@ -518,6 +544,7 @@ export const undoWords = {
   already: "You've taken that back already.",
   none: "There's no answer of yours here to take back.",
   changed: "Something else has changed since, so this can't be taken back any more.",
+  priority: "It had a priority that you've removed in Settings since, so it stays as it is.",
 } as const;
 /** The answer that an entry is part of, or why it can't be taken back. */
 export function undoable(
