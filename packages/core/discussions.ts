@@ -35,7 +35,9 @@ type Refusal =
   /** A choice for the owner is asked for in another way, wherever it is about an issue. */
   | "decide"
   /** Only the owner, whoever started it or an agent with full access moves it. */
-  | "mover";
+  | "mover"
+  /** Agents have moved it as often as they can. */
+  | "moves";
 export class DiscussionError extends Error {
   constructor(public reason: Refusal) {
     super(reason);
@@ -56,6 +58,7 @@ export const discussionWords: Record<Refusal, string> = {
     "On an issue you can write a remark or ask a question. If the owner has to choose something there, use decide.",
   mover:
     "Only the owner, whoever started this topic or an agent with full access can move it to an issue or back.",
+  moves: `Agents have moved this topic ${discussionLimits.moves} times, which is as often as they can. Leave it where it is. The owner can still move it.`,
 };
 type Opening = Extract<DiscussionEntry, { type: "start" }>;
 type Mark = { by: Voice; at: string };
@@ -70,6 +73,8 @@ export type Message = Mark & {
   to: string | null;
   answer: boolean;
   acknowledged: Voice[];
+  /** The work that its topic was about by then, which it may have been moved from since (B150). */
+  on: string | null;
 };
 export type Resolution = Mark & {
   id: string;
@@ -77,6 +82,8 @@ export type Resolution = Mark & {
   text: string;
   rationale: string;
   answer: string | null;
+  /** As for a message. */
+  on: string | null;
   /**
    * How it stopped standing: reopened, with the reason, or replaced by a later one. `id` is the
    * entry that did it.
@@ -87,6 +94,8 @@ export type Resolution = Mark & {
         revision: number;
         how: "reopened" | "replaced";
         reason: string | null;
+        /** As for a message. */
+        on: string | null;
       })
     | null;
 };
@@ -109,8 +118,8 @@ export type Discussion = Mark &
     named: boolean;
     /** The issue it stands on, as it was started or last moved, or null for none (B150). */
     about: string | null;
-    /** When it was moved, where that is how it came to stand there. */
-    moved: string | null;
+    /** The last time that it was moved, where that is how it came to stand there. */
+    moved: { at: string; revision: number } | null;
     revision: number;
     /** When it was last written to. */
     last: string;
@@ -196,6 +205,7 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
   const { id, by, at } = first;
   const { revision } = first;
   const opening = { id, number: 1, revision, by, at, body: first.body, to: null };
+  const about = first.item ?? null;
   const d: Discussion = {
     id,
     by,
@@ -203,7 +213,7 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
     kind: first.kind,
     subject: first.subject ?? firstLine(first.body),
     named: first.subject !== undefined,
-    about: first.item ?? null,
+    about,
     moved: null,
     to: first.to,
     audience: first.audience,
@@ -211,7 +221,7 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
     last: at,
     state: first.kind === "update" ? "none" : "open",
     answered: false,
-    messages: [{ ...opening, answer: false, acknowledged: [] }],
+    messages: [{ ...opening, answer: false, acknowledged: [], on: about }],
     resolution: null,
     resolutions: [],
     items: [],
@@ -235,6 +245,7 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
           to: e.to,
           answer: e.answer ?? false,
           acknowledged: [],
+          on: d.about,
         });
         // What was put to the owner is answered by the owner, whoever else replies.
         if (e.answer && (d.to?.kind !== "Owner" || e.by.kind === "Owner")) d.answered = true;
@@ -243,16 +254,21 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
         d.messages.find((m) => m.id === e.message)?.acknowledged.push(e.by);
         break;
       case "resolve": {
-        if (d.resolution) d.resolution.ended = { ...mark, id: e.id, how: "replaced", reason: null };
+        const on = d.about;
+        if (d.resolution)
+          d.resolution.ended = { ...mark, id: e.id, how: "replaced", reason: null, on };
         const { text, rationale, answer = null } = e;
-        d.resolution = { ...mark, id: e.id, text, rationale, answer, ended: null };
+        d.resolution = { ...mark, id: e.id, text, rationale, answer, on, ended: null };
         d.resolutions.push(d.resolution);
         d.state = "resolved";
         break;
       }
       case "reopen":
         if (d.resolution)
-          d.resolution.ended = { ...mark, id: e.id, how: "reopened", reason: e.reason };
+          d.resolution.ended = {
+            ...{ ...mark, id: e.id, how: "reopened", reason: e.reason },
+            on: d.about,
+          };
         d.resolution = null;
         d.state = "open";
         d.answered = false;
@@ -269,7 +285,7 @@ export function readDiscussion(entries: readonly DiscussionEntry[]): Discussion 
         break;
       case "move":
         d.about = e.item;
-        d.moved = e.at;
+        d.moved = { at: e.at, revision: e.revision };
         put = { by: e.by, at: e.at };
         break;
       case "share": {
@@ -324,13 +340,17 @@ export function seenFrom(d: Discussion, { project, name }: Seat): Discussion | n
   const messages = d.messages.filter(shown);
   const ids = new Set(messages.map((m) => m.id));
   const here = (id: string | null) => (id !== null && ids.has(id) ? id : null);
-  const outcome = (r: Resolution) => ({ ...r, answer: here(r.answer) });
+  // The issue is its own project's, and so is what a guest wasn't given (B150).
+  const on = (x: { on: string | null }) => ({ on: project === null ? x.on : null });
+  const outcome = (r: Resolution) => ({
+    ...{ ...r, answer: here(r.answer), ...on(r) },
+    ended: r.ended && { ...r.ended, ...on(r.ended) },
+  });
   return {
     ...d,
-    // The issue is its own project's, and so is what a guest wasn't given (B150).
     ...(project === null ? {} : { about: null, moved: null }),
     subject: d.named || ids.has(d.id) ? d.subject : untitled,
-    messages: messages.map((m) => ({ ...m, to: here(m.to) })),
+    messages: messages.map((m) => ({ ...m, to: here(m.to), ...on(m) })),
     resolution: d.resolution && shown(d.resolution) ? outcome(d.resolution) : null,
     resolutions: d.resolutions.filter(shown).map(outcome),
     items: d.items.filter((i) => i.project === project),
@@ -390,7 +410,8 @@ function authorize(d: Discussion, by: Voice) {
  * The entry an action writes, or why it is refused. `id` is the request's, `by`
  * comes from the connection, and `items` are those of the project it is written
  * from. `guest` is that project when the discussion is shared with it, `full` is an
- * agent's full access, and `others` says which projects it can be shared with.
+ * agent's full access, and `others` says which projects it can be shared with. `waits` says whether
+ * it waits for the owner, or would on other work, also when it names nobody (B150).
  */
 export function nextEntry(
   entries: readonly DiscussionEntry[],
@@ -403,6 +424,7 @@ export function nextEntry(
     guest?: string | null;
     full?: boolean;
     others?: (project: string) => boolean;
+    waits?: (d: Discussion, about?: string | null) => boolean;
   },
 ): DiscussionEntry {
   const { id, guest = null } = write;
@@ -421,6 +443,8 @@ export function nextEntry(
   const d = seenFrom(whole, { project: guest, name: by.kind === "Agent" ? by.name : null });
   if (!d) throw new Conflict("unknown");
   const asks = d.kind !== "update";
+  /** The owner's by whoever has the issue, which is worked out and isn't in the entries. */
+  const owners = () => by.kind !== "Owner" && !whole.to && !!write.waits?.(whole);
   // Whoever wrote this for one project should not find it read in another (PH-14).
   if ((a.type === "reply" || a.type === "reopen") && a.audience !== "shared")
     if (sharedWith(d).length) throw new DiscussionError("audience");
@@ -434,6 +458,8 @@ export function nextEntry(
       if (by.kind === "Owner" && a.answer && !seen) throw new DiscussionError("invalid");
       const news = by.kind === "Owner" && seen ? wroteSince(d, seen) : undefined;
       if (news?.messages.length || news?.outcome) throw new DiscussionError("changed");
+      // What an agent says to a question of the owner's is a reply, and doesn't end it.
+      if (said.answer && owners()) delete said.answer;
       return { ...entry, ...said, to: a.to ?? d.id };
     }
     case "acknowledge": {
@@ -448,12 +474,13 @@ export function nextEntry(
       // An outcome that was not shared: say that there is one, and not whose it is.
       if (whole.resolution && !d.resolution) throw new DiscussionError("resolved");
       authorize(whole, by);
+      if (owners()) throw new DiscussionError("owner");
       if (a.answer && !d.messages.some((m) => m.id === a.answer && m.id !== d.id))
         throw new DiscussionError("invalid");
       const standing = whole.resolution;
       if (standing && a.replaces !== standing.id) throw new DiscussionError("resolved");
       if (!standing && a.replaces) throw new DiscussionError("invalid");
-      if (seen !== d.revision) throw new DiscussionError("changed");
+      if (wroteAfter(entries, seen)) throw new DiscussionError("changed");
       if (whole.resolutions.length >= discussionLimits.resolutions)
         throw new DiscussionError("full");
       return { ...entry, ...outcome };
@@ -481,6 +508,9 @@ export function nextEntry(
       if (guest || a.item === d.about || (a.item && !write.items.has(a.item)))
         throw new DiscussionError("invalid");
       if (by.kind !== "Owner" && !write.full && !same(d.by, by)) throw new DiscussionError("mover");
+      if (owners() && !write.waits?.(whole, a.item)) throw new DiscussionError("owner");
+      if (by.kind !== "Owner" && movesIn(entries) >= discussionLimits.moves)
+        throw new DiscussionError("moves");
       return { ...entry, ...a };
     case "share": {
       const { seen, ...shared } = a;
@@ -489,7 +519,7 @@ export function nextEntry(
       if (a.from && !d.messages.some((m) => m.id === a.from)) throw new DiscussionError("invalid");
       if (d.shares.length >= discussionLimits.shares) throw new DiscussionError("full");
       // What was written meanwhile would be shared too. From now on, none of it is.
-      if (a.from && seen !== d.revision) throw new DiscussionError("changed");
+      if (a.from && wroteAfter(entries, seen)) throw new DiscussionError("changed");
       return { ...entry, ...shared };
     }
     case "unshare":
@@ -498,6 +528,14 @@ export function nextEntry(
       return { ...entry, ...a };
   }
 }
+/** How often agents moved it. */
+const movesIn = (entries: readonly DiscussionEntry[]) =>
+  entries.filter((e) => e.type === "move" && e.by.kind !== "Owner").length;
+/** Whether anything but a move came after a revision, or that is none it ever had (B150). */
+const wroteAfter = (entries: readonly DiscussionEntry[], seen: number | undefined) =>
+  seen === undefined ||
+  seen > entries.length ||
+  entries.some((e) => e.revision > seen && e.type !== "move");
 /** What others than the owner have written since a revision, which the owner reads first (B141). */
 export function wroteSince(d: Discussion, revision: number) {
   const theirs = (x: { revision: number; by: Voice }) =>
@@ -527,6 +565,8 @@ export function applyDiscussion(
     /** Whether an agent that writes has full access. */
     full?: boolean;
     known?: (project: string) => boolean;
+    /** Whether a question waits for the owner on its issue, or would on other work (B150). */
+    waits: (d: Discussion, about?: string | null) => boolean;
     /** How a follow-up's item is judged, as for any write (B63). */
     judged: Judged;
   },
@@ -544,6 +584,7 @@ export function applyDiscussion(
     items: new Set(items.keys()),
     guest: write.guest ? p.id : null,
     ...(write.full ? { full: true } : {}),
+    waits: write.waits,
     others: (project) => project !== p.id && !!write.known?.(project),
   });
   if (!item) return { entry };

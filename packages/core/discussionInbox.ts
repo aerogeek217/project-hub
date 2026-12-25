@@ -1,7 +1,14 @@
 import type { Voice } from "../contracts/discussions";
 import type { Item } from "../contracts/work";
-import { type Discussion, fold, type Message, type Resolution, sharedWith } from "./discussions";
-import { newsFrom, overWith, putTo, type Spot } from "./issueTalk";
+import {
+  type Discussion,
+  fold,
+  isOver,
+  type Message,
+  type Resolution,
+  sharedWith,
+} from "./discussions";
+import { isNews, overWith, putTo, type Spot } from "./issueTalk";
 
 /**
  * What in a project's discussions is for one reader (PH-15, ADR 0059): what
@@ -122,7 +129,7 @@ function round(d: Discussion) {
 /**
  * Everything in one discussion that is for a reader, oldest first. `receipts` are the reader's, and
  * `spot` is where it stands when that is an issue. Whoever has the issue hears what is written
- * there, also when it names nobody, and with `begun` what was written before that as well (B150).
+ * there since they have it, also when it names nobody (B150).
  */
 function noticesIn(
   d: Discussion,
@@ -133,7 +140,6 @@ function noticesIn(
     dealt: readonly Dealt[];
     watch?: Watch | undefined;
     spot?: Spot | undefined;
-    begun?: boolean | undefined;
   },
 ): Notice[] {
   const { spot } = kept;
@@ -164,9 +170,18 @@ function noticesIn(
   const opening = d.messages.find((m) => m.id === d.id);
   const asked = isMe(d.by);
   const holds = !!spot && isTo(spot.holder);
-  const heardFrom = spot && !kept.begun ? newsFrom(d, spot) : "";
+  // A topic that is moved there tells them once, with what they were never given, and nobody else.
+  const { moved } = d;
+  const came =
+    holds &&
+    reader.kind === "Agent" &&
+    !!moved &&
+    moved.at >= spot.since &&
+    !isOver(d) &&
+    ![...d.messages, ...d.resolutions].some((x) => (given.get(x.id) ?? 0) >= moved.revision);
   const isTold = (m: Message) =>
-    (holds && m.at >= heardFrom) || (!!spot && m === opening && isTo(d.to));
+    (holds && (isNews(m, spot) || (came && !spot.has(m.on) && !given.has(m.id)))) ||
+    (!!spot && m === opening && m.on !== null && isTo(d.to));
   const tookPart = isTo(askedOf) || wroteLast > 0 || kept.watch?.how === "follow";
   const out: Notice[] = [];
   const add = (kind: Kind, entry: string, more: Partial<Notice> & Pick<Notice, "by" | "at">) => {
@@ -279,7 +294,6 @@ export function notices(
     dealt: readonly (Dealt & { id: string })[];
     watches: readonly Watch[];
     spot?: ((d: Discussion) => Spot | undefined) | undefined;
-    begun?: boolean | undefined;
   },
 ) {
   const known = [...names];
@@ -295,7 +309,6 @@ export function notices(
         dealt: dealt.get(d.id) ?? [],
         watch: watch.get(d.id),
         spot: kept.spot?.(d),
-        begun: kept.begun,
       }),
     )
     .sort(inOrder);
@@ -375,7 +388,7 @@ export function deliveries(
   };
   if (m.id === d.id) put(putTo(d, spot));
   // A question that names somebody else is theirs, and not whose issue it is.
-  if (spot && m.at >= newsFrom(d, spot) && (m.id !== d.id || d.kind === "update")) put(spot.holder);
+  if (spot && isNews(m, spot) && (m.id !== d.id || d.kind === "update")) put(spot.holder);
   for (const name of mentions(m.body, known))
     if (name === fold(ownerName)) owner();
     else called(known.find((k) => fold(k) === name) ?? name);

@@ -20,7 +20,6 @@ import {
   wroteSince,
 } from "../../packages/core/discussions";
 import { onlyNamed, standsOn } from "../../packages/core/issueTalk";
-import { prefixesOf } from "../../packages/core/keys";
 import { quoted } from "../../packages/core/requests";
 import { standsHere } from "../../packages/core/talkHere";
 import { toOwner } from "../../packages/core/toOwner";
@@ -589,9 +588,7 @@ export function TopicPane({
   const only = () => {
     const linked = d.items.flatMap((i) => (i.project ? [] : i.id));
     const [first] = d.messages;
-    const named = onlyNamed(home, `${d.subject}\n${first?.body ?? ""}`, (prefix) =>
-      others.some((p) => prefixesOf(p).includes(prefix)),
-    );
+    const named = onlyNamed(home, `${d.subject}\n${first?.body ?? ""}`);
     return (named ?? (linked.length === 1 ? standsOn(home, linked[0] ?? "") : undefined))?.id;
   };
   const where = `${home.title}${shares.length ? `, shared with ${names(shares.map((s) => readerWords(s, title)))}` : ""}`;

@@ -49,7 +49,7 @@ import {
 } from "../../packages/core/clients";
 import { closedSays } from "../../packages/core/coordinators";
 import { crewIn, saidBy } from "../../packages/core/crew";
-import { openQuestionsOn, readable } from "../../packages/core/discussionReading";
+import { openQuestionsOn, ownOnly, readable } from "../../packages/core/discussionReading";
 import { fold } from "../../packages/core/discussions";
 import { askWho, guideWithoutLinks } from "../../packages/core/guide";
 import { Gate } from "../../packages/core/inbox";
@@ -890,10 +890,15 @@ export class Sessions {
         if (type === "triage") return triageReply(changed, asker, standard);
         // Closing an issue answers nothing that was asked there (B150).
         if (type === "close" && touched) {
-          const reader = { kind: "Agent" as const, name: info.name, grant: info.id };
-          const threads = readable(this.db, changed.id, info.name);
+          const as = { kind: "Agent" as const, name: info.name, grant: info.id, client: holder };
           const place = () => ({ key: changed.key ?? null, title: changed.title });
-          return openQuestionsOn(changed, threads, touched, reader, place);
+          // It is closed by now, so the reply says so also when Hub can't read this.
+          try {
+            const threads = readable(ownOnly(this.db), changed.id, info.name);
+            return openQuestionsOn(changed, threads, touched, as, place);
+          } catch {
+            return { talkFailed: refusalWords.noTalk };
+          }
         }
         if (type !== "create" && type !== "claim" && type !== "edit") return undefined;
         const { items } = workspace(changed);

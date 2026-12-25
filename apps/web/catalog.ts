@@ -203,6 +203,8 @@ export async function discuss(request: DiscussionRequest): Promise<DiscussionRes
           now: new Date(),
           guest: row.projectId !== p.id,
           known: (id) => !!get(id),
+          // Only the owner writes here, so there is nobody to keep a question from.
+          waits: () => false,
           // Only the owner writes here, whatever they set.
           judged: { standard: undefined, pick: false },
         });
