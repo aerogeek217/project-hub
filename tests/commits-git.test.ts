@@ -151,19 +151,14 @@ test(
         const is = facts.commits[i]?.here ?? "";
         const about = `round ${round}, work at ${at}: ${is}, ever ${ever}, now ${now}, ${back}`;
         seen[is] = (seen[is] ?? 0) + 1;
-        if (is === "in" || is === "same") {
-          expect(ever, about).toBe(true);
-          // Taken out after somebody changed the same files is all that files can't show.
-          expect(back, about).toBe(false);
-        }
+        if (is === "same" || is === "back" || is === "undone") expect(ever, about).toBe(true);
+        if (is === "same") expect(back, about).toBe(false);
         if (is === "no" || is === "part" || is === "undone") expect(now, about).not.toBe("all");
-        if (is === "undone") expect(ever, about).toBe(true);
-        if (is === "no") expect(ever, about).toBe(false);
       });
       clearRooms();
     }
     if (process.env.HUB_ROUNDS) console.info(seen);
-    for (const kind of ["same", "undone", "no", "part", "changed", "unseen", "empty"])
+    for (const kind of ["same", "back", "undone", "no", "part", "changed", "unseen", "empty"])
       expect(seen[kind], kind).toBeGreaterThan(0);
   },
   slow,

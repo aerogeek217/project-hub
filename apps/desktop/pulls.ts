@@ -742,9 +742,11 @@ export function pullsSource(o: PullsSourceOptions) {
     tidy,
     /** What GitHub last said of commits, from what is kept. It asks nothing (B164). */
     told(p: Project): Pulled[] {
-      return (permission(p)?.saved?.pulls ?? []).map(({ sha, state, into }) => ({
+      const { saved } = permission(p) ?? {};
+      return (saved?.pulls ?? []).map(({ sha, state, into }) => ({
         id: sha,
         merged: state === "merged",
+        repo: saved?.repo ?? "",
         ...(into ? { into } : {}),
       }));
     },

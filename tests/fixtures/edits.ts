@@ -21,19 +21,18 @@ const taken = (state: State, path: string) =>
     (file) =>
       file.path === path || file.path.startsWith(`${path}/`) || path.startsWith(`${file.path}/`),
   );
-/** Whether an edit is in a state. */
+/** Whether an edit is in a state, in whatever file what it wrote is by now. */
 function has(state: State, edit: Edit) {
-  const file = state.get(edit.file);
-  if (edit.kind === "gone") return !file;
-  if (edit.kind === "new") return !!file?.parts.some((part) => edit.parts.includes(part));
-  return file?.parts[edit.part] === edit.value;
+  if (edit.kind === "gone") return !state.has(edit.file);
+  const wrote = edit.kind === "new" ? edit.parts : [edit.value];
+  return [...state.values()].some(({ parts }) => parts.some((part) => wrote.includes(part)));
 }
 /** Does an edit where it still fits, or anywhere with `force`. */
 function apply(state: State, edit: Edit, force: boolean) {
   const file = state.get(edit.file);
   if (edit.kind === "gone") state.delete(edit.file);
   else if (edit.kind === "new") {
-    if (!file && !taken(state, edit.path)) state.set(edit.file, fileOf(edit));
+    if (!file && !has(state, edit) && !taken(state, edit.path)) state.set(edit.file, fileOf(edit));
   } else if (file && (force || file.parts[edit.part] === edit.was))
     file.parts[edit.part] = edit.value;
 }
@@ -52,6 +51,7 @@ type Work = {
   /** The same with that of the work it stands on. */
   all: Edit[];
   at: number;
+  /** The step of the main branch that it has last. */
   base: number;
 };
 /** What is so of one piece of work, by the edits alone. */
@@ -60,7 +60,7 @@ export type Truth = {
   ever: boolean;
   /** How much of it the main branch has now. */
   now: "all" | "part" | "none";
-  /** A file that kept its name is as it was right before all of the work first came in. */
+  /** A file that it changed, and that kept its name, is as it was before the work. */
   back: boolean;
 };
 
@@ -126,7 +126,11 @@ export function project(d: Dice) {
     return out;
   }
 
-  const first: State = new Map();
+  /** The list that notes are gathered in. */
+  const list = 0;
+  const first: State = new Map([
+    [list, { path: "list", parts: [value(), value(), value(), value()] }],
+  ]);
   for (let i = 0; i < 4 + d.below(4); i++)
     first.set(++last, {
       path: `${folders[i % 4]}file${i}`,
@@ -140,8 +144,9 @@ export function project(d: Dice) {
 
   function work() {
     const under = works.length && d.chance(0.3) ? d.one(works) : undefined;
-    let last = under?.at ?? near();
-    const base = last;
+    let base = under?.base ?? near();
+    let last = under?.at ?? base;
+    const start = last;
     let state = at(last);
     const line: Edit[][] = [];
     for (let n = 1 + d.below(3); n > 0; n--) {
@@ -166,15 +171,16 @@ export function project(d: Dice) {
       last = put(state, [last]);
       line.push(edits);
       if (d.chance(0.12)) {
-        state = merged(at(base), state, at(tip()));
+        state = merged(at(start), state, at(tip()));
         last = put(state, [last, tip()]);
+        base = tip();
       }
     }
     const all = [...(under?.all ?? []), ...line.flat()];
     if (line.length) works.push({ commits: line, all, at: last, base });
   }
 
-  let side: { base: number; state: State; at: number } | undefined;
+  let side: { base: number; state: State; steps: number[] } | undefined;
   for (let steps = 6 + d.below(14); steps > 0; steps--) {
     const act = d.below(100);
     if (act < 25 || !works.length) {
@@ -202,19 +208,56 @@ export function project(d: Dice) {
       for (const file of state.values())
         if (file.path.startsWith("src/") && !taken(state, `lib/${file.path.slice(4)}`))
           file.path = `lib/${file.path.slice(4)}`;
+    } else if (act < 90) {
+      // New files become part of the list, as notes do when a version goes out. Not beside another
+      // branch: one that Hub never saw by itself in the main branch's line is what it can't know.
+      const kept = state.get(list);
+      const notes = [...state].filter(([, { path }]) => path.includes("new"));
+      if (side || !kept || !notes.length) continue;
+      for (const [n, { parts }] of notes.slice(0, 1 + d.below(3))) {
+        kept.parts.push(...parts);
+        state.delete(n);
+      }
     } else if (!side) {
       // A branch beside it takes some of the work, and a later merge brings it in or drops it.
       const base = near();
       const beside = at(base);
       for (const edit of edits) if (d.chance(0.8)) apply(beside, edit, true);
       if (d.chance(0.4)) change(beside);
-      side = { base, state: beside, at: put(beside, [base]) };
+      side = { base, state: beside, steps: [put(beside, [base])] };
       continue;
     } else {
-      const dropped = d.chance(0.3);
-      const both = dropped ? state : merged(at(side.base), state, side.state);
-      main.push(put(both, [...parents, side.at]));
+      const { base, steps } = side;
+      const beside = side.state;
+      // It may go on by itself first, and take in other work or take some out again.
+      for (let n = d.chance(0.5) ? 1 + d.below(3) : 0; n > 0; n--) {
+        const [more, kind] = [d.one(works).commits.flat(), d.below(4)];
+        if (kind < 2) for (const edit of more) apply(beside, edit, d.chance(0.8));
+        else if (kind === 2) change(beside);
+        else for (const edit of [...more].reverse()) undo(beside, edit);
+        steps.push(put(beside, [steps.at(-1) as number]));
+      }
+      const last = steps.at(-1) as number;
       side = undefined;
+      // Nothing else went in since, so the main branch may just go on to where the side is.
+      if (base === tip() && d.chance(0.5)) {
+        main.push(...steps);
+        continue;
+      }
+      // Or the side takes in the main branch, which then goes on to that merge.
+      const turned = d.chance(0.5);
+      const both = turned ? merged(at(base), beside, state) : merged(at(base), state, beside);
+      if (d.chance(0.35)) {
+        // Some files, or all of them, are taken from the main branch as they are.
+        const all = d.chance(0.4);
+        if (all) both.clear();
+        for (const [n, file] of state) {
+          if (!all && d.chance(0.5)) continue;
+          both.delete(n);
+          if (!taken(both, file.path)) both.set(n, fileOf(file));
+        }
+      }
+      main.push(put(both, turned ? [last, tip()] : [tip(), last]));
       continue;
     }
     main.push(put(state, parents));
@@ -222,29 +265,23 @@ export function project(d: Dice) {
 
   function truth({ all, at: delivered, base }: Work): Truth | undefined {
     // Only what the delivered commit still has. Later edits of its own may have replaced some.
-    const edits = all.filter((edit) => has(states[delivered] as State, edit));
+    const done = states[delivered] as State;
+    const edits = all.filter((edit) => has(done, edit));
     if (!edits.length) return undefined;
     const count = (n: number) => edits.filter((edit) => has(states[n] as State, edit)).length;
-    const full = (n: number | undefined) => n !== undefined && count(n) === edits.length;
-    const steps = main.filter((n) => n > base || commits[delivered]?.parents.includes(n));
-    const came = steps.find((n) => full(n) && !full(main[main.indexOf(n) - 1]));
-    const before = came === undefined ? undefined : main[main.indexOf(came) - 1];
+    const steps = main.slice(main.indexOf(base) + 1);
+    const had = count(tip());
     const same = (one: File | undefined, two: File | undefined) =>
       one?.path === two?.path && one?.parts.join() === two?.parts.join();
-    const files = [...new Set(edits.map(({ file }) => file))];
-    const had = count(tip());
     return {
-      ever: steps.some(full),
+      ever: steps.some((n) => count(n) === edits.length),
       now: had === edits.length ? "all" : had ? "part" : "none",
-      back:
-        before !== undefined &&
-        files.some((n) => {
-          const now = states[tip()] as State;
-          const then = main.slice(main.indexOf(came as number)).map((step) => states[step]?.get(n));
-          const names = new Set(then.flatMap((file) => file?.path ?? []));
-          const none = !edits.some((edit) => edit.file === n && has(now, edit));
-          return none && names.size < 2 && same(now.get(n), states[before]?.get(n));
-        }),
+      back: edits.some(({ file }) => {
+        const then = states[base]?.get(file);
+        const names = new Set(steps.flatMap((n) => states[n]?.get(file)?.path ?? then?.path ?? []));
+        const now = states[tip()]?.get(file);
+        return !!then && names.size < 2 && same(now, then) && !same(done.get(file), then);
+      }),
     };
   }
   return {

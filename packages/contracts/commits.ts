@@ -44,6 +44,10 @@ export const unsure = z.enum([
   "unplaced",
   /** Only a folder without a remote has it, and another folder of the project has one. */
   "apart",
+  /** The commit is from before the work began, so it can't be the work's. */
+  "early",
+  /** Its files went in, and since then at least one of them is as it was before. */
+  "back",
   /** The files that the work changed are in the main branch in another way. */
   "changed",
   /** The same, and no file of its own was ever there as the work left it. */
@@ -67,7 +71,7 @@ export const standing = z.enum([
   "in",
   /** It isn't, but every file it changed once was in the branch just as it left them, as after a squash. */
   "same",
-  /** The same, and since then at least one of them is back as it was before. */
+  /** The same, and since then all of them are back as they were before. */
   "undone",
   /** It isn't, and the branch lacks what it did to each file. */
   "no",
@@ -98,12 +102,17 @@ export const commitFacts = z.strictObject({
   id: full.optional(),
   /** Why not, when it doesn't. */
   why: unsure.optional(),
+  /** When it was made, by its own clock. */
+  at: z.int().positive().optional(),
   /** The main branch on this computer, and the same as the remote had it when it was last asked. */
   here: standing,
   there: standing,
+  /** The one of the repository this one was copied from. */
+  inSource: standing.optional(),
   /** When the files went in, for what is there as another commit. */
   cameHere: z.int().nonnegative().optional(),
   cameThere: z.int().nonnegative().optional(),
+  cameSource: z.int().nonnegative().optional(),
   /** Whether a branch of a remote has it, as far as this computer knows. */
   pushed: z.union([z.boolean(), unsure]),
   /** Missing when it is checked out nowhere. */
@@ -114,6 +123,8 @@ export const commitFacts = z.strictObject({
 export type CommitFacts = z.infer<typeof commitFacts>;
 
 const branch = z.string().min(1).max(1024);
+/** What a repository is called where it is, such as "me/app". Only plain letters. */
+const repository = z.string().regex(/^[\w.-]{1,100}\/[\w.-]{1,100}$/);
 export const folderFacts = z.strictObject({
   /** The linked folder. */
   id: z.uuid(),
@@ -123,20 +134,28 @@ export const folderFacts = z.strictObject({
   main: branch.optional(),
   /**
    * Where that branch's remote is, written the same way for each folder, without a user's name or
-   * a key. It only tells whether two folders are about the same one, and no answer holds it.
+   * a key. It only tells whether two are about the same one, and no answer holds it.
    */
   address: z.string().min(1).max(2048).optional(),
+  repo: repository.optional(),
   /**
    * What the remotes are called: all on GitHub, another one, or several. One that is a folder on
    * this computer isn't among them. Missing without any.
    */
   remote: z.enum(["github", "one", "several"]).optional(),
-  /** The main branch is the one of the remote "upstream", which this copy comes from. */
-  upstream: z.literal(true).optional(),
   /** It has none but one that is a folder. */
   near: z.literal(true).optional(),
   /** When this computer last heard from the remote about its main branch, if that can be told. */
   heard: z.int().nonnegative().optional(),
+  /** The main branch of the repository this one was copied from, which its remote "upstream" says. */
+  source: z
+    .strictObject({
+      main: branch,
+      address: z.string().min(1).max(2048).optional(),
+      repo: repository.optional(),
+      heard: z.int().nonnegative().optional(),
+    })
+    .optional(),
   commits: commitFacts.array().max(commitLimits.issues),
 });
 export type FolderFacts = z.infer<typeof folderFacts>;
@@ -171,7 +190,7 @@ export const commitRow = z.strictObject({
     "no",
     /** Only some of its files aren't in it. */
     "part",
-    /** It went in and was taken out again. */
+    /** It went in, and all of it was taken out again. */
     "undone",
     "unsure",
   ]),
@@ -192,6 +211,14 @@ export const commitRow = z.strictObject({
       main: z.enum(["no", "unsure"]),
     })
     .optional(),
+  /**
+   * The repository this one was copied from, by its name: whether its main branch is the one that
+   * has it, or lacks what the project's own has. `repo` is then what that one is called.
+   */
+  source: z
+    .strictObject({ repo: repository.optional(), is: z.enum(["in", "no", "unsure"]) })
+    .optional(),
+  repo: repository.optional(),
   /** No branch of a remote has it, or there is no remote at all. */
   away: z.enum(["remote", "alone", "unsure"]).optional(),
   /**
@@ -202,7 +229,6 @@ export const commitRow = z.strictObject({
   /** Files wait there after all, so Hub doesn't say that nothing is left to do. */
   later: z.literal(true).optional(),
   remote: folderFacts.shape.remote,
-  upstream: folderFacts.shape.upstream,
   near: folderFacts.shape.near,
   heard: folderFacts.shape.heard,
 });

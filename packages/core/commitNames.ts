@@ -13,6 +13,8 @@ export type Named = {
   item: string;
   /** As much of the ID as was written. */
   commit: string;
+  /** When the work began. A commit from before that isn't the work's. */
+  began?: number;
   /** The issue is in Review, so nobody should merge it yet. */
   waits?: true;
 };
@@ -56,21 +58,9 @@ const plain = (line: string) =>
     .replace(/[*_`"“”]+(?=[^\w]|$)|(?<=[^\w]|^)[*_`"“”]+/gu, "")
     .trim();
 
-/** Words that say that all is committed, and then those that say that something isn't. */
-const but = String.raw`(?![^.;\n]{0,200}\b(?:except|apart|aside|besides|but|other)\b)`;
-const clean = new RegExp(
-  [
-    String.raw`\b(?:no|without(?:\s+any)?|nothing|zero|0)\s+(?:(?:is|was|left|other|more)\s+)?(?:uncommitted|unstaged|local|dirty)(?:\s+(?:changes|edits|files|work))?\b`,
-    String.raw`\bworking\s+(?:tree|copy)\s*:?\s*(?:(?:is|was|stays)\s+)?(?:now\s+)?clean\b`,
-    String.raw`\bclean\s+working\s+(?:tree|copy)\b`,
-  ]
-    .map((form) => form + but)
-    .join("|"),
-  "giu",
-);
+/** The plain ways to say that something isn't committed. "No uncommitted changes" says the opposite. */
 const uncommitted =
-  /\b(?:un-?committed|unstaged|stash(?:ed)?|dirty|working\s+(?:tree|copy)|local\s+(?:changes|edits))\b|\b(?:not|nothing|never)\s+(?:(?:yet|been|all|is|was|fully)\s+){0,3}committed\b|n['’]t\s+(?:(?:yet|been|all|fully)\s+){0,3}committed\b/iu;
-const says = (text: string) => uncommitted.test(text.replace(clean, " "));
+  /(?<!\b(?:no|nothing|without|any)\s+)\buncommitted\b|(?:\bnot|n['’]t)\s+(?:yet\s+)?committed\b|\bdirty\b/iu;
 const reverted = /\b(?:revert|roll(?:ed|s|ing)?\s+back|back(?:ed|s|ing)?\s+out)/iu;
 
 /** Where a commit belongs, one ID in thirty has digits alone. Letters alone may be a word. */
@@ -109,7 +99,7 @@ function namesIn(text: string) {
  * taken back.
  */
 export function commitIn(text: string, loose: boolean): string | undefined {
-  if (says(text)) return undefined;
+  if (uncommitted.test(text)) return undefined;
   if (loose) return text.length > longest ? undefined : found(plain(text.trim()), alone)[0];
   return reverted.test(text) ? undefined : oneOf(namesIn(text));
 }
@@ -125,7 +115,7 @@ function delivered({ candidate = "", text = "" }: HandedIn): {
   const lines = namesIn(text);
   const some = [...all.matchAll(/(?<![\w])[0-9a-f]{7,40}(?![\w])/giu)];
   if (!field && !lines.length && !some.some(([one]) => looksLike(one))) return {};
-  if (says(all)) return { unclear: "open" };
+  if (uncommitted.test(all)) return { unclear: "open" };
   const start = field?.slice(0, 7) ?? "";
   // It may have been taken back in the same breath.
   const back = text.split("\n").some((line) => {
@@ -144,6 +134,19 @@ export const finishedIssues = (p: Project): Item[] =>
       !isAgentTask(p, item),
   );
 
+/** When an agent first claimed each of some issues, or it was started, or else when it was filed. */
+function beginnings(p: Project, ids: ReadonlySet<string>) {
+  const filed = new Map<string, number>();
+  const begun = new Map<string, number>();
+  for (const { work, at } of p.history) {
+    if (!work || !("item" in work) || !ids.has(work.item.id)) continue;
+    const { id, stage } = work.item;
+    if (!filed.has(id)) filed.set(id, Date.parse(at));
+    if (!begun.has(id) && (work.type === "claim" || stage === "Doing"))
+      begun.set(id, Date.parse(at));
+  }
+  return (id: string) => begun.get(id) ?? filed.get(id);
+}
 /** What the last hand-in of each finished issue says of its commit, the newest first. */
 function handedIn(p: Project, only?: string) {
   const one = only === undefined ? undefined : workspace(p).items.get(only);
@@ -164,11 +167,13 @@ function handedIn(p: Project, only?: string) {
     .sort((a, b) => b.at - a.at);
 }
 /** The commit each finished issue was handed in with last, the newest hand-in first. */
-export const namedCommits = (p: Project, only?: string): Named[] =>
-  handedIn(p, only).flatMap(({ item, commit }) =>
-    commit
-      ? [{ item: item.id, commit, ...(item.stage === "Review" ? { waits: true as const } : {}) }]
-      : [],
-  );
+export function namedCommits(p: Project, only?: string): Named[] {
+  const named = handedIn(p, only).filter(({ commit }) => commit);
+  const began = beginnings(p, new Set(named.map(({ item }) => item.id)));
+  return named.map(({ item, commit = "" }) => ({
+    ...{ item: item.id, commit, began: began(item.id) ?? 0 },
+    ...(item.stage === "Review" ? { waits: true as const } : {}),
+  }));
+}
 /** Why Hub takes no commit from an issue's hand-in that seems to name one. */
 export const unclearCommit = (p: Project, item: string) => handedIn(p, item)[0]?.unclear;

@@ -136,10 +136,18 @@ describe("how work goes into the main branch", () => {
     commit("first", "by the work under it\n");
     commit("third", lines("third"));
     expect(await one(path, at)).toMatchObject({ here: "same" });
+    // Once that file was anything else, nothing shows whether this work put it back.
     commit("two", "by the work under it\n");
     expect(await one(path, at)).toMatchObject({ here: "changed" });
     commit("two");
-    expect(await one(path, at)).toMatchObject({ here: "same" });
+    expect(await one(path, at)).toMatchObject({ here: "changed" });
+    git("reset -q --hard HEAD~2");
+    commit("two", "under it, for a day\n");
+    expect(await one(path, at)).toMatchObject({ here: "changed" });
+    git("merge -q -m Merged work -X theirs");
+    expect(await one(path, at)).toMatchObject({ here: "in" });
+    git("reset -q --hard HEAD~1");
+    commit("two");
     // Alone in the main branch, it isn't missing only because the work under it is.
     git("reset -q --hard HEAD~4");
     commit("third", lines("third"));
@@ -169,7 +177,34 @@ describe("how work goes into the main branch", () => {
     git("merge -q -X theirs -m Later side");
     expect(await one(path, at)).toMatchObject({ here: "changed" });
   });
-  test("says when nothing of it was ever there but a file that many issues write to", async () => {
+  test("can't tell after a merge that may be where the main branch went on to", async () => {
+    const { path, git, commit, lines } = pair();
+    git("checkout -q -b work");
+    commit("first", `${lines("first")}by the work\n`);
+    const at = commit("two", "by the work\n");
+    // It is made again as one commit, so the one that was handed in isn't in the branch.
+    git("reset -q --soft main");
+    git("commit -q -m Again");
+    git("checkout -q main");
+    commit("first", `${lines("first")}by main\n`);
+    // The branch takes the main one in and loses a file, and the main branch goes on to that.
+    git("checkout -q work");
+    git("merge -q -X theirs -m Taken main");
+    git("checkout -q main");
+    git("merge -q --ff-only work");
+    expect(await one(path, at)).toMatchObject({ here: "changed" });
+    // When all of it is there after the merge, it surely went in.
+    commit("first", `${lines("first")}by the work\n`);
+    expect(await one(path, at)).toMatchObject({ here: "same" });
+    // A branch from before doesn't matter while its files are as the work left them.
+    git("checkout -q -b side HEAD~2");
+    commit("three");
+    git("checkout -q main");
+    git("merge -q -m Side side");
+    commit("first", "later\n");
+    expect(await one(path, at)).toMatchObject({ here: "same" });
+  });
+  test("says when nothing of it was ever there", async () => {
     const { path, git, commit } = pair();
     commit("changes", "none\n");
     for (const name of ["one", "two", "three"]) commit(name);
@@ -189,9 +224,7 @@ describe("how work goes into the main branch", () => {
     commit("two", "by two, with changes\n");
     commit("three", "by somebody else\n");
     const { commits } = await reads(path, all);
-    expect(commits.map(({ here }) => here)).toEqual(["changed", "unseen", "unseen"]);
-    // Of its own, that list is as good as any other file.
-    expect((await reads(path, all.slice(1, 2))).commits[0]).toMatchObject({ here: "changed" });
+    expect(commits.map(({ here }) => here)).toEqual(["changed", "changed", "unseen"]);
   });
   test("knows a rebase and a picked commit too", async () => {
     const { path, git, commit } = pair();
@@ -220,11 +253,13 @@ describe("how work goes into the main branch", () => {
     expect(await one(path, at)).toMatchObject({ here: "undone" });
     commit("more");
     expect(await one(path, at)).toMatchObject({ here: "undone" });
+    // Only when each of them is as it was before.
     commit("one", "in another way");
-    expect(await one(path, at)).toMatchObject({ here: "undone" });
-    // Once somebody wrote both of them again, it may be there or not.
+    const back = await one(path, at);
+    expect(back).toMatchObject({ here: "back" });
+    expect(back.cameHere).toBeGreaterThan(0);
     commit("first", "in another way");
-    expect(await one(path, at)).toMatchObject({ here: "changed" });
+    expect(await one(path, at)).toMatchObject({ here: "same" });
     git("reset -q --hard HEAD~2");
     git("revert --no-edit HEAD~1");
     const again = await one(path, at);
@@ -237,11 +272,33 @@ describe("how work goes into the main branch", () => {
       expect(later.here).toBe("same");
       expect(later).not.toHaveProperty("cameHere");
     }
-    // One of the two files going back is enough, also beside another change to the other one.
     commit("one", "and more");
     expect(await one(path, at)).toMatchObject({ here: "same" });
     git("checkout -q HEAD~5 first");
     git("commit -q -m Back");
+    expect(await one(path, at)).toMatchObject({ here: "back" });
+    // A new file that is gone says nothing while the rest is there.
+    git("reset -q --hard HEAD~2");
+    git("rm -q one");
+    git("commit -q -m Tidied");
+    expect(await one(path, at)).toMatchObject({ here: "same" });
+  });
+  test("doesn't take notes that were gathered in one file for work that was taken out", async () => {
+    const { path, git, commit, lines } = pair();
+    commit("changes");
+    git("checkout -q -b work");
+    commit("notes/one", "Find things by name.\n");
+    const at = commit("notes/two");
+    git("checkout -q main");
+    git("merge -q --squash work");
+    git("commit -q -m Squashed");
+    git("rm -q -r notes");
+    writeFileSync(join(path, "changes"), `${lines("changes")}- 1a2b3c4: Find things by name.\n`);
+    git("commit -q -a -m Release");
+    expect(await one(path, at)).toMatchObject({ here: "back" });
+    // Taken out alone, they are gone.
+    git("reset -q --hard HEAD~1");
+    git("revert --no-edit HEAD");
     expect(await one(path, at)).toMatchObject({ here: "undone" });
   });
   test("goes by the last place where the work took the main branch in", async () => {
@@ -332,10 +389,10 @@ describe("how work goes into the main branch", () => {
     expect(await one(path, late)).toMatchObject({ here: "same" });
     git("mv docs/late docs/later");
     commit("docs/later", `${lines("docs/late")}and more\n`);
-    expect(await one(path, late)).toMatchObject({ here: "changed" });
+    expect(await one(path, late)).toMatchObject({ here: "back" });
     git("rm -q docs/later");
     git("commit -q -m Gone");
-    expect(await one(path, late)).toMatchObject({ here: "changed" });
+    expect(await one(path, late)).toMatchObject({ here: "back" });
     git("reset -q --hard HEAD~2");
     git("rm -q docs/late");
     git("commit -q -m Gone");
@@ -432,30 +489,39 @@ describe("how work goes into the main branch", () => {
     git("remote add backup ssh://example.invalid/backup");
     expect(await one(path, at)).toMatchObject({ remote: "several" });
   });
-  test("goes by the project that a fork comes from, when it is a remote too", async () => {
+  test("knows the project's own main branch from the one it was copied from", async () => {
     const { base, path, git, commit } = pair();
     const at = commit("work");
     git("push -q");
     expect(await one(path, at)).toMatchObject({
       there: "in",
       address: "example.invalid/demo/sample",
+      repo: "demo/sample",
     });
-    git("remote add upstream https://me:secret@GitHub.com/Demo/Original.git");
-    // Never fetched, it leaves the question open.
-    const open = await one(path, at);
-    expect(open).toMatchObject({
-      there: "none",
-      upstream: true,
-      address: "github.com/demo/original",
+    // Never fetched, there is nothing to say of it.
+    git("remote add upstream https://me:secret@GitHub.com/Them/Original.git");
+    expect(await one(path, at)).not.toHaveProperty("source");
+    gitIn(base)("init -q --bare -b trunk up");
+    const url = "https://me:secret@GitHub.com/Them/Original.git";
+    moveAway(git, join(base, "up"), "upstream", url);
+    git("push -q upstream HEAD~1:refs/heads/trunk");
+    git("symbolic-ref refs/remotes/upstream/HEAD refs/remotes/upstream/trunk");
+    const both = await one(path, at);
+    expect(both).toMatchObject({
+      ...{ main: "main", there: "in", here: "in", pushed: true, inSource: "no" },
+      source: { main: "trunk", address: "github.com/them/original", repo: "Them/Original" },
     });
-    expect(open).not.toHaveProperty("heard");
-    expect(JSON.stringify(open)).not.toContain("secret");
-    gitIn(base)("init -q --bare -b main up");
-    moveAway(git, join(base, "up"), "upstream", "https://example.invalid/original.git");
-    git("push -q upstream HEAD~1:refs/heads/main");
-    expect(await one(path, at)).toMatchObject({ there: "no", here: "in", pushed: true });
-    git("push -q upstream main");
-    expect(await one(path, at)).toMatchObject({ there: "in", upstream: true });
+    expect(both.source?.heard).toBeGreaterThan(0);
+    expect(JSON.stringify(both)).not.toContain("secret");
+    // The other way round: only the one it comes from has it.
+    git("push -q upstream main:trunk");
+    git("push -q -f origin HEAD~1:main");
+    expect(await one(path, at)).toMatchObject({ there: "no", inSource: "in" });
+    // Without a remote of its own, that one is the project's.
+    git("remote remove origin");
+    const only = await one(path, at);
+    expect(only).toMatchObject({ main: "trunk", there: "in", repo: "Them/Original" });
+    expect(only).not.toHaveProperty("source");
   });
   test.each([
     ["https://github.com/Demo/Sample.git", "github.com/demo/sample"],

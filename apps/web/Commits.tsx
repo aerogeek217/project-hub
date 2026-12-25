@@ -1,6 +1,6 @@
 import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Project } from "../../packages/contracts";
-import type { CommitRow, CommitsResult, Unsure } from "../../packages/contracts/commits";
+import type { CommitRow, CommitsResult } from "../../packages/contracts/commits";
 import type { Item } from "../../packages/contracts/work";
 import { namedCommits, unclearCommit } from "../../packages/core/commitNames";
 import { itemKeys } from "../../packages/core/keys";
@@ -13,6 +13,7 @@ import {
   noRemote,
   ownWords,
   shortWords,
+  sourceWords,
   type Telling,
   unclearWords,
 } from "../../packages/core/mergedWords";
@@ -122,7 +123,7 @@ export function CommitLine(props: { project: Project; item: Item; now: number })
     return (
       <details className="commit-line">
         <summary data-keeps>Commit: the hand-in doesn't name one clearly</summary>
-        <p>{unclearWords(unclear)}</p>
+        <p>{unclearWords(unclear, item.stage === "Review")}</p>
       </details>
     );
   if (!named) return null;
@@ -223,11 +224,12 @@ function List({ about, project, result, found, now, openItem }: ListProps & { ab
   const unsure = rows.filter((row) => rowKind(row) === "unsure");
   const tell: Telling = { day: dayOf, folder: folderNames(project) };
   const part = { project, openItem, words: (row: CommitRow) => commitWords(row, tell) };
+  const ago = since(now);
   return (
     <div className="commits">
       <p className="quiet">
         <span role="status">
-          {result ? `${lookedWords(result, since(now))} ` : ""}
+          {result ? `${lookedWords(result, ago)} ` : ""}
           {lost ? `${failedWords} ` : ""}
           {!result && !lost ? "Reading…" : ""}
         </span>
@@ -245,7 +247,7 @@ function List({ about, project, result, found, now, openItem }: ListProps & { ab
       {missing.length > 0 && (
         <Rows {...part} title={`Something is missing (${missing.length})`} rows={missing} />
       )}
-      {unsure.length > 0 && <Unsures {...part} rows={unsure} />}
+      {unsure.length > 0 && <Unsures {...part} ago={ago} rows={unsure} />}
     </div>
   );
 }
@@ -253,21 +255,38 @@ type RowsProps = { project: Project; openItem: (item: string) => void; rows: Com
 const otherRemote =
   "These are in the main branch of one remote, but Hub can't tell about another one.";
 /** What Hub can't tell, folded away, with each reason once above the issues it is about. */
-function Unsures({ rows, words, ...part }: RowsProps & { words: (row: CommitRow) => string }) {
-  const reasons = new Map<Unsure | undefined, CommitRow[]>();
-  for (const row of rows) reasons.set(row.why, [...(reasons.get(row.why) ?? []), row]);
+function Unsures({
+  rows,
+  words,
+  ago,
+  ...part
+}: RowsProps & { words: (row: CommitRow) => string; ago: (from: number) => string }) {
+  const reasons = new Map<string, CommitRow[]>();
+  for (const row of rows) {
+    const about = row.why ?? (row.other ? "" : JSON.stringify([row.source, row.repo]));
+    reasons.set(about, [...(reasons.get(about) ?? []), row]);
+  }
   return (
     <Fold name="Hub can't tell" note={rows.length}>
-      {[...reasons].map(([why, some]) => (
-        <Rows
-          key={why ?? ""}
-          {...part}
-          rows={some}
-          words={why ? ownWords : words}
-          title={why ? <Words>{groupWords(some, why)}</Words> : otherRemote}
-          quiet
-        />
-      ))}
+      {[...reasons].map(([about, some]) => {
+        const [first] = some;
+        if (!first) return null;
+        const { why, other } = first;
+        return (
+          <Rows
+            key={about}
+            {...part}
+            rows={some}
+            words={!why && other ? words : (row) => ownWords(row, dayOf)}
+            title={
+              <Words>
+                {why ? groupWords(some, why) : other ? otherRemote : sourceWords(first, ago)}
+              </Words>
+            }
+            quiet
+          />
+        );
+      })}
     </Fold>
   );
 }

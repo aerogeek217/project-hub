@@ -15,6 +15,7 @@ import { Budget, CantTell, Folder, linesOf, Settings, whyOf } from "./gitFiles";
 import {
   History,
   mainBranch,
+  mainOf,
   pointer,
   Refs,
   remoteOf,
@@ -160,11 +161,8 @@ async function checkouts(
   return all;
 }
 
-/**
- * A remote's address without what differs between two ways to write the same one, and without the
- * user's name or a key that may stand in it.
- */
-export function address(url: string) {
+/** The parts of a remote's address, without the user's name or a key that may stand in it. */
+function parts(url: string) {
   const plain = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "");
   const [, host = "", port = "", path = ""] =
     /^(?:[^/]*@)?(\[[^\]/]*\]|[^/:]*)(?::(\d+)(?=\/|$))?[:/]*(.*)$/s.exec(plain) ?? [];
@@ -174,9 +172,17 @@ export function address(url: string) {
     .replace(/[?#].*$/s, "")
     .replace(/[/\\]+$/, "")
     .replace(/\.git$/i, "");
-  // GitHub makes no difference between large and small letters in it.
-  return `${place}${usual}/${place === "github.com" ? rest.toLowerCase() : rest}`;
+  return { place: `${place}${usual}`, rest };
 }
+/** A remote's address without what differs between two ways to write the same one. */
+export function address(url: string) {
+  const { place, rest } = parts(url);
+  // GitHub makes no difference between large and small letters in it.
+  return `${place}/${place === "github.com" ? rest.toLowerCase() : rest}`;
+}
+/** What a repository is called there, as in "me/app", when that is plain letters. */
+export const repositoryOf = (url: string) =>
+  /(?:^|\/)([\w.-]{1,100}\/[\w.-]{1,100})$/.exec(parts(url).rest)?.[1];
 export const onGitHub = (url: string) => address(url).startsWith("github.com/");
 
 /** No line about a branch in FETCH_HEAD is longer, and Git writes one for each it fetched. */
@@ -292,6 +298,10 @@ async function readFolder(
     };
     const mine = main.name && refs.at(`refs/heads/${main.name}`);
     const theirs = place === "away" && main.name && remotes.get(`${main.remote}/${main.name}`);
+    /** The repository this one was copied from, as "upstream" says, when its main branch is known. */
+    const from = main.remote !== "upstream" && places.get("upstream") === "away";
+    const source = from ? mainOf(refs, remotes, "upstream") : undefined;
+    const theirsFrom = source && remotes.get(`upstream/${source}`);
     const here = branches(mine ? [mine] : [], true);
     const there = branches(theirs ? [theirs] : [], true);
     const sent = [...remotes].flatMap(([name, at]) =>
@@ -300,6 +310,11 @@ async function readFolder(
     const pushed = branches(new Set(sent), !refs.damaged);
     const unknown = which("unknown").length > 0 || (settings.included && !which("away").length);
     const files = await filesAt({ path: folder.path, device }, git, objects, refs, linked, ids);
+    const ask = (side: Branches, id: string): Found => {
+      const found = side.standing(id);
+      const why = unsure.safeParse(found.is);
+      return why.success ? { ...found, is: missing(why.data) } : found;
+    };
     const commits = asked.map(({ name, id, why }): CommitFacts => {
       if (!id) {
         const unsure = missing(why ?? "gone");
@@ -308,17 +323,18 @@ async function readFolder(
       const state = files(id);
       const aside = files(id, main.name);
       const has = pushed.has(id);
-      const ask = (side: Branches): Found => {
-        const found = main.name ? side.standing(id) : { is: "nameless" as const };
-        const why = unsure.safeParse(found.is);
-        return why.success ? { is: missing(why.data) } : found;
-      };
-      const on = ask(here);
-      const far: Found =
-        main.name && place !== "away" && unknown ? { is: "unplaced" as const } : ask(there);
+      const nameless: Found = { is: "nameless" };
+      const on = main.name ? ask(here, id) : nameless;
+      const far: Found = !main.name
+        ? nameless
+        : place !== "away" && unknown
+          ? { is: "unplaced" }
+          : ask(there, id);
+      const at = (objects.commit(id)?.at ?? 0) * 1000;
       return {
         name,
         id,
+        ...(at > 0 ? { at } : {}),
         here: on.is,
         there: far.is,
         ...(on.at === undefined ? {} : { cameHere: on.at }),
@@ -328,23 +344,28 @@ async function readFolder(
         ...(aside ? { aside } : {}),
       };
     });
-    // Which files many issues change is only known once all of them were looked at.
-    for (const one of commits)
-      for (const [side, name] of [
-        [here, "here"],
-        [there, "there"],
-      ] as const)
-        if (one.id && one[name] === "changed" && side.unseen(one.id)) one[name] = "unseen";
+    // The project's own main branch comes first, should the time run out.
+    if (theirsFrom) {
+      const side = branches([theirsFrom], true);
+      for (const one of commits) {
+        if (!one.id) continue;
+        const { is, at } = ask(side, one.id);
+        one.inSource = is;
+        if (at !== undefined) one.cameSource = at;
+      }
+    }
     const urls = which("away").map((name) => settings.remotes.get(name) ?? "");
-    const heard =
-      place === "away" && main.remote !== undefined && main.name !== undefined
-        ? heardOf(
-            git,
-            settings.remotes.get(main.remote) ?? "",
-            { remote: main.remote, name: main.name },
-            now,
-          )
-        : undefined;
+    /** Where a remote's main branch is, and when this computer last heard about it. */
+    const about = (remote: string, name: string) => {
+      const url = settings.remotes.get(remote) ?? "";
+      const [at, repo] = [address(url), repositoryOf(url)];
+      const heard = heardOf(git, url, { remote, name }, now);
+      return {
+        ...(url && at.length <= 2048 ? { address: at } : {}),
+        ...(repo ? { repo } : {}),
+        ...(heard === undefined ? {} : { heard: Math.floor(heard) }),
+      };
+    };
     const remote = urls.length
       ? urls.every(onGitHub)
         ? "github"
@@ -354,15 +375,12 @@ async function readFolder(
       : unknown
         ? "one"
         : undefined;
-    const url = place === "away" && main.remote && settings.remotes.get(main.remote);
-    const at = url ? address(url) : "";
     return {
       id: folder.id,
       ...(main.name ? { main: main.name } : {}),
-      ...(at && at.length <= 2048 ? { address: at } : {}),
-      ...(place === "away" && main.remote === "upstream" ? { upstream: true as const } : {}),
+      ...(place === "away" && main.remote && main.name ? about(main.remote, main.name) : {}),
+      ...(source && theirsFrom ? { source: { main: source, ...about("upstream", source) } } : {}),
       ...(remote ? { remote } : which("near").length ? { near: true as const } : {}),
-      ...(heard === undefined ? {} : { heard: Math.floor(heard) }),
       commits,
     };
   } catch (error) {
@@ -437,11 +455,6 @@ class Branches {
     } catch (error) {
       return { is: whyOf(error) };
     }
-  }
-  /** Whether nothing of its own ever was there as it left it, for one that Hub can't tell of. */
-  unseen(id: string) {
-    const [tip] = this.tips;
-    return !!tip && this.from.work.unseen(id, tip);
   }
 }
 

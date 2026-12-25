@@ -8,13 +8,19 @@ import type { CommitRow, CommitsResult, Unsure } from "../contracts/commits";
  * always stands in quotes that it can't hold itself.
  */
 const remotes = { github: "GitHub", one: "the remote", several: "a remote" } as const;
-type From = Pick<CommitRow, "remote" | "branch" | "upstream">;
-const branchOf = ({ branch, upstream }: From) =>
-  `${branch ? `“${branch}”` : "the main branch"}${upstream ? " of “upstream”" : ""}`;
-const remoteOf = ({ remote }: From) => remotes[remote ?? "one"];
-/** The main branch that counts, by where it is. */
-const placeOf = (from: From) =>
-  from.remote ? `${branchOf(from)} on ${remoteOf(from)}` : branchOf(from);
+type From = Pick<CommitRow, "remote" | "branch" | "source" | "repo">;
+const branchOf = ({ branch }: Pick<From, "branch">) => (branch ? `“${branch}”` : "the main branch");
+const remoteOf = ({ remote }: Pick<From, "remote">) => remotes[remote ?? "one"];
+/** The repository this one was copied from, as people call it. */
+const originalOf = ({ source }: From) =>
+  `the original project${source?.repo ? ` (${source.repo})` : ""}`;
+/** The main branch that counts, by where it is. With a second one it goes by the repository's name. */
+function placeOf(from: From) {
+  const { source, repo, remote } = from;
+  if (source?.is === "in") return `${branchOf(from)} of ${originalOf(from)}`;
+  if (source) return `${branchOf(from)} of ${repo ?? "this project's own repository"}`;
+  return remote ? `${branchOf(from)} on ${remoteOf(from)}` : branchOf(from);
+}
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** How the page puts a moment and a folder. An agent gets plain dates, and no folder's name. */
@@ -42,11 +48,14 @@ const several: Who = {
   ...{ these: "these commits", it: "they", its: "their", have: "have", are: "are", one: false },
 };
 
+/** What helps after a hand-in without the work's own commit. Done, nobody hands in again. */
+const again = (waits: boolean | undefined) =>
+  waits ? " Tell the agent to commit it and hand in again with that commit in “candidate”." : "";
 /**
  * Why Hub can't tell, and what helps. `over` adds when nothing is left to do, which holds for
  * nothing in Review and not beside files that wait to be committed.
  */
-function reason(why: Unsure, who: Who, from: From, over: boolean, asks?: string): string {
+function reason(why: Unsure, who: Who, from: From, over: boolean, asks?: string, on = ""): string {
   const [branch, remote] = [placeOf(from), remoteOf(from)];
   const { these, it, its, have, are, one } = who;
   const merged = !over
@@ -86,10 +95,16 @@ function reason(why: Unsure, who: Who, from: From, over: boolean, asks?: string)
       return one
         ? `More than one commit starts with ${these.slice(7)}, so Hub can't tell which one this is. The whole ID would say it.`
         : "More than one commit starts with each of these IDs, so Hub can't tell which ones they are. The whole ID would say it.";
+    case "early":
+      return one
+        ? "The commit in the hand-in was there before the work began."
+        : "The commits in these hand-ins were there before the work began, so Hub can't tell which ones have the work.";
+    case "back":
+      return `The files that ${these} changed went into ${branch}${on} just as ${it} had them. Since then at least one of them is as it was before, so Hub can't tell whether all of it is still there.`;
     case "changed":
       return `${capital(branch)} has the files of ${these} in another form, so Hub can't tell whether ${its} work went in.${merged}`;
     case "unseen":
-      return `Apart from files that many issues change, nothing of ${these} was ever in ${branch} the way it was delivered. ${capital(it)} may be missing, or went in with changes, so Hub can't tell.${merged}`;
+      return `Hub found nothing of ${these} in ${branch} the way it was delivered. ${capital(it)} may be missing, or went in with changes, so Hub can't tell.${merged}`;
     case "mixed":
       return `This project's Git folders don't agree about ${branch}, ${unsure} Fetch in each of them, so that Hub can look again.`;
     case "crossed":
@@ -110,7 +125,6 @@ export function groupWords(rows: readonly CommitRow[], why: Unsure) {
   const from = {
     ...(same && first.branch ? { branch: first.branch } : {}),
     ...(first?.remote ? { remote: first.remote } : {}),
-    ...(same && first.upstream ? { upstream: first.upstream } : {}),
   };
   return reason(why, several, from, !rows.some(open));
 }
@@ -166,44 +180,62 @@ function mainWords(row: CommitRow, tell: Telling): string[] {
   const [branch, there] = [branchOf(row), remoteOf(row)];
   const known = `so as far as Hub knows it's only on this computer`;
   const over =
-    filesWait(row) || row.later
+    filesWait(row) || row.later || row.files || row.source
       ? []
       : [row.waits ? "Nothing is left to push or merge." : "Nothing is left to do."];
   const on = came ? ` on ${(tell.day ?? plainDay)(came)}` : "";
   const went = (where: string) =>
-    `The files that commit ${commit} changed went into ${branch} on ${where}${on} just as it had them`;
+    `The files that commit ${commit} changed went into ${where}${on} just as it had them`;
+  /** What the files alone don't show. */
+  const later =
+    main === "same" || main === "sameHere"
+      ? ["Hub can't tell whether somebody took them out later."]
+      : [];
   switch (main) {
     case "in":
-    case "same": {
-      const is = main === "in" ? `Commit ${commit} is in ${branch} on ${there}` : went(there);
-      if (row.other) return otherWords(row, is, row.other, tell);
-      return main === "in" ? [`${is}.`, ...over] : [`${is}.`];
+    case "same":
+    case "pull": {
+      const is =
+        main === "in"
+          ? `Commit ${commit} is in ${placeOf(row)}`
+          : main === "same"
+            ? went(placeOf(row))
+            : `GitHub said that the pull request with commit ${commit} was merged into ${row.source ? placeOf(row) : branch}`;
+      if (row.other) return [...otherWords(row, is, row.other, tell), ...later];
+      if (row.source?.is === "no") {
+        const not = { in: "not in", same: "not into", pull: "it isn't in" }[main];
+        return [`${is}, but ${not} ${originalOf(row)}.`, ...later];
+      }
+      if (row.source?.is === "unsure")
+        return [`${is}. Hub can't tell whether it's in ${originalOf(row)} too.`, ...later];
+      return [`${is}.`, ...(main === "same" ? later : over)];
     }
-    case "pull":
-      return [
-        `GitHub said that the pull request with commit ${commit} was merged into ${branch}.`,
-        ...over,
-      ];
     case "here":
     case "sameHere": {
       const is =
         main === "here"
           ? `Commit ${commit} is in ${branch} on this computer`
-          : went("this computer");
+          : went(`${branch} on this computer`);
       if (away === "alone")
         return [
           `${is}, and ${onlyHere(row)}.`,
           "As far as Hub knows it's nowhere else.",
           then(row, "Push it to a service such as GitHub to have it elsewhere too."),
+          ...later,
         ];
       if (why === "unfetched")
         return [
           `${is}. This computer hasn't heard from ${there} about ${branch} yet, so Hub can't tell whether it's there too.`,
           "Fetch once, so that Hub can look again.",
+          ...later,
         ];
       if (why)
-        return [`${is}.`, reason(why, oneOf(commit), row, !open(row), "it went anywhere else")];
-      return [`${is}, but not on ${there} yet.`, then(row, `Push ${branch}.`)];
+        return [
+          `${is}.`,
+          reason(why, oneOf(commit), row, !open(row), "it went anywhere else"),
+          ...later,
+        ];
+      return [`${is}, but not on ${there} yet.`, then(row, `Push ${branch}.`), ...later];
     }
     case "no":
       if (away === "alone")
@@ -229,11 +261,13 @@ function mainWords(row: CommitRow, tell: Telling): string[] {
       ];
     case "undone":
       return [
-        `What commit ${commit} changed went into ${placeOf(row)}${on} and was taken out again, at least in part.`,
+        `What commit ${commit} changed went into ${placeOf(row)}${on} and was taken out again.`,
         ...(open(row) ? [] : ["If that was on purpose, nothing is left to do."]),
       ];
     case "unsure":
-      return [reason(why ?? "broken", oneOf(commit), row, !open(row))];
+      return [
+        `${reason(why ?? "broken", oneOf(commit), row, !open(row), undefined, on)}${why === "early" ? again(row.waits) : ""}`,
+      ];
   }
 }
 /** For two folders of a project with different remotes, of which only one has the work. */
@@ -246,7 +280,7 @@ function otherWords(
   const [one, two] = [row.folder && folder?.(row.folder), folder?.(other.folder)];
   const named = one && two;
   return [
-    `For ${named ? `the folder “${one}”` : "one Git folder of this project"}, ${is.charAt(0).toLowerCase()}${is.slice(1)}.`,
+    `For ${named ? `the folder “${one}”` : "one Git folder of this project"}, ${is.replace(/^[CT]/, (letter) => letter.toLowerCase())}.`,
     `For ${named ? `“${two}”` : "another one"}, which has a different remote, ${
       other.main === "no" ? `it isn't in ${branchOf(other)}, or not all of it` : "Hub can't tell"
     }.`,
@@ -284,36 +318,48 @@ function filesWords({ files }: CommitRow) {
 
 /** Everything Hub says of an issue's commit. */
 export function commitWords(row: CommitRow, tell: Telling = {}): string {
-  const old =
-    tell.ago && row.branch && row.why !== "unfetched" ? heardWords(row, tell.ago) : undefined;
+  // An agent's list says once how old it all is. What Hub knows of a second one may be older.
+  const ago = tell.ago ?? (row.source && ((at: number) => `on ${plainDay(at)}`));
+  const old = ago && row.branch && row.why !== "unfetched" ? heardWords(row, ago) : undefined;
   return [...mainWords(row, tell), awayWords(row), old, filesWords(row)].filter(Boolean).join(" ");
 }
 /** Of an issue whose hand-in names a commit in a way that Hub doesn't take. */
-export const unclearWords = (why: "open" | "loose") =>
-  `${
-    why === "open"
-      ? "The hand-in speaks of something that isn't committed, so Hub can't tell which commit has all of the work."
-      : "The hand-in doesn't say clearly which one commit has the work, so Hub doesn't look for one."
-  } An agent names it by its ID alone as the candidate, or as “Commit: ID” on a line of its own.`;
+export const unclearWords = (why: "open" | "loose", waits = true) =>
+  why === "open"
+    ? `The hand-in speaks of something that isn't committed, so Hub can't tell which commit has all of the work.${again(waits)}`
+    : "The hand-in doesn't say clearly which one commit has the work, so Hub doesn't look for one. An agent names it by its ID alone as the candidate, or as “Commit: ID” on a line of its own.";
+/** What several rows share: only the repository that this one was copied from lacks them, or may. */
+export function sourceWords(row: CommitRow, ago: (from: number) => string) {
+  const is = `These are in ${placeOf(row)}`;
+  return [
+    row.source?.is === "no"
+      ? `${is}, but not in ${originalOf(row)}.`
+      : `${is}. Hub can't tell whether they're in ${originalOf(row)} too.`,
+    heardWords(row, ago),
+  ].join(" ");
+}
 /** What a row under a reason that they all share still has to say for itself. */
-export const ownWords = (row: CommitRow) =>
+export const ownWords = (row: CommitRow, day: (at: number) => string = plainDay) =>
   [
     row.main === "here"
       ? `Commit ${row.commit} is in ${branchOf(row)} on this computer.`
       : row.main === "sameHere"
         ? `The files that commit ${row.commit} changed went into ${branchOf(row)} on this computer.`
         : `Commit ${row.commit}.`,
+    row.why === "back" && row.came && `Its files went in on ${day(row.came)}.`,
     ...[awayWords(row), filesWords(row)],
   ]
     .filter(Boolean)
     .join(" ");
 
-/** The same in a few words, for the line on an issue, which has room for 44 letters. */
+/** The same in a few words, for the line on an issue. */
+const room = 44;
 export function shortWords(row: CommitRow, day: (at: number) => string = plainDay): string {
   const { main, away, other, came } = row;
   const there = remoteOf(row);
   const also = filesWait(row) ? ", and files aren't committed" : "";
   const files = main === "same" || main === "sameHere";
+  const on = came ? ` on ${day(came)}` : "";
   switch (main) {
     case "in":
     case "same":
@@ -323,8 +369,19 @@ export function shortWords(row: CommitRow, day: (at: number) => string = plainDa
         return other.main === "no"
           ? "In one main branch, but not in another"
           : "In one main branch, maybe not in another";
-      if (files) return `Its files went in${came ? ` on ${day(came)}` : ""}`;
-      return row.later ? `In the main branch on ${there}` : "Nothing is missing";
+      if (row.source?.is === "in")
+        return files
+          ? "Its files went into the original project"
+          : "In the original project's main branch";
+      if (row.source)
+        return row.source.is === "no"
+          ? "In the main branch, not in the original"
+          : "In the main branch, maybe not the original";
+      if (files) {
+        const long = `Its files went into ${branchOf(row)}${on}`;
+        return [...long].length > room ? `Its files went in${on}` : long;
+      }
+      return row.later || row.files ? `In the main branch on ${there}` : "Nothing is missing";
     case "here":
     case "sameHere": {
       const is = files ? "Went in" : "Merged";
@@ -340,8 +397,12 @@ export function shortWords(row: CommitRow, day: (at: number) => string = plainDa
     case "part":
       return `Not fully merged${also}`;
     case "undone":
-      return also ? `Some taken out${also}` : "Taken out again, at least in part";
+      return also ? `Taken out${also}` : "Taken out again";
     case "unsure":
-      return also ? "Files aren't committed" : "Hub can't tell if it's merged";
+      if (also) return "Files aren't committed";
+      if (row.why === "early") return "Was there before the work began";
+      return row.why === "back"
+        ? "Went in, but at least one file is as before"
+        : "Hub can't tell if it's merged";
   }
 }

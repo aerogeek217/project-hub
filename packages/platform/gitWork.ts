@@ -72,11 +72,6 @@ export class Work {
   private linesKept = 0;
   /** Looking for files under another name may take half of the time. */
   private readonly names: Budget;
-  /** In how many commits' work each file is, and how many there are. */
-  private readonly counts = new Map<string, number>();
-  private readonly counted = new Set<string>();
-  /** For work that Hub can't tell of: its files, and those that once were as it left them. */
-  private readonly open = new Map<string, { files: string[]; had: Set<string> }>();
   constructor(
     private readonly objects: Objects,
     private readonly history: History,
@@ -186,9 +181,8 @@ export class Work {
   }
   /**
    * Every file that a commit of the work's line touched, as it was where the line began and as the
-   * work left it. Work that takes something back touches files that are the same in the end, and
-   * `passed` is how those were in between. `mine` are the files of this issue alone, when its work
-   * stands on that of another one.
+   * work left it. Work that takes something back touches files that are the same in the end. `mine`
+   * are the files of this issue alone, when its work stands on that of another one.
    */
   private work(wanted: string, place: string, own: ReadonlySet<string>) {
     const work: Changes = new Map(this.changes(place, wanted));
@@ -196,26 +190,28 @@ export class Work {
     for (const name of under)
       for (const one of this.objects.commit(name)?.parents ?? []) if (own.has(one)) under.add(one);
     const mine = new Set<string>();
-    const passed = new Set<string>();
     for (const name of own) {
       this.budget.check();
       const [first, ...others] = this.objects.commit(name)?.parents ?? [];
       const more = others.map((one) => this.changes(one, name));
-      for (const [path, { is }] of this.changes(first, name)) {
+      for (const path of this.changes(first, name).keys()) {
         // What a merge brought in from the branch is none of the work.
         if (!more.every((changes) => changes.has(path))) continue;
         if (!under.has(name)) mine.add(path);
-        const known = work.get(path);
-        const had = known?.is ?? this.fileAt(wanted, path);
-        if (!known) work.set(path, { was: had, is: had });
-        if ((!known || known.was === had) && is !== had) passed.add(`${path}\0${is}`);
-        if (work.size + passed.size > pathsRead * 2) throw new CantTell("big");
+        if (work.has(path)) continue;
+        const had = this.fileAt(wanted, path);
+        work.set(path, { was: had, is: had });
+        if (work.size > pathsRead * 2) throw new CantTell("big");
       }
     }
-    return { work, mine, passed };
+    return { work, mine };
   }
 
-  /** What became of a commit's work in a branch that doesn't have the commit itself. */
+  /**
+   * What became of a commit's work in a branch that doesn't have the commit itself. It went in when
+   * all of its files were there as it left them, at one step of the branch. What they are like now
+   * says whether it was taken out again: only when each of them is as it was before.
+   */
   standing(wanted: string, tip: string, meeting: Meeting): Found {
     this.budget.look();
     const { place, own } = this.history.place(meeting) ?? {};
@@ -223,23 +219,29 @@ export class Work {
     const line = this.history.line(tip, place, meeting, commitsRead);
     // Nothing went into the branch since, so nothing of the work did.
     if (!line.length) return { is: "no" };
-    const { work, mine, passed } = this.work(wanted, place, own);
+    const { work, mine } = this.work(wanted, place, own);
     const open = [...work].filter(([, { was, is }]) => was !== is);
-    const files = open.filter(([path]) => mine.has(path));
-    this.count(wanted, files);
     if (!open.length) return { is: "empty" };
 
     /** The files as the branch has them, where that isn't how they were at the place. */
     const now = new Map<string, Had>();
     const at = (path: string) => now.get(path) ?? work.get(path)?.was ?? none;
-    /** What was there before a file came to be as the work left it. */
-    const before = new Map<string, Had>();
-    let right = work.size - open.length;
-    let went: { name: string; at?: number } | undefined;
-    const timeOf = (name: string) => (this.objects.commit(name)?.at ?? 0) * 1000;
-    /** Of the files since then: back as before, once back and changed again, and Hub can't tell. */
-    const [back, undid, doubt] = [new Set<string>(), new Set<string>(), new Set<string>()];
+    /** What was in a file that the branch removed, and at which step. */
+    const left = new Map<string, { had: Had; step: number }>();
+    /** The work's own files that once were as it left them. */
+    const once = new Set<string>();
+    let right = 0;
+    let went: string | undefined;
+    /** The same after the work as before, but not all the time. Then nothing shows what went in. */
+    let twice = false;
+    /**
+     * A merge with a side that doesn't have the work, when its files weren't all as delivered any
+     * more. That side may have been the branch until then, and never have had them so.
+     */
+    let lost = false;
+    let later: ReadonlySet<string> | undefined;
     const lives = this.livesIn(line, work);
+    const last = line.length - 1;
     for (const [i, { name, from, others }] of line.entries()) {
       this.budget.check();
       const changes = this.changes(from, name);
@@ -249,80 +251,66 @@ export class Work {
         const file = work.get(path);
         const has = changes.get(path)?.is;
         if (!file || has === undefined || !more.has(path)) continue;
+        if (file.was === file.is) {
+          twice = true;
+          continue;
+        }
         touched = true;
         const had = at(path);
         now.set(path, has);
+        if (has === none) left.set(path, { had, step: i });
         if (had === file.is) right--;
-        for (const those of [back, doubt]) those.delete(path);
         if (has === file.is) {
           right++;
-          before.set(path, had);
-          undid.delete(path);
+          if (mine.has(path)) once.add(path);
         }
-        // Until all of it is there, nothing of it can be taken out again.
-        if (!went || has === file.is) continue;
-        // A new file that went away may only have moved.
-        if (has === file.was && has === none && lives(had, i)) doubt.add(path);
-        else if (has === file.was) {
-          back.add(path);
-          undid.add(path);
-        } else if (has === before.get(path) || passed.has(`${path}\0${has}`)) undid.add(path);
-        // A merge may have dropped the work's change, and what was removed is there again.
-        else if (file.is === none || others.some((one) => !this.has(one, went?.name ?? "")))
-          doubt.add(path);
       }
-      if (!touched || right !== work.size) continue;
-      // And one that the work took away isn't gone when the branch only moved it.
-      const gone = open.filter(([, { is }]) => is === none);
-      if (gone.some(([path]) => lives(before.get(path) ?? none, i))) continue;
-      const time = timeOf(name);
-      went = { name, ...(time >= timeOf(wanted) && time <= Date.now() ? { at: time } : {}) };
+      if (went && !lost && others.length && right !== open.length) {
+        later ??= this.history.after(tip, went, meeting, commitsRead);
+        lost = others.some((one) => one !== went && !later?.has(one));
+      }
+      if (!touched || right !== open.length) continue;
+      // One that the work took away isn't gone when the branch only moved it.
+      if (open.some(([path, { is }]) => is === none && lives(left.get(path)?.had ?? none, i)))
+        continue;
+      [went, later, lost] = [name, undefined, false];
     }
-    if (went) {
-      const when = went.at === undefined ? {} : { at: went.at };
-      if (back.size) return { is: "undone", ...when };
-      const still = open.some(([path, { is }]) => is !== none && at(path) === is);
-      return undid.size || (doubt.size && !still) ? { is: "changed" } : { is: "same", ...when };
+    const unsure: Found = { is: once.size ? "changed" : "unseen" };
+    if (twice) return unsure;
+    if (went && !lost) {
+      const time = (this.objects.commit(went)?.at ?? 0) * 1000;
+      const known = time >= (this.objects.commit(wanted)?.at ?? 0) * 1000 && time <= Date.now();
+      const when = known ? { at: time } : {};
+      const back = open.filter(([path, { was }]) => at(path) === was);
+      const gone = back.filter(([, { was }]) => was === none);
+      if (back.length < open.length)
+        return { is: back.length > gone.length ? "back" : "same", ...when };
+      // The step that took a new file out may have put what was in it elsewhere, as when notes are
+      // gathered in one file. That only matters when nothing else shows that the work is out.
+      const only = gone.length === open.length;
+      const brought = (step: number) => {
+        const { from, name } = line[step] as { from: string; name: string };
+        return [...this.changes(from, name)].some(
+          ([path, { is }]) => is !== none && !work.has(path),
+        );
+      };
+      const moved = gone.some(([path]) => {
+        const { had, step } = left.get(path) ?? { had: none, step: last };
+        return (only && brought(step)) || lives(had, last);
+      });
+      return { is: moved ? "back" : "undone", ...when };
     }
     /** A file of its own that is as before surely lacks what the work did to it. */
+    const files = open.filter(([path]) => mine.has(path));
     const lacks = files.filter(([path, { was, is }]) => {
       this.budget.check();
       const has = at(path);
       if (has === is) return false;
       if (is === none) return true;
-      return has === was && (was !== none || !lives(is, line.length - 1));
+      return has === was && (was !== none || (!left.has(path) && !lives(is, last)));
     });
-    const had = files.filter(([path]) => before.has(path)).map(([path]) => path);
-    if (lacks.length) return { is: lacks.length === files.length && !had.length ? "no" : "part" };
-    this.open.set(`${wanted} ${tip}`, {
-      files: files.slice(0, 1000).map(([path]) => path),
-      had: new Set(had),
-    });
-    return { is: "changed" };
-  }
-  private readonly after = new Map<string, boolean>();
-  /** Whether a commit comes after another one. */
-  private has(commit: string, one: string) {
-    const about = `${commit} ${one}`;
-    const has = this.after.get(about) ?? this.history.meet([commit], one).inside;
-    this.after.set(about, has);
-    return has;
-  }
-  private count(wanted: string, open: readonly [string, unknown][]) {
-    if (this.counted.has(wanted)) return;
-    this.counted.add(wanted);
-    for (const [path] of open.slice(0, 1000))
-      this.counts.set(path, (this.counts.get(path) ?? 0) + 1);
-  }
-  /**
-   * Whether no file of the work's own ever was in the branch as the work left it, for one that Hub
-   * can't tell of. A file that many of the issues change, such as a list of changes, says little.
-   */
-  unseen(wanted: string, tip: string) {
-    const { files, had } = this.open.get(`${wanted} ${tip}`) ?? { files: [], had: new Set() };
-    const many = Math.max(3, this.counted.size / 10);
-    const own = files.filter((path) => (this.counts.get(path) ?? 0) < many);
-    return own.length > 0 && !own.some((path) => had.has(path));
+    if (!lacks.length) return unsure;
+    return { is: lacks.length === files.length && !once.size ? "no" : "part" };
   }
 
   /**

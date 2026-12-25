@@ -303,7 +303,7 @@ export class History {
    * each commit, as the branch itself went. When the place came in with a merge, that is the first
    * step.
    */
-  line(tip: string, place: string, { sides }: Meeting, most: number) {
+  line(tip: string, place: string, { sides }: Pick<Meeting, "sides">, most: number) {
     const names: string[] = [];
     let at: string | undefined = tip;
     for (; at && at !== place && sides.get(at) === branch; at = this.before(at).parents[0]) {
@@ -311,15 +311,15 @@ export class History {
       if (names.length >= most) throw new CantTell("big");
       names.push(at);
     }
-    const has = at === place ? undefined : this.after(tip, place, sides, most);
+    const has = at === place ? undefined : this.after(tip, place, { sides }, most);
     const line = names.filter((name) => !has || has.has(name)).reverse();
     return line.map((name, i) => {
       const { parents } = this.before(name);
       return { name, from: i || !has ? (parents[0] as string) : place, others: parents.slice(1) };
     });
   }
-  /** The commits of a branch that came after that place, by any way. */
-  private after(tip: string, place: string, sides: Meeting["sides"], most: number) {
+  /** The commits of a branch that came after another one of it, by any way. */
+  after(tip: string, place: string, { sides }: Pick<Meeting, "sides">, most: number) {
     const known = new Map<string, boolean>();
     const queue = [tip];
     while (queue.length) {
@@ -367,10 +367,22 @@ export const remoteOf = (name: string, named: Iterable<string>) =>
   [...named].filter((one) => name.startsWith(`${one}/`)).sort((a, b) => b.length - a.length)[0] ??
   (name.split("/")[0] as string);
 
+const mainNames = ["main", "master"];
+/** The name of a remote's main branch, as far as this computer knows it. */
+export function mainOf(refs: Refs, remotes: ReadonlyMap<string, string>, remote: string) {
+  if (!refName(remote)) return undefined;
+  const start = `refs/remotes/${remote}/`;
+  const said = refs.meant(`${start}HEAD`);
+  if (!said?.startsWith(start)) return mainNames.find((name) => remotes.has(`${remote}/${name}`));
+  const name = said.slice(start.length);
+  // One that was renamed there, as many were, and fetched under its new name.
+  const renamed = name === "master" && remotes.has(`${remote}/main`);
+  return renamed && !remotes.has(`${remote}/${name}`) ? "main" : name;
+}
 /**
  * The name of a repository's main branch, and the remote it is on. One on another computer comes
- * before one that isn't, whatever it is called. Then the one that a copy is said to come from,
- * "upstream", since the project's work ends up there, also when it was never fetched.
+ * before one that isn't, whatever it is called. Then the project's own, "origin", and then the one
+ * that a copy is said to come from, "upstream".
  */
 export function mainBranch(
   refs: Refs,
@@ -380,22 +392,11 @@ export function mainBranch(
   const has = (remote: string) => [...remotes.keys()].some((name) => name.startsWith(`${remote}/`));
   const rank = (remote: string) =>
     ["away", "unknown", "near"].indexOf(places.get(remote) ?? "unknown") * 6 +
-    (remote === "upstream" ? 0 : remote === "origin" ? 2 : 4) +
+    (remote === "origin" ? 0 : remote === "upstream" ? 2 : 4) +
     (has(remote) ? 0 : 1);
   const [remote] = [...places.keys()].sort((a, b) => rank(a) - rank(b));
-  const names = ["main", "master"];
-  if (remote !== undefined && refName(remote)) {
-    const start = `refs/remotes/${remote}/`;
-    const said = refs.meant(`${start}HEAD`);
-    if (said?.startsWith(start)) {
-      const name = said.slice(start.length);
-      // One that was renamed there, as many were, and fetched under its new name.
-      const renamed = name === "master" && remotes.has(`${remote}/main`);
-      return { remote, name: renamed && !remotes.has(`${remote}/${name}`) ? "main" : name };
-    }
-    const name = names.find((name) => remotes.has(`${remote}/${name}`));
-    if (name) return { remote, name };
-  }
-  const name = names.find((name) => refs.at(`refs/heads/${name}`));
+  const name =
+    (remote === undefined ? undefined : mainOf(refs, remotes, remote)) ??
+    mainNames.find((one) => refs.at(`refs/heads/${one}`));
   return { ...(remote === undefined ? {} : { remote }), ...(name ? { name } : {}) };
 }

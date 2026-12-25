@@ -805,7 +805,8 @@ test("an older build finds every permission, and one taken away in either stays 
   const check = { type: "check", projectId: mine.id, itemIds };
   await ask(check);
   const told = (p: typeof mine) => start().told(p);
-  expect(told(mine)).toEqual([{ id: shaOf(41), merged: true, into: "main" }]);
+  const pull = { id: shaOf(41), merged: true, repo: "demo/sample" };
+  expect(told(mine)).toEqual([{ ...pull, into: "main" }]);
   // The build before this one knows no such field, and takes a file with one for damaged.
   const text = readFileSync(file, "utf8");
   expect(text).toContain(shaOf(41));
@@ -813,9 +814,9 @@ test("an older build finds every permission, and one taken away in either stays 
   expect(Object.keys(saved().projects).sort()).toEqual([mine.id, other.id].sort());
   // What that build read later has no branch, also when the same pull request was turned to another.
   const later = saved();
-  for (const pull of later.projects[mine.id]?.saved?.pulls ?? []) pull.at += 1;
+  for (const one of later.projects[mine.id]?.saved?.pulls ?? []) one.at += 1;
   writeFileSync(file, JSON.stringify(later));
-  expect(told(mine)).toEqual([{ id: shaOf(41), merged: true }]);
+  expect(told(mine)).toEqual([pull]);
   // A permission taken away there is away here, and the other way round.
   pass(minute);
   await ask({ ...check, refresh: true });
@@ -838,7 +839,7 @@ test("an older build finds every permission, and one taken away in either stays 
     JSON.stringify({ version: 1, projects: { [mine.id]: [{}] } }),
   ]) {
     writeFileSync(join(profile, intoFileName), bad);
-    expect(told(mine)).toEqual([{ id: shaOf(41), merged: true }]);
+    expect(told(mine)).toEqual([pull]);
   }
   rmSync(file);
   expect(told(mine)).toEqual([]);

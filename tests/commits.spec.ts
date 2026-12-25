@@ -148,11 +148,13 @@ test("an issue in review says in one line what Git has of it, with more behind a
   expect(await top.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
   await say(page, list([row(id, { main: "same", came: noon - 30 * day })]));
   await press(line(page), "Refresh");
-  await expect(top).toHaveText(`Commit ${commit}Its files went in on Nov 21, 2026`);
+  await expect(top).toHaveText(`Commit ${commit}Its files went into “main” on Nov 21, 2026`);
   await expect(line(page)).toContainText(
     "went into “main” on GitHub on Nov 21, 2026 just as it had them",
   );
+  await expect(line(page)).toContainText("Hub can't tell whether somebody took them out later.");
   await expect(line(page)).not.toContainText("othing is left");
+  expect(await top.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true);
   await say(page, list([row(id, { main: "in", waits: true })]));
   await press(line(page), "Refresh");
   await expect(top).toHaveText(`Commit ${commit}Nothing is missing`);
@@ -214,7 +216,7 @@ test("an issue says when its hand-in doesn't name one commit, and how an agent d
   await expect(line(page).locator("p")).toBeHidden();
   await top.click();
   await expect(line(page).locator("p")).toHaveText(
-    "The hand-in speaks of something that isn't committed, so Hub can't tell which commit has all of the work. An agent names it by its ID alone as the candidate, or as “Commit: ID” on a line of its own.",
+    "The hand-in speaks of something that isn't committed, so Hub can't tell which commit has all of the work. Tell the agent to commit it and hand in again with that commit in “candidate”.",
   );
   await page.screenshot({ path: "test-results/commits-unclear.png" });
   await settle(page);
@@ -250,6 +252,43 @@ test("a project with two remotes says which folder's main branch lacks it (B164)
   await missing.getByRole("button").click();
   await settle(page);
   await expect(line(page)).toContainText("In one main branch, but not in another");
+});
+
+test("a project that was copied from another one says what only that one lacks (B164)", async ({
+  page,
+}) => {
+  const { b, ids } = await bench(["Find items", "Name a preset", "Sort by age"]);
+  const [one = "", two = "", three = ""] = ids;
+  const own = { main: "in", repo: "me/app", heard: noon - 40 * day } as const;
+  const rows = [
+    row(three, { main: "unsure", why: "early", waits: true }),
+    row(one, { ...own, source: { repo: "them/app", is: "no" } }),
+    row(two, { ...own, source: { repo: "them/app", is: "no" } }),
+  ];
+  await open(page, b.state.p, list(rows));
+  await openProject(page, "Presets");
+  const part = await openPart(page, "Finished work in Git");
+  await settle(page);
+  await expect(part).toContainText("Hub knows of nothing else missing.");
+  const unsure = part.locator("details.fold");
+  await expect(unsure.locator("summary")).toHaveText("Hub can't tell (3)");
+  await unsure.locator("summary").click();
+  await expect(unsure.locator("section > p")).toHaveText([
+    "The commits in these hand-ins were there before the work began, so Hub can't tell which ones have the work.",
+    "These are in “main” of me/app, but not in the original project (them/app). That's as of the last fetch or push, 40 days ago.",
+  ]);
+  await expect(unsure.getByRole("listitem")).toHaveText([
+    `PS-3 Sort by ageReview. Commit ${commit}.`,
+    `PS-1 Find itemsReview. Commit ${commit}.`,
+    `PS-2 Name a presetReview. Commit ${commit}.`,
+  ]);
+  await page.screenshot({ path: "test-results/commits-copied.png", fullPage: true });
+  await unsure.getByRole("button", { name: /Find items/ }).click();
+  await settle(page);
+  await expect(line(page)).toContainText("In the main branch, not in the original");
+  await unsure.getByRole("button", { name: /Sort by age/ }).click();
+  await settle(page);
+  await expect(line(page)).toContainText("Was there before the work began");
 });
 
 test("a project lists its finished issues with something missing (B164)", async ({ page }) => {
@@ -289,7 +328,7 @@ test("a project lists its finished issues with something missing (B164)", async 
   await expect(unsure.getByText("in another form")).toHaveCount(1);
   // The likeliest to be missing come first, under a line of their own.
   await expect(unsure.locator("section > p").first()).toContainText(
-    "nothing of these commits was ever in “main” on GitHub the way it was delivered",
+    "Hub found nothing of these commits in “main” on GitHub the way it was delivered.",
   );
   await expect(unsure.getByRole("listitem")).toHaveText([
     `PS-5 Count itemsDone. Commit ${commit}.`,
