@@ -1611,7 +1611,8 @@ export function dispatch(
       const ready = () => new Set(upNext([p], kept).flatMap((row) => (row.ready ? [row.id] : [])));
       // An older connector has no way to ask for finished work, so it goes on getting it.
       const whole = grant.tools !== undefined && grant.tools < stageLevel;
-      const here = { me: creator.name, stages: kept.stages, find, ready, whole };
+      const at = new Date();
+      const here = { me: creator.name, stages: kept.stages, find, ready, whole, now: at };
       const narrow = (more: Wanted = {}) => narrowed(p, { ...asked, ...more }, here);
       if (asked.unmerged) {
         if (!commits) return fail("unavailable", "This Hub can't look into Git folders.");
@@ -1640,7 +1641,7 @@ export function dispatch(
           ...onePage(found.rows, offset, true, (item) => {
             // Work the owner put away has no state there, and nobody works on it either.
             const state = takenIn(item) ? undefined : (waits(item)?.state ?? "dropped");
-            return { ...shortRow(p, item), ...(state ? { triage: state } : {}) };
+            return { ...shortRow(p, item, at), ...(state ? { triage: state } : {}) };
           }),
         };
       const numbers = itemNumbers(p);

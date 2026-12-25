@@ -287,6 +287,15 @@ export function ranOut(p: Project, item: Item, now: number) {
   const claim = runsOut(p, item);
   return claim && claim.at <= now ? claim : undefined;
 }
+/**
+ * Whether whoever began some work has let go of it, or their claim ran out. What the owner gave them,
+ * or they handed on, is still somebody's, claimed or not, as in `next` (B161).
+ */
+export function letGo(p: Project, item: Item, now: number) {
+  if (item.stage !== "Doing" || !item.worker || item.assignee) return false;
+  const hold = lastHold(p, item);
+  return !!ranOut(p, item, now) || (hold?.ended?.how === "released" && theirs(hold, item));
+}
 /** Work that can be assigned, or follow: accepted, and neither an agent's step nor finished. */
 function assignable(item: Item | undefined, tasks: ReadonlySet<string>) {
   return (
